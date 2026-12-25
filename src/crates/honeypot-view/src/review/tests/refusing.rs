@@ -22,12 +22,18 @@ fn say(shown: &Shown, asked: Answering, error: &ClientError) -> ([String; 2], Ve
 #[test]
 fn every_refusal_has_its_words_and_a_way_out() {
     let shown = Shown::new(MockGuide::Approve);
-    let cases: [(&str, Answering, &str, &[Way]); 9] = [
+    let cases: [(&str, Answering, &str, &[Way]); 10] = [
         (
             "open_points",
             Answering::Approve,
             "Des points",
             &[Way::Choose],
+        ),
+        (
+            "nothing_open",
+            Answering::Approve,
+            "Plus aucun point",
+            &[Way::Look],
         ),
         (
             "draft_changed",

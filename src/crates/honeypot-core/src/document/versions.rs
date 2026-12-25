@@ -7,7 +7,8 @@ use super::{Actor, DocumentKind, DocumentRecord, ItemSpec};
 use crate::event::DocumentQuestion;
 use crate::{ExecutionId, StepId};
 
-/// Most versions told apart, the latest ones. The files of the others stay.
+/// Most versions told apart: the latest ones, and the last one of each run, which is its result.
+/// The files of the others stay.
 const MAX_VERSIONS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,7 +60,7 @@ impl DocumentRecord {
         self.updated_by = new.by.clone();
         self.updated_at = at;
         self.declare(at, new.items);
-        self.ask(at, new.version, new.questions);
+        self.ask(at, new.version, execution.as_ref(), new.questions);
         self.versions.push(VersionRecord {
             version: new.version,
             at,
@@ -71,7 +72,19 @@ impl DocumentRecord {
             step: new.step.cloned(),
             code: new.code.map(str::to_owned),
         });
-        let over = self.versions.len().saturating_sub(MAX_VERSIONS);
-        self.versions.drain(..over);
+        self.forget_versions();
+    }
+
+    fn forget_versions(&mut self) {
+        while self.versions.len() > MAX_VERSIONS {
+            let replaced = |(at, version): (usize, &VersionRecord)| {
+                let mut later = self.versions[at + 1..].iter();
+                later.any(|v| v.execution == version.execution)
+            };
+            let Some(oldest) = self.versions.iter().enumerate().position(replaced) else {
+                return;
+            };
+            self.versions.remove(oldest);
+        }
     }
 }

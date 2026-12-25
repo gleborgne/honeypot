@@ -48,6 +48,8 @@ pub struct EventLog<E> {
     path: PathBuf,
     file: File,
     next_seq: u64,
+    /// What it read and wrote, in bytes.
+    len: u64,
     _marker: PhantomData<fn() -> E>,
 }
 
@@ -95,6 +97,7 @@ impl<E: EventPayload> EventLog<E> {
                 path,
                 file,
                 next_seq,
+                len: valid_len,
                 _marker: PhantomData,
             },
             events,
@@ -132,7 +135,16 @@ impl<E: EventPayload> EventLog<E> {
         })?;
 
         self.next_seq += 1;
+        self.len += line.len() as u64;
         Ok(envelope)
+    }
+
+    /// Whether the file holds something else than what went through this journal: it has to be
+    /// opened again before anything is written.
+    pub fn is_stale(&self) -> bool {
+        self.file
+            .metadata()
+            .is_ok_and(|file| file.len() != self.len)
     }
 
     pub fn path(&self) -> &Path {

@@ -1,7 +1,8 @@
 //! The agents of a task: their rows, grouped by worktree or as a mailbox.
 
 use honeypot_client::TaskPlace;
-use honeypot_client::board::{RunAgents, TaskAgent, TaskThread};
+use honeypot_client::board::{BoardTask, RunAgents, TaskAgent, TaskThread};
+use honeypot_core::agent_review::AgentReviewState;
 use honeypot_core::projection::ThreadItem;
 use honeypot_core::{AgentRef, AgentRunStatus, Progress, RequestId};
 use honeypot_i18n::{tr, trf, trn};
@@ -9,6 +10,7 @@ use jiff::Timestamp;
 
 use super::pulse::{Facts, facts};
 use super::{age, one_line};
+use crate::agent_review;
 use crate::board::{AgentWords, upper_first};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +40,9 @@ pub struct AgentRow {
     pub facts: Facts,
     /// It works and gets nowhere: see [`tell_agents`].
     pub circles: bool,
+    /// The one that reads the work of the others: see [`add_reviewer`]. Its row opens the review,
+    /// not a conversation.
+    pub reviewer: bool,
     pub(super) at: Option<Timestamp>,
 }
 
@@ -170,6 +175,7 @@ fn agent_row(
         last,
         facts: facts(run, agent, now),
         circles: false,
+        reviewer: false,
         at: agent.last_activity_at,
         agent: id,
     }
@@ -250,11 +256,54 @@ pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> 
         .collect()
 }
 
+/// Puts the agent that reviews the work after those that did it. The service keeps its run apart:
+/// the task alone says that it reads.
+pub fn add_reviewer(groups: &mut Vec<AgentGroup>, task: &BoardTask, now: Timestamp) {
+    let Some(review) = agent_review::current(task) else {
+        return;
+    };
+    let (state, line) = match review.state {
+        AgentReviewState::Running => (AgentState::Working, tr("ui.agent_review.agent.reads")),
+        AgentReviewState::Failed { .. } => (AgentState::Failed, tr("ui.agent_review.agent.failed")),
+        _ => (AgentState::Done, String::new()),
+    };
+    let row = AgentRow {
+        agent: AgentRef {
+            execution: review.execution.clone(),
+            agent: "reviewer".into(),
+        },
+        title: agent_review::reviewer(),
+        state,
+        line,
+        age: agent_review::span(review, now),
+        worktree: None,
+        last: None,
+        facts: Facts::default(),
+        circles: false,
+        reviewer: true,
+        at: Some(review.ended_at.unwrap_or(review.started_at)),
+    };
+    match groups.iter_mut().find(|g| g.place == Place::Shared) {
+        Some(group) => {
+            group.rows.push(row);
+            group.count += 1;
+        }
+        None => groups.insert(
+            0,
+            AgentGroup {
+                place: Place::Shared,
+                count: 1,
+                rows: vec![row],
+            },
+        ),
+    }
+}
+
 /// Says under each agent what it does or waits for, in the words of the preview. What is over has
 /// nothing more to say, and what HoneyPot does not know keeps its line.
 pub fn tell_agents(groups: &mut [AgentGroup], told: &[AgentWords]) {
     let rows = groups.iter_mut().flat_map(|group| &mut group.rows);
-    for row in rows.filter(|row| row.is_live()) {
+    for row in rows.filter(|row| row.is_live() && !row.reviewer) {
         let of_row =
             |a: &&AgentWords| a.execution == row.agent.execution && a.id == row.agent.agent;
         let found = told.iter().find(of_row);

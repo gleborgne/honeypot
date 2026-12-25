@@ -110,6 +110,7 @@ impl Shell {
             | Route::GlobalSettings
             | Route::Accounts
             | Route::Machines
+            | Route::Roles
             | Route::Dictation
             | Route::Shortcuts
             | Route::Appearance => {}

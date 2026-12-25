@@ -142,6 +142,7 @@ mod tests {
             outcome: BatchOutcome::Ended,
             facts: BatchFacts::default(),
             last_words: None,
+            upto: Default::default(),
         }))
     }
 

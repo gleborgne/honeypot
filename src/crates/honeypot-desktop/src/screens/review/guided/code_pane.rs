@@ -16,6 +16,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::review::{self as view, Answering, CodeBlock, Reads, Refusal, Review, beside};
+use honeypot_view::review_places::Changes;
 
 /// What the code of the choice is, now.
 enum Ready {
@@ -214,21 +215,16 @@ fn settle(
         return Ready::No;
     };
     let is_shown = open.shown.as_ref() == Some(&code.reads);
-    let diff = match &code.reads {
+    let changes = match &code.reads {
         Reads::Run => {
             show_run(shell, old);
             return Ready::Yes;
         }
-        Reads::Nothing => DiffData::default(),
-        Reads::Files(paths) => DiffData {
-            files: (old.diff.files.iter())
-                .filter(|file| paths.iter().any(|(repo, path)| is_of(file, repo, path)))
-                .cloned()
-                .collect(),
-        },
+        Reads::Nothing => Changes::default(),
+        Reads::Files(paths) => view::code_of_files(old, paths),
         Reads::Requests(codes) => match read(open, codes) {
             Some(Some(Ok(_))) if is_shown => return Ready::Yes,
-            Some(Some(Ok(diff))) => diff.clone(),
+            Some(Some(Ok(diff))) => Changes::all(diff.clone()),
             Some(Some(Err(error))) => {
                 let refusal = (open.review(shell, false))
                     .map(|review| view::refusal(&review, Answering::Diff, error));
@@ -251,9 +247,9 @@ fn settle(
             Some(((file.key.repo.clone(), file.path.clone()), words))
         })
         .collect();
-    let changes = &mut shell.review.changes;
-    (changes.one_column, changes.by_hand) = (true, by_hand);
-    changes.set_diff(diff);
+    let pane = &mut shell.review.changes;
+    (pane.one_column, pane.by_hand) = (true, by_hand);
+    pane.set_changes(changes);
     if let Some(open) = shell.review.guided.open.as_mut() {
         open.shown = Some(code.reads.clone());
     }
@@ -261,11 +257,6 @@ fn settle(
     shell.review.place_notes();
     neighbour(shell, window, cx);
     Ready::Yes
-}
-
-/// The diff of a run with one repository does not name it.
-fn is_of(file: &DiffFile, repo: &str, path: &str) -> bool {
-    file.path == path && (file.repo == repo || file.repo.is_empty())
 }
 
 /// `None`: never asked for. `Some(None)`: on its way.
@@ -342,7 +333,7 @@ fn seen_after(shell: &Shell, code: &CodeBlock, window: &mut Window, cx: &mut Con
     let left: Vec<_> = files
         .filter_map(|(n, file)| {
             let mut all = code.repos.iter().flat_map(|repo| repo.files.iter());
-            let of = all.find(|of| is_of(file, &of.key.repo, &of.path))?;
+            let of = all.find(|of| view::is_of(file, &of.key.repo, &of.path))?;
             (!of.seen).then(|| (n, of.key.clone()))
         })
         .collect();
@@ -352,9 +343,9 @@ fn seen_after(shell: &Shell, code: &CodeBlock, window: &mut Window, cx: &mut Con
     let weak = cx.entity().downgrade();
     window.on_next_frame(move |_, cx| {
         let _ = weak.update(cx, |shell, cx| {
-            let view = &shell.review.changes;
+            let pane = &shell.review.changes;
             let seen: Vec<_> = (left.into_iter())
-                .filter(|(n, _)| view.is_in_view(*n))
+                .filter(|(n, _)| pane.is_in_view(*n))
                 .map(|(_, key)| key)
                 .collect();
             if !seen.is_empty() {

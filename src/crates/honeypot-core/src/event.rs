@@ -18,12 +18,13 @@ use crate::answered::DeviceRef;
 use crate::code::CodeStart;
 use crate::session::{ContextUse, SessionSettings};
 use crate::{
-    Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DocumentKind, ExecutionId, ExecutionStatus,
+    Actor, AgentRef, AgentRole, AgentRunStatus, DocumentKind, ExecutionId, ExecutionStatus,
     GroupId, HarnessKind, ItemSpec, ItemStatus, LaunchEnd, Progress, ProjectId, RequestId, RunsOn,
     StepId, StepState, TaskId, TokenUsage,
 };
 
 mod account;
+mod agent_review;
 mod background;
 mod batches;
 mod document_questions;
@@ -34,11 +35,16 @@ mod mail;
 mod permission;
 mod point_mark;
 mod points;
+mod project;
 mod repos;
 mod review_seen;
+pub mod team;
 mod update;
 
 pub use account::{AccountSwitched, AgentOutOfCredit, SwitchCause};
+pub use agent_review::{
+    AgentReviewChange, AgentReviewEvent, DecidedRemark, ReviewDone, ReviewStarted,
+};
 pub use background::{
     BackgroundCommand, BackgroundCommandChanged, BackgroundKind, BackgroundStatus,
 };
@@ -60,6 +66,7 @@ pub use points::{
     PlaceLines, PointChange, PointChanged, PointPlace, PointPromise, PointsOrdered, PointsPromised,
     PointsReceived, PointsSending, PointsTo, TaskFollows,
 };
+pub use project::ProjectEvent;
 pub use repos::{WorkMode, WorkspaceRepo, WorktreeRepo};
 pub use review_seen::{OpenChoice, OpenPoints, ReviewSeen};
 pub use update::{TaskUpdate, TaskUpdateKind};
@@ -136,6 +143,9 @@ pub enum TaskEvent {
         replaces: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         place: Option<Box<PointPlace>>,
+        /// The point of the task this one follows that it takes over: see `TaskFollows`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        came_from: Option<u64>,
     },
     /// The human takes back a point nobody took yet. Now `PointChange::Withdrawn`.
     PointRemoved {
@@ -202,6 +212,9 @@ pub enum TaskEvent {
         /// The points to add to the request.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         points: Vec<u64>,
+        /// An agent reviews the work when it is ready.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        agent_review: bool,
         /// The commits to start from; elsewhere, what the copy of this machine is on.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         code: Vec<CodeStart>,
@@ -317,23 +330,14 @@ pub enum TaskEvent {
     },
     BatchClosed(Box<BatchClosed>),
     BatchNoted(BatchNoted),
-}
-
-/// Project journal: its free chats.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ProjectEvent {
-    /// A free chat (§9) was opened: an agent session on the project outside any execution.
-    ChatCreated {
-        chat: ChatId,
-        harness: HarnessKind,
-        model: Option<String>,
-        /// Agent definition the chat runs (`chat` by default).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        agent: Option<String>,
-        /// Title shown in the chat list (the first message, shortened).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        title: Option<String>,
+    AgentReview(AgentReviewEvent),
+    /// The human answered the team offered for this version of a plan. The offer never returns
+    /// for it.
+    TeamAnswered {
+        document: String,
+        version: u32,
+        /// Several agents, or one.
+        start: bool,
     },
 }
 
@@ -352,8 +356,9 @@ pub struct RunOrigin {
 }
 
 impl EventPayload for TaskEvent {
-    /// Version 2: the logbook ([`BatchClosed`], [`BatchNoted`]). Older lines did not change.
-    const SCHEMA_VERSION: u32 = 2;
+    /// Version 2: the logbook ([`BatchClosed`], [`BatchNoted`]). Version 3: the review by an
+    /// agent ([`AgentReviewEvent`]). Older lines did not change.
+    const SCHEMA_VERSION: u32 = 3;
 
     fn upgrade(from: u32, raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
         match from {
@@ -364,12 +369,6 @@ impl EventPayload for TaskEvent {
             }),
         }
     }
-}
-
-impl EventPayload for ProjectEvent {
-    /// Version 2: the tasks left for their own journals ([`TaskEvent`]). Journals of
-    /// version 1 are converted as a whole by the store, not event by event.
-    const SCHEMA_VERSION: u32 = 2;
 }
 
 /// Execution journal.
@@ -718,6 +717,8 @@ pub enum ExecutionEvent {
     GateAnswered(GateAnswered),
     /// The code when an agent started or finished a point.
     PointMarked(PointMark),
+    /// What happens to the agents of a team, beside their work.
+    Team(team::TeamEvent),
     /// Requests nobody will answer any more: their step was cancelled or rewound.
     RequestsWithdrawn {
         requests: Vec<RequestId>,

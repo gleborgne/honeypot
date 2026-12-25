@@ -4,15 +4,17 @@ use honeypot_core::HONEYPOT_MCP_SERVER;
 use honeypot_core::capabilities::codex_tool_switch;
 use serde_json::{Map, Value, json};
 
+use super::no_tools;
 use crate::SessionSpec;
 use crate::acp::session_mcp_servers;
 
 /// How long a tool of HoneyPot may take, in seconds: `ask_human` waits for a person.
 const HONEYPOT_TOOL_TIMEOUT_SEC: u64 = 24 * 60 * 60;
 
-/// Whether the settings of the user must be read first, because the session adds to them.
+/// Whether the settings of the user must be read first, because the session adds to them or
+/// takes some away.
 pub(super) fn adds_to_user_settings(spec: &SessionSpec) -> bool {
-    spec.system_prompt.is_some() || !spec.additional_dirs.is_empty()
+    spec.system_prompt.is_some() || !spec.additional_dirs.is_empty() || no_tools::asked_by(spec)
 }
 
 /// The parameters of `thread/start` and `thread/resume`. `user` is the `config` of
@@ -56,7 +58,16 @@ fn config(spec: &SessionSpec, user: &Value) -> Value {
             config.insert(key.to_owned(), value);
         }
     }
-    if !spec.additional_dirs.is_empty() {
+    let no_tools = no_tools::asked_by(spec);
+    if no_tools {
+        no_tools::take_away(&mut config, user);
+    } else if spec.read_only {
+        // What the sandbox stops, Codex asks for: HoneyPot refuses.
+        config.insert("sandbox_mode".into(), json!("read-only"));
+        config.insert("approval_policy".into(), json!("on-request"));
+        // Else the own reviewer of Codex may say yes in the place of HoneyPot.
+        config.insert("approvals_reviewer".into(), json!("user"));
+    } else if !spec.additional_dirs.is_empty() {
         let mut roots = user["sandbox_workspace_write"]["writable_roots"]
             .as_array()
             .cloned()
@@ -78,7 +89,14 @@ fn config(spec: &SessionSpec, user: &Value) -> Value {
         .filter_map(mcp_server)
         .collect();
     if !servers.is_empty() {
-        config.insert("mcp_servers".into(), Value::Object(servers));
+        let all = config.entry("mcp_servers").or_insert_with(|| json!({}));
+        for (name, mut server) in servers {
+            if no_tools {
+                // The user may have switched off a server of the same name.
+                server["enabled"] = json!(true);
+            }
+            all[name] = server;
+        }
     }
     Value::Object(config)
 }
@@ -141,6 +159,19 @@ mod tests {
                     "features.shell_tool": false,
                 }
             })
+        );
+    }
+
+    #[test]
+    fn a_read_only_session_is_closed_by_the_sandbox() {
+        let spec = SessionSpec {
+            read_only: true,
+            additional_dirs: vec!["/a".into()],
+            ..SessionSpec::default()
+        };
+        assert_eq!(
+            thread(&spec, &Value::Null)["config"],
+            json!({"sandbox_mode": "read-only", "approval_policy": "on-request", "approvals_reviewer": "user"})
         );
     }
 

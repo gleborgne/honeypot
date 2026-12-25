@@ -4,15 +4,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use honeypot_core::checks::ANSWER_LINES;
 use honeypot_core::models::HarnessModels;
-use honeypot_core::{ExecutionEvent, HarnessKind, HumanRequestKind, Progress, TaskUpdate};
+use honeypot_core::{
+    ExecutionEvent, HandBack, HarnessKind, HumanRequestKind, Progress, TaskUpdate,
+};
 
-use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
+use crate::artifacts::{ArtifactScope, is_reserved};
 use crate::checks::run_locked_check;
 use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, read_own_file};
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Question, Scope};
 use crate::execution::mail::{Delivered, NewMail, beside};
+use crate::execution::planned::{self, Asker};
 use crate::execution::team::{Crew, Needs, SpawnSpec, Team, Until, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
 use crate::notes::{self, NoteScope};
@@ -23,7 +27,8 @@ use crate::workspace::Workspace;
 
 use super::{
     AgentId, AgentInfo, AgentStatus, CheckResult, ItemChange, ProfileInfo, RefusedItem, Role,
-    TaskProposal, ToolError, ToolErrorCode, ToolRequest, ToolResponse, VerdictRecord,
+    TaskProposal, ToolError, ToolErrorCode, ToolRequest, ToolResponse, read_only, verdict,
+    verdict::Given,
 };
 
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
@@ -37,17 +42,17 @@ const MAX_CHANGES: usize = 50;
 const ONE_SOURCE: &str = "give exactly one of `content` and `path`";
 
 /// What the engine knows about the caller.
-struct CallerView {
-    info: AgentInfo,
+pub(super) struct CallerView {
+    pub info: AgentInfo,
     slot: Arc<AgentSlot>,
-    scope: Scope,
+    pub scope: Scope,
     workdir: PathBuf,
     workspace: Arc<Workspace>,
     team: Arc<Team>,
     crew: Arc<Crew>,
 }
 
-fn internal(e: impl std::fmt::Display) -> ToolError {
+pub(super) fn internal(e: impl std::fmt::Display) -> ToolError {
     ToolError::new(ToolErrorCode::Internal, e.to_string())
 }
 
@@ -78,6 +83,9 @@ async fn run(
     caller: &CallerView,
     request: ToolRequest,
 ) -> Result<ToolResponse, ToolError> {
+    if ctx.resolved.read_only {
+        read_only::check(&request)?;
+    }
     let me = &caller.info;
     match request {
         ToolRequest::AskHuman { question, options } => {
@@ -408,12 +416,19 @@ async fn run(
                 warning: spawned.warning,
             })
         }
-        ToolRequest::IntegrateWorktree { name } => {
-            let done = worktrees::integrate(ctx, &me.id, name.trim()).await?;
+        ToolRequest::IntegrateWorktree { name, ask_human } => {
+            let asker = Asker {
+                agent: &me.id,
+                step: &me.step,
+                slot: Some(&caller.slot),
+                alone: false,
+            };
+            let merged = planned::integrate(ctx, &asker, name.trim(), ask_human).await?;
             Ok(ToolResponse::Integrated {
-                integrated: done.integrated,
-                branch: done.branch,
-                repos: done.repos,
+                integrated: merged.done.integrated,
+                branch: merged.done.branch,
+                repos: merged.done.repos,
+                advice: merged.advice,
             })
         }
         ToolRequest::CreateWorktree { name, repos, base } => {
@@ -511,6 +526,16 @@ async fn run(
             caller.team.complete();
             Ok(ToolResponse::Ok)
         }
+        ToolRequest::SubmitResult { done, left, risks } => {
+            let said = HandBack {
+                done,
+                left,
+                risks,
+                ..HandBack::default()
+            };
+            ctx.submit_hand_back(me, said)?;
+            Ok(ToolResponse::Ok)
+        }
         ToolRequest::WriteArtifact {
             name,
             content,
@@ -526,31 +551,18 @@ async fn run(
         ToolRequest::SubmitVerdict {
             verdict,
             points,
-            mut criteria,
+            criteria,
             checked,
+            remarks,
         } => {
-            for c in &mut criteria {
-                c.named_by(&ctx.task.success_criteria)?;
-            }
-            let step_local = me
-                .step
-                .as_str()
-                .strip_prefix(caller.scope.prefix.as_str())
-                .unwrap_or(me.step.as_str())
-                .to_owned();
-            let record = VerdictRecord {
+            let given = Given {
                 verdict,
                 points,
                 criteria,
                 checked,
-                agent: me.name.clone(),
-                step: me.step.clone(),
-                step_local,
+                remarks,
             };
-            let json = serde_json::to_vec_pretty(&record).map_err(internal)?;
-            ctx.put_artifact(&caller.scope, &me.step, VERDICT, &json)?;
-            ctx.record_verdict(record);
-            Ok(ToolResponse::Ok)
+            verdict::submit(ctx, caller, given)
         }
         ToolRequest::ProposeTask {
             title,
@@ -695,7 +707,7 @@ async fn run_check(
         command,
         exit_code: out.exit_code,
         success: out.success(),
-        output: out.tail(),
+        output: out.tail_lines(ANSWER_LINES),
     }))
 }
 

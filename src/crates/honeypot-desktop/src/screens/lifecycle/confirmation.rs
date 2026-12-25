@@ -22,6 +22,11 @@ fn confirm_texts(confirm: &Confirm) -> (SharedString, SharedString, SharedString
             tr("ui.calm.confirm.stop_body"),
             tr("ui.calm.confirm.stop_go"),
         ),
+        Confirm::StopTeam => (
+            tr("ui.team.stop.title"),
+            tr("ui.team.stop.body"),
+            tr("ui.team.head.stop"),
+        ),
         Confirm::Rewind { label, .. } => (
             trf(
                 "ui.lifecycle.confirm.rewind_title",
@@ -57,7 +62,7 @@ fn confirmed(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             move |client| client.control(&exec, ControlAction::CancelStep),
             show_error,
         ),
-        Confirm::CancelExecution => run(
+        Confirm::CancelExecution | Confirm::StopTeam => run(
             shell,
             "cancel-execution",
             window,

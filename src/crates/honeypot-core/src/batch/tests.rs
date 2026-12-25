@@ -43,6 +43,13 @@ impl Journal {
         journal
     }
 
+    fn copy(&self) -> Self {
+        Self {
+            run: self.run.clone(),
+            events: self.events.clone(),
+        }
+    }
+
     fn add(&mut self, second: i64, event: ExecutionEvent) {
         self.events.push(EventEnvelope {
             v: 2,
@@ -248,6 +255,10 @@ impl Task {
     }
 
     fn cut(&self, runs: Vec<Journal>, after: Option<i64>) -> Vec<BatchClosed> {
+        self.cut_after(runs, after.map(at))
+    }
+
+    fn cut_after(&self, runs: Vec<Journal>, after: Option<Timestamp>) -> Vec<BatchClosed> {
         let state = TaskState::replay(&self.0);
         let runs: Vec<_> = runs.into_iter().map(|j| (j.run, j.events)).collect();
         let family = Family {
@@ -256,7 +267,7 @@ impl Task {
             runs: &runs,
             asked_chars: ASKED_CHARS,
         };
-        cut(&family, GROUP, after.map(at))
+        cut(&family, GROUP, after)
     }
 }
 
@@ -466,6 +477,58 @@ fn what_is_in_the_logbook_is_never_counted_again() {
     assert_eq!(rest[0].started_at, at(100));
 }
 
+/// The logbook with its first batch, then the run goes on while the clock is an hour back.
+#[test]
+fn work_done_after_the_clock_went_back_is_in_the_logbook() {
+    let mut task = one_run();
+    let mut run = Journal::started("a", 5000, &["dev-1"]);
+    run.writes(5010, "dev-1", "a");
+    run.is(5020, "dev-1", Agent::Succeeded);
+    run.run(5020, Run::Paused);
+    let first = task.cut(vec![run.copy()], None).remove(0);
+    assert_eq!(first.upto, [("a".into(), run.events.len() as u64)].into());
+    task.add(5060, TaskEvent::BatchClosed(Box::new(first.clone())));
+
+    run.told(1400, "dev-1", "And this");
+    run.is(1401, "dev-1", Agent::Running);
+    run.writes(1410, "dev-1", "b");
+    run.writes(1420, "dev-1", "c");
+    task.item(1430, "plan", "i1", "a", ItemStatus::Done);
+    run.is(1440, "dev-1", Agent::Succeeded);
+    let state = TaskState::replay(&task.0);
+    let found = task.cut_after(vec![run.copy()], Some(first.ended_at));
+    let [second] = &found[..] else {
+        panic!("{found:#?}");
+    };
+    assert_eq!(second.asked, ["And this"]);
+    assert_eq!(count(second), Some(2));
+    assert_eq!(second.facts.items.len(), 1);
+    assert!(second.ended_at > first.ended_at);
+
+    // It enters the logbook, and is not found again.
+    task.add(1470, TaskEvent::BatchClosed(Box::new(second.clone())));
+    let after = TaskState::replay(&task.0);
+    assert_eq!(after.logbook.len(), state.logbook.len() + 1);
+    assert_eq!(task.cut_after(vec![run], Some(second.ended_at)), []);
+}
+
+#[test]
+fn a_batch_written_before_it_said_what_it_counts_still_ends_at_its_time() {
+    let mut task = one_run();
+    let mut run = Journal::started("a", 1, &["dev-1"]);
+    run.writes(30, "dev-1", "a");
+    run.review_asked(40, "dev-1");
+    let mut first = task.cut(vec![run.copy()], None).remove(0);
+    first.upto.clear();
+    task.add(80, TaskEvent::BatchClosed(Box::new(first)));
+    run.told(90, "dev-1", "And this");
+    run.is(91, "dev-1", Agent::Running);
+    run.writes(100, "dev-1", "b");
+    run.is(110, "dev-1", Agent::Succeeded);
+    let rest = task.cut(vec![run], Some(40));
+    assert_eq!((rest.len(), count(&rest[0])), (1, Some(1)));
+}
+
 #[test]
 fn two_variants_keep_their_own_facts() {
     let mut task = one_run();
@@ -498,6 +561,7 @@ fn the_points_sent_with_a_launch_are_what_was_asked() {
         review: false,
         replaces: None,
         place: None,
+        came_from: None,
     };
     task.add(2, point("Not sent"));
     task.add(2, point("Bigger title"));
@@ -539,6 +603,7 @@ fn the_points_sent_to_an_agent_are_what_was_asked() {
             review: false,
             replaces: None,
             place: None,
+            came_from: None,
         };
         task.add(2, point);
     }

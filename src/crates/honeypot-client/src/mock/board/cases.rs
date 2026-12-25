@@ -122,6 +122,16 @@ pub(super) fn facts_of(id: &str) -> Facts {
                 ..Facts::default()
             }
         }
+        crate::mock::agent_review::TASK => Facts {
+            said: Some((
+                "dev-1",
+                "La page montre les intervenants. La recherche marche par nom et par société.",
+                9,
+            )),
+            tests: passed(96, 9, 0),
+            files: Some(12),
+            ..Facts::default()
+        },
         _ => Facts::default(),
     }
 }

@@ -18,6 +18,7 @@ use crate::screens::lifecycle::Confirm;
 use crate::service_process::{Failure, ServiceState};
 use crate::tool_setup::Stage;
 use honeypot_client::machine::MachineInfo;
+use honeypot_client::mock::MockTeam;
 use honeypot_client::mock::board::BIG_TASK;
 use honeypot_client::{HarnessHealth, LaunchOptions, ReleaseOutcome, ReleasedLine};
 use honeypot_ui::components::tooltip_body;
@@ -296,6 +297,15 @@ const OWN: &[(&str, &str)] = &[
     // A point noted on lines of code, and one without a task.
     ("points-note", "thread"),
     ("points-note-quick", "thread"),
+    // The team of a task, from the offer to the end.
+    ("team-proposal", "thread"),
+    ("team", "thread"),
+    ("team-failed", "thread"),
+    ("team-supervisor", "thread"),
+    ("team-versions", "thread"),
+    ("team-alone", "thread"),
+    ("team-over", "thread"),
+    ("team-none", "thread"),
     ("thread-simple", "thread"),
     ("thread-done", "thread"),
     ("thread-tabs", "thread"),
@@ -361,10 +371,17 @@ const FINISHED: &str = "t-journal";
 /// A task of the mock not started yet (launched by the launch dialog).
 const TO_DO: &str = "t-sort";
 
+/// The task of the mock several agents work on.
+const TEAM: &str = "t-intervenants";
+
 /// Opens the dialog of a demo, once the shell exists. Does nothing for other names.
 pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
     if STARTUP.contains(&name) {
         crate::screens::onboarding::demo(shell, name, cx);
+        return;
+    }
+    if MockTeam::of_screen(name).is_some() {
+        shell.open_task(&TaskId::from(TEAM), window, cx);
         return;
     }
     if [
@@ -412,6 +429,9 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             if name.ends_with("-branch") {
                 crate::screens::launch_checks::demo_branches(shell, window, cx);
             }
+        }
+        name if name.starts_with("agent-review-") => {
+            crate::screens::agent_review::demo(shell, name, window, cx);
         }
         "thread-machine" => shell.open_task(&TaskId::from(BIG_TASK), window, cx),
         "thread-machine-silent" => {

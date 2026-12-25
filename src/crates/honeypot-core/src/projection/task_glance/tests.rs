@@ -89,6 +89,8 @@ fn published(name: &str, kind: DocumentKind, items: &[&str]) -> TaskEvent {
                 id: (*id).into(),
                 title: format!("Item {id}"),
                 severity: None,
+                waits_for: Vec::new(),
+                files: Vec::new(),
             })
             .collect(),
         execution: None,
@@ -122,6 +124,7 @@ fn point(text: &str) -> TaskEvent {
         review: false,
         replaces: None,
         place: None,
+        came_from: None,
     }
 }
 
@@ -480,6 +483,7 @@ fn sent(document: &str, question: &str, status: AnswerDelivery) -> TaskEvent {
         },
         message: "m1".into(),
         status,
+        moving: false,
     })
 }
 
@@ -543,4 +547,29 @@ fn a_question_also_asked_in_the_conversation_is_only_a_request() {
         (1, Some("Which icons?"))
     );
     assert_eq!(seen("Something else?").count, 2);
+}
+
+#[test]
+fn an_agent_that_talks_again_after_the_end_is_at_work() {
+    let seen = of_run(|j| {
+        j.agent("dev-1", None);
+        j.agent("dev-2", None);
+        j.events.push(ExecutionEvent::StatusChanged {
+            status: ExecutionStatus::Succeeded,
+            reason: None,
+        });
+        j.status("dev-1", AgentRunStatus::Running);
+        j.events.push(ExecutionEvent::HumanRequested {
+            request: "r".into(),
+            step: "build".into(),
+            kind: HumanRequestKind::AskHuman,
+            prompt: "?".into(),
+            agent: Some("dev-1".into()),
+            options: Vec::new(),
+            missing: Vec::new(),
+        });
+    });
+    let agents: Vec<_> = seen.agents.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(agents, ["dev-1"]);
+    assert_eq!(seen.agents[0].wait, Some(WaitReason::Human));
 }

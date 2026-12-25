@@ -117,6 +117,11 @@ pub struct SessionSpec {
     /// Built-in tools available to the agent (availability, not approval).
     #[serde(default)]
     pub tools: ToolSelection,
+    /// The agent only reads. Every connector still asks HoneyPot, which refuses the rest; those
+    /// that can close more do it: the sandbox of Codex, the settings of Claude Code that allow
+    /// a tool without asking.
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 /// A skill to install: a folder holding a `SKILL.md`, copied whole.
@@ -179,6 +184,7 @@ impl Default for SessionSpec {
             skills: Vec::new(),
             mcp_servers: Vec::new(),
             tools: ToolSelection::default(),
+            read_only: false,
         }
     }
 }

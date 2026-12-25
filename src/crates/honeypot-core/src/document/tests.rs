@@ -107,6 +107,7 @@ fn sent(question: &str, status: AnswerDelivery) -> TaskEvent {
         to: agent("dev-1"),
         message: "m1".into(),
         status,
+        moving: false,
     })
 }
 
@@ -121,6 +122,8 @@ fn a_document_keeps_its_items_across_versions() {
         id: id.into(),
         title: title.into(),
         severity: Some("high".into()),
+        waits_for: Vec::new(),
+        files: Vec::new(),
     };
     let updated = |status, by: &Actor, agent: Option<&AgentRef>| TaskEvent::ItemUpdated {
         document: "audit".into(),

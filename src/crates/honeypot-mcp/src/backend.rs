@@ -176,6 +176,12 @@ pub trait ToolBackend: Send + Sync + 'static {
         caller: &CallerIdentity,
         req: CompleteStepRequest,
     ) -> ToolResult<Ack>;
+    /// The short hand-back of an agent to the one that created it.
+    async fn submit_result(
+        &self,
+        caller: &CallerIdentity,
+        req: SubmitResultRequest,
+    ) -> ToolResult<Ack>;
     async fn write_artifact(
         &self,
         caller: &CallerIdentity,

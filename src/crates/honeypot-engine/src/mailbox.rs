@@ -231,6 +231,13 @@ impl Mailbox {
         }
     }
 
+    /// These messages wait until the human calls the agent.
+    pub fn hold(&self, ids: &[String]) {
+        for message in &mut lock(&self.state).waiting {
+            message.hold |= ids.contains(&message.id);
+        }
+    }
+
     /// Messages the agent did not read after all wait again, before the others.
     pub fn put_back(&self, messages: Vec<InboxMessage>) {
         lock(&self.state).waiting.splice(0..0, messages);

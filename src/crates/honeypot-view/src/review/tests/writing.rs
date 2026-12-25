@@ -1,6 +1,7 @@
 //! What two devices write in the same review.
 
 use super::*;
+use honeypot_client::ClientError;
 use honeypot_client::points::DraftSaved;
 use honeypot_core::ReviewDraft;
 
@@ -68,6 +69,69 @@ fn two_versions_wait_for_the_human() {
     assert_eq!(shown.writing.conflict(), None);
     let kept = shown.client.review_draft(&shown.task).unwrap();
     assert_eq!(kept.message, "du PC");
+}
+
+#[test]
+fn a_draft_the_service_refuses_is_said_and_not_sent_again_all_by_itself() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.writing.message = "trop long".into();
+    let draft = shown.writing.to_save().unwrap();
+    let refusal = ClientError::Api {
+        code: "invalid".into(),
+        message: "Too long.".into(),
+    };
+    shown.writing.not_saved(draft, refusal);
+    assert_eq!(shown.writing.to_save(), None);
+    assert!(shown.writing.is_unfinished());
+    let [fr, en] = shown.both(|review| review.writing.failure().unwrap());
+    assert!(
+        (fr.text).starts_with("Ta relecture n'est pas enregistrée."),
+        "{}",
+        fr.text
+    );
+    assert!(en.text.contains("invalid request"), "{}", en.text);
+    // Reading again does not help; the human does.
+    let known = shown.client.review_draft(&shown.task).unwrap();
+    shown.writing.read(known);
+    assert_eq!(shown.writing.to_save(), None);
+    shown.writing.save_again();
+    assert!(shown.writing.to_save().is_some());
+
+    let draft = shown.writing.to_save().unwrap();
+    let refusal = ClientError::Api {
+        code: "invalid".into(),
+        message: "Too long.".into(),
+    };
+    shown.writing.not_saved(draft, refusal);
+    shown.writing.message = "court".into();
+    assert_eq!(shown.writing.failure(), None);
+    save(&mut shown);
+    assert!(!shown.writing.is_unfinished());
+}
+
+#[test]
+fn a_draft_the_service_did_not_get_leaves_at_the_next_read() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.writing.message = "du PC".into();
+    let draft = shown.writing.to_save().unwrap();
+    let lost = ClientError::Unavailable("down".into());
+    shown.writing.not_saved(draft, lost);
+    assert!(shown.writing.failure().is_some());
+    assert_eq!(shown.writing.to_save(), None, "not in a loop");
+    let known = shown.client.review_draft(&shown.task).unwrap();
+    shown.writing.read(known);
+    assert_eq!(shown.writing.failure(), None);
+    save(&mut shown);
+    assert!(shown.writing.is_saved());
+}
+
+#[test]
+fn a_review_only_looked_at_is_not_begun() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.writing = Writing::open(&shown.guide, ReviewDraft::default());
+    assert!(!shown.writing.is_begun());
+    shown.writing.message = "Autre chose".into();
+    assert!(shown.writing.is_begun());
 }
 
 #[test]

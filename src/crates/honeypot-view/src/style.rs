@@ -59,6 +59,9 @@ app_icons! {
     Tests,
     NextBatch,
     InReview,
+    // A review by an agent: ask for one, and the page of the roles.
+    AskReview,
+    Team,
     // Row actions.
     OpenTask,
     Ide,
@@ -96,6 +99,7 @@ app_icons! {
     FileRead,
     FileWrite,
     FileNew,
+    Files,
     Web,
     Tool,
     Home,

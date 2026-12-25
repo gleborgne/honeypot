@@ -106,12 +106,26 @@ impl ResultsClient for HttpClient {
         question: &str,
         reply: &QuestionReply,
     ) -> ClientResult<DocumentDetail> {
+        self.answer_question_seen(task, document, (question, None), reply)
+    }
+
+    fn answer_question_seen(
+        &self,
+        task: &TaskId,
+        document: &str,
+        (question, mark): (&str, Option<&str>),
+        reply: &QuestionReply,
+    ) -> ClientResult<DocumentDetail> {
         let path = format!(
             "{}/questions/{}/answer",
             document_path(task, document),
             segment(question)
         );
-        parse(&self.send(Method::POST, &path, Some(&body(reply)?))?)
+        let mut answer = body(reply)?;
+        if let Some(mark) = mark {
+            answer["mark"] = mark.into();
+        }
+        parse(&self.send(Method::POST, &path, Some(&answer))?)
     }
 
     fn react(&self, task: &TaskId, document: &str, reaction: &Reaction) -> ClientResult<Reacted> {

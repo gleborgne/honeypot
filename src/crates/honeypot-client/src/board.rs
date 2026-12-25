@@ -92,6 +92,9 @@ pub struct BoardTask {
     /// What the task shows from outside (older services: nothing).
     #[serde(default)]
     pub glance: honeypot_core::projection::TaskGlance,
+    /// The last review by an agent. [`Self::column`] already follows it.
+    #[serde(default)]
+    pub agent_review: Option<Box<honeypot_core::agent_review::AgentReview>>,
     /// Only in the answer for one task.
     #[serde(default)]
     pub executions: Vec<TaskRun>,

@@ -10,7 +10,7 @@ mod setting;
 
 pub use choice::{
     ChoiceWords, Created, Destination, Mode, ProjectRow, Shelf, Spot, any_open, created,
-    destination, opening_mode, project_rows, proposed, shelf_trouble, words,
+    destination, opening_mode, opening_reader, project_rows, proposed, shelf_trouble, words,
 };
 pub use setting::{
     GlobalShortcut, KeyRegistry, Setting, SystemRefusal, Tone, refusal_text, setting,

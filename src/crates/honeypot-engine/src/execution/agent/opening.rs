@@ -46,21 +46,17 @@ pub(super) fn after_restart(run: &AgentRun, restart: Restart, inbox: &Mailbox) -
     let prompt = run.prompt.trim_end();
     // What waits for a stopped agent keeps waiting; what a signed-out one left goes first.
     let hold = restart.waiting || restart.unanswered.is_some();
-    inbox.put_back(
-        restart
-            .messages
-            .into_iter()
-            .map(|mut m| {
-                m.hold = hold;
-                m
-            })
-            .collect(),
-    );
+    if hold {
+        inbox.hold(&restart.messages);
+    }
     let Some(session) = restart.session else {
+        let why = restart.again.as_deref().unwrap_or(
+            "You had started this work when the HoneyPot service restarted, and your \
+             conversation is lost.",
+        );
         let note = format!(
-            "## After a restart\n\nYou had started this work when the HoneyPot service \
-             restarted, and your conversation is lost. Look first at what is already done: \
-             files, documents, artifacts.\n{}",
+            "## After a restart\n\n{why} Look first at what is already done: files, documents, \
+             artifacts.\n{}",
             restart.facts
         );
         let work = match restart.unanswered {
@@ -98,6 +94,14 @@ pub(super) fn after_restart(run: &AgentRun, restart: Restart, inbox: &Mailbox) -
             ),
             last_message: None,
         };
+    }
+    if let Some(why) = restart.again {
+        let note = format!("{why}\n{}", restart.facts);
+        return Next::Open(Opening {
+            resume: Some(session),
+            outgoing: Outgoing::text(note.trim_end()).with(inbox.take_call()),
+            last_message: None,
+        });
     }
     let note = format!(
         "{RESTARTED} Your conversation goes on where \

@@ -5,7 +5,7 @@ use gpui_kit::component::input::Textarea;
 use gpui_kit::*;
 
 use super::decide::{self, Asked};
-use super::foot::{frame, settling};
+use super::foot::{frame, is_sending, left, settling};
 use super::screen::{Shown, small_words};
 use super::{close, column};
 use crate::app::Shell;
@@ -87,7 +87,8 @@ fn corrections(
         panel.send.clone(),
         BtnKind::Primary,
     ));
-    let off = !panel.can_send || !shown.can_answer;
+    let busy = is_sending(shell);
+    let off = !panel.can_send || !shown.can_answer || busy;
     let send = if off {
         let why = panel.why.clone().unwrap_or_default();
         let send = disabled_primary(send);
@@ -105,11 +106,17 @@ fn corrections(
         "review-changes-cancel",
         tr("ui.review.cancel_changes"),
         BtnKind::Ghost,
-    ))
-    .on_click(cx.listener(|shell, _, window, cx| {
-        close(shell, window, cx);
-    }));
-    let message = Textarea::new(&shell.review.guided.message).aria_label(panel.placeholder.clone());
+    ));
+    // Once it left, nothing here takes it back.
+    let cancel = match left(shell) {
+        true => disabled(cancel),
+        false => cancel.on_click(cx.listener(|shell, _, window, cx| {
+            close(shell, window, cx);
+        })),
+    };
+    let message = Textarea::new(&shell.review.guided.message)
+        .aria_label(panel.placeholder.clone())
+        .disabled(busy);
     let room = (leaving.is_some() || edits.is_some()).then(|| {
         div()
             .id("review-corrections")

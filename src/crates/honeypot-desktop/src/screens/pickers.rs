@@ -4,7 +4,7 @@
 
 use gpui_kit::*;
 use honeypot_config::{SINGLE_AGENT_PREFIX, single_agent};
-use honeypot_core::ProjectId;
+use honeypot_core::{ProjectId, TeamRole};
 
 use crate::app::Shell;
 use crate::screens::engine_fields::ModelPlace;
@@ -56,6 +56,8 @@ pub enum Menu {
     Terminal(usize),
     /// The models of a harness.
     Models(ModelPlace),
+    /// The model of the nth agent of a team not started yet.
+    TeamModel(usize),
     /// What can be done on a line of the Projects view.
     Tree,
     /// What can be done on all the tasks of a group (`group_actions.rs`).
@@ -71,6 +73,13 @@ pub enum Menu {
     PullRequestLanguage,
     /// The choices of the first-launch guide.
     Guide(GuideMenu),
+    /// The window that asks another agent for a review, and the list of its models
+    /// (`agent_review/ask.rs`).
+    AskReview {
+        models: bool,
+    },
+    /// The model of a role of the team (`roles.rs`).
+    Role(TeamRole),
 }
 
 /// The menus of the page of a document.

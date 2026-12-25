@@ -373,6 +373,9 @@ fn one(point: u64, gesture: &RequestGesture, cut: bool, cx: &mut Context<Shell>)
     let go = move |shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
         judge::act(shell, point, kind, window, cx);
     };
+    if !gesture.enabled {
+        return disabled(button);
+    }
     match gesture.look {
         BtnKind::Primary => cut_notice::writing_main(button, cut, cx, go),
         _ => cut_notice::writing(button, cut, cx, go),
@@ -398,13 +401,16 @@ fn menu(shell: &Shell, point: u64, menu: &[RequestGesture], cx: &mut Context<She
             .map(|gesture| {
                 let kind = gesture.kind;
                 let id = format!("guided-menu-{kind:?}").to_lowercase();
-                pickers::choice_row(
+                let row = pickers::choice_row(
                     SharedString::from(id),
                     gesture.icon,
                     gesture.label.clone(),
                     None,
-                )
-                .on_click(cx.listener(move |shell, _, window, cx| {
+                );
+                if !gesture.enabled {
+                    return disabled(row);
+                }
+                row.on_click(cx.listener(move |shell, _, window, cx| {
                     judge::act(shell, point, kind, window, cx);
                 }))
             })

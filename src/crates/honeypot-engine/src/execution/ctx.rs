@@ -182,9 +182,14 @@ pub(crate) struct ExecutionCtx {
     point_queue: point_marks::PointQueue,
     learned: Mutex<HashMap<String, Learned>>,
     agents: Mutex<BTreeMap<AgentId, AgentEntry>>,
+    /// Messages the human took back from agents that were not registered again yet. Only used
+    /// under the lock of `agents`.
+    taken_back: Mutex<BTreeSet<String>>,
     next_agent: AtomicU64,
     verdicts: Mutex<Vec<(u64, VerdictRecord)>>,
     verdict_counter: AtomicU64,
+    /// Wrong answers of a reviewer.
+    wrong_answers: AtomicU64,
     claims: Mutex<BTreeMap<String, BTreeSet<AgentId>>>,
     loop_exits: Mutex<HashSet<StepId>>,
     feedback_target: Mutex<Option<StepId>>,
@@ -235,9 +240,11 @@ impl ExecutionCtx {
             point_queue: point_marks::PointQueue::default(),
             learned: Mutex::new(HashMap::new()),
             agents: Mutex::new(BTreeMap::new()),
+            taken_back: Mutex::default(),
             next_agent: AtomicU64::new(1),
             verdicts: Mutex::new(Vec::new()),
             verdict_counter: AtomicU64::new(0),
+            wrong_answers: AtomicU64::new(0),
             claims: Mutex::new(BTreeMap::new()),
             loop_exits: Mutex::new(HashSet::new()),
             feedback_target: Mutex::new(None),

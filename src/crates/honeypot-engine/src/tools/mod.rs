@@ -14,13 +14,17 @@
 mod api;
 mod error;
 mod ops;
+mod read_only;
 mod records;
+mod remarks;
 mod request;
 mod response;
 #[cfg(test)]
 mod tests;
+mod verdict;
 
 pub(crate) use ops::dispatch;
+pub(crate) use read_only::hidden as hidden_from_readers;
 
 pub use api::EngineTools;
 pub use error::{ToolError, ToolErrorCode};

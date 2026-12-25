@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::{SignedDuration, Timestamp};
 
+use super::clock::Counted;
 use super::facts::{Span, facts};
 use super::{BatchId, BatchOutcome, LAST_WORDS_CHARS, MAX_ASKED, Quote, cut_text};
 use crate::event::BatchClosed;
@@ -40,17 +41,20 @@ pub fn cut(family: &Family, group: SignedDuration, after: Option<Timestamp>) -> 
     let Some((main, _)) = family.runs.first() else {
         return Vec::new();
     };
+    let counted = Counted::until(family, after);
     let mut cutter = Cutter {
         family,
         main,
         after,
+        task: counted.task(family.task),
+        upto: BTreeMap::new(),
         runs: BTreeMap::new(),
         open: None,
         asked: Vec::new(),
         out: Vec::new(),
     };
     let mut last: Option<Timestamp> = None;
-    for (at, run, envelope) in in_order(family.runs) {
+    for (at, run, envelope) in in_order(family.runs, counted) {
         if let Some(last) = last {
             let counted = after.is_some_and(|after| last <= after && at > after);
             if counted || at.duration_since(last) >= group {
@@ -72,15 +76,16 @@ type Entry<'a> = (
     &'a EventEnvelope<ExecutionEvent>,
 );
 
-/// Every event by time. A clock set back never changes the order inside a journal.
-fn in_order(runs: &[(ExecutionId, Vec<EventEnvelope<ExecutionEvent>>)]) -> Vec<Entry<'_>> {
+/// Every event by time. A clock set back never changes the order inside a journal, nor puts back
+/// new work among what is counted.
+fn in_order<'a>(
+    runs: &'a [(ExecutionId, Vec<EventEnvelope<ExecutionEvent>>)],
+    counted: Counted,
+) -> Vec<Entry<'a>> {
     let mut all: Vec<Entry> = Vec::new();
     for (run, events) in runs {
-        let mut at = Timestamp::MIN;
-        for envelope in events {
-            at = at.max(envelope.ts);
-            all.push((at, run, envelope));
-        }
+        let events = counted.run(run, events);
+        all.extend(events.map(|(at, envelope)| (at, run, envelope)));
     }
     all.sort_by_key(|(at, ..)| *at);
     all
@@ -114,6 +119,10 @@ struct Cutter<'a> {
     family: &'a Family<'a>,
     main: &'a ExecutionId,
     after: Option<Timestamp>,
+    /// What the agents did in the task.
+    task: Vec<(Timestamp, &'a EventEnvelope<TaskEvent>)>,
+    /// The last event read of each run.
+    upto: BTreeMap<ExecutionId, u64>,
     runs: BTreeMap<ExecutionId, ExecutionState>,
     open: Option<Open>,
     /// Those of the open batch, else of the last one.
@@ -129,7 +138,15 @@ impl Cutter<'_> {
         envelope: &EventEnvelope<ExecutionEvent>,
     ) {
         let state = self.runs.entry(run.clone()).or_default();
-        state.apply(envelope);
+        if at == envelope.ts {
+            state.apply(envelope);
+        } else {
+            state.apply(&EventEnvelope {
+                ts: at,
+                ..envelope.clone()
+            });
+        }
+        self.upto.insert(run.clone(), envelope.seq);
         let words = self.words(run, envelope);
         let begins = words.is_some();
         if self.open.is_none() && (begins || self.work() == Work::Works) {
@@ -300,7 +317,7 @@ impl Cutter<'_> {
         };
         let family = self.family;
         self.out.push(BatchClosed {
-            facts: facts(&self.runs, &open.agents, family.record, family.task, span),
+            facts: facts(&self.runs, &open.agents, family.record, &self.task, span),
             batch: open.id,
             number: 0,
             asked: self.asked(),
@@ -308,6 +325,7 @@ impl Cutter<'_> {
             ended_at: at,
             outcome: self.outcome(),
             last_words: open.said,
+            upto: self.upto.clone(),
         });
     }
 

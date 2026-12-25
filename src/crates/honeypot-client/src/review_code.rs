@@ -1,7 +1,7 @@
 //! The code behind a review (spec §8 "Reviewing the result"): what was changed by hand while it
 //! waits, and what changed since the last review.
 
-use honeypot_core::{ExecutionId, RepoEdits, RequestId, ReviewNote};
+use honeypot_core::{ExecutionId, RepoEdits, RequestId, ReviewNote, TaskId};
 use jiff::Timestamp;
 use reqwest::Method;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::api;
 use crate::cache::CachedClient;
 use crate::http::{HttpClient, segment};
-use crate::{ClientError, ClientResult, DiffData};
+use crate::{ClientError, ClientResult, DiffData, ReviewView, ServiceClient};
 
 /// `GET /executions/{e}/review`.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -115,6 +115,12 @@ pub trait ReviewClient {
         let _ = execution;
         Err(ClientError::NotFound("review".into()))
     }
+
+    /// The review with its code and its changes read together, now: never what was read before.
+    fn review_now(&self, task: &TaskId) -> ClientResult<ReviewView> {
+        let _ = task;
+        Err(ClientError::NotFound("review".into()))
+    }
 }
 
 impl ReviewClient for HttpClient {
@@ -123,11 +129,19 @@ impl ReviewClient for HttpClient {
         let text = self.send(Method::GET, &path, None)?;
         read(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
     }
+
+    fn review_now(&self, task: &TaskId) -> ClientResult<ReviewView> {
+        self.review(task)
+    }
 }
 
 impl ReviewClient for CachedClient {
     fn review_code(&self, execution: &ExecutionId) -> ClientResult<ReviewCode> {
         self.inner().review_code(execution)
+    }
+
+    fn review_now(&self, task: &TaskId) -> ClientResult<ReviewView> {
+        self.read_review_now(task)
     }
 }
 

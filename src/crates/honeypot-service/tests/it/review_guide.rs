@@ -298,6 +298,134 @@ async fn a_second_review_asks_only_for_what_moved() {
     );
 }
 
+/// What the human said they saw, for the last round of a point.
+async fn seen_of(r: &Reviewed, point: u64) -> Value {
+    let point = crate::points_sending::point(&r.s, point).await;
+    let round = point["rounds"].as_array().unwrap().last().unwrap().clone();
+    round["opinion"]["seen"].clone()
+}
+
+/// A client that knows the id of a commit gets nothing out of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_code_of_another_branch_is_never_compared() {
+    let r = reviewed(&["Menu"]).await;
+    r.does(r.ids[0], "menu.ts", "open\n").await;
+    r.completes().await;
+    let other = {
+        let repo = &r.env.repo;
+        git(repo, &["checkout", "-q", "-b", "other"]);
+        std::fs::write(repo.join("menu.ts"), "secret\n").unwrap();
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-q", "-m", "Other work"]);
+        let mut show = std::process::Command::new("git");
+        let out = show.args(["rev-parse", "HEAD"]).current_dir(repo).output();
+        String::from_utf8(out.unwrap().stdout).unwrap()
+    };
+    let other = other.trim();
+    let guide = r.guide().await;
+    assert_eq!(of(&guide, r.ids[0])["state"], "to_check");
+    for query in [
+        vec![("from", other)],
+        vec![
+            (
+                "from",
+                of(&guide, r.ids[0])["repos"][0]["from"].as_str().unwrap(),
+            ),
+            ("to", other),
+        ],
+    ] {
+        let (status, diff) = r.diff(&query).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{diff}");
+        assert_eq!(diff["error"]["code"], "code_gone", "{diff}");
+    }
+
+    let judge = format!("/{}/judge", r.ids[0]);
+    let good = json!({ "good": true, "seen": format!("{other}.none") });
+    let (status, error) = at(&r.s, Method::POST, &judge, Some(good)).await;
+    assert_eq!(status, StatusCode::OK, "{error}");
+    assert_eq!(seen_of(&r, r.ids[0]).await, Value::Null);
+    let guide = r.guide().await;
+    let point = of(&guide, r.ids[0]);
+    assert_eq!(point["state"], "to_check", "{guide}");
+    assert!(!point.to_string().contains(other), "{point}");
+
+    // The one of the review is kept, whatever changed since.
+    let path = format!("/executions/{}/review", r.s.run);
+    let shown = r.s.service.get(&path).await["revision"].clone();
+    r.write("menu.ts", "closed\n");
+    let good = json!({ "good": true, "seen": shown });
+    let (status, error) = at(&r.s, Method::POST, &judge, Some(good)).await;
+    assert_eq!(status, StatusCode::OK, "{error}");
+    assert_eq!(seen_of(&r, r.ids[0]).await, shown);
+    let guide = r.guide().await;
+    let since = &of(&guide, r.ids[0])["since_agreed"][0];
+    assert_eq!(paths(&since["files"]), ["menu.ts"], "{guide}");
+    let ends = [
+        ("from", since["from"].as_str().unwrap()),
+        ("to", since["to"].as_str().unwrap()),
+    ];
+    let (status, diff) = r.diff(&ends).await;
+    assert_eq!(status, StatusCode::OK, "{diff}");
+    assert!(diff.as_str().unwrap().contains("+closed"), "{diff}");
+}
+
+/// Good, then its file changed: the approval is about the code of now.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_approval_agrees_again_to_what_changed() {
+    let mut r = reviewed(&["One", "Two", "Three"]).await;
+    for (n, point) in r.ids.iter().enumerate() {
+        r.does(*point, &format!("src/{n}.ts"), "first\n").await;
+    }
+    r.completes().await;
+    let (stays, touched, again) = (r.ids[0], r.ids[1], r.ids[2]);
+    r.judge(stays, true, None).await;
+    r.judge(touched, true, Some("Nice")).await;
+    r.judge(again, false, Some("still open")).await;
+    r.sends_back(json!({})).await;
+    r.does(again, "src/2.ts", "second\n").await;
+    r.write("src/1.ts", "changed\n");
+    r.completes().await;
+    let (agreed, before) = (seen_of(&r, stays).await, seen_of(&r, touched).await);
+
+    let guide = r.guide().await;
+    assert_eq!(of(&guide, touched)["state"], "to_check", "{guide}");
+    let request = guide["request"].as_str().unwrap();
+    let path = format!("/executions/{}/requests/{request}/answer", r.s.run);
+    let body = json!({ "kind": "approve" });
+    let (status, decided) = r.s.service.call(Method::POST, &path, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    assert_eq!(decided, json!({ "accepted": 2 }));
+    assert_eq!(seen_of(&r, stays).await, agreed, "nobody asked again");
+    let now = seen_of(&r, touched).await;
+    assert!(now.is_string() && now != before, "{now}");
+    assert_eq!(now, seen_of(&r, again).await);
+    let point = crate::points_sending::point(&r.s, touched).await;
+    assert_eq!(point["rounds"][0]["opinion"]["note"], "Nice", "{point}");
+}
+
+/// Git waits for a program of the project: the other commands of the task do not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reading_the_code_holds_nobody_back() {
+    let r = reviewed(&["Menu"]).await;
+    r.does(r.ids[0], "menu.ts", "open\n").await;
+    git(&r.dir(), &["config", "filter.slow.clean", "sleep 40"]);
+    r.write(".gitattributes", "slow.txt filter=slow\n");
+    r.write("slow.txt", "slow\n");
+    let judged = std::sync::atomic::AtomicBool::new(false);
+    let judge = async {
+        r.judge(r.ids[0], true, None).await;
+        judged.store(true, std::sync::atomic::Ordering::SeqCst);
+    };
+    let other = async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        add(&r.s.service, &r.s.task, "Bigger logo", None).await;
+        assert!(!judged.load(std::sync::atomic::Ordering::SeqCst));
+    };
+    let _ = tokio::join!(judge, other);
+    // Nothing says what they had before them.
+    assert_eq!(seen_of(&r, r.ids[0]).await, Value::Null);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_review_without_points_shows_the_files() {
     let r = reviewed(&[]).await;

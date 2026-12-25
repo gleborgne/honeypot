@@ -99,6 +99,20 @@ impl std::fmt::Debug for ExecutionHandle {
 }
 
 impl ExecutionHandle {
+    pub(super) fn new(
+        id: ExecutionId,
+        project: ProjectId,
+        ctx: Arc<ExecutionCtx>,
+        join: JoinHandle<ExecutionOutcome>,
+    ) -> Self {
+        Self {
+            id,
+            project,
+            ctx,
+            join,
+        }
+    }
+
     pub fn id(&self) -> &ExecutionId {
         &self.id
     }

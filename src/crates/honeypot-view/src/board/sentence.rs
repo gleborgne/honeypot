@@ -19,8 +19,10 @@ use super::request::decision_text;
 use super::results::last_result;
 use super::scene::{agent_name, at_words, forgotten_points, is_held_by_you};
 use super::{Group, Row, Scene, Tone, at_work};
+use crate::agent_review::{self, Standing};
 use crate::request_summary::{irreversible, permission_question};
-use crate::viewmodel;
+use crate::team::team_sentence;
+use crate::viewmodel::{self, quick_review};
 
 /// The agent spoke this long after the last result: what it says is fresher.
 const RESULT_KEEPS_MINUTES: i64 = 10;
@@ -101,8 +103,24 @@ pub fn sentence(row: &Row, scene: &Scene<'_>) -> Say {
     if task.closed_at.is_some() || task.status.is_none() || cancelled {
         return unstarted_or_closed(row);
     }
+    if let Some((standing, phrase)) = agent_review::told(task, row.decision.as_ref()) {
+        let (kind, mood) = match standing {
+            Standing::Running => (SayKind::Action, Mood::Plain),
+            _ => (SayKind::Decision, Mood::Yours),
+        };
+        return Say {
+            mood,
+            ..Say::plain(kind, phrase)
+        };
+    }
     if let Some(decision) = row.decision.as_ref().filter(|_| is_held_by_you(row)) {
-        return decision_say(decision);
+        return match team_sentence(task, decision) {
+            Some(text) => Say {
+                mood: Mood::Yours,
+                ..Say::plain(SayKind::Decision, text)
+            },
+            None => decision_say(decision),
+        };
     }
     let finished = matches!(row.group, Group::DoneToday | Group::DoneEarlier);
     if !finished && let Some(alert) = alert(task, scene) {
@@ -222,7 +240,10 @@ fn decision_say(decision: &Decision) -> Say {
                     let short = join(tr("ui.glance.review.approved"));
                     (join_summary(&short, summary), short)
                 }
-                (None, _) => (join_summary(&ask, summary), ask.clone()),
+                (None, _) => {
+                    let short = quick_review(None).notice().map_or(ask.clone(), join);
+                    (join_summary(&short, summary), short)
+                }
             }
         }
         _ => {

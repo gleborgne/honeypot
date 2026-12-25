@@ -59,7 +59,7 @@ pub(super) async fn gate_step(
     };
     loop {
         ctx.set_step(id, StepState::WaitingHuman, None)?;
-        ctx.wait_at_gate(id).map_err(Halt::Fatal)?;
+        ctx.wait_at_gate(id).await.map_err(Halt::Fatal)?;
         let question = Question {
             kind,
             prompt: prompt.clone(),
@@ -96,7 +96,7 @@ pub(super) async fn gate_step(
                             if ctx.rollback_blocked() {
                                 tracing::warn!(execution = %ctx.id, step = %id, "rollback refused: other executions share the branch");
                             } else {
-                                ctx.restore(&target_id).map_err(Halt::Fatal)?;
+                                ctx.restore_settled(&target_id).await.map_err(Halt::Fatal)?;
                             }
                         }
                         ctx.set_feedback_target(target_id);

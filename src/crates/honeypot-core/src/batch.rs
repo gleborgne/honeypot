@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::projection::{FileCount, Said, TestResult};
 use crate::{DocumentKind, ExecutionId};
 
+mod clock;
 mod cut;
 mod facts;
 mod marks;

@@ -265,6 +265,23 @@ fn bare(task: &str, asked: &str, agent: &str, words: &str, ended: i64) -> Logboo
     }])
 }
 
+/// The work an agent reviews: finished nine minutes ago, noted, its tests run after the last
+/// change.
+pub(super) fn reviewed(task: &str) -> Logbook {
+    let now = "La page montre les intervenants. La recherche marche par nom et par société.";
+    logbook(vec![BatchEntry {
+        facts: BatchFacts {
+            files: files(4, true, 9),
+            tests: tests(96, 0, 9),
+            agents: lines(&["Dev"]),
+            ..BatchFacts::default()
+        },
+        last_words: said(task, ("dev-1", "Dev"), now, 9),
+        note: note(Actor::Concierge, 9, [&[], &[], &[]], now),
+        ..entry(task, 2, "ajoute la recherche", (81, 9))
+    }])
+}
+
 /// Older batches are not given, and a file nobody uses is left.
 fn long() -> Logbook {
     let task = "t-journal";

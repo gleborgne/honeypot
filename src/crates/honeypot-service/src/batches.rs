@@ -7,10 +7,11 @@
 //! ([`crate::folder_marks`]). The note of a batch is asked for afterwards
 //! ([`crate::task_concierge::batch_closed`]); nothing here waits for it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use honeypot_config::review_run::REVIEW_RUN;
 use honeypot_core::batch::{ASKED_CHARS, Family, Move, at_rest, cut, moves};
 use honeypot_core::projection::{BatchEntry, TaskState};
 use honeypot_core::{
@@ -119,6 +120,10 @@ pub(crate) fn on_execution_event(core: &Arc<Core>, execution: &ExecutionId) {
     let Ok(runtime) = core.task(&exec.task) else {
         return;
     };
+    if exec.orchestration == REVIEW_RUN {
+        // Not work of the task.
+        return;
+    }
     let main = runtime.read(|s| s.main_run(execution));
     let family = family_of(&runtime, &main);
     let quiet = |run| core.read_exec(run, |state| at_rest([state])) != Some(false);
@@ -196,13 +201,17 @@ fn try_close(
     let folders = Folders::of(core, record, &family);
     let mut moves = journals.moves();
     let new = moves.last().is_some_and(|m| after.is_none_or(|a| m.at > a));
-    if look && new && folder_marks::wanted(core, &runtime, main, &folders, &moves) {
+    let read = look && new && folder_marks::wanted(core, &runtime, main, &folders, &moves);
+    if read {
         folder_marks::read_now(core, &runtime, main, &folders);
         // The agents may have gone on meanwhile.
         journals = Journals::read(&runtime, main)?;
         moves = journals.moves();
     }
     let mut found = journals.cut(core.batches.grouped(), after, ASKED_CHARS);
+    if read {
+        still_grouping(&mut found, core.batches.grouped(), Timestamp::now());
+    }
     if let [only] = found.as_mut_slice() {
         count_exactly(core, task, &journals.state, only);
     }
@@ -237,6 +246,12 @@ fn try_close(
     Ok(last)
 }
 
+/// Git took its time, and a batch may have ended meanwhile: what comes next within `group` still
+/// belongs to it. Its own events bring the next look.
+fn still_grouping(found: &mut Vec<BatchClosed>, group: SignedDuration, now: Timestamp) {
+    found.pop_if(|last| now.duration_since(last.ended_at) < group);
+}
+
 /// The files nobody published, each in the batch that last wrote it. A folder that cannot be read
 /// takes nothing from the entry.
 fn add_orphans(core: &Core, task: &TaskId, main: &ExecutionId, found: &mut [BatchClosed]) {
@@ -253,6 +268,32 @@ fn add_orphans(core: &Core, task: &TaskId, main: &ExecutionId, found: &mut [Batc
             batch.facts.orphans.push(path);
         }
     }
+}
+
+/// What the repositories of `main` held before its last batch, by name. `None` when it is not
+/// known. Reads the journals and Git.
+pub(crate) fn before_last(
+    core: &Core,
+    task: &TaskId,
+    main: &ExecutionId,
+) -> Option<BTreeMap<String, String>> {
+    let runtime = core.task(task).ok()?;
+    let journals = Journals::read(&runtime, main)
+        .inspect_err(|e| tracing::warn!(%task, error = %e.message, "reading the last batch"))
+        .ok()?;
+    let state = &journals.state;
+    let after = state.batches_until.get(main).copied();
+    let open = journals.cut(core.batches.grouped(), after, 0).pop();
+    let started = open.map(|b| b.started_at).or_else(|| {
+        let mut closed = state.logbook.iter().rev();
+        closed
+            .find(|e| e.batch.execution() == *main)
+            .map(|e| e.started_at)
+    })?;
+    let folders = Folders::of(core, state.record.as_ref()?, &family_of(&runtime, main));
+    let moves = journals.moves();
+    let of_main = (main, &folders);
+    folder_marks::before(core, &runtime, of_main, &journals.runs, &moves, started)
 }
 
 fn moved(moves: &[Move], batch: &BatchClosed) -> bool {
@@ -406,4 +447,36 @@ fn close_late(core: &Arc<Core>, task: &TaskId, main: &ExecutionId, look: bool) {
 
 pub(crate) fn unknown_batch(batch: &BatchId) -> ApiError {
     ApiError::not_found("unknown_batch", format!("no batch {batch} in the logbook"))
+}
+
+#[cfg(test)]
+mod tests {
+    use honeypot_core::batch::{BatchFacts, BatchOutcome};
+
+    use super::*;
+
+    #[test]
+    fn a_batch_that_ended_while_git_was_read_waits_for_what_comes_next() {
+        let start: Timestamp = "2026-01-05T10:00:00Z".parse().unwrap();
+        let at = |seconds| start + SignedDuration::from_secs(seconds);
+        let batch = |seq, end| BatchClosed {
+            batch: BatchId::new(&"20260105-100000-run0".into(), seq),
+            number: 0,
+            asked: Vec::new(),
+            started_at: start,
+            ended_at: at(end),
+            outcome: BatchOutcome::Ended,
+            facts: BatchFacts::default(),
+            last_words: None,
+            upto: Default::default(),
+        };
+        let group = SignedDuration::from_secs(60);
+        let mut found = vec![batch(1, 10), batch(9, 100)];
+        still_grouping(&mut found, group, at(130));
+        assert_eq!(found, [batch(1, 10)]);
+
+        let mut over = vec![batch(1, 10), batch(9, 100)];
+        still_grouping(&mut over, group, at(160));
+        assert_eq!(over.len(), 2);
+    }
 }

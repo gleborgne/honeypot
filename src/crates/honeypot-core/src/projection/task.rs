@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     BatchEntry, OpenSending, Projection, Standing, TASK_POINTS, TaskPoint, WithdrawnPoint,
 };
+use crate::agent_review::{AgentReview, PastReview};
 use crate::code::CodeStart;
 use crate::document::Publication;
 use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
@@ -51,6 +52,18 @@ pub struct TaskState {
     /// By run of the human: the end of its last batch. Nothing before enters the logbook again.
     #[serde(default)]
     pub batches_until: BTreeMap<ExecutionId, Timestamp>,
+    /// What the human answered to the team offered from a plan, by document.
+    #[serde(default)]
+    pub team_answers: BTreeMap<String, TeamAnswer>,
+}
+
+/// The last answer to an offer of several agents. A newer version of the plan is offered again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamAnswer {
+    pub version: u32,
+    /// Several agents, or one.
+    pub start: bool,
+    pub at: Timestamp,
 }
 
 /// A message of the human the concierge has not settled yet.
@@ -84,6 +97,8 @@ pub struct ScheduledLaunch {
     pub end: Option<LaunchEnd>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent_review: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub code: Vec<CodeStart>,
     pub scheduled_at: Timestamp,
@@ -122,6 +137,15 @@ pub struct TaskRecord {
     /// When the human closed the task (§8); `None` while it is open.
     #[serde(default)]
     pub closed_at: Option<Timestamp>,
+    /// The last review by an agent, running or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_review: Option<AgentReview>,
+    /// Every review by an agent, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_reviews: Vec<PastReview>,
+    /// The run an agent reviews as soon as its work is ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_review_asked: Option<ExecutionId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -278,8 +302,12 @@ impl TaskState {
 
 impl Projection for TaskState {
     type Event = TaskEvent;
-    /// Version 9: the number, the rounds and the place of a point.
-    const STATE_VERSION: u32 = 9;
+    /// Version 10: the review by an agent. Version 11: the answers to the teams offered.
+    /// Version 12: an agent that comes late changes nothing to a point, and a question knows its
+    /// run.
+    /// Version 13: the answers on their way to another agent, where a point comes from, and the
+    /// promise of a point meant for the review.
+    const STATE_VERSION: u32 = 13;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -312,6 +340,9 @@ impl Projection for TaskState {
                     created_at: ts,
                     updated_at: ts,
                     closed_at: None,
+                    agent_review: None,
+                    agent_reviews: Vec::new(),
+                    agent_review_asked: None,
                 });
             }
             TaskEvent::PointAdded {
@@ -319,10 +350,13 @@ impl Projection for TaskState {
                 review,
                 replaces,
                 place,
+                came_from,
             } => {
                 if let Some(record) = self.record.as_mut() {
                     let place = place.as_deref();
-                    record.write_point(envelope.seq, ts, text, *review, *replaces, place);
+                    let point =
+                        record.write_point(envelope.seq, ts, text, *review, *replaces, place);
+                    point.came_from = point.came_from.or(*came_from);
                 }
             }
             TaskEvent::PointRemoved { id } => self.remove_point(ts, *id),
@@ -430,6 +464,7 @@ impl Projection for TaskState {
                 repos,
                 end,
                 points,
+                agent_review,
                 code,
             } => {
                 let record = self.record.as_ref();
@@ -440,6 +475,7 @@ impl Projection for TaskState {
                     repos: repos.clone(),
                     end: end.clone(),
                     points: record.map_or_else(Vec::new, |r| r.point_ids(points)),
+                    agent_review: *agent_review,
                     code: code.clone(),
                     scheduled_at: ts,
                 });
@@ -555,6 +591,10 @@ impl Projection for TaskState {
                 note,
                 agent,
             } => {
+                let record = self.record.as_ref();
+                if record.is_some_and(|r| r.is_too_late(document, item, by)) {
+                    return;
+                }
                 if let Some(point) = self.point_named(document, item) {
                     point.update(ts, by, *status, note.as_ref(), agent.as_ref());
                 } else if let Some(record) = self.item_mut(document, item) {
@@ -573,6 +613,23 @@ impl Projection for TaskState {
             }
             TaskEvent::BatchClosed(closed) => self.batch_closed(closed),
             TaskEvent::BatchNoted(noted) => self.batch_noted(noted, ts),
+            TaskEvent::AgentReview(event) => {
+                if let Some(record) = self.record.as_mut() {
+                    record.agent_review_changed(ts, event);
+                }
+            }
+            TaskEvent::TeamAnswered {
+                document,
+                version,
+                start,
+            } => {
+                let answer = TeamAnswer {
+                    version: *version,
+                    start: *start,
+                    at: ts,
+                };
+                self.team_answers.insert(document.clone(), answer);
+            }
         }
     }
 }

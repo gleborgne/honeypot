@@ -36,36 +36,28 @@ fn ended(line: &str, output: &str, code: i64) -> Option<(bool, Option<u32>, Opti
 fn test_commands_are_known_however_they_are_written() {
     for (line, expected) in [
         ("cargo test", "cargo test"),
-        ("cargo +nightly test -p core", "cargo +nightly test -p core"),
-        ("RUST_BACKTRACE=1 cargo t -q", "cargo t -q"),
+        ("cargo +nightly test -p core", "cargo test"),
+        ("RUST_BACKTRACE=1 cargo t -q", "cargo test"),
         ("cd src && cargo test 2>&1", "cargo test"),
-        ("env CI=1 timeout 60 pytest -x", "pytest -x"),
+        ("env CI=1 timeout 60 pytest -x", "pytest"),
         ("cargo nextest run", "cargo nextest run"),
         ("npm test", "npm test"),
-        (
-            "npm --prefix web run test:unit",
-            "npm --prefix web run test:unit",
-        ),
-        (
-            "pnpm --filter app vitest run",
-            "pnpm --filter app vitest run",
-        ),
-        ("yarn workspace app test", "yarn workspace app test"),
-        ("npx --yes jest src", "npx --yes jest src"),
-        ("python -m pytest tests", "python -m pytest tests"),
+        ("npm --prefix web run test:unit", "npm run test:unit"),
+        ("pnpm --filter app vitest run", "pnpm vitest"),
+        ("yarn workspace app test", "yarn test"),
+        ("npx --yes jest src", "npx jest"),
+        ("python -m pytest tests", "python -m pytest"),
         ("uv run pytest", "uv run pytest"),
-        ("dotnet test App.sln", "dotnet test App.sln"),
-        ("go test ./...", "go test ./..."),
-        ("./node_modules/.bin/vitest run", "vitest run"),
+        ("dotnet test App.sln", "dotnet test"),
+        ("go test ./...", "go test"),
+        ("go test -args -token=PRIVATE", "go test"),
+        ("./node_modules/.bin/vitest run", "vitest"),
         ("bash -lc 'cd a && cargo test'", "cargo test"),
         (
             "cd \"$(git rev-parse --show-toplevel)\" && cargo test",
             "cargo test",
         ),
-        (
-            "cargo test -p a && cargo test -p b",
-            "cargo test -p a && cargo test -p b",
-        ),
+        ("cargo test -p a && cargo test -p b", "cargo test"),
         ("# all of them\ncargo test", "cargo test"),
     ] {
         assert_eq!(name(line).as_deref(), Some(expected), "{line}");
@@ -108,7 +100,7 @@ fn powershell_is_read_its_way() {
         seen("$env:CI = '1'; & \"C:\\Program Files\\dotnet\\dotnet.exe\" test"),
         both("dotnet test")
     );
-    assert_eq!(seen("cargo test `\n  -p core"), both("cargo test -p core"));
+    assert_eq!(seen("cargo test `\n  -p core"), both("cargo test"));
     assert_eq!(
         seen("cargo test 2>&1 | Select-Object -Last 20"),
         Some(("cargo test".to_owned(), Exit::Hidden))
@@ -248,6 +240,35 @@ fn an_output_that_was_cut_is_not_counted() {
     let cut = format!("{CARGO_OK}\n[…]");
     assert_eq!(ended("cargo test", &cut, 0), Some((true, None, None)));
     assert_eq!(ended("cargo test || true", &cut, 0), None);
+}
+
+#[test]
+fn a_check_of_the_project_that_hides_its_failure_did_not_pass() {
+    let check = SeenCheck::of_project("unit", &[("unit", "cargo test || true")]);
+    let outcome = check.told(true, CARGO_FAILED);
+    assert!(!outcome.passed);
+    assert_eq!(outcome.failed, Some(2));
+    assert!(check.told(true, CARGO_OK).passed);
+}
+
+#[test]
+fn the_last_lines_of_a_check_are_not_counted() {
+    let check = SeenCheck::of_project("unit", &[]);
+    assert!(check.told(true, CARGO_OK).count.is_some());
+    let cut = format!("[... 12 earlier lines omitted ...]\n{CARGO_OK}");
+    let outcome = check.told(true, &cut);
+    assert_eq!((outcome.passed, outcome.count), (true, None));
+    // An answer of an older journal does not say that it was cut.
+    let lines = ANSWER_LINES - CARGO_OK.lines().count();
+    let cut = format!("{}{CARGO_OK}", "test a ... ok\n".repeat(lines));
+    assert_eq!(check.told(true, &cut).count, None);
+}
+
+#[test]
+fn two_commands_with_other_arguments_are_two_checks() {
+    let (one, other) = (seen("go test ./a").unwrap(), seen("go test ./b").unwrap());
+    assert_eq!(one.name, other.name);
+    assert_ne!(one.key, other.key);
 }
 
 #[test]

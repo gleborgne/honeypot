@@ -30,9 +30,11 @@ use crate::error::{ApiError, ApiResult};
 
 pub mod decision;
 pub mod guide;
+pub(in crate::api) mod issued;
 mod request_diff;
 mod words;
 
+pub use issued::Issued;
 pub use words::Words;
 
 #[derive(Serialize)]
@@ -109,6 +111,9 @@ pub async fn get(
     };
     let shared = gate.as_ref().is_some_and(|gate| gate.shared);
     let revision = gate.as_ref().map(|gate| gate.edits.revision.clone());
+    if let Some(revision) = &revision {
+        core.issued.note_revision(&exec.task, revision);
+    }
     let hand_edits = gate.map(|gate| gate.edits.repos).unwrap_or_default();
     Ok(Json(ReviewView {
         request: asked.map(|(request, _)| request),
@@ -239,7 +244,7 @@ impl Compared {
             }
             // Closing the task removes the checkpoints: nothing left to compare with.
             if let Some(base) = &base
-                && git.resolve(base).map_err(ApiError::internal)?.is_none()
+                && !git.holds_tree(base).map_err(ApiError::internal)?
             {
                 return Err(ApiError::conflict(
                     "diff_gone",
@@ -285,6 +290,18 @@ pub(super) async fn diff_of(
 ) -> ApiResult<String> {
     let run = Compared::new(id, exec, st);
     blocking(move || run.diff(|_| None)).await
+}
+
+/// All the changes of a run, or those since `bases` (what each repository held, by name).
+/// Reads Git: off the async threads.
+pub(super) fn changes_of(
+    id: &ExecutionId,
+    exec: &ExecRef,
+    st: &ExecutionState,
+    bases: Option<&BTreeMap<String, String>>,
+) -> ApiResult<String> {
+    let run = Compared::new(id, exec, st);
+    run.diff(|place| bases?.get(&place.repo).cloned())
 }
 
 /// The changes since the last review, whose code is `marks`.

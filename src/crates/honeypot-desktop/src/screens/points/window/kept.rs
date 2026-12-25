@@ -8,6 +8,7 @@ use honeypot_core::TaskId;
 
 use super::{Draft, NoteWindow};
 use crate::prefs::{self, NoteDraft};
+use honeypot_view::points::For;
 use honeypot_view::quick_note::Mode;
 
 /// Between two writings while the human types.
@@ -21,6 +22,10 @@ pub(super) fn last_run() -> Option<Draft> {
             false => Mode::Point,
         },
         task: kept.task.map(TaskId::from),
+        keep: match kept.private {
+            true => For::Me,
+            false => For::Task,
+        },
         spot: None,
         text: kept.text,
         pictures: Vec::new(),
@@ -34,6 +39,7 @@ pub(super) fn write(draft: Option<&Draft>) {
         text: draft.text.clone(),
         new_task: draft.mode == Mode::Task,
         task: draft.task.as_ref().map(ToString::to_string),
+        private: draft.keep == For::Me,
     }));
 }
 

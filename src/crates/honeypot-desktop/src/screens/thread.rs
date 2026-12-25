@@ -11,6 +11,7 @@ use honeypot_core::{AgentRef, TaskId};
 
 use crate::app::Shell;
 use crate::prefs;
+use crate::screens::agent_review;
 use crate::screens::pickers::Menu;
 use crate::screens::points;
 use crate::screens::side_edge;
@@ -69,6 +70,7 @@ mod page_parts;
 mod panes;
 mod points_places;
 mod reading;
+mod review_page;
 mod search_bar;
 mod side_rows;
 mod spoken;
@@ -79,6 +81,12 @@ mod talk;
 mod task_item;
 mod task_list;
 mod task_rail;
+mod team_cards;
+mod team_compare;
+mod team_offer;
+mod team_page;
+mod team_state;
+mod team_timeline;
 mod terminal;
 mod terminal_mouse;
 mod terminal_screen;
@@ -128,7 +136,8 @@ pub fn reload(shell: &mut Shell) {
     if let Some(documents) = shell.store.keep(client.documents(&task)) {
         st.documents = documents;
     }
-    let visible: Vec<Tab> = st.tabs().visible().cloned().collect();
+    team_state::read(shell, client.as_ref(), &task);
+    let visible: Vec<Tab> = shell.thread.tabs().visible().cloned().collect();
     for tab in visible {
         let st = &mut shell.thread;
         match &tab {
@@ -157,7 +166,8 @@ pub fn reload(shell: &mut Shell) {
             }
             Tab::Document(name) => document_state::read(shell, &task, &tab, name),
             Tab::File { place, path } => file_page::read(shell, &task, &tab, place, path),
-            Tab::Terminal { .. } => {}
+            // The team is read whatever is on screen: its tab comes when it is over.
+            Tab::Team | Tab::Terminal { .. } => {}
         }
     }
     if let Some(places) = shell.store.keep(client.places(&task)) {
@@ -190,6 +200,21 @@ fn write_to(shell: &mut Shell, agent: &AgentRef, window: &mut Window, cx: &mut C
     }
 }
 
+/// The conversation of the open task, when its review took its place.
+fn show_talk(shell: &mut Shell, cx: &mut Context<Shell>) {
+    if let Some(task) = shell.thread.task.clone() {
+        agent_review::show_talk(shell, &task, true, cx);
+    }
+}
+
+/// The review of the open task: its agent has no conversation to open.
+fn show_review(shell: &mut Shell, cx: &mut Context<Shell>) {
+    open_tab(shell, Tab::Home, cx);
+    if let Some(task) = shell.thread.task.clone() {
+        agent_review::show_talk(shell, &task, false, cx);
+    }
+}
+
 /// Opens the first page of the task on what was asked.
 pub fn open_description(shell: &mut Shell, cx: &mut Context<Shell>) {
     open_tab(shell, Tab::Home, cx);
@@ -201,6 +226,7 @@ pub fn open_description(shell: &mut Shell, cx: &mut Context<Shell>) {
     // its end, which is the request too.
     page.side_scroll
         .scroll_to_top_of_item(home_status::Place::REQUEST);
+    show_talk(shell, cx);
     reload(shell);
 }
 

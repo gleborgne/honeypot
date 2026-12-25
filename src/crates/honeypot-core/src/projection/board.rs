@@ -91,9 +91,8 @@ impl TaskBoard {
         status_of: impl Fn(&ExecutionId) -> Option<ExecutionStatus>,
     ) -> Option<KanbanColumn> {
         let record = self.tasks.get(task)?;
-        Some(KanbanColumn::from_execution(
-            record.current_status(status_of),
-        ))
+        let runs = KanbanColumn::from_execution(record.current_status(status_of));
+        Some(record.column_with_review(runs))
     }
 
     /// Rank of `task` in the To-do column: its place in [`ProjectState::todo_order`],

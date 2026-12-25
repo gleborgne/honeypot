@@ -145,6 +145,9 @@ impl ServiceClient for MockClient {
         card.steps_done = 0;
         card.minutes = Some(0);
         card.badges.clear();
+        let project = card.project.clone();
+        s.agent_review.at_launch(&project, options.agent_review);
+        s.agent_review.stop(task);
         let points = s.points.entry(task.clone()).or_default();
         points.launch(&options.points, &exec_id(task.as_str()));
         s.changed();
@@ -417,6 +420,7 @@ impl ServiceClient for MockClient {
             code,
         };
         drop(s);
+        let view = super::agent_review::code::review_view(view);
         Ok(self.guide_review(task, view))
     }
 
@@ -614,6 +618,7 @@ impl MockClient {
         let decision = s.decisions.remove(pos);
         remote::note(&mut s.answers, request, &answer.answer);
         s.board.answered(&decision, &answer);
+        s.agent_review.stop(&decision.task);
         if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
             if let Answer::AcceptProposal(edits) = answer.answer {
                 let id = TaskId::from(format!("t-new-{}", s.next_id));

@@ -34,6 +34,8 @@ pub(crate) type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub(crate) enum Halt {
     /// Stopped by a human (abort, rejected review).
     Cancelled(String),
+    /// A run that asks nobody what to do next.
+    Failed(String),
     /// The engine itself failed (journal, disk).
     Fatal(EngineError),
 }
@@ -47,7 +49,7 @@ impl From<EngineError> for Halt {
 impl Halt {
     fn reason(&self) -> String {
         match self {
-            Self::Cancelled(r) => r.clone(),
+            Self::Cancelled(r) | Self::Failed(r) => r.clone(),
             Self::Fatal(e) => e.to_string(),
         }
     }
@@ -126,7 +128,7 @@ pub(crate) async fn drive_from(ctx: Arc<ExecutionCtx>, start: usize) -> Executio
         Err(halt) => (ExecutionStatus::Failed, Some(halt.reason())),
     };
     ctx.shutdown_agents().await;
-    ctx.settle_point_marks();
+    ctx.settle_point_marks().await;
     ctx.tell_the_other_runs();
     if let Err(e) = ctx.set_status(status, reason.clone()) {
         tracing::error!(execution = %ctx.id, error = %e, "cannot journal the final status");

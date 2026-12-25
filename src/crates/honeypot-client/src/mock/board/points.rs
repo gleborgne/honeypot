@@ -229,6 +229,7 @@ impl Points {
             review,
             replaces: None,
             place: place.map(Box::new),
+            came_from: None,
         };
         self.write(at, added)
     }
@@ -322,6 +323,21 @@ impl Points {
     pub(in crate::mock) fn launch(&mut self, ids: &[u64], run: &ExecutionId) {
         let ids = self.with_promised(ids, PointPromise::NextBatch);
         self.submitted(Timestamp::now(), ids, run);
+    }
+
+    /// A run took these points and answered them all.
+    pub(in crate::mock) fn answered(&mut self, ids: &[u64], run: &ExecutionId) {
+        let now = Timestamp::now();
+        self.submitted(now, ids.to_vec(), run);
+        for id in ids {
+            self.says(
+                now,
+                *id,
+                (run, "dev-1"),
+                ItemStatus::Done,
+                "Corrigé, avec un test.",
+            );
+        }
     }
 
     /// The human asks for corrections with these points.

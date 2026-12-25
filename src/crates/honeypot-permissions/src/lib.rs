@@ -29,6 +29,7 @@ pub mod commands;
 pub mod folders;
 pub mod launches;
 pub mod learning;
+pub mod read_only;
 pub mod risks;
 
 use std::path::{Component, Path, PathBuf};

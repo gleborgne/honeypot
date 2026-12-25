@@ -151,6 +151,21 @@ pub(in crate::api) fn with_promised(
     all
 }
 
+/// Gives the points to the agent that leads the work. `false`: nobody works. The caller holds the
+/// gate of the task.
+pub(in crate::api) fn give_to_lead(
+    core: &Core,
+    task: &TaskId,
+    record: &TaskRecord,
+    ids: &[u64],
+) -> ApiResult<bool> {
+    let Some(to) = recipient(core, record) else {
+        return Ok(false);
+    };
+    give(core, task, &chosen(core, record, ids)?, &to)?;
+    Ok(true)
+}
+
 /// The caller holds the gate of the task.
 fn give(core: &Core, task: &TaskId, points: &[&TaskPoint], to: &AgentRef) -> ApiResult<()> {
     let runtime = core.task(task)?;

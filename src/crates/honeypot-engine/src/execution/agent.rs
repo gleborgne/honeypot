@@ -38,7 +38,7 @@ use super::team::Team;
 pub use afterword::Left;
 pub(crate) use outputs::adopt_bare;
 pub(crate) use setup::{TokenGuard, skill_sources};
-pub(crate) use steps::{agent_step, run_sub_agent, supervised_step};
+pub(crate) use steps::{PARENT_ENDED, agent_step, run_sub_agent, supervised_step};
 pub(crate) use turn::{STOP_TURN_LIMIT, until};
 
 use opening::Opening;
@@ -78,6 +78,12 @@ pub(crate) struct Trace {
     error: Mutex<Option<String>>,
     /// Its last message before a talk.
     report: Mutex<Option<String>>,
+}
+
+impl Trace {
+    pub fn last_session(&self) -> (Option<String>, Option<QuotaKey>) {
+        (lock(&self.session).clone(), lock(&self.account).clone())
+    }
 }
 
 /// The one reminder an agent gets when it stops before the end of its work.
@@ -220,6 +226,13 @@ async fn play(
             humans,
         } = exhausted;
         let kind = run.agent.harness;
+        if ctx.resolved.read_only {
+            // A review does not wait for hours: the human asks for it again when they want.
+            return Ok(AgentOutcome::Failed(format!(
+                "nothing is left of {}",
+                account.label()
+            )));
+        }
         let scheduler = &ctx.services.scheduler;
         match run.agent.fallback.as_deref().cloned() {
             Some(fallback) => {
@@ -231,7 +244,7 @@ async fn play(
                 if let Some(step) = restore
                     && !ctx.rollback_blocked()
                 {
-                    ctx.restore(step)?;
+                    ctx.restore_settled(step).await?;
                 }
                 ctx.set_step(
                     &run.step,
@@ -265,7 +278,7 @@ async fn play(
                 if let Some(step) = restore
                     && !ctx.rollback_blocked()
                 {
-                    ctx.restore(step)?;
+                    ctx.restore_settled(step).await?;
                 }
             }
         }

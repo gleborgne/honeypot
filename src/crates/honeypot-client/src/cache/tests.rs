@@ -45,6 +45,17 @@ fn writes_go_through_and_invalidate() {
 }
 
 #[test]
+fn a_review_read_now_is_the_one_the_next_readers_get() {
+    let mock = Arc::new(MockClient::new());
+    let cached = CachedClient::new(Arc::clone(&mock) as Arc<dyn ServiceClient>);
+    let task = TaskId::from("t-theme");
+    assert_eq!(cached.review(&task), Err(ClientError::Loading));
+    let now = cached.review_now(&task).unwrap();
+    assert_eq!(now, mock.review(&task).unwrap());
+    assert_eq!(cached.review(&task).unwrap(), now);
+}
+
+#[test]
 fn errors_are_kept_and_retried() {
     let cached = CachedClient::new(Arc::new(MockDown(true.into())));
     let events = cached.subscribe();
@@ -112,7 +123,10 @@ impl VisitClient for MockDown {}
 impl ResultsClient for MockDown {}
 impl crate::PointsClient for MockDown {}
 impl crate::GuideClient for MockDown {}
+impl crate::TeamClient for MockDown {}
 impl LogbookClient for MockDown {}
+impl crate::AgentReviewClient for MockDown {}
+impl crate::RolesClient for MockDown {}
 impl crate::accounts::AccountsClient for MockDown {}
 impl ServiceClient for MockDown {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {

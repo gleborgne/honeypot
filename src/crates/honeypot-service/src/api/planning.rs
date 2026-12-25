@@ -127,6 +127,9 @@ pub struct ScheduleBody {
     /// The commits to start from, as for a launch now.
     #[serde(default)]
     code: Vec<CodeStart>,
+    /// As for a launch now: kept for the next launches of the project.
+    #[serde(default)]
+    agent_review: Option<bool>,
 }
 
 /// Plans the launch of a task (replaces a previous plan).
@@ -181,8 +184,12 @@ pub async fn schedule(
             end: body.end,
             points,
             code: body.code,
+            agent_review: body.agent_review == Some(true),
         },
     )?;
+    if let Some(on) = body.agent_review {
+        super::settings::remember_review(core, &project, on)?;
+    }
     Ok(Json(view_of(core, &task)?))
 }
 
@@ -249,6 +256,7 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
                 plan.end.clone(),
                 plan.points.clone(),
                 plan.code.clone(),
+                plan.agent_review,
             );
             match launch(Arc::clone(core), project.clone(), task.clone(), body).await {
                 Ok((id, _, _)) => {

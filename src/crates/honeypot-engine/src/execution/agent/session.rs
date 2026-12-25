@@ -154,6 +154,7 @@ fn spec_of(
         skills: skill_sources(&run.agent),
         mcp_servers: run.agent.mcp_servers.clone(),
         tools: run.agent.tools.clone(),
+        read_only: ctx.resolved.read_only,
     }
 }
 
@@ -389,6 +390,15 @@ pub(super) async fn play_sessions(
                 unanswered,
                 last_message,
             } => {
+                if ctx.resolved.read_only {
+                    ctx.append(ExecutionEvent::AgentSignedOut {
+                        step: run.step.clone(),
+                        agent: run.id.to_string(),
+                        text: String::new(),
+                        attachments: Vec::new(),
+                    })?;
+                    return Ok(Attempt::Failed(format!("{kind} is signed out")));
+                }
                 let outgoing = signed_out(ctx, run, inbox, &account, sign_ins, unanswered).await?;
                 Next::Open(Opening {
                     resume: session,

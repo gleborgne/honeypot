@@ -1,5 +1,5 @@
 //! The Configuration section (DESIGN.md "Navigation"): a sub-navigation on the left, then one of
-//! the pages: projects (`settings.rs`), agents (`agents.rs`), orchestrations
+//! the pages: projects (`settings.rs`), agents (`agents.rs`), the model of each role (`roles.rs`), orchestrations
 //! (`orchestrations.rs`), free chats (`chats.rs`), the accounts (`accounts.rs`), this machine (`global_settings.rs`), the
 //! other ones (`machines.rs`), the dictation (`dictation.rs`), the
 //! look of the app (`appearance.rs`) and the concierge (`concierge.rs`). This module only draws the sub-navigation around the page.
@@ -15,7 +15,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::chat_layout::config_nav_width;
 
 /// A page of the section: `(element id, label key, icon, route)`.
-const PAGES: [(&str, &str, AppIcon, ConfigPage); 12] = [
+const PAGES: [(&str, &str, AppIcon, ConfigPage); 13] = [
     (
         "config-projects",
         "ui.settings.tab.projects",
@@ -27,6 +27,12 @@ const PAGES: [(&str, &str, AppIcon, ConfigPage); 12] = [
         "ui.nav.agents",
         AppIcon::Agent,
         ConfigPage::Agents,
+    ),
+    (
+        "config-roles",
+        "ui.roles.title",
+        AppIcon::Team,
+        ConfigPage::Roles,
     ),
     (
         "config-orchestrations",
@@ -94,6 +100,7 @@ const PAGES: [(&str, &str, AppIcon, ConfigPage); 12] = [
 enum ConfigPage {
     Projects,
     Agents,
+    Roles,
     Orchestrations,
     Chats,
     Accounts,
@@ -111,6 +118,7 @@ impl ConfigPage {
         match self {
             Self::Projects => Route::Settings,
             Self::Agents => Route::Agents,
+            Self::Roles => Route::Roles,
             Self::Orchestrations => Route::Orchestrations,
             Self::Chats => Route::Chats,
             Self::Accounts => Route::Accounts,

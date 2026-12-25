@@ -17,7 +17,7 @@ mod cases;
 mod client;
 mod conversations;
 mod documents;
-mod glance;
+pub(super) mod glance;
 mod many;
 mod points;
 mod pulse;
@@ -25,7 +25,7 @@ mod results;
 mod tasks;
 mod thread;
 
-pub(super) use agents::{LOT_4, LOT_5, LOT_6, sessions};
+pub(super) use agents::{LOT_4, LOT_5, LOT_6, sessions, sessions_of};
 use agents::{big_agents, runs_of};
 pub(super) use conversations::sample_agent_chats;
 use documents::{count, outcome, sample_documents, sample_notes};
@@ -122,6 +122,13 @@ impl Demo {
                 withdrawn: false,
             },
         );
+    }
+}
+
+impl Demo {
+    /// A document of another task than [`BIG_TASK`].
+    pub(super) fn add_document(&mut self, task: TaskId, document: DocumentDetail) {
+        self.results.documents.push((task, document));
     }
 }
 

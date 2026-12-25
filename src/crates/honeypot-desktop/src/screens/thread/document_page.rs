@@ -6,7 +6,6 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use gpui_kit::*;
 use jiff::Timestamp;
 
-use super::document_state::MenuFocus;
 use super::file_editor;
 use super::page_parts::PAGE_SIDE;
 use super::{
@@ -15,6 +14,7 @@ use super::{
 };
 use crate::app::Shell;
 use crate::screens::cut_notice::{named, open_is_quiet, writing_icon};
+use crate::screens::menu_keys::MenuFocus;
 use crate::screens::pickers::{DocumentMenu, Menu, below, menu_box, menu_row, menu_title, toggle};
 use honeypot_client::board::DocumentDetail;
 use honeypot_ui::components::*;
@@ -232,37 +232,11 @@ fn opens(
     }))
 }
 
-/// Arrows go from line to line, Escape gives the keyboard back to the button.
 fn menu_keys(shell: &Shell, tab: &Tab, list: Stateful<Div>, cx: &Context<Shell>) -> Stateful<Div> {
-    let Some(focus) = shell.thread.page(tab).paper.menu.clone() else {
-        return list;
-    };
-    let MenuFocus {
-        list: lines,
-        button,
-        ..
-    } = focus;
-    let list = list.track_focus(&lines);
-    list.on_key_down(cx.listener(move |_, event: &KeyDownEvent, window, cx| {
-        let before = window.focused(cx);
-        match event.keystroke.key.as_str() {
-            "down" => window.focus_next(cx),
-            "up" => window.focus_prev(cx),
-            _ => return,
-        }
-        // The first and the last line are the ends: the keyboard stays in the menu.
-        if let Some(before) = before.filter(|_| !lines.contains_focused(window, cx)) {
-            window.focus(&before, cx);
-        }
-        cx.stop_propagation();
-    }))
-    .on_action(
-        cx.listener(move |shell, _: &crate::app::CloseDialog, window, cx| {
-            shell.open_menu = None;
-            window.focus(&button, cx);
-            cx.notify();
-        }),
-    )
+    match &shell.thread.page(tab).paper.menu {
+        Some(focus) => focus.list(list, cx),
+        None => list,
+    }
 }
 
 /// "Version 3", and the list of the others.

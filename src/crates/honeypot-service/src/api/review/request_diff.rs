@@ -6,7 +6,7 @@ use honeypot_engine::marks::Place;
 use honeypot_git::Repo;
 use honeypot_workspace::point_marks::{is_of_run, tree_now};
 
-use super::Compared;
+use super::{Compared, issued};
 use crate::core::{Core, ExecRef};
 use crate::error::{ApiError, ApiResult};
 
@@ -94,6 +94,12 @@ pub fn text(
     for rev in [Some(&asked.from), asked.to.as_ref()].into_iter().flatten() {
         if !runs.iter().any(|run| is_of_run(run.as_str(), rev)) {
             return Err(invalid(format!("`{rev}` is not a snapshot of this task")));
+        }
+        // The id of an object says nothing of where it comes from: only those the guide gave are
+        // compared.
+        let bare = rev.bytes().all(|b| b.is_ascii_hexdigit());
+        if bare && !record.is_some_and(|record| issued::knows(core, &exec.task, record, rev)) {
+            return Err(gone());
         }
     }
     let run = Compared::new(id, exec, state);

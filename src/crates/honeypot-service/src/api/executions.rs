@@ -233,6 +233,16 @@ pub struct StartBody {
     /// the others start from what their copy is on.
     #[serde(default)]
     code: Vec<CodeStart>,
+    /// Ask for one review by an agent once there is something to read. Kept for the next launches
+    /// of the project; absent = no review, and what is kept stays.
+    #[serde(default)]
+    agent_review: Option<bool>,
+    /// Worktree mode: the work to go on from, by name of repository. Never from a client.
+    #[serde(skip)]
+    pub(super) work: BTreeMap<String, String>,
+    /// What the human answered to the team offered for a plan.
+    #[serde(skip)]
+    pub(super) team: Option<super::team::Answer>,
 }
 
 /// `null` is the default of the harness.
@@ -273,6 +283,7 @@ impl StartBody {
         end: Option<LaunchEnd>,
         points: Vec<u64>,
         code: Vec<CodeStart>,
+        agent_review: bool,
     ) -> Self {
         Self {
             points,
@@ -283,7 +294,24 @@ impl StartBody {
             end,
             revision: None,
             code,
+            agent_review: Some(agent_review),
+            work: BTreeMap::new(),
+            team: None,
         }
+    }
+
+    /// Keeps the model and the effort of an agent that worked alone.
+    pub(super) fn like(&mut self, run: &ResolvedOrchestration) {
+        let alone = honeypot_config::single_agent(&run.root.name).is_some();
+        self.engine = run.root.steps.iter().filter(|_| alone).find_map(|step| {
+            let ResolvedStep::Agent(step) = step else {
+                return None;
+            };
+            Some(EngineBody {
+                model: step.agent.model.clone(),
+                effort: step.agent.effort.clone(),
+            })
+        });
     }
 }
 
@@ -295,6 +323,9 @@ pub async fn start(
     let core = Arc::clone(&state.core);
     let project = path.run_project(path.find(&*path.board(&core)?)?)?;
     let task = path.task;
+    if let Some(on) = body.agent_review {
+        super::settings::remember_review(&core, &project, on)?;
+    }
     // To its end, even when whoever asked hangs up: half a launch would leave a run nobody knows.
     let launched = tokio::spawn(launch(Arc::clone(&core), project, task, body));
     let (id, exec, state_now) = launched.await.map_err(ApiError::internal)??;
@@ -347,6 +378,10 @@ pub(crate) async fn launch(
     if let Some(engine) = body.engine {
         engine.apply(&mut resolved)?;
     }
+    let mut plan = String::new();
+    if let Some(team) = &body.team {
+        team.apply(&core, (&task, record), &mut resolved, &mut plan)?;
+    }
     let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
     let resolved = preflight::confirmed(
         &core,
@@ -356,8 +391,11 @@ pub(crate) async fn launch(
         body.end.as_ref(),
     )
     .await?;
-    let commits = code::bring(&core, &resolved, mode, body.repos.as_deref(), &body.code).await?;
+    let mut commits =
+        code::bring(&core, &resolved, mode, body.repos.as_deref(), &body.code).await?;
+    commits.extend(body.work);
     let mut spec = task_spec(&task, record, None);
+    spec.description.push_str(&plan);
     // What waits for an agent of an interrupted run leaves with this one instead.
     super::points::reclaim(&core, &task)?;
     let board = core.board();
@@ -367,10 +405,15 @@ pub(crate) async fn launch(
         .ok_or_else(|| super::unknown_task(&task))?;
     let next = PointPromise::NextBatch;
     let points = super::points::with_promised(&core, record, &body.points, next);
-    let intent = if points.is_empty() {
+    let planned = pstate.scheduled.contains_key(&task);
+    // A plan too leaves once, whatever stops the service: with or without points.
+    let intent = if points.is_empty() && !planned {
         None
     } else {
-        let points = super::points::append(&core, record, &points, &mut spec.description)?;
+        let points = match points.is_empty() {
+            true => points,
+            false => super::points::append(&core, record, &points, &mut spec.description)?,
+        };
         let to = PointsTo::Launch {
             project: project.clone(),
             orchestration: body.orchestration.clone(),
@@ -390,7 +433,12 @@ pub(crate) async fn launch(
         origin: None,
     };
     let started = start_locked(&core, run).await;
-    if let Some(intent) = &intent {
+    // The plan first: once the intention is closed, nothing says any more that it was launched.
+    let unplanned = match &started {
+        Ok((run, _, _)) if planned => super::points::unplanned(&core, &task, run),
+        _ => true,
+    };
+    if let Some(intent) = intent.as_ref().filter(|_| unplanned) {
         let run = started.as_ref().ok().map(|(id, _, _)| id);
         super::points::closed(&core, &task, intent, run);
     }
@@ -398,16 +446,11 @@ pub(crate) async fn launch(
         EngineError::UnknownRepo(_) => ApiError::from(e),
         other => ApiError::invalid("start_failed", other.to_string()),
     })?;
-    if pstate.scheduled.contains_key(&task) {
-        let unscheduled = core.append_task(
-            &task,
-            TaskEvent::LaunchUnscheduled {
-                reason: Some(format!("started as {}", started.0)),
-            },
-        );
-        if let Err(e) = unscheduled {
-            tracing::error!(task = %task, error = %e, "cannot journal the end of a planned launch");
-        }
+    if body.agent_review == Some(true) {
+        super::agent_review::ask(&core, &task, &started.0);
+    }
+    if let Some(team) = &body.team {
+        team.note(&core, &task);
     }
     Ok(started)
 }

@@ -50,9 +50,8 @@ impl Activity {
             | "stop_agent" | "report_progress" | "publish_document" | "update_item"
             | "update_items" | "write_note" | "claim_file" | "release_file" | "create_worktree"
             | "integrate_worktree" | "start_run" | "propose_task" | "submit_verdict"
-            | "complete_step" | "write_artifact" | "todowrite" | "taskcreate" | "taskupdate" => {
-                Self::Coordinating
-            }
+            | "complete_step" | "submit_result" | "write_artifact" | "todowrite" | "taskcreate"
+            | "taskupdate" => Self::Coordinating,
             _ => Self::Unknown,
         }
     }
@@ -494,7 +493,7 @@ impl ExecutionState {
     /// still.
     pub fn agent_wait(&self, id: &str) -> Option<AgentWait> {
         let track = self.agents.get(id)?;
-        if !track.status.is_live() || self.is_finished() {
+        if !track.status.is_live() {
             return None;
         }
         let wait = |reason, since| {

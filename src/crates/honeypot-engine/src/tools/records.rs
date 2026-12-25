@@ -2,8 +2,9 @@
 
 use std::fmt;
 
+use honeypot_core::agent_review::Remark;
 use honeypot_core::review_guide::PointVerdict;
-use honeypot_core::{AgentMailSent, ExecutionId, HarnessKind, Progress, StepId};
+use honeypot_core::{AgentMailSent, ExecutionId, HandBack, HarnessKind, Progress, StepId};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -146,6 +147,9 @@ pub struct VerdictRecord {
     /// What the agent thinks of the points of the human. Never the opinion of the human.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checked: Vec<PointVerdict>,
+    /// What is wrong, the gravest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remarks: Vec<Remark>,
     /// Name of the agent that gave it.
     pub agent: String,
     /// Step (journal id) and local id of the step, as written in its YAML.
@@ -165,6 +169,9 @@ pub struct SubAgentResult {
     pub message: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+    /// What it handed back in a few lines, with what HoneyPot saw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hand_back: Option<HandBack>,
 }
 
 impl SubAgentResult {
@@ -175,6 +182,7 @@ impl SubAgentResult {
             succeeded: false,
             message: None,
             error: Some(error),
+            hand_back: None,
         }
     }
 }

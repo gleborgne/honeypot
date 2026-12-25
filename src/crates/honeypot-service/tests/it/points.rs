@@ -26,7 +26,7 @@ steps:
 
 /// The service dies, and the journal loses everything from the first event `from` accepts: what
 /// is on disk when the power goes between two lines.
-pub fn cut(journal: &Path, from: impl Fn(&Value) -> bool) {
+pub fn cut(journal: &Path, mut from: impl FnMut(&Value) -> bool) {
     let text = std::fs::read_to_string(journal).unwrap();
     let mut kept = String::new();
     let mut found = false;
@@ -150,16 +150,7 @@ async fn a_stop_after_a_planned_launch_does_not_launch_it_again() {
     add(&service, &task, "Blue button", None).await;
     add(&service, &task, "Left out", None).await;
     let first = id(&points(&service, &task).await[0]);
-    let plan =
-        json!({ "at": "2020-01-01T00:00:00Z", "orchestration": ORCHESTRATION, "points": [first] });
-    let path = format!("/projects/{PROJECT}/tasks/{task}/schedule");
-    let (status, body) = service.call(Method::PUT, &path, Some(plan)).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let run = wait_for("the planned launch", || async {
-        runs(&service, &task).await.first().cloned()
-    })
-    .await;
-    service.wait_for_status(&run, "waiting_review").await;
+    let run = planned(&service, &task, &[first]).await;
     service.crash();
     cut(&env.task_folder(&task).events(), is_sent);
 
@@ -168,6 +159,52 @@ async fn a_stop_after_a_planned_launch_does_not_launch_it_again() {
     assert_eq!(view["scheduled"], Value::Null, "{view}");
     sent_once(&service, &task, first, &run).await;
     service.shutdown();
+}
+
+/// Plans a launch that is already due; its run, once it waits for the human.
+async fn planned(service: &Running, task: &str, points: &[u64]) -> String {
+    let plan =
+        json!({ "at": "2020-01-01T00:00:00Z", "orchestration": ORCHESTRATION, "points": points });
+    let path = format!("/projects/{PROJECT}/tasks/{task}/schedule");
+    let (status, body) = service.call(Method::PUT, &path, Some(plan)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let run = wait_for("the planned launch", || async {
+        runs(service, task).await.first().cloned()
+    })
+    .await;
+    service.wait_for_status(&run, "waiting_review").await;
+    run
+}
+
+/// The service stops between the run and the end of the plan: with points, or without any.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plan_the_service_could_not_drop_is_never_launched_twice() {
+    let is_dropped = |event: &Value| event["type"] == "launch_unscheduled";
+    for with_points in [true, false] {
+        for lost in [is_dropped as fn(&Value) -> bool, is_run] {
+            let env = Env::new();
+            let service = env.start();
+            let task = service.new_task("Points tonight").await;
+            add(&service, &task, "Blue button", None).await;
+            add(&service, &task, "Left out", None).await;
+            let first = id(&points(&service, &task).await[0]);
+            let given = if with_points { vec![first] } else { vec![] };
+            let run = planned(&service, &task, &given).await;
+            service.crash();
+            cut(&env.task_folder(&task).events(), lost);
+
+            let service = env.start();
+            // Long enough for a plan that is due to start.
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            assert_eq!(runs(&service, &task).await, [run.as_str()]);
+            let view = service.get(&format!("/tasks/{task}")).await;
+            assert_eq!(view["scheduled"], Value::Null, "{view}");
+            let sent = points(&service, &task).await[0]["submitted"].clone();
+            let expected = with_points.then_some(run.as_str());
+            assert_eq!(sent, json!(expected));
+            service.shutdown();
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

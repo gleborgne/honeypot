@@ -13,13 +13,13 @@ use honeypot_core::projection::{
 use honeypot_core::review_guide::points_of;
 use honeypot_core::{
     ExecutionId, ExecutionStatus, HumanAnswer, OpenChoice, OpenPoints, PointPromise, PointsTo,
-    RequestId,
+    RequestId, TaskId,
 };
 use serde::Deserialize;
 
-use super::carried::rewrite;
+use super::carried::{promise, rewrite};
 use super::sending::{announce, closed};
-use super::{can_leave, chosen, locked, state_of, with_promised, write_after};
+use super::{can_leave, chosen, give_to_lead, locked, state_of, with_promised, write_after};
 use crate::AppState;
 use crate::api::ApiJson;
 use crate::api::review::Words;
@@ -101,6 +101,34 @@ fn asking(
     found.ok_or_else(|| ApiError::conflict("unknown_request", "this review is no longer waiting"))
 }
 
+/// The review `run` waits for, when a refusal has the work corrected.
+pub(in crate::api) fn correcting_gate(core: &Core, run: &ExecutionId) -> Option<RequestId> {
+    let state = core.engine.state(run)?;
+    let mut waiting = state.pending.iter();
+    let (request, _) = waiting.find(|(request, pending)| {
+        pending.kind.waiting_status() == ExecutionStatus::WaitingReview
+            && check_corrects(&state, request).is_ok()
+    })?;
+    Some(request.clone())
+}
+
+/// Asks for corrections with these points, and those promised for the review. The caller holds
+/// the gate of the task. A review draft of the human stays as it is.
+pub(in crate::api) fn refuse_with(
+    core: &Core,
+    task: &TaskId,
+    record: &TaskRecord,
+    (run, request): (&ExecutionId, &RequestId),
+    ids: &[u64],
+) -> ApiResult<()> {
+    let ids = with_promised(core, record, ids, PointPromise::Review);
+    let points = chosen(core, record, &ids)?;
+    let ids = points.iter().map(|p| p.id).collect();
+    let review = Review { task, run, request };
+    let words = (Words::default(), None);
+    send(core, review, (&points, ids), String::new(), None, words)
+}
+
 fn to_redo(core: &Core, record: &TaskRecord, run: &ExecutionId) -> Vec<u64> {
     let refused = |p: &&TaskPoint| p.opinion().is_some_and(|o| !o.good) && can_leave(core, p);
     let points = points_of(record, run).into_iter().filter(refused);
@@ -122,15 +150,66 @@ pub(in crate::api) fn send_back(
         .ok_or_else(|| ApiError::conflict("unknown_request", "this review is no longer waiting"))?;
     check_corrects(&state, review.request)?;
     let task = review.task;
-    for id in &open {
-        // An agent that did not read it yet does not get it twice.
+    // Before anything leaves its message: a refusal changes nothing.
+    let _ = words.draft(core, task)?;
+    let withdrawn = withdraw_unread(core, task, &open)?;
+    let sent = send_open(core, review, open, words, device);
+    if sent.is_err() && !withdrawn.is_empty() {
+        give_again(core, task, &withdrawn);
+    }
+    sent
+}
+
+/// Takes the points no agent read yet out of their messages: the corrections bring them, and an
+/// agent does not get them twice. They are promised to the next batch first: when the corrections
+/// do not leave, they do all the same.
+fn withdraw_unread(core: &Core, task: &TaskId, open: &[u64]) -> ApiResult<Vec<u64>> {
+    let mut withdrawn = Vec::new();
+    for id in open {
+        // The messages change one after the other.
         let board = core.board();
         let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
         let point = record.point(*id);
-        if let Some(point) = point.filter(|p| state_of(core, p) == PointState::Sent) {
-            rewrite(core, task, record, point, None)?;
+        let Some(point) = point.filter(|p| state_of(core, p) == PointState::Sent) else {
+            continue;
+        };
+        let next = Some(PointPromise::NextBatch);
+        promise(core, task, vec![point.id], next)?;
+        if !rewrite(core, task, record, point, None)? {
+            // Read after all.
+            promise(core, task, vec![point.id], None)?;
+            continue;
         }
+        let board = core.board();
+        let now = board.tasks.get(task).and_then(|r| r.point(point.id));
+        if now.is_some_and(|now| now.promised != next) {
+            promise(core, task, vec![point.id], next)?;
+        }
+        withdrawn.push(point.id);
     }
+    Ok(withdrawn)
+}
+
+/// The corrections did not leave: an agent at work gets the points back at once, else they wait
+/// for the next batch.
+fn give_again(core: &Core, task: &TaskId, ids: &[u64]) {
+    let board = core.board();
+    let Some(record) = board.tasks.get(task) else {
+        return;
+    };
+    if let Err(e) = give_to_lead(core, task, record, ids) {
+        tracing::warn!(task = %task, error = %e.message, "points wait for the next batch");
+    }
+}
+
+fn send_open(
+    core: &Core,
+    review: Review<'_>,
+    open: Vec<u64>,
+    words: Words,
+    device: Option<DeviceRef>,
+) -> ApiResult<()> {
+    let task = review.task;
     let board = core.board();
     let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
     let points: Vec<&TaskPoint> = open.iter().filter_map(|id| record.point(*id)).collect();

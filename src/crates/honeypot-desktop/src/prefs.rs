@@ -26,6 +26,9 @@ pub struct NoteDraft {
     pub new_task: bool,
     #[serde(default)]
     pub task: Option<String>,
+    /// Written for the human alone: it must not come back as words an agent reads.
+    #[serde(default)]
+    pub private: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -578,6 +581,7 @@ mod tests {
             text: "The menu stays open".into(),
             new_task: false,
             task: Some("task-1".into()),
+            private: true,
         };
         set_note_draft(Some(draft.clone()));
         let written = serde_json::to_string(&state().prefs).unwrap();

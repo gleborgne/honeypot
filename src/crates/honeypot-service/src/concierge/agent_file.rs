@@ -6,6 +6,7 @@ use honeypot_config::resolve::ResolvedAgent;
 use honeypot_config::{Catalog, Severity};
 use honeypot_core::ToolSelection;
 use honeypot_core::concierge::CONCIERGE_AGENT;
+use honeypot_core::roles::TeamRole;
 use std::path::PathBuf;
 
 /// What the root folder says about the concierge agent.
@@ -107,6 +108,28 @@ pub(super) fn usable(core: &Core, agent: ResolvedAgent) -> Option<ResolvedAgent>
         .fallback
         .map(|f| *f)
         .filter(|f| !core.engine.quota_paused(f.harness))
+}
+
+/// Who does the small jobs: the concierge on what the human chose for them (spec §4 "A model per
+/// role"), else the concierge as its file says.
+pub(crate) fn small_jobs_agent(core: &Core) -> Option<ResolvedAgent> {
+    let file = agent_file(core);
+    let def = file.def.as_ref().filter(|_| enabled(core, &file))?;
+    let own = resolved(&core.catalog(), def);
+    let role = crate::roles::role_choice(core, TeamRole::SmallJobs);
+    if let Some(fallback) = &role.fallback {
+        tracing::info!(harness = %fallback.wanted.harness, reason = ?fallback.reason,
+            "the small jobs run on the model of the concierge");
+    }
+    let Some(choice) = role.choice else {
+        return usable(core, own);
+    };
+    let mut agent = own.clone();
+    honeypot_config::review_run::put_on(&mut agent, &choice.runs_on());
+    // It works without tools, whatever it runs on.
+    agent.tools.clone_from(&own.tools);
+    agent.fallback = Some(Box::new(own));
+    usable(core, agent)
 }
 
 /// The concierge or its fallback, whichever can run now.

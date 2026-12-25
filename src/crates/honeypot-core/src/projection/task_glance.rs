@@ -47,6 +47,9 @@ pub struct TaskGlance {
     /// Latest first.
     pub facts: Vec<GlanceFact>,
     pub questions: OpenQuestions,
+    /// How many agents the team offered for the plan has, while the human said neither yes nor no.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub team_offered: Option<u32>,
 }
 
 /// What the documents of the task ask in their last version and nobody answered. A question that
@@ -100,21 +103,18 @@ pub enum TestSource {
     Recognised,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Read by `crate::checks`, which takes the arguments out of the commands of older journals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TestResult {
     pub passed: bool,
     /// How many tests ran, when the command says it.
-    #[serde(default)]
     pub count: Option<u32>,
-    #[serde(default)]
     pub failed: Option<u32>,
-    /// The name of the check, else the command.
-    #[serde(default)]
+    /// The name of the check, else the program and what it is asked to do.
     pub name: Option<String>,
     pub at: Timestamp,
     pub source: TestSource,
     /// Files written after it by any agent of the task: above 0, the result is old.
-    #[serde(default)]
     pub changes_since: u32,
 }
 

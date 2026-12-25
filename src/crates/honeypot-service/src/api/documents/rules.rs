@@ -10,6 +10,9 @@ use std::collections::BTreeSet;
 
 use super::{same_text, still_open};
 
+/// Most files, and most other items, one item of a plan names.
+const MAX_PLANNED: usize = 200;
+
 /// The agent that created `agent`; for the first ones of a run, the agent that started it.
 fn parent_of(core: &Core, task: &TaskId, agent: &AgentRef) -> Option<AgentRef> {
     let agents = core.engine.agents(&agent.execution);
@@ -134,6 +137,12 @@ pub(super) fn check_content(new: &NewDocument) -> ApiResult<()> {
                 format!("the item {id} has no title"),
             ));
         }
+        if item.files.len() > MAX_PLANNED || item.waits_for.len() > MAX_PLANNED {
+            return Err(ApiError::invalid(
+                "invalid_document",
+                format!("the item {id} names more than {MAX_PLANNED} files or items it waits for"),
+            ));
+        }
         if !ids.insert(id.to_ascii_lowercase()) {
             return Err(ApiError::invalid(
                 "invalid_document",
@@ -159,8 +168,22 @@ pub(super) fn normalized(items: Vec<ItemSpec>, current: Option<&DocumentRecord>)
             id: known(&spec.id).unwrap_or(spec.id),
             title: spec.title.trim().to_owned(),
             severity: spec.severity,
+            waits_for: said(spec.waits_for),
+            files: said(spec.files),
         })
         .collect()
+}
+
+/// Each one once, without what is empty.
+fn said(words: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for word in words {
+        let word = word.trim();
+        if !word.is_empty() && !out.iter().any(|w| w == word) {
+            out.push(word.to_owned());
+        }
+    }
+    out
 }
 
 /// Nothing to journal: the same document is published again.
@@ -170,7 +193,10 @@ pub(super) fn is_same(record: &DocumentRecord, new: &NewDocument, text: &str) ->
         && record.summary == new.summary
         && new.items.iter().all(|spec| {
             record.item(&spec.id).is_some_and(|i| {
-                i.title == spec.title && (spec.severity.is_none() || i.severity == spec.severity)
+                i.title == spec.title
+                    && (spec.severity.is_none() || i.severity == spec.severity)
+                    && (!spec.plans_something()
+                        || (&i.waits_for, &i.files) == (&spec.waits_for, &spec.files))
             })
         })
         && (new.questions.as_ref()).is_none_or(|asked| *asked == still_open(record))

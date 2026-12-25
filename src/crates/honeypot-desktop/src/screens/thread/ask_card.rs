@@ -298,7 +298,7 @@ pub(super) fn decision_view(
         let summary = summary.trim().to_owned();
         return frame(held)
             .child(div().font_weight(FontWeight::MEDIUM).child(title))
-            .children(decisions::review_notice(decision))
+            .children(decisions::review_notice(shell, decision))
             .children(
                 (!summary.is_empty())
                     .then(|| selectable(format!("review-summary-{}", decision.id), summary)),

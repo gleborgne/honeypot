@@ -21,12 +21,16 @@ mod places;
 mod remote;
 mod review;
 pub mod task_attachments;
+mod team;
 
+pub use agent_review::MockAgentReview;
 pub use board::MockGuide;
 pub use phones::{LAN_URL, MockPhones, TAILSCALE_URL};
 pub use review::MockReview;
+pub use team::MockTeam;
 
 mod accounts;
+mod agent_review;
 mod code;
 mod concierge_calls;
 mod conversation_calls;
@@ -64,6 +68,8 @@ struct State {
     guide: Option<MockGuide>,
     /// The code changed since it was read ([`MockClient::move_code`]).
     code_moved: bool,
+    /// The team of the demo, in the state of a mockup.
+    team: Option<team::Demo>,
     tasks: Vec<TaskCard>,
     decisions: Vec<Decision>,
     /// Who answered the decisions that are gone.
@@ -110,6 +116,7 @@ struct State {
     visit: honeypot_core::Visit,
     code: code::Demo,
     logbooks: logbook::Demo,
+    agent_review: agent_review::Demo,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -255,6 +262,7 @@ impl MockClient {
             review: None,
             guide: None,
             code_moved: false,
+            team: None,
             tasks: sample_tasks(),
             decisions: sample_decisions(),
             answers: Default::default(),
@@ -287,6 +295,7 @@ impl MockClient {
             visit: visit::sample_visit(),
             code: code::Demo::default(),
             logbooks: logbook::sample_logbooks(),
+            agent_review: agent_review::Demo::default(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);

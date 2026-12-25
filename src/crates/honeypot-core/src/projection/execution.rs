@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::pulse::doer;
 use super::{
-    AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, PointMarks, Projection, Tokens,
-    WorkSeen,
+    AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, PointMarks, Projection, TeamSeen,
+    Tokens, WorkSeen,
 };
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
@@ -79,6 +79,9 @@ pub struct ExecutionState {
     /// The tests, the files and the tries of its agents.
     #[serde(default)]
     pub work: WorkSeen,
+    /// Who shares a file, what was handed back, who failed.
+    #[serde(default)]
+    pub team: TeamSeen,
 }
 
 /// An agent of the execution: its step, definition name and scheduler status.
@@ -289,6 +292,7 @@ impl Default for ExecutionState {
             point_marks: PointMarks::default(),
             tokens: Tokens::default(),
             work: WorkSeen::default(),
+            team: TeamSeen::default(),
         }
     }
 }
@@ -488,8 +492,9 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    /// Version 13: the code of the points (`point_marks`), what the last review saw.
-    const STATE_VERSION: u32 = 13;
+    /// Version 14: what happens to the team. Version 15: the points worked on in another folder,
+    /// and the checks without the arguments of their commands.
+    const STATE_VERSION: u32 = 15;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -737,6 +742,7 @@ impl Projection for ExecutionState {
                 self.point_marks.whole(seq, None, &gate.repos);
             }
             ExecutionEvent::PointMarked(mark) => self.point_marks.marked(seq, mark),
+            ExecutionEvent::Team(event) => self.team.apply(event, ts),
             ExecutionEvent::WorkspacePrepared { mode, repos } => {
                 self.workspace = Some(WorkspaceRecord {
                     mode: *mode,

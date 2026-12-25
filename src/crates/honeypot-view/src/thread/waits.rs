@@ -190,12 +190,33 @@ pub fn waits(page: &Page<'_>, talk: &HomeTalk) -> Waits {
     let cards = waiting_cards(task, asks, talk.elsewhere.clone(), inbox);
     list.extend(cards.into_iter().map(Wait::Card));
     list.sort_by_key(Wait::rank);
-    let count = list.iter().filter(|wait| wait.asks()).count();
-    let held = list.iter().any(|wait| wait.rank() == 0);
-    Waits {
-        title: (count > 0).then(|| trn("ui.glance.to_decide", count)),
-        note: (count > 0 && !held).then(|| trn("ui.waits.holds_nothing", count)),
-        list,
+    Waits::of(list)
+}
+
+impl Waits {
+    fn of(list: Vec<Wait>) -> Self {
+        let count = list.iter().filter(|wait| wait.asks()).count();
+        let held = list.iter().any(|wait| wait.rank() == 0);
+        Self {
+            title: (count > 0).then(|| trn("ui.glance.to_decide", count)),
+            note: (count > 0 && !held).then(|| trn("ui.waits.holds_nothing", count)),
+            list,
+        }
+    }
+
+    /// Without the work to review: the page already shows it, beside what the reviewer says.
+    pub fn beside_the_review(self, inbox: &[Decision]) -> Self {
+        let review = |decision: &Decision| matches!(decision.body, DecisionBody::DiffReview { .. });
+        let work = |wait: &Wait| match wait {
+            Wait::Card(WaitingCard::Request { decision, .. }) => review(decision),
+            // Asked in the conversation too.
+            Wait::Card(WaitingCard::Ask {
+                block: Block::Ask { request, .. },
+                ..
+            }) => inbox.iter().any(|d| d.id == *request && review(d)),
+            _ => false,
+        };
+        Self::of(self.list.into_iter().filter(|wait| !work(wait)).collect())
     }
 }
 
@@ -266,6 +287,26 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    #[test]
+    fn the_work_to_review_leaves_the_list_when_the_page_shows_it() {
+        let (_, question, _) = circling();
+        let inbox = MockClient::new().inbox().unwrap();
+        let work = |d: &&Decision| matches!(d.body, DecisionBody::DiffReview { .. });
+        let card = |decision: Decision| {
+            let held = true;
+            Wait::Card(WaitingCard::Request { decision, held })
+        };
+        let work = inbox.iter().find(work).cloned().unwrap();
+        let said = Wait::Card(WaitingCard::Ask {
+            block: ask(&work),
+            held: true,
+        });
+        let all = Waits::of(vec![card(work), said, card(question)]);
+        let left = all.beside_the_review(&inbox);
+        assert_eq!(left.list.len(), 1);
+        assert_eq!(left.title, Some(trn("ui.glance.to_decide", 1)));
     }
 
     #[test]

@@ -163,6 +163,13 @@ impl Puppet {
             .send(HarnessEvent::TurnCompleted { usage: None });
     }
 
+    /// Its harness stops on an error.
+    #[allow(dead_code)] // not every test binary makes them fail
+    pub fn fails(&self, message: &str) {
+        let message = message.to_owned();
+        let _ = self.events.send(HarnessEvent::Error { message });
+    }
+
     /// The to-do list of its harness: `(title, status)`.
     #[allow(dead_code)] // not every test binary keeps one
     pub fn plan(&self, steps: &[(&str, PlanStatus)]) {
@@ -214,6 +221,16 @@ impl Puppets {
                 .filter(|p| p.agent == agent)
                 .nth(nth)
                 .cloned()
+        })
+        .await
+    }
+
+    /// The first session after the `skip` first ones that `is` recognises.
+    #[allow(dead_code)] // not every test binary looks for one
+    pub async fn find(&self, what: &str, skip: usize, is: impl Fn(&Puppet) -> bool) -> Puppet {
+        wait_for(what, || async {
+            let started = self.started.lock().unwrap();
+            started.iter().skip(skip).find(|p| is(p)).cloned()
         })
         .await
     }

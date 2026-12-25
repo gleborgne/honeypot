@@ -9,7 +9,9 @@
 //! a projection never fails, the journal is the source of truth.
 
 mod account;
+mod agent_review;
 mod board;
+mod entrusted;
 mod execution;
 mod gates;
 mod global;
@@ -31,6 +33,8 @@ mod task_glance;
 mod task_point;
 mod task_sending;
 mod task_versions;
+mod team_lanes;
+mod team_seen;
 mod thread;
 mod tokens;
 mod tracking;
@@ -54,7 +58,7 @@ pub use lanes::{AgentLane, lanes};
 pub use logbook::{BatchEntry, MAX_BATCHES, NoteRecord, Standing};
 pub use mail::{Coordination, MailRecord, RequestCount};
 pub use point_marks::{LastMark, MarkedAt, PointMarks, PointSpan};
-pub use point_rounds::{PointAnswer, PointOpinion, PointRound, PointUndo, SentTo};
+pub use point_rounds::{BeforeSending, PointAnswer, PointOpinion, PointRound, PointUndo, SentTo};
 pub use point_state::{PointState, PointView, point_state};
 pub use point_words::{before_points, holds_point, points_for_agent, points_given};
 pub use project::{ChatRecord, ProjectState};
@@ -70,7 +74,8 @@ pub use said::plain;
 pub use session::{agent_context, agent_settings, unanswered};
 pub use shared_files::SharedFile;
 pub use task::{
-    ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState, UnsortedMessage,
+    ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState, TeamAnswer,
+    UnsortedMessage,
 };
 pub use task_glance::{
     FactKind, FileCount, GlanceAction, GlanceAgent, GlanceFact, LeadAgent, MAX_FACTS,
@@ -79,6 +84,8 @@ pub use task_glance::{
 };
 pub use task_point::{TASK_POINTS, TaskPoint, WithdrawnPoint};
 pub use task_sending::OpenSending;
+pub use team_lanes::{LaneSpan, LaneState, MAX_SPANS, TeamLane, team_lanes};
+pub use team_seen::{AgentDown, HandBackRecord, SharedCopy, TeamSeen, VersionsRecord};
 pub use thread::{
     ProposalResolution, QuestionAnswer, ThreadEntry, ThreadItem, run_thread, task_thread,
 };

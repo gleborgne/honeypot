@@ -76,6 +76,9 @@
 //!   `thread-points-drop`, `thread-points-send` (two ticked), `thread-points-ways` (its menu),
 //!   `thread-points-handled`, `thread-points-private`, `thread-points-empty`; the quick note:
 //!   `points-note` (on lines of code), `points-note-quick` (no place, no task).
+//! - The team of a task: `team-proposal` (offered with the plan), `team` (at work), `team-failed`,
+//!   `team-supervisor` (the one that leads failed), `team-versions` (two versions of a file),
+//!   `team-alone` (nobody leads: the human unites the file), `team-over` (its tab), `team-none`.
 //! - The window of the shortcut that works outside the app (`--mock` only): `quick-note`,
 //!   `quick-note-mine` (kept for oneself), `quick-note-empty`, `quick-note-pick`,
 //!   `quick-note-failed`, `quick-note-done`; the note as a new task: `quick-note-task`,
@@ -103,6 +106,10 @@
 //! - One decision at a time: `queue` (the first one), `queue-permission`, `queue-question`,
 //!   `queue-failure`, `queue-stopped` (what is on screen), `queue-sending`, `queue-failed`,
 //!   `queue-elsewhere` (what became of the answer), `queue-new`, `queue-end`.
+//! - A review by an agent: `agent-review-ask` (its window), `agent-review-fallback` (the model of
+//!   the reviewer has no quota left), `agent-review-running`, `agent-review-done`,
+//!   `agent-review-failed`, `agent-review-nothing` (no remark), `agent-review-handled` (what
+//!   became of the remarks). The model of each role: `settings-roles`.
 //! - Appearance: `appearance`, `appearance-themes` (two imported themes and a broken file).
 //! - Project page: `project`, `project-yaml`, `project-learned` (scrolled to the learned
 //!   permissions), `project-revoke`, `project-delete`, `project-delete-busy`, `project-guard`.
@@ -157,7 +164,7 @@ use app::{Route, Shell};
 use honeypot_client::ServiceClient;
 use honeypot_client::cache::CachedClient;
 use honeypot_client::http::{HttpClient, ServiceAddress};
-use honeypot_client::mock::{MockClient, MockPhones};
+use honeypot_client::mock::{MockAgentReview, MockClient, MockPhones, MockTeam};
 use honeypot_view::appearance::Appearance;
 use honeypot_view::theme_library::ThemeLibrary;
 use screens::thread::Leave;
@@ -408,6 +415,12 @@ fn main() {
             Some("board-120" | "board-list-120") => mock.with_many_tasks(120),
             Some(name) if MockPhones::of_screen(name).is_some() => {
                 mock.with_phones(MockPhones::of_screen(name).expect("just read"))
+            }
+            Some(name) if MockAgentReview::of_screen(name).is_some() => {
+                mock.with_agent_review(MockAgentReview::of_screen(name).expect("just read"))
+            }
+            Some(name) if MockTeam::of_screen(name).is_some() => {
+                mock.with_team(MockTeam::of_screen(name).expect("just read"))
             }
             Some("review-bare") => mock.without_verdict(),
             Some(

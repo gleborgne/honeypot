@@ -11,6 +11,7 @@
 //! The DTOs below are what the screens need; `api.rs` maps the service's JSON onto them.
 
 pub mod accounts;
+pub mod agent_review;
 pub mod api;
 pub mod board;
 pub mod cache;
@@ -34,9 +35,11 @@ pub mod places;
 pub mod points;
 pub mod remote;
 pub mod results;
+pub mod roles;
 pub mod settings;
 pub mod sign_in;
 pub mod task_attachments;
+pub mod team;
 pub mod visit;
 pub mod ws;
 
@@ -81,12 +84,17 @@ pub use tasks::{
     Badge, ClosedTask, EngineChoice, LaunchOptions, ReleaseOutcome, ReleasedLine, TaskActivity,
     TaskCard, TaskFields, WorkMode,
 };
+pub use team::{PartModel, TeamAnswer, TeamClient, WhichVersions};
 
 pub use settings::{
     GlobalSettings, HarnessHealth, MachineSettings, NotificationSettings, RootSource,
 };
 
 pub use accounts::{AccountRemoval, AccountUse, AccountUseKind, AccountsClient};
+pub use agent_review::{
+    AgentReviewClient, FilesToReview, FixSent, RemarkAction, RemarksDecided, ReviewAtLaunch,
+    ReviewModel, ReviewOffer, Reviewer,
+};
 pub use board::BoardClient;
 pub use code::CodeClient;
 pub use conversation::{ConversationClient, ConversationRef, ConversationState};
@@ -118,6 +126,7 @@ pub use results::{
     AnswerState, AskedQuestion, DocumentEdit, DocumentVersion, GivenAnswer, Made, PublishedFile,
     QuestionReply, Reacted, Reaction, ReactionKind, ResultsClient, TaskQuestion, TaskResult,
 };
+pub use roles::{RoleView, RolesClient, RolesView};
 pub use sign_in::{ExternalAuth, SignInClient, SignInFlow, SignInState, SignInStatus};
 pub use task_attachments::{TaskAttachment, TaskAttachmentClient, UploadedAttachment};
 pub use visit::VisitClient;

@@ -19,6 +19,7 @@ use crate::tools::{AgentId, RepoMerge, ToolError, ToolErrorCode};
 use crate::workspace::{Workspace, WorkspaceMode, WorktreeSet};
 
 use super::ctx::ExecutionCtx;
+use super::planned;
 
 /// Worktrees agents may create in one run.
 const MAX_WORKTREES: usize = 20;
@@ -49,6 +50,8 @@ pub(crate) struct NamedWorktree {
     /// Running id of the agent that asked for it.
     creator: Option<AgentId>,
     state: State,
+    /// How many times a conflict stopped its merge.
+    stopped: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -302,6 +305,7 @@ fn reserve(
     let reserved = NamedWorktree {
         creator: Some(caller.clone()),
         state: State::Creating,
+        stopped: 0,
     };
     worktrees.insert(name.clone(), reserved);
     Ok(name)
@@ -327,14 +331,18 @@ pub(crate) struct Integration {
 /// Merges the worktree `name` into the files of `caller`, then removes it. A conflict leaves
 /// its repository as it was; calling again goes on with what is left.
 ///
-/// Like [`create`], it goes on to its end even if the caller stops waiting.
+/// Like [`create`], it goes on to its end even if the caller stops waiting. `alone`: HoneyPot
+/// merges in the place of `caller`, whose rights do not matter.
 pub(crate) async fn integrate(
     ctx: &Arc<ExecutionCtx>,
     caller: &AgentId,
     name: &str,
+    alone: bool,
 ) -> Result<Integration, ToolError> {
+    // The code of a point is that of its worktree, not of the merge.
+    ctx.settle_point_marks().await;
     let (ctx, caller, name) = (Arc::clone(ctx), caller.clone(), name.to_owned());
-    tokio::task::spawn_blocking(move || integrate_blocking(&ctx, &caller, &name))
+    tokio::task::spawn_blocking(move || integrate_blocking(&ctx, &caller, &name, alone))
         .await
         .map_err(internal)?
 }
@@ -343,14 +351,19 @@ fn integrate_blocking(
     ctx: &ExecutionCtx,
     caller: &AgentId,
     name: &str,
+    alone: bool,
 ) -> Result<Integration, ToolError> {
-    // The code of a point is that of its worktree, not of the merge.
-    ctx.settle_point_marks();
     let into = ctx
         .with_agent(caller, |e| e.place.clone())
         .ok_or_else(|| ToolError::not_found(format!("agent {caller}")))?;
     let from = ctx.reserve_merge(caller, &into, name)?;
-    let result = merge_all(ctx, caller, &from.workspace, &into.workspace, name);
+    let result = merge_all(
+        ctx,
+        (!alone).then_some(caller),
+        &from.workspace,
+        &into.workspace,
+        name,
+    );
     let integrated = matches!(&result, Ok(repos) if repos.values().all(RepoMerge::is_done));
     if !integrated {
         ctx.set_worktree(name, State::Ready(Arc::clone(&from.workspace)));
@@ -360,7 +373,7 @@ fn integrate_blocking(
         // Journaled first: a folder left by a crash goes with the task.
         let journaled = ctx.append(ExecutionEvent::WorktreeIntegrated {
             name: name.to_owned(),
-            agent: Some(caller.to_string()),
+            agent: (!alone).then(|| caller.to_string()),
         });
         ctx.set_worktree(name, State::Integrated);
         journaled?;
@@ -375,7 +388,7 @@ fn integrate_blocking(
 
 fn merge_all(
     ctx: &ExecutionCtx,
-    caller: &AgentId,
+    caller: Option<&AgentId>,
     from: &Workspace,
     into: &Workspace,
     name: &str,
@@ -391,12 +404,11 @@ fn merge_all(
             )));
         };
         let probe = target.workdir.join("file").display().to_string();
-        let verdict = ctx.policy_verdict(
-            caller,
-            "Write",
-            &serde_json::json!({ "file_path": probe, "content": "" }),
-        );
-        if verdict == PolicyVerdict::Deny {
+        let input = serde_json::json!({ "file_path": probe, "content": "" });
+        let refused = caller.is_some_and(|caller| {
+            ctx.policy_verdict(caller, "Write", &input) == PolicyVerdict::Deny
+        });
+        if refused {
             return Err(ToolError::forbidden(
                 "your permissions do not let you change files: an agent that may write has to \
                  merge this worktree",
@@ -422,7 +434,8 @@ fn merge_all(
     }
     todo.into_iter()
         .map(|(repo, target, branch)| {
-            let merge = match target.merge(&branch).map_err(internal)? {
+            let keeps = planned::keeps(ctx, name, &repo, &target, &branch).map_err(internal)?;
+            let merge = match target.merge_keeping(&branch, &keeps).map_err(internal)? {
                 Merge::UpToDate => RepoMerge::UpToDate,
                 Merge::Merged { commit } => RepoMerge::Merged { commit },
                 Merge::Conflict { files } => RepoMerge::Conflict { files },
@@ -470,6 +483,24 @@ impl ExecutionCtx {
         lock(&self.worktrees)
             .values()
             .any(|w| w.creator.as_ref() == Some(agent) && !matches!(w.state, State::Integrated))
+    }
+
+    /// The worktrees `agent` asked for that are not merged yet.
+    pub fn worktrees_of(&self, agent: &AgentId) -> Vec<String> {
+        lock(&self.worktrees)
+            .iter()
+            .filter(|(_, w)| w.creator.as_ref() == Some(agent))
+            .filter(|(_, w)| matches!(w.state, State::Ready(_)))
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
+    /// A conflict stopped the merge of `name`: how many times now.
+    pub fn merge_stopped(&self, name: &str) -> u32 {
+        lock(&self.worktrees).get_mut(name).map_or(0, |w| {
+            w.stopped += 1;
+            w.stopped
+        })
     }
 
     /// The worktree `name` of this run.
@@ -611,6 +642,7 @@ impl ExecutionCtx {
                 let integrated = NamedWorktree {
                     creator,
                     state: State::Integrated,
+                    stopped: 0,
                 };
                 lock(&self.worktrees).insert(record.name.clone(), integrated);
                 continue;
@@ -628,6 +660,7 @@ impl ExecutionCtx {
                     let ready = NamedWorktree {
                         creator,
                         state: State::Ready(Arc::new(workspace)),
+                        stopped: 0,
                     };
                     lock(&self.worktrees).insert(record.name.clone(), ready);
                 }

@@ -1,0 +1,140 @@
+//! The end of a task, and its reopening (spec §8).
+
+use axum::Json;
+use axum::extract::{Path, State};
+use honeypot_config::model::RepoConfig;
+use honeypot_core::{ExecutionId, TaskEvent, TaskId};
+use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, release_execution};
+use serde::Serialize;
+
+use super::{TaskPath, TaskView, is_active, view_of};
+use crate::AppState;
+use crate::api::afterword::check_quiet;
+use crate::api::review::decision::Decided;
+use crate::core::Core;
+use crate::error::{ApiError, ApiResult};
+
+/// Answer of `close`: the task, and what happened to each resource of its executions.
+#[derive(Serialize)]
+pub struct CloseReport {
+    task: TaskView,
+    /// Worktrees, checkpoint refs, branches and session directories handled, one line
+    /// each (freed, kept with a reason, or failed with an error).
+    resources: Vec<ReleasedResource>,
+    /// What became of its points when a review was approved in the same call.
+    #[serde(flatten)]
+    pub(in crate::api) decided: Decided,
+}
+
+/// The points left were sent back: the task goes on.
+pub(in crate::api) fn still_open(
+    core: &Core,
+    task: &TaskId,
+    decided: Decided,
+) -> ApiResult<CloseReport> {
+    Ok(CloseReport {
+        task: view_of(core, task)?,
+        resources: Vec::new(),
+        decided,
+    })
+}
+
+/// `POST /tasks/{t}/close` (§8): only when every execution of the task is
+/// finished and nobody answers the human. Journals `TaskClosed`, then frees the resources of each execution, best
+/// effort. Closing a closed task again retries the freeing.
+pub async fn close(
+    State(state): State<AppState>,
+    Path(path): Path<TaskPath>,
+) -> ApiResult<Json<CloseReport>> {
+    let core = &state.core;
+    let runtime = core.task(&path.task)?;
+    // No launch, and no message to a finished agent, until the end.
+    let _gate = runtime.gate.lock().await;
+    let pstate = path.board(core)?;
+    let record = path.find(&pstate)?;
+    let task = path.task;
+    let live = record
+        .executions
+        .iter()
+        .any(|e| core.exec_status(&e.execution).is_some_and(is_active));
+    if live {
+        return Err(ApiError::conflict(
+            "execution_active",
+            "the task has an execution in progress",
+        ));
+    }
+    check_quiet(core, &task, record)?;
+    // The reviewer reads in the folders that go.
+    crate::api::agent_review::stop_running(core, &task).await?;
+    if !record.is_closed() {
+        core.append_task(&task, TaskEvent::TaskClosed)?;
+    }
+    let targets: Vec<ReleaseTarget> = record
+        .executions
+        .iter()
+        .filter_map(|e| release_target(core, &e.execution))
+        .collect();
+    let resources = tokio::task::spawn_blocking(move || {
+        targets
+            .iter()
+            .flat_map(release_execution)
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(ApiError::internal)?;
+    for line in &resources {
+        tracing::info!(task = %task, resource = ?line, "closing a task");
+    }
+    Ok(Json(CloseReport {
+        task: view_of(core, &task)?,
+        resources,
+        decided: Decided::default(),
+    }))
+}
+
+/// What an execution may have left: the repositories of its frozen configuration
+/// (only those it worked on, when known), its worktrees and session directories.
+pub(in crate::api) fn release_target(
+    core: &Core,
+    execution: &ExecutionId,
+) -> Option<ReleaseTarget> {
+    let state = core.exec_state(execution);
+    let mut repos: Vec<RepoConfig> = state
+        .as_ref()
+        .and_then(|st| st.resolved_config.get("project")?.get("repos").cloned())
+        .and_then(|r| serde_json::from_value(r).ok())
+        .unwrap_or_default();
+    if let Some(workspace) = state.as_ref().and_then(|st| st.workspace.as_ref()) {
+        repos.retain(|r| workspace.repos.iter().any(|w| w.name == r.name));
+    }
+    Some(ReleaseTarget {
+        execution: execution.clone(),
+        folder: core.exec_ref(execution)?.folder,
+        worktrees: state
+            .iter()
+            .flat_map(|st| st.worktrees.iter().map(|w| w.name.clone()))
+            .collect(),
+        repos: repos
+            .into_iter()
+            .map(|r| ReleaseRepo {
+                name: r.name,
+                source: r.path.into(),
+            })
+            .collect(),
+    })
+}
+
+/// `POST /tasks/{t}/reopen`: the task is back in the kanban. Worktrees
+/// are not recreated: the next launch prepares a new workspace.
+pub async fn reopen(
+    State(state): State<AppState>,
+    Path(path): Path<TaskPath>,
+) -> ApiResult<Json<TaskView>> {
+    let core = &state.core;
+    let closed = path.find(&*path.board(core)?)?.is_closed();
+    let task = path.task;
+    if closed {
+        core.append_task(&task, TaskEvent::TaskReopened)?;
+    }
+    Ok(Json(view_of(core, &task)?))
+}

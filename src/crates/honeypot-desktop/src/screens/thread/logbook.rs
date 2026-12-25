@@ -95,6 +95,7 @@ pub(super) fn facts(id: &str, facts: &[BatchFact], cx: &mut Context<Shell>) -> V
 
 /// Shows the card of a batch in the conversation, open.
 pub(super) fn reveal(shell: &mut Shell, batch: Option<&BatchId>, cx: &mut Context<Shell>) {
+    super::show_talk(shell, cx);
     match batch {
         Some(batch) => {
             let home = shell.thread.home_mut();
@@ -437,7 +438,7 @@ fn writing(shell: &Shell, card: &BatchCard, words: SharedString) -> Div {
     home_state::busy_line(SharedString::from(format!("writing-{}", card.batch)), words)
 }
 
-fn row_line(id: &str, line: &RowLine) -> Div {
+pub(super) fn row_line(id: &str, line: &RowLine) -> Div {
     let meta = line.when.clone().map(|when| {
         div()
             .text_size(theme::text_meta())
@@ -576,6 +577,7 @@ pub(super) fn whole_talk(cx: &mut Context<Shell>) -> Div {
 fn only(shell: &mut Shell, cx: &mut Context<Shell>) {
     let home = shell.thread.home_mut();
     home.only = !home.only;
+    super::show_talk(shell, cx);
     shell.thread.page(&Tab::Home).scroll.scroll_to_bottom();
     cx.notify();
 }

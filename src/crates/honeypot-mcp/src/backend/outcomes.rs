@@ -11,6 +11,20 @@ pub struct CompleteStepRequest {
     pub summary: String,
 }
 
+/// What an agent hands back to the one that created it: three lines at most in each list, one
+/// fact per line.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SubmitResultRequest {
+    /// What is done.
+    pub done: Vec<String>,
+    /// What is left. Empty: nothing.
+    #[serde(default)]
+    pub left: Vec<String>,
+    /// What to watch out for.
+    #[serde(default)]
+    pub risks: Vec<String>,
+}
+
 // ---- artifacts, verdicts, tasks -------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -41,6 +55,55 @@ pub struct SubmitVerdictRequest {
     /// The points of the human you checked (`task-points`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<Checked>,
+    /// What is wrong, one by one, when you are asked for remarks. 30 at most.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(with = "Vec<RemarkGiven>")]
+    pub remarks: Vec<serde_json::Value>,
+}
+
+/// The shape of a remark. The engine reads it, and tells the agent what is wrong with it.
+#[derive(JsonSchema)]
+#[allow(dead_code)]
+struct RemarkGiven {
+    severity: RemarkSeverity,
+    /// What is wrong, in a few words.
+    title: String,
+    /// What happens, and when. One to three sentences.
+    #[serde(default)]
+    text: String,
+    /// Where it is in the code.
+    #[serde(default)]
+    place: Option<RemarkPlace>,
+    /// The number of the success criterion it is about.
+    #[serde(default)]
+    criterion: Option<u32>,
+    /// The number of the point of the human it is about.
+    #[serde(default)]
+    point: Option<u32>,
+}
+
+/// `grave`: the request is not met, or something breaks. `medium`: a real defect. `light`: a
+/// detail.
+#[derive(JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[allow(dead_code)]
+enum RemarkSeverity {
+    Grave,
+    Medium,
+    Light,
+}
+
+#[derive(JsonSchema)]
+#[allow(dead_code)]
+struct RemarkPlace {
+    /// The repository, when there are several.
+    #[serde(default)]
+    repo: Option<String>,
+    /// Relative to the repository.
+    path: String,
+    /// `31` or `31-40`, in the current version of the file.
+    #[serde(default)]
+    lines: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

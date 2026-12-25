@@ -2,6 +2,7 @@
 
 mod accounts;
 mod afterword;
+mod agent_review;
 mod answered;
 mod approve_close;
 mod catalog;
@@ -32,6 +33,7 @@ mod private_notes;
 mod projects;
 mod result;
 mod review;
+mod roles;
 mod runs;
 mod sessions;
 mod settings;
@@ -41,11 +43,13 @@ mod task_attachments;
 mod task_glance;
 mod task_search;
 mod tasks;
+mod team;
 mod thread;
 mod verdict;
 mod visit;
 mod ws;
 
+pub(crate) use agent_review::{settle_all as settle_reviews, start_asked as start_asked_reviews};
 pub(crate) use chats::{ChatDigest, resume_signed_out as resume_signed_out_chats};
 pub(crate) use control::reopen_gates;
 pub(crate) use documents::{
@@ -81,6 +85,7 @@ pub struct ApiJson<T>(pub T);
 pub struct ApiQuery<T>(pub T);
 
 pub use deletion::finish_deletions;
+pub use review::Issued;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -138,6 +143,7 @@ pub fn routes() -> Router<AppState> {
         .merge(private_notes::routes())
         .merge(private_drafts::routes())
         .merge(points::routes())
+        .merge(team::routes())
         .merge(result::routes())
         .merge(orphans::routes())
         .route(
@@ -296,6 +302,7 @@ fn task_actions() -> Router<AppState> {
         .route("/close", post(tasks::close))
         .route("/approve-and-close", post(approve_close::approve_and_close))
         .route("/reopen", post(tasks::reopen))
+        .merge(agent_review::task_routes())
         .route(
             "/executions",
             get(executions::list_for_task).post(executions::start),
@@ -312,6 +319,8 @@ fn settings_routes() -> Router<AppState> {
     Router::new()
         .route("/settings", get(settings::get).put(settings::put))
         .route("/shutdown", post(settings::shutdown))
+        .merge(roles::routes())
+        .merge(agent_review::project_routes())
         // The concierge (spec §17)
         .route("/concierge", get(concierge::get))
         .route("/concierge/digest", post(concierge::digest))

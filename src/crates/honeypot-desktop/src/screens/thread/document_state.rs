@@ -58,7 +58,7 @@ pub struct Paper {
     pub(super) tracking: Tracking,
     /// The keyboard walks the text with it.
     pub(super) focus: Option<FocusHandle>,
-    pub(super) menu: Option<MenuFocus>,
+    pub(super) menu: Option<crate::screens::menu_keys::MenuFocus>,
     /// The menu opened last: its button takes the keyboard back.
     pub(super) menu_last: Option<crate::screens::pickers::Menu>,
     /// Where the titles and the points were at the last draw.
@@ -67,25 +67,6 @@ pub struct Paper {
     going: Option<(String, u8)>,
     /// Something is written and not sent, as of the last draw: the tab may close, not the words.
     pub(super) written: bool,
-}
-
-/// Where the keyboard goes when a menu of the head opens, moves and closes.
-#[derive(Clone)]
-pub(super) struct MenuFocus {
-    pub(super) list: FocusHandle,
-    pub(super) first: FocusHandle,
-    pub(super) button: FocusHandle,
-}
-
-impl MenuFocus {
-    pub(super) fn new(cx: &App) -> Self {
-        let stop = || cx.focus_handle().tab_index(0).tab_stop(true);
-        Self {
-            list: cx.focus_handle(),
-            first: stop(),
-            button: stop(),
-        }
-    }
 }
 
 type Places = Rc<RefCell<HashMap<String, Bounds<Pixels>>>>;

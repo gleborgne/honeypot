@@ -48,6 +48,8 @@ const PUMP: Duration = Duration::from_millis(200);
 struct Draft {
     mode: Mode,
     task: Option<TaskId>,
+    /// Who the words were written for.
+    keep: For,
     /// The project picked by hand.
     spot: Option<Spot>,
     text: String,
@@ -225,6 +227,8 @@ impl NoteWindow {
         let save: field::Act<Self> = Self::save;
         let mut field = Field::new(text, &placeholder, (2, 10), save, window, cx);
         let touched = draft.is_some();
+        let keep = draft.as_ref().map(|draft| draft.keep);
+        let keep = quick_note::opening_reader(keep, prefs::note_private());
         let (task, spot, pictures) =
             draft.map_or((None, None, Vec::new()), |d| (d.task, d.spot, d.pictures));
         field.restore(pictures);
@@ -239,11 +243,6 @@ impl NoteWindow {
         });
         let waiting = store.board.is_empty();
         let pick = (mode == Mode::Point && task.is_none()).then(|| pick::open(window, cx));
-        let keep = if prefs::note_private() {
-            For::Me
-        } else {
-            For::Task
-        };
         let ours = window.window_handle().window_id();
         let weak = cx.weak_entity();
         let keys = cx.intercept_keystrokes(move |event, window, cx| {
@@ -382,6 +381,7 @@ impl NoteWindow {
         (self.done.is_none() && written).then(|| Draft {
             mode: self.mode,
             task: self.task.clone(),
+            keep: self.keep,
             spot: self.spot.clone(),
             text,
             pictures,
@@ -424,7 +424,7 @@ impl NoteWindow {
 
     fn draft(&self, cx: &App) -> PointDraft {
         PointDraft {
-            text: self.field.written(cx).text,
+            text: self.field.text(cx),
             place: None,
             keep: self.keep,
         }

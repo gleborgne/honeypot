@@ -98,6 +98,10 @@ impl Render for Shell {
                 let page = crate::screens::machines::render(self, cx);
                 config::render(self, page, window, cx)
             }
+            Route::Roles => {
+                let page = crate::screens::roles::render(self, cx);
+                config::render(self, page, window, cx)
+            }
             Route::Shortcuts => {
                 let page = crate::screens::shortcuts::render(self, cx);
                 config::render(self, page, window, cx)
@@ -129,9 +133,9 @@ impl Render for Shell {
                 .flex_1()
                 .min_h_0()
                 .child(body)
-                .children(new_task::said(self, cx))
-                .children(points::notice(self, cx)),
+                .children(new_task::said(self, cx)),
         );
+        root = root.children(points::notice(self, cx));
         if !self.startup.ready {
             root = root.children(super::status_bar::render(self, cx));
             root = root.children(super::status_bar::details(self, window, cx));

@@ -78,7 +78,9 @@ pub(super) fn agent_groups(shell: &Shell, row: &Row) -> Vec<AgentGroup> {
         &shell.thread.thread,
         task_filter::scene(shell).now,
     );
-    model::tell_agents(&mut groups, &agent_words(row, &task_filter::scene(shell)));
+    let scene = task_filter::scene(shell);
+    model::tell_agents(&mut groups, &agent_words(row, &scene));
+    model::add_reviewer(&mut groups, &row.task, scene.now);
     groups
 }
 

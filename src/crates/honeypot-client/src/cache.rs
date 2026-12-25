@@ -19,6 +19,7 @@ use honeypot_core::code::{CodeAnswer, CodeHereQuestion, CodeQuestion, ProjectOri
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 
 use super::*;
+mod now;
 
 /// How long a value is shown without being fetched again (events refresh it sooner).
 pub const TTL: Duration = Duration::from_secs(5);
@@ -65,6 +66,8 @@ pub(super) enum Key {
     Notes(TaskId),
     Results(results::ResultsKey),
     Points(points::PointsKey),
+    AgentReview(agent_review::ReviewKey),
+    Team(team::TeamKey),
     Places(TaskId),
     Folder(TaskId, String, String),
     FoundFiles(TaskId, String),
@@ -111,6 +114,8 @@ pub(super) enum Value {
     Notes(Vec<board::TaskNote>),
     Results(results::ResultsValue),
     Points(points::PointsValue),
+    AgentReview(agent_review::ReviewValue),
+    Team(team::TeamValue),
     Places(Vec<TaskPlace>),
     Folder(Vec<FolderEntry>),
     FoundFiles(Vec<FoundFile>),
@@ -169,6 +174,8 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::Notes(task) => Value::Notes(client.notes(task)?),
         Key::Results(key) => Value::Results(results::fetch(client, key)?),
         Key::Points(key) => Value::Points(points::fetch(client, key)?),
+        Key::AgentReview(key) => Value::AgentReview(agent_review::fetch(client, key)?),
+        Key::Team(key) => Value::Team(team::fetch(client, key)?),
         Key::Places(task) => Value::Places(client.places(task)?),
         Key::Folder(task, place, path) => Value::Folder(client.folder(task, place, path)?),
         Key::FoundFiles(task, query) => Value::FoundFiles(client.find_files(task, query)?),
@@ -475,10 +482,14 @@ fn work(shared: &Shared, client: &dyn ServiceClient) {
                 state = shared.work.wait(state).unwrap_or_else(|p| p.into_inner());
             }
         };
+        let asked = Instant::now();
         let value = fetch(client, &key);
         let changed = {
             let mut state = shared.state();
             state.queued.remove(&key);
+            if state.entries.get(&key).is_some_and(|e| e.fetched > asked) {
+                continue;
+            }
             let away = matches!(value, Err(ClientError::Unavailable(_)));
             let silent = away || matches!(value, Err(ClientError::Unauthorized));
             // The last visit known says what is new, with or without the service.

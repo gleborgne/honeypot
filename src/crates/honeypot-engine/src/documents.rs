@@ -440,6 +440,13 @@ impl ExecutionCtx {
         loose_ends: Vec<String>,
         step_open: bool,
     ) -> Option<String> {
+        if self.resolved.read_only {
+            return (!missing.is_empty()).then(|| {
+                "You did not give your opinion: call `submit_verdict` now, with your remarks. \
+                 HoneyPot asks only once more; without it, the review fails."
+                    .to_owned()
+            });
+        }
         let mut points = Vec::new();
         for name in missing {
             points.push(format!(

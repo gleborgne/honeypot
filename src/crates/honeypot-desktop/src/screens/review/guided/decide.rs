@@ -4,7 +4,7 @@
 use gpui_kit::*;
 use honeypot_core::{OpenChoice, RequestId, TaskId};
 
-use super::super::answers::pending_request;
+use super::super::answers::verdict_rule;
 use super::{Next, change, reads, show_whole};
 use crate::app::{Route, Shell};
 use crate::screens::decision_queue;
@@ -59,6 +59,34 @@ pub(in crate::screens::review) fn press_approve(
     }
 }
 
+/// The key of "Approve". One key never skips a blocker: it opens the explanation, and only the
+/// button "Approve anyway" goes on.
+pub(in crate::screens::review) fn key_approve(
+    shell: &mut Shell,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let Some(open) = ready(shell) else {
+        return;
+    };
+    let choosing = matches!(open.writing.panel, Some(Panel::OpenPoints { .. }));
+    let rule = shell.review.review.as_deref().map(verdict_rule);
+    if choosing || !rule.is_some_and(|rule| rule.is_blocked()) {
+        press_approve(shell, window, cx);
+        return;
+    }
+    shell.review.confirm_override = true;
+    change(shell, cx, |open| {
+        (open.writing.panel, open.refused) = (None, None);
+    });
+}
+
+/// "Approve anyway".
+pub(super) fn approve_anyway(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.review.confirm_override = false;
+    press_approve(shell, window, cx);
+}
+
 /// An approval given on the Board or in the list leaves points open: the human chooses what they
 /// become in the review. `closes`: the task was to be closed too. `false`: this request is not a
 /// review.
@@ -87,6 +115,7 @@ pub(in crate::screens::review) fn press_corrections(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
+    shell.review.confirm_override = false;
     let Some(open) = ready(shell) else {
         return;
     };
@@ -161,8 +190,10 @@ fn send(shell: &mut Shell, asked: Asked, window: &mut Window, cx: &mut Context<S
         return;
     };
     let task = open.task.clone();
-    let (Some(review), Some(request)) = (open.review(shell, false), pending_request(shell, &task))
-    else {
+    // The request that was looked at: another one may wait by now.
+    let request = open.guide.request.clone();
+    let request = request.filter(|_| super::can_answer(shell, open));
+    let (Some(review), Some(request)) = (open.review(shell, false), request) else {
         return;
     };
     let (decision, words) = match asked {

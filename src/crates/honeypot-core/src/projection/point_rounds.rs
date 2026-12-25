@@ -65,6 +65,15 @@ pub struct PointUndo {
     pub judged: bool,
 }
 
+/// What a sending put aside, until something reads it: taken back, it leaves no trace.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BeforeSending {
+    pub undo: Vec<PointUndo>,
+    /// The agent in charge.
+    pub agent: Option<AgentRef>,
+}
+
 /// Where a sending goes.
 #[derive(Debug, Clone, Copy)]
 pub struct SentTo<'a> {
@@ -102,7 +111,12 @@ impl TaskPoint {
 
     /// It goes out: a new round.
     pub fn send(&mut self, at: Timestamp, to: SentTo<'_>) {
-        self.undo.clear();
+        let before = BeforeSending {
+            undo: std::mem::take(&mut self.undo),
+            // It has the point no more: the one that reads this sending has it.
+            agent: self.item.agent.take(),
+        };
+        self.before = to.message.is_some().then_some(before);
         self.promised = None;
         self.submitted = Some(to.execution.clone());
         if self.item.status == ItemStatus::Doing && !self.rounds.is_empty() {
@@ -126,6 +140,7 @@ impl TaskPoint {
         if round.received_at.is_none() {
             round.received_at = Some(at);
             round.worker = Some(by.clone());
+            self.before = None;
         }
     }
 
@@ -135,6 +150,11 @@ impl TaskPoint {
         if unread {
             self.rounds.pop();
             self.submitted = None;
+            if let Some(before) = self.before.take() {
+                self.item.agent = before.agent;
+                // What the human did since comes after.
+                self.undo.splice(..0, before.undo);
+            }
         }
     }
 
@@ -171,6 +191,7 @@ impl TaskPoint {
     /// An agent, or the concierge, says where it is with the point.
     fn answered(&mut self, at: Timestamp, by: &Actor, status: ItemStatus, note: Option<&String>) {
         self.undo.clear();
+        self.before = None;
         self.promised = None;
         let agent = by.agent();
         if self.open_round().is_none() {

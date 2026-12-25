@@ -1,5 +1,6 @@
 //! When a silent agent is reminded. The reminder first waits for a call of a HoneyPot tool,
-//! whose answer it ends; when none comes soon, it is sent to the running turn.
+//! whose answer it ends; when none comes soon, it is sent to the running turn. The messages of
+//! other agents go the same way.
 
 use std::time::Duration;
 
@@ -9,6 +10,7 @@ use tokio::time::Instant;
 
 use crate::error::EngineError;
 use crate::execution::ctx::Due;
+use crate::execution::team::mail_text;
 use crate::turns::Outgoing;
 
 use super::turn::Player;
@@ -17,6 +19,14 @@ use super::turn::Player;
 const HOLD_ACTIONS: u32 = 3;
 /// …and the time it waits at most.
 const HOLD: Duration = Duration::from_secs(60);
+
+/// A message of another agent that waits for a call of a HoneyPot tool.
+#[derive(Debug)]
+pub(super) struct LateMail {
+    id: String,
+    calls: u32,
+    since: Instant,
+}
 
 impl Player<'_> {
     /// The to-do list of its harness.
@@ -34,6 +44,7 @@ impl Player<'_> {
 
     /// A call has its result. `due`: it has been silent for too long.
     pub(super) async fn after_call(&mut self, due: Option<Due>) -> Result<(), EngineError> {
+        self.send_late_mail().await;
         match due {
             Some(due) => self.remind(due).await,
             None => {
@@ -45,6 +56,45 @@ impl Player<'_> {
                 }
             }
         }
+    }
+
+    /// An agent that calls no HoneyPot tool does not see its mail there: it goes as a message,
+    /// when the harness takes them during a turn.
+    async fn send_late_mail(&mut self) {
+        let (ctx, id) = (self.ctx, &self.run.id);
+        let can = self.stopping.is_none() && self.session.mid_turn() == MidTurn::Deliver;
+        let Some(first) = ctx.first_mail(id).filter(|_| can) else {
+            self.late_mail = None;
+            return;
+        };
+        let now = Instant::now();
+        let late = match self.late_mail.take() {
+            Some(late) if late.id == first => LateMail {
+                calls: late.calls + 1,
+                ..late
+            },
+            _ => LateMail {
+                id: first,
+                calls: 1,
+                since: now,
+            },
+        };
+        if late.calls < HOLD_ACTIONS && now.duration_since(late.since) < HOLD {
+            self.late_mail = Some(late);
+            return;
+        }
+        let mail = ctx.hold_mail(id);
+        if mail.is_empty() {
+            return; // A tool gave it meanwhile.
+        }
+        let sent = Outgoing::text(mail_text(&mail));
+        if let Err(e) = self.session.send(sent.message()).await {
+            tracing::debug!(agent = %id, error = %e, "cannot give the mail");
+            ctx.put_mail_back(id, mail);
+            return;
+        }
+        self.asked.push(sent);
+        ctx.handed_over(&mail);
     }
 
     async fn remind(&mut self, due: Due) -> Result<(), EngineError> {

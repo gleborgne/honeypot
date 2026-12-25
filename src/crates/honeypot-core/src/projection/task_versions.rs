@@ -40,6 +40,8 @@ mod tests {
                     id: id.into(),
                     title: title.into(),
                     severity: None,
+                    waits_for: Vec::new(),
+                    files: Vec::new(),
                 })
                 .collect(),
             execution: None,

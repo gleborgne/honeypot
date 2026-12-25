@@ -6,6 +6,7 @@ use crate::config::{Clock, SnapshotPolicy};
 use crate::file_count::FileCounts;
 use crate::folder_marks::FolderMarks;
 use crate::task_concierge::{Desks, Timings};
+use honeypot_config::review_run::REVIEW_RUN;
 use honeypot_core::{GlobalState, ProjectId, ProjectState, TaskBoard, TaskId, TaskState};
 use honeypot_engine::{Engine, EngineConfig, GitHost, HarnessRegistry};
 use honeypot_harness::account::HarnessAccount;
@@ -121,6 +122,7 @@ impl Core {
             batches: Batches::new(concierge_timings.group),
             kept: Default::default(),
             online: Default::default(),
+            issued: Default::default(),
         };
 
         let added: Vec<ProjectId> = lock(&core.global)
@@ -222,6 +224,15 @@ impl Core {
                     },
                 );
             }
+        }
+        for review in &record.agent_reviews {
+            let exec = ExecRef {
+                project: review.project.clone(),
+                task: task.clone(),
+                folder: folder.clone(),
+                orchestration: REVIEW_RUN.to_owned(),
+            };
+            self.register_execution(review.execution.clone(), exec);
         }
         lock(&self.tasks).insert(
             task.clone(),

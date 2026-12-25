@@ -111,6 +111,9 @@ pub enum ToolResponse {
         integrated: bool,
         branch: String,
         repos: BTreeMap<String, RepoMerge>,
+        /// What the agent does next, when it is not over.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        advice: Option<String>,
     },
     Worktree {
         name: String,
