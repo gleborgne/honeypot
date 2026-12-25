@@ -19,6 +19,7 @@ mod folders;
 mod groups;
 mod inbox;
 mod launch_preview;
+mod logbook;
 mod mobile;
 mod place_files;
 mod places;
@@ -45,12 +46,14 @@ pub(crate) use chats::{ChatDigest, resume_signed_out as resume_signed_out_chats}
 pub(crate) use control::reopen_gates;
 pub(crate) use documents::{
     install as install_document_host, part as document_part, text as document_text,
+    versions as document_versions,
 };
 pub(crate) use inbox::watch_stall_alerts;
 pub(crate) use planning::run_due_launches;
 pub(crate) use points::settle_all as settle_points;
 pub(crate) use runs::{install as install_run_host, on_execution_event, steps_brief, summary_path};
 pub(crate) use settings::apply_machine_settings;
+pub(crate) use task_glance::glance;
 pub(crate) use tasks::{is_active, task_progress, unknown_task};
 pub(crate) use thread::{hand_over, recipient, thread_of};
 
@@ -128,6 +131,7 @@ pub fn routes() -> Router<AppState> {
         .route("/tasks/{task}/notes", get(documents::notes))
         .merge(place_routes())
         .merge(visit::routes())
+        .merge(logbook::routes())
         .route(
             "/projects/{project}/tasks",
             get(tasks::list).post(tasks::create),

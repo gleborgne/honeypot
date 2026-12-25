@@ -31,9 +31,11 @@ The Rust code lives in `src/` (Cargo workspace). Run every Cargo command from `s
 | `honeypot-mermaid` | Mermaid diagram source to PNG (no GPUI). |
 | `honeypot-syntax` | Which words of a source file are keywords, strings, comments… (no GPUI). |
 | `honeypot-terminal` | A shell behind a terminal: its text, colours and keys (no GPUI). |
+| `honeypot-dictation` | Dictation without the app: the speech models, what the listener is asked and says, where the words go in a text (no GPUI). |
+| `honeypot-listener` | The program next to the app that opens the microphone, runs the speech model and downloads models (sherpa-onnx, no GPUI). |
 | `honeypot-desktop` | The app and its screens (GPUI). |
 
-`honeypot-ui`, `honeypot-mermaid`, `honeypot-syntax`, `honeypot-terminal` and `honeypot-desktop` form their **own workspace** (`honeypot-desktop/Cargo.toml`),
+`honeypot-ui`, `honeypot-mermaid`, `honeypot-syntax`, `honeypot-terminal`, `honeypot-listener` and `honeypot-desktop` form their **own workspace** (`honeypot-desktop/Cargo.toml`),
 excluded from `src/Cargo.toml`: run Cargo for them from `src/crates/honeypot-desktop`.
 
 The page of the phones is `src/mobile-web/` (TypeScript, React, Vite): `npm ci`, `npm run build`, `npm test`.

@@ -45,7 +45,8 @@ pub use honeypot_workspace::{actions, git_env, marks, release, workspace};
 pub use accounts::{AccountHost, AccountUse, AccountUser};
 pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequest};
 pub use concierge::{
-    ConciergeEnd, ConciergeHost, ConciergeOutcome, ConciergeRun, ConciergeToolError, SessionUse,
+    ConciergeEnd, ConciergeHost, ConciergeOutcome, ConciergeRun, ConciergeToolError, ConciergeWork,
+    JOB_ROLE, SessionUse,
 };
 pub use documents::{DocumentBrief, DocumentCaller, DocumentHost, ItemKey, NewDocument, Published};
 pub use error::EngineError;

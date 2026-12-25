@@ -98,3 +98,13 @@ fn learn_scope_of_each_decision() {
         "allow_always_agent"
     );
 }
+
+#[test]
+fn older_task_lines_read_as_they_are() {
+    let line = serde_json::json!({ "type": "task_closed" });
+    for version in [1, 2] {
+        assert_eq!(TaskEvent::upgrade(version, line.clone()).unwrap(), line);
+    }
+    assert!(TaskEvent::upgrade(0, line.clone()).is_err());
+    assert!(TaskEvent::upgrade(3, line).is_err());
+}

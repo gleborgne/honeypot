@@ -129,4 +129,4 @@ impl VisitClient for CachedClient {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

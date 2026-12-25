@@ -33,7 +33,10 @@ impl Core {
                                 core.persist_learned(&execution, &agent, &tool, &rule, scope);
                             });
                         }
-                        Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                            crate::batches::on_lost_events(&core);
+                        }
+                        Ok(_) => {}
                         Err(broadcast::error::RecvError::Closed) => break,
                     }
                 }

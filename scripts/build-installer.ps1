@@ -47,6 +47,7 @@ function Build-Package([string]$Folder, [string]$Package) {
 try {
   $cli = Build-Package $src 'honeypot-cli'
   $app = Build-Package $desktop 'honeypot-desktop'
+  $listener = Build-Package $desktop 'honeypot-listener'
 } finally { $env:RUSTFLAGS = $flagsBefore }
 if ($cli.Version -ne $app.Version) {
   throw "The service is $($cli.Version) and the app $($app.Version): use scripts\release.ps1 to change the version."
@@ -56,7 +57,7 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 $version = $app.Version
 & $Iscc /Qp "/O$dist" "/DAppVersion=$version" "/DVersionNumbers=$($version -replace '-.*')" `
   "/DAppExe=$(Join-Path $app.Release 'honeypot-desktop.exe')" "/DCliExe=$(Join-Path $cli.Release 'honeypot.exe')" `
-  (Join-Path $repo 'installer\honeypot.iss') | Out-Host
+  "/DListenerDir=$($listener.Release)" (Join-Path $repo 'installer\honeypot.iss') | Out-Host
 if ($LASTEXITCODE) { throw 'Inno Setup failed: see above.' }
 
 $setup = Join-Path $dist "HoneyPot-$version-windows-x64-setup.exe"

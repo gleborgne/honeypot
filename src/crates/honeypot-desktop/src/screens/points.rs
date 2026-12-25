@@ -528,7 +528,7 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> An
                 label: tr("ui.points.add"),
                 pictures,
                 on_paste: description::on_paste(receive, cx),
-                tools: vec![description::attach_tool("point-attach", receive, cx)],
+                tools: description::tools("point-attach", &st.text, receive, cx),
                 toggle: true,
                 framed: true,
                 rows: 5,

@@ -14,6 +14,7 @@ mod execution;
 mod gates;
 mod global;
 mod lanes;
+mod logbook;
 mod mail;
 mod project;
 mod pulse;
@@ -45,6 +46,7 @@ pub use execution::{
 pub use gates::{Gates, HandEditsRecord, LastReview};
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes};
+pub use logbook::{BatchEntry, MAX_BATCHES, NoteRecord, Standing};
 pub use mail::{Coordination, MailRecord, RequestCount};
 pub use project::{ChatRecord, ProjectState};
 pub use pulse::{

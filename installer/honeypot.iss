@@ -1,5 +1,6 @@
 ; Windows installer of HoneyPot (Inno Setup 6). Built by scripts\build-installer.ps1, which passes:
 ;   /DAppVersion=0.1.0  /DAppExe=<honeypot-desktop.exe>  /DCliExe=<honeypot.exe>
+;   /DListenerDir=<folder of honeypot-listener.exe and of its two libraries>
 ;
 ; Installs for the current user only: no administrator rights. The data folder
 ; (%LOCALAPPDATA%\HoneyPot) and the root folder of the user are never touched, even on uninstall.
@@ -51,9 +52,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Name: "path"; Description: "{cm:AddToPath}"; Flags: unchecked
 
 [Files]
-; The app looks for honeypot.exe (the service) in its own folder.
+; The app looks for honeypot.exe (the service) and honeypot-listener.exe (the dictation) in its own folder.
 Source: "{#AppExe}"; DestDir: "{app}"; DestName: "honeypot-desktop.exe"; Flags: ignoreversion
 Source: "{#CliExe}"; DestDir: "{app}"; DestName: "honeypot.exe"; Flags: ignoreversion
+Source: "{#ListenerDir}\honeypot-listener.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ListenerDir}\sherpa-onnx-c-api.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ListenerDir}\onnxruntime.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
 

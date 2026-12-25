@@ -9,7 +9,7 @@ use super::*;
 use crate::http::ServiceAddress;
 
 /// Answers one request on loopback and returns what was asked: request line and body.
-fn serve(status: &str, body: &str) -> (HttpClient, thread::JoinHandle<String>) {
+pub(crate) fn serve(status: &str, body: &str) -> (HttpClient, thread::JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let reply = format!(

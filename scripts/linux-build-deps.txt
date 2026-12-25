@@ -4,6 +4,7 @@ cmake
 curl
 dpkg-dev
 git
+libasound2-dev
 libfontconfig-dev
 libssl-dev
 libwayland-dev

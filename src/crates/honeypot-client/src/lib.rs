@@ -26,6 +26,7 @@ pub mod http;
 pub mod launch_preview;
 pub mod lifecycle;
 pub mod link;
+pub mod logbook;
 pub mod machine;
 pub mod mock;
 pub mod phones;
@@ -99,6 +100,7 @@ pub use lifecycle::{
     AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,
     TaskInfo,
 };
+pub use logbook::{Logbook, LogbookClient, PullRequestText, SplitText, WhatHappened};
 pub use phones::PhonesClient;
 pub use places::{
     ChangedFile, FileChange as PlaceFileChange, FileContent, FolderEntry, FoundFile, MergeOutcome,

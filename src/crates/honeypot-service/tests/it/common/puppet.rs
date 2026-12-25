@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use honeypot_core::{HarnessKind, PlanStatus, PlanStep};
-use honeypot_engine::{ENV_AGENT, ENV_MCP_URL};
+use honeypot_engine::{ENV_AGENT, ENV_MCP_URL, ENV_ROLE, JOB_ROLE};
 use honeypot_harness::{
     Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
     TokenUsage, UserMessage,
@@ -18,6 +18,9 @@ use super::wait_for;
 
 /// `honeypot_mcp::TOKEN_ENV_VAR` (the service does not depend on the MCP crate).
 const TOKEN_ENV_VAR: &str = "HONEYPOT_MCP_TOKEN";
+/// The [`Puppets`] name of the small jobs of the concierge.
+pub const JOB: &str = "concierge-job";
+
 /// One agent session: the test calls its tools and ends its turn.
 #[derive(Clone)]
 pub struct Puppet {
@@ -116,6 +119,31 @@ impl Puppet {
         }
     }
 
+    /// It wrote the file, and its harness says so.
+    pub fn writes(&self, path: &str) {
+        let id = format!("write-{path}");
+        let _ = self.events.send(HarnessEvent::ToolCall {
+            id: id.clone(),
+            name: "Write".to_owned(),
+            input: json!({ "file_path": path, "content": "text" }),
+        });
+        let _ = self.events.send(HarnessEvent::ToolResult {
+            id,
+            output: json!("ok"),
+            is_error: false,
+        });
+    }
+
+    /// Its last words, and the end of its turn.
+    pub fn answers(&self, text: &str) {
+        let _ = self
+            .events
+            .send(HarnessEvent::Message { text: text.into() });
+        let _ = self
+            .events
+            .send(HarnessEvent::TurnCompleted { usage: None });
+    }
+
     /// The to-do list of its harness: `(title, status)`.
     #[allow(dead_code)] // not every test binary keeps one
     pub fn plan(&self, steps: &[(&str, PlanStatus)]) {
@@ -202,15 +230,18 @@ impl Harness for Puppets {
                 .cloned()
                 .ok_or_else(|| HarnessError::Script(format!("no {name} in the env")))
         };
+        // A small job has no tool to call.
+        let job = spec.env.get(ENV_ROLE).is_some_and(|role| role == JOB_ROLE);
+        let tools = |name: &str| if job { Ok(String::new()) } else { env(name) };
         if spec.resume.is_some() && self.lost.load(Ordering::SeqCst) {
             return Err(HarnessError::Script("no such conversation".into()));
         }
         let (tx, rx) = mpsc::unbounded_channel();
         Ok(Box::new(PuppetSession {
             puppet: Puppet {
-                agent: env(ENV_AGENT)?,
-                url: env(ENV_MCP_URL)?,
-                token: env(TOKEN_ENV_VAR)?,
+                agent: if job { JOB.to_owned() } else { env(ENV_AGENT)? },
+                url: tools(ENV_MCP_URL)?,
+                token: tools(TOKEN_ENV_VAR)?,
                 resume: spec.resume.clone(),
                 prompts: Arc::default(),
                 events: tx,

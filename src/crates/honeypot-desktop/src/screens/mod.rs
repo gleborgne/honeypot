@@ -21,6 +21,7 @@ pub mod decision_queue;
 pub mod decisions;
 pub mod delete_task;
 pub mod description;
+pub mod dictation;
 pub mod diff_split;
 pub mod engine_fields;
 pub mod gauge;

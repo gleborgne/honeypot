@@ -1,7 +1,9 @@
 # HoneyPot desktop app (GPUI). Standalone workspace: excluded from src/Cargo.toml,
 # built from this directory with `cargo build`.
 [workspace]
-members = ["../honeypot-ui", "../honeypot-mermaid", "../honeypot-syntax", "../honeypot-terminal"]
+members = ["../honeypot-ui", "../honeypot-mermaid", "../honeypot-syntax", "../honeypot-terminal", "../honeypot-listener"]
+# `cargo build` also builds the program that listens to the microphone: the app starts it.
+default-members = [".", "../honeypot-listener"]
 
 [workspace.dependencies]
 # Exact pins, on purpose (see README.md): gpui-kit re-exports GPUI (gpui-pre snapshot).
@@ -13,6 +15,7 @@ gpui-kit = { version = "=0.12.0", features = ["syntect"] }
 name = "honeypot-desktop"
 version = "0.1.0"
 edition = "2024"
+default-run = "honeypot-desktop"
 publish = false
 description = "HoneyPot desktop app: a thin GPUI layer over the HoneyPot service API"
 license = "MIT OR Apache-2.0"
@@ -25,6 +28,8 @@ honeypot-view = { path = "../honeypot-view" }
 honeypot-ui = { path = "../honeypot-ui" }
 honeypot-syntax = { path = "../honeypot-syntax" }
 honeypot-terminal = { path = "../honeypot-terminal" }
+# Dictation: the talk with the program that listens, and where the text goes.
+honeypot-dictation = { path = "../honeypot-dictation" }
 # `ksni`: the Linux tray over D-Bus. The default one needs a GTK main loop, which GPUI does not run.
 tray-icon = { version = "=0.27.0", default-features = false, features = ["ksni"] }
 # OS notifications (WinRT toasts on Windows, Notification Center, D-Bus). See src/notify.rs.
@@ -95,3 +100,5 @@ debug = "line-tables-only"
 syntect.opt-level = 3
 fancy-regex.opt-level = 3
 regex-automata.opt-level = 3
+# Checks a downloaded model of 670 MB.
+sha2.opt-level = 3

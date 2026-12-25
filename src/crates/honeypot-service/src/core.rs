@@ -16,10 +16,11 @@ use tokio::sync::{broadcast, watch};
 
 use crate::accounts::Accounts;
 use crate::api::ChatDigest;
+use crate::batches::Batches;
 use crate::config::{Clock, SnapshotPolicy};
 use crate::file_count::FileCounts;
 use crate::online::OnlineDesk;
-use crate::task_concierge::Desks;
+use crate::task_concierge::{Desks, Kept};
 
 mod executions;
 mod frames;
@@ -86,6 +87,9 @@ pub struct Core {
     pub(crate) desks: Desks,
     pub(crate) visit: Mutex<VisitStore>,
     pub(crate) files: FileCounts,
+    pub(crate) batches: Batches,
+    /// The texts the small jobs wrote for a screen.
+    pub(crate) kept: Kept,
     pub(crate) online: OnlineDesk,
 }
 

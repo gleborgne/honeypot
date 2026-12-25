@@ -103,6 +103,7 @@ impl Shell {
             | Route::GlobalSettings
             | Route::Accounts
             | Route::Machines
+            | Route::Dictation
             | Route::Shortcuts
             | Route::Appearance => {}
         }

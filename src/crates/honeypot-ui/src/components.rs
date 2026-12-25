@@ -45,6 +45,8 @@ pub enum SquareKind {
     /// White with a border.
     Outline,
     Ghost,
+    /// Red: a press stops what is going on.
+    Danger,
 }
 
 /// A 40 px icon button: the actions of the header, of the cards and of the rows. The first of
@@ -80,6 +82,7 @@ pub fn square_button(
         SquareKind::Ghost => base
             .text_color(c(theme::TEXT_SUBTLE))
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT))),
+        SquareKind::Danger => base.bg(c(theme::DANGER_BG)).text_color(c(theme::DANGER)),
     };
     with_tooltip_lines(focusable(base), lines)
 }

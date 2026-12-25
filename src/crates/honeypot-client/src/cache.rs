@@ -56,6 +56,7 @@ pub(super) enum Key {
     TaskAttachments(ProjectId, TaskId),
     Board,
     Visit,
+    Logbook(TaskId),
     BoardTask(TaskId),
     Thread(TaskId),
     TaskAgents(TaskId),
@@ -99,6 +100,7 @@ pub(super) enum Value {
     TaskAttachments(Vec<TaskAttachment>),
     Board(Vec<board::BoardTask>),
     Visit(Option<honeypot_core::Visit>),
+    Logbook(Box<Logbook>),
     BoardTask(Box<board::BoardTask>),
     Thread(Box<board::TaskThread>),
     TaskAgents(Vec<board::RunAgents>),
@@ -154,6 +156,7 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         }
         Key::Board => Value::Board(client.board()?),
         Key::Visit => Value::Visit(client.visit()?),
+        Key::Logbook(task) => Value::Logbook(Box::new(client.logbook(task)?)),
         Key::BoardTask(task) => Value::BoardTask(Box::new(client.board_task(task)?)),
         Key::Thread(task) => Value::Thread(Box::new(client.thread(task)?)),
         Key::TaskAgents(task) => Value::TaskAgents(client.task_agents(task)?),

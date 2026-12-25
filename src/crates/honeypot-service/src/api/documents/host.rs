@@ -88,6 +88,21 @@ pub(crate) fn text(core: &Core, task: &TaskId, name: &str) -> ApiResult<(String,
     })
 }
 
+/// The title of a document, and its text at the two versions.
+pub(crate) fn versions(
+    core: &Core,
+    task: &TaskId,
+    name: &str,
+    (from, to): (u32, u32),
+) -> ApiResult<(String, String, String)> {
+    with_documents(core, task, |runtime, state| {
+        let name = name_of(name)?;
+        let title = document(state, &name)?.title.clone();
+        let text = |version| text_of(runtime, &name, version);
+        Ok((title, text(from)?, text(to)?))
+    })
+}
+
 /// A document as it is now, with its text. The points of the human read like one.
 fn current(runtime: &TaskRuntime, state: &TaskState, name: &str) -> ApiResult<StoredDocument> {
     if name == TASK_POINTS

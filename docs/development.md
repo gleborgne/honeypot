@@ -63,6 +63,7 @@ All Rust code lives in [`src/`](../src), split across two Cargo workspaces.
 | `honeypot-client`, `honeypot-view` | Service client, demo data and screen logic. |
 | `honeypot-desktop`, `honeypot-ui` | GPUI desktop app and components in the desktop workspace. |
 | `honeypot-mermaid`, `honeypot-syntax`, `honeypot-terminal` | Diagrams, syntax highlighting and terminal support. |
+| `honeypot-dictation`, `honeypot-listener` | Dictation: the speech models and the text, and the program that listens. |
 
 The page of the phones is in [`src/mobile-web/`](../src/mobile-web/) (TypeScript, React). See
 [how it is built](MOBILE-BUILD.md).

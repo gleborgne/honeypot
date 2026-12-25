@@ -1,6 +1,7 @@
 //! Startup of the core: journals, projections, recovery.
 
 use crate::accounts::Accounts;
+use crate::batches::Batches;
 use crate::config::{Clock, SnapshotPolicy};
 use crate::file_count::FileCounts;
 use crate::task_concierge::{Desks, Timings};
@@ -115,6 +116,8 @@ impl Core {
             desks: Desks::new(concierge_timings),
             visit: Mutex::new(visit),
             files: FileCounts::default(),
+            batches: Batches::new(concierge_timings.group),
+            kept: Default::default(),
             online: Default::default(),
         };
 

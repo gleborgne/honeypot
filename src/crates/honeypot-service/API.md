@@ -26,6 +26,9 @@ Human messages and chats add: 404 `unknown_agent`, `unknown_chat`, `unknown_atta
 (not png, jpeg, gif or webp); 422 `empty_message`, `too_many_images` (over 4),
 `images_unsupported` (the harness takes no images), `harness_required`.
 
+The logbook and the small jobs add: 404 `unknown_batch`; 409 `edited_by_human`, `empty_logbook`,
+`concierge_unavailable` (with `reason`); 422 `text_too_long`.
+
 Conversation commands add: 409 `no_turn` (nothing to stop), `message_delivered` (the agent already
 has it, or it was taken back); 422 `not_supported` (see `controls`), `invalid_setting`. The sign-in
 adds: 409 `sign_in_running`, `sign_in_external`, `no_sign_in`; 422 `sign_in_unsupported`,
@@ -199,6 +202,32 @@ is `null` or absent.
   `more_agents` counts the others.
 - `facts`: `[{at, kind, ...}]`, 5 at most, latest first: `tests_passed {count}`, `tests_failed
   {failed}`, `point_done {number, text}`, `document_published {name, title}`, `step_done {text}`.
+
+### The logbook of a task
+
+A batch of work: one request of the human, then the work that follows, until no agent of that request
+works any more and nothing moves for 30 s. The service writes it down when something changed: a file,
+an item, a document or a point. A plain question makes no entry.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/tasks/{t}/logbook` | `{entries, more, standing, writing, note_unavailable}`. `entries`: the last 50, latest last; `more`: how many older ones are not given; `standing`: `{text, by, at, batch}`, where the task stands, in the words of the last note; `writing`: the batches whose note is being written; `note_unavailable`: why no note can be written now (a reason below), else `null` |
+| PUT | `/tasks/{t}/logbook/{batch}` | `{done, left?, decide?, now?}`: the human writes the note, at most 20 lines of 500 characters in a part -> the entry. 404 `unknown_batch`, 422 `invalid` |
+| POST | `/tasks/{t}/logbook/{batch}/redo` | `{force?}`: the concierge writes the note again -> the entry. 409 `edited_by_human` when the human wrote it, unless `force: true`; 409 `concierge_unavailable` |
+
+An entry: `{batch, number, asked, started_at, ended_at, outcome, facts, last_words, note}`.
+
+- `outcome`: `ended`, or `interrupted` (stopped by hand, a quota, an error, the end of the service).
+- `asked`: the requests of the human, 10 at most (the first one and the latest), 500 characters each.
+- `facts`: what HoneyPot observed, never written by an AI: `files` and `tests` as in the glance,
+  `documents: [{name, version, kind, title}]`, `points: [number]`, `items: [{document, count}]` (those
+  that were closed), `agents: [name]`, `orphans: [path]`.
+- `last_words`: the last message of the agent in charge, as `said` in the glance, 500 characters.
+- `note`: `{done, left, decide, now, by: {by: concierge|human}, at}`, or `null`. It is an opinion: show
+  who wrote it. The concierge writes it in the background, once.
+
+`task_event` announces an entry and its note (`batch_closed`, `batch_noted`); `task_glance_changed`,
+that a note begins or ends.
 
 ### The visit mark
 
@@ -476,6 +505,17 @@ The answer to a review or a question of the run also takes `{seen?, message?, co
 |---|---|---|
 | GET | `/concierge` | `{enabled, agent_exists, agent_path, agent, agent_error, status, status_reason, wakeups_today, max_wakeups_per_day, task_wakeups_today, max_task_wakeups_per_day, next_digest_at, last_digest}`; the `task_` ones count the concierges of the tasks, the others the daily digest. The limits are in `settings.concierge` (`max_task_wakeups_per_day`: 0 to 5000, 0 = no concierge in the tasks) |
 | POST | `/concierge/digest` | writes a digest now |
+| POST | `/concierge/since` | `{since?}` -> `{since, lines, tasks, left_out}`: what happened since that moment, else since the visit mark, in 3 sentences at most. `tasks`: those it read; `left_out`: how many it did not (over 15, or external content). Nothing new: no `lines`, no job |
+| POST | `/tasks/{t}/documents/{d}/explain` | `{from, to}` -> `{text}`: what changed between two versions, in one sentence; `null` when they say the same |
+| POST | `/tasks/{t}/points/split` | `{text}` -> `{points, dropped}`: the text cut into points, 30 at most, for the human to correct. Creates nothing. 422 `empty_point`, `text_too_long` (over 15,000 characters) |
+| POST | `/tasks/{t}/pull-request-text` | `{title, body}`, from the logbook. 409 `empty_logbook` |
+
+The last four, and the notes of the logbook, are **small jobs**: one message, no tool, 60 s at most, a
+JSON answer that is checked. A number, a percentage or a file that is not in what the job read removes
+its line. They count in `task_wakeups_today`. When a job gives nothing: 409 `concierge_unavailable`
+with `error.reason`: `off`, `external_content`, `budget`, `quota`, `busy` (no free slot after 10 s, or
+the same note is being written), `timeout`, `harness_error`, `unusable_answer`. What is asked again
+about the same facts comes from memory, without a job.
 
 In a digest, a task is linked by `task:{project}/{task}`; the project is `-` for a task without project.
 

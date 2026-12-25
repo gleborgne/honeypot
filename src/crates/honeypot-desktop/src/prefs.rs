@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+use honeypot_dictation::Choice;
 use honeypot_view::appearance::Appearance;
 use honeypot_view::board::Group;
 use honeypot_view::dependents::Sort;
@@ -51,6 +52,8 @@ struct Prefs {
     your_turn_sort: Sort,
     /// The other machines, without their keys (`machines/keys.rs`).
     machines: Vec<Profile>,
+    /// The speech model and the microphone.
+    dictation: Choice,
 }
 
 impl Default for Prefs {
@@ -73,6 +76,7 @@ impl Default for Prefs {
             tree_open: BTreeMap::new(),
             your_turn_sort: Sort::default(),
             machines: Vec::new(),
+            dictation: Choice::default(),
         }
     }
 }
@@ -158,6 +162,19 @@ pub fn set_shortcuts(map: BTreeMap<String, String>) {
     let mut st = state();
     load(&mut st);
     st.prefs.shortcuts = map;
+    save(&st);
+}
+
+pub fn dictation() -> Choice {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.dictation.clone()
+}
+
+pub fn set_dictation(choice: Choice) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.dictation = choice;
     save(&st);
 }
 

@@ -22,6 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::background_row::background_row;
 use crate::screens::{chats, cockpit, cut_notice, thread};
 use crate::store::Side;
@@ -95,6 +96,9 @@ impl WriteTo {
     fn send(&self, shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         if self.is_held(shell) {
             return;
+        }
+        if let Some(input) = self.composer(shell).map(|c| c.input.clone()) {
+            dictation::leave(shell, &input.into());
         }
         if slash_menu::run_own(shell, self, window, cx) {
             return;
@@ -321,6 +325,11 @@ pub fn render(
                     cx.listener(move |_, _, window, cx| pick_files(attach.clone(), window, cx)),
                 ),
             )
+            .child(dictation::button(
+                SharedString::from(format!("{id}-dictate")),
+                composer.input.clone(),
+                cx,
+            ))
             .child(div().flex_1().min_w_0().child(slash_menu::around(
                 text_input(composer, to, cx),
                 composer,

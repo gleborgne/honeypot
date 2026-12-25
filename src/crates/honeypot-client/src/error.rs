@@ -18,6 +18,8 @@ pub enum ClientError {
     },
     /// The service started nothing: a step of the recipe could never succeed.
     CannotFinish(Box<CannotFinish>),
+    /// The concierge writes nothing now, with the reason (`off`, `budget`, `quota`…).
+    ConciergeUnavailable(String),
     /// The answer could not be read.
     BadResponse(String),
     NotFound(String),
@@ -60,6 +62,16 @@ impl fmt::Display for ClientError {
                 }
             }
             Self::CannotFinish(refusal) => refusal.text(),
+            Self::ConciergeUnavailable(why) => {
+                let key = format!("ui.concierge.unavailable.{why}");
+                let known = tr(&key, &[]);
+                // A reason of a newer service.
+                if known == key {
+                    tr("ui.concierge.unavailable.other", &[])
+                } else {
+                    known
+                }
+            }
             Self::BadResponse(why) => tr("ui.error.bad_response", &[("detail", why.clone())]),
             Self::NotFound(what) => tr("ui.error.not_found", &[("what", what.clone())]),
             Self::Loading => tr("ui.error.loading", &[]),

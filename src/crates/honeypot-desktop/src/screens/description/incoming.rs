@@ -7,11 +7,12 @@ use std::sync::Arc;
 use gpui_kit::*;
 
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::add_folder;
 use honeypot_client::description as model;
 use honeypot_ui::components::{AppIcon, IconBtnKind, icon_button};
 use honeypot_ui::i18n::tr;
-use honeypot_ui::markdown_box::OnPaste;
+use honeypot_ui::markdown_box::{MarkdownBox, OnPaste};
 use honeypot_view::viewmodel;
 
 /// A file pasted, dropped or picked, before it is read and checked.
@@ -152,11 +153,18 @@ pub fn on_paste(receive: Receive, cx: &Context<Shell>) -> OnPaste {
     })
 }
 
-/// The "add a file" button of an editor.
-pub fn attach_tool(id: &'static str, receive: Receive, cx: &mut Context<Shell>) -> AnyElement {
-    icon_button(id, AppIcon::Attach, tr("ui.files.add"), IconBtnKind::Ghost)
-        .on_click(cx.listener(move |_, _, window, cx| pick_files(receive, window, cx)))
-        .into_any_element()
+/// The buttons of an editor after the formatting ones: "add a file", and the microphone.
+pub fn tools(
+    id: &'static str,
+    text: &MarkdownBox,
+    receive: Receive,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
+    let attach = icon_button(id, AppIcon::Attach, tr("ui.files.add"), IconBtnKind::Ghost)
+        .on_click(cx.listener(move |_, _, window, cx| pick_files(receive, window, cx)));
+    let id = SharedString::from(format!("{id}-dictate"));
+    let microphone = dictation::button(id, text.editor().clone(), cx);
+    vec![attach.into_any_element(), microphone.into_any_element()]
 }
 
 /// Opens the system file picker and hands over the chosen files.

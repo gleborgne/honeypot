@@ -97,7 +97,7 @@ impl Core {
             let state = global.state();
             (state.todo_order.clone(), state.tree.clone())
         };
-        let states = runtimes.iter().map(|t| t.state());
+        let states = runtimes.iter().map(|t| t.read(TaskState::for_board));
         *board = Arc::new(TaskBoard::new(states, &order, &tree));
     }
 
@@ -206,6 +206,7 @@ impl Core {
         drop((execs, cache));
         self.desks.forget(id);
         self.files.forget(id);
+        self.batches.forget(id);
         if let Err(e) = lock(&self.visit).keep_tasks(|task| task != id) {
             tracing::warn!(error = %e, "the visit mark cannot be written");
         }

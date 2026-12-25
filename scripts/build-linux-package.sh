@@ -27,25 +27,26 @@ echo "Building the phone page..." >&2
 desktop=$repo/src/crates/honeypot-desktop
 cli=$(build "$repo/src" honeypot-cli)
 app=$(build "$desktop" honeypot-desktop)
+listener=$(build "$desktop" honeypot-listener)
 version=${app%% *}
 if [ "${cli%% *}" != "$version" ]; then
   echo "The service is ${cli%% *} and the app $version: use scripts/release.ps1 to change the version." >&2
   exit 1
 fi
 
-# Both programs stay in one folder: the app looks for the service next to itself.
+# The programs stay in one folder: the app looks for the service and the listener next to itself.
 name=HoneyPot-$version-linux-x64
 mkdir -p "$dist" "$work/$name"
-install -m755 "${app#* }/honeypot-desktop" "${cli#* }/honeypot" "$work/$name"
-strip "$work/$name/honeypot-desktop" "$work/$name/honeypot"
-install -m644 "$repo/LICENSE-MIT" "$repo/LICENSE-APACHE" "$work/$name"
+install -m755 "${app#* }/honeypot-desktop" "${cli#* }/honeypot" "${listener#* }/honeypot-listener" "$work/$name"
+strip "$work/$name/honeypot-desktop" "$work/$name/honeypot" "$work/$name/honeypot-listener"
+install -m644 "$repo/LICENSE-MIT" "$repo/LICENSE-APACHE" "$repo/THIRD-PARTY-NOTICES.md" "$work/$name"
 tar -C "$work" --owner=0 --group=0 -czf "$dist/$name.tar.gz" "$name"
 
 root=$work/deb
 install -d "$root/DEBIAN" "$root/usr/bin" "$root/usr/lib/honeypot" "$root/usr/share/doc/honeypot"
-install -m755 "$work/$name/honeypot-desktop" "$work/$name/honeypot" "$root/usr/lib/honeypot"
+install -m755 "$work/$name/honeypot-desktop" "$work/$name/honeypot" "$work/$name/honeypot-listener" "$root/usr/lib/honeypot"
 ln -s ../lib/honeypot/honeypot-desktop ../lib/honeypot/honeypot "$root/usr/bin"
-install -m644 "$repo/LICENSE-MIT" "$repo/LICENSE-APACHE" "$root/usr/share/doc/honeypot"
+install -m644 "$repo/LICENSE-MIT" "$repo/LICENSE-APACHE" "$repo/THIRD-PARTY-NOTICES.md" "$root/usr/share/doc/honeypot"
 install -Dm644 "$repo/installer/linux/honeypot.desktop" "$root/usr/share/applications/honeypot.desktop"
 for size in 64 128 256 512; do
   install -Dm644 "$desktop/assets/logo/honeypot-$size.png" "$root/usr/share/icons/hicolor/${size}x$size/apps/honeypot.png"
@@ -54,7 +55,8 @@ done
 # The libraries the programs are linked to. Those they open while running are added by hand below.
 mkdir -p "$work/shlibs/debian"
 printf 'Source: honeypot\n\nPackage: honeypot\nArchitecture: amd64\n' > "$work/shlibs/debian/control"
-linked=$(cd "$work/shlibs" && dpkg-shlibdeps -O "$root/usr/lib/honeypot/honeypot-desktop" "$root/usr/lib/honeypot/honeypot")
+linked=$(cd "$work/shlibs" && dpkg-shlibdeps -O "$root/usr/lib/honeypot/honeypot-desktop" "$root/usr/lib/honeypot/honeypot" \
+  "$root/usr/lib/honeypot/honeypot-listener")
 # `~` sorts 0.2.0~beta.1 before 0.2.0.
 debian_version=${version/-/\~}
 cat > "$root/DEBIAN/control" <<EOF

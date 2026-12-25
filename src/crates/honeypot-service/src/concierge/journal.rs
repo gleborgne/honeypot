@@ -9,6 +9,9 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use std::sync::{Mutex, RwLock};
 
+/// Ids of the small jobs start with it.
+pub const JOB_PREFIX: &str = "job-";
+
 struct ConciergeJournal {
     log: EventLog<ConciergeEvent>,
     events: Vec<EventEnvelope<ConciergeEvent>>,
@@ -75,14 +78,16 @@ impl ConciergeRuntime {
         let mut spent = Vec::new();
         let mut events = events;
         events.retain(|e| match &e.event {
-            ConciergeEvent::TaskWake { .. } => {
+            ConciergeEvent::TaskWake { .. } | ConciergeEvent::SmallJob { .. } => {
                 task_wakes.push(e.ts);
                 false
             }
-            ConciergeEvent::WakeUsage { task, tokens, .. } => {
+            ConciergeEvent::WakeUsage {
+                wake, task, tokens, ..
+            } => {
                 spent.push(Spent {
                     at: e.ts,
-                    of_task: task.is_some(),
+                    of_task: of_task(wake, task.as_ref()),
                     tokens: *tokens,
                 });
                 false
@@ -215,7 +220,7 @@ impl ConciergeRuntime {
         }
         lock(&self.spent).push(Spent {
             at: now,
-            of_task: of.task.is_some(),
+            of_task: of_task(of.wake, of.task),
             tokens,
         });
     }
@@ -254,6 +259,12 @@ impl ConciergeRuntime {
     }
 }
 
+/// Whether a session counts with those of the tasks. A small job always does, even about
+/// several tasks.
+fn of_task(wake: &str, task: Option<&TaskId>) -> bool {
+    task.is_some() || wake.starts_with(JOB_PREFIX)
+}
+
 /// Wake-ups started and never ended (no digest, no failure).
 pub(super) fn unfinished(events: &[EventEnvelope<ConciergeEvent>]) -> Vec<String> {
     let mut open: Vec<String> = Vec::new();
@@ -264,6 +275,7 @@ pub(super) fn unfinished(events: &[EventEnvelope<ConciergeEvent>]) -> Vec<String
             | ConciergeEvent::WakeFailed { wake, .. } => open.retain(|w| w != wake),
             ConciergeEvent::WakeSkipped { .. }
             | ConciergeEvent::TaskWake { .. }
+            | ConciergeEvent::SmallJob { .. }
             | ConciergeEvent::WakeUsage { .. } => {}
         }
     }
