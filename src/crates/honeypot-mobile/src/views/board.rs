@@ -1,17 +1,21 @@
 //! The Board of the phone: the same groups, order and words as on the PC.
 
+use honeypot_client::TaskCard;
 use honeypot_client::board::BoardTask;
 use honeypot_client::concierge::ConciergeView;
 use honeypot_client::{Decision, DecisionBody};
-use honeypot_core::TaskId;
+use honeypot_core::{TaskId, Visit};
 use honeypot_i18n::{tr, trf, trn};
-use honeypot_view::board::{Board, Group, Row, Tone, board, decision_text, linked_text};
+use honeypot_view::board::phone::{circles_alert, finished_yesterday, title};
+use honeypot_view::board::{
+    Group, Row, Scene, decision_text, is_new, linked_text, needs_you, sentence,
+};
 use honeypot_view::concierge::{panel, parse_task_link, published_text};
 use honeypot_view::decision_queue::{Key, pending};
 use honeypot_view::viewmodel::{local_clock, local_day_start, relative_when};
 use jiff::{SignedDuration, Timestamp};
 
-use super::permission;
+use super::{glance, permission};
 use crate::caller::{Pc, is_name};
 use crate::dto::{BoardGroup, BoardView, DigestCard, GroupKind, RequestCard, RequestKind, TaskRow};
 use crate::paths::without_folders;
@@ -28,8 +32,17 @@ const GROUPS: [(Group, GroupKind); 7] = [
 ];
 
 pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
-    let (board, inbox) = read(pc)?;
-    let requests = pending(&board, &inbox, pc.now)
+    let read = Read::of(pc)?;
+    let (scene, inbox) = (read.scene(pc), &read.inbox);
+    let board = scene.board(None);
+    let visit = pc.visit().ok().flatten();
+    // What does not hold up the work comes after what does.
+    let aside = (Group::ALL.into_iter())
+        .filter(|group| *group != Group::YourTurn && *group != Group::Closed)
+        .flat_map(|group| board.rows(group))
+        .flat_map(|row| inbox.iter().filter(|asked| asked.task == row.task.id))
+        .filter(|asked| needs_you(asked, pc.now));
+    let requests = pending(&board, inbox, pc.now)
         .iter()
         .filter_map(|item| match &item.key {
             Key::Request { run, request } => {
@@ -37,14 +50,30 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
             }
             Key::Recovery { .. } => None,
         })
+        .chain(aside)
         .filter_map(|decision| card(decision, board.find(&decision.task), pc.now))
         .collect();
     let groups = GROUPS
         .into_iter()
-        .map(|(group, kind)| BoardGroup {
-            kind,
-            title: tr(group.title_key()),
-            rows: board.rows(group).iter().map(task_row).collect(),
+        .flat_map(|(group, kind)| {
+            let (yesterday, rows): (Vec<&Row>, Vec<&Row>) = (board.rows(group).iter())
+                .partition(|row| finished_yesterday(row, &scene).is_some());
+            let shown = |rows: Vec<&Row>| -> Vec<TaskRow> {
+                let rows = rows.into_iter();
+                rows.map(|row| task_row(row, &scene, visit.as_ref()))
+                    .collect()
+            };
+            let group = BoardGroup {
+                kind,
+                title: tr(group.title_key()),
+                rows: shown(rows),
+            };
+            let yesterday = (!yesterday.is_empty()).then(|| BoardGroup {
+                kind: GroupKind::DoneYesterday,
+                title: tr("mobile.board.done_yesterday"),
+                rows: shown(yesterday),
+            });
+            yesterday.into_iter().chain([group])
         })
         .collect();
     // A project whose chats cannot be read hides a dot, not the Board.
@@ -54,7 +83,8 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
         .filter(|chat| chat.waiting)
         .count();
     Ok(BoardView {
-        title: board.title(),
+        title: title(&board),
+        since: glance::since_view(&board, &scene, visit.as_ref()),
         digest: (pc.concierge().ok().flatten()).and_then(|view| digest(&view, pc.now)),
         requests,
         groups,
@@ -62,37 +92,55 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
     })
 }
 
-/// The whole Board as the PC works it out, and what it was made from.
-fn read(pc: &Pc<'_>) -> Answer<(Board, Vec<Decision>)> {
-    let (tasks, cards, inbox) = (pc.board()?, pc.kanban()?, pc.inbox()?);
-    Ok((board(&tasks, &cards, &inbox, None, pc.now), inbox))
+/// What the Board is made from. The groups are those of the PC ([`Scene::board`]): a task is the
+/// human's turn when nothing goes on without them.
+pub(super) struct Read {
+    tasks: Vec<BoardTask>,
+    cards: Vec<TaskCard>,
+    inbox: Vec<Decision>,
+}
+
+impl Read {
+    pub fn of(pc: &Pc<'_>) -> Answer<Self> {
+        Ok(Self {
+            tasks: pc.board()?,
+            cards: pc.kanban()?,
+            inbox: pc.inbox()?,
+        })
+    }
+
+    pub fn scene(&self, pc: &Pc<'_>) -> Scene<'_> {
+        Scene {
+            tasks: &self.tasks,
+            cards: &self.cards,
+            inbox: &self.inbox,
+            now: pc.now,
+        }
+    }
 }
 
 /// The row of one task.
 pub(super) fn row_of(pc: &Pc<'_>, task: &TaskId) -> Answer<Option<Row>> {
-    Ok(read(pc)?.0.find(task).cloned())
+    Ok(Read::of(pc)?.scene(pc).board(None).find(task).cloned())
 }
 
-fn task_row(row: &Row) -> TaskRow {
+fn task_row(row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> TaskRow {
+    let say = sentence(row, scene);
+    let mine = row.group == Group::YourTurn;
     TaskRow {
         id: row.task.id.to_string(),
         title: row.task.title.clone(),
         project: project_of(&row.task),
-        sentence: without_folders(&row.sentence),
-        alert: row.tone == Tone::Alert,
-        done: done_of(row),
-        progress: row.progress.clone(),
-        agents: match row.task.agents {
-            0 => String::new(),
-            n => trn("ui.board.agents", n),
-        },
-        when: row.when.clone(),
+        sentence: without_folders(&say.whole()),
+        mood: glance::mood_view(say.mood),
+        circles: circles_alert(row, scene).is_some(),
+        measure: glance::measure_view(row),
+        chips: glance::chip_views(row, scene, say.kind),
+        is_new: is_new(row, scene, visit),
+        when: finished_yesterday(row, scene).unwrap_or_else(|| row.when.clone()),
         request: request_of(row),
+        more: (mine && row.more > 0).then(|| trn("mobile.board.others", row.more)),
     }
-}
-
-pub(super) fn done_of(row: &Row) -> Option<f32> {
-    (row.group != Group::Later).then_some(row.done)
 }
 
 /// The first request of the task a phone can answer.

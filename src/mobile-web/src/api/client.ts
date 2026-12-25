@@ -1,6 +1,6 @@
 // The routes of the gateway (docs/MOBILE-BUILD.md), typed.
 
-import { get, post, setDeviceKey } from './http';
+import { get, post, setDeviceKey, tell } from './http';
 import type { AnswerBody } from './types/AnswerBody';
 import type { BoardView } from './types/BoardView';
 import type { BranchesView } from './types/BranchesView';
@@ -18,10 +18,12 @@ import type { PairBody } from './types/PairBody';
 import type { Paired } from './types/Paired';
 import type { RequestView } from './types/RequestView';
 import type { RunnerChoice } from './types/RunnerChoice';
+import type { SeenView } from './types/SeenView';
 import type { Session } from './types/Session';
 import type { StartBody } from './types/StartBody';
 import type { TaskView } from './types/TaskView';
 import type { ThreadView } from './types/ThreadView';
+import type { UndoSeenBody } from './types/UndoSeenBody';
 
 const enc = encodeURIComponent;
 
@@ -36,10 +38,16 @@ export const api = {
   },
   unpair: () => post('/api/unpair'),
   board: () => get<BoardView>('/api/board'),
+  /** Somebody looks at the page. */
+  present: () => tell('/api/visit/present'),
+  seen: () => post<SeenView>('/api/visit/seen'),
+  undoSeen: (mark: string) => post('/api/visit/undo', { mark } satisfies UndoSeenBody),
+  hideAlert: (id: string) => post(`/api/alerts/${enc(id)}/hide`),
   request: (id: string) => get<RequestView>(`/api/requests/${enc(id)}`),
   requestDiff: (id: string) => get<DiffView>(`/api/requests/${enc(id)}/diff`),
   answer: (id: string, body: AnswerBody) => post(`/api/requests/${enc(id)}/answer`, body),
   task: (id: string) => get<TaskView>(`/api/tasks/${enc(id)}`),
+  taskOpened: (id: string) => tell(`/api/tasks/${enc(id)}/opened`),
   branches: (id: string) => get<BranchesView>(`/api/tasks/${enc(id)}/branches`),
   thread: (id: string) => get<ThreadView>(`/api/tasks/${enc(id)}/thread`),
   taskMessage: (id: string, body: MessageBody) => post(`/api/tasks/${enc(id)}/messages`, body),

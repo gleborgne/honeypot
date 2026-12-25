@@ -1,7 +1,7 @@
 # Mobile web version: how it is built
 
 Decisions and reasons: [`MOBILE-WEB.md`](MOBILE-WEB.md). This page is the contract between the parts.
-Data types: `src/crates/honeypot-mobile/src/dto.rs` (phone) and `src/crates/honeypot-core/src/mobile.rs`
+Data types: `src/crates/honeypot-mobile/src/dto.rs` and `dto/glance.rs` (phone) and `src/crates/honeypot-core/src/mobile.rs`
 (desktop app).
 
 ## Parts
@@ -32,10 +32,15 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/session` | → `Session`, or 401 `not_paired` |
 | `POST /api/unpair` | → 204, forgets this phone |
 | `GET /api/board` | → `BoardView` |
+| `POST /api/visit/present` | → 204, someone looks at the page |
+| `POST /api/visit/seen` | → `SeenView`, "All seen", with the mark it replaced |
+| `POST /api/visit/undo` | `UndoSeenBody` → 204, puts that mark back |
+| `POST /api/alerts/{id}/hide` | → 204, hides an alert "goes in circles", nothing else |
 | `GET /api/requests/{id}` | → `RequestView` |
 | `POST /api/requests/{id}/answer` | `AnswerBody` → 204 |
 | `GET /api/requests/{id}/diff` | → `DiffView`, the changes this review is about |
 | `GET /api/tasks/{id}` | → `TaskView` |
+| `POST /api/tasks/{id}/opened` | → 204, what is new in this task was seen |
 | `GET /api/tasks/{id}/branches` | → `BranchesView`, what git says of the task; apart, because git is slow |
 | `GET /api/tasks/{id}/thread` | → `ThreadView` |
 | `POST /api/tasks/{id}/messages` | `MessageBody` → 204 |
@@ -113,6 +118,25 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
   path in one of them; a path with a drive letter or on another machine is always cut. `/home/v1/users` stays whole
   when it is in none of them. The service does not say: every absolute path is cut. A folder
   that does not answer within a second (a share that is gone) is hidden as it is configured, and under the real name it had last.
+
+## Screens
+
+The sentences, the counts, the measure and the order of the tasks come from `honeypot_view::board`, as on the PC
+(what only the phone shows is in `board/phone.rs`). The page draws them and works out nothing.
+
+- `#/`: the Board. Since the last visit, your turn, what goes on without you (the task that goes in circles first),
+  finished today, finished yesterday, then the folds.
+- `#/only/<filter>`: the Board reduced to one count of "Since your last visit". It is an address, so that "back" works.
+- `#/tasks/<id>`: where the task stands. `#/tasks/<id>/thread`: its thread.
+- Amber, and "your turn", only when nothing goes on without the human. A request that does not hold up the work is
+  "to decide", without amber.
+- The visit is one for all the screens of the person. The page says `present` when it comes on screen, then every
+  minute while it is, never in the background; it says `opened` when a task opens and when it is left. These two are
+  quiet: a failure is not shown and not tried again.
+- "All seen" can be undone for 8 s: the old mark is sent back. Hiding an alert can be cancelled for 6 s: nothing is
+  sent before that, or before the page is left.
+- When the PC does not answer, the page keeps what it last read, says at what time, and its buttons that write stop.
+  Nothing is kept once the page is closed.
 
 ## What a phone may approve
 

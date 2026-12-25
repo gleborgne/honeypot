@@ -1,0 +1,180 @@
+//! What `honeypot_view` says of a task, as the phone receives it: without the folders of the PC.
+
+use honeypot_client::{Decision, DecisionBody};
+use honeypot_core::Visit;
+use honeypot_i18n::tr;
+use honeypot_view::board::phone::{
+    Stands, agents_at_work, circles_alert, circles_sentence, stands,
+};
+use honeypot_view::board::{
+    Board, Chip, ChipKind, Filter, Measure, Mood, Row, SayKind, Scene, Segment, chips,
+    decision_text, measure, request_head, sentence, since,
+};
+use honeypot_view::viewmodel::attempts;
+
+use super::board::card;
+use super::request;
+use crate::caller::Pc;
+use crate::dto::{
+    AgentLine, AskView, AttemptView, ChipKindView, ChipView, CirclesView, FilterView, MeasureView,
+    MoodView, SegmentView, SinceLine, SinceView, StandsView,
+};
+use crate::paths::without_folders;
+use crate::refusal::Answer;
+
+pub(super) fn mood_view(mood: Mood) -> MoodView {
+    match mood {
+        Mood::Plain => MoodView::Plain,
+        Mood::Yours => MoodView::Yours,
+        Mood::Alert => MoodView::Alert,
+        Mood::Good => MoodView::Good,
+    }
+}
+
+pub(super) fn measure_view(row: &Row) -> Option<MeasureView> {
+    measure(row).map(|measure: Measure| MeasureView {
+        segments: (measure.segments.iter())
+            .map(|segment| match segment {
+                Segment::Done => SegmentView::Done,
+                Segment::Doing => SegmentView::Doing,
+                Segment::Todo => SegmentView::Todo,
+                Segment::Added => SegmentView::Added,
+            })
+            .collect(),
+        words: measure.line(),
+        mood: mood_view(measure.mood),
+        others: measure.others,
+    })
+}
+
+pub(super) fn chip_views(row: &Row, scene: &Scene<'_>, said: SayKind) -> Vec<ChipView> {
+    let shown = |chip: Chip| ChipView {
+        kind: match chip.kind {
+            ChipKind::ToDecide => ChipKindView::ToDecide,
+            ChipKind::PointsToDo | ChipKind::PointsToCheck => ChipKindView::Points,
+            ChipKind::Action => ChipKindView::Action,
+            ChipKind::Files => ChipKindView::Files,
+            ChipKind::AtWork => ChipKindView::AtWork,
+            ChipKind::Plan | ChipKind::NoPlan => ChipKindView::Plan,
+            ChipKind::Tests => ChipKindView::Tests,
+            ChipKind::Document => ChipKindView::Document,
+        },
+        text: without_folders(&chip.text),
+        mood: mood_view(chip.mood),
+    };
+    chips(row, scene, said).into_iter().map(shown).collect()
+}
+
+/// `None`: an older service that keeps no mark, and nothing to look at.
+pub(super) fn since_view(
+    board: &Board,
+    scene: &Scene<'_>,
+    visit: Option<&Visit>,
+) -> Option<SinceView> {
+    let since = since(board, scene, visit);
+    let lines = |items: Vec<honeypot_view::board::SinceItem>| {
+        items
+            .into_iter()
+            .filter_map(|item| {
+                Some(SinceLine {
+                    filter: filter_view(item.filter)?,
+                    text: item.text,
+                    title: item.filter.title(item.count, visit, scene.now),
+                    tasks: item.tasks.iter().map(ToString::to_string).collect(),
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let view = SinceView {
+        when: since.when,
+        news: lines(since.news),
+        standing: lines(since.standing),
+    };
+    let empty = view.when.is_none() && view.news.is_empty() && view.standing.is_empty();
+    (!empty).then_some(view)
+}
+
+/// `None`: a filter of the task list of the PC.
+fn filter_view(filter: Filter) -> Option<FilterView> {
+    Some(match filter {
+        Filter::Decisions => FilterView::Decisions,
+        Filter::Finished => FilterView::Finished,
+        Filter::Documents => FilterView::Documents,
+        Filter::Circles => FilterView::Circles,
+        Filter::PointsToCheck => FilterView::PointsToCheck,
+        Filter::Forgotten => FilterView::Forgotten,
+        Filter::Yours | Filter::Blocked | Filter::New => return None,
+    })
+}
+
+// ------------------------------------------------------------- the page of a task
+
+pub(super) fn circles_view(row: &Row, scene: &Scene<'_>) -> Option<CirclesView> {
+    let alert: &Decision = circles_alert(row, scene)?;
+    let DecisionBody::StuckAlert { details, .. } = &alert.body else {
+        return None;
+    };
+    Some(CirclesView {
+        alert: alert.id.to_string(),
+        title: tr("ui.since.filter.circles"),
+        reason: without_folders(&circles_sentence(details)),
+        attempts: (attempts(details).into_iter())
+            .map(|attempt| AttemptView {
+                time: attempt.time,
+                line: without_folders(&attempt.line),
+            })
+            .collect(),
+    })
+}
+
+/// `None`: the task asks for nothing a phone can answer.
+pub(super) fn ask_view(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>) -> Answer<Option<AskView>> {
+    let (Some(decision), Some(head)) = (&row.decision, request_head(row)) else {
+        return Ok(None);
+    };
+    let Some(card) = card(decision, Some(row), pc.now) else {
+        return Ok(None);
+    };
+    let say = sentence(row, scene);
+    let text = match say.kind {
+        SayKind::Decision => say.whole(),
+        _ => decision_text(decision),
+    };
+    Ok(Some(AskView {
+        card,
+        title: head.title,
+        detail: head.detail,
+        mood: mood_view(head.mood),
+        sentence: without_folders(&text),
+        options: request::short_options(pc, decision)?,
+    }))
+}
+
+pub(super) fn stands_view(row: &Row, scene: &Scene<'_>) -> StandsView {
+    let Stands {
+        say,
+        when,
+        tests,
+        tests_failed,
+    } = stands(row, scene);
+    StandsView {
+        mood: say
+            .as_ref()
+            .map_or(MoodView::Plain, |say| mood_view(say.mood)),
+        sentence: say.map(|say| without_folders(&say.whole())),
+        when,
+        measure: measure_view(row),
+        tests,
+        tests_failed,
+    }
+}
+
+pub(super) fn agent_lines(row: &Row, scene: &Scene<'_>) -> Vec<AgentLine> {
+    let line = |agent: honeypot_view::board::phone::AgentRow| AgentLine {
+        name: agent.name,
+        does: without_folders(&agent.does),
+        working: agent.working,
+        circles: agent.circles,
+    };
+    agents_at_work(row, scene).into_iter().map(line).collect()
+}

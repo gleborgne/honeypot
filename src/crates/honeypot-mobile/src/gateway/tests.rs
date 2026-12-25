@@ -138,13 +138,18 @@ const READS: [&str; 14] = [
     "/api/images/execution/exec-t-azure/a.png",
     "/api/images/chat/chat-quotas/a.png",
 ];
-const WRITES: [&str; 10] = [
+const WRITES: [&str; 15] = [
     "/api/unpair",
     "/api/requests/req-perm/answer",
     "/api/tasks",
     "/api/tasks/t-vague/messages",
     "/api/tasks/t-vague/control",
     "/api/tasks/t-vague/start",
+    "/api/tasks/t-vague/opened",
+    "/api/visit/present",
+    "/api/visit/seen",
+    "/api/visit/undo",
+    "/api/alerts/alert-azure-circles/hide",
     "/api/chats",
     "/api/chats/chat-quotas/messages",
     "/api/chats/chat-quotas/stop",

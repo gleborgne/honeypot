@@ -13,8 +13,11 @@ export function useOnline(): boolean {
   return useStore(connection).online;
 }
 
+/** The hour as the PC writes it: "10 h 24", "10:24". */
 export function timeOf(at: number, lang: string): string {
-  return new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }).format(at);
+  const date = new Date(at);
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return lang === 'fr' ? `${date.getHours()}\u00a0h\u00a0${minutes}` : `${date.getHours()}:${minutes}`;
 }
 
 function OfflineBanner() {
@@ -23,16 +26,8 @@ function OfflineBanner() {
   if (online) return null;
   return (
     <div className="offline" role="status">
-      <Icon name="wifi-off" />
-      <span>
-        <strong>{t('offline.title')}</strong>
-        {lastSeen === null ? null : (
-          <>
-            <br />
-            {t('offline.since', { time: timeOf(lastSeen, lang) })}
-          </>
-        )}
-      </span>
+      <Icon name="cloud-off" size={16} />
+      <span>{lastSeen === null ? t('offline.title') : t('offline.band', { time: timeOf(lastSeen, lang) })}</span>
       <button type="button" className="offline-retry" onClick={refresh}>
         {t('common.retry')}
       </button>
@@ -41,10 +36,11 @@ function OfflineBanner() {
 }
 
 export function Screen({ header, children, foot, className = '' }: { header?: ReactNode; children: ReactNode; foot?: ReactNode; className?: string }) {
+  const online = useOnline();
   return (
-    <div className={`screen ${className}`}>
-      <OfflineBanner />
+    <div className={`screen ${className}${online ? '' : ' lost'}`}>
       {header}
+      <OfflineBanner />
       <main className="body" data-scroll>
         {children}
       </main>

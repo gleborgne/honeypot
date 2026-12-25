@@ -211,6 +211,11 @@ export async function post<T = void>(path: string, body: unknown = {}): Promise<
   }
 }
 
+/** Tells the PC something it can do without: nothing is said, on screen or later, when it does not go. */
+export function tell(path: string): void {
+  exchange(path, { method: 'POST', headers: authorised({ 'Content-Type': 'application/json' }), body: '{}', keepalive: true }).catch(() => {});
+}
+
 /** Bytes that need the key: a picture. */
 export async function getBlob(path: string): Promise<Blob> {
   const response = await fetch(path, { credentials: 'same-origin', headers: authorised(), signal: AbortSignal.timeout(patience.read) });

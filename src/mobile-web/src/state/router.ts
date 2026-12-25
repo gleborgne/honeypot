@@ -1,9 +1,10 @@
 // Screens are addresses after `#`: the back button of the phone works, and the PC serves one page.
 
 import { useSyncExternalStore } from 'react';
+import type { FilterView } from '../api/types/FilterView';
 
 export type Route =
-  | { name: 'board' }
+  | { name: 'board'; only?: FilterView }
   | { name: 'request'; id: string }
   | { name: 'request-diff'; id: string }
   | { name: 'task'; id: string; tab: 'thread' | 'progress' }
@@ -15,6 +16,15 @@ export type Route =
   | { name: 'new-task' }
   | { name: 'settings' };
 
+const FILTERS: Record<FilterView, true> = {
+  decisions: true,
+  finished: true,
+  documents: true,
+  circles: true,
+  points_to_check: true,
+  forgotten: true,
+};
+
 export function parseRoute(hash: string): Route {
   let parts: string[];
   try {
@@ -23,11 +33,12 @@ export function parseRoute(hash: string): Route {
     return { name: 'board' };
   }
   const [head, id, sub, rest] = parts;
+  if (head === 'only' && id && Object.hasOwn(FILTERS, id)) return { name: 'board', only: id as FilterView };
   if (head === 'requests' && id) return { name: sub === 'diff' ? 'request-diff' : 'request', id };
   if (head === 'tasks' && id) {
     if (sub === 'diff') return { name: 'diff', id };
     if (sub === 'documents' && rest) return { name: 'document', id, document: rest };
-    return { name: 'task', id, tab: sub === 'progress' ? 'progress' : 'thread' };
+    return { name: 'task', id, tab: sub === 'thread' ? 'thread' : 'progress' };
   }
   if (head === 'chats') {
     if (id === 'new') return { name: 'new-chat' };

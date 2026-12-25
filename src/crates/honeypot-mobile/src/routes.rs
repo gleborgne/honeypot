@@ -20,13 +20,13 @@ use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
     AnswerBody, BoardView, BranchesView, ChatRow, ChatView, ControlBody, DiffView, DocumentView,
-    MessageBody, NewChatBody, NewTaskBody, NewTaskChoices, RequestView, RunnerChoice, StartBody,
-    TaskView, ThreadView,
+    MessageBody, NewChatBody, NewTaskBody, NewTaskChoices, RequestView, RunnerChoice, SeenView,
+    StartBody, TaskView, ThreadView, UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
 use crate::refusal::{Answer, Refusal};
-use crate::views::{board, chat, new_task, request, task, thread};
+use crate::views::{board, chat, new_task, request, task, thread, visit};
 use crate::{entry, images, live, page, theme_css};
 
 /// A write without pictures.
@@ -67,6 +67,11 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/tasks/{id}/runners", get(read_runners))
         .route("/api/tasks/{id}/control", post(control_task))
         .route("/api/tasks/{id}/start", post(start_task))
+        .route("/api/tasks/{id}/opened", post(task_opened))
+        .route("/api/visit/present", post(present))
+        .route("/api/visit/seen", post(all_seen))
+        .route("/api/visit/undo", post(undo_seen))
+        .route("/api/alerts/{id}/hide", post(hide_alert))
         .route("/api/new-task", get(new_task_choices))
         .route("/api/chats/{id}", get(read_chat))
         .route("/api/chats/{id}/stop", post(stop_chat))
@@ -206,6 +211,40 @@ async fn control_task(
 ) -> Answer<StatusCode> {
     let id = id.as_str().into();
     (caller.act(move |pc| task::control(pc, &id, &body))).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn present(caller: Caller, Body(_): Body<Value>) -> Answer<StatusCode> {
+    caller.act(visit::present).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn all_seen(caller: Caller, Body(_): Body<Value>) -> Answer<Json<SeenView>> {
+    caller.act(visit::seen).await.map(Json)
+}
+
+async fn undo_seen(caller: Caller, Body(body): Body<UndoSeenBody>) -> Answer<StatusCode> {
+    caller.act(move |pc| visit::undo(pc, &body)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn task_opened(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(_): Body<Value>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    caller.act(move |pc| visit::opened(pc, &id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn hide_alert(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(_): Body<Value>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    caller.act(move |pc| visit::hide_alert(pc, &id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

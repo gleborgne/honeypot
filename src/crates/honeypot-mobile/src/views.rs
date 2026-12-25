@@ -5,11 +5,13 @@
 pub(crate) mod board;
 pub(crate) mod chat;
 pub(crate) mod effects;
+mod glance;
 pub(crate) mod new_task;
 pub(crate) mod permission;
 pub(crate) mod request;
 pub(crate) mod task;
 pub(crate) mod thread;
+pub(crate) mod visit;
 mod waiting_code;
 
 #[cfg(test)]

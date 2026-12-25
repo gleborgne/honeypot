@@ -17,6 +17,8 @@ use crate::devices::Devices;
 use crate::door::Door;
 use crate::gateway::{DeviceLog, Gateway};
 
+mod glance;
+
 const HOST: &str = "192.168.1.20:7422";
 const REVIEW: &str = "/api/requests/req-diff";
 /// A recipe of the demo that pushes at once.

@@ -2,23 +2,21 @@
 import type { BoardGroup } from "./BoardGroup";
 import type { DigestCard } from "./DigestCard";
 import type { RequestCard } from "./RequestCard";
+import type { SinceView } from "./SinceView";
 
 /**
  * `GET /api/board?lang=fr`.
  */
 export type BoardView = { 
 /**
- * "6 tasks in progress, 3 wait for you".
+ * "3 wait for you", else "6 tasks in progress".
  */
-title: string, digest: DigestCard | null, 
+title: string, since: SinceView | null, digest: DigestCard | null, 
 /**
- * What waits for the human, in the order "Handle all" goes through.
+ * What the human is asked, in the order "Handle all" goes through: first what holds a task
+ * (the group `your_turn`), then what does not.
  */
-requests: Array<RequestCard>, 
-/**
- * The tasks of the first group are `requests` or tasks that wait without a request.
- */
-groups: Array<BoardGroup>, 
+requests: Array<RequestCard>, groups: Array<BoardGroup>, 
 /**
  * Chats where an agent waits for a permission: the dot of the tab.
  */

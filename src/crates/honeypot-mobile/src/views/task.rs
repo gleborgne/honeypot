@@ -7,16 +7,15 @@ use honeypot_client::{
 use honeypot_core::plan::{PlanStatus, PlanStep};
 use honeypot_core::{ExecutionStatus, StepState as RunStep, TaskId};
 use honeypot_i18n::{tr, trf, trn};
-use honeypot_view::thread::agent_groups;
 use honeypot_view::viewmodel::{can_cancel_execution, is_live, proof_text, step_meta};
 
-use super::board::{done_of, project_of, request_of, row_of};
+use super::board::{Read, project_of};
+use super::glance;
 use crate::caller::{Pc, is_name};
 use crate::dto::{
-    AgentLine, BranchesView, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind,
-    DiffLineView, DiffView, DocumentLink, DocumentView, StepRow, StepState, TaskView,
+    BranchesView, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind, DiffLineView,
+    DiffView, DocumentLink, DocumentView, StepRow, StepState, TaskView,
 };
-use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
 
 /// The lines of a diff a phone is given, all files together.
@@ -25,24 +24,14 @@ pub(super) const DIFF_LINES: usize = 3_000;
 const LINE_CHARS: usize = 500;
 
 pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TaskView> {
-    let row = row_of(pc, id)?.ok_or_else(Refusal::not_found)?;
+    let read = Read::of(pc)?;
+    let scene = read.scene(pc);
+    let board = scene.board(None);
+    let row = board.find(id).ok_or_else(Refusal::not_found)?;
     let fields = pc.task_fields(id)?;
     let thread = pc.thread(id)?;
     let run = pc.run(id)?;
     let status = run.as_ref().map(|run| run.status);
-    let agents: Vec<AgentLine> = agent_groups(&pc.task_agents(id)?, &thread, pc.now)
-        .into_iter()
-        .flat_map(|group| group.rows)
-        .filter(|agent| agent.is_live())
-        .map(|agent| AgentLine {
-            doing: without_folders(match agent.facts.doing.first() {
-                Some(doing) => &doing.text,
-                None => &agent.line,
-            }),
-            name: agent.title,
-            since: agent.age,
-        })
-        .collect();
     let task = &row.task;
     Ok(TaskView {
         id: id.to_string(),
@@ -50,14 +39,11 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TaskView> {
         project: project_of(task),
         project_id: task.project().map(ToString::to_string),
         execution: run.as_ref().map(|run| run.id.to_string()),
-        state: match (task.agents, row.decision.is_some()) {
-            (n, false) if n > 0 => trn("mobile_gateway.task.agents", n),
-            _ => without_folders(&row.sentence),
-        },
-        done: done_of(&row),
-        progress: progress(task),
+        ask: glance::ask_view(pc, row, &scene)?,
+        circles: glance::circles_view(row, &scene),
+        stands: glance::stands_view(row, &scene),
+        agents: glance::agent_lines(row, &scene),
         steps: steps(task, run.as_ref()),
-        agents,
         documents: (task.document_names.iter())
             .filter(|document| is_name(&document.name))
             .map(|document| DocumentLink {
@@ -66,7 +52,6 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TaskView> {
             })
             .collect(),
         description: phone_images(id, &fields.description),
-        request: request_of(&row),
         can_write: thread.can_write(),
         can_start: can_start(task, status),
         can_pause: status.is_some_and(|status| allows(ControlKind::Pause, status)),
@@ -167,22 +152,6 @@ pub(super) fn cut_diff(diff: DiffData, mut room: usize) -> DiffView {
         files,
         cut,
         seen: None,
-    }
-}
-
-/// "9 points of 14, now: images".
-fn progress(task: &BoardTask) -> String {
-    let Some(progress) = task.progress.as_ref().filter(|p| p.total > 0) else {
-        return String::new();
-    };
-    let args = [
-        ("done", progress.done.to_string()),
-        ("total", progress.total.to_string()),
-        ("now", progress.current.clone().unwrap_or_default()),
-    ];
-    match progress.current {
-        Some(_) => trf("mobile_gateway.task.progress_now", &args),
-        None => trf("mobile_gateway.task.progress", &args),
     }
 }
 

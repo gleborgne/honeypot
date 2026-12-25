@@ -16,7 +16,7 @@ use honeypot_client::{
     TaskFields, TaskPlace, UploadedAttachment,
 };
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
-use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
+use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId, Visit};
 use jiff::Timestamp;
 
 /// The code of a phone that is not welcome, or no longer.
@@ -122,6 +122,7 @@ reads! {
     fn task_fields(task: &TaskId) -> TaskFields;
     fn task_launch_effects(task: &TaskId) -> BTreeMap<String, LaunchEffects>;
     fn thread(task: &TaskId) -> TaskThread;
+    fn visit() -> Option<Visit>;
 }
 
 // Everything else.
@@ -132,11 +133,16 @@ writes! {
     fn cancel_execution(execution: &ExecutionId) -> ();
     fn control(execution: &ExecutionId, action: ControlAction) -> ();
     fn create_chat(project: &ProjectId, options: NewChat) -> ChatId;
+    fn dismiss_alert(alert: &RequestId) -> ();
+    fn present() -> ();
+    fn put_visit(mark: Timestamp) -> ();
+    fn seen() -> Option<Timestamp>;
     fn send_chat(chat: &ChatId, message: OutgoingMessage) -> MessageDelivery;
     fn set_task_description(project: &ProjectId, task: &TaskId, description: &str) -> ();
     fn start_shown(task: &TaskId, options: LaunchOptions, revision: &str) -> ExecutionId;
     fn stop_chat(chat: &ChatId) -> ();
     fn stop_turn(conversation: &ConversationRef) -> ();
+    fn task_opened(task: &TaskId) -> ();
     fn upload_task_attachment(
         project: &ProjectId, task: &TaskId, name: &str, media_type: &str, bytes: Vec<u8>
     ) -> UploadedAttachment;
@@ -276,11 +282,16 @@ mod tests {
             pc.cancel_execution(&execution).err(),
             pc.control(&execution, ControlAction::Pause).err(),
             pc.create_chat(&project, NewChat::default()).err(),
+            pc.dismiss_alert(&request).err(),
+            pc.present().err(),
+            pc.put_visit(pc.now).err(),
+            pc.seen().err(),
             pc.send_chat(&chat, message()).err(),
             pc.set_task_description(&project, &task, "x").err(),
             pc.start_shown(&task, LaunchOptions::default(), "r").err(),
             pc.stop_chat(&chat).err(),
             pc.stop_turn(&turn).err(),
+            pc.task_opened(&task).err(),
             pc.upload_task_attachment(&project, &task, "a.png", "image/png", Vec::new())
                 .err(),
             pc.write_to_task_from(&pc.device, &task, message()).err(),

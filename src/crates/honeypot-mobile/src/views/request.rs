@@ -205,6 +205,25 @@ fn answered_text(answered: &AnsweredRequest, now: Timestamp) -> String {
     )
 }
 
+/// The options of a question short enough for two or three buttons, when one tap answers it:
+/// nothing to confirm, no code to look at. Else none.
+pub(super) fn short_options(pc: &Pc<'_>, decision: &Decision) -> Answer<Vec<String>> {
+    const MOST: usize = 3;
+    const CHARS: usize = 24;
+    let DecisionBody::Question { options, .. } = &decision.body else {
+        return Ok(Vec::new());
+    };
+    let short = |option: &String| option.chars().count() <= CHARS;
+    if options.is_empty() || options.len() > MOST || !options.iter().all(short) {
+        return Ok(Vec::new());
+    }
+    let code = WaitingCode::of(pc, decision)?;
+    let choices = choices(pc, decision, &code);
+    let free = |choice: &Choice| choice.confirm.is_none() && choice.blocked.is_none();
+    let simple = code.revision().is_none() && choices.iter().all(free);
+    Ok(if simple { options.clone() } else { Vec::new() })
+}
+
 /// The buttons of a request, main one last.
 fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> {
     let choice = |kind, key: &str, needs_text, confirm: Option<Confirm>| Choice {

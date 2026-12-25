@@ -7,6 +7,7 @@ import { Icon } from './ui/icons';
 import './styles/base.css';
 import './styles/parts.css';
 import './styles/screens.css';
+import './styles/glance.css';
 
 language.set(detectLang());
 

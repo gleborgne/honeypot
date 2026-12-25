@@ -58,13 +58,14 @@ fn call(
     }
 }
 
-/// The mark before `POST /visit/seen`: the visit as it was, or the mark alone.
+/// The mark before `POST /visit/seen`: `old_mark` beside the new visit, else the visit as it was,
+/// or the mark alone.
 fn old_mark(text: &str) -> ClientResult<Timestamp> {
     let answer: Json =
         serde_json::from_str(text).map_err(|e| ClientError::BadResponse(e.to_string()))?;
     let mark = match &answer {
         Json::String(mark) => Some(mark.as_str()),
-        other => other["mark"].as_str(),
+        other => (other["old_mark"].as_str()).or_else(|| other["mark"].as_str()),
     };
     mark.and_then(|mark| mark.parse().ok())
         .ok_or_else(|| ClientError::BadResponse("visit/seen: no mark".into()))

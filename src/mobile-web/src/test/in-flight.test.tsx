@@ -43,7 +43,7 @@ function open(hash: string, extra: Record<string, Route> = {}) {
 
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name });
 const select = (name: string) => screen.getByRole<HTMLSelectElement>('combobox', { name });
-const writes = (sent: Sent[]) => sent.filter((call) => call.method === 'POST');
+const writes = (sent: Sent[]) => sent.filter((call) => call.method === 'POST' && !/\/(opened|present)$/.test(call.path));
 const turn = () => new Promise((done) => setTimeout(done, 0));
 const read = async (change: () => void = refresh) => {
   await act(async () => {
@@ -171,7 +171,7 @@ describe('a message of which only the pictures arrived', () => {
   });
 
   it('says so, and reads the conversation again', async () => {
-    const { sent } = open('#/tasks/t1', { 'POST /api/tasks/t1/messages': refusal(409, 'partly_sent', 'Only the pictures arrived.') });
+    const { sent } = open('#/tasks/t1/thread', { 'POST /api/tasks/t1/messages': refusal(409, 'partly_sent', 'Only the pictures arrived.') });
     const box = await screen.findByRole('textbox');
     const reads = () => sent.filter((call) => call.path === '/api/tasks/t1/thread').length;
     const before = reads();
@@ -320,7 +320,7 @@ describe('where a creation goes', () => {
 describe('a task moved to another project', () => {
   it('closes the list of who does it, and a start names the project on screen', async () => {
     let task = sample.task;
-    const { sent } = open('#/tasks/t1', { 'GET /api/tasks/t1': () => task });
+    const { sent } = open('#/tasks/t1/thread', { 'GET /api/tasks/t1': () => task });
     await screen.findByText('I am on it.');
     const list = async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Other actions' }));
@@ -379,7 +379,7 @@ describe('a recipe that changed since it was shown', () => {
 
   it('is read again before a task is started anew', async () => {
     let revision = 'rev-1';
-    const { sent } = open('#/tasks/t1', {
+    const { sent } = open('#/tasks/t1/thread', {
       'GET /api/tasks/t1/runners': () => choices(revision).projects[0]!.runners,
       'POST /api/tasks/t1/start': changed,
     });
@@ -439,7 +439,7 @@ describe('another pairing since the answer was lost', () => {
 
   it('holds the start of a task until it was said', async () => {
     setDeviceKey('old');
-    const { sent } = open('#/tasks/t1', { 'POST /api/tasks/t1/start': 'offline' });
+    const { sent } = open('#/tasks/t1/thread', { 'POST /api/tasks/t1/start': 'offline' });
     const start = async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Other actions' }));
       fireEvent.click(button('Start the task'));
@@ -527,7 +527,7 @@ describe('a sheet left open', () => {
 
   it('closes when the task can no longer be cancelled', async () => {
     let task = sample.task;
-    open('#/tasks/t1', { 'GET /api/tasks/t1': () => task });
+    open('#/tasks/t1/thread', { 'GET /api/tasks/t1': () => task });
     await screen.findByText('I am on it.');
     fireEvent.click(button('Other actions'));
     fireEvent.click(button('Cancel the task'));
@@ -548,7 +548,7 @@ describe('a start whose answer never came', () => {
 
   it('is retried with its key until another run shows up', async () => {
     let task = sample.task;
-    const { sent } = open('#/tasks/t1', { 'GET /api/tasks/t1': () => task, 'POST /api/tasks/t1/start': 'offline' });
+    const { sent } = open('#/tasks/t1/thread', { 'GET /api/tasks/t1': () => task, 'POST /api/tasks/t1/start': 'offline' });
     await screen.findByText('I am on it.');
     await start();
     await waitFor(() => expect(writes(sent)).toHaveLength(1));

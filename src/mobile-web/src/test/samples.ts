@@ -8,6 +8,7 @@ import type { DiffView } from '../api/types/DiffView';
 import type { NewTaskChoices } from '../api/types/NewTaskChoices';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestView } from '../api/types/RequestView';
+import type { TaskRow } from '../api/types/TaskRow';
 import type { TaskView } from '../api/types/TaskView';
 import type { ThreadView } from '../api/types/ThreadView';
 
@@ -37,26 +38,59 @@ export const questionCard: RequestCard = {
   command: null,
 };
 
+const row: TaskRow = {
+  id: 't0',
+  title: '',
+  project: 'docs',
+  sentence: '',
+  mood: 'plain',
+  circles: false,
+  measure: null,
+  chips: [],
+  is_new: false,
+  when: '18 min',
+  request: null,
+  more: null,
+};
+
 export const board: BoardView = {
-  title: '2 tasks in progress, 2 wait for you',
+  title: '1 waits for you',
+  since: {
+    when: 'yesterday, 18:40',
+    news: [{ filter: 'decisions', text: '2 decisions', title: '2 decisions since yesterday', tasks: ['t1'] }],
+    standing: [{ filter: 'circles', text: '1 goes in circles', title: '1 task goes in circles', tasks: ['t2'] }],
+  },
   digest: { title: 'Since this morning', text: 'One task is [done](#/tasks/t2).' },
   requests: [permissionCard, questionCard],
   groups: [
+    {
+      kind: 'your_turn',
+      title: 'Your turn',
+      rows: [
+        {
+          ...row,
+          id: 't1',
+          title: 'Ship the new pricing page',
+          sentence: 'Allow the agent to delete a folder?',
+          request: 'r1',
+          more: 'and 1 other request',
+        },
+      ],
+    },
     {
       kind: 'moving',
       title: 'Moving without you',
       rows: [
         {
+          ...row,
           id: 't2',
           title: 'Translate the docs',
-          project: 'docs',
-          sentence: 'Writing the French pages.',
-          alert: false,
-          done: 0.64,
-          progress: '≈ 64 %',
-          agents: '2 agents',
-          when: '10:02',
-          request: null,
+          sentence: 'Goes in circles: the same test fails.',
+          mood: 'alert',
+          circles: true,
+          measure: { segments: ['done', 'doing', 'todo', 'added'], words: '1 of 4 done, +1 step', others: [], mood: 'plain' },
+          chips: [{ kind: 'points', text: '2 points to do', mood: 'plain' }],
+          is_new: true,
         },
       ],
     },
@@ -131,18 +165,24 @@ export const task: TaskView = {
   project: 'website',
   project_id: 'p1',
   execution: 'run-a',
-  state: '1 agent at work',
-  done: 0.5,
-  progress: '7 points of 14',
+  ask: null,
+  circles: null,
+  stands: {
+    sentence: 'The page loads.',
+    mood: 'plain',
+    when: 'at 10:24',
+    measure: { segments: ['done', 'doing', 'todo'], words: '1 of 3 done', others: [], mood: 'plain' },
+    tests: '212 tests passed',
+    tests_failed: false,
+  },
   steps: [
     { title: 'Plan', detail: '', state: 'done' },
     { title: 'Build', detail: 'images', state: 'running' },
     { title: 'Review', detail: '', state: 'todo' },
   ],
-  agents: [{ name: 'builder', doing: 'Writing CSS', since: '10:12' }],
+  agents: [{ name: 'builder', does: 'Writing CSS, 2 min', working: true, circles: false }],
   documents: [{ name: 'plan.md', title: 'The plan' }],
   description: 'A clearer pricing page.',
-  request: null,
   can_write: true,
   can_start: true,
   can_pause: true,

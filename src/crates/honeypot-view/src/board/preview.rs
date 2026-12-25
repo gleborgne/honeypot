@@ -136,7 +136,7 @@ fn agent_line(agent: &GlanceAgent, all: &[GlanceAgent], now: Timestamp) -> Agent
 }
 
 /// "waits for Dev", "waits for your answer".
-fn waiting_words(agent: &GlanceAgent, all: &[GlanceAgent]) -> String {
+pub(super) fn waiting_words(agent: &GlanceAgent, all: &[GlanceAgent]) -> String {
     let key = match (agent.wait, agent.status) {
         (Some(WaitReason::Human), _) => "ui.glance.agent.wait.human",
         (Some(WaitReason::Permission), _) => "ui.glance.agent.wait.permission",

@@ -155,7 +155,7 @@ fn state(row: &Row) -> Say {
 }
 
 /// The reason of a failure comes from the engine, written to follow something else.
-fn upper_first(text: &str) -> String {
+pub(super) fn upper_first(text: &str) -> String {
     let mut chars = text.trim_start().chars();
     let first = chars.next().into_iter().flat_map(char::to_uppercase);
     first.chain(chars).collect()

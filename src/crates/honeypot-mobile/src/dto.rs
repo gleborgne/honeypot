@@ -4,6 +4,9 @@
 //! Every sentence is ready to show, in the language of the phone: the page computes no wording,
 //! no order and no right.
 
+mod glance;
+
+pub use glance::*;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -67,12 +70,13 @@ pub struct PairBody {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct BoardView {
-    /// "6 tasks in progress, 3 wait for you".
+    /// "3 wait for you", else "6 tasks in progress".
     pub title: String,
+    pub since: Option<SinceView>,
     pub digest: Option<DigestCard>,
-    /// What waits for the human, in the order "Handle all" goes through.
+    /// What the human is asked, in the order "Handle all" goes through: first what holds a task
+    /// (the group `your_turn`), then what does not.
     pub requests: Vec<RequestCard>,
-    /// The tasks of the first group are `requests` or tasks that wait without a request.
     pub groups: Vec<BoardGroup>,
     /// Chats where an agent waits for a permission: the dot of the tab.
     pub chats_waiting: u32,
@@ -96,6 +100,7 @@ pub enum GroupKind {
     Waiting,
     Later,
     DoneToday,
+    DoneYesterday,
     DoneEarlier,
     Closed,
 }
@@ -114,18 +119,19 @@ pub struct TaskRow {
     pub id: String,
     pub title: String,
     pub project: Option<String>,
+    /// What the agent says stays between quotes.
     pub sentence: String,
-    /// Something is wrong.
-    pub alert: bool,
-    /// Part done, 0 to 1; `None` when there is nothing to draw.
-    pub done: Option<f32>,
-    /// "≈ 64 %".
-    pub progress: String,
-    /// "3 agents"; empty when nobody works.
-    pub agents: String,
+    pub mood: MoodView,
+    pub circles: bool,
+    pub measure: Option<MeasureView>,
+    pub chips: Vec<ChipView>,
+    /// Something came after the last visit, and the task was not opened since.
+    pub is_new: bool,
     pub when: String,
     /// The request the human answers first, one of `BoardView::requests`.
     pub request: Option<String>,
+    /// "and 1 other request", in `your_turn`.
+    pub more: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -332,16 +338,14 @@ pub struct TaskView {
     pub project_id: Option<String>,
     /// The run shown here, sent back with [`ControlBody`]; `None` when it never started.
     pub execution: Option<String>,
-    /// "3 agents at work".
-    pub state: String,
-    pub done: Option<f32>,
-    /// "9 points of 14, now: images".
-    pub progress: String,
-    pub steps: Vec<StepRow>,
+    pub ask: Option<AskView>,
+    pub circles: Option<CirclesView>,
+    pub stands: StandsView,
+    /// Empty when nobody works.
     pub agents: Vec<AgentLine>,
+    pub steps: Vec<StepRow>,
     pub documents: Vec<DocumentLink>,
     pub description: String,
-    pub request: Option<String>,
     pub can_write: bool,
     pub can_start: bool,
     pub can_pause: bool,
@@ -372,15 +376,6 @@ pub struct StepRow {
     pub title: String,
     pub detail: String,
     pub state: StepState,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[ts(export)]
-pub struct AgentLine {
-    pub name: String,
-    pub doing: String,
-    /// How long since its last sign of life.
-    pub since: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

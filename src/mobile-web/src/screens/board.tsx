@@ -1,27 +1,26 @@
-// The Board: the digest, what waits for the human, then the rest of the tasks.
+// The Board: what changed since the last visit, what waits for the human, then the other tasks.
 
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import logo from '../../../../docs/honeypot-logo-simple.svg';
-import { answer } from '../api/answer';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
-import { ApiError, mayHaveArrived } from '../api/http';
 import type { BoardGroup } from '../api/types/BoardGroup';
 import type { BoardView } from '../api/types/BoardView';
-import type { Choice } from '../api/types/Choice';
+import type { FilterView } from '../api/types/FilterView';
+import type { GroupKind } from '../api/types/GroupKind';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestKind } from '../api/types/RequestKind';
+import type { SinceLine } from '../api/types/SinceLine';
 import type { TaskRow } from '../api/types/TaskRow';
 import { useWords } from '../i18n/strings';
-import { refresh, useResource } from '../state/resource';
+import { useKeptFocus } from '../state/kept-focus';
+import { useResource } from '../state/resource';
 import { href } from '../state/router';
-import { confirmSpec } from '../ui/confirm-answer';
-import { Button, Disc, Empty, IconButton, IconLink, Notice, Progress } from '../ui/controls';
+import { Empty, IconButton, IconLink } from '../ui/controls';
+import { CardHead, GroupTitle, Sentence, TaskCard } from '../ui/glance';
 import { Icon, type IconName } from '../ui/icons';
 import { Loaded, Nav, Screen, Title, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
-import { ARM_MS, useConfirm } from '../ui/sheet';
-import { answerLost } from '../state/request-memory';
-import { failure } from './failure';
+import { answersHere, QuickAnswers, SeeRequest, useShiftGuard, type Guard } from './quick-answer';
+import { Since } from './since';
 
 export const KIND_ICON: Record<RequestKind, IconName> = {
   permission: 'hand',
@@ -45,146 +44,33 @@ function Digest({ title, text }: { title: string; text: string }) {
   );
 }
 
-function CardMeta({ card }: { card: RequestCard }) {
+/** What waits for the human: a task of theirs, or a request whose task is not on the Board. */
+interface Mine {
+  id: string;
+  row: TaskRow | null;
+  card: RequestCard | null;
+}
+
+function YourCard({ one: { row, card }, fresh, guard }: { one: Mine; fresh: boolean; guard: Guard }) {
+  const sentence = row?.sentence ?? card?.sentence ?? '';
+  const here = card !== null && answersHere(card);
   return (
-    <span className={`meta${card.overdue ? ' alert' : ''}`}>{[card.project, card.since].filter(Boolean).join(' · ')}</span>
-  );
-}
-
-interface Guard {
-  /** Whether a tap on a quick answer counts. */
-  open(): boolean;
-}
-
-/**
- * A card answered leaves the Board, and the next one slides under the same finger: right after the
- * cards moved, a tap is taken for the second of a double tap. Shared by all the cards, since the one
- * that was tapped is gone.
- */
-function useShiftGuard(cards: RequestCard[]): Guard {
-  const order = cards.map((card) => card.id).join('\n');
-  const before = useRef(order);
-  const quietUntil = useRef(0);
-  useLayoutEffect(() => {
-    if (before.current === order) return;
-    before.current = order;
-    quietUntil.current = Date.now() + ARM_MS;
-  }, [order]);
-  return useMemo(() => ({ open: () => Date.now() >= quietUntil.current }), []);
-}
-
-/** A harmless permission, answered without leaving the Board. */
-function QuickCard({ card, fresh, guard }: { card: RequestCard; fresh: boolean; guard: Guard }) {
-  const words = useWords();
-  const { t } = words;
-  const online = useOnline();
-  const { sheet, ask } = useConfirm(!online || !fresh);
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<{ tone: 'ok' | 'danger'; text: string } | null>(null);
-  const choices: Choice[] = (['deny', 'allow'] as const).map((kind) => ({
-    kind,
-    label: t(`request.${kind}`),
-    blocked: null,
-    primary: kind === 'allow',
-    needs_text: false,
-    confirm: null,
-  }));
-
-  const send = async (choice: Choice) => {
-    if (!guard.open()) return;
-    setBusy(true);
-    setSaid(null);
-    try {
-      const done = await answer({
-        choice,
-        send: (body) => api.answer(card.id, body),
-        ask: (confirm) => ask(confirmSpec(words, choice, confirm, card.command)),
-      });
-      if (done === 'sent') {
-        setSaid({ tone: 'ok', text: t(`answered.${choice.kind}`) });
-        refresh();
-      }
-    } catch (error) {
-      // The screen of the request is not to say later that this answer did not go.
-      if (mayHaveArrived(error)) answerLost(card.id);
-      const elsewhere = error instanceof ApiError ? error.body.answered?.sentence : undefined;
-      setSaid({ tone: 'danger', text: elsewhere ?? failure(words, error as Error) });
-      refresh();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="card waiting">
-      <a className="ask-head" href={href('requests', card.id)}>
-        <Disc icon={KIND_ICON[card.kind]} tone="accent" />
-        <span className="stack grow">
-          <strong>{card.task_title}</strong>
-          <span className="subtle">{card.sentence}</span>
-          <CardMeta card={card} />
-        </span>
+    <article className="card waiting gl-card">
+      <a className="gl-enter" href={row ? href('tasks', row.id) : href('requests', card?.id ?? '')}>
+        <CardHead mark="yours" title={row?.title ?? card?.task_title ?? ''} when={row?.when ?? card?.since ?? ''} isNew={row?.is_new ?? false} />
+        <Sentence text={sentence} mood="plain" whole />
       </a>
-      {card.command ? <code className="command">{card.command}</code> : null}
-      {said ? (
-        <Notice tone={said.tone} icon={said.tone === 'ok' ? 'check' : 'triangle-alert'}>
-          {said.text}
-        </Notice>
-      ) : null}
-      {said?.tone === 'ok' ? null : (
-        <div className="buttons">
-          {choices.map((choice) => (
-            <Button key={choice.kind} tone={choice.primary ? 'primary' : 'secondary'} disabled={!online || !fresh || busy} onClick={() => void send(choice)}>
-              {choice.label}
-            </Button>
-          ))}
-        </div>
-      )}
-      {sheet}
-    </div>
+      {/* Nobody allows a command they were not shown. */}
+      {here && card.command && !sentence.includes(card.command) ? <code className="command">{card.command}</code> : null}
+      {card?.held ? <span className="gl-small gl-mood-alert">{card.held}</span> : null}
+      {here ? <QuickAnswers card={card} fresh={fresh} guard={guard} /> : null}
+      {card && !here ? <SeeRequest id={card.id} /> : null}
+      {row?.more ? <span className="gl-small">{row.more}</span> : null}
+    </article>
   );
 }
 
-function WaitCard({ card, fresh, guard }: { card: RequestCard; fresh: boolean; guard: Guard }) {
-  const { t } = useWords();
-  const online = useOnline();
-  if (card.quick && card.kind === 'permission' && online) return <QuickCard card={card} fresh={fresh} guard={guard} />;
-  return (
-    <a className="card waiting wait-card" href={href('requests', card.id)}>
-      <Disc icon={KIND_ICON[card.kind]} tone="accent" />
-      <span className="stack grow">
-        <strong>{card.task_title}</strong>
-        <span className="subtle">{card.sentence}</span>
-        <CardMeta card={card} />
-        {card.held ? <span className="meta alert">{card.held}</span> : null}
-        {online ? null : <span className="meta">{t('offline.no_answer')}</span>}
-      </span>
-      <Icon name="chevron-right" />
-    </a>
-  );
-}
-
-function Row({ row }: { row: TaskRow }) {
-  return (
-    <a className="card task-row" href={href('tasks', row.id)}>
-      <strong>{row.title}</strong>
-      <span className={row.alert ? 'alert' : 'subtle'}>{row.sentence}</span>
-      {row.done === null ? null : <Progress done={row.done} label={row.title} />}
-      <span className="split meta">
-        <span>{[row.project, row.progress].filter(Boolean).join(' · ')}</span>
-        <span>{row.agents || row.when}</span>
-      </span>
-    </a>
-  );
-}
-
-const FOLD_ICON: Record<string, IconName> = {
-  waiting: 'clock',
-  later: 'folder',
-  done_today: 'circle-check',
-  done_earlier: 'circle-check',
-  closed: 'folder',
-};
+const FOLD_ICON: Partial<Record<GroupKind, IconName>> = { waiting: 'clock', done_earlier: 'circle-check' };
 
 function Fold({ group, open }: { group: BoardGroup; open: boolean }) {
   const [shown, setShown] = useState(false);
@@ -202,7 +88,7 @@ function Fold({ group, open }: { group: BoardGroup; open: boolean }) {
       {expanded ? (
         <div className="list">
           {group.rows.map((row) => (
-            <Row key={row.id} row={row} />
+            <TaskCard key={row.id} row={row} group={group.kind} />
           ))}
         </div>
       ) : null}
@@ -215,78 +101,121 @@ function matching(search: string): (...texts: (string | null)[]) => boolean {
   return (...texts) => wanted === '' || texts.some((text) => text?.toLocaleLowerCase().includes(wanted));
 }
 
-function Content({ board, search, fresh }: { board: BoardView; search: string; fresh: boolean }) {
+/** Shown open; the others are folds. */
+const OPEN: GroupKind[] = ['moving', 'done_today', 'done_yesterday'];
+
+function Content({ board, search, only, fresh }: { board: BoardView; search: string; only: SinceLine | null; fresh: boolean }) {
   const { t } = useWords();
   const online = useOnline();
   const match = matching(search);
-  const requests = board.requests.filter((card) => match(card.task_title, card.project, card.sentence));
+  const kept = (task: string) => only === null || only.tasks.includes(task);
+  const all = new Set(board.groups.flatMap((group) => group.rows.map((row) => row.id)));
   const groups = board.groups
-    .map((group) => ({
-      ...group,
-      rows: group.rows.filter((row) => !(group.kind === 'your_turn' && row.request !== null) && match(row.title, row.project)),
-    }))
+    .map((group) => ({ ...group, rows: group.rows.filter((row) => kept(row.id) && match(row.title, row.project, row.sentence)) }))
     .filter((group) => group.rows.length > 0);
-  const yourTurn = groups.find((group) => group.kind === 'your_turn');
-  const waiting = requests.length + (yourTurn?.rows.length ?? 0);
-  // "Handle all" goes through everything: not offered while the search hides some.
-  const first = search.trim() ? undefined : board.requests[0];
-  const guard = useShiftGuard(requests);
+  const mine: Mine[] = [
+    ...(groups.find((group) => group.kind === 'your_turn')?.rows ?? []).map((row) => ({
+      id: row.request ?? row.id,
+      row,
+      card: board.requests.find((card) => card.id === row.request) ?? null,
+    })),
+    ...board.requests
+      .filter((card) => !all.has(card.task) && kept(card.task) && match(card.task_title, card.project, card.sentence))
+      .map((card) => ({ id: card.id, row: null, card })),
+  ];
+  // "Handle all" goes through everything: not offered while some of it is hidden.
+  const narrowed = search.trim() !== '' || only !== null;
+  const first = narrowed ? undefined : board.requests[0];
+  const guard = useShiftGuard(mine.map((one) => one.id));
 
-  if (waiting === 0 && groups.length === 0) {
-    return search.trim() ? <Empty title={t('board.no_match')} /> : <Empty title={t('board.empty_title')} text={t('board.empty_text')} />;
+  if (mine.length === 0 && groups.length === 0) {
+    return narrowed ? <Empty title={t('board.no_match')} /> : <Empty title={t('board.empty_title')} text={t('board.empty_text')} />;
   }
+  const others = groups.filter((group) => group.kind !== 'your_turn');
+  const opened = (kind: GroupKind) =>
+    others
+      .filter((group) => group.kind === kind)
+      .map((group) => (
+        <section className="gl-list" key={group.kind}>
+          <GroupTitle title={group.title} count={group.rows.length} />
+          {group.rows.map((row) => (
+            <TaskCard key={row.id} row={row} group={group.kind} />
+          ))}
+        </section>
+      ));
+  const folds = others.filter((group) => !OPEN.includes(group.kind));
   return (
     <>
-      {waiting > 0 ? (
-        <section className="section">
-          <div className="section-head">
-            <h2>{board.groups.find((group) => group.kind === 'your_turn')?.title ?? t('board.your_turn')}</h2>
-            <span className="badge">{waiting}</span>
-            <span className="grow" />
+      {mine.length > 0 ? (
+        <section className="gl-list">
+          <GroupTitle title={board.groups.find((group) => group.kind === 'your_turn')?.title ?? t('board.your_turn')} count={mine.length}>
             {first && online ? (
-              <a className="handle-all" href={href('requests', first.id)}>
-                {t('board.handle_all')} <Icon name="chevron-right" size={18} />
+              <a className="gl-all" href={href('requests', first.id)}>
+                {t('board.handle_all')} <Icon name="chevron-right" size={16} />
               </a>
             ) : null}
-          </div>
-          {requests.map((card) => (
-            <WaitCard key={card.id} card={card} fresh={fresh} guard={guard} />
+          </GroupTitle>
+          {mine.map((one) => (
+            <YourCard key={one.id} one={one} fresh={fresh} guard={guard} />
           ))}
-          {yourTurn?.rows.map((row) => <Row key={row.id} row={row} />)}
         </section>
       ) : null}
-      {groups
-        .filter((group) => group.kind === 'moving')
-        .map((group) => (
-          <section className="section" key={group.kind}>
-            <h2 className="group-title">{group.title}</h2>
-            {group.rows.map((row) => (
-              <Row key={row.id} row={row} />
-            ))}
-          </section>
-        ))}
-      <div>
-        {groups
-          .filter((group) => group.kind !== 'your_turn' && group.kind !== 'moving')
-          .map((group) => (
-            <Fold key={group.kind} group={group} open={search.trim() !== ''} />
+      {opened('moving')}
+      {board.digest && !narrowed ? <Digest title={board.digest.title} text={board.digest.text} /> : null}
+      {opened('done_today')}
+      {opened('done_yesterday')}
+      {folds.length > 0 ? (
+        <div>
+          {folds.map((group) => (
+            <Fold key={group.kind} group={group} open={narrowed} />
           ))}
-      </div>
+        </div>
+      ) : null}
     </>
   );
 }
 
-export function Board() {
+/** What the Board is reduced to, and the way back. */
+function FilterBar({ title }: { title: string }) {
+  const { t } = useWords();
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The count that was tapped is gone: what it opened is read out, from its top.
+  useEffect(() => {
+    heading.current?.closest('[data-scroll]')?.scrollTo?.(0, 0);
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div className="gl-filter">
+      <h2 ref={heading} tabIndex={-1}>
+        {title}
+      </h2>
+      <a className="btn btn-secondary" href="#/">
+        <Icon name="x" size={16} />
+        {t('board.show_all')}
+      </a>
+    </div>
+  );
+}
+
+/** `only`: a count of "Since your last visit" was tapped. */
+export function Board({ only = null }: { only?: FilterView | null }) {
   const { t } = useWords();
   const online = useOnline();
   const board = useResource('board', api.board);
   const [search, setSearch] = useState<string | null>(null);
   const data = board.data;
+  // Kept while on screen: the count may be over meanwhile, its tasks are still there.
+  const last = useRef<SinceLine | null>(null);
+  const lines = [...(data?.since?.news ?? []), ...(data?.since?.standing ?? [])];
+  const found = lines.find((line) => line.filter === only);
+  if (found) last.current = found;
+  const line = last.current?.filter === only ? last.current : null;
+  useKeptFocus();
+
   return (
     <Screen
       header={
         <header className="home-head">
-          <img src={logo} alt="" width={34} height={34} />
           <Title>{data?.title ?? 'HoneyPot'}</Title>
           <IconButton
             icon={search === null ? 'search' : 'x'}
@@ -310,12 +239,15 @@ export function Board() {
           onChange={(event) => setSearch(event.target.value)}
         />
       )}
-      {online ? null : <p className="subtle">{t('offline.explain')}</p>}
       <Loaded resource={board}>
         {(view) => (
           <>
-            {view.digest && search === null ? <Digest title={view.digest.title} text={view.digest.text} /> : null}
-            <Content board={view} search={search ?? ''} fresh={board.fresh} />
+            {only ? (
+              <FilterBar key={only} title={line?.title ?? t('board.no_match')} />
+            ) : view.since && online && search === null ? (
+              <Since since={view.since} />
+            ) : null}
+            {only && !line ? null : <Content board={view} search={search ?? ''} only={line} fresh={board.fresh} />}
           </>
         )}
       </Loaded>

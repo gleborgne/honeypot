@@ -76,10 +76,29 @@ function useLive(active: boolean): void {
   }, [active]);
 }
 
+/** Once a minute while somebody looks: the PC works out from it when the last visit ended. */
+export const PRESENT_MS = 60_000;
+
+function usePresence(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const here = () => {
+      if (document.visibilityState === 'visible') api.present();
+    };
+    here();
+    const timer = setInterval(here, PRESENT_MS);
+    document.addEventListener('visibilitychange', here);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', here);
+    };
+  }, [active]);
+}
+
 export function screenFor(route: Route) {
   switch (route.name) {
     case 'board':
-      return <Board />;
+      return <Board only={route.only ?? null} />;
     case 'request':
       return <Request key={route.id} id={route.id} />;
     case 'task':
@@ -144,6 +163,7 @@ export function App() {
     }
   }, [state]);
   useLive(state === 'paired');
+  usePresence(state === 'paired');
 
   if (state === 'unknown') return <Starting />;
   if (state === 'revoked') return <Revoked />;

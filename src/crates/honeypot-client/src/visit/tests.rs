@@ -71,8 +71,13 @@ fn the_visit_is_read_with_the_tasks_opened_since() {
 }
 
 #[test]
-fn seen_answers_the_mark_it_replaces_in_both_shapes() {
-    for body in [format!("\"{MARK}\""), format!(r#"{{"mark":"{MARK}"}}"#)] {
+fn seen_answers_the_mark_it_replaces_in_every_shape() {
+    // The first one is what the service sends: `mark` is the new one there.
+    let whole = format!(
+        r#"{{"mark":"2026-12-25T09:00:00Z","present_at":null,"opened":{{}},"old_mark":"{MARK}"}}"#
+    );
+    let alone = format!("\"{MARK}\"");
+    for body in [whole, alone, format!(r#"{{"mark":"{MARK}"}}"#)] {
         let (client, server) = serve("200 OK", &body);
         assert_eq!(client.seen().unwrap(), Some(mark()), "{body}");
         let asked = server.join().unwrap();
