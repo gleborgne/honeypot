@@ -48,7 +48,12 @@ async fn a_point_shows_its_photos_apart_from_its_words() {
     assert_eq!(done.status, StatusCode::OK, "{}", done.json());
     let id = done.json()["undo"]["call"]["id"].as_u64().expect("an id");
     let view = page(&site, &pass, &format!("{POINTS}/{id}")).await;
-    assert_eq!(view["text"], "Look", "{view}");
+    // The title says it: nothing is said twice.
+    assert_eq!(
+        (&view["title"], &view["text"]),
+        (&"Look".into(), &"".into()),
+        "{view}"
+    );
     assert_eq!(view["edit"]["text"], "Look", "{view}");
     assert_eq!(view["pictures"].as_array().map(Vec::len), Some(2), "{view}");
     let url = view["pictures"][0]["url"].as_str().expect("a url");

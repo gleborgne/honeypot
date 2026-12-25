@@ -201,6 +201,7 @@ fn opened(task: &BoardTask, open: OpenPoint, mark: PointMark) -> PointPageView {
         (safe(&words), pictures)
     };
     let (text, shown) = apart(&open.text);
+    let (title, text) = headed(&text, &open.text);
     let gestures = |list: &[model::Gesture]| {
         (list.iter())
             .filter_map(|gesture| {
@@ -218,7 +219,7 @@ fn opened(task: &BoardTask, open: OpenPoint, mark: PointMark) -> PointPageView {
     });
     PointPageView {
         key: key(&open.key),
-        title: without_folders(&model::title(&open.text)),
+        title: without_folders(&title),
         name: open.title,
         task: without_folders(&open.task),
         mark,
@@ -414,5 +415,31 @@ fn row(row: &PointRow, mark: PointMark) -> PointRowView {
         leaves: row.leaves.clone(),
         cancel: cancel.map(|gesture| gesture.label.clone()),
         tick: row.tick.clone(),
+    }
+}
+
+/// The first line of a request is its title; under it, only what the title does not say.
+fn headed(words: &str, whole: &str) -> (String, String) {
+    let words = words.trim();
+    let (first, rest) = words.split_once('\n').unwrap_or((words, ""));
+    if first.is_empty() || first.starts_with("```") {
+        return (model::title(whole), words.to_owned());
+    }
+    (model::title(first), rest.trim().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::headed;
+
+    #[test]
+    fn the_first_line_is_the_title_and_the_rest_is_said_once() {
+        let two = "The menu stays open\n\nIt must close when I choose.";
+        let said = |title: &str, text: &str| (title.to_owned(), text.to_owned());
+        assert_eq!(
+            headed(two, two),
+            said("The menu stays open", "It must close when I choose.")
+        );
+        assert_eq!(headed("One line", "One line"), said("One line", ""));
     }
 }
