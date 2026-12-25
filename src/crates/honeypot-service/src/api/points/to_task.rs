@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::carried::promise;
 use super::commands::stopped;
-use super::{can_leave, locked, state_of};
+use super::{locked, state_of};
 use crate::AppState;
 use crate::api::ApiJson;
 use crate::api::tasks::{TaskPath, unknown_task};
@@ -79,7 +79,7 @@ pub(in crate::api) fn follow_up(
     let mut known = known.tasks.iter();
     let made = known.find(|(_, new)| new.follows.as_ref() == Some(&follows));
     if let Some((made, _)) = made {
-        carry(core, made, &follows, |p| !state_of(core, p).is_closed())?;
+        carry(core, made, &follows)?;
         return Ok(made.clone());
     }
     let mut first = None;
@@ -104,23 +104,20 @@ pub(in crate::api) fn follow_up(
     })?;
     // First: after a stop, it says which points were on their way.
     core.append_task(&new, TaskEvent::TaskFollows(follows.clone()))?;
-    carry(core, &new, &follows, |p| !state_of(core, p).is_closed())?;
+    carry(core, &new, &follows)?;
     Ok(new)
 }
 
 /// Gives the points to the task that follows, one after the other: each one is written there,
-/// then leaves this one. Those that did both are left alone, so that it can be done again.
-fn carry(
-    core: &Core,
-    to: &TaskId,
-    follows: &TaskFollows,
-    takes: impl Fn(&TaskPoint) -> bool,
-) -> ApiResult<()> {
+/// then leaves this one. Those that did both are left alone, so that it can be done again: after
+/// a stop, the same points leave.
+fn carry(core: &Core, to: &TaskId, follows: &TaskFollows) -> ApiResult<()> {
     let from = &follows.task;
     let (old, new) = (core.task(from)?, core.task(to)?);
     for &id in &follows.points {
         let point = old.read(|state| state.record.as_ref()?.point(id).cloned());
-        let Some(point) = point.filter(|p| p.moved_to.is_none() && takes(p)) else {
+        let takes = |p: &TaskPoint| p.moved_to.is_none() && !state_of(core, p).is_closed();
+        let Some(point) = point.filter(takes) else {
             continue;
         };
         let note = point.opinion().and_then(|o| o.note.as_deref());
@@ -198,7 +195,7 @@ pub(super) fn finish_moves(core: &Core) {
         if gone || deleting.contains(new) {
             continue;
         }
-        if let Err(e) = carry(core, new, follows, |p| can_leave(core, p)) {
+        if let Err(e) = carry(core, new, follows) {
             tracing::error!(task = %new, error = %e.message, "cannot finish moving points");
         }
     }

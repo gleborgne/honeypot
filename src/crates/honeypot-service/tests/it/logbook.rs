@@ -14,6 +14,7 @@ use jiff::tz::TimeZone;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
+mod named;
 mod orphans;
 mod shell;
 

@@ -12,7 +12,7 @@ use crate::common::{Env, PROJECT, Running, git};
 
 const ORIGIN: &str = "git.example/acme/app";
 
-fn git_out(dir: &Path, args: &[&str]) -> String {
+pub fn git_out(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args(args)
         .current_dir(dir)

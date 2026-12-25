@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crate::common::puppet::Puppet;
 use crate::common::*;
-use crate::documents::{Setup, start_with, update};
+use crate::documents::{Setup, launch, update};
 use crate::points::{add, id, points};
 use crate::points_sending::{at, send, wait_state};
 use reqwest::{Method, StatusCode};
@@ -55,8 +55,12 @@ pub async fn reviewed(titles: &[&str]) -> Reviewed {
 }
 
 async fn with(env: Env, flow: &str, titles: &[&str]) -> Reviewed {
+    launched(env, flow, titles, json!({ "orchestration": "reviewed" })).await
+}
+
+async fn launched(env: Env, flow: &str, titles: &[&str], body: Value) -> Reviewed {
     std::fs::write(env.root.join("orchestrations/reviewed.yaml"), flow).unwrap();
-    let s = start_with(&env, "reviewed").await;
+    let s = launch(&env, body).await;
     let lead = s.puppets.wait("lead", 0).await;
     for title in titles {
         add(&s.service, &s.task, title, None).await;
@@ -369,6 +373,46 @@ async fn the_code_of_another_branch_is_never_compared() {
     assert!(diff.as_str().unwrap().contains("+closed"), "{diff}");
 }
 
+/// Beside another run in the folder of the human, an approval may name any code: what it says
+/// proves nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_approval_never_makes_the_code_of_another_branch_known() {
+    let env = Env::new();
+    let repo = env.repo.clone();
+    git(&repo, &["checkout", "-q", "-b", "other"]);
+    std::fs::write(repo.join("menu.ts"), "secret\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "Other work"]);
+    let other = crate::code::git_out(&repo, &["rev-parse", "HEAD"]);
+    let other = other.trim();
+    git(&repo, &["checkout", "-q", "-"]);
+    let here = |recipe: &str| json!({ "orchestration": recipe, "mode": "current_branch" });
+    let r = launched(env, FLOW, &["Menu"], here("reviewed")).await;
+    let task = r.s.service.new_task("Beside").await;
+    let route = format!("/projects/{PROJECT}/tasks/{task}/executions");
+    r.s.service.post(&route, here("agent:lead")).await;
+    r.s.puppets.wait("lead", 1).await;
+    r.says(&r.lead, r.ids[0], "doing", "").await;
+    std::fs::write(repo.join("menu.ts"), "open\n").unwrap();
+    r.says(&r.lead, r.ids[0], "done", "Done.").await;
+    r.completes().await;
+
+    let request = r.guide().await["request"].as_str().unwrap().to_owned();
+    let path = format!("/executions/{}/requests/{request}/answer", r.s.run);
+    let body = json!({ "kind": "approve", "seen": format!("{other}.none") });
+    let (status, decided) = r.s.service.call(Method::POST, &path, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    r.s.service.wait_for_status(&r.s.run, "succeeded").await;
+    let point = crate::points_sending::point(&r.s, r.ids[0]).await;
+    assert_eq!(point["state"], "good", "{point}");
+    assert_eq!(seen_of(&r, r.ids[0]).await, Value::Null);
+    let guide = r.guide().await;
+    assert!(!guide.to_string().contains(other), "{guide}");
+    let (status, diff) = r.diff(&[("from", other)]).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{diff}");
+    assert_eq!(diff["error"]["code"], "code_gone", "{diff}");
+}
+
 /// Good, then its file changed: the approval is about the code of now.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_approval_agrees_again_to_what_changed() {
@@ -424,6 +468,65 @@ async fn reading_the_code_holds_nobody_back() {
     let _ = tokio::join!(judge, other);
     // Nothing says what they had before them.
     assert_eq!(seen_of(&r, r.ids[0]).await, Value::Null);
+}
+
+/// The human changes their mind while Git reads the code for their first opinion.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_opinion_never_replaces_a_newer_one() {
+    let r = reviewed(&["Menu"]).await;
+    r.does(r.ids[0], "menu.ts", "open\n").await;
+    git(&r.dir(), &["config", "filter.slow.clean", "sleep 40"]);
+    r.write(".gitattributes", "slow.txt filter=slow\n");
+    r.write("slow.txt", "slow\n");
+    let judge = format!("/{}/judge", r.ids[0]);
+    let good = at(&r.s, Method::POST, &judge, Some(json!({ "good": true })));
+    let refuse = async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        r.judge(r.ids[0], false, Some("still open")).await;
+    };
+    let ((status, error), ()) = tokio::join!(good, refuse);
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["error"]["code"], "stale_points", "{error}");
+    let point = crate::points_sending::point(&r.s, r.ids[0]).await;
+    let opinion = &point["rounds"][0]["opinion"];
+    assert_eq!(opinion["good"], false, "{point}");
+    assert_eq!(opinion["note"], "still open", "{point}");
+}
+
+/// The points an approval finds good are read from the code before it holds the task.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_approval_compares_the_code_without_holding_the_task() {
+    let r = reviewed(&["Menu"]).await;
+    let menu = r.ids[0];
+    r.does(menu, "menu.ts", "open\n").await;
+    r.completes().await;
+    r.judge(menu, true, None).await;
+    // From now on Git waits for a file.
+    let go = r.env.root.join("go");
+    let wait = format!("while [ ! -f '{}' ]; do sleep 0.2; done; cat", go.display());
+    let wait = wait.replace('\\', "/");
+    git(&r.dir(), &["config", "filter.slow.clean", &wait]);
+    std::fs::write(&go, "").unwrap();
+    r.write(".gitattributes", "slow.txt filter=slow\n");
+    r.write("slow.txt", "slow\n");
+    let review = format!("/executions/{}/review", r.s.run);
+    let review = r.s.service.get(&review).await;
+    std::fs::remove_file(&go).unwrap();
+
+    let request = review["request"].as_str().unwrap();
+    let path = format!("/executions/{}/requests/{request}/answer", r.s.run);
+    let body = json!({ "kind": "approve", "seen": review["revision"] });
+    let approved = r.s.service.call(Method::POST, &path, Some(body));
+    let other = async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let order = at(&r.s, Method::PUT, "/order", Some(json!({ "ids": [menu] })));
+        let done = tokio::time::timeout(std::time::Duration::from_secs(15), order).await;
+        std::fs::write(&go, "").unwrap();
+        done.map(|(status, _)| status)
+    };
+    let ((status, decided), other) = tokio::join!(approved, other);
+    assert!(status.is_success(), "{decided}");
+    assert_eq!(other, Ok(StatusCode::NO_CONTENT), "it waited for Git");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

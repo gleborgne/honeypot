@@ -63,6 +63,7 @@ pub(crate) use runs::{install as install_run_host, on_execution_event, steps_bri
 pub(crate) use settings::apply_machine_settings;
 pub(crate) use task_glance::glance;
 pub(crate) use tasks::{is_active, task_progress, unknown_task};
+pub(crate) use team::settle_teams;
 pub(crate) use thread::{hand_over, recipient, thread_of};
 
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, State};

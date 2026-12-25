@@ -11,6 +11,8 @@ use crate::common::*;
 use crate::document_answers::again;
 use crate::documents::{Setup, launch, update};
 
+mod shown;
+
 fn plan(service_file: &str) -> Value {
     json!({
         "name": "plan",

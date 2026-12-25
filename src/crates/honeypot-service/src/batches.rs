@@ -11,7 +11,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use honeypot_config::review_run::REVIEW_RUN;
 use honeypot_core::batch::{ASKED_CHARS, Family, Move, at_rest, cut, moves};
 use honeypot_core::projection::{BatchEntry, TaskState};
 use honeypot_core::{
@@ -120,7 +119,7 @@ pub(crate) fn on_execution_event(core: &Arc<Core>, execution: &ExecutionId) {
     let Ok(runtime) = core.task(&exec.task) else {
         return;
     };
-    if exec.orchestration == REVIEW_RUN {
+    if exec.reviews {
         // Not work of the task.
         return;
     }

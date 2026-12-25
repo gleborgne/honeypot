@@ -35,7 +35,7 @@ mod sending;
 mod to_task;
 
 pub(super) use carried::{check_no_points, note_received, on_execution_event, reclaim};
-pub(super) use commands::{stopped, withdraw};
+pub(super) use commands::{Judged, stale, stopped, withdraw};
 pub(super) use send::{give_to_lead, with_promised};
 pub(crate) use sending::settle_all;
 pub(super) use sending::{announce, closed, settle, unplanned};

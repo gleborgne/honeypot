@@ -16,7 +16,7 @@ use honeypot_engine::WorkspaceMode;
 use honeypot_git::Repo;
 use serde::{Deserialize, Serialize};
 
-use super::{current, journal};
+use super::{check_shown, current, journal};
 use crate::AppState;
 use crate::api::ApiJson;
 use crate::api::executions::{StartBody, launch};
@@ -44,6 +44,9 @@ enum Decision {
 #[derive(Debug, Deserialize)]
 pub struct DecideBody {
     ids: Vec<u32>,
+    /// The review they were read in: each one numbers its remarks from 1. Absent: the last one.
+    #[serde(default)]
+    review: Option<ExecutionId>,
     #[serde(flatten)]
     decision: Decision,
 }
@@ -80,6 +83,8 @@ enum Next {
 
 /// A launch like the one of the work reviewed.
 struct Again {
+    /// The run whose work was reviewed.
+    run: ExecutionId,
     project: ProjectId,
     orchestration: String,
     resolved: ResolvedOrchestration,
@@ -98,7 +103,9 @@ pub async fn decide(
     let decided = tokio::spawn(async move {
         let task = path.task.clone();
         let applied = locked(&state, path, move |core, task, _| {
-            apply(core, task, &body.ids, body.decision)
+            let review = current(core, task)?;
+            check_shown(&review, body.review.as_ref())?;
+            apply(core, task, &review, &body.ids, body.decision)
         });
         let (points, next) = applied.await?;
         let core = &state.core;
@@ -145,11 +152,11 @@ fn open<'a>(review: &'a AgentReview, ids: &[u32]) -> ApiResult<Vec<&'a Remark>> 
 fn apply(
     core: &Core,
     task: &TaskId,
+    review: &AgentReview,
     ids: &[u32],
     decision: Decision,
 ) -> ApiResult<(Vec<u64>, Next)> {
-    let review = current(core, task)?;
-    let remarks = open(&review, ids)?;
+    let remarks = open(review, ids)?;
     let fix = matches!(decision, Decision::Fix);
     let mut points = Vec::new();
     let handled = |remarks| {
@@ -173,7 +180,7 @@ fn apply(
     }
     // Refused before anything is written.
     let route = if fix {
-        Some(Route::of(core, task, &review)?)
+        Some(Route::of(core, task, review)?)
     } else {
         None
     };
@@ -207,7 +214,7 @@ fn apply(
             let leaving: Vec<u64> = points.iter().copied().filter(waits).collect();
             match leaving.is_empty() {
                 true => Next::Over(None, None),
-                false => route.send(core, task, &review, &leaving)?,
+                false => route.send(core, task, review, &leaving)?,
             }
         }
     };
@@ -279,6 +286,7 @@ impl Again {
         let state = core.exec_state(run).ok_or_else(gone)?;
         let workspace = state.workspace.ok_or_else(gone)?;
         Ok(Self {
+            run: run.clone(),
             project: exec.project,
             orchestration: exec.orchestration,
             resolved: serde_json::from_value(state.resolved_config).map_err(ApiError::internal)?,
@@ -309,8 +317,7 @@ impl Again {
         );
         body.like(&self.resolved);
         if self.mode == WorkspaceMode::Worktree {
-            let id = task.to_string();
-            let read = tokio::task::spawn_blocking(move || work_in(&self.repos, &id));
+            let read = tokio::task::spawn_blocking(move || work_in(&self.repos, &self.run));
             body.work = read.await.map_err(ApiError::internal)??;
         }
         let started = launch(Arc::clone(core), self.project, task.clone(), body).await?;
@@ -319,12 +326,13 @@ impl Again {
 }
 
 /// The commit that holds the work of each repository, what is not committed included. The folders
-/// of the run stay as they are.
-fn work_in(repos: &[(String, PathBuf)], task: &str) -> ApiResult<BTreeMap<String, String>> {
+/// of `run` stay as they are; the snapshot goes when they do.
+fn work_in(repos: &[(String, PathBuf)], run: &ExecutionId) -> ApiResult<BTreeMap<String, String>> {
     let read = |path: &PathBuf| {
         let repo = Repo::open(path)?;
         if repo.has_uncommitted_changes()? {
-            return Ok(Some(repo.create_checkpoint(task, "agent-review")?.commit));
+            let snapshot = repo.create_checkpoint(run.as_str(), "agent-review")?;
+            return Ok(Some(snapshot.commit));
         }
         repo.head()
     };

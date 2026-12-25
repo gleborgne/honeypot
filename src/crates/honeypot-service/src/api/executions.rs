@@ -537,6 +537,7 @@ pub(crate) async fn start_locked(
         task: task.clone(),
         folder: run.folder,
         orchestration: run.orchestration.clone(),
+        reviews: false,
     };
     core.register_execution(id.clone(), exec.clone());
     let created = core.append_task(

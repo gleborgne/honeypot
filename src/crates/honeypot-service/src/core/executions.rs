@@ -16,6 +16,9 @@ pub struct ExecRef {
     /// Folder of the task.
     pub folder: TaskLayout,
     pub orchestration: String,
+    /// The run of a reviewer, not a work of the task. Its orchestration says nothing of it: a
+    /// recipe of the human may have the same name.
+    pub reviews: bool,
 }
 
 /// A task proposed by an agent (`propose_task`), waiting in the inbox.

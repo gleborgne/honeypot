@@ -16,12 +16,13 @@ use honeypot_core::{
     DocumentKind, ExecutionId, ExecutionStatus, HumanAnswer, HumanRequestKind, ProjectId,
     RequestId, RunsOn, TaskEvent, TaskId,
 };
-use honeypot_engine::{EngineError, ReviewWords};
 use serde::{Deserialize, Serialize};
 
 use super::recipe::{self, Models, Plan, team_agent};
 use crate::AppState;
 use crate::api::executions::{StartBody, launch};
+use crate::api::review::Words;
+use crate::api::review::decision;
 use crate::api::runs::is_last_step;
 use crate::api::{ApiJson, is_active, task_id, unknown_task};
 use crate::core::Core;
@@ -93,19 +94,25 @@ fn offer(core: &Core, task: &TaskId, record: &TaskRecord) -> Option<Offer> {
         // Most plans offer nothing: they are not copied.
         (!answered && team_of(plan, MAX_PARTS).is_some()).then(|| (name.clone(), plan.clone()))
     })?;
+    let by = [plan.updated_by.agent(), plan.author.agent()];
+    let by = by.into_iter().flatten().next();
+    // The run of the agent that wrote the plan, or one that started it.
+    let wrote = |run: &ExecutionId| {
+        let mut below = record.runs_below(run).into_iter();
+        by.is_some_and(|by| by.execution == *run || below.any(|e| e.execution == by.execution))
+    };
     let mut planning = None;
     for run in &record.executions {
         match core.exec_status(&run.execution) {
-            Some(ExecutionStatus::WaitingReview) if planning.is_none() => {
+            Some(ExecutionStatus::WaitingReview) if planning.is_none() && wrote(&run.execution) => {
                 let gate = core.read_exec(&run.execution, |s| Planning::of(&run.execution, s));
                 planning = Some(gate.flatten()?);
             }
+            // The review of another run is about something else: it comes first.
             Some(status) if is_active(status) => return None,
             _ => {}
         }
     }
-    let by = [plan.updated_by.agent(), plan.author.agent()];
-    let by = by.into_iter().flatten().next();
     let written = by.and_then(|by| core.exec_ref(&by.execution));
     let project = written
         .map(|run| run.project)
@@ -185,7 +192,9 @@ pub struct AnswerBody {
     /// What the human changed. A part left out keeps what was proposed.
     #[serde(default)]
     parts: Vec<Pick>,
-    /// The version they had before them: a plan that changed since is offered again.
+    /// The plan they had before them, and its version: one that changed since is offered again.
+    #[serde(default)]
+    document: Option<String>,
     #[serde(default)]
     version: Option<u32>,
     #[serde(default)]
@@ -223,6 +232,7 @@ async fn begin(core: &Arc<Core>, task: TaskId, body: AnswerBody) -> ApiResult<Ex
     let AnswerBody {
         start,
         parts,
+        document,
         version,
         device,
     } = body;
@@ -236,7 +246,9 @@ async fn begin(core: &Arc<Core>, task: TaskId, body: AnswerBody) -> ApiResult<Ex
             asked.is_some_and(|run| offer.planning.as_ref().is_some_and(|p| p.run == *run));
         (offer, review)
     };
-    if version.is_some_and(|seen| seen != offer.version) {
+    if version.is_some_and(|seen| seen != offer.version)
+        || document.is_some_and(|seen| seen != offer.document)
+    {
         return Err(plan_changed());
     }
     // Said even when they start nothing with it.
@@ -253,6 +265,13 @@ async fn begin(core: &Arc<Core>, task: TaskId, body: AnswerBody) -> ApiResult<Ex
         answer.note(core, &task);
         return Ok(gate.run.clone());
     }
+    // Its review is answered once the team works: what would refuse it is said before.
+    if let Some(gate) = offer.planning.as_ref().filter(|gate| gate.last) {
+        let (core, task, run) = (Arc::clone(core), task.clone(), gate.run.clone());
+        tokio::task::spawn_blocking(move || decision::check_plain(&core, &task, &run))
+            .await
+            .map_err(ApiError::internal)??;
+    }
     let recipe = format!("agent:{}", offer.agent.name);
     let mut run = StartBody::new(recipe, None, None, None, Vec::new(), Vec::new(), review);
     run.team = Some(answer);
@@ -260,26 +279,31 @@ async fn begin(core: &Arc<Core>, task: TaskId, body: AnswerBody) -> ApiResult<Ex
     if let Some(gate) = &offer.planning {
         // The team works already: what waits for the human beside it only confuses them.
         if let Err(e) = settle(core, gate, gate.last, device).await {
-            tracing::warn!(task = %task, error = %e, "cannot end the run that wrote the plan");
+            tracing::warn!(task = %task, error = %e.message, "cannot end the run that wrote the plan");
         }
     }
     Ok(execution)
 }
 
-/// The human read the plan: its run ends well, or stops there when it would go on beside the
-/// team.
+/// The human read the plan: its run ends well, as from its own review, or stops there when it
+/// would go on beside the team.
 async fn settle(
-    core: &Core,
+    core: &Arc<Core>,
     gate: &Planning,
     approve: bool,
     device: Option<DeviceRef>,
-) -> Result<(), EngineError> {
+) -> ApiResult<()> {
     if !approve {
-        return core.engine.cancel(&gate.run).await;
+        return Ok(core.engine.cancel(&gate.run).await?);
     }
-    let approve = HumanAnswer::Approve { comment: None };
-    let words = ReviewWords::default();
-    (core.engine).answer_gate_from(&gate.run, &gate.request, approve, words, device)
+    let core = Arc::clone(core);
+    let (run, request) = (gate.run.clone(), gate.request.clone());
+    let approved = tokio::task::spawn_blocking(move || {
+        let approve = HumanAnswer::Approve { comment: None };
+        decision::answer(&core, &run, &request, approve, Words::default(), device)
+    });
+    approved.await.map_err(ApiError::internal)??;
+    Ok(())
 }
 
 fn nothing_offered() -> ApiError {

@@ -111,6 +111,18 @@ pub(crate) async fn reopen_gates(core: &Arc<Core>) {
     }
 }
 
+/// Nobody goes on with a review that a stop of the service cut (§8): the task says that it failed,
+/// and the human asks for another one.
+pub(super) fn check_not_review(exec: &ExecRef) -> ApiResult<()> {
+    if exec.reviews {
+        return Err(ApiError::conflict(
+            "review_over",
+            "a review that was cut is not resumed: ask for another one",
+        ));
+    }
+    Ok(())
+}
+
 /// [`resume_interrupted`], for a caller that holds the gate of the task.
 pub(crate) async fn resume_locked(
     core: &Core,
@@ -118,6 +130,7 @@ pub(crate) async fn resume_locked(
     exec: &ExecRef,
     record: &TaskRecord,
 ) -> ApiResult<()> {
+    check_not_review(exec)?;
     let origin = record.execution(id).and_then(|e| e.origin.as_ref());
     let mut task = task_spec(&exec.task, record, origin);
     super::points::restore(record, id, &mut task.description);

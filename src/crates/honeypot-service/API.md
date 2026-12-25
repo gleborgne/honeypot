@@ -43,6 +43,8 @@ Results and documents add: 404 `unknown_execution`, `unknown_document_version`, 
 
 The review by an agent and the roles add: 404 `no_review`; 409 `agent_working`, `review_running`,
 `no_review_running`, `nothing_to_review`, `no_last_batch`, `no_reviewer`, `review_gone`,
+`review_changed` (the review the human had before them is not the last one any more), `review_over` (a review
+that was cut is never resumed: ask another one),
 `remarks_handled`, `task_closed`, `open_points`; 422 `invalid_remarks`, `invalid_role_model`.
 
 Points and private drafts add: 404 `unknown_point`, `unknown_private_point`; 409 `point_received` (an agent
@@ -240,10 +242,10 @@ is `null` or absent.
 | Method | Path | Answer |
 |---|---|---|
 | GET | `/tasks/{t}/team-proposal` | the team HoneyPot offers for the plan, or `null` |
-| POST | `/tasks/{t}/team-proposal` | `{start: true, parts?: [{id, model}], version?, device?}` or `{start: false, version?, device?}` -> 201 `{execution}` |
+| POST | `/tasks/{t}/team-proposal` | `{start: true, parts?: [{id, model}], document?, version?, device?}` or `{start: false, document?, version?, device?}` -> 201 `{execution}`. When it also approves the run that wrote the plan, 409 `open_points` `{open_points}` and 409 `hand_edits` as at its own review: nothing starts |
 | GET | `/tasks/{t}/team?execution=` | the agents of a run; without `execution`, the last run with several agents; `null` when there is none |
-| POST | `/tasks/{t}/team/{agent}` | `{action: restart\|let_supervisor\|without_it, execution?, device?}` -> 204. `supervisor` stands for the agent that leads |
-| POST | `/tasks/{t}/team/supervisor/restart` | `{execution?, device?}` -> 204 |
+| POST | `/tasks/{t}/team/{agent}` | `{action: restart\|let_supervisor\|without_it, execution?, request?, device?}` -> 204. `supervisor` stands for the agent that leads |
+| POST | `/tasks/{t}/team/supervisor/restart` | `{execution?, request?, device?}` -> 204 |
 | GET | `/tasks/{t}/team/versions?request=` | the two versions of a file to settle |
 | GET | `/tasks/{t}/team/versions?execution=&repo=&path=[&left=&right=]` | two copies of a shared file, to read only |
 | POST | `/tasks/{t}/team/versions` | `{request, action: left\|right\|say\|unite\|united, text?, device?}` -> `null`, or `{file}` for `unite` |
@@ -253,10 +255,10 @@ files, agent}], fallbacks, cost}`; `supervisor` and `agent` are `{profile, harne
 roles `chief` and `developer`. `fallbacks` (absent when empty): `{role, wanted, reason}` for a role that cannot
 run on what was chosen; `tool_limits`: the tools of the agent are limited for another harness. It exists when at least 2
 parts of the last plan remain, each with its files, and no agent works (or the run waits at the end of its
-planning). `cost` is `null` when unknown, which is always the case today. `parts` of the answer holds
+planning; while the review of any other run waits, no team is offered). `cost` is `null` when unknown, which is always the case today. `parts` of the answer holds
 only the models that were changed. `start: false` starts one agent at once. Either answer is
 remembered: the question comes back only for a later version of the plan. The lists of tasks give the number
-of parts in `glance.team_offered`. Refused: 409 `no_team_proposal`, 409 `team_plan_changed` (`version` is not
+of parts in `glance.team_offered`. Refused: 409 `no_team_proposal`, 409 `team_plan_changed` (`document` or `version` is not
 the one offered any more), 422 `unknown_part`.
 
 **The team.** `{execution, planned, over, started_at, now, supervisor, without_supervisor, agents, shared,
@@ -275,7 +277,8 @@ versions}`.
 - `versions`: `{request, repo, path, left, right, alone, found_at, open, choice, chosen_at}`, the files Git
   could not unite. `alone`: no supervisor leads any more.
 
-Refused: 404 `no_team`, 404 `unknown_agent`, 409 `agent_not_down` (no such choice waits), 409 `not_running`.
+Refused: 404 `no_team`, 404 `unknown_agent`, 409 `agent_not_down` (no such choice waits, or
+`request` is not the `down.request` that waits now: it went down again since), 409 `not_running`.
 
 **Two versions.** `{execution, repo, path, request, left, right, can_choose, can_say, can_unite, choice}`; a
 side is `{agent, label, said, text, added: [{from, to}], binary, cut}`. `added` are the lines of `text` that
@@ -513,7 +516,7 @@ or waits), both from the journal timestamps.
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/executions/{e}/pause` | agent turns already running finish; no step, agent or retry starts until `resume`; `status: paused`; idempotent; execution view |
-| POST | `/executions/{e}/resume` | goes on where it stopped; execution view |
+| POST | `/executions/{e}/resume` | goes on where it stopped; execution view. 409 `review_over` for the review of an agent |
 | POST | `/executions/{e}/steps/cancel` | optional body `{step?}` (default: innermost running step); stops its agents, withdraws its pending requests (`requests_withdrawn`), and the step fails "cancelled by the human" then follows its `on_error` (§7); `{step, execution}`; 409 `step_not_running` |
 | POST | `/executions/{e}/rewind` | `{step, force?}`: go back before `step` (an agent step of a running step list): its git checkpoint is restored (safety ref kept) and it runs again from there; journaled as `rewound`, earlier events stay; 409 `no_checkpoint`, `rewind_unreachable`, `rollback_blocked` (other executions share the current branch: send `force: true`). |
 | GET | `/executions/{e}/agents` | `{execution, live, agents: [{id, name, step, role, status, repo, parent, label?, worktree?, progress?: {current, step?, total?, steps?}, harness, last_activity_at}]}` (the cockpit lanes; `last_activity_at` is the time of the agent's latest journal event: message, tool call or result, turn end, error, status change; from memory while live, else rebuilt from the journal: `agent_registered` + `agent_status_changed` events; agents left queued/running there are reported `failed`) |
@@ -699,7 +702,7 @@ is not the review that waits any more.
 each file. Name the files: without `path`, what was changed by hand meanwhile is in it too. 422
 `invalid_query` (`from` missing or not one of this run, unknown repository, or none named when there are
 several), 409 `code_gone`: the code of that time is lost, or `from` or `to` is a version the service never
-showed for this task.
+showed for this task since it started: read the guide of the review again, then compare.
 
 The answer to a review (`/inbox/{request}/answer`, `/executions/{e}/requests/{request}/answer`,
 `approve-and-close`) also takes:
@@ -729,8 +732,8 @@ the human. The task routes also exist under `/projects/{p}/tasks/{t}/`.
 |---|---|---|
 | GET | `/tasks/{t}/agent-review` | what can be asked now: `{refused, reviewed, files: {all, last_batch}, reviewer, fallback, cost, models: [{harness, model?, effort?, recommended, cost}]}`. `refused`: the code of the error a `POST` would give, else `null`. `files`: how many files each scope has; `last_batch: null` = not known |
 | POST | `/tasks/{t}/agent-review` | `{model?: {harness, model?, effort?}, scope?: "all"\|"last_batch"}` -> 201 the review. A `model` that cannot work is refused (409 `no_reviewer`), never replaced; without it, the role `reviewer` is used, with its fallback. 409 `agent_working`, `review_running`, `nothing_to_review`, `no_last_batch` |
-| DELETE | `/tasks/{t}/agent-review` | stops it -> the review; 409 `no_review_running` |
-| POST | `/tasks/{t}/agent-review/remarks` | `{ids, action: "fix"\|"keep_as_points"\|"dismiss", reason?}` -> `{review, points, sent, execution}`. All of them, or none: 422 `invalid_remarks`, 409 `remarks_handled`. A remark whose point was already made before a stop keeps it: no second one, and it is sent only if it still waits |
+| DELETE | `/tasks/{t}/agent-review?review=` | stops it -> the review; 409 `no_review_running`. `review`: the `execution` of the review shown, 409 `review_changed` when it is another one |
+| POST | `/tasks/{t}/agent-review/remarks` | `{ids, action: "fix"\|"keep_as_points"\|"dismiss", reason?, review?}` -> `{review, points, sent, execution}`. All of them, or none: 422 `invalid_remarks`, 409 `remarks_handled`. `review`: the `execution` of the review shown, 409 `review_changed` when it is another one. A remark whose point was already made before a stop keeps it: no second one, and it is sent only if it still waits |
 | GET | `/tasks/{t}/agent-review/cost?harness=&model=` | `{low, high, samples}` in tokens, or `null` |
 | GET | `/projects/{p}/agent-review` | the option at launch: `{on, reviewer, fallback, cost}`; `on` is the last choice made in this project |
 

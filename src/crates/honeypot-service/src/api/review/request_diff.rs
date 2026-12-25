@@ -98,7 +98,7 @@ pub fn text(
         // The id of an object says nothing of where it comes from: only those the guide gave are
         // compared.
         let bare = rev.bytes().all(|b| b.is_ascii_hexdigit());
-        if bare && !record.is_some_and(|record| issued::knows(core, &exec.task, record, rev)) {
+        if bare && !issued::knows(core, &exec.task, rev) {
             return Err(gone());
         }
     }

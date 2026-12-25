@@ -221,6 +221,7 @@ impl Core {
                         task: task.clone(),
                         folder: folder.clone(),
                         orchestration: e.orchestration.clone(),
+                        reviews: false,
                     },
                 );
             }
@@ -231,6 +232,7 @@ impl Core {
                 task: task.clone(),
                 folder: folder.clone(),
                 orchestration: REVIEW_RUN.to_owned(),
+                reviews: true,
             };
             self.register_execution(review.execution.clone(), exec);
         }

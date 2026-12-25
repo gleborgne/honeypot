@@ -22,7 +22,7 @@ use serde::Deserialize;
 use super::{Compared, blocking};
 use crate::AppState;
 use crate::api::executions::lookup;
-use crate::api::points::state_of;
+use crate::api::points::{Judged, state_of};
 use crate::api::tasks::unknown_task;
 use crate::api::{ApiQuery, execution_id, verdict};
 use crate::core::Core;
@@ -135,12 +135,65 @@ fn guide(core: &Core, id: &ExecutionId, asked: Option<&RequestId>) -> ApiResult<
     Ok(guide)
 }
 
-/// The points of the run the guide asks the human to look at. The caller holds the gate of the
-/// task.
-pub(super) fn to_check(core: &Core, id: &ExecutionId) -> ApiResult<Vec<u64>> {
-    let requests = guide(core, id, None)?.requests.into_iter();
-    let asked = requests.filter(|request| request.state == RequestState::ToCheck);
-    Ok(asked.map(|request| request.point).collect())
+/// The points of a run the guide asks the human to look at, and what they were when the code was
+/// read.
+#[derive(PartialEq, Default)]
+pub(super) struct ToCheck {
+    pub ids: Vec<u64>,
+    of: Vec<(u64, Judged)>,
+}
+
+/// The points an approval of `id` may find good: answered, or good already.
+fn answered<'a>(core: &Core, record: &'a TaskRecord, id: &ExecutionId) -> Vec<&'a TaskPoint> {
+    let mut points = points_of(record, id);
+    points.retain(|p| matches!(state_of(core, p), PointState::ToCheck | PointState::Good));
+    points
+}
+
+fn versions(points: &[&TaskPoint]) -> Vec<(u64, Judged)> {
+    points.iter().map(|p| (p.id, Judged::of(p))).collect()
+}
+
+impl ToCheck {
+    /// Nothing was said of these points since.
+    pub fn holds(&self, core: &Core, record: &TaskRecord, id: &ExecutionId) -> bool {
+        versions(&answered(core, record, id)) == self.of
+    }
+}
+
+/// Reads Git when a point is good already: its files may have changed since. Not with the gate
+/// of the task: the caller takes it after, and looks whether this still [holds](ToCheck::holds).
+pub(super) fn to_check(core: &Core, id: &ExecutionId) -> ApiResult<ToCheck> {
+    let (exec, _) = lookup(core, id)?;
+    let board = core.board();
+    let record = { board.tasks.get(&exec.task) }.ok_or_else(|| unknown_task(&exec.task))?;
+    let points = answered(core, record, id);
+    let good = |p: &&TaskPoint| state_of(core, p) == PointState::Good;
+    let agreed: Vec<&TaskPoint> = points.iter().copied().filter(good).collect();
+    let mut same = Vec::new();
+    if !agreed.is_empty() {
+        // First, as in the guide: it waits for the snapshots already asked.
+        let gate = match core.engine.state(id) {
+            Some(_) => core.engine.gate_edits(id)?,
+            None => None,
+        };
+        let (exec, state) = lookup(core, id)?;
+        let run = Compared::new(id, &exec, &state);
+        let revision = gate.as_ref().map(|gate| &*gate.edits.revision);
+        let trees = Trees::now(&state, &run.places, revision);
+        let codes = Codes::new(core, record, id, run, &state);
+        for (point, code) in agreed.iter().zip(codes.of_points(&agreed)) {
+            let seen = point.opinion().and_then(|opinion| opinion.seen.as_deref());
+            if trees.since(seen, &code).moved == SinceAgreed::Same {
+                same.push(point.id);
+            }
+        }
+    }
+    let ids = points.iter().map(|p| p.id);
+    Ok(ToCheck {
+        ids: ids.filter(|id| !same.contains(id)).collect(),
+        of: versions(&points),
+    })
 }
 
 /// The files the requests explain: the repository of each one, and what its point did of it.

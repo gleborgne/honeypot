@@ -5,7 +5,9 @@
 //! journal of the run says whether a message is there and whether it was read: it is asked before
 //! anything is sent again, so that a restart never sends an answer twice.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use axum::Json;
@@ -236,22 +238,26 @@ pub(in crate::api) fn check_no_answer(
 // What became of them
 // ---------------------------------------------------------------------------
 
+type Journal = Vec<EventEnvelope<ExecutionEvent>>;
+
 /// Brings the task up to date with the journals of its runs: which answers were sent, which were
 /// read. `stopped`: the messages a stopped turn gave back, that wait again.
 fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<()> {
     let runtime = core.task(task)?;
     let state = runtime.state();
-    let mut journals: HashMap<ExecutionId, Vec<EventEnvelope<ExecutionEvent>>> = HashMap::new();
-    let mut read = |run: &ExecutionId| -> ApiResult<Vec<EventEnvelope<ExecutionEvent>>> {
-        if let Some(known) = journals.get(run) {
-            return Ok(known.clone());
+    // Each journal is read once, however many answers went to its run.
+    let journals: RefCell<HashMap<ExecutionId, Rc<Journal>>> = RefCell::default();
+    let read = |run: &ExecutionId| -> ApiResult<Rc<Journal>> {
+        if let Some(known) = journals.borrow().get(run) {
+            return Ok(Rc::clone(known));
         }
         let events = honeypot_store::read_from(runtime.folder.run_events(run), 1)?;
-        journals.insert(run.clone(), events.clone());
+        let events = Rc::new(events);
+        (journals.borrow_mut()).insert(run.clone(), Rc::clone(&events));
         Ok(events)
     };
     // The message that carries an answer nobody noted.
-    let mut unnoted = |name: &str, asked: &QuestionRecord, since: Timestamp| -> ApiResult<_> {
+    let unnoted = |name: &str, asked: &QuestionRecord, since: Timestamp| -> ApiResult<_> {
         let runs = state.record.iter().flat_map(|r| &r.executions);
         let text = words(name, asked).unwrap_or_default();
         for run in runs {
@@ -273,8 +279,7 @@ fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<()> {
             Some(sent)
                 if sent.status == AnswerDelivery::Waiting || stopped.contains(&sent.message) =>
             {
-                let journal = runtime.folder.run_events(&sent.to.execution);
-                let status = outcome(&honeypot_store::read_from(journal, 1)?, &sent.message);
+                let status = outcome(&read(&sent.to.execution)?, &sent.message);
                 match status {
                     // Taken out for another agent, which may have it: it is still to give.
                     Some(AnswerDelivery::Removed) if sent.moving => unnoted(name, asked, sent.at)?,

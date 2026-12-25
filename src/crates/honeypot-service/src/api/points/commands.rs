@@ -4,7 +4,9 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use honeypot_core::projection::{PointAnswer, PointState, PointView, TaskPoint, TaskRecord};
+use honeypot_core::projection::{
+    PointAnswer, PointOpinion, PointState, PointView, TaskPoint, TaskRecord,
+};
 use honeypot_core::{
     ItemStatus, PointChange, PointChanged, PointPlace, PointPromise, PointsOrdered, TaskEvent,
     TaskId,
@@ -47,7 +49,7 @@ fn received(id: u64) -> ApiError {
     )
 }
 
-fn stale() -> ApiError {
+pub(in crate::api) fn stale() -> ApiError {
     ApiError::conflict("stale_points", "the selected points have changed")
 }
 
@@ -321,9 +323,9 @@ pub async fn judge(
         let point = answered(core, record, id)?;
         let seen = match good {
             true => marks::seen(core, task, record, point, seen),
-            false => Seen::Known(seen.filter(|seen| knows_revision(core, task, record, seen))),
+            false => Seen::Known(seen.filter(|seen| knows_revision(core, task, seen))),
         };
-        Ok((round_of(point), seen))
+        Ok((Judged::of(point), seen))
     });
     let (round, seen) = looked.await?;
     let seen = match seen {
@@ -334,8 +336,8 @@ pub async fn judge(
     };
     let judged = locked(&state, path, move |core, task, record| {
         let point = answered(core, record, id)?;
-        // Sent again, or answered again, while Git read the code.
-        if round_of(point) != round {
+        // Sent again, answered again or judged again while Git read the code.
+        if Judged::of(point) != round {
             return Err(stale());
         }
         let note = note.filter(|n| !n.trim().is_empty());
@@ -359,10 +361,27 @@ fn answered<'a>(core: &Core, record: &'a TaskRecord, id: u64) -> ApiResult<&'a T
     ))
 }
 
-/// What the human judges: how many times the point went out, and the last answer.
-fn round_of(point: &TaskPoint) -> (usize, Option<PointAnswer>) {
-    let answer = point.rounds.last().and_then(|round| round.answer.clone());
-    (point.rounds.len(), answer)
+/// What the human judges: how many times the point went out, its last answer, and what was
+/// decided about it since.
+#[derive(PartialEq)]
+pub(in crate::api) struct Judged {
+    rounds: usize,
+    answer: Option<PointAnswer>,
+    opinion: Option<PointOpinion>,
+    status: ItemStatus,
+    moved_to: Option<TaskId>,
+}
+
+impl Judged {
+    pub fn of(point: &TaskPoint) -> Self {
+        Self {
+            rounds: point.rounds.len(),
+            answer: point.rounds.last().and_then(|round| round.answer.clone()),
+            opinion: point.opinion().cloned(),
+            status: point.item.status,
+            moved_to: point.moved_to.clone(),
+        }
+    }
 }
 
 /// `ids` with the first id of each point: known, and once each.

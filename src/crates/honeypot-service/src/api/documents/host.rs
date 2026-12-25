@@ -11,6 +11,7 @@ use honeypot_engine::tools::ToolError;
 use honeypot_engine::{
     DocumentBrief, DocumentCaller, DocumentHost, ItemKey, NewDocument, Published,
 };
+use jiff::Timestamp;
 use std::sync::{Arc, Weak};
 
 use super::{
@@ -57,20 +58,22 @@ pub(super) fn with_documents<T>(
     f(&runtime, &state)
 }
 
-/// Nobody will do what an agent had left of the plans: the human decided it, `note` says why.
+/// Nobody will do what an agent had left of the plans: the human decided it at `at`, `note` says
+/// why. An item somebody changed since stays as it is, so that it can be done again.
 pub(crate) fn drop_items_of(
     core: &Core,
     task: &TaskId,
     agent: &AgentRef,
+    at: Timestamp,
     note: &str,
 ) -> ApiResult<()> {
     with_documents(core, task, |_, state| {
         for (document, record) in &state.documents {
-            let left = record
-                .items
-                .iter()
-                .filter(|item| item.agent.as_ref() == Some(agent) && !item.status.is_handled());
-            for item in left {
+            let left = |item: &&ItemRecord| {
+                let its = item.agent.as_ref() == Some(agent) && !item.status.is_handled();
+                its && item.updated_at <= at
+            };
+            for item in record.items.iter().filter(left) {
                 let event = TaskEvent::ItemUpdated {
                     document: document.clone(),
                     item: item.id.clone(),

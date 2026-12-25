@@ -210,6 +210,7 @@ impl Service {
         // Before anything can launch a run or answer a review.
         api::settle_points(&core);
         api::settle_answers(&core);
+        api::settle_teams(&core);
         api::settle_reviews(&core);
         concierge::install(&core);
         task_concierge::restore(&core);
