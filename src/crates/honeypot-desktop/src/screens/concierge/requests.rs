@@ -61,32 +61,6 @@ pub fn reload_quietly(shell: &mut Shell) {
     }
 }
 
-/// "Faire le point": the digest arrives with a service event; until then the panel spins.
-pub fn request_digest(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    // Show the spinner at once: the service says "running" with its next event.
-    if let Some(view) = shell.store.concierge.as_mut() {
-        view.status = ConciergeStatus::Running;
-    }
-    cx.notify();
-    run(
-        shell,
-        window,
-        cx,
-        |client| {
-            client.request_digest()?;
-            client.concierge()
-        },
-        |shell, result, _, _| match result {
-            Ok(view) => shell.store.concierge = view,
-            Err(e) => {
-                shell.store.error =
-                    Some(format!("{} {e}", tr("ui.concierge.refresh_failed")).into());
-                reload_quietly(shell);
-            }
-        },
-    );
-}
-
 /// Applies the outcome of a write of the agent file or of the settings.
 fn finish(
     shell: &mut Shell,

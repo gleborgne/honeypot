@@ -33,7 +33,7 @@ pub(super) struct Ask {
 }
 
 /// The card of what waits, with its title: "Your turn", or "To decide".
-fn frame(held: bool) -> Div {
+pub(super) fn frame(held: bool) -> Div {
     let head = RequestHead::of(held);
     div()
         .flex()
@@ -64,7 +64,7 @@ fn frame(held: bool) -> Div {
 }
 
 /// A small text, that stays readable over amber.
-fn small(held: bool) -> Div {
+pub(super) fn small(held: bool) -> Div {
     div().text_size(theme::text_meta()).text_color(c(if held {
         theme::TEXT_STRONG_MUTED
     } else {

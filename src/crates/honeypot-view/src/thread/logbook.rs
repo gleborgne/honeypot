@@ -130,11 +130,24 @@ pub struct BatchFact {
     pub text: String,
     /// `None`: only read, it is no link.
     pub opens: Option<Opens>,
+    /// Tests: whether they passed.
+    pub passed: Option<bool>,
 }
 
 impl BatchFact {
     pub(super) fn new(text: String, opens: Option<Opens>) -> Self {
-        Self { text, opens }
+        Self {
+            text,
+            opens,
+            passed: None,
+        }
+    }
+
+    pub(super) fn tests(text: String, passed: bool) -> Self {
+        Self {
+            passed: Some(passed),
+            ..Self::new(text, None)
+        }
     }
 }
 
@@ -440,7 +453,7 @@ fn facts(page: &Page<'_>, entry: &BatchEntry) -> Vec<BatchFact> {
             0 => trf("ui.logbook.fact.tests", &[("tests", tests_text(tests))]),
             _ => tests_standing(tests),
         };
-        BatchFact::new(text, None)
+        BatchFact::tests(text, tests.passed)
     });
     let documents = known.documents.iter().map(|document| {
         let title = match document.title.trim() {

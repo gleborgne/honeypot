@@ -133,6 +133,7 @@ app_icons! {
     UnfoldAll => ChevronsUpDown,
     Tune => SlidersHorizontal,
     Filter => Funnel,
+    OnlyLogbook => ListFilter,
     // Agents column of the thread.
     ViewTree => ListTree,
     PanelFold => PanelLeftClose,

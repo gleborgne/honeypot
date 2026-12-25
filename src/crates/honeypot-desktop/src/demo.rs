@@ -156,6 +156,8 @@ const OWN: &[(&str, &str)] = &[
     // The states of the Board.
     ("board-cases", "board"),
     ("board-story", "board"),
+    ("board-told", "board"),
+    ("board-told-refused", "board"),
     ("board-quiet", "board"),
     ("board-finished", "board"),
     ("board-preview", "board"),
@@ -274,6 +276,10 @@ const OWN: &[(&str, &str)] = &[
     ("thread-file-edit", "thread"),
     ("thread-file-conflict", "thread"),
     ("thread-file-leave", "thread"),
+    ("thread-logbook", "thread"),
+    ("thread-logbook-edit", "thread"),
+    ("thread-finished", "thread"),
+    ("thread-quiet", "thread"),
     ("thread-git", "thread"),
     ("thread-git-commit", "thread"),
     ("thread-git-push", "thread"),
@@ -377,7 +383,8 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             crate::screens::machines::demo(shell, name, window, cx);
         }
         "gauge" => crate::app::status_bar::demo(shell),
-        "board-story" | "board-quiet" | "board-finished" | "board-preview" | "board-pinned" => {
+        "board-story" | "board-told" | "board-told-refused" | "board-quiet" | "board-finished"
+        | "board-preview" | "board-pinned" => {
             crate::screens::board::demo(shell, name, window, cx);
         }
         "dialog-launch" => {

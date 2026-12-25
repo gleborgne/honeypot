@@ -161,7 +161,7 @@ fn report_facts(facts: &ResultFacts, depth: Depth) -> Vec<BatchFact> {
         BatchFact::new(text, some.then_some(Opens::TaskFiles))
     });
     let tests = facts.tests.as_ref();
-    let tests = tests.map(|tests| BatchFact::new(tests_standing(tests), None));
+    let tests = tests.map(|tests| BatchFact::tests(tests_standing(tests), tests.passed));
     let point = |key: &str, count: u32| {
         let open = Opens::Points(Vec::new());
         (count > 0).then(|| BatchFact::new(trn(key, count), Some(open)))

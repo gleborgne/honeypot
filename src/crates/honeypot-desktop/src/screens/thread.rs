@@ -35,6 +35,8 @@ mod agent_waiting;
 mod agent_width;
 mod ask_card;
 mod circles_card;
+// Its list of documents has given way to the short one of `home_documents`.
+#[allow(dead_code)]
 mod documents;
 mod drawers;
 mod file_editor;
@@ -44,15 +46,21 @@ mod git_actions;
 mod git_drawer;
 mod head_bar;
 mod home;
+mod home_demo;
+mod home_documents;
 mod home_points;
-mod home_recap;
 mod home_request;
+mod home_state;
 mod home_status;
+mod logbook;
+mod logbook_edit;
 mod page_parts;
 mod panes;
 mod reading;
 mod search_bar;
+mod side_rows;
 mod spoken;
+mod standing_band;
 mod state;
 mod tab_bar;
 mod talk;
@@ -63,6 +71,7 @@ mod terminal;
 mod terminal_mouse;
 mod terminal_screen;
 mod terminal_search;
+mod waits;
 
 use drawers::Drawer;
 pub use file_editor::leave_dialog;
@@ -109,6 +118,7 @@ pub fn reload(shell: &mut Shell) {
                 if let Some(notes) = shell.store.keep(client.notes(&task)) {
                     st.notes = notes;
                 }
+                home_state::read(shell, client.as_ref(), &task);
                 let summary = summary_document(&shell.thread.documents).map(|d| d.name.clone());
                 if let Some(name) = summary
                     && let Some(document) = shell.store.keep(client.document(&task, &name))
@@ -170,10 +180,10 @@ pub fn open_description(shell: &mut Shell, cx: &mut Context<Shell>) {
     page.show_request = true;
     let top = point(px(0.), px(0.));
     page.request_scroll.set_offset(top);
-    // In one column, or under "where it stands".
-    page.scroll.set_offset(top);
+    // In the band of one column, or under "where it stands": the column with fewer parts stops at
+    // its end, which is the request too.
     page.side_scroll
-        .scroll_to_top_of_item(home::REQUEST_UNDER_STATUS);
+        .scroll_to_top_of_item(home_status::Place::REQUEST);
     reload(shell);
 }
 
@@ -311,6 +321,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
             demo_drawer(shell, Drawer::Files);
             terminal::demo(shell, name, cx);
         }
+        name if home_demo::NAMES.contains(&name) => home_demo::open(shell, name, window, cx),
         "thread-git" => demo_drawer(shell, Drawer::Git),
         "thread-git-commit" | "thread-git-push" => {
             demo_drawer(shell, Drawer::Git);

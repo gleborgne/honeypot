@@ -86,7 +86,8 @@ pub fn home_talk(blocks: Vec<Block>, inbox: &[Decision], task: &TaskId) -> HomeT
     }
 }
 
-/// The first words of a Markdown text, on one line: no title marks, no bullets, no images.
+/// The first words of a Markdown text, on one line: no title marks, no bullets, no images, no
+/// marks of bold or of code.
 pub fn excerpt(text: &str) -> String {
     text.lines()
         .map(|line| {
@@ -97,6 +98,8 @@ pub fn excerpt(text: &str) -> String {
         .filter(|line| !line.is_empty() && !line.starts_with("!["))
         .collect::<Vec<_>>()
         .join(" ")
+        .replace("**", "")
+        .replace('`', "")
         .chars()
         .take(400)
         .collect()
@@ -195,8 +198,8 @@ mod tests {
 
     #[test]
     fn an_excerpt_keeps_the_words_only() {
-        let text = "# Title\n\n![capture 1](attachments/capture-1.png)\n- one\n- two\n";
-        assert_eq!(excerpt(text), "Title one two");
+        let text = "# Title\n\n![capture 1](attachments/capture-1.png)\n- **one:** `a`\n- two\n";
+        assert_eq!(excerpt(text), "Title one: a two");
         assert_eq!(excerpt("  \n"), "");
     }
 

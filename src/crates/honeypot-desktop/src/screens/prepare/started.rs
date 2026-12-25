@@ -108,9 +108,11 @@ pub(super) fn end_listing(shell: &mut Shell, event: &InputEvent, cx: &mut Contex
 }
 
 /// The success criteria: a list, or the box to change them. `None`: closed, and without any.
+/// `head`: in the place of the title, what folds them.
 pub fn criteria_section(
     shell: &mut Shell,
     task: &BoardTask,
+    head: Option<AnyElement>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
@@ -139,13 +141,12 @@ pub fn criteria_section(
             .flex()
             .items_center()
             .min_h(px(28.))
-            .child(
+            .child(div().flex_1().min_w_0().child(head.unwrap_or_else(|| {
                 div()
-                    .flex_1()
-                    .text_size(theme::text_lead())
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("ui.prepare.criteria")),
-            )
+                    .child(tr("ui.prepare.criteria"))
+                    .into_any_element()
+            })))
             .children(edit),
     );
     if listing {

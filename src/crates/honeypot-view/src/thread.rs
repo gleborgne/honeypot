@@ -19,8 +19,10 @@ mod recap;
 mod result;
 pub mod session;
 mod side;
+mod side_lines;
 mod standing;
 mod talk;
+mod timeline;
 mod tool_line;
 mod waits;
 mod width;
@@ -53,8 +55,10 @@ pub use recap::{Recap, recap, summary_document, without_title};
 pub use result::{Depth, Failed, Report, report};
 pub use session::Note;
 pub use side::{Side, fit, fit_files};
+pub use side_lines::{DocumentLine, document_line, note_place, points_count, steps_count};
 pub use standing::{Standing, StandingText, standing};
 pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, neighbours, talk};
+pub use timeline::{Line, timeline};
 pub use tool_line::{Detail, Outcome, Picture, ToolLine, Verb, failures, tools_title};
 pub use waits::{
     Wait, WaitingCard, Waits, fits_one_line, holds_ask, question_parts, waiting_cards, waits,
