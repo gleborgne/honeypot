@@ -20,7 +20,7 @@ use tokio::task::JoinSet;
 /// What a connection may take.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
-    /// To send the head of a request, and between two requests.
+    /// To send the head of a request.
     pub head: Duration,
     /// Of a connection. A live connection of a paired phone has no such end.
     pub life: Duration,
@@ -97,6 +97,9 @@ async fn answer(
     let connection = http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(limits.head)
+        // One request each. A phone that sleeps between two requests writes the second one on a
+        // connection nobody holds any more, and believes that the PC is away.
+        .keep_alive(false)
         .serve_connection(TokioIo::new(stream), service)
         .with_upgrades();
     let mut connection = std::pin::pin!(connection);
@@ -196,6 +199,13 @@ mod tests {
     async fn open(limits: Limits) -> (SocketAddr, watch::Sender<bool>, JoinHandle<()>) {
         let app = Router::new()
             .route("/", get(|| async { "here" }))
+            .route(
+                "/slow",
+                get(|| async {
+                    tokio::time::sleep(Duration::from_millis(600)).await;
+                    "at last"
+                }),
+            )
             .route("/body", post(|_: Bytes| async { "read" }));
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let address = listener.local_addr().expect("address");
@@ -228,9 +238,28 @@ mod tests {
         for words in ["", "GET / HTTP/1.1\r\nHost: x\r\nX-Slow"] {
             assert!(!rest(said(address, words).await).await.contains("here"));
         }
-        // Between two requests too.
+    }
+
+    #[tokio::test]
+    async fn a_phone_is_told_not_to_use_its_connection_again() {
+        let (address, _stop, _task) = open(Limits::default()).await;
         let answer = rest(said(address, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").await).await;
         assert!(answer.contains("here"), "{answer}");
+        assert!(
+            answer.to_lowercase().contains("connection: close"),
+            "{answer}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_answer_may_take_longer_than_the_head_of_its_request() {
+        let limits = Limits {
+            head: Duration::from_millis(200),
+            ..Limits::default()
+        };
+        let (address, _stop, _task) = open(limits).await;
+        let slow = "GET /slow HTTP/1.1\r\nHost: x\r\n\r\n";
+        assert!(rest(said(address, slow).await).await.contains("at last"));
     }
 
     #[tokio::test]

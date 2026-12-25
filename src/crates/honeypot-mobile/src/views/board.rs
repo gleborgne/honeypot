@@ -17,12 +17,14 @@ use crate::dto::{BoardGroup, BoardView, DigestCard, GroupKind, RequestCard, Requ
 use crate::paths::without_folders;
 use crate::refusal::Answer;
 
-const GROUPS: [(Group, GroupKind); 5] = [
+const GROUPS: [(Group, GroupKind); 7] = [
     (Group::YourTurn, GroupKind::YourTurn),
     (Group::Moving, GroupKind::Moving),
     (Group::Waiting, GroupKind::Waiting),
     (Group::Later, GroupKind::Later),
     (Group::DoneToday, GroupKind::DoneToday),
+    (Group::DoneEarlier, GroupKind::DoneEarlier),
+    (Group::Closed, GroupKind::Closed),
 ];
 
 pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {

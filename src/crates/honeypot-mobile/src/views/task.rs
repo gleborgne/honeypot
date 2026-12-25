@@ -13,8 +13,8 @@ use honeypot_view::viewmodel::{can_cancel_execution, is_live, proof_text, step_m
 use super::board::{done_of, project_of, request_of, row_of};
 use crate::caller::{Pc, is_name};
 use crate::dto::{
-    AgentLine, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind, DiffLineView,
-    DiffView, DocumentLink, DocumentView, StepRow, StepState, TaskView,
+    AgentLine, BranchesView, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind,
+    DiffLineView, DiffView, DocumentLink, DocumentView, StepRow, StepState, TaskView,
 };
 use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
@@ -28,7 +28,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TaskView> {
     let row = row_of(pc, id)?.ok_or_else(Refusal::not_found)?;
     let fields = pc.task_fields(id)?;
     let thread = pc.thread(id)?;
-    let run = pc.execution(id)?;
+    let run = pc.run(id)?;
     let status = run.as_ref().map(|run| run.status);
     let agents: Vec<AgentLine> = agent_groups(&pc.task_agents(id)?, &thread, pc.now)
         .into_iter()
@@ -65,10 +65,6 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TaskView> {
                 title: document.title.clone(),
             })
             .collect(),
-        // Reading git can fail or be slow for one repository: the rest of the task still shows.
-        branches: pc
-            .places(id)
-            .map_or_else(|_| String::new(), |p| branches(&p)),
         description: phone_images(id, &fields.description),
         request: request_of(&row),
         can_write: thread.can_write(),
@@ -76,6 +72,13 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TaskView> {
         can_pause: status.is_some_and(|status| allows(ControlKind::Pause, status)),
         can_resume: status.is_some_and(|status| allows(ControlKind::Resume, status)),
         can_cancel: status.is_some_and(|status| allows(ControlKind::Cancel, status)),
+    })
+}
+
+/// Apart from [`view`]: git takes its time to read every repository, and the rest does not wait.
+pub(crate) fn branches(pc: &Pc<'_>, id: &TaskId) -> Answer<BranchesView> {
+    Ok(BranchesView {
+        text: branches_text(&pc.places(id)?),
     })
 }
 
@@ -95,7 +98,7 @@ fn allows(action: ControlKind, status: ExecutionStatus) -> bool {
 
 pub(crate) fn control(pc: &Pc<'_>, id: &TaskId, body: &ControlBody) -> Answer<()> {
     let action = body.action;
-    let run = pc.execution(id)?.ok_or_else(Refusal::not_found)?;
+    let run = pc.run(id)?.ok_or_else(Refusal::not_found)?;
     // The button was pressed for the run on the screen, not for the one that took its place.
     if body.execution.as_deref() != Some(run.id.as_str()) || !allows(action, run.status) {
         return Err(Refusal::conflict("state_changed"));
@@ -120,7 +123,7 @@ pub(crate) fn document(pc: &Pc<'_>, id: &TaskId, name: &str) -> Answer<DocumentV
 }
 
 pub(crate) fn diff(pc: &Pc<'_>, id: &TaskId) -> Answer<DiffView> {
-    let run = pc.execution(id)?.ok_or_else(Refusal::not_found)?;
+    let run = pc.run(id)?.ok_or_else(Refusal::not_found)?;
     Ok(cut_diff(pc.diff(&run.id)?, DIFF_LINES))
 }
 
@@ -217,7 +220,7 @@ fn planned_step(step: &PlanStep) -> StepRow {
 }
 
 /// "3 branches, 5 files not committed. To push or merge them, use the PC."
-fn branches(places: &[TaskPlace]) -> String {
+fn branches_text(places: &[TaskPlace]) -> String {
     let git: Vec<_> = places
         .iter()
         .filter_map(|place| place.git.as_ref())

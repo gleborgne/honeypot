@@ -7,12 +7,15 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use honeypot_config::{Catalog, load_root, validate::validate};
 use honeypot_core::projection::ThreadEntry;
-use honeypot_core::{ExecutionId, ExecutionState, GlobalState, ProjectId, TaskBoard, TaskId};
+use honeypot_core::{
+    ChatId, ExecutionId, ExecutionState, GlobalState, ProjectId, TaskBoard, TaskId,
+};
 use honeypot_engine::{Engine, GitHost};
 use honeypot_store::{DataLayout, StallAlertSettings};
 use tokio::sync::{broadcast, watch};
 
 use crate::accounts::Accounts;
+use crate::api::ChatDigest;
 use crate::config::{Clock, SnapshotPolicy};
 use crate::task_concierge::Desks;
 
@@ -64,6 +67,8 @@ pub struct Core {
     /// What each run brings to the thread of its task, with the size of the journal it was
     /// read from.
     pub(crate) threads: Mutex<HashMap<ExecutionId, CachedThread>>,
+    /// What the lists show of each chat, with the size of the journal it was read from.
+    pub(crate) chat_digests: Mutex<HashMap<ChatId, (u64, Arc<ChatDigest>)>>,
     frames: broadcast::Sender<Arc<Frame>>,
     shutdown: watch::Sender<bool>,
     pub startup: StartupReport,

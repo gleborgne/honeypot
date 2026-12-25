@@ -178,7 +178,13 @@ function Row({ row }: { row: TaskRow }) {
   );
 }
 
-const FOLD_ICON: Record<string, IconName> = { waiting: 'clock', done_today: 'circle-check', later: 'folder' };
+const FOLD_ICON: Record<string, IconName> = {
+  waiting: 'clock',
+  later: 'folder',
+  done_today: 'circle-check',
+  done_earlier: 'circle-check',
+  closed: 'folder',
+};
 
 function Fold({ group, open }: { group: BoardGroup; open: boolean }) {
   const [shown, setShown] = useState(false);

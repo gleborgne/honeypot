@@ -98,6 +98,7 @@ impl Core {
             execs: Mutex::new(HashMap::new()),
             exec_cache: Mutex::new(HashMap::new()),
             threads: Mutex::default(),
+            chat_digests: Mutex::default(),
             frames,
             shutdown,
             startup: StartupReport {

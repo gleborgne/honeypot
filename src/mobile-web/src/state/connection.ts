@@ -39,11 +39,15 @@ export function markUnpaired(): void {
   setDeviceKey(null);
 }
 
+/** Changes each time something was sent and its answer lost. */
+export const doubts = new Store(0);
+
 onHttp({
   reached: () => connection.set({ online: true, lastSeen: Date.now() }),
   unreachable: () => {
     const now = connection.get();
     if (now.online) connection.set({ ...now, online: false });
   },
+  doubt: () => doubts.set(doubts.get() + 1),
   unpaired: markUnpaired,
 });

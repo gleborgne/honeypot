@@ -96,6 +96,8 @@ pub enum GroupKind {
     Waiting,
     Later,
     DoneToday,
+    DoneEarlier,
+    Closed,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -338,8 +340,6 @@ pub struct TaskView {
     pub steps: Vec<StepRow>,
     pub agents: Vec<AgentLine>,
     pub documents: Vec<DocumentLink>,
-    /// "3 branches, 5 files not committed"; empty when there is nothing.
-    pub branches: String,
     pub description: String,
     pub request: Option<String>,
     pub can_write: bool,
@@ -347,6 +347,13 @@ pub struct TaskView {
     pub can_pause: bool,
     pub can_resume: bool,
     pub can_cancel: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct BranchesView {
+    /// "3 branches, 5 files not committed"; empty when there is nothing.
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

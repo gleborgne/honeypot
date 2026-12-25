@@ -36,6 +36,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `POST /api/requests/{id}/answer` | `AnswerBody` → 204 |
 | `GET /api/requests/{id}/diff` | → `DiffView`, the changes this review is about |
 | `GET /api/tasks/{id}` | → `TaskView` |
+| `GET /api/tasks/{id}/branches` | → `BranchesView`, what git says of the task; apart, because git is slow |
 | `GET /api/tasks/{id}/thread` | → `ThreadView` |
 | `POST /api/tasks/{id}/messages` | `MessageBody` → 204 |
 | `GET /api/tasks/{id}/documents/{name}` | → `DocumentView` |
@@ -96,6 +97,12 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
   token is new.
 - A listener holds 128 connections (16 per address on the LAN). The head of a request has 10 s, its body 10 s, or
   5 minutes from a paired phone. A connection lives 10 minutes, a WebSocket as long as it likes.
+  A connection carries one request: a phone that wakes up never sends one on a connection that is gone.
+- The Board has every task of the PC, also what was done before today and what is closed. Two "changed" signals
+  are at least 1.5 s apart.
+- The page says "your PC does not answer" only when a read failed three times (once if it took 20 s), nothing else
+  was answered meanwhile, and `GET /api/session` gets no answer either. When only one read fails, that part of the
+  screen tries again by itself every 4 s, and nothing is approved from it. A write is never sent twice by itself.
 - Headers of every answer: strict `Content-Security-Policy` (`default-src 'none'`, own files only, `blob:` for
   images, no inline script), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`. API answers:
   `Cache-Control: no-store`.

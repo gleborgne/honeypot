@@ -22,8 +22,4 @@ state: string, done: number | null,
 /**
  * "9 points of 14, now: images".
  */
-progress: string, steps: Array<StepRow>, agents: Array<AgentLine>, documents: Array<DocumentLink>, 
-/**
- * "3 branches, 5 files not committed"; empty when there is nothing.
- */
-branches: string, description: string, request: string | null, can_write: boolean, can_start: boolean, can_pause: boolean, can_resume: boolean, can_cancel: boolean, };
+progress: string, steps: Array<StepRow>, agents: Array<AgentLine>, documents: Array<DocumentLink>, description: string, request: string | null, can_write: boolean, can_start: boolean, can_pause: boolean, can_resume: boolean, can_cancel: boolean, };

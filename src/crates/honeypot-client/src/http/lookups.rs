@@ -111,15 +111,25 @@ impl HttpClient {
         project: &ProjectId,
         id: &ExecutionId,
     ) -> ClientResult<ExecutionView> {
-        let exec = self.api_execution(id)?;
-        let defs = self.definitions(project);
-        let mut view = api::execution_view(&exec, defs.get(&exec.orchestration), Timestamp::now());
+        let (exec, mut view) = self.recorded_view(project, id)?;
         view.lanes = self.lanes(&exec);
         // The header counts the changed files and lines; no diff yet (no worktree) counts zero.
         if let Ok(diff) = self.diff(id) {
             view.diff_stats = api::diff_stats(&diff);
         }
         Ok(view)
+    }
+
+    /// What the record of an execution says, without its agents nor its diff.
+    pub(crate) fn recorded_view(
+        &self,
+        project: &ProjectId,
+        id: &ExecutionId,
+    ) -> ClientResult<(ApiExecution, ExecutionView)> {
+        let exec = self.api_execution(id)?;
+        let defs = self.definitions(project);
+        let view = api::execution_view(&exec, defs.get(&exec.orchestration), Timestamp::now());
+        Ok((exec, view))
     }
 
     pub(super) fn api_execution(&self, id: &ExecutionId) -> ClientResult<ApiExecution> {

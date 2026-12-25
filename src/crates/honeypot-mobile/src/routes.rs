@@ -19,9 +19,9 @@ use crate::caller::{Body, Caller, Keyed, Names};
 use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
-    AnswerBody, BoardView, ChatRow, ChatView, ControlBody, DiffView, DocumentView, MessageBody,
-    NewChatBody, NewTaskBody, NewTaskChoices, RequestView, RunnerChoice, StartBody, TaskView,
-    ThreadView,
+    AnswerBody, BoardView, BranchesView, ChatRow, ChatView, ControlBody, DiffView, DocumentView,
+    MessageBody, NewChatBody, NewTaskBody, NewTaskChoices, RequestView, RunnerChoice, StartBody,
+    TaskView, ThreadView,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
@@ -61,6 +61,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/requests/{id}/answer", post(answer_request))
         .route("/api/tasks/{id}", get(read_task))
         .route("/api/tasks/{id}/thread", get(read_thread))
+        .route("/api/tasks/{id}/branches", get(read_branches))
         .route("/api/tasks/{id}/documents/{name}", get(read_document))
         .route("/api/tasks/{id}/diff", get(read_diff))
         .route("/api/tasks/{id}/runners", get(read_runners))
@@ -150,6 +151,11 @@ async fn read_task(caller: Caller, Names([id]): Names<1>) -> Answer<Json<TaskVie
 async fn read_thread(caller: Caller, Names([id]): Names<1>) -> Answer<Json<ThreadView>> {
     let id = id.as_str().into();
     caller.ask(move |pc| thread::view(pc, &id)).await.map(Json)
+}
+
+async fn read_branches(caller: Caller, Names([id]): Names<1>) -> Answer<Json<BranchesView>> {
+    let id = id.as_str().into();
+    (caller.ask(move |pc| task::branches(pc, &id)).await).map(Json)
 }
 
 async fn read_document(caller: Caller, Names([id, name]): Names<2>) -> Answer<Json<DocumentView>> {

@@ -1,7 +1,7 @@
 // The frame of every screen: a header, what scrolls, and what stays at the bottom.
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Unreachable } from '../api/http';
+import { Busy, Unreachable } from '../api/http';
 import { useWords } from '../i18n/strings';
 import { connection } from '../state/connection';
 import { refresh, type Resource } from '../state/resource';
@@ -101,7 +101,8 @@ export function Loaded<T>({ resource, children }: { resource: Resource<T>; child
   const { data, error } = resource;
   if (data !== undefined) return <>{children(data)}</>;
   if (error) {
-    const text = error instanceof Unreachable ? t('offline.explain') : error.message || t('common.failed');
+    const text =
+      error instanceof Unreachable ? t('offline.explain') : error instanceof Busy ? t('offline.busy') : error.message || t('common.failed');
     return (
       <Empty title={text}>
         <Button onClick={resource.reload}>{t('common.retry')}</Button>

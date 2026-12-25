@@ -431,3 +431,36 @@ async fn a_permission_the_chat_took_back_cannot_be_allowed() {
     let (status, code) = phone.no(&request, body).await;
     assert_eq!((status, code.as_str()), (404, "unknown_request"));
 }
+
+#[tokio::test]
+async fn the_board_shows_every_task_of_the_pc() {
+    let phone = Phone::on(MockClient::new()).await;
+    let ended = (phone.pc.board().expect("board").into_iter())
+        .find(|task| task.status.is_some_and(honeypot_client::api::is_final))
+        .expect("a task that ended");
+    (phone
+        .pc
+        .close_task(ended.project().expect("project"), &ended.id))
+    .expect("close");
+    let tasks = phone.pc.board().expect("board");
+    assert!(tasks.iter().any(|task| task.closed_at.is_some()));
+    let board = phone.read("/api/board").await;
+    let groups = board["groups"].as_array().expect("groups");
+    let mut shown: Vec<&str> = (groups.iter())
+        .flat_map(|group| group["rows"].as_array().expect("rows"))
+        .map(|row| row["id"].as_str().expect("id"))
+        .collect();
+    let mut all: Vec<&str> = tasks.iter().map(|task| task.id.as_str()).collect();
+    shown.sort_unstable();
+    all.sort_unstable();
+    assert_eq!(shown, all);
+}
+
+#[tokio::test]
+async fn what_git_says_of_a_task_is_read_apart() {
+    let phone = Phone::on(MockClient::new()).await;
+    let task = phone.read("/api/tasks/t-azure").await;
+    assert_eq!(task.get("branches"), None);
+    let branches = phone.read("/api/tasks/t-azure/branches").await;
+    assert!(branches["text"].is_string());
+}

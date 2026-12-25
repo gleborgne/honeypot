@@ -3091,6 +3091,7 @@ mobile:
     title: "Ton PC ne répond pas."
     since: "Voici l'état de %{time}."
     explain: "Le PC est peut-être en veille, ou ce téléphone n'est plus sur le même réseau. Tu peux lire, mais pas répondre."
+    busy: "Ton PC est là, mais il met du temps à répondre. La page réessaie toute seule."
     no_answer: "Réponse possible au retour du PC"
   nav:
     label: "Rubriques"
