@@ -10,6 +10,7 @@
 pub mod accounts;
 pub mod api;
 pub mod auth;
+mod batches;
 pub mod concierge;
 pub mod config;
 pub mod core;
@@ -207,6 +208,7 @@ impl Service {
         api::settle_points(&core);
         concierge::install(&core);
         task_concierge::restore(&core);
+        batches::close_interrupted(&core).await;
         tokio::spawn(api::finish_deletions(Arc::clone(&core)));
         api::apply_machine_settings(&core);
         // Before the API answers: nobody sees these runs as interrupted.
@@ -214,6 +216,7 @@ impl Service {
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));
         tokio::spawn(file_count::count_open_tasks(Arc::clone(&core)));
+        tokio::spawn(batches::close_forgotten(Arc::clone(&core)));
         tokio::spawn(concierge::run_schedule(Arc::clone(&core)));
         tokio::spawn(accounts::keep_fresh(Arc::clone(&core), limits_every));
         let sign_in = SignInDesk::new(Arc::clone(&core), sign_in);

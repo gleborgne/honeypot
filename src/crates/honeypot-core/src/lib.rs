@@ -10,6 +10,7 @@ pub const API_VERSION: u32 = 1;
 
 pub mod accounts;
 pub mod answered;
+pub mod batch;
 pub mod capabilities;
 pub mod checks;
 pub mod code;
@@ -36,6 +37,7 @@ pub mod tokens;
 pub mod visit;
 
 pub use accounts::AccountRef;
+pub use batch::{BatchFacts, BatchId, BatchNote, BatchOutcome};
 pub use capabilities::{
     AgentOption, FOLDER_GRANT, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection,
 };
@@ -50,12 +52,12 @@ pub use document::{
 };
 pub use event::{
     AccountSwitched, AgentMailSent, AgentOutOfCredit, AnswerSource, Attachment, BackgroundCommand,
-    BackgroundCommandChanged, BackgroundKind, BackgroundStatus, EditedFile, EventEnvelope,
-    EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened, GlobalEvent, HandCommit,
-    HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery, NoteLines,
-    NoteSide, PermissionDecision, PointsSending, PointsTo, ProjectEvent, RepoEdits, RepoMark,
-    ReviewNote, RunOrigin, SourceKind, SwitchCause, TaskEvent, TaskUpdate, TaskUpdateKind,
-    WorkMode, WorkspaceRepo, WorktreeRepo,
+    BackgroundCommandChanged, BackgroundKind, BackgroundStatus, BatchClosed, BatchNoted,
+    EditedFile, EventEnvelope, EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened,
+    GlobalEvent, HandCommit, HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome,
+    MessageDelivery, NoteLines, NoteSide, PermissionDecision, PointsSending, PointsTo,
+    ProjectEvent, RepoEdits, RepoMark, ReviewNote, RunOrigin, SourceKind, SwitchCause, TaskEvent,
+    TaskUpdate, TaskUpdateKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};

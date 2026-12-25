@@ -25,6 +25,7 @@ use crate::{
 
 mod account;
 mod background;
+mod batches;
 mod gate;
 mod global;
 mod human;
@@ -38,6 +39,7 @@ pub use account::{AccountSwitched, AgentOutOfCredit, SwitchCause};
 pub use background::{
     BackgroundCommand, BackgroundCommandChanged, BackgroundKind, BackgroundStatus,
 };
+pub use batches::{BatchClosed, BatchNoted};
 pub use gate::{
     EditedFile, FileChange, GateAnswered, GateOpened, HandCommit, HandEdits, NoteLines, NoteSide,
     RepoEdits, RepoMark, ReviewNote,
@@ -277,6 +279,8 @@ pub enum TaskEvent {
         text: String,
         by: Actor,
     },
+    BatchClosed(Box<BatchClosed>),
+    BatchNoted(BatchNoted),
 }
 
 /// Project journal: its free chats.
@@ -312,7 +316,18 @@ pub struct RunOrigin {
 }
 
 impl EventPayload for TaskEvent {
-    const SCHEMA_VERSION: u32 = 1;
+    /// Version 2: the logbook ([`BatchClosed`], [`BatchNoted`]). Older lines did not change.
+    const SCHEMA_VERSION: u32 = 2;
+
+    fn upgrade(from: u32, raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
+        match from {
+            1..=Self::SCHEMA_VERSION => Ok(raw),
+            found => Err(UpgradeError::Unsupported {
+                found,
+                current: Self::SCHEMA_VERSION,
+            }),
+        }
+    }
 }
 
 impl EventPayload for ProjectEvent {

@@ -7,7 +7,7 @@ use crate::error::ApiError;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::concierge::{ConciergeEvent, WakeReason};
 use honeypot_core::{Actor, RequestId, TaskEvent, TaskId};
-use honeypot_engine::{ConciergeOutcome, ConciergeRun};
+use honeypot_engine::{ConciergeOutcome, ConciergeRun, ConciergeWork};
 use jiff::Timestamp;
 use std::sync::Arc;
 
@@ -108,7 +108,7 @@ async fn run(
                 prompt: prompt.clone(),
                 max_duration: WAKE_MAX,
                 max_wait: Some(SLOT_WAIT),
-                task: Some(task.to_string()),
+                work: ConciergeWork::Task(task.to_string()),
             })
             .await;
         let session = WakeSession {

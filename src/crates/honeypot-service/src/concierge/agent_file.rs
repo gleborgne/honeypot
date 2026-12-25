@@ -92,6 +92,11 @@ pub(super) fn enabled(core: &Core, file: &AgentFile) -> bool {
     file.valid() && core.concierge.settings().enabled
 }
 
+/// Whether the concierge can work at all, whatever its budget and its quota.
+pub(crate) fn is_on(core: &Core) -> bool {
+    enabled(core, &agent_file(core))
+}
+
 /// The agent to run now: the concierge, or its fallback when the concierge's quota is
 /// exhausted. `None` when both are out of quota.
 pub(super) fn usable(core: &Core, agent: ResolvedAgent) -> Option<ResolvedAgent> {

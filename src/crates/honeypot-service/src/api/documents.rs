@@ -17,7 +17,7 @@ mod store;
 mod views;
 
 use host::with_documents;
-pub(crate) use host::{install, part, text};
+pub(crate) use host::{install, part, text, versions};
 pub use routes::{BODY_LIMIT, comment, get, list, notes, put, set_item};
 use rules::{
     check_content, check_rewrite, check_status, clean, document, is_live, is_same, item, line_of,

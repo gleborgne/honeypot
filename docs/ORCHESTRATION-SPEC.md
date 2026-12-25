@@ -429,6 +429,8 @@ scope initially; widening it to all single-agent questions requires an explicit 
 | Agent asks the human | Existing bounded source triage, with immediate human visibility. |
 | New actionable stall occurrence | Show a factual alert immediately; an enabled concierge may add one explanation. |
 | Material change to an unresolved blocker | May justify a new explanation; do not repeatedly explain unchanged evidence. |
+| A batch of work is over and changed something | Write its facts in the logbook at once; an enabled concierge adds one short note in the background, even with a single agent. A lost note is not retried: the human can ask for it. |
+| Human asks for a small text (since the last visit, two versions, points, pull request) | One small job: no tool, 60 s, answer checked, kept in memory. Otherwise a stated reason, never a wait. |
 | Global digest or cross-task question | One global analysis over task cards; do not wake task concierges to prepare it. |
 
 Group non-urgent concierge events over 30 seconds; human messages start promptly. Questions

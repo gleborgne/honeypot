@@ -33,6 +33,7 @@ mod conversations;
 mod executions;
 mod launch_preview;
 mod lifecycle_calls;
+mod logbook;
 mod machines;
 mod sample;
 mod service;
@@ -103,6 +104,7 @@ struct State {
     /// Until when the human saw what the tasks did.
     visit: honeypot_core::Visit,
     code: code::Demo,
+    logbooks: logbook::Demo,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -277,6 +279,7 @@ impl MockClient {
             phones: phones::Demo::new(),
             visit: visit::sample_visit(),
             code: code::Demo::default(),
+            logbooks: logbook::sample_logbooks(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);

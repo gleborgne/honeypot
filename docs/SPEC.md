@@ -998,7 +998,19 @@ A task with several agents has its own concierge. It uses the definition `agents
 - **It does not read conversations.** It gets a state computed by the service, with what was seen of each agent (running actions, wait, last check, last sign), and may read documents and results of agents. A stuck agent is the exception: the service adds a short excerpt of its log.
 - **Never**: permissions, reviews, merges, deletions, new agents or runs. It is off on a task marked "external content".
 - **Cost guards**: events grouped over 30 s (a human message and a question wake it at once), one wake-up at a time per task, 3 minutes and 10 messages per wake-up, `max_task_wakeups_per_day` for all tasks (200 by default, 0 = off). The message that wakes it up aims at 8,000 characters: old thread lines and a long description give way, and what is cut says so; news and what the human wrote never do. The settings page shows the tokens used today, and how many wake-ups nobody measured.
-- **Optional.** Without the definition, with the setting at 0, or on a task with one agent, messages go straight to the agent in charge and questions to the human.
+- **Optional.** Without the definition, with the setting at 0, or on a task with one agent (which still gets its notes, below), messages go straight to the agent in charge and questions to the human.
+
+### The logbook of a task
+Every task has a logbook, one entry per **batch**: one request of the human, then the work that follows, until no agent of that request works any more. HoneyPot cuts the batches from the journals, never an AI.
+
+- **Begins** with a launch, a message of the human while nobody works, a refusal in a review, or points sent while nobody works. A message during the work stays in the same batch; so does the answer to a question that had stopped the work.
+- **Ends** when no agent of the request works, none waits for another one, and nothing moves for 30 s. Stopped by hand, by a quota, by an error or by the end of the service, it is "interrupted". A batch cut by the end of the service is closed at the next start, once.
+- **Kept** only when something changed: a file written, an item closed, a document published, a point handled. A plain question makes no entry.
+- **Facts**, frozen at the end: files, tests, documents, points, items, agents. A fact is never written by an AI.
+
+The concierge then writes a short **note** (done, left, to decide, where the task stands), also for a task with one agent. It reads an extract of 16,000 characters at most: the requests, the documents and items, the messages of the agents. It never reads the code, the output of the tools or the private comments of the human. The service removes every line with a number, a percentage or a file that the extract does not have, and every question that no agent asked. The human can correct the note; the concierge never writes over their text unless asked. Without a note, the entry shows the facts and the last words of the agent in charge.
+
+Other **small jobs** work the same way, when the human asks: what happened since the last visit, what changed between two versions of a document, a long text cut into points, the text of a pull request. Each is one message without a tool, 60 s at most, with little thinking by default (`effort` of the agent file, else `low`), and counts in `max_task_wakeups_per_day`. They change no status, no evidence and no file; nothing waits for them. A task marked "external content" never has one.
 
 The rest of this section describes the concierge of the whole installation: daily digest and alerts are done, the other parts are **[Later]**.
 

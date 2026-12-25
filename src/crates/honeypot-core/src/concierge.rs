@@ -79,6 +79,22 @@ pub enum WakeReason {
     Stuck,
 }
 
+/// A small text the concierge writes from one message, without any tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SmallJob {
+    /// The note of a batch.
+    Note,
+    /// What happened since the last visit.
+    Since,
+    /// What changed between two versions of a document.
+    Versions,
+    /// A long text cut into points.
+    Points,
+    /// The text of a pull request.
+    PullRequest,
+}
+
 /// The tokens of one session, as its harness counts them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WakeTokens {
@@ -158,6 +174,20 @@ pub enum ConciergeEvent {
         #[serde(default)]
         reasons: Vec<WakeReason>,
         /// Size of the message HoneyPot woke it up with, in characters.
+        #[serde(default)]
+        prompt_chars: Option<u64>,
+    },
+    /// A small job started. It counts in the same daily budget as [`Self::TaskWake`].
+    SmallJob {
+        wake: String,
+        job: SmallJob,
+        /// `None`: it is about several tasks.
+        #[serde(default)]
+        task: Option<TaskId>,
+        harness: HarnessKind,
+        #[serde(default)]
+        model: Option<String>,
+        /// Size of its message, in characters.
         #[serde(default)]
         prompt_chars: Option<u64>,
     },

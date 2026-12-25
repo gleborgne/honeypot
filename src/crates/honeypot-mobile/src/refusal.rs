@@ -145,6 +145,10 @@ impl From<ClientError> for Refusal {
             ClientError::CannotFinish(_) => {
                 Self::said(StatusCode::CONFLICT, "cannot_finish", error.to_string())
             }
+            ClientError::ConciergeUnavailable(_) => {
+                let code = "concierge_unavailable";
+                Self::said(StatusCode::CONFLICT, code, error.to_string())
+            }
             ClientError::BadDate(_) => Self::bad_request(),
             ClientError::NotSent(_) => {
                 Self::said(StatusCode::CONFLICT, "not_sent", error.to_string())
