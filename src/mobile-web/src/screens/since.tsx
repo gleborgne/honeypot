@@ -10,7 +10,9 @@ import { refresh } from '../state/resource';
 import { href } from '../state/router';
 import { Button, Notice } from '../ui/controls';
 import { Icon, type IconName } from '../ui/icons';
+import { useOnline } from '../ui/layout';
 import { failure } from './failure';
+import { Story } from './story';
 
 /** How long "Cancel" stays offered. */
 export const UNDO_MS = 8000;
@@ -43,16 +45,24 @@ function Counts({ lines }: { lines: SinceLine[] }) {
 }
 
 /** Said in place of what was just put away, for as long as it can be taken back. */
-export function Undo({ text, undo }: { text: string; undo: () => void }) {
+export function Undo({ text, undo, label = null }: {
+  text: string;
+  /** `null`: too late, or nothing to take back. */
+  undo: (() => void) | null;
+  /** The words of the button; `null`: "Cancel". */
+  label?: string | null;
+}) {
   const { t } = useWords();
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => button.current?.focus({ preventScroll: true }), []);
   return (
     <div className="gl-undo" role="status">
       <span className="grow">{text}</span>
-      <button type="button" ref={button} className="link-btn" onClick={undo}>
-        {t('common.cancel')}
-      </button>
+      {undo ? (
+        <button type="button" ref={button} className="link-btn" onClick={undo}>
+          {label ?? t('common.cancel')}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -63,6 +73,8 @@ export function Since({ since }: { since: SinceView }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [old, setOld] = useState<string | null>(null);
+  const [telling, setTelling] = useState(false);
+  const online = useOnline();
   useEffect(() => {
     if (old === null) return;
     const timer = setTimeout(() => setOld(null), UNDO_MS);
@@ -103,12 +115,23 @@ export function Since({ since }: { since: SinceView }) {
       ) : null}
       {old !== null ? (
         <Undo text={t('board.seen_done')} undo={() => void run(async () => (await api.undoSeen(old), null))} />
-      ) : since.news.length > 0 ? (
-        <Button className="gl-seen" disabled={busy} onClick={() => void run(async () => (await api.seen()).old_mark)}>
-          <Icon name="check-check" size={16} />
-          {t('board.all_seen')}
-        </Button>
       ) : null}
+      {since.story || (old === null && since.news.length > 0) ? (
+        <div className="buttons gl-buttons">
+          {since.story ? (
+            <Button disabled={!online} aria-haspopup="dialog" onClick={() => setTelling(true)}>
+              {since.story}
+            </Button>
+          ) : null}
+          {old === null && since.news.length > 0 ? (
+            <Button disabled={busy} onClick={() => void run(async () => (await api.seen()).old_mark)}>
+              <Icon name="check-check" size={16} />
+              {t('board.all_seen')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {telling && since.story ? <Story title={since.story} onClose={() => setTelling(false)} /> : null}
     </section>
   );
 }

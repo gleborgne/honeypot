@@ -3,6 +3,10 @@ import type { AgentLine } from "./AgentLine";
 import type { AskView } from "./AskView";
 import type { CirclesView } from "./CirclesView";
 import type { DocumentLink } from "./DocumentLink";
+import type { LogbookPage } from "./LogbookPage";
+import type { QuestionView } from "./QuestionView";
+import type { ReportView } from "./ReportView";
+import type { StandingView } from "./StandingView";
 import type { StandsView } from "./StandsView";
 import type { StepRow } from "./StepRow";
 
@@ -17,7 +21,23 @@ project_id: string | null,
 /**
  * The run shown here, sent back with [`ControlBody`]; `None` when it never started.
  */
-execution: string | null, ask: AskView | null, circles: CirclesView | null, stands: StandsView, 
+execution: string | null, ask: AskView | null, 
+/**
+ * Asked in its documents. One also asked in the conversation is here, and not in `ask`.
+ */
+questions: Array<QuestionView>, circles: CirclesView | null, stands: StandsView, 
+/**
+ * Its text and its facts take the place of those of `stands`. `None`: nothing is known.
+ */
+standing: StandingView | null, 
+/**
+ * What the last run gave, once nobody works and unless `standing` says it.
+ */
+result: ReportView | null, 
+/**
+ * `None`: nothing was asked of an agent yet.
+ */
+logbook: LogbookPage | null, 
 /**
  * Empty when nobody works.
  */

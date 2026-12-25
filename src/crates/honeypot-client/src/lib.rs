@@ -31,6 +31,7 @@ pub mod machine;
 pub mod mock;
 pub mod phones;
 pub mod places;
+pub mod points;
 pub mod remote;
 pub mod results;
 pub mod settings;
@@ -106,6 +107,9 @@ pub use phones::PhonesClient;
 pub use places::{
     ChangedFile, FileChange as PlaceFileChange, FileContent, FolderEntry, FoundFile, MergeOutcome,
     PlaceCommit, PlaceGit, PlaceKind, PlacesClient, TaskPlace,
+};
+pub use points::{
+    DraftSaved, Judgement, NewPoint, PointEdit, PointsClient, PointsRoute, Recipient, When,
 };
 pub use remote::{ChatActivity, RemoteClient};
 pub use results::{

@@ -1,7 +1,4 @@
-//! A passage of a document in the words of a message or of a point.
-//!
-//! A point has no place of its own yet: [`Passage::point`] is the only function that writes the
-//! passage in its text.
+//! A passage of a document in the words of a message.
 
 /// What the human selected.
 pub(super) struct Passage<'a> {
@@ -11,18 +8,6 @@ pub(super) struct Passage<'a> {
 }
 
 impl Passage<'_> {
-    /// The words of the human first: they make the title of the point.
-    pub fn point(&self, words: Option<&str>) -> String {
-        let Self {
-            document, version, ..
-        } = self;
-        let passage = match words {
-            Some(words) => format!("{words}\n\n{}", quoted(self.quote)),
-            None => self.quote.to_owned(),
-        };
-        format!("{passage}\n\n(document `{document}`, version {version})")
-    }
-
     /// What the author reads.
     pub fn question(&self, words: &str) -> String {
         format!(
@@ -54,10 +39,9 @@ mod tests {
             quote: "The cache\n\nis never emptied.",
         };
         assert_eq!(
-            passage.point(Some("Empty it")),
-            "Empty it\n\n> The cache\n>\n> is never emptied.\n\n(document `audit`, version 2)"
+            passage.question("Why?"),
+            "About this passage of the document `audit`, version 2:\n\n> The cache\n>\n> is never \
+             emptied.\n\nWhy?"
         );
-        assert!(passage.point(None).starts_with("The cache\n"));
-        assert!(passage.question("Why?").ends_with("emptied.\n\nWhy?"));
     }
 }

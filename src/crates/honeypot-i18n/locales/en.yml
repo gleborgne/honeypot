@@ -2414,6 +2414,18 @@ api.error.invalid_stall_alerts: "the stall alert settings are out of range"
 "api.error.invalid_points": "invalid point selection"
 "api.error.review_stops": "rejecting this step would stop the work. The points are still pending"
 "api.error.stale_points": "the selection has changed. Check the points before sending them"
+# points (lot 3)
+"api.error.unknown_point": "this point no longer exists"
+"api.error.point_received": "an agent already read this point: drop it, or write to the agent"
+"api.error.points_message": "this message carries points of the task: change them in the task"
+"api.error.nobody_at_work": "no agent works on the task now"
+"api.error.nothing_to_restore": "there is nothing to undo on this point"
+"api.error.nothing_to_judge": "no agent answered this point yet"
+"api.error.invalid_place": "the place joined to the point is empty"
+"api.error.unknown_private_point": "this private point no longer exists"
+"api.error.too_many_points": "you already have 500 points for yourself: delete some first"
+"api.error.draft_changed": "your review changed on another device. Look at it before you go on"
+"api.error.draft_too_long": "this text is too long: 20,000 characters at most"
 "api.error.empty_name": "the name is empty"
 "ui.nav.projects": "Projects"
 "ui.tree.title.both": "%{projects}, %{yours}"
@@ -3808,6 +3820,28 @@ mobile:
     not_encrypted: "The connection with the PC is not encrypted: use it on a network you trust."
     version: "HoneyPot %{version}"
     forget: "Forget this phone"
+  # --- phone, lot 2 ---
+  logbook:
+    title: "Logbook"
+    read_document: "Read the document"
+  question:
+    answered: "Already answered"
+    reply: "Answer"
+    keep: "Keep my answer"
+  document:
+    versions: "Choose a version"
+    newer: "A new version came while you were reading."
+    show_newer: "Read the new version"
+    gestures: "What you can do with this passage"
+    react: "React to a passage"
+    choose: "Which passage?"
+  compare:
+    added: "Added"
+    removed: "Removed"
+    changed: "Changed"
+    explaining: "The concierge sums up the changes…"
+  story:
+    writing: "The concierge is telling it…"
 
 # What the server of the phones says (`honeypot-mobile`).
 mobile_gateway:

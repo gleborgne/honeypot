@@ -73,6 +73,11 @@ pub enum Frame {
     PrivateNotesChanged {
         task: TaskId,
     },
+    /// The points the human keeps for themselves, or the review they are writing, changed: read
+    /// `GET /tasks/{t}/private-points` and `GET /tasks/{t}/review-draft` again.
+    PrivateDraftsChanged {
+        task: TaskId,
+    },
     /// The human committed, pushed or merged in a place of the task: read its places again.
     PlacesChanged {
         task: TaskId,

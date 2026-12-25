@@ -3,7 +3,7 @@ use serde_json::json;
 
 use super::*;
 use crate::event::BatchClosed;
-use crate::projection::{Projection, TASK_POINTS, TaskState};
+use crate::projection::{Projection, TASK_POINTS, TaskPoint, TaskState, points_for_agent};
 use crate::{
     Actor, AgentRef, AgentRole, AgentRunStatus as Agent, EventEnvelope, ExecutionEvent,
     ExecutionStatus as Run, HumanAnswer, HumanRequestKind, ItemStatus, MessageDelivery,
@@ -496,6 +496,7 @@ fn the_points_sent_with_a_launch_are_what_was_asked() {
         text: text.into(),
         review: false,
         replaces: None,
+        place: None,
     };
     task.add(2, point("Not sent"));
     task.add(2, point("Bigger title"));
@@ -525,6 +526,32 @@ fn the_points_sent_with_a_launch_are_what_was_asked() {
     // The second point of the task.
     assert_eq!(batches[0].facts.points, [2]);
     assert!(batches[0].facts.items.is_empty());
+}
+
+/// A message that gives points says them as the human wrote them.
+#[test]
+fn the_points_sent_to_an_agent_are_what_was_asked() {
+    let mut task = one_run();
+    for text in ["Bigger title", "Blue logo"] {
+        let point = TaskEvent::PointAdded {
+            text: text.into(),
+            review: false,
+            replaces: None,
+            place: None,
+        };
+        task.add(2, point);
+    }
+    let points: Vec<TaskPoint> = {
+        let ids = task.0.iter().rev().take(2).map(|e| e.seq);
+        let at = task.0[0].ts;
+        ids.map(|id| TaskPoint::new(id, at, "any", false)).collect()
+    };
+    let mut run = Journal::started("a", 1, &["dev-1"]);
+    let list: Vec<&TaskPoint> = points.iter().collect();
+    run.told(5, "dev-1", &points_for_agent(&list));
+    run.review_asked(40, "dev-1");
+    let asked = task.cut(vec![run], None).remove(0).asked;
+    assert_eq!(asked[1..], ["Bigger title", "Blue logo"]);
 }
 
 #[test]

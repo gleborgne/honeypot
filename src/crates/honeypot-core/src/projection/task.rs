@@ -9,13 +9,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::{BatchEntry, OpenSending, Projection, Standing, TASK_POINTS, TaskPoint};
+use super::{
+    BatchEntry, OpenSending, Projection, Standing, TASK_POINTS, TaskPoint, WithdrawnPoint,
+};
 use crate::code::CodeStart;
 use crate::document::Publication;
 use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
 use crate::{
-    DocumentRecord, ExecutionId, ExecutionStatus, GroupId, ItemRecord, LaunchEnd, ProjectId,
-    StepId, TaskId,
+    AgentRef, DocumentRecord, ExecutionId, ExecutionStatus, GroupId, ItemRecord, LaunchEnd,
+    ProjectId, StepId, TaskFollows, TaskId,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -91,6 +93,12 @@ pub struct ScheduledLaunch {
 pub struct TaskRecord {
     #[serde(default)]
     pub points: Vec<TaskPoint>,
+    /// What the human took back: shown and counted nowhere, kept to be given back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub withdrawn: Vec<WithdrawnPoint>,
+    /// The points of another task it was made of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<TaskFollows>,
     pub title: String,
     /// The projects the task covers, the main one first: the folders and repositories its
     /// agents can use. The linked ones, then on a [`super::TaskBoard`] those of the linked
@@ -255,9 +263,14 @@ impl TaskState {
         }
     }
 
+    fn point_named(&mut self, document: &str, id: &str) -> Option<&mut TaskPoint> {
+        let record = self.record.as_mut().filter(|_| document == TASK_POINTS)?;
+        record.point_mut(id)
+    }
+
     fn item_mut(&mut self, document: &str, item: &str) -> Option<&mut ItemRecord> {
         if document == TASK_POINTS {
-            return Some(&mut self.record.as_mut()?.point_mut(item)?.item);
+            return Some(&mut self.point_named(document, item)?.item);
         }
         self.documents.get_mut(document)?.item_mut(item)
     }
@@ -265,8 +278,8 @@ impl TaskState {
 
 impl Projection for TaskState {
     type Event = TaskEvent;
-    /// Version 8: the logbook, the versions and the questions of a document.
-    const STATE_VERSION: u32 = 8;
+    /// Version 9: the number, the rounds and the place of a point.
+    const STATE_VERSION: u32 = 9;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -288,6 +301,8 @@ impl Projection for TaskState {
                     own_projects: unique(projects),
                     groups: unique(groups),
                     points: Vec::new(),
+                    withdrawn: Vec::new(),
+                    follows: None,
                     description: description.clone(),
                     success_criteria: success_criteria.clone(),
                     ticket_url: ticket_url.clone(),
@@ -303,12 +318,42 @@ impl Projection for TaskState {
                 text,
                 review,
                 replaces,
+                place,
             } => {
                 if let Some(record) = self.record.as_mut() {
-                    record.write_point(envelope.seq, ts, text, *review, *replaces);
+                    let place = place.as_deref();
+                    record.write_point(envelope.seq, ts, text, *review, *replaces, place);
                 }
             }
             TaskEvent::PointRemoved { id } => self.remove_point(ts, *id),
+            TaskEvent::PointChanged(changed) => self.change_point(ts, changed),
+            TaskEvent::PointsOrdered(ordered) => {
+                if let Some(record) = self.record.as_mut() {
+                    record.order_points(&ordered.ids);
+                }
+            }
+            TaskEvent::PointsPromised(promised) => {
+                if let Some(record) = self.record.as_mut() {
+                    record.promise_points(promised);
+                }
+            }
+            TaskEvent::PointsReceived(received) => {
+                let by = AgentRef {
+                    execution: received.execution.clone(),
+                    agent: received.agent.clone(),
+                };
+                for id in &received.ids {
+                    let record = self.record.as_mut();
+                    if let Some(point) = record.and_then(|r| r.point_mut(&id.to_string())) {
+                        point.receive(ts, &by);
+                    }
+                }
+            }
+            TaskEvent::TaskFollows(follows) => {
+                if let Some(record) = self.record.as_mut() {
+                    record.follows = Some(follows.clone());
+                }
+            }
             TaskEvent::PointsSubmitted {
                 ids,
                 execution,
@@ -510,7 +555,9 @@ impl Projection for TaskState {
                 note,
                 agent,
             } => {
-                if let Some(record) = self.item_mut(document, item) {
+                if let Some(point) = self.point_named(document, item) {
+                    point.update(ts, by, *status, note.as_ref(), agent.as_ref());
+                } else if let Some(record) = self.item_mut(document, item) {
                     record.update(ts, by, *status, note.as_ref(), agent.as_ref());
                 }
             }

@@ -65,11 +65,13 @@ pub(super) fn chip_views(row: &Row, scene: &Scene<'_>, said: SayKind) -> Vec<Chi
     chips(row, scene, said).into_iter().map(shown).collect()
 }
 
-/// `None`: an older service that keeps no mark, and nothing to look at.
+/// `None`: an older service that keeps no mark, and nothing to look at. `tells`: the concierge can
+/// say what happened.
 pub(super) fn since_view(
     board: &Board,
     scene: &Scene<'_>,
     visit: Option<&Visit>,
+    tells: bool,
 ) -> Option<SinceView> {
     let since = since(board, scene, visit);
     let lines = |items: Vec<honeypot_view::board::SinceItem>| {
@@ -89,6 +91,7 @@ pub(super) fn since_view(
         when: since.when,
         news: lines(since.news),
         standing: lines(since.standing),
+        story: tells.then(|| tr("ui.since.what_happened")),
     };
     let empty = view.when.is_none() && view.news.is_empty() && view.standing.is_empty();
     (!empty).then_some(view)

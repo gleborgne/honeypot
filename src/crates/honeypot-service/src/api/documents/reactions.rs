@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use honeypot_core::projection::TaskState;
-use honeypot_core::{Actor, AgentRef, MessageDelivery, PrivateNote, TaskId};
+use honeypot_core::{Actor, AgentRef, MessageDelivery, PointPlace, PrivateNote, TaskId};
 use honeypot_harness::UserMessage;
 use serde::{Deserialize, Serialize};
 
@@ -69,7 +69,7 @@ pub struct Reacted {
     can_undo: bool,
     /// The number the human reads, for a point.
     #[serde(skip_serializing_if = "Option::is_none")]
-    number: Option<usize>,
+    number: Option<u32>,
     /// The agent that gets the question.
     #[serde(skip_serializing_if = "Option::is_none")]
     to: Option<ActorView>,
@@ -121,8 +121,15 @@ pub async fn post(
             ask(core, &task, author, message).await?
         }
         ReactionKind::Review | ReactionKind::Point => {
-            let text = passage.point(words.as_deref());
-            add_point(core, &task, text, body.kind == ReactionKind::Review).await?
+            let place = PointPlace::Document {
+                name: name.clone(),
+                version: body.version,
+                section: None,
+                excerpt: quote.to_owned(),
+            };
+            let text = words.unwrap_or_else(|| quote.to_owned());
+            let review = body.kind == ReactionKind::Review;
+            add_point(core, &task, text, review, place).await?
         }
     };
     Ok((StatusCode::CREATED, Json(reacted)))
@@ -197,17 +204,23 @@ async fn ask(
     })
 }
 
-async fn add_point(core: &Core, task: &TaskId, text: String, review: bool) -> ApiResult<Reacted> {
+async fn add_point(
+    core: &Core,
+    task: &TaskId,
+    text: String,
+    review: bool,
+    place: PointPlace,
+) -> ApiResult<Reacted> {
     let runtime = core.task(task)?;
     let _gate = runtime.gate.lock().await;
     points::settle(core, task)?;
-    let added = points::add_one(core, task, text, review, None)?;
+    let added = points::add_one(core, task, text, review, Some(place))?;
     let number = runtime.read(|state| {
-        let points = state.record.iter().flat_map(|r| &r.points);
-        points.count()
+        let point = state.record.as_ref().and_then(|r| r.point(added));
+        point.map(|p| p.number)
     });
     Ok(Reacted {
-        number: Some(number),
+        number,
         ..Reacted::new(Made::Point { id: added }, true)
     })
 }
@@ -244,7 +257,9 @@ pub async fn undo(
             let runtime = core.task(&task)?;
             let _gate = runtime.gate.lock().await;
             points::settle(core, &task)?;
-            points::take_back(core, &task, id)?;
+            let board = core.board();
+            let record = board.tasks.get(&task).ok_or_else(|| unknown_task(&task))?;
+            points::withdraw(core, &task, record, id)?;
         }
     }
     Ok(StatusCode::NO_CONTENT)

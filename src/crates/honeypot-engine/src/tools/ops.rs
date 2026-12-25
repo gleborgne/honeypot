@@ -144,11 +144,11 @@ async fn run(
             let host = document_host(ctx)?;
             let Some(name) = name.filter(|n| !n.trim().is_empty()) else {
                 return Ok(ToolResponse::Documents {
-                    documents: host.list(&ctx.task.id),
+                    documents: host.list(&ctx.document_caller(&me.id)),
                 });
             };
             let name = document_name(&name)?;
-            let document = host.read(&ctx.task.id, &name)?;
+            let document = host.read(&ctx.document_caller(&me.id), &name)?;
             // A point of the human has the ids its edits gave it too.
             let item = item.as_deref().map(|id| document.record.item_id(id));
             documents::excerpt(name, &document, section.as_deref(), item)

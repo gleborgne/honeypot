@@ -29,7 +29,7 @@ fn asking(questions: Value) -> Value {
 }
 
 /// The same service again, with the same agents.
-fn again(env: &Env, puppets: &Puppets) -> Running {
+pub fn again(env: &Env, puppets: &Puppets) -> Running {
     let mut config = env.config();
     let mut registry = HarnessRegistry::new();
     registry.register(HarnessKind::Fake, Arc::new(puppets.clone()));
@@ -76,7 +76,7 @@ async fn wait_state(s: &Setup, id: &str, state: &str) -> Value {
 }
 
 /// How many times the agent got a text that holds `words`.
-fn heard(agent: &Puppet, words: &str) -> usize {
+pub fn heard(agent: &Puppet, words: &str) -> usize {
     let prompts = agent.prompts();
     prompts.iter().filter(|p| p.contains(words)).count()
 }

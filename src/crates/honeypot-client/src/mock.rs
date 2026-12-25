@@ -54,7 +54,7 @@ pub struct MockClient {
 }
 
 struct State {
-    points: std::collections::HashMap<TaskId, Vec<honeypot_core::projection::TaskPoint>>,
+    points: std::collections::HashMap<TaskId, board::Points>,
     /// The review screen shows a verdict (false: no reviewer submitted one).
     with_verdict: bool,
     /// What happened to the code of the review of the demo.

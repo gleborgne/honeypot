@@ -4,11 +4,15 @@
 
 pub(crate) mod board;
 pub(crate) mod chat;
+pub(crate) mod document;
 pub(crate) mod effects;
 mod glance;
+mod links;
+mod logbook;
 pub(crate) mod new_task;
 pub(crate) mod permission;
 pub(crate) mod request;
+pub(crate) mod story;
 pub(crate) mod task;
 pub(crate) mod thread;
 pub(crate) mod visit;

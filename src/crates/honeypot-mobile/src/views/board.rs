@@ -82,10 +82,12 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
         .flatten()
         .filter(|chat| chat.waiting)
         .count();
+    let concierge = pc.concierge().ok().flatten();
+    let tells = concierge.as_ref().is_some_and(|view| view.enabled);
     Ok(BoardView {
         title: title(&board),
-        since: glance::since_view(&board, &scene, visit.as_ref()),
-        digest: (pc.concierge().ok().flatten()).and_then(|view| digest(&view, pc.now)),
+        since: glance::since_view(&board, &scene, visit.as_ref(), tells),
+        digest: concierge.and_then(|view| digest(&view, pc.now)),
         requests,
         groups,
         chats_waiting: chats_waiting as u32,
@@ -107,6 +109,10 @@ impl Read {
             cards: pc.kanban()?,
             inbox: pc.inbox()?,
         })
+    }
+
+    pub fn knows(&self, task: &TaskId) -> bool {
+        self.tasks.iter().any(|known| known.id == *task)
     }
 
     pub fn scene(&self, pc: &Pc<'_>) -> Scene<'_> {
@@ -216,7 +222,7 @@ fn digest(view: &ConciergeView, now: Timestamp) -> Option<DigestCard> {
 }
 
 /// The links of the concierge to a task (`task:<project>/<task>`), as addresses of the page.
-fn phone_links(text: &str) -> String {
+pub(super) fn phone_links(text: &str) -> String {
     const LINK: &str = "](task:";
     let mut out = String::with_capacity(text.len());
     let mut rest = text;

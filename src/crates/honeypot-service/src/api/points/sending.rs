@@ -2,7 +2,7 @@
 //! the service stops in between, [`settle`] looks at what really went out: the action is never
 //! done again.
 
-use honeypot_core::projection::{OpenSending, TaskRecord};
+use honeypot_core::projection::{OpenSending, TaskRecord, holds_point};
 use honeypot_core::{
     ExecutionEvent, ExecutionId, HumanAnswer, PointsSending, PointsTo, ProjectId, RequestId,
     TaskEvent, TaskId,
@@ -10,7 +10,8 @@ use honeypot_core::{
 use honeypot_engine::artifacts::TASK_MD;
 use honeypot_store::TaskLayout;
 
-use super::block;
+use super::carried::look;
+use super::to_task::finish_moves;
 use crate::core::{Core, ExecRef};
 use crate::error::ApiResult;
 
@@ -33,7 +34,9 @@ pub(crate) fn announce(
             ids: Vec::new(),
             execution: match &intent.to {
                 PointsTo::Launch { .. } => ExecutionId::from(""),
-                PointsTo::Review { execution, .. } => execution.clone(),
+                PointsTo::Review { execution, .. } | PointsTo::Agent { execution, .. } => {
+                    execution.clone()
+                }
             },
             sending: Some(intent.clone()),
             settles: None,
@@ -80,6 +83,7 @@ pub(crate) fn settle_all(core: &Core) {
             tracing::error!(task = %task, error = %e, "cannot tell whether the points were sent");
         }
     }
+    finish_moves(core);
 }
 
 /// Ends every intention a stop, or a journal that could not be written, left open. The caller
@@ -91,10 +95,7 @@ pub(crate) fn settle(core: &Core, task: &TaskId) -> ApiResult<()> {
         return Ok(());
     };
     for open in &state.sending {
-        let texts: Vec<String> = (open.intent.ids.iter())
-            .filter_map(|id| record.point(*id))
-            .map(|p| block(p).trim().to_owned())
-            .collect();
+        let ids = &open.intent.ids;
         let run = match &open.intent.to {
             PointsTo::Launch {
                 project,
@@ -102,7 +103,7 @@ pub(crate) fn settle(core: &Core, task: &TaskId) -> ApiResult<()> {
             } => match &open.run {
                 Some(run) => Some(run.clone()),
                 None => {
-                    let found = unknown_run(&runtime.folder, record, open, &texts);
+                    let found = unknown_run(&runtime.folder, record, open, ids);
                     if let Some(run) = &found {
                         adopt(core, task, &runtime.folder, run, project, orchestration)?;
                     }
@@ -110,8 +111,11 @@ pub(crate) fn settle(core: &Core, task: &TaskId) -> ApiResult<()> {
                 }
             },
             PointsTo::Review { execution, request } => {
-                was_answered(&runtime.folder, execution, request, &texts).then(|| execution.clone())
+                was_answered(&runtime.folder, execution, request, ids).then(|| execution.clone())
             }
+            PointsTo::Agent {
+                execution, message, ..
+            } => was_written(&runtime.folder, execution, message).then(|| execution.clone()),
         };
         tracing::info!(task = %task, points = ?open.intent.ids, run = ?run, "points left on their way");
         close(core, task, &open.intent, run.as_ref())?;
@@ -127,7 +131,7 @@ pub(crate) fn settle(core: &Core, task: &TaskId) -> ApiResult<()> {
             )?;
         }
     }
-    Ok(())
+    look(core, task)
 }
 
 /// The run the launch created, when the task did not hear of it: it began after the intention,
@@ -136,7 +140,7 @@ fn unknown_run(
     folder: &TaskLayout,
     record: &TaskRecord,
     open: &OpenSending,
-    texts: &[String],
+    ids: &[u64],
 ) -> Option<ExecutionId> {
     let runs = folder.run_ids().unwrap_or_default();
     runs.into_iter()
@@ -148,7 +152,7 @@ fn unknown_run(
             let request = || std::fs::read_to_string(folder.run_artifacts(run).join(TASK_MD));
             began
                 && events.iter().any(|e| ready(&e.event))
-                && request().is_ok_and(|request| holds(&request, texts))
+                && request().is_ok_and(|request| holds(&request, ids))
         })
 }
 
@@ -183,28 +187,30 @@ fn adopt(
 }
 
 /// The run has the corrections. Somebody may have answered the same review without them.
-fn was_answered(
-    folder: &TaskLayout,
-    run: &ExecutionId,
-    asked: &RequestId,
-    texts: &[String],
-) -> bool {
+fn was_answered(folder: &TaskLayout, run: &ExecutionId, asked: &RequestId, ids: &[u64]) -> bool {
     run_events(folder, run).iter().any(|e| {
         matches!(&e.event, ExecutionEvent::HumanAnswered {
             request,
             answer: HumanAnswer::Reject { feedback },
             ..
-        } if request == asked && holds(feedback, texts))
+        } if request == asked && holds(feedback, ids))
     })
 }
 
-fn holds(text: &str, blocks: &[String]) -> bool {
-    blocks.iter().all(|block| text.contains(block.as_str()))
+/// The run journaled the message. [`look`] says next whether it was read.
+fn was_written(folder: &TaskLayout, run: &ExecutionId, message: &str) -> bool {
+    run_events(folder, run)
+        .iter()
+        .any(|e| matches!(&e.event, ExecutionEvent::HumanMessage { id, .. } if id == message))
+}
+
+fn holds(text: &str, ids: &[u64]) -> bool {
+    ids.iter().all(|id| holds_point(text, *id))
 }
 
 /// Nothing when the journal cannot be read: such a run does no work, and the points must not be
 /// lost with it.
-fn run_events(
+pub(super) fn run_events(
     folder: &TaskLayout,
     run: &ExecutionId,
 ) -> Vec<honeypot_core::EventEnvelope<ExecutionEvent>> {

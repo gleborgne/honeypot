@@ -19,7 +19,7 @@ const routes: Record<string, Route> = {
   'GET /api/tasks/t1': sample.task,
   'GET /api/tasks/t1/thread': sample.thread,
   'GET /api/tasks/t1/diff': sample.diff,
-  'GET /api/tasks/t1/documents/plan.md': { title: 'The plan', text: '# Steps' },
+  'GET /api/tasks/t1/documents/plan.md': { ...sample.document, text: '# Steps' },
   'GET /api/chats': [sample.chatRow],
   'GET /api/chats/c1': sample.chat,
   'GET /api/new-task': sample.newTaskChoices,

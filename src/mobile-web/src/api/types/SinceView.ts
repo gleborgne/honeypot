@@ -16,4 +16,8 @@ news: Array<SinceLine>,
 /**
  * Still to look at, new or not.
  */
-standing: Array<SinceLine>, };
+standing: Array<SinceLine>, 
+/**
+ * "What happened?", asked with `POST /api/story`. `None`: the concierge is off.
+ */
+story: string | null, };

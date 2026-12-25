@@ -2414,6 +2414,18 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 "api.error.invalid_points": "la sélection de points est invalide"
 "api.error.review_stops": "cette étape arrête le travail en cas de refus. Les points restent en attente"
 "api.error.stale_points": "la sélection a changé. Vérifie les points avant de les transmettre"
+# points (lot 3)
+"api.error.unknown_point": "ce point n'existe plus"
+"api.error.point_received": "un agent a déjà lu ce point : écarte-le, ou écris à l'agent"
+"api.error.points_message": "ce message porte des points de la tâche : change-les dans la tâche"
+"api.error.nobody_at_work": "aucun agent ne travaille sur la tâche en ce moment"
+"api.error.nothing_to_restore": "il n'y a rien à annuler sur ce point"
+"api.error.nothing_to_judge": "aucun agent n'a encore répondu à ce point"
+"api.error.invalid_place": "l'endroit joint au point est vide"
+"api.error.unknown_private_point": "ce point privé n'existe plus"
+"api.error.too_many_points": "tu as déjà 500 points pour toi : supprimes-en d'abord"
+"api.error.draft_changed": "ta relecture a changé sur un autre appareil. Regarde-la avant de continuer"
+"api.error.draft_too_long": "ce texte est trop long : 20 000 caractères au plus"
 "api.error.empty_name": "le nom est vide"
 "ui.nav.projects": "Projets"
 "ui.tree.title.both": "%{projects}, %{yours}"
@@ -3808,6 +3820,28 @@ mobile:
     not_encrypted: "La connexion avec le PC n'est pas chiffrée : sers-t'en sur un réseau de confiance."
     version: "HoneyPot %{version}"
     forget: "Oublier ce téléphone"
+  # --- phone, lot 2 ---
+  logbook:
+    title: "Carnet de bord"
+    read_document: "Lire le document"
+  question:
+    answered: "Déjà répondu"
+    reply: "Répondre"
+    keep: "Garder ma réponse"
+  document:
+    versions: "Choisir une version"
+    newer: "Une nouvelle version est arrivée pendant ta lecture."
+    show_newer: "Lire la nouvelle version"
+    gestures: "Ce que tu peux faire de ce passage"
+    react: "Réagir à un passage"
+    choose: "Quel passage ?"
+  compare:
+    added: "Ajouté"
+    removed: "Retiré"
+    changed: "Modifié"
+    explaining: "Le concierge résume les changements…"
+  story:
+    writing: "Le concierge raconte…"
 
 # Ce que dit le serveur des téléphones (`honeypot-mobile`).
 mobile_gateway:

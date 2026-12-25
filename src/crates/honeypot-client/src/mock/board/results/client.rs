@@ -3,7 +3,7 @@
 use honeypot_core::projection::{
     QuestionCount, ResultDocument, ResultFacts, ResultFailure, ResultTarget, WorkKind,
 };
-use honeypot_core::{DocumentKind, ItemStatus};
+use honeypot_core::{DocumentKind, PointPlace};
 
 use super::super::glance::glance;
 use super::*;
@@ -170,13 +170,6 @@ fn works(card: &TaskCard) -> bool {
 }
 
 /// The words of the human first, then the passage.
-fn point_text(reaction: &Reaction) -> String {
-    match &reaction.text {
-        Some(words) => format!("{words}\n\n> {}", reaction.quote),
-        None => reaction.quote.clone(),
-    }
-}
-
 impl MockClient {
     fn note(&self, task: &TaskId, document: &str, reaction: &Reaction) -> Made {
         let mut s = self.lock();
@@ -221,16 +214,24 @@ impl MockClient {
         })
     }
 
-    fn point(&self, task: &TaskId, reaction: &Reaction) -> ClientResult<Reacted> {
+    fn point(&self, task: &TaskId, document: &str, reaction: &Reaction) -> ClientResult<Reacted> {
         let review = reaction.kind == ReactionKind::Review;
-        self.add_point(task, &point_text(reaction), review, None)?;
-        let s = self.lock();
-        let points = s.points.get(task).map_or(&[][..], Vec::as_slice);
-        let last = points.last().expect("the new point");
+        let place = PointPlace::Document {
+            name: document.into(),
+            version: reaction.version,
+            section: None,
+            excerpt: reaction.quote.clone(),
+        };
+        let point = NewPoint {
+            text: reaction.text.as_ref().unwrap_or(&reaction.quote).clone(),
+            review,
+            place: Some(place),
+        };
+        let point = self.new_point(task, &point)?;
         Ok(Reacted {
-            made: Made::Point { id: last.id },
+            made: Made::Point { id: point.id },
             can_undo: true,
-            number: Some(points.len()),
+            number: Some(point.number as usize),
             to: None,
         })
     }
@@ -444,7 +445,7 @@ impl ResultsClient for MockClient {
                 to: None,
             }),
             ReactionKind::Ask => self.ask(task, version.by, reaction),
-            ReactionKind::Review | ReactionKind::Point => self.point(task, reaction),
+            ReactionKind::Review | ReactionKind::Point => self.point(task, document, reaction),
         }
     }
 
@@ -456,19 +457,7 @@ impl ResultsClient for MockClient {
                 s.board.threads.retain(|(_, entry)| entry.id != *id);
                 s.changed();
             }
-            Made::Point { id } => {
-                let mut s = self.lock();
-                let points = s.points.entry(task.clone()).or_default();
-                let place = points.iter().position(|p| p.id == *id);
-                let place = place.ok_or_else(|| refused("stale_points", "no such point"))?;
-                // The others keep their number.
-                if place + 1 == points.len() {
-                    points.pop();
-                } else {
-                    points[place].item.status = ItemStatus::Dropped;
-                }
-                s.changed();
-            }
+            Made::Point { id } => return self.delete_point(task, *id),
         }
         Ok(())
     }

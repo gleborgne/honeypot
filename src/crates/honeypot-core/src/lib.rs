@@ -29,6 +29,8 @@ pub mod mobile;
 pub mod models;
 pub mod orphans;
 pub mod plan;
+pub mod point_place;
+pub mod private_draft;
 pub mod private_note;
 pub mod projection;
 pub mod runs_on;
@@ -58,9 +60,11 @@ pub use event::{
     BatchNoted, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered, EditedFile,
     EventEnvelope, EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened, GlobalEvent,
     HandCommit, HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery,
-    NoteLines, NoteSide, PermissionDecision, PointsSending, PointsTo, ProjectEvent, QuestionOption,
-    RepoEdits, RepoMark, ReviewNote, RunOrigin, SourceKind, SwitchCause, TaskEvent, TaskUpdate,
-    TaskUpdateKind, WorkMode, WorkspaceRepo, WorktreeRepo,
+    NoteLines, NoteSide, PermissionDecision, PlaceLines, PointChange, PointChanged, PointPlace,
+    PointPromise, PointsOrdered, PointsPromised, PointsReceived, PointsSending, PointsTo,
+    ProjectEvent, QuestionOption, RepoEdits, RepoMark, ReviewNote, RunOrigin, SourceKind,
+    SwitchCause, TaskEvent, TaskFollows, TaskUpdate, TaskUpdateKind, WorkMode, WorkspaceRepo,
+    WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};
@@ -71,6 +75,8 @@ pub use ids::{
 pub use launch::LaunchEnd;
 pub use limits::{AccountLimits, LimitReading, LimitReport, LimitWindow};
 pub use plan::{PlanStatus, PlanStep};
+pub use point_place::{Relocated, relocate};
+pub use private_draft::{PrivatePoint, ReviewDraft};
 pub use private_note::PrivateNote;
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
 pub use runs_on::RunsOn;

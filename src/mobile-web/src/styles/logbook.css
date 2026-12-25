@@ -1,0 +1,168 @@
+/* What a task did: its text, its batches, its questions, and what the concierge tells. */
+
+/* A title that must be read whole */
+.lb-whole {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+}
+.lb-link {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+}
+.lb-asked {
+  text-wrap: pretty;
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  text-decoration: underline;
+  text-decoration-color: var(--hp-border-strong);
+  text-underline-offset: 3px;
+}
+.lb-now {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Facts: under a line of their own, side by side while they fit */
+.lb-facts {
+  align-items: center;
+  gap: 0 0.875rem;
+}
+.lb-facts > li {
+  min-width: 0;
+}
+.lb-facts > li > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.625rem;
+}
+.lb-facts > li > a {
+  min-height: 2.75rem;
+  text-decoration: underline;
+  text-decoration-color: var(--hp-border-strong);
+  text-underline-offset: 3px;
+}
+.lb-batch .lb-facts {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--hp-border);
+}
+
+/* A label, then its lines */
+.lb-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.lb-rows dt {
+  color: var(--hp-text-subtle);
+  font-size: 0.8125rem;
+}
+.lb-rows dd {
+  overflow-wrap: anywhere;
+}
+
+/* A batch folded to one line */
+.lb-batch > .gl-head {
+  align-items: baseline;
+}
+details.lb-batch {
+  gap: 0;
+  padding-block: 0;
+}
+details.lb-batch[open] {
+  padding-bottom: 0.875rem;
+}
+details.lb-batch::details-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.lb-batch > summary,
+.doc-same > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+  list-style: none;
+}
+.lb-batch > summary::-webkit-details-marker,
+.doc-same > summary::-webkit-details-marker {
+  display: none;
+}
+.lb-batch > summary h3 {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 70%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lb-batch[open] > summary h3 {
+  flex: 1;
+  max-width: none;
+  white-space: normal;
+}
+.lb-batch h3 {
+  font-size: inherit;
+  font-weight: 600;
+}
+.lb-folded {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--hp-text-subtle);
+}
+.lb-batch > summary > .icon {
+  margin-left: auto;
+  color: var(--hp-text-subtle);
+}
+
+/* Questions already answered */
+.lb-answered {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.lb-answered li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.lb-answered li + li {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--hp-border);
+}
+.lb-answer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.lb-answer strong {
+  font-weight: 600;
+}
+
+/* What happened */
+.lb-story-title {
+  font-size: 1.0625rem;
+}
+.lb-story {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.gl-since > .buttons {
+  margin-top: 0.375rem;
+}
+/* Each as wide as its words ask: the question stays on one line. */
+.gl-since > .buttons > .btn {
+  flex-basis: auto;
+  padding-inline: 0.75rem;
+}
