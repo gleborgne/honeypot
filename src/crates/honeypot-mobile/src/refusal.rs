@@ -121,6 +121,15 @@ impl Refusal {
     }
 }
 
+/// What the service refuses because the screen is behind, each with its sentence for the phone.
+const MOVED: [&str; 5] = [
+    "nothing_open",
+    "question_changed",
+    "code_gone",
+    "stale_points",
+    "attachment_in_point",
+];
+
 /// The service refused with this code.
 pub(crate) fn is_code(error: &ClientError, code: &str) -> bool {
     matches!(error, ClientError::Api { code: said, .. } if said == code)
@@ -139,6 +148,8 @@ impl From<ClientError> for Refusal {
             ClientError::BadResponse(cause) => Self::internal(cause),
             ClientError::Api { code, .. } if code == "internal" => Self::internal(&error),
             ClientError::Api { code, .. } if code == NOT_PAIRED => Self::not_paired(),
+            // What was on the screen is no longer so: a whole sentence that says what to do.
+            ClientError::Api { code, .. } if MOVED.contains(&code.as_str()) => Self::conflict(code),
             ClientError::Api { code, .. } => {
                 let status = if code == "not_found" || code.starts_with("unknown_") {
                     StatusCode::NOT_FOUND
@@ -180,6 +191,21 @@ mod tests {
         let refusal = Refusal::not_paired();
         assert_ne!(refusal.body("fr").message, refusal.body("en").message);
         assert!(!refusal.body("fr").message.contains("mobile_gateway"));
+    }
+
+    #[test]
+    fn what_moved_since_the_screen_was_read_is_said_in_a_whole_sentence() {
+        for code in MOVED {
+            let refusal: Refusal = ClientError::Api {
+                code: code.into(),
+                message: String::new(),
+            }
+            .into();
+            for lang in ["fr", "en"] {
+                let said = refusal.body(lang).message;
+                assert!(said.ends_with('.') && !said.contains('_'), "{said}");
+            }
+        }
     }
 
     #[test]

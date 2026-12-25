@@ -49,6 +49,10 @@ draft: GuidedDraft,
  */
 seen: string | null, 
 /**
+ * The version of each document of the task at that moment: an answer sends them back.
+ */
+documents: Record<string, number>, 
+/**
  * Why nothing can be answered for now: an agent works again on the code.
  */
 held: string | null, 

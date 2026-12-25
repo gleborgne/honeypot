@@ -1,6 +1,8 @@
 //! The guided review: what its screens show, what it sends, and what it refuses.
 
 use honeypot_client::mock::MockGuide;
+use honeypot_client::points::PointsClient;
+use honeypot_client::{BoardClient, ServiceClient};
 
 use super::*;
 
@@ -24,6 +26,7 @@ fn answer(view: &Value, key: &str, message: &str) -> Value {
         "key": key,
         "seen": view["seen"],
         "revision": view["draft"]["revision"],
+        "documents": view["documents"],
         "message": message,
         "confirmed": true,
     })
@@ -116,6 +119,12 @@ async fn the_message_is_kept_and_the_corrections_leave_once() {
     let saved = send_to(&site, &pass, "draft", older).await;
     assert_eq!(saved["conflict"]["message"], "Also the title", "{saved}");
 
+    // Emptied over what another device wrote: asked too, and nothing is lost.
+    let emptied = json!({ "message": "", "revision": revision });
+    let saved = send_to(&site, &pass, "draft", emptied).await;
+    assert_eq!(saved["conflict"]["message"], "Also the title", "{saved}");
+    assert!(saved["conflict"]["keep"].is_string(), "{saved}");
+
     // The words of an older draft: nothing leaves.
     let older = answer(&before, "a", "Also the title");
     let stale = send_to(&site, &pass, "corrections", older).await;
@@ -146,6 +155,59 @@ async fn open_points_get_one_of_the_three_choices() {
     chosen["open"] = json!("new_task");
     let done = send_to(&site, &pass, "approve", chosen).await;
     assert!(done["done"]["task"]["id"].is_string(), "{done}");
+}
+
+/// Everything was settled on the PC while the three choices were on the phone.
+#[tokio::test]
+async fn sending_back_points_already_settled_approves_nothing() {
+    for choice in ["send_back", "new_task"] {
+        let (site, pass) = site(MockGuide::Approve).await;
+        let shown = view(&site, &pass).await;
+        let task = "t-menu".into();
+        for point in site.client.board_task(&task).expect("the task").points {
+            // Those already closed refuse it, which changes nothing.
+            let _ = site.client.drop_point(&task, point.id, None);
+        }
+        let now = view(&site, &pass).await;
+        assert!(now["open"].is_null(), "{now}");
+        let mut body = answer(&shown, "a", "");
+        body["open"] = json!(choice);
+        let refused = send_to(&site, &pass, "approve", body).await;
+        assert_eq!(ways(&refused), ["look"], "{refused}");
+        assert!(refused["refused"]["text"].is_string(), "{refused}");
+        let still = site.client.inbox().expect("inbox");
+        assert!(still.iter().any(|d| d.id.as_str() == "req-menu"));
+        // Accepting what is open, when nothing is, is still approving.
+        let mut body = answer(&now, "b", "");
+        body["open"] = json!("accept");
+        let done = send_to(&site, &pass, "approve", body).await;
+        assert!(done["done"]["text"].is_string(), "{done}");
+    }
+}
+
+/// The buttons of a request are those of its screen, which are not those of the list.
+#[tokio::test]
+async fn a_button_of_the_review_is_checked_against_the_review() {
+    let (site, pass) = site(MockGuide::Redo).await;
+    let shown = view(&site, &pass).await;
+    let mut tried = 0;
+    for page in shown["pages"].as_array().expect("pages") {
+        let point = page["point"].as_u64().expect("a point");
+        let gestures = ["main", "menu", "buttons"].map(|part| page[part].as_array());
+        let mut offered = gestures.into_iter().flatten().flatten();
+        let good = offered.any(|gesture| gesture["kind"] == "good");
+        let (fresh, pass) = self::site(MockGuide::Redo).await;
+        let path = format!("/api/tasks/t-menu/points/{point}/judge");
+        let body = json!({ "key": "g", "good": true, "request": "req-menu" });
+        let reply = fresh.write(&path, &pass, body).await;
+        assert_eq!(reply.status == StatusCode::OK, good, "{page}");
+        tried += usize::from(good);
+        // A review of another task says nothing of this point.
+        let body = json!({ "key": "h", "good": true, "request": "req-diff" });
+        let reply = fresh.write(&path, &pass, body).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.json());
+    }
+    assert!(tried > 0, "{shown}");
 }
 
 #[tokio::test]

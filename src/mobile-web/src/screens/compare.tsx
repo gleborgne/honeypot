@@ -63,24 +63,34 @@ function Part({ part, title }: { part: ComparedView; title: string }) {
   }
 }
 
-/** Asked once, when the comparison is opened: it costs the concierge some work. */
-function useExplained(id: string, name: string, from: number, ready: boolean) {
+/**
+ * Asked once for each version compared: it costs the concierge some work. `version`: the one on the
+ * screen. What was said of another one is not shown.
+ */
+function useExplained(id: string, name: string, from: number, version: number | undefined, fresh: boolean) {
   const [explained, setExplained] = useState<ExplainedView | 'asking' | null>(null);
-  const asked = useRef(false);
+  const about = useRef<number | null>(null);
   useEffect(() => {
-    if (!ready || asked.current) return;
-    asked.current = true;
+    if (version === undefined || !fresh || about.current === version) return;
+    about.current = version;
     setExplained('asking');
+    const answer = (said: ExplainedView | null) => {
+      // Asked again since, about a newer version.
+      if (about.current !== version) return;
+      // The document moved on meanwhile: this is already about what the screen is about to show.
+      if (said) about.current = said.version;
+      setExplained(said);
+    };
     // Without it the changes are still on the screen.
-    api.explain(id, name, from).then(setExplained, () => setExplained(null));
-  }, [id, name, from, ready]);
-  return explained;
+    api.explain(id, name, from).then(answer, () => answer(null));
+  }, [id, name, from, version, fresh]);
+  return explained === 'asking' || explained?.version === version ? explained : null;
 }
 
 export function Compare({ id, name, from }: { id: string; name: string; from: number }) {
   const { t } = useWords();
   const compared = useResource(`compare:${id}:${name}:${from}`, () => api.compare(id, name, from));
-  const explained = useExplained(id, name, from, compared.fresh);
+  const explained = useExplained(id, name, from, compared.data?.version, compared.fresh);
   const said = explained === 'asking' ? null : explained;
   const back = documentHref(id, name);
   return (

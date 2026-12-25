@@ -18,6 +18,7 @@ mod credential;
 mod late;
 mod point_pictures;
 mod points;
+mod questions;
 mod review;
 mod team;
 
@@ -157,7 +158,7 @@ const READS: [&str; 26] = [
     "/api/tasks/t-vague/team",
     "/api/tasks/t-vague/versions/shared-0",
 ];
-const WRITES: [&str; 40] = [
+const WRITES: [&str; 41] = [
     "/api/unpair",
     "/api/requests/req-perm/answer",
     "/api/requests/req-diff/review/draft",
@@ -184,6 +185,7 @@ const WRITES: [&str; 40] = [
     "/api/chats/chat-quotas/requests/chat-perm-1/answer",
     "/api/tasks/t-mails/points",
     "/api/tasks/t-mails/points/undo",
+    "/api/tasks/t-mails/points/band",
     "/api/tasks/t-mails/points/send",
     "/api/tasks/t-mails/points/task",
     "/api/tasks/t-mails/points/1/judge",

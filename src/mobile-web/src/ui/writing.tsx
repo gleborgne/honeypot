@@ -8,7 +8,7 @@ import { useOnline } from './layout';
 import { Sheet } from './sheet';
 
 /** `text` belongs to the caller: closing the sheet does not lose it. */
-export function WritingSheet({ title, about, placeholder, send, text, edit, optional = false, busy, blocked = false, problem, done, onClose }: {
+export function WritingSheet({ title, about, placeholder, send, text, edit, optional = false, busy, blocked = false, problem, look = null, done, onClose }: {
   title: string;
   /** What it is about: the question, or the passage. */
   about: string;
@@ -21,6 +21,8 @@ export function WritingSheet({ title, about, placeholder, send, text, edit, opti
   busy: boolean;
   blocked?: boolean;
   problem: string | null;
+  /** What it is about changed: the way to see it. The words typed stay with the caller. */
+  look?: string | null;
   done: () => void;
   onClose: () => void;
 }) {
@@ -62,6 +64,7 @@ export function WritingSheet({ title, about, placeholder, send, text, edit, opti
             {problem}
           </Notice>
         ) : null}
+        {look ? <Button onClick={onClose}>{look}</Button> : null}
         <Button tone="primary" type="submit" disabled={!ready}>
           {busy ? <Icon name="loader-circle" size={18} /> : null}
           {send}

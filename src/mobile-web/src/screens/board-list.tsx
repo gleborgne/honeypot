@@ -85,7 +85,8 @@ function Line({ row, kind, board, fresh, guard }: { row: TaskRow; kind: GroupKin
         <div className="li-answer">
           {/* Nobody allows a command they were not shown. */}
           {card.command && !row.sentence.includes(card.command) ? <code className="command">{card.command}</code> : null}
-          <QuickAnswers card={card} fresh={fresh} guard={guard} />
+          {/* By request: what was said of the one before is not about the next one. */}
+          <QuickAnswers key={card.id} card={card} fresh={fresh} guard={guard} />
           {row.more ? <span className="gl-small">{row.more}</span> : null}
         </div>
       ) : null}
@@ -109,7 +110,7 @@ export function CompactList({ board, on, match, searching, fresh }: {
   const sections = on.sections
     .map((section) => ({ section, rows: section.tasks.flatMap((id) => rows.get(id) ?? []).filter(match) }))
     .filter((shown) => shown.rows.length > 0);
-  const guard = useShiftGuard(sections.flatMap((shown) => shown.rows.map((row) => row.id)));
+  const guard = useShiftGuard(sections.flatMap((shown) => shown.rows.map((row) => row.request ?? row.id)));
 
   if (sections.length === 0) {
     if (searching) return <Empty title={t('board.no_match')} />;

@@ -63,7 +63,8 @@ interface State {
   readAt: number | null;
 }
 
-export function useResource<T>(key: string, load: () => Promise<T>): Resource<T> {
+/** `keep` false: forgotten once nothing shows it, for keys that never come back. */
+export function useResource<T>(key: string, load: () => Promise<T>, keep = true): Resource<T> {
   const [state, setState] = useState<State>({ key, error: null, loading: true, readAt: null });
   const [, setVersion] = useState(0);
   const loader = useRef(load);
@@ -121,8 +122,9 @@ export function useResource<T>(key: string, load: () => Promise<T>): Resource<T>
       readers.delete(self);
       clearTimeout(later);
       gone = true;
+      if (!keep) cache.delete(key);
     };
-  }, [key]);
+  }, [key, keep]);
 
   const reload = useCallback(() => reader.current(), []);
   const current: State = state.key === key ? state : { key, error: null, loading: true, readAt: null };

@@ -3,4 +3,8 @@
 /**
  * `POST …/review/corrections`.
  */
-export type GuidedCorrectionsBody = { key: string, seen: string | null, revision: number, message: string, confirmed: boolean, };
+export type GuidedCorrectionsBody = { key: string, seen: string | null, revision: number, message: string, 
+/**
+ * `GuidedView::documents`, as it was on the screen.
+ */
+documents: Record<string, number>, confirmed: boolean, };

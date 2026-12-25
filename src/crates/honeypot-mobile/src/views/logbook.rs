@@ -48,7 +48,7 @@ pub(super) struct Known {
     pub thread: TaskThread,
     runs: Vec<RunAgents>,
     pub documents: Vec<DocumentSummary>,
-    questions: Vec<TaskQuestion>,
+    pub questions: Vec<TaskQuestion>,
 }
 
 impl Known {
@@ -116,6 +116,7 @@ pub(super) fn question_view(card: &QuestionCard) -> QuestionView {
     QuestionView {
         document: card.document.clone(),
         id: card.id.clone(),
+        mark: card.mark.clone(),
         title: card.head.title.clone(),
         detail: card.head.detail.clone(),
         mood: mood_view(card.head.mood),

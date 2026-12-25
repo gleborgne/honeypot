@@ -13,6 +13,7 @@
 //! | no document yet, only what an agent said | `t-azure`… |
 
 use honeypot_core::PrivateNote;
+use honeypot_core::event::DocumentQuestion;
 use serde_json::{Value, json};
 
 use super::*;
@@ -162,11 +163,59 @@ fn plan_questions() -> Vec<AskedQuestion> {
     }]))
 }
 
+/// Another text is another question, like in the service.
+fn mark_of(question: &DocumentQuestion) -> String {
+    let options = question.options.iter().map(|o| o.label.as_str());
+    let words: Vec<&str> = [question.text.as_str()]
+        .into_iter()
+        .chain(options)
+        .collect();
+    let sum = words.join("|").bytes().fold(0_u32, |sum, byte| {
+        sum.wrapping_mul(31).wrapping_add(byte.into())
+    });
+    format!("{sum:08x}")
+}
+
+impl MockClient {
+    /// A demo where the document of an agent asks what the agent asks in the conversation too.
+    pub fn with_a_question_asked_twice(self) -> Self {
+        let mut state = self.lock();
+        let mut decisions = state.decisions.iter();
+        let (task, text, options) = decisions
+            .find_map(|decision| match &decision.body {
+                DecisionBody::Question { text, options }
+                    if decision.id.as_str() == "req-question" =>
+                {
+                    Some((decision.task.clone(), text.clone(), options.clone()))
+                }
+                _ => None,
+            })
+            .expect("a question of the demo");
+        let ids = options.iter().enumerate();
+        let options: Vec<Value> = ids
+            .map(|(place, label)| json!({ "id": format!("o{place}"), "label": label }))
+            .collect();
+        let fields = json!({
+            "name": "plan", "kind": "plan", "title": "Plan de l'export",
+            "summary": "Une question avant de commencer.", "text": "# Plan de l'export",
+            "questions": [{ "id": "q1", "text": text, "options": options, "version": 1,
+                            "asked_at": at(5) }],
+        });
+        let (task, mut written) = document(task.as_str(), 5, fields);
+        for asked in &mut written.questions {
+            asked.mark = Some(mark_of(&asked.question));
+        }
+        state.board.add_document(task, written);
+        drop(state);
+        self
+    }
+}
+
 impl Results {
     /// `big`: the documents of [`BIG_TASK`], completed here.
     pub(super) fn new(big: &mut [DocumentDetail]) -> Self {
         let mut old = Vec::new();
-        for document in big {
+        for document in &mut *big {
             match document.summary.name.as_str() {
                 "audit-performance" => {
                     old.push(first_audit(document));
@@ -178,8 +227,13 @@ impl Results {
                 _ => {}
             }
         }
+        let mut documents = sample_results();
+        let own = documents.iter_mut().map(|(_, document)| document);
+        for asked in own.chain(big).flat_map(|d| &mut d.questions) {
+            asked.mark = Some(mark_of(&asked.question));
+        }
         Self {
-            documents: sample_results(),
+            documents,
             old,
             notes: vec![(BIG_TASK.into(), sample_note())],
             orphans: ["notes/reprises.md", "notes/signature-du-webhook.md"]

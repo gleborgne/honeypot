@@ -421,6 +421,22 @@ impl ResultsClient for MockClient {
         self.document(task, document)
     }
 
+    fn answer_question_seen(
+        &self,
+        task: &TaskId,
+        document: &str,
+        (question, mark): (&str, Option<&str>),
+        reply: &QuestionReply,
+    ) -> ClientResult<DocumentDetail> {
+        let known = self.document(task, document)?;
+        let mut asked = known.questions.iter();
+        let other = asked.any(|q| q.question.id == question && q.mark.as_deref() != mark);
+        if mark.is_some() && other {
+            return Err(refused("question_changed", "it says something else"));
+        }
+        self.answer_question(task, document, question, reply)
+    }
+
     fn react(&self, task: &TaskId, document: &str, reaction: &Reaction) -> ClientResult<Reacted> {
         let shown = {
             let s = self.lock();

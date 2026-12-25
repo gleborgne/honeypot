@@ -312,6 +312,7 @@ export const diff: DiffView = {
 };
 
 export const asked: QuestionView = {
+  mark: 'mark-1',
   document: 'plan.md',
   id: 'q1',
   title: 'To decide',
@@ -362,6 +363,7 @@ export const oldDocument: DocumentView = {
 };
 
 export const compared: CompareView = {
+  version: 2,
   document: 'The plan',
   text: 'Version 2, compared with version 1',
   title: 'What changed',

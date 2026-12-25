@@ -99,11 +99,20 @@ async fn a_document_is_read_version_after_version() {
 #[tokio::test]
 async fn a_question_of_a_document_is_answered_and_changed() {
     let phone = Phone::on(MockClient::new()).await;
-    phone.write(SECOND, json!({ "option": "2-5" })).await;
+    let cards = phone.read(AUDIT).await["decide"]["cards"].take();
+    let mut cards = cards.as_array().expect("cards").iter();
+    let mark = &cards.find(|card| card["id"] == "q2").expect("q2")["mark"];
+    let shown = |mut body: Value| {
+        body["mark"] = mark.clone();
+        body
+    };
+    phone.write(SECOND, shown(json!({ "option": "2-5" }))).await;
     let cards = phone.read(AUDIT).await["decide"]["cards"].take();
     assert!(texts(&cards, "id").contains(&"q2"));
     assert!((cards.as_array().expect("cards").iter()).all(|card| card["answered"].is_object()));
-    phone.write(SECOND, json!({ "text": " 3 secondes " })).await;
+    phone
+        .write(SECOND, shown(json!({ "text": " 3 secondes " })))
+        .await;
     let asked = phone.pc.task_questions(&"t-vague".into()).expect("asked");
     let second = asked.iter().find(|q| q.asked.question.id == "q2");
     let answer = second.expect("q2").asked.answer.clone().expect("answered");
@@ -120,7 +129,10 @@ async fn a_question_of_a_document_is_answered_and_changed() {
         ),
         (json!({ "text": "x".repeat(70_000) }), (413, "too_large")),
     ] {
-        assert_eq!(phone.refused(SECOND, body).await, (why.0, why.1.into()));
+        assert_eq!(
+            phone.refused(SECOND, shown(body)).await,
+            (why.0, why.1.into())
+        );
     }
 }
 

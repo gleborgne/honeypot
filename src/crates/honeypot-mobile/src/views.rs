@@ -18,6 +18,7 @@ pub(crate) mod points_writes;
 pub(crate) mod request;
 pub(crate) mod review;
 pub(crate) mod review_writes;
+mod same_question;
 pub(crate) mod story;
 pub(crate) mod task;
 pub(crate) mod team;

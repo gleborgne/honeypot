@@ -43,8 +43,8 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/requests/{id}/review` | → `GuidedView`, the guided review, when `RequestView.guided` |
 | `GET /api/requests/{id}/review/diff/{what}` | → `DiffView`, what one request (its point) or one part (`core`, `tests`, `generated`) changed |
 | `POST /api/requests/{id}/review/draft` | `GuidedDraftBody` → `GuidedSaved`, keeps the message of the corrections in the draft of the review |
-| `POST /api/requests/{id}/review/approve` | `GuidedApproveBody` → `GuidedAnswer` (`done` or `refused` with its ways out) |
-| `POST /api/requests/{id}/review/corrections` | `GuidedCorrectionsBody` → `GuidedAnswer` |
+| `POST /api/requests/{id}/review/approve` | `GuidedApproveBody` → `GuidedAnswer` (`done` or `refused` with its ways out); `seen` and `documents` are those that were shown |
+| `POST /api/requests/{id}/review/corrections` | `GuidedCorrectionsBody` → `GuidedAnswer`, the same |
 | `GET /api/tasks/{id}` | → `TaskView` |
 | `POST /api/tasks/{id}/opened` | → 204, what is new in this task was seen |
 | `GET /api/tasks/{id}/branches` | → `BranchesView`, what git says of the task; apart, because git is slow |
@@ -53,19 +53,19 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/documents/{name}` | → `DocumentView`, its newest version |
 | `GET /api/tasks/{id}/documents/{name}/versions/{version}` | → `DocumentView`, that version: no question, no gesture |
 | `POST /api/tasks/{id}/documents/{name}/read/{version}` | → 204, someone read this version |
-| `GET /api/tasks/{id}/documents/{name}/compare/{version}` | → `CompareView`, what changed from that version to the newest |
-| `POST /api/tasks/{id}/documents/{name}/explain/{version}` | → `ExplainedView`, the same in the words of the concierge |
-| `POST /api/tasks/{id}/documents/{name}/questions/{question}/answer` | `QuestionAnswerBody` (`option` or `text`) → 204 |
+| `GET /api/tasks/{id}/documents/{name}/compare/{version}` | → `CompareView`, what changed from that version to the newest, whose number is `version` |
+| `POST /api/tasks/{id}/documents/{name}/explain/{version}` | → `ExplainedView`, the same in the words of the concierge; about `version` only |
+| `POST /api/tasks/{id}/documents/{name}/questions/{question}/answer` | `QuestionAnswerBody` (`option` or `text`, and the `mark` of the question that was shown) → 204; 409 `question_changed` when it is another one now |
 | `POST /api/tasks/{id}/documents/{name}/react` | `ReactBody` → `ReactedView`, a note, a question, a remark or a point about a passage |
 | `POST /api/tasks/{id}/reactions/undo` | `MadeView` → 204, takes that back |
 | `GET /api/points` | → `ToCheckView`, the points to check across the tasks |
 | `GET /api/tasks/{id}/points` | → `PointsView`, the points of a task by group, the private ones apart |
 | `POST /api/tasks/{id}/points` | `NewPointBody` → `PointDoneView`, notes a point, shared or private |
 | `GET /api/tasks/{id}/points/{point}` | → `PointPageView`, one point with its rounds; `{point}` is its id, not its number |
-| `POST /api/tasks/{id}/points/{point}/judge` | `JudgePointBody` → `PointDoneView`, "good" or "to do again" |
-| `POST /api/tasks/{id}/points/{point}/act` | `ActPointBody` → `PointDoneView`, drop, restore, delete |
+| `POST /api/tasks/{id}/points/{point}/judge` | `JudgePointBody` → `PointDoneView`, "good" or "to do again"; `request`: the review its button is on |
+| `POST /api/tasks/{id}/points/{point}/act` | `ActPointBody` → `PointDoneView`, drop, restore, delete; `request`: the same |
 | `POST /api/tasks/{id}/points/{point}/edit` | `EditPointBody` → 204 |
-| `GET /api/tasks/{id}/points/band/{ids}` | → `PointBandAnswer`, what the button says for the ticked points (`ids` joined by `-`) |
+| `POST /api/tasks/{id}/points/band` | `PointBandBody` → `PointBandAnswer`, what the button says for the ticked points; writes nothing, and is a `POST` because the ids have no limit |
 | `POST /api/tasks/{id}/points/send` | `SendPointsBody` → `PointDoneView` |
 | `POST /api/tasks/{id}/points/task` | `PointsToTaskBody` → `PointsMovedView`, a new task with these points |
 | `POST /api/tasks/{id}/points/undo` | `PointUndoCall` → 204 |
@@ -199,7 +199,7 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   - A passage is selected with the selection of the phone itself, or picked in a list ("React to a passage"). Then come
     the gestures, and a sheet to write in. What was written stays when the sheet closes or the sending fails, and the
     same `key` is sent again. It can be taken back for 8 s, unless it already left.
-  - The concierge is asked to explain a comparison once, when it opens, and to tell what happened only by a button.
+  - The concierge is asked to explain a comparison once for each version compared, and to tell what happened only by a button.
 - `#/tasks/<id>/points`: the points of a task by group, the private ones last. `…/points/<id>`: one point;
   `…/points/private/<id>`: a private one. `#/only/points_to_check`: the points to check, task by task.
   - The words, the groups and the counts are those of `honeypot_view::points`, as on the PC.
@@ -256,6 +256,12 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
 - Code: an answer to a review, or to a question of the recipe, sends back the `seen` it was shown. The engine compares
   it while it holds the answer, and also checks that the run still waits at that gate: otherwise 409 `code_changed`.
   Changes that cannot be read cannot be approved.
+- An answer carries what was on the screen, never what was read since: the page remembers the first `seen` and the first
+  `documents` it showed of a review, and changes them only when the person opens the changes again or says to send anyway.
+  The `mark` of a question is the one of the text that was being answered.
+- A question of a document and one of the conversation are the same only when an agent asked it there
+  (`views/same_question.rs`). A review, a permission, a failure or a gate of the recipe never takes the words given to
+  a document.
 - An answer to a gate and an agent of the run that goes back to work exclude each other: whichever comes second sees
   what the first one did.
 - Changes the person made by hand are listed in the review. When a refusal puts them aside, it needs `confirmed`: all

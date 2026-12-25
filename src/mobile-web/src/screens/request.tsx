@@ -24,6 +24,7 @@ import { failure } from './failure';
 import { Report } from './logbook';
 import { HandEdits, Permission, Plan, Question, Review } from './request-parts';
 import { ReviewSummary } from './review';
+import { CodeMoved } from './review-shared';
 
 /** The order "Handle all" goes through, kept while the Board changes under it. */
 let queue: string[] = [];
@@ -233,16 +234,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
               </Notice>
             ) : null}
             {changed ? (
-              <>
-                <Notice tone="danger" icon="triangle-alert">
-                  {t('request.code_changed')}
-                </Notice>
-                <a className="row-card" href={href('requests', id, 'diff')}>
-                  <Icon name="file-text" />
-                  <span className="grow">{t('task.changes')}</span>
-                  <Icon name="chevron-right" size={18} />
-                </a>
-              </>
+              <CodeMoved id={id} />
             ) : null}
             <div className="buttons">
               {view.choices.map((choice) => (

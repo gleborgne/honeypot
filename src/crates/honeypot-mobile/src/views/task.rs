@@ -16,6 +16,7 @@ use honeypot_view::viewmodel::{
 use super::board::project_of;
 use super::glance;
 use super::logbook::{self, Known};
+use super::same_question;
 use crate::caller::{Pc, is_name};
 use crate::dto::{
     AskView, BranchesView, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind,
@@ -50,7 +51,8 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         false => None,
     };
     let asked_too = |ask: &AskView| {
-        let mut requests = logbook::questions(waits).filter_map(|card| card.request.as_ref());
+        let twin = |text: &str| same_question::in_conversation(&known.thread, text);
+        let mut requests = logbook::questions(waits).filter_map(|card| twin(&card.text));
         requests.any(|request| request.as_str() == ask.card.id)
     };
     Ok(TaskView {

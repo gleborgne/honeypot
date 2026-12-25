@@ -59,7 +59,7 @@ impl Read {
             guide,
             code,
             verdict,
-            documents: BTreeMap::new(),
+            documents: model::known_documents(None, pc.documents(&decision.task))?,
             decision,
         })
     }
@@ -207,6 +207,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<GuidedView> {
             revision: revision(read.draft.revision),
         },
         seen: read.code.revision(),
+        documents: read.documents.clone(),
         held,
         unreadable,
         confirm_approve: confirm(AnswerKind::Approve),
@@ -269,6 +270,25 @@ fn criterion(read: &Read, row: CriterionRow) -> GuidedCriterion {
         points,
         open,
     }
+}
+
+/// What the screen of one request of a review offers now: neither its buttons nor their rights are
+/// those of the list of the points.
+pub(super) fn offered(
+    pc: &Pc<'_>,
+    id: &RequestId,
+    task: &TaskId,
+    point: u64,
+) -> Answer<Vec<PointGesture>> {
+    let read = Read::of(pc, id)?;
+    if read.decision.task != *task {
+        return Err(Refusal::not_found());
+    }
+    let mut writing = read.writing();
+    writing.select(Selected::Request(point));
+    let open = model::open_request(&read.review(&writing, pc.now));
+    let gestures = open.into_iter().flat_map(|open| [open.main, open.menu]);
+    Ok(gestures.flatten().map(|gesture| gesture.kind).collect())
 }
 
 /// The screen of one request.

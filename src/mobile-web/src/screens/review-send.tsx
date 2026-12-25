@@ -15,6 +15,7 @@ import type { GuidedView } from '../api/types/GuidedView';
 import type { GuidedWay } from '../api/types/GuidedWay';
 import { useWords } from '../i18n/strings';
 import { flush, keepMine, message, sent, takeOther, write, type Message } from '../state/review-message';
+import { reviewChanged, showCode, shownOf } from '../state/request-memory';
 import { refresh } from '../state/resource';
 import { go, href } from '../state/router';
 import { useStore } from '../state/store';
@@ -23,6 +24,7 @@ import { Icon, type IconName } from '../ui/icons';
 import { useOnline } from '../ui/layout';
 import { Sheet, useConfirm, type ConfirmSpec } from '../ui/sheet';
 import { failure } from './failure';
+import { CodeMoved } from './review-shared';
 
 /** What was asked, so that "send anyway" and "retry" ask the same again. */
 type Asked = { what: 'corrections' } | { what: 'approve'; open: GuidedChoice | null };
@@ -168,7 +170,8 @@ function CorrectionsSheet({ view, written, edit, off, busy, above, send, onClose
   );
 }
 
-export function useAnswer(id: string, view: GuidedView, fresh: boolean): { foot: ReactNode; sheets: ReactNode; done: GuidedDone | null } {
+/** `changed`: the code is no longer the one that was shown. */
+export function useAnswer(id: string, view: GuidedView, fresh: boolean, changed: boolean): { foot: ReactNode; sheets: ReactNode; done: GuidedDone | null } {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
@@ -209,7 +212,8 @@ export function useAnswer(id: string, view: GuidedView, fresh: boolean): { foot:
       // The save still on its way goes first: else the PC refuses the answer because of it.
       if (!(await flush(id))) return;
       const { text, revision } = message(id).get();
-      const body = { seen: shown.seen, revision, message: text, confirmed: ask !== null };
+      // What was shown, not what was read since: the PC says when the code moved, with the ways out.
+      const body = { ...shownOf(id), revision, message: text, confirmed: ask !== null };
       const of = JSON.stringify([asked, body]);
       if (key.current.of !== of) key.current = { of, key: newKey() };
       const answer: GuidedAnswer =
@@ -260,10 +264,21 @@ export function useAnswer(id: string, view: GuidedView, fresh: boolean): { foot:
       case 'keep_mine':
         return void again((now) => keepMine(id, now.draft));
       case 'look':
+        setSheet(null);
+        // The same code: what changed is on this screen, which is read again.
+        return void again((now) => {
+          if (now.seen !== shownOf(id).seen) go(href('requests', id, 'diff'));
+        });
       case 'whole_code':
         setSheet(null);
         return go(href('requests', id, 'diff'));
       case 'send_anyway':
+        return void again((now) => {
+          // Said yes to, without looking: the answer is about this code from now on.
+          showCode(id, now.seen);
+          reviewChanged(id, now.seen, now.documents);
+          return send(asked, now);
+        });
       case 'retry':
         return void again((now) => send(asked, now));
       case 'write':
@@ -329,6 +344,7 @@ export function useAnswer(id: string, view: GuidedView, fresh: boolean): { foot:
             {view.held}
           </Notice>
         ) : null}
+        {changed && !refusal && sheet !== 'corrections' ? <CodeMoved id={id} /> : null}
         {sheet === 'corrections' ? null : above}
         {foot.text ? <p className="meta">{foot.text}</p> : null}
         <div className="buttons rv-foot">

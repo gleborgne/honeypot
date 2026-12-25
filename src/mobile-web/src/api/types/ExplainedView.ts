@@ -5,6 +5,10 @@
  */
 export type ExplainedView = { 
 /**
+ * The version it speaks of. Another one than [`CompareView::version`]: written meanwhile.
+ */
+version: number, 
+/**
  * Takes the place of [`CompareView::detail`].
  */
 detail: string, 

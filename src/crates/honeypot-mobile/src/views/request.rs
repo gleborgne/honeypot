@@ -16,7 +16,9 @@ use jiff::Timestamp;
 use super::logbook::report_view;
 use super::task::result_of;
 use super::waiting_code::WaitingCode;
-use super::{accept, board, effects, labelled, permission, review as guided, task, team};
+use super::{
+    accept, board, effects, labelled, permission, review as guided, same_question, task, team,
+};
 use crate::caller::Pc;
 use crate::dto::{
     AnswerBody, AnswerKind, Choice, Confirm, DiffView, FactKind, PlanPart, QuestionPart,
@@ -153,8 +155,20 @@ pub(crate) fn answer(pc: &Pc<'_>, id: &RequestId, body: AnswerBody) -> Answer<()
         AnswerKind::Skip => Reply::Skip.into(),
         AnswerKind::Abort => Reply::Abort.into(),
     };
+    if body.kind == AnswerKind::Reply && matches!(decision.body, DecisionBody::Question { .. }) {
+        same_question::answer_document(pc, &decision, &words)?;
+    }
     pc.answer_from(&pc.device, id, request)
         .map_err(|error| taken(pc, id, error))
+}
+
+/// The answer a document got, given to the agent that asks the same in the conversation. One that
+/// no longer waits has read it already.
+pub(super) fn reply(pc: &Pc<'_>, id: &RequestId, words: String) -> Answer<()> {
+    match pc.answer_from(&pc.device, id, Reply::Reply(words).into()) {
+        Err(error) if !is_gone(&error) => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 /// The changes the request is about: those of its own run, with the revision they were read at.
@@ -188,17 +202,20 @@ pub(super) fn unknown_or_answered(pc: &Pc<'_>, id: &RequestId) -> Refusal {
 
 /// The refusal of the service to an answer; someone else may have been faster.
 pub(super) fn taken(pc: &Pc<'_>, id: &RequestId, error: ClientError) -> Refusal {
-    let gone = match &error {
+    if is_gone(&error) {
+        unknown_or_answered(pc, id)
+    } else {
+        error.into()
+    }
+}
+
+fn is_gone(error: &ClientError) -> bool {
+    match error {
         ClientError::NotFound(_) => true,
         ClientError::Api { code, .. } => {
             matches!(code.as_str(), "unknown_request" | "already_answered")
         }
         _ => false,
-    };
-    if gone {
-        unknown_or_answered(pc, id)
-    } else {
-        error.into()
     }
 }
 

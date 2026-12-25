@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { BoardView } from '../api/types/BoardView';
 import { App } from '../app';
 import { boardLook, chooseLook } from '../state/board-look';
+import { refresh } from '../state/resource';
 import { draw, gateway, type Route } from './gateway';
 import * as sample from './samples';
 
@@ -75,6 +76,25 @@ describe('the compact list', () => {
     screen.getByText('npm test');
     screen.getByText('and 1 other request');
     await waitFor(() => expect(sent.some((call) => call.path === '/api/requests/r1/answer')).toBe(true));
+  });
+
+  it('asks the next request of a task afresh, once the first one is answered', async () => {
+    let board = quick;
+    const sent = open('#/', { 'GET /api/board': () => board });
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow' }));
+    await screen.findByText('Allowed, this time only.');
+    const [first, ...others] = quick.groups;
+    board = {
+      ...quick,
+      requests: [{ ...quick.requests[0]!, id: 'r7', command: 'npm run deploy' }],
+      groups: [{ ...first!, rows: first!.rows.map((row) => ({ ...row, request: 'r7' })) }, ...others],
+    };
+    await act(async () => refresh());
+    await screen.findByText('npm run deploy');
+    expect(screen.queryByText('Allowed, this time only.')).toBeNull();
+    // The buttons came back under the same finger: a tap right now is not for them.
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    expect(sent.some((call) => call.path === '/api/requests/r7/answer')).toBe(false);
   });
 
   it('gives no button for what must be read first: the line opens the task', async () => {

@@ -1,6 +1,8 @@
 //! The guided review of a phone: the summary, one screen per request and per part of the rest of
 //! the code, then the decision. Every word, order and right comes from `honeypot_view::review`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -34,6 +36,9 @@ pub struct GuidedView {
     pub draft: GuidedDraft,
     /// The code shown here: an answer sends it back.
     pub seen: Option<String>,
+    /// The version of each document of the task at that moment: an answer sends them back.
+    #[ts(type = "Record<string, number>")]
+    pub documents: BTreeMap<String, u32>,
     /// Why nothing can be answered for now: an agent works again on the code.
     pub held: Option<String>,
     /// Why it cannot be approved: the PC cannot read the changes.
@@ -418,6 +423,10 @@ pub struct GuidedApproveBody {
     /// What becomes of the points still open.
     #[serde(default)]
     pub open: Option<GuidedChoice>,
+    /// `GuidedView::documents`, as it was on the screen.
+    #[serde(default)]
+    #[ts(type = "Record<string, number>")]
+    pub documents: BTreeMap<String, u32>,
     #[serde(default)]
     pub confirmed: bool,
 }
@@ -433,6 +442,10 @@ pub struct GuidedCorrectionsBody {
     pub revision: u32,
     #[serde(default)]
     pub message: String,
+    /// `GuidedView::documents`, as it was on the screen.
+    #[serde(default)]
+    #[ts(type = "Record<string, number>")]
+    pub documents: BTreeMap<String, u32>,
     #[serde(default)]
     pub confirmed: bool,
 }

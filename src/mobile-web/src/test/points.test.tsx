@@ -74,9 +74,7 @@ describe('ticked points', () => {
     const band = { ids: [1, 2], detail: 'Two points', button: 'Send 2 points', way: { kind: 'next' }, other: 'Other', choices: [], to_task: null };
     const sent = open('#/tasks/t1/points', {
       [`GET ${LIST}`]: () => list(rows),
-      [`GET ${LIST}/band/1`]: { band: { ...band, ids: [1], button: 'Send point 1' } },
-      [`GET ${LIST}/band/1-2`]: { band },
-      [`GET ${LIST}/band/2`]: { band: { ...band, ids: [2], button: 'Send point 2' } },
+      [`POST ${LIST}/band`]: (body: { ids: number[] }) => ({ band: body.ids.length === 2 ? band : { ...band, ids: body.ids, button: `Send point ${body.ids[0]}` } }),
     });
     // Ticked last first: the ids are asked in order.
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Send point 2' }));
@@ -85,7 +83,38 @@ describe('ticked points', () => {
     rows = [row(1, { tick: null }), row(2)];
     await act(async () => refresh());
     await screen.findByRole('button', { name: 'Send point 2' });
-    expect(sent.some((call) => call.path === `${LIST}/band/2-1`)).toBe(false);
+    const asked = sent.filter((call) => call.path === `${LIST}/band`).map((call) => call.body);
+    expect(asked.slice(0, 2)).toEqual([{ ids: [2] }, { ids: [1, 2] }]);
+    expect(asked.at(-1)).toEqual({ ids: [2] });
+  });
+
+  it('says why the words of the band cannot be read, and asks again', async () => {
+    let fails = true;
+    const band = { ids: [1], detail: 'One point', button: 'Send point 1', way: { kind: 'next' }, other: 'Other', choices: [], to_task: null };
+    open('#/tasks/t1/points', {
+      [`GET ${LIST}`]: list([row(1)]),
+      [`POST ${LIST}/band`]: () => (fails ? [409, { error: { code: 'pc', message: 'These points cannot leave.', answered: null } }] : { band }),
+    });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Send point 1' }));
+    await screen.findByText('These points cannot leave.');
+    fails = false;
+    tap('Try again');
+    await screen.findByRole('button', { name: 'Send point 1' });
+    expect(screen.queryByText('These points cannot leave.')).toBeNull();
+  });
+
+  it('forgets the band of a selection that is over', async () => {
+    let of = 'first';
+    const band = (ids: number[]) => ({ ids, detail: `${of} words`, button: 'Send', way: { kind: 'next' }, other: 'Other', choices: [], to_task: null });
+    open('#/tasks/t1/points', { [`GET ${LIST}`]: list([row(1), row(2)]), [`POST ${LIST}/band`]: (body: { ids: number[] }) => ({ band: band(body.ids) }) });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Send point 1' }));
+    await screen.findByText('first words');
+    of = 'second';
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Send point 2' }));
+    await screen.findByText('second words');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Send point 2' }));
+    // Not read again yet: the words of the last band, never those kept from before.
+    expect(screen.queryByText('first words')).toBeNull();
   });
 });
 

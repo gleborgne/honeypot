@@ -7,4 +7,8 @@ export type QuestionAnswerBody = {
 /**
  * The id of a choice.
  */
-option?: string, text?: string, };
+option?: string, text?: string, 
+/**
+ * `QuestionView::mark`: the question the human read.
+ */
+mark?: string, };

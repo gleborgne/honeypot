@@ -12,4 +12,8 @@ revision: number, message: string,
 /**
  * What becomes of the points still open.
  */
-open: GuidedChoice | null, confirmed: boolean, };
+open: GuidedChoice | null, 
+/**
+ * `GuidedView::documents`, as it was on the screen.
+ */
+documents: Record<string, number>, confirmed: boolean, };

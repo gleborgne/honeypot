@@ -41,7 +41,7 @@ const routes: Record<string, Route> = {
   [`GET ${PLAN}`]: sample.document,
   [`GET ${PLAN}/versions/1`]: sample.oldDocument,
   [`GET ${PLAN}/compare/1`]: sample.compared,
-  [`POST ${PLAN}/explain/1`]: { detail: 'Written by the concierge. 1 passage changed.', text: 'The reader comes first.' },
+  [`POST ${PLAN}/explain/1`]: { version: 2, detail: 'Written by the concierge. 1 passage changed.', text: 'The reader comes first.' },
   [`POST ${PLAN}/react`]: sample.reacted,
   'POST /api/story': { text: 'The menu [is done](#/tasks/t2).', author: 'Written by the concierge', again: 'Write it again', close: 'Close' },
   'GET /api/session': { device_name: 'iPhone', secure: false, version: '0.2.0' },
@@ -119,7 +119,7 @@ describe('a question of a document', () => {
   it('is answered with a choice, from the task', async () => {
     const { sent } = open('#/tasks/t1');
     fireEvent.click(await screen.findByRole('button', { name: /^Keep/ }));
-    await waitFor(() => expect(posts(sent, ANSWER).map((call) => call.body)).toEqual([{ option: 'keep' }]));
+    await waitFor(() => expect(posts(sent, ANSWER).map((call) => call.body)).toEqual([{ option: 'keep', mark: 'mark-1' }]));
   });
 
   it('is answered in own words, kept when the sending fails', async () => {
@@ -137,7 +137,7 @@ describe('a question of a document', () => {
     await waitFor(() => expect(sheet().getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(false));
     fireEvent.click(sheet().getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(posts(sent, ANSWER).at(-1)?.body).toEqual({ text: 'Ask the users' });
+    expect(posts(sent, ANSWER).at(-1)?.body).toEqual({ text: 'Ask the users', mark: 'mark-1' });
   });
 
   it('can be changed until an agent read the answer', async () => {
@@ -148,7 +148,7 @@ describe('a question of a document', () => {
     const { sent, view } = open('#/tasks/t1', { 'GET /api/tasks/t1': answered('Change') });
     fireEvent.click(await screen.findByRole('button', { name: /^Change/ }));
     fireEvent.click(button('Remove'));
-    await waitFor(() => expect(posts(sent, ANSWER).map((call) => call.body)).toEqual([{ option: 'remove' }]));
+    await waitFor(() => expect(posts(sent, ANSWER).map((call) => call.body)).toEqual([{ option: 'remove', mark: 'mark-1' }]));
     view.unmount();
     open('#/tasks/t1', { 'GET /api/tasks/t1': answered(null) });
     await screen.findByText('You said "Keep"');

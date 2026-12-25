@@ -297,12 +297,10 @@ pub(super) fn is_code(place: &PlaceWords) -> bool {
 }
 
 /// The band under the list, for the points ticked on the phone.
-pub(crate) fn band(pc: &Pc<'_>, id: &TaskId, ticked: &str) -> Answer<PointBandAnswer> {
+pub(crate) fn band(pc: &Pc<'_>, id: &TaskId, ticked: &[u64]) -> Answer<PointBandAnswer> {
     let task = task_of(pc, id)?;
-    let ticked = (ticked.split('-').map(str::parse))
-        .collect::<Result<_, _>>()
-        .map_err(|_| Refusal::not_found())?;
     let route = pc.points_route(id)?;
+    let ticked = ticked.iter().copied().collect();
     let band = model::band(&task, &ticked, route.as_ref()).map(|band| PointBandView {
         to_task: model::to_task_form(&task, &band.ids).map(|form| PointToTaskView {
             title: form.title,
@@ -418,14 +416,21 @@ fn row(row: &PointRow, mark: PointMark) -> PointRowView {
     }
 }
 
-/// The first line of a request is its title; under it, only what the title does not say.
+/// The most a title shows of a line, as `model::title` cuts it.
+const TITLE: usize = 400;
+
+/// The first line of a request is its title; under it, only what the title does not say. A line
+/// the title cuts, or whose links it leaves out, is under it whole.
 fn headed(words: &str, whole: &str) -> (String, String) {
     let words = words.trim();
     let (first, rest) = words.split_once('\n').unwrap_or((words, ""));
     if first.is_empty() || first.starts_with("```") {
         return (model::title(whole), words.to_owned());
     }
-    (model::title(first), rest.trim().to_owned())
+    let title = model::title(first);
+    let short = title.chars().count() >= TITLE || first.contains("](");
+    let under = if short { words } else { rest.trim() };
+    (title, under.to_owned())
 }
 
 #[cfg(test)]
@@ -441,5 +446,18 @@ mod tests {
             said("The menu stays open", "It must close when I choose.")
         );
         assert_eq!(headed("One line", "One line"), said("One line", ""));
+    }
+
+    #[test]
+    fn a_first_line_too_long_for_a_title_is_read_whole_under_it() {
+        let long = format!(
+            "{}. Never delete the old rows.",
+            "Move every row ".repeat(40)
+        );
+        let (title, text) = headed(&long, &long);
+        assert!(!title.contains("Never delete"), "{title}");
+        assert_eq!(text, long);
+        let linked = "See [the page](https://example.org/a)";
+        assert_eq!(headed(linked, linked).1, linked);
     }
 }

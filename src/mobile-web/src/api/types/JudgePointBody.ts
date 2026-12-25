@@ -16,4 +16,8 @@ images: Array<ImageBody>,
 /**
  * The code on the screen, from a guided review: what was judged.
  */
-seen: string | null, };
+seen: string | null, 
+/**
+ * The guided review the button is on. `None`: the page of the point.
+ */
+request: string | null, };

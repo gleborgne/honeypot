@@ -1,11 +1,12 @@
 //! A document of a task: read, compared, answered, and what the human does with a passage of it.
 
 use axum::http::StatusCode;
+use honeypot_client::ClientError;
 use honeypot_client::board::DocumentDetail;
 use honeypot_client::results::{Made, QuestionReply, ReactionKind};
+use honeypot_core::TaskId;
 use honeypot_core::document::AgentRef;
 use honeypot_core::projection::ResultTarget;
-use honeypot_core::{RequestId, TaskId};
 use honeypot_view::documents::{
     self as model, Compared, ComparedPart, WordChange, compare, comparing, confirmed, gesture_form,
     gestures, header, top_box, version_lines,
@@ -13,12 +14,12 @@ use honeypot_view::documents::{
 
 use super::links::document_text;
 use super::logbook::{Known, or_nothing, question_view, questions};
-use super::request;
+use super::{request, same_question};
 use crate::caller::Pc;
 use crate::dto::{
-    AnswerBody, AnswerKind, CompareView, ComparedView, DocumentView, ExplainedView, GestureKind,
-    GestureView, MadeView, OldVersionView, QuestionAnswerBody, ReactBody, ReactedView,
-    SinceReadView, TitledText, ToDecideView, VersionLineView, WordChangeView, WordView,
+    CompareView, ComparedView, DocumentView, ExplainedView, GestureKind, GestureView, MadeView,
+    OldVersionView, QuestionAnswerBody, ReactBody, ReactedView, SinceReadView, TitledText,
+    ToDecideView, VersionLineView, WordChangeView, WordView,
 };
 use crate::refusal::{Answer, Refusal};
 
@@ -155,6 +156,7 @@ pub(crate) fn compared(pc: &Pc<'_>, id: &TaskId, name: &str, from: u32) -> Answe
     let newest = header(&detail, &[], None, false, pc.now).version;
     let safe = |text: &str| document_text(id, name, &names, text);
     Ok(CompareView {
+        version: detail.summary.version,
         document: detail.summary.title.clone(),
         text: format!("{newest}, {}", words.text),
         title: words.title,
@@ -192,6 +194,7 @@ pub(crate) fn explained(pc: &Pc<'_>, id: &TaskId, name: &str, from: u32) -> Answ
     let said = or_nothing(pc.explain_versions(id, name, from, detail.summary.version))?;
     let words = comparing(&detail, from, &compared, said.as_deref());
     Ok(ExplainedView {
+        version: detail.summary.version,
         detail: words.detail,
         text: words.explained,
     })
@@ -216,6 +219,12 @@ pub(crate) fn answer(
     let asked = (detail.questions.iter())
         .find(|asked| asked.question.id == question)
         .ok_or_else(Refusal::not_found)?;
+    // The words of a choice are those of the question the human read: never those of another one.
+    if asked.mark.is_some() && body.mark != asked.mark {
+        let code = "question_changed".to_owned();
+        let message = String::new();
+        return Err(ClientError::Api { code, message }.into());
+    }
     let written = body.text.as_deref().map(str::trim);
     let (reply, words) = match (body.option, written) {
         (Some(option), None) => {
@@ -227,33 +236,13 @@ pub(crate) fn answer(
         (None, Some(text)) => (QuestionReply::Text(text.to_owned()), text.to_owned()),
         (Some(_), Some(_)) => return Err(Refusal::bad_request()),
     };
-    let twin = known.page(pc, id, |_, waits| {
-        let card = questions(waits).find(|card| card.document == name && card.id == question);
-        Ok(card.and_then(|card| card.request.clone()))
-    })?;
-    answer_both(pc, id, (name, question), (&reply, words), twin.as_ref())
-}
-
-/// The document first: when the conversation then refuses, its own card still asks.
-fn answer_both(
-    pc: &Pc<'_>,
-    id: &TaskId,
-    (name, question): (&str, &str),
-    (reply, words): (&QuestionReply, String),
-    twin: Option<&RequestId>,
-) -> Answer<()> {
-    pc.answer_question(id, name, question, reply)?;
-    let Some(request) = twin else {
-        return Ok(());
-    };
-    let seen = request::view(pc, request)?.question.and_then(|q| q.seen);
-    let body = AnswerBody {
-        kind: AnswerKind::Reply,
-        text: Some(words),
-        confirmed: false,
-        seen,
-    };
-    request::answer(pc, request, body)
+    let twin = same_question::in_conversation(&known.thread, &asked.question.text);
+    pc.answer_question_seen(id, name, (question, body.mark.as_deref()), &reply)?;
+    // The document first: when the conversation then refuses, its own card still asks.
+    match twin {
+        Some(request) => request::reply(pc, &request, words),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn react(pc: &Pc<'_>, id: &TaskId, name: &str, body: &ReactBody) -> Answer<ReactedView> {
@@ -303,41 +292,4 @@ pub(crate) fn undo(pc: &Pc<'_>, id: &TaskId, made: MadeView) -> Answer<()> {
 fn shown_kind(kind: ReactionKind) -> GestureKind {
     let known = KINDS.iter().find(|(known, _)| *known == kind);
     known.map_or(GestureKind::Note, |(_, shown)| *shown)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use honeypot_client::ServiceClient;
-    use honeypot_client::mock::MockClient;
-    use honeypot_client::results::ResultsClient;
-    use honeypot_core::answered::DeviceRef;
-
-    #[test]
-    fn one_answer_goes_to_the_document_and_to_the_conversation() {
-        let client = MockClient::new();
-        let free = || Ok(());
-        let device = DeviceRef {
-            id: "d".into(),
-            name: "Phone".into(),
-        };
-        let pc = Pc::new(&client, &free, device);
-        let id: TaskId = "t-schema".into();
-        let asked = client.inbox().expect("inbox");
-        let waits = |id: &RequestId| {
-            let inbox = client.inbox().expect("inbox");
-            inbox.iter().any(|decision| decision.id == *id)
-        };
-        let is_question = |d: &&honeypot_client::Decision| {
-            matches!(d.body, honeypot_client::DecisionBody::Question { .. })
-        };
-        let request = asked.iter().find(is_question).expect("a question");
-        let reply = QuestionReply::Option("oui".into());
-        let given = (&reply, "Oui".to_owned());
-        answer_both(&pc, &id, ("plan", "q1"), given, Some(&request.id)).expect("answered");
-        assert!(!waits(&request.id));
-        let detail = client.task_questions(&id).expect("questions");
-        let answer = detail[0].asked.answer.as_ref().expect("an answer");
-        assert_eq!(answer.option.as_deref(), Some("oui"));
-    }
 }
