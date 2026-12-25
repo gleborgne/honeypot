@@ -22,6 +22,21 @@ const STEP: Record<StepState, { icon: IconName; tone: 'ok' | 'run' | 'muted' | '
   failed: { icon: 'triangle-alert', tone: 'danger' },
 };
 
+/** Read apart: git takes its time, and the rest of the task does not wait for it. */
+function Branches({ id }: { id: string }) {
+  const { t } = useWords();
+  const text = useResource(`branches:${id}`, () => api.branches(id)).data?.text;
+  if (!text) return null;
+  return (
+    <p className="with-icon subtle">
+      <Icon name="git-branch" size={18} />
+      <span>
+        {text}. {t('task.branches_note')}
+      </span>
+    </p>
+  );
+}
+
 function Standing({ task }: { task: TaskView }) {
   const { t } = useWords();
   return (
@@ -80,14 +95,7 @@ function Standing({ task }: { task: TaskView }) {
         <span className="grow">{t('task.changes')}</span>
         <Icon name="chevron-right" size={18} />
       </a>
-      {task.branches ? (
-        <p className="with-icon subtle">
-          <Icon name="git-branch" size={18} />
-          <span>
-            {task.branches}. {t('task.branches_note')}
-          </span>
-        </p>
-      ) : null}
+      <Branches id={task.id} />
       {task.description ? (
         <section className="section">
           <h2 className="group-title">{t('task.description')}</h2>

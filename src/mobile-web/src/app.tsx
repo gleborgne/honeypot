@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { api } from './api/client';
-import { deviceKey, Unreachable } from './api/http';
+import { Busy, deviceKey, Unreachable } from './api/http';
 import { useWords } from './i18n/strings';
 import { Live, type SocketLike } from './live/socket';
 import { markPaired, markUnpaired, pairing, wasPaired } from './state/connection';
@@ -107,7 +107,7 @@ function checkSession(): void {
   api.session().then(markPaired, (error: unknown) => {
     // A refused key is heard of by `onHttp`, which knows which key it was.
     // The PC is away: an already paired phone opens on its screens, which say so.
-    if (error instanceof Unreachable && wasPaired()) pairing.set('paired');
+    if ((error instanceof Unreachable || error instanceof Busy) && wasPaired()) pairing.set('paired');
   });
 }
 

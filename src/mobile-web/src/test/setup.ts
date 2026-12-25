@@ -1,5 +1,6 @@
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+import { patience } from '../api/http';
 import { forgetDrafts } from '../state/draft';
 import { connection, pairing } from '../state/connection';
 import { forgetRequests } from '../state/request-memory';
@@ -12,6 +13,8 @@ HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
 HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.open = false;
 };
+
+patience.retries = [0, 0];
 
 // jsdom has no `blob:` addresses, and Node's cannot take its blobs.
 URL.createObjectURL = () => 'blob:test';

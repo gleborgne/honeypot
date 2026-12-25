@@ -3,6 +3,7 @@
 import { get, post, setDeviceKey } from './http';
 import type { AnswerBody } from './types/AnswerBody';
 import type { BoardView } from './types/BoardView';
+import type { BranchesView } from './types/BranchesView';
 import type { ChatRow } from './types/ChatRow';
 import type { ChatView } from './types/ChatView';
 import type { ControlBody } from './types/ControlBody';
@@ -39,6 +40,7 @@ export const api = {
   requestDiff: (id: string) => get<DiffView>(`/api/requests/${enc(id)}/diff`),
   answer: (id: string, body: AnswerBody) => post(`/api/requests/${enc(id)}/answer`, body),
   task: (id: string) => get<TaskView>(`/api/tasks/${enc(id)}`),
+  branches: (id: string) => get<BranchesView>(`/api/tasks/${enc(id)}/branches`),
   thread: (id: string) => get<ThreadView>(`/api/tasks/${enc(id)}/thread`),
   taskMessage: (id: string, body: MessageBody) => post(`/api/tasks/${enc(id)}/messages`, body),
   document: (id: string, name: string) => get<DocumentView>(`/api/tasks/${enc(id)}/documents/${enc(name)}`),

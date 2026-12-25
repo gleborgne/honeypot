@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket};
 use honeypot_client::ServiceEvent;
@@ -20,6 +20,9 @@ pub(crate) const BUFFER: usize = 64;
 const PING: Duration = Duration::from_secs(25);
 /// Changes come in bursts: one message for all of them.
 const GATHER: Duration = Duration::from_millis(300);
+/// The least time between two messages: agents at work change something all the time, and a phone
+/// reads its whole screen again each time.
+const APART: Duration = Duration::from_millis(1_500);
 /// How often the thread checks that the gateway is still there.
 const LOOK: Duration = Duration::from_secs(1);
 /// A phone that takes nothing for this long is gone.
@@ -46,11 +49,13 @@ pub(crate) fn follow(gateway: &Arc<Inner>) {
                 else {
                     return;
                 };
-                while let Some(changed) = next(&events) {
+                let mut told = None;
+                while let Some(changed) = next(&events, told) {
                     let Some(gateway) = gateway.upgrade() else {
                         return;
                     };
                     if changed {
+                        told = Some(Instant::now());
                         let _ = gateway.live.send(Signal::Changed);
                     }
                 }
@@ -62,11 +67,12 @@ pub(crate) fn follow(gateway: &Arc<Inner>) {
     }
 }
 
-/// Did something change? `None`: the stream ended.
-fn next(events: &Receiver<ServiceEvent>) -> Option<bool> {
+/// Did something change since the phones were `told`? `None`: the stream ended.
+fn next(events: &Receiver<ServiceEvent>, told: Option<Instant>) -> Option<bool> {
     match events.recv_timeout(LOOK) {
         Ok(ServiceEvent::Changed | ServiceEvent::Connected) => {
-            std::thread::sleep(GATHER);
+            let rest = told.map_or(Duration::ZERO, |told| APART.saturating_sub(told.elapsed()));
+            std::thread::sleep(rest.max(GATHER));
             while events.try_recv().is_ok() {}
             Some(true)
         }

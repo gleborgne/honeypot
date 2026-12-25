@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 
 use super::http::{HttpClient, segment};
 use super::{
-    AnswerRequest, ChatSummary, ClientError, ClientResult, LaunchOptions, OutgoingMessage,
-    ServiceClient, api,
+    AnswerRequest, ChatSummary, ClientError, ClientResult, ExecutionView, LaunchOptions,
+    OutgoingMessage, ServiceClient, api,
 };
 use crate::board::Written;
 
@@ -86,6 +86,12 @@ pub trait RemoteClient: ServiceClient {
         task: &TaskId,
         message: OutgoingMessage,
     ) -> ClientResult<Written>;
+
+    /// [`ServiceClient::execution`] without what takes long to work out: its `diff_stats` and its
+    /// `lanes` are empty.
+    fn run(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
+        self.execution(task)
+    }
 
     /// The chats of a project, latest first.
     fn chat_activity(&self, project: &ProjectId) -> ClientResult<Vec<ChatActivity>> {
@@ -202,6 +208,15 @@ impl RemoteClient for HttpClient {
         message: OutgoingMessage,
     ) -> ClientResult<Written> {
         self.write_message(task, &signed(api::message_body(&message), device))
+    }
+
+    fn run(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
+        let detail = self.task_detail(task)?;
+        let Some(id) = detail.latest_execution else {
+            return Ok(None);
+        };
+        self.recorded_view(&detail.project, &id)
+            .map(|(_, view)| Some(view))
     }
 
     fn chat_activity(&self, project: &ProjectId) -> ClientResult<Vec<ChatActivity>> {

@@ -17,7 +17,7 @@ const refusal = (status: number, code: string) => [status, { error: { code, mess
 
 describe('http', () => {
   it('tells a refusal from a PC that does not answer', async () => {
-    gateway({ 'GET /api/a': refusal(409, 'already_answered'), 'GET /api/b': 'offline', 'GET /api/c': refusal(503, 'service_down') });
+    gateway({ 'GET /api/a': refusal(409, 'already_answered'), 'GET /api/b': 'offline', 'GET /api/c': refusal(503, 'service_down'), 'GET /api/session': 'offline' });
     await expect(get('/api/a')).rejects.toBeInstanceOf(ApiError);
     expect(connection.get().online).toBe(true);
     await expect(get('/api/b')).rejects.toBeInstanceOf(Unreachable);

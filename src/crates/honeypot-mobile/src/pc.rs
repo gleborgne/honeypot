@@ -108,7 +108,6 @@ reads! {
     fn counters() -> Counters;
     fn diff(execution: &ExecutionId) -> DiffData;
     fn document(task: &TaskId, name: &str) -> DocumentDetail;
-    fn execution(task: &TaskId) -> Option<ExecutionView>;
     fn inbox() -> Vec<Decision>;
     fn kanban() -> Vec<TaskCard>;
     fn launch_effects(project: &ProjectId) -> BTreeMap<String, LaunchEffects>;
@@ -117,6 +116,7 @@ reads! {
     fn projects() -> Vec<ProjectSummary>;
     fn review(task: &TaskId) -> ReviewView;
     fn review_code(execution: &ExecutionId) -> ReviewCode;
+    fn run(task: &TaskId) -> Option<ExecutionView>;
     fn sessions(execution: &ExecutionId) -> Vec<AgentSession>;
     fn task_agents(task: &TaskId) -> Vec<RunAgents>;
     fn task_fields(task: &TaskId) -> TaskFields;

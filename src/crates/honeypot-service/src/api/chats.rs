@@ -23,10 +23,10 @@ use honeypot_engine::messages::{SentMessage, SessionInfo};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::sessions::{Conversation, MessageBody, attachment_response};
+use super::sessions::{Conversation, MessageBody, Recorded, attachment_response};
 use super::{ApiJson, answered, project_id};
 use crate::AppState;
-use crate::core::Core;
+use crate::core::{Core, lock};
 use crate::error::{ApiError, ApiResult};
 
 #[derive(Serialize)]
@@ -73,22 +73,55 @@ fn chat_journal(
     honeypot_store::read_from::<ExecutionEvent>(path, 1).unwrap_or_default()
 }
 
+/// What a list of chats shows of the journal of one of them.
+#[derive(Debug, Default)]
+pub(crate) struct ChatDigest {
+    messages: usize,
+    first_words: Option<String>,
+    last: Option<Timestamp>,
+    recorded: Recorded,
+}
+
+impl ChatDigest {
+    fn of(events: &[EventEnvelope<ExecutionEvent>]) -> Self {
+        let messages = events.iter().filter(|e| {
+            matches!(
+                e.event,
+                ExecutionEvent::AgentMessage { .. } | ExecutionEvent::HumanMessage { .. }
+            )
+        });
+        Self {
+            messages: messages.count(),
+            first_words: first_words(events),
+            last: events.last().map(|e| e.ts),
+            recorded: Recorded::of(events, CHAT_AGENT),
+        }
+    }
+}
+
+/// The digest of a chat. Its journal is read again only when it grew: it holds every tool call,
+/// and the lists are read at each event of anything.
+fn chat_digest(core: &Core, project: &ProjectId, chat: &ChatId) -> Arc<ChatDigest> {
+    let path = core.layout.chat_events(project, chat);
+    let size = std::fs::metadata(path).map_or(0, |m| m.len());
+    if let Some((_, digest)) = lock(&core.chat_digests)
+        .get(chat)
+        .filter(|(known, _)| *known == size)
+    {
+        return Arc::clone(digest);
+    }
+    let digest = Arc::new(ChatDigest::of(&chat_journal(core, project, chat)));
+    lock(&core.chat_digests).insert(chat.clone(), (size, Arc::clone(&digest)));
+    digest
+}
+
 fn chat_view(
     core: &Core,
     project: &ProjectId,
     id: &ChatId,
     record: &ChatRecord,
-    events: &[EventEnvelope<ExecutionEvent>],
+    digest: &ChatDigest,
 ) -> ChatView {
-    let messages = events
-        .iter()
-        .filter(|e| {
-            matches!(
-                e.event,
-                ExecutionEvent::AgentMessage { .. } | ExecutionEvent::HumanMessage { .. }
-            )
-        })
-        .count();
     let waiting = core.engine.chat_waiting(id);
     ChatView {
         id: id.clone(),
@@ -99,11 +132,11 @@ fn chat_view(
             .agent
             .clone()
             .unwrap_or_else(|| CHAT_AGENT.to_owned()),
-        title: record.title.clone().or_else(|| first_words(events)),
+        title: (record.title.clone()).or_else(|| digest.first_words.clone()),
         created_at: record.created_at,
-        last_activity: events.last().map_or(record.created_at, |e| e.ts),
-        messages,
-        conversation: Conversation::of(core, record.harness, events, CHAT_AGENT),
+        last_activity: digest.last.unwrap_or(record.created_at),
+        messages: digest.messages,
+        conversation: Conversation::from_recorded(core, record.harness, &digest.recorded),
         pending_permissions: waiting.len(),
         waiting_requests: waiting,
         live: core.engine.chat_session(id),
@@ -163,15 +196,7 @@ pub async fn list(
     let mut chats: Vec<ChatView> = pstate
         .chats
         .iter()
-        .map(|(id, record)| {
-            chat_view(
-                core,
-                &project,
-                id,
-                record,
-                &chat_journal(core, &project, id),
-            )
-        })
+        .map(|(id, record)| chat_view(core, &project, id, record, &chat_digest(core, &project, id)))
         .collect();
     chats.sort_by_key(|c| std::cmp::Reverse(c.last_activity));
     Ok(Json(chats))
@@ -241,7 +266,13 @@ pub async fn create(
     };
     Ok((
         StatusCode::CREATED,
-        Json(chat_view(core, &project, &id, &record, &[])),
+        Json(chat_view(
+            core,
+            &project,
+            &id,
+            &record,
+            &ChatDigest::default(),
+        )),
     ))
 }
 
@@ -260,7 +291,7 @@ pub async fn get(
         .map(|p| p.home_dir.clone())
         .unwrap_or_default();
     Ok(Json(ChatDetailView {
-        chat: chat_view(core, &project, &id, &record, &events),
+        chat: chat_view(core, &project, &id, &record, &ChatDigest::of(&events)),
         home,
         entries: transcript(&events, CHAT_AGENT),
     }))

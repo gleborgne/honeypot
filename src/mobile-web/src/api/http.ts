@@ -1,5 +1,5 @@
-// The one place that calls `fetch`. It tells apart the PC that refuses (`ApiError`) from the PC
-// that does not answer (`Unreachable`), and tells the rest of the page which one happened.
+// The one place that calls `fetch`. It tells apart the PC that refuses (`ApiError`), the one that
+// is slow (`Busy`) and the one that does not answer (`Unreachable`), and tells the rest of the page.
 
 import type { ErrorBody } from './types/ErrorBody';
 
@@ -24,6 +24,14 @@ export class Unreachable extends Error {
   }
 }
 
+/** The PC is there, but what was asked did not come. */
+export class Busy extends Error {
+  constructor() {
+    super('busy');
+    this.name = 'Busy';
+  }
+}
+
 /** No news, or "not confirmed": what was sent may have been done all the same. */
 export function mayHaveArrived(error: unknown): boolean {
   return error instanceof Unreachable || (error instanceof ApiError && error.code === 'not_confirmed');
@@ -32,11 +40,13 @@ export function mayHaveArrived(error: unknown): boolean {
 export interface HttpEvents {
   reached(): void;
   unreachable(): void;
+  /** Something was sent, and nobody knows whether it was done. */
+  doubt(): void;
   /** The PC no longer knows this phone. */
   unpaired(): void;
 }
 
-let events: HttpEvents = { reached() {}, unreachable() {}, unpaired() {} };
+let events: HttpEvents = { reached() {}, unreachable() {}, doubt() {}, unpaired() {} };
 let language = 'en';
 
 export function onHttp(next: HttpEvents): void {
@@ -47,7 +57,15 @@ export function setRequestLanguage(lang: string): void {
   language = lang;
 }
 
-const READ_TIMEOUT_MS = 20_000;
+/** In milliseconds. The tests have less of it. */
+export const patience = {
+  read: 20_000,
+  probe: 5000,
+  /** Before each new try of a read the network lost. */
+  retries: [300, 1200],
+  /** Before a screen that could not be read asks again by itself. */
+  again: 4000,
+};
 
 /**
  * The half of the credential the cookie is not: cookies are shared between the ports of a host,
@@ -80,18 +98,25 @@ function withLang(path: string): string {
   return `${path}${path.includes('?') ? '&' : '?'}lang=${encodeURIComponent(language)}`;
 }
 
-async function call(path: string, init: RequestInit): Promise<unknown> {
+/** No answer to one request: the network cut it, or what came back is not from HoneyPot. */
+class Lost extends Error {
+  constructor(readonly tooLong: boolean) {
+    super('lost');
+  }
+}
+
+async function exchange(path: string, init: RequestInit): Promise<unknown> {
   // The credential this request goes out with: a refusal is about that one.
   const used = deviceKey();
+  const lost = () => new Lost(init.signal?.aborted ?? false);
   let response: Response;
   try {
     response = await fetch(withLang(path), { credentials: 'same-origin', cache: 'no-store', ...init });
   } catch {
-    events.unreachable();
-    throw new Unreachable();
+    throw lost();
   }
   if (response.status === 204) {
-    events.reached();
+    reached();
     return undefined;
   }
   let json: unknown;
@@ -101,38 +126,94 @@ async function call(path: string, init: RequestInit): Promise<unknown> {
     json = undefined;
   }
   if (response.ok && json !== undefined) {
-    events.reached();
+    reached();
     return json;
   }
   const body = (json as { error?: ErrorBody } | undefined)?.error;
   // An error without our body, from the server side, is a proxy that cannot reach the PC.
-  if (body?.code === 'service_down' || (!body && response.status >= 500) || response.ok) {
-    events.unreachable();
-    throw new Unreachable();
-  }
-  events.reached();
+  if (body?.code === 'service_down' || (!body && response.status >= 500) || response.ok) throw lost();
+  reached();
   const error = new ApiError(response.status, body ?? { code: 'unknown', message: '', answered: null });
   // Not about a pairing made since: a late refusal of the old key leaves the new one alone.
   if (error.code === 'not_paired' && deviceKey() === used) events.unpaired();
   throw error;
 }
 
+/** How many times the PC answered something. */
+let answers = 0;
+
+function reached(): void {
+  answers += 1;
+  events.reached();
+}
+
+let asking: Promise<boolean> | null = null;
+
+/** Asks the PC the one thing it always knows at once. All that failed together share the question. */
+function pcAnswers(): Promise<boolean> {
+  asking ??= fetch(withLang('/api/session'), {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: authorised(),
+    signal: AbortSignal.timeout(patience.probe),
+  })
+    .then(
+      (response) => {
+        const there = response.status < 500;
+        if (there) reached();
+        return there;
+      },
+      () => false,
+    )
+    .finally(() => {
+      asking = null;
+    });
+  return asking;
+}
+
+/**
+ * Reads. One read that fails says nothing of the PC: a phone that wakes up, or changes network,
+ * loses some. It is tried again, then the PC is asked whether it is there.
+ */
 export async function get<T>(path: string): Promise<T> {
-  return (await call(path, { headers: authorised(), signal: AbortSignal.timeout(READ_TIMEOUT_MS) })) as T;
+  const before = answers;
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return (await exchange(path, { headers: authorised(), signal: AbortSignal.timeout(patience.read) })) as T;
+    } catch (error) {
+      if (!(error instanceof Lost)) throw error;
+      const wait = patience.retries[tries];
+      // What took too long already is not asked twice in a row.
+      if (!error.tooLong && wait !== undefined) {
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        continue;
+      }
+    }
+    if (answers !== before || (await pcAnswers())) throw new Busy();
+    events.unreachable();
+    throw new Unreachable();
+  }
 }
 
 /** Writes have no time limit: the PC may take minutes to take a message, and is not asked twice. */
 export async function post<T = void>(path: string, body: unknown = {}): Promise<T> {
-  return (await call(path, {
-    method: 'POST',
-    headers: authorised({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(body),
-  })) as T;
+  try {
+    return (await exchange(path, {
+      method: 'POST',
+      headers: authorised({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    })) as T;
+  } catch (error) {
+    if (!(error instanceof Lost)) throw error;
+    // It may be done: what is on screen is read again, which tells whether the PC is still there.
+    events.doubt();
+    throw new Unreachable();
+  }
 }
 
 /** Bytes that need the key: a picture. */
 export async function getBlob(path: string): Promise<Blob> {
-  const response = await fetch(path, { credentials: 'same-origin', headers: authorised(), signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+  const response = await fetch(path, { credentials: 'same-origin', headers: authorised(), signal: AbortSignal.timeout(patience.read) });
   if (!response.ok) throw new Error(`picture: ${response.status}`);
   return response.blob();
 }

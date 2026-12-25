@@ -180,7 +180,7 @@ fn attach(
 pub(crate) fn start(pc: &Pc<'_>, id: &TaskId, body: &StartBody) -> Answer<()> {
     let runner = &body.runner;
     let task = pc.board_task(id)?;
-    let status = pc.execution(id)?.map(|run| run.status);
+    let status = pc.run(id)?.map(|run| run.status);
     if !can_start(&task, status) {
         return Err(Refusal::conflict("state_changed"));
     }

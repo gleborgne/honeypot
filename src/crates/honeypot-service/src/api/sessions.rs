@@ -107,6 +107,24 @@ pub struct Conversation {
     quota: String,
 }
 
+/// What its journal alone says of a conversation.
+#[derive(Debug, Clone, Default)]
+pub struct Recorded {
+    settings: SessionSettings,
+    context: ContextUse,
+    accounts: AccountsInUse,
+}
+
+impl Recorded {
+    pub fn of(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Self {
+        Self {
+            settings: agent_settings(events, agent),
+            context: agent_context(events, agent),
+            accounts: AccountsInUse::of(events),
+        }
+    }
+}
+
 impl Conversation {
     pub fn of(
         core: &Core,
@@ -114,11 +132,15 @@ impl Conversation {
         events: &[EventEnvelope<ExecutionEvent>],
         agent: &str,
     ) -> Self {
+        Self::from_recorded(core, harness, &Recorded::of(events, agent))
+    }
+
+    pub fn from_recorded(core: &Core, harness: HarnessKind, recorded: &Recorded) -> Self {
         Self {
             controls: core.engine.controls(harness),
-            settings: agent_settings(events, agent),
-            context: agent_context(events, agent),
-            quota: match AccountsInUse::of(events).get(harness) {
+            settings: recorded.settings.clone(),
+            context: recorded.context,
+            quota: match recorded.accounts.get(harness) {
                 Some(used) => used.quota(),
                 None => core.engine.account_for_new_work(harness).to_string(),
             },

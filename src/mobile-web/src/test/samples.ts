@@ -141,7 +141,6 @@ export const task: TaskView = {
   ],
   agents: [{ name: 'builder', doing: 'Writing CSS', since: '10:12' }],
   documents: [{ name: 'plan.md', title: 'The plan' }],
-  branches: '1 branch',
   description: 'A clearer pricing page.',
   request: null,
   can_write: true,

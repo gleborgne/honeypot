@@ -300,7 +300,7 @@ fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> 
 }
 
 fn workdir(pc: &Pc<'_>, decision: &Decision) -> Option<String> {
-    let run = pc.execution(&decision.task).ok().flatten()?;
+    let run = pc.run(&decision.task).ok().flatten()?;
     let same = run.id == decision.execution;
     run.workdirs.into_iter().next().filter(|_| same)
 }

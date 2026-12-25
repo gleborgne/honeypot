@@ -230,6 +230,7 @@ async fn a_free_chat_runs_in_the_project_home_folder() {
     let id = chat["id"].as_str().unwrap().to_owned();
     assert_eq!(chat["agent"], "chat");
     assert!(chat["live"].is_null());
+    assert_eq!(service.get(&chats).await[0]["messages"], 0);
 
     let url = format!(
         "ws://{}/api/v1/events?chat={id}&token={}",
@@ -279,6 +280,12 @@ async fn a_free_chat_runs_in_the_project_home_folder() {
     })
     .await;
     assert_eq!(detail["title"], "Ideas");
+    // The list follows what was written since it was last read.
+    let listed = &service.get(&chats).await[0];
+    assert_ne!(listed["messages"], 0);
+    for field in ["messages", "last_activity", "settings", "context", "quota"] {
+        assert_eq!(listed[field], detail[field], "{field}");
+    }
     assert_eq!(detail["harness"], "fake");
     assert!(detail["home"].as_str().unwrap().ends_with(PROJECT));
     let entries = detail["entries"].as_array().unwrap();

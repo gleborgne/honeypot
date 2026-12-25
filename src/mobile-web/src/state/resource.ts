@@ -2,18 +2,23 @@
 // when the PC stops answering — but it is then not `fresh`: nothing is answered from it.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, Unreachable } from '../api/http';
-import { connection } from './connection';
+import { ApiError, Busy, patience, Unreachable } from '../api/http';
+import { connection, doubts } from './connection';
 import { Store, useStore } from './store';
 
 const cache = new Map<string, unknown>();
-const readers = new Set<() => void>();
+interface Reader {
+  read(): void;
+  /** Was read, or is being read, since the last cut. */
+  fresh(): boolean;
+}
+const readers = new Set<Reader>();
 /** Changes each time what was read can no longer be trusted. */
 const epoch = new Store(0);
 
 /** Reads again everything on screen. */
 export function refresh(): void {
-  for (const reader of readers) reader();
+  for (const reader of readers) reader.read();
 }
 
 /** The page was away, or the connection was cut: what is on screen may be answered already. */
@@ -22,13 +27,19 @@ export function invalidate(): void {
   refresh();
 }
 
+doubts.subscribe(invalidate);
+
 let wasOnline = connection.get().online;
 connection.subscribe(() => {
   const { online } = connection.get();
   if (online === wasOnline) return;
   wasOnline = online;
-  if (online) refresh();
-  else epoch.set(epoch.get() + 1);
+  if (!online) {
+    epoch.set(epoch.get() + 1);
+    return;
+  }
+  // Not what was just read: it is that very answer which says that the PC is back.
+  for (const reader of readers) if (!reader.fresh()) reader.read();
 });
 
 export function forgetData(): void {
@@ -66,14 +77,19 @@ export function useResource<T>(key: string, load: () => Promise<T>): Resource<T>
     // PC cannot keep every answer out of date.
     let reading = false;
     let again = false;
+    let started = 0;
+    let readAt: number | null = null;
+    let later: ReturnType<typeof setTimeout> | undefined;
     const read = () => {
+      clearTimeout(later);
       if (reading) {
         again = true;
         return;
       }
       reading = true;
-      const started = epoch.get();
+      started = epoch.get();
       const settle = (next: State) => {
+        readAt = next.readAt;
         setState(next);
         reading = false;
         if (!again) return;
@@ -89,7 +105,9 @@ export function useResource<T>(key: string, load: () => Promise<T>): Resource<T>
         },
         (error: Error) => {
           if (gone) return;
-          if (!(error instanceof Unreachable) && !(error instanceof ApiError)) console.error(error);
+          const lost = error instanceof Unreachable || error instanceof Busy;
+          if (!lost && !(error instanceof ApiError)) console.error(error);
+          if (lost) later = setTimeout(read, patience.again);
           settle({ key, error, loading: false, readAt: null });
         },
       );
@@ -97,9 +115,11 @@ export function useResource<T>(key: string, load: () => Promise<T>): Resource<T>
     reader.current = read;
     setState({ key, error: null, loading: true, readAt: null });
     read();
-    readers.add(read);
+    const self: Reader = { read, fresh: () => (reading ? started : readAt) === epoch.get() };
+    readers.add(self);
     return () => {
-      readers.delete(read);
+      readers.delete(self);
+      clearTimeout(later);
       gone = true;
     };
   }, [key]);
