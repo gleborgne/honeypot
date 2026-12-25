@@ -1,5 +1,6 @@
-//! "Note a point from anywhere": the small window the shortcut opens over the program in front.
-//! Its field, its task search and its saving are those of the note of the app.
+//! The small window the shortcut opens over the program in front. What is written there becomes a
+//! point on a task, or a new task ([`task`]). Its field, its search and the saving of a point are
+//! those of the note of the app.
 
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -12,14 +13,23 @@ use super::field::{self, Field};
 use super::pick::{self, Chooser, Pick};
 use super::{quick, row};
 use crate::screens::close_task::project_of;
+use crate::screens::description::{self, Incoming};
 use crate::store::Store;
 use crate::{appearance, foreground, prefs, quiet};
 use honeypot_client::board::BoardTask;
 use honeypot_client::{ServiceClient, ServiceEvent};
 use honeypot_ui::components::*;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::points::{self as model, For, NoteForm, PointDraft};
-use honeypot_view::quick_note::offered;
+use honeypot_ui::view_switch;
+use honeypot_view::points::{self as model, For, NoteForm, PictureWords, PointDraft};
+use honeypot_view::quick_note::{
+    self, ChoiceWords, Created, Mode, ProjectRow, Spot, any_open, offered,
+};
+
+mod demo;
+mod task;
+
+pub use demo::demo;
 
 const WIDTH: f32 = 540.;
 /// From the sides of a narrow screen.
@@ -32,11 +42,15 @@ const FROM_TOP: f32 = 0.18;
 const SAID: Duration = Duration::from_millis(1200);
 const PUMP: Duration = Duration::from_millis(200);
 
-/// Words not noted yet, kept when the window closes.
+/// Words not sent yet, kept when the window closes.
 #[derive(Clone)]
 struct Draft {
+    mode: Mode,
     task: Option<TaskId>,
+    /// The project picked by hand.
+    spot: Option<Spot>,
     text: String,
+    pictures: Vec<(String, Incoming)>,
 }
 
 #[derive(Default)]
@@ -47,18 +61,31 @@ struct Kept {
 
 impl Global for Kept {}
 
+/// What was made: said before the window closes.
+enum Done {
+    Point(SharedString),
+    /// With files missing, the window stays.
+    Task(Created),
+}
+
 pub struct NoteWindow {
     store: Store,
     events: Receiver<ServiceEvent>,
+    mode: Mode,
+    /// The human chose the mode or the task: what is read later no longer changes them.
+    touched: bool,
     task: Option<TaskId>,
     /// No task was known yet: it is offered as soon as they are read.
     waiting: bool,
     keep: For,
+    /// The project of a new task, when picked by hand.
+    spot: Option<Spot>,
     field: Field,
     pick: Option<Pick>,
+    /// The focus of the choice between a point and a task.
+    switch: FocusHandle,
     busy: bool,
-    /// The point is in: said before the window closes.
-    done: Option<SharedString>,
+    done: Option<Done>,
     front: foreground::Front,
     keys: Option<Subscription>,
 }
@@ -88,6 +115,26 @@ impl Chooser for NoteWindow {
         self.field.focus(window, cx);
         cx.notify();
     }
+
+    fn projects(&self, query: &str) -> Option<Vec<ProjectRow>> {
+        (self.mode == Mode::Task).then(|| quick_note::project_rows(&self.shelves(), query))
+    }
+
+    fn choose_project(&mut self, spot: Spot, window: &mut Window, cx: &mut Context<Self>) {
+        self.spot = Some(spot);
+        self.pick = None;
+        self.field.error = None;
+        self.field.focus(window, cx);
+        cx.notify();
+    }
+
+    fn no_task(&self) -> SharedString {
+        if any_open(&self.store.board) {
+            honeypot_ui::i18n::tr("ui.points.none")
+        } else {
+            quick_note::words().no_task.into()
+        }
+    }
 }
 
 /// The key was pressed: opens the window, or brings back the one already there.
@@ -114,7 +161,7 @@ pub fn open(client: Arc<dyn ServiceClient>, cx: &mut App) {
         screen.origin.x + (screen.size.width - width) / 2.,
         screen.origin.y + screen.size.height * FROM_TOP,
     );
-    let title = model::note_form(&PointDraft::default(), None).quick_title;
+    let title = quick_note::words().window;
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             origin,
@@ -141,8 +188,14 @@ pub fn open(client: Arc<dyn ServiceClient>, cx: &mut App) {
                 appearance::follow(window, cx);
                 // Alt+F4 closes it as Escape does.
                 window.on_window_should_close(cx, move |window, cx| {
-                    let _ = closing.update(cx, |this, cx| this.leave(window, cx));
-                    true
+                    let left = closing.update(cx, |this, cx| {
+                        let may = !this.busy;
+                        if may {
+                            this.leave(window, cx);
+                        }
+                        may
+                    });
+                    left.unwrap_or(true)
                 });
                 foreground::take(window, cx);
                 view.update(cx, |this, cx| this.focus(window, cx));
@@ -162,22 +215,26 @@ impl NoteWindow {
         let events = client.subscribe();
         let store = Store::new(client);
         let draft = cx.default_global::<Kept>().draft.clone();
-        let words = model::note_form(&PointDraft::default(), None);
+        let mode = quick_note::opening_mode(draft.as_ref().map(|d| d.mode), &store.board);
+        let placeholder = placeholder(mode);
         let text = draft.as_ref().map_or("", |draft| draft.text.as_str());
         let save: field::Act<Self> = Self::save;
-        let field = Field::new(text, &words.placeholder, (2, 10), save, window, cx);
-        let last = prefs::last_task();
-        let pin = prefs::point_pin();
+        let mut field = Field::new(text, &placeholder, (2, 10), save, window, cx);
+        let touched = draft.is_some();
+        let (task, spot, pictures) =
+            draft.map_or((None, None, Vec::new()), |d| (d.task, d.spot, d.pictures));
+        field.restore(pictures);
         // What was being written goes back to its task.
-        let kept = draft.and_then(|draft| draft.task).filter(|task| {
+        let kept = task.filter(|task| {
             let mut all = store.board.iter();
             all.any(|t| &t.id == task && t.closed_at.is_none())
         });
+        let (last, pin) = (prefs::last_task(), prefs::point_pin());
         let task = kept.or_else(|| {
             offered(&store.board, last.as_deref(), pin.as_deref()).map(|t| t.id.clone())
         });
         let waiting = store.board.is_empty();
-        let pick = task.is_none().then(|| pick::open(window, cx));
+        let pick = (mode == Mode::Point && task.is_none()).then(|| pick::open(window, cx));
         let keep = if prefs::note_private() {
             For::Me
         } else {
@@ -203,11 +260,15 @@ impl NoteWindow {
         Self {
             store,
             events,
+            mode,
+            touched,
             task,
             waiting,
             keep,
+            spot,
             field,
             pick,
+            switch: cx.focus_handle().tab_index(0).tab_stop(true),
             busy: false,
             done: None,
             front,
@@ -235,25 +296,68 @@ impl NoteWindow {
         self.store.refresh();
         if self.waiting && !self.store.board.is_empty() {
             self.waiting = false;
+            // Nothing was written or chosen: the window opens as if it had known.
+            if !self.touched && self.field.is_empty(cx) && any_open(&self.store.board) {
+                self.switch_mode(Mode::Point, window, cx);
+                self.touched = false;
+            }
             let (last, pin) = (prefs::last_task(), prefs::point_pin());
             let found = offered(&self.store.board, last.as_deref(), pin.as_deref());
-            if let Some(task) = found.map(|task| task.id.clone()) {
+            let found = found.map(|task| task.id.clone());
+            if let Some(task) = found.filter(|_| self.mode == Mode::Point) {
                 self.choose(task, window, cx);
             }
         }
         cx.notify();
     }
 
+    /// The text and its pictures stay. The list of the other side closes; the side of the points
+    /// with no task opens on its own.
+    fn switch_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.done.is_some() || self.mode == mode {
+            return;
+        }
+        self.mode = mode;
+        self.touched = true;
+        self.field.error = None;
+        self.pick = None;
+        self.field.input.update(cx, |input, cx| {
+            input.set_placeholder(placeholder(mode), window, cx);
+        });
+        if mode == Mode::Point && self.task.is_none() {
+            self.pick = Some(pick::open(window, cx));
+        } else {
+            self.field.focus(window, cx);
+        }
+        cx.notify();
+    }
+
     fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        let plain = !key.modifiers.modified();
         match key.key.as_str() {
-            "escape" if !key.modifiers.modified() => {
-                // Leaves the list of the tasks for the note, when one is already chosen.
-                if self.task.is_some() && self.pick.take().is_some() {
+            "escape" if plain => {
+                // Leaves the list for the note, when there is a note to go back to.
+                let behind = self.mode == Mode::Task || self.task.is_some();
+                if behind && self.pick.take().is_some() {
                     self.field.focus(window, cx);
                     cx.notify();
-                } else if !self.busy {
+                } else {
                     self.close(window, cx);
                 }
+            }
+            "tab" if key.modifiers.control && !key.modifiers.alt => {
+                self.switch_mode(self.mode.other(), window, cx);
+            }
+            // On the choice, the arrows change it and stay there.
+            "left" | "right" | "up" | "down"
+                if plain && self.switch.contains_focused(window, cx) =>
+            {
+                let mode = match key.key.as_str() {
+                    "left" | "up" => Mode::Point,
+                    _ => Mode::Task,
+                };
+                self.switch_mode(mode, window, cx);
+                self.switch.focus(window, cx);
             }
             "up" | "down" if self.pick.is_some() => {
                 pick::step(self, key.key == "up", cx);
@@ -264,12 +368,17 @@ impl NoteWindow {
         window.prevent_default();
     }
 
-    /// Keeps what was not noted, and gives the keyboard back.
+    /// Keeps what was not sent, and gives the keyboard back.
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let written = self.field.written(cx).text;
-        let draft = (self.done.is_none() && !written.trim().is_empty()).then(|| Draft {
+        let text = self.field.input.read(cx).value().to_string();
+        let pictures = self.field.added();
+        let written = !text.trim().is_empty() || !pictures.is_empty();
+        let draft = (self.done.is_none() && written).then(|| Draft {
+            mode: self.mode,
             task: self.task.clone(),
-            text: written,
+            spot: self.spot.clone(),
+            text,
+            pictures,
         });
         let kept = cx.default_global::<Kept>();
         kept.draft = draft;
@@ -279,8 +388,21 @@ impl NoteWindow {
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // What is on its way says first whether it went.
+        if self.busy {
+            return;
+        }
         self.leave(window, cx);
         window.remove_window();
+    }
+
+    /// Leaves the time to read what was made.
+    fn close_soon(window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(SAID).await;
+            let _ = this.update_in(cx, |this, window, cx| this.close(window, cx));
+        })
+        .detach();
     }
 
     fn card(&self) -> Option<&BoardTask> {
@@ -296,10 +418,18 @@ impl NoteWindow {
         }
     }
 
+    /// Enter, or the button.
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.done.is_some() || self.pick.is_some() {
             return;
         }
+        match self.mode {
+            Mode::Point => self.note_point(window, cx),
+            Mode::Task => self.create_task(window, cx),
+        }
+    }
+
+    fn note_point(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let card = self.card();
         let noting = match (self.draft(cx).ready(card), card) {
             (Ok(noting), Some(card)) => Ok((noting, card.id.clone(), project_of(card))),
@@ -323,103 +453,87 @@ impl NoteWindow {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = running.await;
-            let said = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
                 match result {
-                    Ok(done) => this.done = Some(done.text.into()),
+                    Ok(done) => {
+                        this.done = Some(Done::Point(done.text.into()));
+                        Self::close_soon(window, cx);
+                    }
                     Err(error) => this.field.error = Some(error),
                 }
                 cx.notify();
-                this.done.is_some()
             });
-            if !matches!(said, Ok(true)) {
-                return;
-            }
-            cx.background_executor().timer(SAID).await;
-            let _ = this.update_in(cx, |this, window, cx| this.close(window, cx));
         })
         .detach();
         cx.notify();
     }
 
-    fn head(&self, form: &NoteForm, cx: &mut Context<Self>) -> Div {
-        let close = icon_button(
-            "point-close",
-            AppIcon::Close,
-            form.close.clone(),
-            IconBtnKind::Ghost,
-        )
-        .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
+    fn close_button(&self, label: String, cx: &mut Context<Self>) -> Stateful<Div> {
+        icon_button("point-close", AppIcon::Close, label, IconBtnKind::Ghost)
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
+    }
+
+    /// The choice between a point and a task, and the cross.
+    fn head(&self, words: &ChoiceWords, close: String, cx: &mut Context<Self>) -> Div {
+        let choices = [
+            (Mode::Point, None, SharedString::from(words.point.clone())),
+            (Mode::Task, None, SharedString::from(words.task.clone())),
+        ];
+        let switch = view_switch::segmented_with(
+            "note-mode",
+            self.mode,
+            &choices,
+            cx,
+            |this: &mut Self, mode, window, cx| this.switch_mode(mode, window, cx),
+        );
+        let group = div()
+            .id("note-mode")
+            .track_focus(&self.switch)
+            .focus_visible(theme::focus_ring)
+            .rounded(theme::radius_small())
+            .role(Role::Group)
+            .aria_label(SharedString::from(words.group.clone()))
+            .child(switch);
         div()
             .flex()
             .items_center()
             .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::BOLD)
-                    .child(form.quick_title.clone()),
-            )
-            .child(close)
+            .child(group)
+            .child(row::meta(words.key.clone()))
+            .child(div().flex_1())
+            .child(self.close_button(close, cx))
     }
 
-    /// The task the point goes to; pressed, the list of the tasks.
-    fn target(&self, form: &NoteForm, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let title = self.card()?.title.clone();
-        let button = div()
-            .id("point-task")
-            .flex()
-            .items_center()
-            .gap_2()
-            .w_full()
-            .px_3()
-            .py_1p5()
-            .rounded(theme::radius())
-            .border_1()
-            .border_color(c(theme::BORDER_STRONG))
-            .cursor_pointer()
-            .role(Role::Button)
-            .aria_label(SharedString::from(form.change_task.clone()))
-            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(c(theme::TEXT_SUBTLE))
-                    .child(icon(AppIcon::Points, ICON_SMALL)),
-            )
-            .child(row::meta(form.into.clone()))
-            .child(div().flex_1().min_w_0().truncate().child(title))
-            .child(icon(AppIcon::UnfoldAll, ICON_SMALL));
-        let button = with_tooltip(button, SharedString::from(form.change_task.clone()));
-        Some(
-            focusable(button).on_click(cx.listener(|this, _, window, cx| {
-                this.pick = Some(pick::open(window, cx));
-                cx.notify();
-            })),
-        )
-    }
-
-    fn body(&self, form: &NoteForm, cx: &mut Context<Self>) -> Div {
-        let body = div().flex().flex_col().gap_3();
-        if let Some(said) = &self.done {
-            let title = self.card().map(|task| task.title.clone());
-            return body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .py_2()
-                    .child(
-                        div()
-                            .text_color(c(theme::SUCCESS))
-                            .child(icon(AppIcon::Check, ICON)),
-                    )
-                    .child(said.clone())
-                    .children(title.map(|title| row::meta(title).min_w_0().truncate())),
-            );
-        }
+    /// The field, its pictures and why the words were not taken.
+    fn words(
+        &self,
+        label: &str,
+        picture: &PictureWords,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let weak = cx.weak_entity();
+        // The pictures are pasted beside the words, as in the note of the app.
+        let editor = self.field.editor(label).on_paste(move |item, window, app| {
+            let files = description::incoming(item);
+            if files.is_empty() {
+                return false;
+            }
+            let weak = weak.clone();
+            window.defer(app, move |_, app| {
+                let _ = weak.update(app, |this: &mut Self, cx| {
+                    this.field.receive(files);
+                    cx.notify();
+                });
+            });
+            true
+        });
+        let chips = self.field.chips(
+            &Default::default(),
+            picture,
+            |this: &mut Self| Some(&mut this.field),
+            cx,
+        );
         // The service does not answer: said here, the words stay.
         let silent = self.store.read_error.as_ref().map(|problem| {
             div()
@@ -427,9 +541,37 @@ impl NoteWindow {
                 .text_color(c(theme::DANGER))
                 .child(problem.text.clone())
         });
-        if let Some(pick) = &self.pick {
-            return body.child(pick::render(self, pick, cx)).children(silent);
-        }
+        let mut parts = vec![
+            Field::frame()
+                .min_h(px(70.))
+                .child(editor)
+                .into_any_element(),
+        ];
+        parts.extend(chips.map(IntoElement::into_any_element));
+        parts.extend(self.field.refusal().map(IntoElement::into_any_element));
+        parts.extend(silent.map(IntoElement::into_any_element));
+        parts
+    }
+
+    /// The task the point goes to; pressed, the list of the tasks.
+    fn target(&self, form: &NoteForm, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let title = self.card()?.title.clone();
+        let button = target_button("point-task", form.change_task.clone())
+            .child(subtle_icon(AppIcon::Points))
+            .child(row::meta(form.into.clone()))
+            .child(div().flex_1().min_w_0().truncate().child(title))
+            .child(icon(AppIcon::UnfoldAll, ICON_SMALL));
+        let button = with_tooltip(button, SharedString::from(form.change_task.clone()));
+        Some(
+            pressable(button).on_click(cx.listener(|this, _, window, cx| {
+                this.touched = true;
+                this.pick = Some(pick::open(window, cx));
+                cx.notify();
+            })),
+        )
+    }
+
+    fn point_body(&self, form: &NoteForm, cx: &mut Context<Self>) -> Div {
         let choice = quick::keep_choice(form, cx, |this: &mut Self, keep, window, cx| {
             this.keep = keep;
             this.field.focus(window, cx);
@@ -441,14 +583,12 @@ impl NoteWindow {
         } else {
             save.on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))
         };
-        body.children(self.target(form, cx))
-            .child(
-                Field::frame()
-                    .min_h(px(70.))
-                    .child(self.field.editor(&form.placeholder)),
-            )
-            .children(self.field.refusal())
-            .children(silent)
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .children(self.target(form, cx))
+            .children(self.words(&form.placeholder, &form.picture, cx))
             .child(
                 div()
                     .flex()
@@ -462,19 +602,100 @@ impl NoteWindow {
             )
             .child(row::meta(form.foot.clone()).flex_initial())
     }
+
+    fn done_line(&self, done: &Done) -> Div {
+        let (line, title, missing) = match done {
+            Done::Point(said) => (
+                said.clone(),
+                self.card().map(|task| task.title.clone()),
+                false,
+            ),
+            Done::Task(made) => (made.line.clone().into(), made.title.clone(), made.missing),
+        };
+        let (mark, color) = if missing {
+            (AppIcon::Failure, theme::DANGER)
+        } else {
+            (AppIcon::Check, theme::SUCCESS)
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .py_2()
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(c(color))
+                    .child(icon(mark, ICON)),
+            )
+            .child(div().min_w_0().child(line))
+            .children(title.map(|title| row::meta(title).flex_1().min_w_0().truncate()))
+    }
+}
+
+/// What the empty field says.
+fn placeholder(mode: Mode) -> String {
+    match mode {
+        Mode::Point => model::note_form(&PointDraft::default(), None).placeholder,
+        Mode::Task => quick_note::words().placeholder,
+    }
+}
+
+/// The frame of what the note goes to.
+fn target_button(id: &'static str, label: String) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_2()
+        .w_full()
+        .px_3()
+        .py_1p5()
+        .rounded(theme::radius())
+        .border_1()
+        .border_color(c(theme::BORDER_STRONG))
+        .aria_label(SharedString::from(label))
+}
+
+fn pressable(button: Stateful<Div>) -> Stateful<Div> {
+    focusable(button)
+        .cursor_pointer()
+        .role(Role::Button)
+        .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+}
+
+fn subtle_icon(mark: AppIcon) -> Div {
+    div()
+        .flex_none()
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(icon(mark, ICON_SMALL))
 }
 
 impl Render for NoteWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let form = model::note_form(&self.draft(cx), self.card());
-        let card = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .px(px(18.))
-            .py_4()
-            .child(self.head(&form, cx))
-            .child(self.body(&form, cx));
+        let words = quick_note::words();
+        let card = div().flex().flex_col().gap_3().px(px(18.)).py_4();
+        let card = match &self.done {
+            // Files are missing: the window stays until it is closed.
+            Some(done @ Done::Task(made)) if made.missing => card.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .child(self.done_line(done).flex_1().min_w_0())
+                    .child(self.close_button(form.close.clone(), cx)),
+            ),
+            Some(done) => card.child(self.done_line(done)),
+            None => {
+                let card = card.child(self.head(&words, form.close.clone(), cx));
+                match (&self.pick, self.mode) {
+                    (Some(pick), _) => card.child(pick::render(self, pick, cx)),
+                    (None, Mode::Point) => card.child(self.point_body(&form, cx)),
+                    (None, Mode::Task) => card.child(self.task_body(&words, &form, cx)),
+                }
+            }
+        };
         div()
             .id("note-window")
             .size_full()
@@ -504,58 +725,4 @@ impl Render for NoteWindow {
                     .child(card),
             )
     }
-}
-
-/// `--screen quick-note…`: the window in a state. The mock only.
-pub fn demo(client: Arc<dyn ServiceClient>, name: &str, cx: &mut App) {
-    let long = honeypot_i18n::current_locale() == "en";
-    let text = if long {
-        "The save button stays grey after an error: I have to reload the page."
-    } else {
-        "Le bouton Enregistrer reste grisé après une erreur : il faut recharger la page."
-    };
-    open(client, cx);
-    let Some((handle, view)) = cx.default_global::<Kept>().window.clone() else {
-        return;
-    };
-    let name = name.to_owned();
-    let _ = handle.update(cx, |_, window, cx| {
-        let _ = view.update(cx, |this, cx| {
-            if name != "quick-note-pick" && this.task.is_none() {
-                let first = this.store.board.iter().find(|t| t.closed_at.is_none());
-                if let Some(task) = first.map(|t| t.id.clone()) {
-                    this.choose(task, window, cx);
-                }
-            }
-            if name != "quick-note-empty" {
-                this.field.input.update(cx, |input, cx| {
-                    input.set_value(text, window, cx);
-                });
-            }
-            this.keep = if name == "quick-note-mine" {
-                For::Me
-            } else {
-                For::Task
-            };
-            match name.as_str() {
-                "quick-note-pick" => this.pick = Some(pick::open(window, cx)),
-                "quick-note-failed" => {
-                    let away =
-                        honeypot_client::ClientError::Unavailable("http://127.0.0.1:8123".into());
-                    this.field.error = Some(away.to_string().into());
-                }
-                "quick-note-done" => {
-                    let point = honeypot_core::PrivatePoint {
-                        id: "quick".into(),
-                        at: jiff::Timestamp::now(),
-                        text: text.into(),
-                        place: None,
-                    };
-                    this.done = Some(model::noted_private(&point).text.into());
-                }
-                _ => {}
-            }
-            cx.notify();
-        });
-    });
 }

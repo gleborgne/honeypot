@@ -167,6 +167,7 @@ app_icons! {
     Command => Terminal,
     // Configuration sub-navigation.
     Folder => Folder,
+    NoProject => Minus,
     Machine => Monitor,
     Laptop => Laptop,
     Server => Server,

@@ -1,15 +1,23 @@
 //! "Note a point from anywhere": the small window a key opens outside HoneyPot. Which task it
-//! offers, and which keys may open it. What it writes is the note of [`crate::points`].
+//! offers, what the note becomes (a point of a task, or a new task) and which keys may open it.
+//! A point it writes is the note of [`crate::points`].
 
 use honeypot_client::board::BoardTask;
 use honeypot_i18n::{tr, trf};
 
+mod choice;
 mod setting;
 
+pub use choice::{
+    ChoiceWords, Created, Destination, Mode, ProjectRow, Shelf, Spot, any_open, created,
+    destination, opening_mode, project_rows, proposed, shelf_trouble, words,
+};
 pub use setting::{
     GlobalShortcut, KeyRegistry, Setting, SystemRefusal, Tone, refusal_text, setting,
 };
 
+#[cfg(test)]
+mod choice_tests;
 #[cfg(test)]
 mod tests;
 

@@ -34,6 +34,7 @@ mod options;
 mod place;
 
 pub use created::render as said;
+pub(crate) use creation::create;
 pub use creation::create_from_guide;
 use creation::submit;
 pub use place::{demo as demo_machine, demo_code};

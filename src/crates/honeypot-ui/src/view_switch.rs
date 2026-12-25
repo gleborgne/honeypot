@@ -54,6 +54,27 @@ pub fn segmented<V: 'static, T: Copy + PartialEq + std::fmt::Debug + 'static>(
     cx: &mut Context<V>,
     on_pick: impl Fn(&mut V, T, &mut Window, &mut Context<V>) + Clone + 'static,
 ) -> Div {
+    let choices: Vec<_> = choices
+        .iter()
+        .map(|(value, name, label)| (*value, Some(*name), label.clone()))
+        .collect();
+    segmented_with(id, current, &choices, cx, on_pick)
+}
+
+/// The same, with segments that may have no icon.
+pub fn segmented_with<V: 'static, T: Copy + PartialEq + std::fmt::Debug + 'static>(
+    id: &str,
+    current: T,
+    choices: &[(T, Option<AppIcon>, SharedString)],
+    cx: &mut Context<V>,
+    on_pick: impl Fn(&mut V, T, &mut Window, &mut Context<V>) + Clone + 'static,
+) -> Div {
+    // A raised segment alone hardly shows on the dark surfaces.
+    let outline = if honeypot_view::theme::active().dark {
+        c(theme::BORDER_STRONG)
+    } else {
+        transparent_black()
+    };
     let mut control = div()
         .flex()
         .flex_none()
@@ -71,16 +92,20 @@ pub fn segmented<V: 'static, T: Copy + PartialEq + std::fmt::Debug + 'static>(
             .items_center()
             .gap_1p5()
             .h(px(26.))
-            .px(px(10.))
+            .px(px(9.))
+            .border_1()
+            .border_color(transparent_black())
             .rounded(theme::radius_small())
             .text_size(theme::text_secondary())
             .font_weight(FontWeight::MEDIUM)
             .role(Role::Tab)
             .aria_label(label.clone())
-            .child(icon(*name, ICON_SMALL))
+            .aria_selected(value == current)
+            .children(name.map(|name| icon(name, ICON_SMALL)))
             .child(label.clone());
         if value == current {
             seg = seg
+                .border_color(outline)
                 .bg(c(theme::SURFACE))
                 .text_color(c(theme::TEXT))
                 .shadow(theme::shadow_raised());

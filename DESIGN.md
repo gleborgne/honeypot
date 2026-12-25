@@ -145,11 +145,26 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
   in Keyboard shortcuts, under the shortcuts of the app: at least two modifiers or a function key, never
   Alt+N. Keys that another program has, or that type a character (AltGr), are refused and the old ones stay.
   `--quiet` and `--mock` ask no key of the computer. Linux says that it cannot.
-- It opens a small window of its own (540px, a fifth down the screen in front, above the rest): the task
-  opened last, changeable with the search of tasks, the text, who reads it, Enter. No pictures and no
-  dictation there.
+- It opens a small window of its own (540px, a fifth down the screen in front, above the rest). On top, in
+  place of a title, one choice of two segments, **Point on a task** or **New task**, then "Ctrl+Tab" in
+  small grey, and the cross. The text and the pasted pictures stay when the choice changes. The choice is
+  never remembered: the window opens on the point, except for a draft not sent, which reopens in its choice
+  with its project, and with no open task, where it opens on the new task. No dictation there.
+- **Point on a task**: the task opened last, changeable with the search of tasks, the text, who reads it,
+  Enter. With no open task, the list says to choose "New task".
+- **New task**: the field above the text is the project: that of the task shown on the point side until one
+  is picked by hand, "Name · Machine" on another machine (a long name is cut, never the machine), "No
+  project" as the last line of the list, a grey line for a machine that does not answer. No project at all:
+  "No project", no chevrons, nothing to click. No share choice; the button is "Create the task"; one line
+  under it says that the first line is the title and that no agent starts. The title and the creation are
+  those of the New task dialog.
+- **Keys**: Ctrl+Tab changes the choice from the text and leaves the cursor there; on the choice, the arrows
+  change it without leaving it. Changing closes the open list, except the list of tasks of a point that has
+  none yet. Enter notes or creates, Escape leaves the list, then closes.
+- After a task: "Task created in <project>" (or "without a project") and its title, then the window closes.
+  Created but a file refused: it says that files are missing, stays open, and cannot create a second time.
 - It takes the keyboard because the keys were pressed, and gives it back to the program that had it.
-  Enter notes, says so, and closes; Escape closes and keeps the text for next time. When the service
+  Enter notes or creates, says so, and closes; Escape closes and keeps the text for next time. When the service
   refuses or is away, the text stays and the reason is under it.
 
 ## Board

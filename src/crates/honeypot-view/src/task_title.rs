@@ -35,6 +35,24 @@ mod tests {
         assert_eq!(title_of("\n# **Fix** the images\nmore"), "Fix the images");
         assert_eq!(title_of("- [ ] Try it"), "Try it");
         assert_eq!(title_of("![a](attachments/a.png)\n"), "");
+        assert_eq!(
+            title_of("\n  # Trier les sessions\nsuite"),
+            "Trier les sessions"
+        );
+        assert_eq!(title_of("- une puce"), "une puce");
+        assert_eq!(title_of("- [ ] **trier** les dates"), "trier les dates");
+        assert_eq!(
+            title_of("![capture 1](attachments/capture-1.png)\nTrier"),
+            "Trier"
+        );
+        assert_eq!(title_of("   \n"), "");
+        let sentence = "Dans le programme, les sessions ne sont pas triées par heure de début quand \
+                    on change de jour";
+        assert_eq!(
+            title_of(sentence),
+            "Dans le programme, les sessions ne sont pas triées par heure de début quand on…"
+        );
+        assert!(title_of(&"é".repeat(200)).chars().count() <= TITLE_CHARS + 1);
         let long = title_of(&"word ".repeat(40));
         assert!(long.ends_with("word…") && long.chars().count() <= TITLE_CHARS + 1);
     }
