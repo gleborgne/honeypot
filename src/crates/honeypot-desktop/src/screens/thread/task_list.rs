@@ -10,8 +10,8 @@ use super::tasks_folded;
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::list_heading;
-use crate::screens::group_actions;
 use crate::screens::task_filter::{self, is_open};
+use crate::screens::{group_actions, machine_filter};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -243,6 +243,15 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                     })),
                 ),
         )
+        // Chosen on the Board: said here too, or tasks would be missing without a word.
+        .children(machine_filter::is_on(shell).then(|| {
+            div()
+                .flex()
+                .flex_none()
+                .px_3()
+                .pb_2()
+                .children(machine_filter::button(shell, false, cx))
+        }))
         .child(
             task_filter::field(shell, &board, cx)
                 .flex_none()

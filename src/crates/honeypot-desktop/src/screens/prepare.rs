@@ -41,7 +41,7 @@ use top_bar::{blocked, note, top_bar};
 const SAVE_AFTER: Duration = Duration::from_millis(700);
 
 pub struct PrepareState {
-    task: Option<TaskId>,
+    pub(super) task: Option<TaskId>,
     /// The task shown in the window over the Projects view (`dialog.rs`).
     dialog: Option<TaskId>,
     title: Entity<InputState>,

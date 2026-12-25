@@ -1,4 +1,6 @@
 //! Stage pasted images in memory. Persist the point only after its files have arrived.
+use std::sync::Arc;
+
 use super::*;
 use honeypot_client::description as links;
 
@@ -50,8 +52,8 @@ pub(crate) fn store(shell: &mut Shell, window: &mut Window, cx: &mut Context<She
         .cloned()
         .collect();
     st.busy = true;
-    description::spawn(
-        shell,
+    description::spawn_on(
+        Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
         move |client| {

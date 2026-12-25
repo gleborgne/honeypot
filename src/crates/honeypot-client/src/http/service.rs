@@ -21,6 +21,7 @@ impl ServiceClient for HttpClient {
             .map(|p| ProjectSummary {
                 name: p.name.unwrap_or_default(),
                 active_tasks: api::active_tasks(&tasks, &p.id),
+                folders: p.repos.iter().map(|r| r.path.clone()).collect(),
                 repos: p.repos.into_iter().map(|r| r.name).collect(),
                 id: p.id,
             })
@@ -533,6 +534,7 @@ impl ServiceClient for HttpClient {
             token,
             tx,
             Backoff::default(),
+            ws::Heartbeat::default(),
         ));
         rx
     }

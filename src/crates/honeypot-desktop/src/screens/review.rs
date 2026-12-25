@@ -224,7 +224,7 @@ impl ReviewState {
 
     /// Reads the review again (service events); the comment being typed stays.
     pub fn reload(&mut self, task: &TaskId, store: &mut Store, cx: &App) {
-        let result = store.client.review(task);
+        let result = store.at(task).client.review(task);
         let review = store.keep(result);
         if self.review.as_deref() == review.as_ref() {
             return;
@@ -361,6 +361,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
 
     // Where the agents worked: open it in the IDE or a terminal.
     let mut worktrees = div().flex().flex_col().gap_2();
+    // On another machine, its folders cannot be opened from here.
+    let here = shell.store.is_here(&review.task);
     for (ix, tree) in review.worktrees.iter().enumerate() {
         let (ide_path, term_path) = (tree.path.clone(), tree.path.clone());
         let name = match &tree.branch {
@@ -393,7 +395,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                                 tree.path.clone().into(),
                             )),
                     )
-                    .child(
+                    .children(here.then(|| {
                         icon_button(
                             format!("review-ide-{ix}"),
                             AppIcon::Ide,
@@ -402,9 +404,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                         )
                         .on_click(
                             cx.listener(move |this, _, _, cx| open_in(this, &ide_path, false, cx)),
-                        ),
-                    )
-                    .child(
+                        )
+                    }))
+                    .children(here.then(|| {
                         icon_button(
                             format!("review-terminal-{ix}"),
                             AppIcon::Terminal,
@@ -413,8 +415,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                         )
                         .on_click(
                             cx.listener(move |this, _, _, cx| open_in(this, &term_path, true, cx)),
-                        ),
-                    ),
+                        )
+                    })),
             ),
         );
     }

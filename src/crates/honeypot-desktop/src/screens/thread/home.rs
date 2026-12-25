@@ -12,7 +12,9 @@ use super::{home_request, home_status, talk};
 use crate::app::{Route, Shell};
 use crate::screens::account_choice;
 use crate::screens::decisions::alerts_card;
-use crate::screens::{close_task, cockpit, conversation, delete_task, lifecycle, prepare};
+use crate::screens::{
+    close_task, cockpit, conversation, delete_task, lifecycle, machine_notice, prepare,
+};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -267,6 +269,7 @@ fn talk_column(
     for block in said.into_iter().skip(skip) {
         column = column.child(talk::block_view(shell, row, block, window, cx));
     }
+    column = column.children(machine_notice::nothing_since(shell));
     if alone {
         column = column.children(home_status::live(shell, row, cx));
     }
@@ -420,7 +423,10 @@ fn foot(shell: &mut Shell, row: &Row, window: &mut Window, cx: &mut Context<Shel
                 message,
                 "thread-message",
                 &to,
-                Default::default(),
+                conversation::Extras {
+                    held: machine_notice::open_is_silent(shell),
+                    ..Default::default()
+                },
                 cx,
             )),
     )

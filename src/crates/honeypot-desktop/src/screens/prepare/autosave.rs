@@ -1,5 +1,7 @@
 //! Saving as the human types, and taking what changed elsewhere.
 
+use std::sync::Arc;
+
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::*;
 
@@ -50,8 +52,8 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     };
     st.saving = true;
     let sent = task.clone();
-    description::spawn(
-        shell,
+    description::spawn_on(
+        Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
         move |client| client.change_task(&sent, change),
@@ -101,8 +103,8 @@ pub(super) fn sync(
         if let Some(previous) = st.task.take()
             && let Some(change) = st.saved.change_to(&st.fields(cx))
         {
-            description::spawn(
-                shell,
+            description::spawn_on(
+                Arc::clone(&shell.store.at(&previous).client),
                 window,
                 cx,
                 move |client| client.change_task(&previous, change),

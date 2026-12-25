@@ -366,7 +366,8 @@ pub fn send(
     page.reading.only_pictures = false;
     let (task, tab) = (task.clone(), tab.clone());
     let to = task.clone();
-    shell.call(
+    shell.call_to(
+        shell.machine_of(&task),
         window,
         cx,
         move |client| client.write_to_task(&to, message, agent),

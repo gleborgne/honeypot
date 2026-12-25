@@ -135,7 +135,8 @@ pub fn send_request(
     }
     let (id, key) = (id.clone(), id.to_string());
     let sent = request.clone();
-    shell.call(
+    shell.call_to(
+        shell.machine_asking(&id),
         window,
         cx,
         move |client| Ok(client.answer(&id, sent)),

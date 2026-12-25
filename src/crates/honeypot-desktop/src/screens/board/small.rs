@@ -6,8 +6,8 @@ use gpui_kit::*;
 
 use super::{mono_label, noted};
 use crate::app::Shell;
-use crate::screens::row_actions;
 use crate::screens::task_tip::with_task_tip_under;
+use crate::screens::{machine_notice, row_actions};
 use honeypot_core::KanbanColumn;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::trn;
@@ -23,8 +23,8 @@ pub(super) fn grid(shell: &Shell, rows: &[Row], content: f32, cx: &mut Context<S
     let mut cards = div().grid().grid_cols(small_columns(content)).gap_3();
     for row in rows {
         let view = match row.group {
-            Group::Closed => closed(row, cx),
-            _ => card(row, cx),
+            Group::Closed => closed(shell, row, cx),
+            _ => card(shell, row, cx),
         };
         cards = cards.child(with_task_tip_under(view, row, shell, cx));
     }
@@ -64,16 +64,23 @@ fn hover_group(row: &Row) -> SharedString {
     format!("board-row-{}", row.task.id).into()
 }
 
-fn card(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn card(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     let waiting = row.group == Group::Waiting;
     // A finished task is in the group that says so; only a cancelled one needs the word.
     let says = waiting || row.task.column == KanbanColumn::Cancelled;
-    base(row, cx)
+    // What is over stays true, whether its machine answers or not.
+    let silent = shell.store.silent_place(&row.task.id).filter(|_| waiting);
+    let shape = base(row, cx)
         .py_3()
         .border_1()
         .border_color(c(theme::BORDER))
         .bg(c(theme::SURFACE))
-        .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
+        .hover(|s| s.bg(c(theme::SURFACE_SOFT)));
+    let shape = match silent {
+        Some(_) => machine_notice::stale(shape),
+        None => shape,
+    };
+    shape
         .child(
             div()
                 .flex()
@@ -97,13 +104,14 @@ fn card(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
                         .child(row.sentence.clone())
                 }))
                 .child(div().flex_1())
-                .child(leaves(row)),
+                .children(silent.and_then(machine_notice::last_news))
+                .child(leaves(shell, row)),
         )
-        .child(end(row, cx))
+        .child(end(shell, row, cx))
 }
 
 /// The project, then what the task holds: its documents and its worktrees.
-fn leaves(row: &Row) -> Div {
+fn leaves(shell: &Shell, row: &Row) -> Div {
     let task = &row.task;
     // A task that waits still needs them: only a finished one keeps them.
     let worktrees = match row.group {
@@ -117,6 +125,7 @@ fn leaves(row: &Row) -> Div {
         .items_center()
         .gap_x_4()
         .child(mono_label(linked_text(task)))
+        .children(machine_notice::badge(&shell.store, &task.id))
         .children(
             (documents > 0).then(|| noted(AppIcon::FileRead, trn("ui.board.documents", documents))),
         )
@@ -125,7 +134,7 @@ fn leaves(row: &Row) -> Div {
         )
 }
 
-fn closed(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn closed(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     base(row, cx)
         .py_1p5()
         .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
@@ -144,15 +153,16 @@ fn closed(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
                         .text_color(c(theme::TEXT_STRONG_MUTED))
                         .child(row.task.title.clone()),
                 )
-                .child(mono_label(linked_text(&row.task)).flex_shrink_0()),
+                .child(mono_label(linked_text(&row.task)).flex_shrink_0())
+                .children(machine_notice::badge(&shell.store, &row.task.id)),
         )
-        .child(end(row, cx))
+        .child(end(shell, row, cx))
 }
 
 /// Since when. Under the pointer, or for the keyboard, the action icons take its place.
-fn end(row: &Row, cx: &mut Context<Shell>) -> Div {
+fn end(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     let group = hover_group(row);
-    let (icons, count) = row_actions::hover_icons(row, &group, cx);
+    let (icons, count) = row_actions::hover_icons(shell, row, &group, cx);
     div()
         .relative()
         .flex()

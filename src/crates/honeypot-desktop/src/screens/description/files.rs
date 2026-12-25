@@ -27,7 +27,7 @@ pub(super) fn image_of(shell: &Shell, project: &ProjectId, task: &TaskId, file: 
         return Thumb::Ready(Arc::clone(image));
     }
     let media_type = viewmodel::image_media_type(file).unwrap_or("image/png");
-    shell.store.thumbs.get(
+    shell.store.at(task).thumbs.get(
         &AttachmentSource::Task(project.clone(), task.clone()),
         file,
         media_type,

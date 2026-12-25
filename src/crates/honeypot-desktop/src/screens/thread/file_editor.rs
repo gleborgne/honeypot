@@ -2,6 +2,8 @@
 //! agent changed the file meanwhile. What is written stays in the tab until it is saved or
 //! dropped on purpose: closing the tab asks first.
 
+use std::sync::Arc;
+
 use gpui_kit::component::input::{Editor, EditorState, InputEvent};
 use gpui_kit::*;
 use honeypot_core::TaskId;
@@ -10,7 +12,7 @@ use super::page_parts::PAGE_SIDE;
 use super::panes::change;
 use super::terminal;
 use crate::app::{Shell, primary};
-use crate::screens::description::{spawn, unsaved_dot};
+use crate::screens::description::{spawn_on, unsaved_dot};
 use honeypot_client::{ClientError, FileContent};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -187,8 +189,8 @@ fn save(
     let (was, text) = (draft.base.clone(), draft.text(cx));
     let (sent, place, path) = (text.clone(), place.clone(), path.clone());
     let (to, tab) = (task.clone(), tab.clone());
-    spawn(
-        shell,
+    spawn_on(
+        Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
         move |client| client.save_file(&to, &place, &path, &was, &sent),
@@ -507,8 +509,8 @@ pub(super) fn demo_conflict(
     };
     let (place, path) = (place.clone(), path.clone());
     let text = was.replace("0,4 s", "0,3 s");
-    spawn(
-        shell,
+    spawn_on(
+        Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
         move |client| client.save_file(&task, &place, &path, &was, &text),

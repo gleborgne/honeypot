@@ -1,9 +1,11 @@
 //! Adding files to a task: upload, paste, links in the text, failures.
 
+use std::sync::Arc;
+
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
-use super::editing::{is_closed, spawn, start_writing};
+use super::editing::{is_closed, spawn_on, start_writing};
 use super::incoming::Incoming;
 use super::{Mode, Upload};
 use crate::app::Shell;
@@ -155,8 +157,8 @@ pub fn attach(
         });
         let (p, t, n) = (project.clone(), task.clone(), name.clone());
         let of = task.clone();
-        spawn(
-            shell,
+        spawn_on(
+            Arc::clone(&shell.store.at(&task).client),
             window,
             cx,
             move |client| upload(client, &p, &t, &n, image),

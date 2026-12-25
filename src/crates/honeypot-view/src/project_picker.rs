@@ -275,6 +275,7 @@ mod tests {
                 id: id.into(),
                 name: String::new(),
                 repos: vec![],
+                folders: vec![],
                 active_tasks: 0,
             })
             .to_vec()

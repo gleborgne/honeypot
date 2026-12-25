@@ -84,7 +84,10 @@ pub fn reason_panel(shell: &Shell, exec: &ExecutionView, cx: &mut Context<Shell>
                             .font_weight(FontWeight::MEDIUM)
                             .child(trf(
                                 "ui.lifecycle.quota.paused",
-                                &[("quota", quota_name(&shell.store.accounts, &quota.quota))],
+                                &[(
+                                    "quota",
+                                    quota_name(&shell.open_side().accounts, &quota.quota),
+                                )],
                             )),
                     )
                     .child(

@@ -9,6 +9,7 @@ use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::mono_label;
 use crate::screens::launch::LaunchDialog;
+use crate::screens::machine_notice;
 use crate::screens::prepare;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -155,7 +156,15 @@ pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shel
                 .min_w_0()
                 .gap_1()
                 .child(title(shell, row, cx))
-                .child(mono_label(honeypot_view::board::linked_text(&row.task))),
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .min_w_0()
+                        .child(mono_label(honeypot_view::board::linked_text(&row.task)))
+                        .children(machine_notice::badge(&shell.store, &row.task.id)),
+                ),
         )
         .child(
             square_button(

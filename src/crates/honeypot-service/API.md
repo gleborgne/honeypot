@@ -36,7 +36,7 @@ adds: 409 `sign_in_running`, `sign_in_external`, `no_sign_in`; 422 `sign_in_unsu
 ### Service
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/info` | version, data folder, root folder |
+| GET | `/info` | `version`, `api` (version of this API: a client of another machine checks it is its own), `machine` (`id`, `name`, `os`; the id never changes, `machine.json` of the data folder), `data_dir`, `root` |
 | GET | `/status` | version, projects, live executions, diagnostics counts, `startup` report (snapshots used, executions marked interrupted) |
 
 ### Projects

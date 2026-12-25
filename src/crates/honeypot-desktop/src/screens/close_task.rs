@@ -124,7 +124,8 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let stopped = thread::stop_all(shell, &task, cx);
     // The result is handled here: a refused close (an execution started meanwhile) closes the
     // dialog and shows the service's message in the banner.
-    shell.call(
+    shell.call_to(
+        shell.machine_of(&task),
         window,
         cx,
         move |client| {
@@ -194,7 +195,8 @@ pub fn reopen(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    shell.call(
+    shell.call_to(
+        shell.machine_of(&task),
         window,
         cx,
         move |client| client.reopen_task(&project, &task),

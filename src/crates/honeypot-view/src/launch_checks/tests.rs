@@ -116,6 +116,7 @@ fn working_in_place_names_the_branch_of_each_repository() {
     plan.repos.push(LaunchRepo {
         name: "new".into(),
         branch: None,
+        commit: None,
     });
     assert!(branches(&plan, WorkMode::Worktree).is_empty());
     let pairs = branches(&plan, WorkMode::CurrentBranch);

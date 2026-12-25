@@ -345,7 +345,7 @@ fn stored(
     cx: &mut Context<Shell>,
 ) -> Div {
     let source = AttachmentSource::Execution(reader.agent.execution.clone());
-    let thumbs = &reader.shell.store.thumbs;
+    let thumbs = &reader.shell.open_side().thumbs;
     let id = format!("work-image-{seq}");
     conversation::stored_images(&id, &source, images, size, thumbs, cx)
 }

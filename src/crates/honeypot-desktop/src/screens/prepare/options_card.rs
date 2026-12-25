@@ -56,7 +56,8 @@ fn planning(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let id = id.clone();
-                        this.call(
+                        this.call_to(
+                            this.machine_of(&id),
                             window,
                             cx,
                             move |client| client.unschedule_task(&id),
@@ -103,7 +104,8 @@ fn depends(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let (id, on) = (id.clone(), on.clone());
-                        this.call(
+                        this.call_to(
+                            this.machine_of(&id),
                             window,
                             cx,
                             move |client| client.remove_dependency(&id, &on),
@@ -128,12 +130,15 @@ fn depends(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
     if query.is_empty() {
         return column;
     }
+    let at = shell.machine_of(&task.id);
     let found: Vec<&BoardTask> = shell
         .store
         .board
         .iter()
         .filter(|t| {
             t.id != task.id
+                // A machine starts a task after its own ones only.
+                && shell.machine_of(&t.id) == at
                 && t.closed_at.is_none()
                 && t.status != Some(ExecutionStatus::Succeeded)
                 && !task.depends_on.contains(&t.id)
@@ -162,7 +167,8 @@ fn depends(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
                 let search = this.prepare.dep_search.clone();
                 search.update(cx, |i, cx| i.set_value("", window, cx));
                 let (id, on) = (id.clone(), on.clone());
-                this.call(
+                this.call_to(
+                    this.machine_of(&id),
                     window,
                     cx,
                     move |client| client.add_dependency(&id, &on),

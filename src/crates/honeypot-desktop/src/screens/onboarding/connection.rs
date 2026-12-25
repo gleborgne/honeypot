@@ -12,7 +12,12 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 
-pub(super) fn connecting() -> AnyElement {
+pub(super) fn connecting(attached: bool) -> AnyElement {
+    let (title, help) = if attached {
+        ("ui.service.reaching", "ui.service.reaching_help")
+    } else {
+        ("ui.service.connecting", "ui.service.connecting_help")
+    };
     let page = page().items_center().child(
         card()
             .w_full()
@@ -25,15 +30,29 @@ pub(super) fn connecting() -> AnyElement {
                     .items_center()
                     .gap_2()
                     .child(status_dot(Some(theme::RUNNING)))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(tr("ui.service.connecting")),
-                    ),
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(title))),
             )
-            .child(muted(tr("ui.service.connecting_help"))),
+            .child(muted(tr(help))),
     );
     scroll("connecting", page)
+}
+
+/// What the service chips say while the app looks for the service.
+pub fn connecting_text(shell: &Shell) -> SharedString {
+    tr(if shell.service.is_attached() {
+        "ui.service.reaching"
+    } else {
+        "ui.service.connecting"
+    })
+}
+
+/// What the service chips say once it failed. An attached service may well run: it is out of reach.
+pub fn failed_text(shell: &Shell) -> SharedString {
+    tr(if shell.service.is_attached() {
+        "ui.header.service_unreachable"
+    } else {
+        "ui.service.stopped"
+    })
 }
 
 /// One line for the failure: the global settings screen shows it next to the service state.
@@ -46,7 +65,16 @@ pub fn failure_text(failure: &Failure) -> String {
         Failure::Exited(_) => t("ui.service.failure.exited", &[]),
         Failure::Timeout => t("ui.service.failure.timeout", &[]),
         Failure::Lost => t("ui.service.failure.lost", &[]),
-        Failure::Remote(url) => t("ui.service.failure.remote", &[("url", url.clone())]),
+        Failure::Unreachable(url) => t("ui.service.failure.unreachable", &[("url", url.clone())]),
+        Failure::KeyRefused => t("ui.service.failure.key_refused", &[]),
+        Failure::ServiceTooOld(version) => t(
+            "ui.service.failure.service_too_old",
+            &[("version", version.clone())],
+        ),
+        Failure::AppTooOld(version) => t(
+            "ui.service.failure.app_too_old",
+            &[("version", version.clone())],
+        ),
         Failure::StopRefused => t("ui.service.failure.stop_refused", &[]),
         Failure::TokenRefused => t("ui.service.failure.token_refused", &[]),
     }
@@ -86,6 +114,23 @@ fn explain(failure: &Failure, port: u16) -> Explained {
             title: tr("ui.service.cause.token.title"),
             lines: vec![tr("ui.service.cause.token.text")],
             next: vec![tr("ui.service.cause.token.next")],
+            root_may_help: false,
+        },
+        Cause::Attached => Explained {
+            title: tr(match failure {
+                Failure::KeyRefused => "ui.service.cause.attached.key_title",
+                Failure::ServiceTooOld(_) | Failure::AppTooOld(_) => {
+                    "ui.service.cause.attached.version_title"
+                }
+                _ => "ui.service.cause.attached.title",
+            }),
+            lines: vec![failure_text(failure).into()],
+            next: vec![tr(match failure {
+                Failure::KeyRefused => "ui.service.cause.attached.key_next",
+                Failure::ServiceTooOld(_) => "ui.service.cause.attached.service_next",
+                Failure::AppTooOld(_) => "ui.service.cause.attached.app_next",
+                _ => "ui.service.cause.attached.next",
+            })],
             root_may_help: false,
         },
         Cause::Other => Explained {
@@ -135,7 +180,10 @@ pub(super) fn failed(shell: &Shell, failure: &Failure, cx: &mut Context<Shell>) 
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .children(explained.next.into_iter().map(|l| div().child(l))),
     );
-    let log = service_process::data_layout().map(|l| l.service_log());
+    // The log of this computer says nothing of a service the app is only attached to.
+    let log = service_process::data_layout()
+        .filter(|_| !shell.service.is_attached())
+        .map(|l| l.service_log());
     if let Some(log) = log.as_ref().filter(|l| l.is_file()) {
         panel = panel.child(mono_meta(trf(
             "ui.service.log",
@@ -198,7 +246,20 @@ mod tests {
         }
         // An unknown exit may come from the root folder: the screen offers another one.
         assert!(explain(&Failure::Exited("invalid root folder".into()), 7420).root_may_help);
-        assert!(!explain(&Failure::Remote("http://10.0.0.2:7420".into()), 7420).root_may_help);
+        for failure in [
+            Failure::Unreachable("http://127.0.0.1:7421".into()),
+            Failure::KeyRefused,
+            Failure::ServiceTooOld("0.1.0".into()),
+            Failure::AppTooOld("9.0.0".into()),
+        ] {
+            let e = explain(&failure, 7421);
+            assert!(
+                !e.root_may_help && !e.title.starts_with("ui."),
+                "{}",
+                e.title
+            );
+            assert!(!e.next[0].starts_with("ui.") && !e.lines[0].starts_with("ui."));
+        }
     }
 
     #[test]

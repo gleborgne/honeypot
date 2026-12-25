@@ -9,6 +9,7 @@ use honeypot_core::{AgentRef, ChatId, ExecutionId};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
+use super::machine_notice;
 use super::pickers::{Menu, below, menu_box, menu_title};
 use super::thread::agent_controls::{above, choice, menu_button};
 use crate::app::{Route, Shell};
@@ -26,11 +27,15 @@ pub enum Work {
 
 fn switch(shell: &mut Shell, work: Work, to: String, window: &mut Window, cx: &mut Context<Shell>) {
     shell.open_menu = None;
+    let at = match &work {
+        Work::Run(_) => shell.open_machine(),
+        Work::Chat(_) => None,
+    };
     let job = move |client: &dyn ServiceClient| match &work {
         Work::Run(execution) => client.switch_run_account(execution, &to),
         Work::Chat(chat) => client.switch_chat_account(chat, &to),
     };
-    shell.call(window, cx, job, |_, _, _, _| {});
+    shell.call_to(at, window, cx, job, |_, _, _, _| {});
     cx.notify();
 }
 
@@ -43,7 +48,11 @@ pub fn picker(
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
     let now = Timestamp::now();
-    let choices = accounts::choices(&shell.store.accounts, quota, now, &TimeZone::system());
+    let side = match &work {
+        Work::Run(_) => shell.open_side(),
+        Work::Chat(_) => &shell.store,
+    };
+    let choices = accounts::choices(&side.accounts, quota, now, &TimeZone::system());
     let current = choices.iter().find(|choice| choice.current)?;
     let label = div()
         .flex()
@@ -71,7 +80,7 @@ pub fn picker(
             .child(menu_title(tr("ui.accounts.choose")))
             .children(rows)
             .child(menu_title(tr("ui.accounts.choose.help")))
-            .child(settings(cx));
+            .children(set_here(shell, &work).then(|| settings(cx)));
         match menu {
             // A chat has it at the top of the page.
             Menu::ChatAccount => below(view, true),
@@ -104,6 +113,11 @@ fn line(account: Choice, work: Work, cx: &mut Context<Shell>) -> Stateful<Div> {
     }))
 }
 
+/// The page of the accounts is about this computer: it is no help for a run on another one.
+fn set_here(shell: &Shell, work: &Work) -> bool {
+    matches!(work, Work::Chat(_)) || shell.open_machine().is_none()
+}
+
 fn settings(cx: &mut Context<Shell>) -> Stateful<Div> {
     let name = tr("ui.accounts.choose.setup").to_string();
     choice("account-setup".into(), name, None, false, theme::TEXT)
@@ -130,11 +144,15 @@ pub fn of_run(shell: &Shell, run: &ExecutionId, cx: &mut Context<Shell>) -> Opti
 }
 
 fn of_runs(shell: &Shell, runs: Vec<&RunAgents>, cx: &mut Context<Shell>) -> Option<Div> {
+    // What its accounts have left is not known, and nothing can be asked of it.
+    if machine_notice::open_is_silent(shell) {
+        return None;
+    }
     let (now, tz) = (Timestamp::now(), TimeZone::system());
     let mut cards = Vec::new();
     for run in runs {
-        for out in accounts::run_out_of_credit(&shell.store.accounts, run, now, &tz) {
-            cards.push(card(out, &Work::Run(run.execution.clone()), cx));
+        for out in accounts::run_out_of_credit(&shell.open_side().accounts, run, now, &tz) {
+            cards.push(card(shell, out, &Work::Run(run.execution.clone()), cx));
         }
     }
     (!cards.is_empty()).then(|| div().flex().flex_col().gap_3().children(cards))
@@ -142,13 +160,16 @@ fn of_runs(shell: &Shell, runs: Vec<&RunAgents>, cx: &mut Context<Shell>) -> Opt
 
 /// The same for one agent, over its message box.
 pub fn of_agent(shell: &Shell, agent: &AgentRef, cx: &mut Context<Shell>) -> Option<Div> {
+    if machine_notice::open_is_silent(shell) {
+        return None;
+    }
     let mut runs = shell.thread.runs.iter();
     let run = runs.find(|run| run.execution == agent.execution)?;
     let found = run.agents.iter().find(|a| a.id == agent.agent)?;
     let (now, tz) = (Timestamp::now(), TimeZone::system());
-    let view = &shell.store.accounts;
+    let view = &shell.open_side().accounts;
     let out = accounts::agent_out_of_credit(view, run, found, now, &tz)?;
-    Some(card(out, &Work::Run(run.execution.clone()), cx).mb_2())
+    Some(card(shell, out, &Work::Run(run.execution.clone()), cx).mb_2())
 }
 
 pub fn of_chat(shell: &Shell, detail: &ChatDetail, cx: &mut Context<Shell>) -> Option<Div> {
@@ -159,11 +180,11 @@ pub fn of_chat(shell: &Shell, detail: &ChatDetail, cx: &mut Context<Shell>) -> O
         Timestamp::now(),
         &TimeZone::system(),
     )?;
-    Some(card(out, &Work::Chat(detail.summary.id.clone()), cx).mb_2())
+    Some(card(shell, out, &Work::Chat(detail.summary.id.clone()), cx).mb_2())
 }
 
 /// "Claude has no credit left", the accounts that can take over, and "try again".
-fn card(out: OutOfCredit, work: &Work, cx: &mut Context<Shell>) -> Div {
+fn card(shell: &Shell, out: OutOfCredit, work: &Work, cx: &mut Context<Shell>) -> Div {
     let chat = matches!(work, Work::Chat(_));
     let (ready, rest): (Vec<_>, Vec<_>) = out.others.into_iter().partition(|o| o.ready);
     let mut kind = BtnKind::Primary;
@@ -185,7 +206,8 @@ fn card(out: OutOfCredit, work: &Work, cx: &mut Context<Shell>) -> Div {
         let retry = button_plain(id, tr("ui.accounts.out.retry"), BtnKind::Secondary, tip);
         buttons = buttons.child(retry.on_click(cx.listener(move |shell, _, window, cx| {
             let quota = quota.clone();
-            shell.call(
+            shell.call_to(
+                shell.open_machine(),
                 window,
                 cx,
                 move |client| client.retry_quota(&quota),
@@ -194,10 +216,10 @@ fn card(out: OutOfCredit, work: &Work, cx: &mut Context<Shell>) -> Div {
         })));
     }
     let id = SharedString::from(format!("accounts-of-{}", out.quota));
-    buttons = buttons.child(
+    buttons = buttons.children(set_here(shell, work).then(|| {
         button(id, tr("ui.accounts.choose.setup"), BtnKind::Ghost)
-            .on_click(cx.listener(|shell, _, window, cx| open_settings(shell, window, cx))),
-    );
+            .on_click(cx.listener(|shell, _, window, cx| open_settings(shell, window, cx)))
+    }));
     let more = chat.then(|| tr("ui.accounts.out.chat"));
     let help = match more {
         Some(more) => format!("{} {more}", out.help),

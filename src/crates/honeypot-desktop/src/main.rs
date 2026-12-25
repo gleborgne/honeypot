@@ -9,6 +9,7 @@
 //! `--quiet` is for the checks run on a hidden desktop (`quiet.rs`).
 //!
 //! Without `--mock`, the app connects to the local service, or starts it (`service_process.rs`).
+//! With `--url`, it only connects: it never starts, restarts or stops that service.
 //! With `--mock`, `--screen` also takes the start-up screens (`demo::STARTUP`):
 //!
 //! - First-launch guide: `onboarding` (the welcome page), `onboarding-tools-found`,
@@ -19,6 +20,8 @@
 //!   `onboarding-ready-none` (no project), `onboarding-again` (opened from the settings).
 //! - Connection failed: `connection-failed` (= `connection-failed-port`),
 //!   `connection-failed-no-service`, `connection-failed-token`, `connection-failed-other`.
+//! - Attached to another machine: `attached-unreachable`, `attached-key`, `attached-old-service`,
+//!   `attached-old-app`, `attached-settings` (its settings).
 //!
 //! Mock-only demo screens, to review what a click opens (`demo.rs`, `screens/settings/demos.rs`):
 //!
@@ -49,6 +52,9 @@
 //! - Settings › Phones: `phones`, `phones-off`, `phones-both`, `phones-confirm`, `phones-pairing`,
 //!   `phones-pairing-lan`, `phones-paired`, `phones-expired`, `phones-revoke`, `phones-https-off`,
 //!   `phones-missing`, `phones-stopped`, `phones-unavailable`.
+//! - Several machines: `machines`, `machines-add`, `machines-add-silent`, `machines-rename`,
+//!   `machines-remove` (the page), `board-machines` (one of them is silent), `new-task-machines`,
+//!   `new-task-machines-menu` (where a task goes), `thread-machine`, `thread-machine-silent`.
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the
@@ -92,6 +98,7 @@ mod harness_check;
 mod harness_models;
 mod identity;
 mod instance;
+mod machines;
 mod notify;
 mod opener;
 mod prefs;
@@ -314,6 +321,7 @@ fn main() {
     init_language(args.lang.as_deref());
     let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
         let (state, ready) = demo::startup_service(args.screen.as_deref());
+        let machine = demo::attached_machine(args.screen.as_deref());
         harness_check::set_fixed(demo::mock_harnesses(args.screen.as_deref()));
         tool_setup::set_fixed(demo::mock_setups(args.screen.as_deref()));
         harness_models::set_mock();
@@ -345,12 +353,17 @@ fn main() {
             },
             _ => mock,
         };
-        (Arc::new(mock), Supervisor::fixed(state), ready)
+        let mock = machines::demo::home(mock, args.screen.as_deref());
+        (Arc::new(mock), Supervisor::fixed(state, machine), ready)
     } else {
         // Same discovery as the CLI. The supervisor connects to a running service or starts one.
         let address = ServiceAddress::discover(args.url.clone(), args.token.clone());
         eprintln!("honeypot-desktop: service {}", address.base_url);
-        let service = Supervisor::new(address.clone(), service_process::data_layout());
+        let service = if args.url.is_some() {
+            Supervisor::attached(address.clone())
+        } else {
+            Supervisor::new(address.clone(), service_process::data_layout())
+        };
         service.start();
         // Claude Code / Codex installed? PATH and `--version` only, in the background.
         harness_check::start();
@@ -359,7 +372,12 @@ fn main() {
     };
     // OS toasts for new inbox items and ended executions; independent of the window.
     if !quiet::is_on() {
-        notify::spawn(client.clone(), notify::OsNotifier);
+        notify::spawn(&client, &client, notify::OsNotifier);
+    }
+    if args.mock {
+        machines::demo::start(args.screen.as_deref());
+    } else {
+        machines::start(&client);
     }
     let route = args
         .screen

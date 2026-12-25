@@ -13,7 +13,9 @@ use honeypot_core::TaskId;
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::task_filter::{self, is_open};
-use crate::screens::{concierge, decision_queue, gauge, group_actions, new_task};
+use crate::screens::{
+    concierge, decision_queue, gauge, group_actions, machine_filter, machine_notice, new_task,
+};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -91,10 +93,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(task_filter::field(shell, &board, cx).w(px(280.)))
-                .child(shell.project_filter(false, cx)),
+                .child(shell.project_filter(false, cx))
+                .children(machine_filter::button(shell, false, cx)),
         )
         .children(nothing_waits(shell, &board).then(calm));
     // Under the title, and in the same child of the page: the ruler counts them.
@@ -104,7 +108,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .gap_3()
         .child(head)
         .children(decision_queue::summary(shell, cx))
-        .children(gauge::board_notice(shell, cx));
+        .children(gauge::board_notice(shell, cx))
+        .children(machine_notice::board_bands(shell, cx));
 
     let first = if is_open(shell, &board, Group::YourTurn) {
         let cards = board.rows(Group::YourTurn).len();
@@ -208,7 +213,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
 
 /// Work goes on and none of it needs the human. Never said while a filter hides tasks.
 fn nothing_waits(shell: &Shell, board: &Board) -> bool {
-    let all = !shell.filter.is_on() && shell.only().is_none();
+    let all = !shell.filter.is_on() && !task_filter::is_scoped(shell);
     all && board.open() > 0 && board.your_turn.is_empty()
 }
 
@@ -250,7 +255,7 @@ fn empty(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     if shell.filter.is_on() {
         return task_filter::none(shell, cx).py(px(80.));
     }
-    let only = shell.only().is_some();
+    let only = task_filter::is_scoped(shell);
     let text = if only {
         tr("ui.board.empty.filtered")
     } else {

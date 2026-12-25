@@ -3,6 +3,11 @@
 //! This crate depends on neither the UI, nor storage, nor any specific harness.
 //! All other crates build on it (spec §3: "UI-independent core").
 
+/// Version of the API between a service and its clients. The app and a service of another machine
+/// are updated apart: raise it with each change an older side would misread. A new optional field
+/// or a new route is not one.
+pub const API_VERSION: u32 = 1;
+
 pub mod accounts;
 pub mod answered;
 pub mod capabilities;
@@ -50,7 +55,9 @@ pub use event::{
 pub use family::StateFamily;
 pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};
 pub use harness::HarnessKind;
-pub use ids::{ChatId, DeviceId, ExecutionId, GroupId, ProjectId, RequestId, StepId, TaskId};
+pub use ids::{
+    ChatId, DeviceId, ExecutionId, GroupId, MachineId, ProjectId, RequestId, StepId, TaskId,
+};
 pub use launch::LaunchEnd;
 pub use limits::{AccountLimits, LimitReading, LimitReport, LimitWindow};
 pub use plan::{PlanStatus, PlanStep};

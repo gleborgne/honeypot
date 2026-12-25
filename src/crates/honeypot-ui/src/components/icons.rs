@@ -145,6 +145,9 @@ app_icons! {
     // Configuration sub-navigation.
     Folder => Folder,
     Machine => Monitor,
+    Laptop => Laptop,
+    Server => Server,
+    Unplug => Unplug,
     Appearance => Palette,
     Phone => Smartphone,
     Wifi => Wifi,

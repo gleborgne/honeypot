@@ -13,7 +13,7 @@ use crate::app::Shell;
 use crate::prefs;
 use crate::screens::pickers::Menu;
 use crate::screens::side_edge;
-use crate::screens::task_filter::board_of;
+use crate::screens::task_filter::{board_of, scoped};
 use honeypot_client::OutgoingMessage;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -88,7 +88,7 @@ pub fn reload(shell: &mut Shell) {
     if st.task.as_ref() != Some(&task) {
         st.enter(&task);
     }
-    let client = shell.store.client.clone();
+    let client = shell.store.at(&task).client.clone();
     if let Some(thread) = shell.store.keep(client.thread(&task)) {
         st.thread = thread;
         st.ready = true;
@@ -387,7 +387,7 @@ fn control_demo(
     let (Tab::Agent(agent), Some(task)) = (tab, shell.thread.task.clone()) else {
         return;
     };
-    let client = shell.store.client.clone();
+    let client = shell.store.at(&task).client.clone();
     match name {
         "thread-agent-waiting" => {
             for text in [
@@ -430,7 +430,7 @@ fn demo_drawer(shell: &mut Shell, drawer: Drawer) {
 
 /// The task to open when none is: the first of the list, whatever words filter it.
 pub fn default_task(shell: &Shell) -> Option<TaskId> {
-    let board = board_of(shell, shell.only().as_ref());
+    let board = scoped(shell);
     [
         Group::YourTurn,
         Group::Moving,

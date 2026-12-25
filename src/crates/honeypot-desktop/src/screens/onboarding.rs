@@ -38,8 +38,8 @@ mod tool_rows;
 mod welcome;
 
 pub use agents::harness_notice;
-pub use connection::failure_text;
 use connection::{connecting, failed};
+pub use connection::{connecting_text, failed_text, failure_text};
 pub use header::{minimal_header, service_chip_content};
 pub use projects::{add_folders, takes_folders};
 
@@ -219,7 +219,7 @@ pub fn render_startup(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement 
     match shell.service.state() {
         _ if shell.startup.choosing => root_folder::choose_again(shell, cx),
         ServiceState::Failed(failure) => failed(shell, &failure, cx),
-        _ => connecting(),
+        _ => connecting(shell.service.is_attached()),
     }
 }
 

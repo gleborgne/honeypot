@@ -24,6 +24,8 @@ pub mod groups;
 pub mod http;
 pub mod launch_preview;
 pub mod lifecycle;
+pub mod link;
+pub mod machine;
 pub mod mock;
 pub mod phones;
 pub mod places;

@@ -2,6 +2,7 @@
 
 use gpui_kit::*;
 
+use super::{connecting_text, failed_text};
 use crate::app::Shell;
 use crate::service_process::ServiceState;
 use crate::window_bar::{SLIM, bar};
@@ -62,9 +63,9 @@ pub fn service_chip_content(shell: &Shell) -> Div {
                     .unwrap_or_else(|| tr("ui.service.running")),
             )
         }
-        ServiceState::Connecting => (theme::RUNNING, tr("ui.service.connecting")),
+        ServiceState::Connecting => (theme::RUNNING, connecting_text(shell)),
         ServiceState::NeedsRoot => (theme::ACCENT, tr("ui.service.needs_root")),
-        ServiceState::Failed(_) => (theme::DANGER, tr("ui.service.stopped")),
+        ServiceState::Failed(_) => (theme::DANGER, failed_text(shell)),
     };
     div()
         .flex()

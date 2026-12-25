@@ -1,6 +1,7 @@
 //! The words typed above the tasks, on the Board and in the list of the Thread: which tasks they
 //! keep. Applied to a finished [`Board`], so that its groups and its counts follow.
 
+use honeypot_client::Decision;
 use honeypot_client::board::BoardTask;
 
 use crate::board::{Board, Group, Row};
@@ -55,10 +56,23 @@ pub fn keeps(task: &BoardTask, query: &str) -> bool {
 }
 
 /// The board with only what the words keep. A proposal has only a title.
-pub fn narrow(mut board: Board, query: &str) -> Board {
+pub fn narrow(board: Board, query: &str) -> Board {
     if words(query).next().is_none() {
         return board;
     }
+    keep_only(
+        board,
+        |task| keeps(task, query),
+        |p| words(query).all(|word| find(&p.task_title, word).is_some()),
+    )
+}
+
+/// The board with only these tasks and these proposals.
+pub fn keep_only(
+    mut board: Board,
+    task: impl Fn(&BoardTask) -> bool,
+    proposal: impl Fn(&Decision) -> bool,
+) -> Board {
     for rows in [
         &mut board.your_turn,
         &mut board.moving,
@@ -68,11 +82,9 @@ pub fn narrow(mut board: Board, query: &str) -> Board {
         &mut board.done_earlier,
         &mut board.closed,
     ] {
-        rows.retain(|row: &Row| keeps(&row.task, query));
+        rows.retain(|row: &Row| task(&row.task));
     }
-    board
-        .proposals
-        .retain(|p| words(query).all(|word| find(&p.task_title, word).is_some()));
+    board.proposals.retain(proposal);
     board
 }
 
@@ -148,6 +160,9 @@ mod tests {
         let (mut later, none) = (Board::default(), narrow(all.clone(), "zzz"));
         later.later = all.later.clone();
         assert!(only_later(&later) && only_later(&none));
-        assert_eq!(narrow(all, "no such task"), Board::default());
+        assert_eq!(narrow(all.clone(), "no such task"), Board::default());
+        let first = all.moving[0].task.id.clone();
+        let one = keep_only(all, |task| task.id == first, |_| false);
+        assert_eq!((count(&one), one.moving.len()), (1, 1));
     }
 }

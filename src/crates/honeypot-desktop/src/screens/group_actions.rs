@@ -2,8 +2,10 @@
 //! for the whole group, which says what would be lost; then the tasks go one after the other, and
 //! the dialog says what was kept or refused.
 
+use std::sync::Arc;
+
 use gpui_kit::*;
-use honeypot_core::TaskId;
+use honeypot_core::{MachineId, TaskId};
 
 use crate::app::Shell;
 use crate::screens::pickers::{Menu, below, menu_box, toggle};
@@ -82,37 +84,53 @@ fn look(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(batch) = &shell.group_batch else {
         return;
     };
-    let ids: Vec<TaskId> = batch.tasks.iter().map(|task| task.id.clone()).collect();
-    description::spawn(
-        shell,
-        window,
-        cx,
-        move |client| {
-            ids.into_iter()
-                .map(|id| {
-                    let preview = client.deletion_preview(&id);
-                    (id, preview)
-                })
-                .collect::<Vec<(TaskId, ClientResult<DeletionPreview>)>>()
-        },
-        |shell, previews, _, cx| {
-            // Closed meanwhile, or another question: its own tasks only.
-            let Some(batch) = shell.group_batch.as_mut().filter(|b| !b.started) else {
-                return;
-            };
-            for (id, preview) in previews {
-                match preview {
-                    Ok(preview) => {
-                        if let Some(task) = batch.tasks.iter_mut().find(|task| task.id == id) {
-                            task.preview = Some(preview);
-                        }
-                    }
-                    Err(error) => batch.set_outcome(&id, Outcome::Failed(error.to_string())),
+    let mut lots: Vec<(Option<MachineId>, Vec<TaskId>)> = Vec::new();
+    for task in &batch.tasks {
+        let at = shell.machine_of(&task.id);
+        match lots.iter_mut().find(|(machine, _)| *machine == at) {
+            Some((_, ids)) => ids.push(task.id.clone()),
+            None => lots.push((at, vec![task.id.clone()])),
+        }
+    }
+    for (machine, ids) in lots {
+        description::spawn_on(
+            Arc::clone(&shell.store.side(machine.as_ref()).client),
+            window,
+            cx,
+            move |client| {
+                ids.into_iter()
+                    .map(|id| {
+                        let preview = client.deletion_preview(&id);
+                        (id, preview)
+                    })
+                    .collect::<Vec<_>>()
+            },
+            looked,
+        );
+    }
+}
+
+fn looked(
+    shell: &mut Shell,
+    previews: Vec<(TaskId, ClientResult<DeletionPreview>)>,
+    _: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    // Closed meanwhile, or another question: its own tasks only.
+    let Some(batch) = shell.group_batch.as_mut().filter(|b| !b.started) else {
+        return;
+    };
+    for (id, preview) in previews {
+        match preview {
+            Ok(preview) => {
+                if let Some(task) = batch.tasks.iter_mut().find(|task| task.id == id) {
+                    task.preview = Some(preview);
                 }
             }
-            cx.notify();
-        },
-    );
+            Err(error) => batch.set_outcome(&id, Outcome::Failed(error.to_string())),
+        }
+    }
+    cx.notify();
 }
 
 fn start(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
@@ -139,8 +157,8 @@ fn go_on(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     // Its folders can go only when no shell stands in them.
     let stopped = thread::stop_all(shell, &task.id, cx);
     let id = task.id.clone();
-    description::spawn(
-        shell,
+    description::spawn_on(
+        Arc::clone(&shell.store.at(&id).client),
         window,
         cx,
         move |client| {

@@ -38,6 +38,14 @@ impl LaunchPreviewClient for MockClient {
             .filter(|r| question.repos.is_empty() || question.repos.contains(r))
             .map(|name| LaunchRepo {
                 branch: Some(if name == "workers" { "develop" } else { "main" }.into()),
+                commit: Some(
+                    if name == "workers" {
+                        "9c04d1ab"
+                    } else {
+                        "28e7a53f"
+                    }
+                    .into(),
+                ),
                 name,
             })
             .collect();

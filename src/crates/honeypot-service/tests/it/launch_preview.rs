@@ -97,6 +97,10 @@ async fn the_preview_names_every_problem_and_starts_nothing() {
     let task = service.new_task("Ship it").await;
 
     let seen = preview(&service, json!({ "orchestration": "release" })).await;
+    let commit = |dir: &std::path::Path| {
+        let head = honeypot_git::Repo::open(dir).unwrap().head().unwrap();
+        head.unwrap()[..8].to_owned()
+    };
     let ids: Vec<&str> = seen["steps"]
         .as_array()
         .unwrap()
@@ -129,8 +133,8 @@ async fn the_preview_names_every_problem_and_starts_nothing() {
     assert_eq!(
         seen["repos"],
         json!([
-            { "name": "app", "branch": "main" },
-            { "name": "docs", "branch": "writing" }
+            { "name": "app", "branch": "main", "commit": commit(&env.repo) },
+            { "name": "docs", "branch": "writing", "commit": commit(&env.tmp.path().join("docs")) }
         ])
     );
     assert_eq!(seen["paused"], json!([]));

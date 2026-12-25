@@ -12,9 +12,10 @@ use honeypot_core::TaskId;
 
 use super::{open_tab, reload, terminal};
 use crate::app::Shell;
+use crate::screens::machine_notice;
 use honeypot_client::{ClientError, FolderEntry, FoundFile, PlaceFileChange, PlaceKind};
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::{tr, trn};
+use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::explorer::{self, FileRow, RowKind, Spot};
 use honeypot_view::tabs::Tab;
@@ -52,7 +53,7 @@ impl Explorer {
 
 /// Reads the unfolded folders, or the answer of the search.
 pub(super) fn read(shell: &mut Shell, task: &TaskId) {
-    let client = shell.store.client.clone();
+    let client = shell.store.at(task).client.clone();
     let places = &shell.thread.places;
     let only = match places.as_slice() {
         [only] => Some(only.id.clone()),
@@ -183,6 +184,11 @@ pub(super) fn files(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
                 )),
         )
     });
+    let there = machine_notice::open_place(shell).map(|away| {
+        let name = away.name().to_owned();
+        let text = trf("ui.machines.thread.files_there", &[("name", name)]);
+        muted(text).flex_none().px(px(14.)).pb_2()
+    });
     let count = rows.len();
     let rows = Rc::new(rows);
     let list = uniform_list(
@@ -203,6 +209,7 @@ pub(super) fn files(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
         .flex_col()
         .flex_1()
         .min_h_0()
+        .children(there)
         .children(search)
         .child(match nothing {
             Some(key) => muted(tr(key)).px(px(18.)).py_1().into_any_element(),
@@ -344,6 +351,9 @@ fn terminal_icon(
     cx: &mut Context<Shell>,
 ) -> Option<Stateful<Div>> {
     let (place, folder) = &row.spot;
+    if machine_notice::open_place(shell).is_some() {
+        return None;
+    }
     if !shell.thread.places.iter().any(|p| p.id == *place) {
         return None;
     }

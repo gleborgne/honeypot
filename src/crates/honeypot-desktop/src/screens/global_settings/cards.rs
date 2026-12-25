@@ -23,7 +23,13 @@ pub(super) fn service_card(
     cx: &mut Context<Shell>,
 ) -> Div {
     let state = shell.service.state();
+    let attached = shell.service.is_attached();
     let state_text = match &state {
+        ServiceState::Running { .. } if attached => match shell.service.machine() {
+            Some(m) => trf("ui.global.service.on_machine", &[("name", m.name)]),
+            None => tr("ui.global.service.external"),
+        },
+        ServiceState::Connecting if attached => tr("ui.service.reaching"),
         ServiceState::Running { managed: true } => tr("ui.global.service.managed"),
         ServiceState::Running { managed: false } => tr("ui.global.service.external"),
         ServiceState::Connecting => tr("ui.service.connecting"),
@@ -65,9 +71,12 @@ pub(super) fn service_card(
                         .child(div().font_weight(FontWeight::MEDIUM).child(root_name))
                         .child(mono(view.active_root.display().to_string())),
                 )
-                .child(change),
+                // The folder is on the other machine: no dialog of this computer can choose it.
+                .children((!attached).then_some(change)),
         );
-    if overridden {
+    if attached {
+        card = card.child(muted(tr("ui.global.service.attached_help")));
+    } else if overridden {
         card = card.child(muted(tr("ui.global.root.overridden")));
     }
     if let Some(error) = &shell.global.root_error {
@@ -123,7 +132,7 @@ pub(super) fn service_card(
                         )
                         .child(mono(trf("ui.global.restart.detail", &[("path", saved)]))),
                 )
-                .child(restart),
+                .children((!attached).then_some(restart)),
         );
     }
     let card = card.child(
@@ -134,12 +143,16 @@ pub(super) fn service_card(
                     .min_w_0()
                     .child(mono(view.data_dir.display().to_string())),
             )
-            .child(
+            .children((!attached).then(|| {
                 button("global-data-open", tr("ui.global.open"), BtnKind::Secondary).on_click(
                     cx.listener(move |_, _, _, cx| crate::opener::open_with_system(&data_dir, cx)),
-                ),
-            ),
+                )
+            })),
     );
+    // The guide and the start with the session set up this computer.
+    if attached {
+        return card;
+    }
     card.children(startup_switch(cx)).child(
         div().flex().child(
             button_with_icon(

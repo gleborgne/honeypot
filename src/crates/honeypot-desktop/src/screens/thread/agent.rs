@@ -15,7 +15,7 @@ use super::{agent_controls, agent_map, agent_search, agent_waiting, agent_width,
 use crate::app::Shell;
 use crate::screens::account_choice;
 use crate::screens::background_row::background_row;
-use crate::screens::conversation;
+use crate::screens::{conversation, machine_notice};
 use honeypot_client::board::TaskAgent;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -88,9 +88,14 @@ pub fn render(
         for ask in asks {
             shown.push(None, ask);
         }
-        let last = talk.as_ref().filter(|_| working);
+        // Nobody knows what the agent does while its machine is silent.
+        let known = working && !machine_notice::open_is_silent(reader.shell);
+        let last = talk.as_ref().filter(|_| known);
         if let Some(talk) = last {
             shown.push(None, running(&reader, talk).into_any_element());
+        }
+        if let Some(cut) = machine_notice::nothing_since(reader.shell) {
+            shown.push(None, cut.into_any_element());
         }
     }
 
@@ -506,7 +511,8 @@ fn foot(
     let page = match (message, &reader.shell.thread.task) {
         (Some(message), Some(task)) => {
             let to = conversation::WriteTo::Task(task.clone(), reader.tab.clone());
-            let extras = agent_controls::extras(reader, message, cx);
+            let mut extras = agent_controls::extras(reader, message, cx);
+            extras.held = machine_notice::open_is_silent(reader.shell);
             // What writing does is said when the human is about to write.
             let hints = !message.folded();
             let over = agent.filter(|_| hints && !live && !closed);

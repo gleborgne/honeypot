@@ -8,6 +8,8 @@ pub struct ProjectSummary {
     /// Human name (`name` of `project.yaml`); empty when unknown (the id stands for it).
     pub name: String,
     pub repos: Vec<String>,
+    /// The folders of the repositories on their machine, in the same order.
+    pub folders: Vec<String>,
     pub active_tasks: usize,
 }
 

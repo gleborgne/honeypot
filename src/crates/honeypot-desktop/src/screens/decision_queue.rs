@@ -366,7 +366,8 @@ pub fn resume(
         return;
     }
     let (id, execution) = (task.to_string(), execution.clone());
-    shell.call(
+    shell.call_to(
+        shell.machine_of(task),
         window,
         cx,
         move |client| Ok(client.control(&execution, ControlAction::Resume)),

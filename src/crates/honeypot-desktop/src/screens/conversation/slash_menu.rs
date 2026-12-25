@@ -65,7 +65,7 @@ enum Key {
 /// closes it when the name is over.
 pub(super) fn text_changed(shell: &mut Shell, to: &WriteTo, cx: &mut Context<Shell>) {
     let (reader, reach) = (to.reader(shell), to.reach(shell));
-    let client = Arc::clone(&shell.store.client);
+    let client = Arc::clone(&to.side(shell).client);
     let Some(composer) = to.composer(shell) else {
         return;
     };
@@ -229,7 +229,12 @@ fn take(shell: &mut Shell, to: &WriteTo, row: Row, window: &mut Window, cx: &mut
                 composer.commands.close();
                 write(composer, String::new(), window, cx);
             }
-            shell.call(
+            let at = match to {
+                WriteTo::Chat => None,
+                WriteTo::Run | WriteTo::Task(..) => shell.open_machine(),
+            };
+            shell.call_to(
+                at,
                 window,
                 cx,
                 move |client| client.change_settings(&conversation, &value.change),

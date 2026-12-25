@@ -51,7 +51,8 @@ pub(super) fn artifacts_tab(
             .on_click(cx.listener(move |this, _, window, cx| {
                 let (exec, wanted) = (exec_id.clone(), name.clone());
                 let shown = name.clone();
-                this.call(
+                this.call_to(
+                    this.open_machine(),
                     window,
                     cx,
                     move |client| client.artifact(&exec, &wanted),

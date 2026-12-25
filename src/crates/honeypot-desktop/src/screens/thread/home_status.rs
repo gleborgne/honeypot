@@ -11,6 +11,7 @@ use super::home_recap;
 use super::open_tab;
 use super::page_parts::step_rows;
 use crate::app::Shell;
+use crate::screens::machine_notice;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
@@ -93,7 +94,12 @@ pub(super) fn status(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
                 .flex()
                 .flex_col()
                 .gap(px(10.))
-                .child(column_title(tr("ui.thread.status")))
+                .child(
+                    column_title(tr("ui.thread.status"))
+                        .justify_between()
+                        .gap_2()
+                        .children(machine_notice::seen_at(shell)),
+                )
                 .child(now),
         )
         .children(steps(row))

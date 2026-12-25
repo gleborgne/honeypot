@@ -24,6 +24,10 @@ impl ServiceClient for MockClient {
             id: ProjectId::from(id),
             name: mock_project_name(id),
             repos: repos.iter().map(|r| r.to_string()).collect(),
+            folders: repos
+                .iter()
+                .map(|r| format!("/home/demo/projets/{r}"))
+                .collect(),
             active_tasks: active(id),
         };
         let mut projects = vec![

@@ -66,11 +66,11 @@ impl LifecycleState {
     /// Reads the task's description and history, and the quotas. Keeps the old values while the
     /// cache loads.
     pub fn reload(&mut self, task: &honeypot_core::TaskId, store: &mut Store) {
-        let info = store.client.task_info(task);
+        let info = store.at(task).client.task_info(task);
         if let Some(info) = store.keep(info) {
             self.info = Some(info);
         }
-        let quotas = store.client.quotas();
+        let quotas = store.at(task).client.quotas();
         if let Some(quotas) = store.keep(quotas) {
             self.quotas = quotas;
         }
@@ -93,7 +93,8 @@ fn run(
     shell.cockpit.life.busy = Some(key);
     shell.cockpit.life.error = None;
     cx.notify();
-    shell.call(
+    shell.call_to(
+        shell.open_machine(),
         window,
         cx,
         move |client| Ok(job(client)),

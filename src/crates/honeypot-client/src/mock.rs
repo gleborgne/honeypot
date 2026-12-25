@@ -32,6 +32,7 @@ mod conversations;
 mod executions;
 mod launch_preview;
 mod lifecycle_calls;
+mod machines;
 mod sample;
 mod service;
 mod sign_in;

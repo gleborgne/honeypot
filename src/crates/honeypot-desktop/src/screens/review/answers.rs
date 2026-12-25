@@ -130,7 +130,8 @@ pub(super) fn roll_back(shell: &mut Shell, window: &mut Window, cx: &mut Context
         return;
     };
     shell.review.confirm_rollback = false;
-    shell.call(
+    shell.call_to(
+        shell.machine_of(&task),
         window,
         cx,
         move |client| client.rewind(&execution, &save, false),

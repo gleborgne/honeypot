@@ -23,7 +23,8 @@ use gpui_kit::*;
 
 use crate::app::Shell;
 use crate::screens::background_row::background_row;
-use crate::screens::{chats, cockpit, thread};
+use crate::screens::{chats, cockpit, machine_notice, thread};
+use crate::store::Side;
 use honeypot_client::{AttachmentSource, ConversationRef, ImageAttachment, OutgoingMessage};
 use honeypot_core::{RequestId, TaskId};
 use honeypot_ui::components::*;
@@ -65,6 +66,14 @@ impl WriteTo {
         }
     }
 
+    /// What the machine of this conversation said.
+    fn side<'a>(&self, shell: &'a Shell) -> &'a Side {
+        match self {
+            Self::Chat => &shell.store,
+            Self::Run | Self::Task(..) => shell.open_side(),
+        }
+    }
+
     /// What the commands of HoneyPot can do there.
     fn reach(&self, shell: &Shell) -> Reach {
         match self {
@@ -74,7 +83,19 @@ impl WriteTo {
         }
     }
 
+    /// Its machine does not answer: nothing can be sent, the text stays.
+    fn is_held(&self, shell: &Shell) -> bool {
+        match self {
+            Self::Chat => false,
+            Self::Run => machine_notice::open_is_silent(shell),
+            Self::Task(task, _) => shell.store.silent_place(task).is_some(),
+        }
+    }
+
     fn send(&self, shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+        if self.is_held(shell) {
+            return;
+        }
         if slash_menu::run_own(shell, self, window, cx) {
             return;
         }

@@ -165,7 +165,8 @@ pub(super) fn run(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell
         .and_then(|p| head(p.git.as_ref()?));
     cx.notify();
     let (to, at) = (task.clone(), place.clone());
-    shell.call(
+    shell.call_to(
+        shell.machine_of(&task),
         window,
         cx,
         move |client| {
@@ -280,7 +281,8 @@ pub(super) fn ask_to_solve(
     set_asked(shell, &task, place, conflict.clone(), true);
     cx.notify();
     let (to, at) = (task.clone(), place.to_owned());
-    shell.call(
+    shell.call_to(
+        shell.machine_of(&task),
         window,
         cx,
         move |client| Ok(client.write_to_task(&to, message, agent)),

@@ -1,7 +1,7 @@
 //! The buttons that act on executions, the refusal line and the header's times.
 
 use gpui_kit::*;
-use honeypot_core::{ExecutionId, ExecutionStatus};
+use honeypot_core::{ExecutionId, ExecutionStatus, MachineId};
 
 use super::{Confirm, open_result, run, show_error};
 use crate::app::{Route, Shell};
@@ -74,6 +74,10 @@ pub fn action_bar(
 ) -> Div {
     let status = exec.status;
     let mut bar = div().flex().flex_wrap().items_center().gap_2();
+    // Its machine does not answer: no order would reach it.
+    if shell.store.silent_place(&card.id).is_some() {
+        return bar;
+    }
     let waiting = shell
         .store
         .inbox
@@ -214,7 +218,8 @@ pub fn action_bar(
             })),
         );
     }
-    if let Some(dir) = exec.workdirs.first().cloned().filter(|_| !compact) {
+    let here = !compact && shell.store.is_here(&card.id);
+    if let Some(dir) = exec.workdirs.first().cloned().filter(|_| here) {
         let terminal = dir.clone();
         let folder = dir.clone();
         tools = tools
@@ -362,34 +367,45 @@ pub fn older_banner(cx: &mut Context<Shell>) -> Div {
 
 /// "Resume all" on a group of tasks to resume: resumes every stopped execution in it.
 pub fn resume_all_button(
+    shell: &Shell,
     id: &'static str,
     tasks: &[&TaskCard],
     cx: &mut Context<Shell>,
 ) -> Option<Stateful<Div>> {
-    let executions: Vec<ExecutionId> = viewmodel::resumable(tasks);
-    if executions.len() < 2 {
+    let mut runs: Vec<(Option<MachineId>, Vec<ExecutionId>)> = Vec::new();
+    for task in tasks {
+        let run = viewmodel::resumable(&[*task]);
+        let at = shell.machine_of(&task.id);
+        match runs.iter_mut().find(|(machine, _)| *machine == at) {
+            Some((_, known)) => known.extend(run),
+            None => runs.push((at, run)),
+        }
+    }
+    if runs.iter().map(|(_, runs)| runs.len()).sum::<usize>() < 2 {
         return None;
     }
     Some(
         button_with_icon(id, AppIcon::Play, tr("ui.calm.resume_all"), BtnKind::Ghost).on_click(
             cx.listener(move |this, _, window, cx| {
-                let executions = executions.clone();
-                this.call(
-                    window,
-                    cx,
-                    move |client| {
-                        Ok(executions
-                            .iter()
-                            .map(|id| client.control(id, ControlAction::Resume))
-                            .collect::<Vec<_>>())
-                    },
-                    |this, results, _, cx| {
-                        if let Some(Err(error)) = results.into_iter().find(Result::is_err) {
-                            this.cockpit.life.error = Some(error.to_string());
-                        }
-                        cx.notify();
-                    },
-                );
+                for (machine, executions) in runs.clone() {
+                    this.call_to(
+                        machine,
+                        window,
+                        cx,
+                        move |client| {
+                            Ok(executions
+                                .iter()
+                                .map(|id| client.control(id, ControlAction::Resume))
+                                .collect::<Vec<_>>())
+                        },
+                        |this, results, _, cx| {
+                            if let Some(Err(error)) = results.into_iter().find(Result::is_err) {
+                                this.cockpit.life.error = Some(error.to_string());
+                            }
+                            cx.notify();
+                        },
+                    );
+                }
             }),
         ),
     )

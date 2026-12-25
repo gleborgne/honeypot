@@ -67,7 +67,7 @@ pub(super) fn pictures_of(
 ) -> Vec<AnyElement> {
     let reading = &reader.page().reading;
     let source = AttachmentSource::Execution(reader.agent.execution.clone());
-    let thumbs = &reader.shell.store.thumbs;
+    let thumbs = &reader.shell.open_side().thumbs;
     let mut shown = Vec::new();
     for (n, made) in line.pictures.iter().enumerate() {
         let id = SharedString::from(format!("picture-{}-{n}", line.seq));

@@ -199,14 +199,14 @@ impl CockpitState {
         };
         self.exec = match self.life.viewing.clone() {
             Some(older) => {
-                let exec = store.client.execution_by_id(&task, &older);
+                let exec = store.at(&task).client.execution_by_id(&task, &older);
                 // While the cache loads, keep the older execution on screen.
                 store
                     .keep(exec)
                     .or_else(|| self.exec.take().filter(|e| e.id == older))
             }
             None => {
-                let exec = store.client.execution(&task);
+                let exec = store.at(&task).client.execution(&task);
                 store.keep(exec).flatten()
             }
         };
@@ -217,10 +217,10 @@ impl CockpitState {
         let Some(id) = self.exec.as_ref().map(|e| e.id.clone()) else {
             return;
         };
-        let log = store.client.log(&id);
+        let log = store.at(&task).client.log(&id);
         self.entries = store.keep(log).unwrap_or_default();
         self.rows = self.entries.iter().map(viewmodel::log_row).collect();
-        let diff = store.client.diff(&id);
+        let diff = store.at(&task).client.diff(&id);
         self.diff_gone = matches!(&diff, Err(ClientError::Api { code, .. }) if code == "diff_gone");
         let diff = if self.diff_gone {
             Default::default()
@@ -231,13 +231,13 @@ impl CockpitState {
         if self.diff_lines != old_lines {
             self.diff_colors = CodeColors::of_diff(&diff);
         }
-        let sessions = store.client.sessions(&id);
+        let sessions = store.at(&task).client.sessions(&id);
         if let Some(sessions) = store.keep(sessions) {
             self.sessions = sessions;
         }
         self.transcript = match &self.chat_agent {
             Some(agent) => {
-                let transcript = store.client.transcript(&id, agent);
+                let transcript = store.at(&task).client.transcript(&id, agent);
                 // While the cache loads, keep the conversation on screen.
                 store
                     .keep(transcript)
@@ -319,7 +319,8 @@ pub fn send_message(shell: &mut Shell, window: &mut Window, cx: &mut Context<She
         return;
     };
     let (id, agent) = (exec.id.clone(), session.agent.clone());
-    shell.call(
+    shell.call_to(
+        shell.open_machine(),
         window,
         cx,
         move |client| client.send_message(&id, &agent, message),

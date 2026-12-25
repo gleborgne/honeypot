@@ -14,6 +14,7 @@ use super::terminal_mouse::LinkFailed;
 use super::terminal_screen::{TerminalScreen, folder_of};
 use super::terminal_search;
 use crate::app::Shell;
+use crate::screens::machine_notice;
 use crate::screens::pickers::{Menu, below, menu_box, menu_title, toggle};
 use honeypot_client::{PlaceKind, TaskPlace};
 use honeypot_ui::components::*;
@@ -60,6 +61,13 @@ pub(super) fn open_in(shell: &mut Shell, place: &str, folder: &str, cx: &mut Con
 
 /// One more terminal: asks where when the task works in several places.
 pub(super) fn open_new(shell: &mut Shell, cx: &mut Context<Shell>) {
+    if let Some(away) = machine_notice::open_place(shell) {
+        let name = away.name().to_owned();
+        let text = trf("ui.machines.thread.terminal_there", &[("name", name)]);
+        shell.store.error = Some(text.to_string().into());
+        cx.notify();
+        return;
+    }
     match shell.thread.places.as_slice() {
         [] => {}
         [only] => {
@@ -72,7 +80,7 @@ pub(super) fn open_new(shell: &mut Shell, cx: &mut Context<Shell>) {
 
 /// The button at the end of a row of tabs, with the menu of the places.
 pub(super) fn new_button(shell: &Shell, pane: usize, cx: &mut Context<Shell>) -> Option<Div> {
-    if shell.thread.places.is_empty() {
+    if shell.thread.places.is_empty() || machine_notice::open_place(shell).is_some() {
         return None;
     }
     let open = shell.open_menu == Some(Menu::Terminal(pane));
