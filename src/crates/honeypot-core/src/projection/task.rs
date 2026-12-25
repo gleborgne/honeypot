@@ -351,12 +351,14 @@ impl Projection for TaskState {
                 replaces,
                 place,
                 came_from,
+                remark,
             } => {
                 if let Some(record) = self.record.as_mut() {
                     let place = place.as_deref();
                     let point =
                         record.write_point(envelope.seq, ts, text, *review, *replaces, place);
                     point.came_from = point.came_from.or(*came_from);
+                    point.remark = point.remark.take().or_else(|| remark.clone());
                 }
             }
             TaskEvent::PointRemoved { id } => self.remove_point(ts, *id),

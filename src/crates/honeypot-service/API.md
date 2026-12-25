@@ -52,6 +52,18 @@ more), `nobody_at_work`, `nothing_open`, `nothing_to_restore`, `nothing_to_judge
 a task); 422 `empty_point`, `invalid_points` (none, one named twice, or an unknown one), `invalid_place`,
 `draft_too_long` (20,000 characters a text, 500 comments).
 
+Runs, tasks and the root folder add: 404 `unknown_project`, `unknown_artifact`, `unknown_item`,
+`unknown_proposal`, `unknown_account`; 409 `agent_talking` (an agent of the task answers the human:
+its folders stay), `recipe_changed` (the `revision` sent is not the recipe any more), `plan_changed`
+(the steps left out are not those confirmed), `diff_gone`, `not_interrupted`, `workspace_gone`,
+`document_refused`, `partly_sent` (the images of a message left, not its text), `points_message`
+(the waiting message carries points: change them there); 422 `cannot_finish` (a step is certain to
+fail: `error.step`, `missing`, `repo?`), `engine_of_recipe`, `invalid_model`, `invalid_agent`,
+`invalid_body`, `invalid_document`, `resume_failed`.
+
+The concierge adds: 404 `concierge_missing`; 409 `concierge_disabled`, `concierge_busy`,
+`concierge_exists`; 429 `concierge_budget_exhausted`.
+
 ## Routes (prefix `/api/v1`)
 
 ### Service
@@ -363,7 +375,7 @@ happened after it was opened. Kept in `visit.json`; at the first start the mark 
 | POST | `/tasks/{t}/points/review` | `{request, points?: [id], comment?, seen?, message?, comments?, documents?, draft?, device?}` submits the selected points, those promised to the review, and the global and line comments as one correction request. Without `points`: every point of the run the human wants done again. Without `comment`, the agents read `message` and `comments`. All of it leaves or nothing does. 204; 422 `invalid_points` when there is nothing to correct |
 
 A point: `{id, number, created_at, text, review, submitted, item, state, place?, promised?, rounds?,
-moved_to?, came_from?, undo?}`. `came_from`: the point of the other task it was moved from. `id` is the sequence of the addition in the task journal; the sequence of each edit
+moved_to?, came_from?, remark?, undo?}`. `came_from`: the point of the other task it was moved from. `remark`: `{review, id}`, the remark of a reviewer it was made from. `id` is the sequence of the addition in the task journal; the sequence of each edit
 is another name of it, listed in `item.aliases`, and every route accepts any of them. `number` is the one
 the human reads: it never changes and is never given again. Saving points changes neither the original
 request, the status of the task nor its runs.
@@ -463,7 +475,10 @@ from it. The repositories left out start from what their copy is on. 422 `code_n
 ### Executions
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by a human review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names], code?: [{repo, branch, commit}], agent_review?}`; `agent_review`: an agent reviews the result once it is ready ("A review by an agent"); `code`: the commit of an online branch to start from, see below; freezes the configuration; starts beside the runs already at work; 201 execution view |
+| POST | `/launch-preview` | `{projects: [ids], orchestration, mode?, repos?}` (the task may not exist yet): what that launch would do, nothing starts -> `{steps, repos: [{name, branch, commit}], problems, end, paused, quotas: [{quota, agents}]}`. `problems`: the steps certain to fail (empty: it can start); `end`: then, the last human review the run can end at instead |
+| GET | `/projects/{p}/launch-effects` | for each recipe and each `agent:<name>` of the project: `{revision, actions, description, ...}`, what a start does outside the PC before it asks the human. `revision` goes back with the launch |
+| GET | `/tasks/{t}/launch-effects` | the same, for a start of this task (its linked projects included); also under `/projects/{p}/tasks/{t}` |
+| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by a human review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names], code?: [{repo, branch, commit}], points?: [ids], engine?: {model?, effort?}, end?: {at, omitted}, revision?, agent_review?}`; `engine`: with `agent:<name>` only; `end`: as given by `/launch-preview`; `revision`: of `launch-effects`, 409 `recipe_changed` when it is no longer that one; `agent_review`: an agent reviews the result once it is ready ("A review by an agent"); `code`: the commit of an online branch to start from, see below; freezes the configuration; starts beside the runs already at work; 201 execution view |
 | GET | `/projects/{p}/tasks/{t}/executions` | executions of the task |
 | GET | `/executions/{e}` | execution view: `status, reason, live, steps, pending, artifacts, checkpoints, ...` (rebuilt from its journal when not live) |
 | POST | `/executions/{e}/cancel` | cancels the run and those its agents started; 409 `not_running` when it already ended |
@@ -537,8 +552,8 @@ by the execution's own task: the answer can come before their events.
 ### Machine settings and service control
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes, limits_warn_from, mobile: {tailscale, lan}, stall_alerts: {enabled, no_progress_minutes, repeated_error_count, loop_near_max, goes_in_circles, human_wait_hours}}` (`limits_warn_from`: percent, 1 to 100). `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
-| PUT | `/settings` | the whole `settings` object, except `mobile`, which is ignored (only `PUT /mobile` changes it); limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
+| GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes, limits_warn_from, concierge, roles: {chief, developer, reviewer, small_jobs}, agent_review: [project], mobile: {tailscale, lan}, stall_alerts: {enabled, no_progress_minutes, repeated_error_count, loop_near_max, goes_in_circles, human_wait_hours}}` (`limits_warn_from`: percent, 1 to 100). `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
+| PUT | `/settings` | the whole `settings` object, except `mobile`, `roles` and `agent_review`, which are ignored (only `PUT /mobile`, `PUT /roles/{role}` and a launch change them); limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
 | GET | `/roles` | `{roles: [{role, choice, fallback, recommended}], models}`: the model of each role, `chief`, `developer`, `reviewer`, `small_jobs`. `choice`: `{harness, model?, effort?}`, `null` = like the agent (its file decides). `fallback`: `{wanted, reason: "no_account"\|"no_quota"}` when the choice cannot work now: the role then runs as if there were none. `recommended`: `null` when Claude Code cannot be used. `models`: what the agents of the root folder and of the projects run on |
 | PUT | `/roles/{role}` | `{harness, model?, effort?}` or `null`; same view; 422 `invalid_role_model`. `PUT /settings` keeps the roles as they are |
 | POST | `/shutdown` | stops the service cleanly (snapshots written); `{stopping: true}`. The desktop app uses it to restart on another root folder |
@@ -715,7 +730,7 @@ the human. The task routes also exist under `/projects/{p}/tasks/{t}/`.
 | GET | `/tasks/{t}/agent-review` | what can be asked now: `{refused, reviewed, files: {all, last_batch}, reviewer, fallback, cost, models: [{harness, model?, effort?, recommended, cost}]}`. `refused`: the code of the error a `POST` would give, else `null`. `files`: how many files each scope has; `last_batch: null` = not known |
 | POST | `/tasks/{t}/agent-review` | `{model?: {harness, model?, effort?}, scope?: "all"\|"last_batch"}` -> 201 the review. A `model` that cannot work is refused (409 `no_reviewer`), never replaced; without it, the role `reviewer` is used, with its fallback. 409 `agent_working`, `review_running`, `nothing_to_review`, `no_last_batch` |
 | DELETE | `/tasks/{t}/agent-review` | stops it -> the review; 409 `no_review_running` |
-| POST | `/tasks/{t}/agent-review/remarks` | `{ids, action: "fix"\|"keep_as_points"\|"dismiss", reason?}` -> `{review, points, sent, execution}`. All of them, or none: 422 `invalid_remarks`, 409 `remarks_handled` |
+| POST | `/tasks/{t}/agent-review/remarks` | `{ids, action: "fix"\|"keep_as_points"\|"dismiss", reason?}` -> `{review, points, sent, execution}`. All of them, or none: 422 `invalid_remarks`, 409 `remarks_handled`. A remark whose point was already made before a stop keeps it: no second one, and it is sent only if it still waits |
 | GET | `/tasks/{t}/agent-review/cost?harness=&model=` | `{low, high, samples}` in tokens, or `null` |
 | GET | `/projects/{p}/agent-review` | the option at launch: `{on, reviewer, fallback, cost}`; `on` is the last choice made in this project |
 
@@ -752,7 +767,8 @@ remarks, handled}`.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/concierge` | `{enabled, agent_exists, agent_path, agent, agent_error, status, status_reason, wakeups_today, max_wakeups_per_day, task_wakeups_today, max_task_wakeups_per_day, next_digest_at, last_digest}`; the `task_` ones count the concierges of the tasks, the others the daily digest. The limits are in `settings.concierge` (`max_task_wakeups_per_day`: 0 to 5000, 0 = no concierge in the tasks) |
-| POST | `/concierge/digest` | writes a digest now |
+| POST | `/concierge/digest` | writes a digest now, in the background: 202 `{status: running\|quota_paused}` |
+| POST / PUT | `/concierge/agent` | creates `agents/concierge.yaml` (`{harness, model?, effort?}` -> 201) / changes its `harness`, `model`, `effort` or `fallback` (`null` clears, absent keeps, `hash?` guards); the rest of the file is kept |
 | POST | `/concierge/since` | `{since?}` -> `{since, lines, tasks, left_out}`: what happened since that moment, else since the visit mark, in 3 sentences at most. `tasks`: those it read; `left_out`: how many it did not (over 15, or external content). Nothing new: no `lines`, no job |
 | POST | `/tasks/{t}/documents/{d}/explain` | `{from, to}` -> `{text}`: what changed between two versions, in one sentence; `null` when they say the same |
 | POST | `/tasks/{t}/points/split` | `{text}` -> `{points, dropped}`: the text cut into points, 30 at most, for the human to correct. Creates nothing. 422 `empty_point`, `text_too_long` (over 15,000 characters) |
@@ -785,7 +801,8 @@ Text frames, tagged by `type`:
   `catalog_reloaded` (`errors`, `warnings`), `config_changed` (`kind, name, project, path,
   exists`: the app wrote a root folder file), `lagged` (`skipped`): the client was too slow and
   deltas were dropped; durable events can be re-read with the catch-up parameters;
-  `concierge_changed` (`GET /concierge` changed), `questions_released` (`task`: its concierge leaves
+  `concierge_changed` (`GET /concierge` changed), `stall_alerts_changed` (`alerts`: the ids shown, `overdue`: the
+  requests of the overdue decisions), `questions_released` (`task`: its concierge leaves
   its questions to the human, read `/inbox` again), `places_changed` (`task`: the human committed,
   pushed or merged in one of its places, read `/tasks/{t}/places` again), `sign_in_changed`
   (`GET /harnesses/claude/sign-in` changed), `accounts_changed` (`GET /accounts` changed),

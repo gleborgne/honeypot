@@ -196,7 +196,7 @@ The forms (agent, concierge, new chat) ask **the harness itself** for its models
 - `effort` accepts any lowercase word. `honeypot validate` cannot tell a typo from a new level: the harness decides.
 
 ### A model per role
-**Implemented in the service and the client; the screens follow.** A team has four roles: the **chief**, the **developers**, the **reviewer**, and the **small jobs** of the concierge. For each one, the settings of the machine say a harness, a model and an effort, or "like the agent": its file decides.
+**Implemented** (Configuration → Team). A team has four roles: the **chief** (shown as "Supervisor"), the **developers**, the **reviewer**, and the **small jobs** of the concierge. For each one, the settings of the machine say a harness, a model and an effort, or "like the agent": its file decides.
 - A role changes what an agent runs on, **never what it may do**: its rights stay those of its file.
 - A role whose account is missing, or has no quota left, falls back on what would have been used without it, and says why. A model the human asks for by hand is refused instead: it is not replaced behind their back.
 - With Claude Code, HoneyPot recommends Opus for the chief and the reviewer, Sonnet for the developers, Haiku for the small jobs. Nothing is chosen until the human does it.
@@ -574,11 +574,31 @@ Before each step that may write, HoneyPot snapshots the code state of each conce
 - The task, its diff and its details open from the queue, with a bar that brings back to the same request. Leaving (Escape, or another page) leaves the unanswered requests open and restores the filter, the open task and the place on the Board, which gives the counts of the visit.
 - **Dependents**: a waiting task says how many tasks have it as their **only** unfinished direct prerequisite, with a link to each. For A → B → C, A counts B only. “Your turn” can be sorted by this count; overdue requests stay first. When an answer starts another step, the queue says that the dependents still wait for the end of the task.
 
-### Compact list on the Board **[Later]**
+### A card on the Board
 
-- **Implemented**: if a new digest would push the first row's actions below the fold, it starts collapsed to a dated line (§17). A manual choice for that digest is respected.
-- Offer cards and a compact list with the same project filter, task groups and counts. Keep the current “Your turn” count visible.
-- **Check** with the French demo at 1440 × 920. With eight tasks waiting and a newly displayed digest, the actions on the first two cards should be visible without scrolling. A returning user should be able to identify the current count and the first action within ten seconds.
+**Implemented.** A card says facts only: what HoneyPot does not know is absent. The preview, the list, the head of a task and the phone use the same words (`honeypot-view/src/board/`).
+
+- **One sentence**, the first that exists: where a review by an agent stands; what the human must decide, when nothing goes on without them; an alert (the task goes in circles, an agent is stuck); a wait HoneyPot knows, when nobody works; the last useful result, unless the agent spoke more than 10 minutes after it; the last sentence of the agent, quoted, with who and when; what the agent does now. A finished task keeps what was last said.
+- **One measure**: counted steps of one plan ("2 of 6 done"), never a percentage nor the sum of several plans. Steps added on the way are dotted, the other plans are said in words. Without a plan, the points; without either, no bar.
+- **Preview**: after the pointer rests 500 ms on a card, or with Space: one line per agent, the points, the last facts. It can be kept on the right.
+- **Service silent**: the screens keep the last state, say from when it is, and try again by themselves (after 10, 20, 40, then every 60 s). No answer is queued.
+
+### Since your last visit
+
+**Implemented**, on the PC and on the phone. A band over the Board counts what is new (new requests, tasks finished, documents published) and what is still to look at, new or not (tasks going in circles, points to review, forgotten points). A click keeps these tasks on the Board; new cards carry a mark.
+
+- The service keeps the **visit mark**, in `visit.json` in the data folder, so the app and the phone agree. It does not move while the human looks: only on "Mark all as seen" (which can be undone), or when they come back after 30 minutes away. A window in view that nobody used for 30 minutes does not count. Opening a task makes what is older in it no longer new.
+- Each machine keeps its own mark.
+- "What happened?" asks the concierge to tell it (§17).
+
+### Compact list on the Board
+
+**Implemented.** The Board is shown as cards or as one line per task; the choice is remembered, on the PC and on the phone. Same sentence, same measure, same groups and counts as the cards.
+
+- Filters with their counts stay over the list: all, waiting for the human, blocked, points to review, with news.
+- The arrows go from line to line. A permission request can be allowed or denied on its line; a question is answered in its task. Only the lines in view are drawn.
+- **Number on the task bar** (Windows): how many tasks wait for the human ("9+" past nine), no mark at zero.
+- A new digest that would push the actions of the first card below the fold starts collapsed to a dated line (§17). A manual choice for that digest is respected.
 
 ### Overlapping worktrees **[Later]**
 
@@ -694,6 +714,18 @@ Both start from a message the human picks in the conversation of an agent, or in
 - **Start again from here**: correct an earlier message and continue from that point. The later messages stay readable, marked as set aside. The human chooses whether the code also goes back. If so, the checkpoint rules above apply: safety snapshot, and refusal while another run works on the same branch. When no checkpoint matches that message, only the conversation goes back, and HoneyPot says so.
 - **To verify per harness**: whether its session can be copied, and cut at a given message. Otherwise a new session starts from the journal, as when a harness lost its conversation. A side question uses the quota like any other turn.
 
+### A point from anywhere
+
+**Implemented.** A shortcut that works in any program opens a small window: write a note, then choose what it becomes, a **point** of a task or a **new task**.
+
+- No keys are taken until the human chooses them (Shortcuts page). At least two of Ctrl, Alt, Shift and Win, or an F key. It works while HoneyPot is in the tray, not once it has quit.
+- The point is offered on the last task opened, else the pinned one, if still open. It can be kept private. A new task can have no project.
+- **Known limit**: not on Linux, where nothing gives a program the keys of the whole desktop under Wayland.
+
+### Text for a pull request
+
+**Implemented.** On a task that succeeded or waits for review, "Copy as a pull request description" gives a title and a text at once, made by HoneyPot from the logbook; the concierge then writes it better (§17), in the language chosen for the project. The checks are only those HoneyPot saw pass. Neither the conversation nor the private notes are read. HoneyPot only copies the text.
+
 ### Closing a task **[MVP]**
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
 - **"Approve and close"**, next to "Review" on a task whose last review waits: approves without opening the review, waits for the end of the run, then closes, after the same confirmation. When steps are left after the review (push, PR…), the button is **"Approve"**: the run goes on and the task stays open.
@@ -736,7 +768,7 @@ Both start from a message the human picks in the conversation of an agent, or in
 
 #### Guided review: point by point
 
-**Implemented in the service and the client; the screens follow.** A review is read by what the human asked for, not by file.
+**Implemented**, on the PC and on the phone. A review is read by what the human asked for, not by file.
 
 - **The code of a point**: when an agent starts a point and when it is done with it (or drops it), HoneyPot keeps the code of the folder it works in, in hidden Git references. It happens in the background, one at a time for each folder, and touches neither the files nor the index. A point answered without having been started counts from the last mark of the run. The marks of the last 3 rounds of a point are kept; all go with the task.
 - **Never a wrong diff**: when a mark is lost, the review says that the code of that time is gone. It says the same when the point went on in another folder than the one it started in, until that folder is merged. When several points advanced in the same folder at once, each says which ones its changes are mixed with. What was changed by hand while a review waited is given to no point.
@@ -749,7 +781,7 @@ Both start from a message the human picks in the conversation of an agent, or in
 
 #### A review by an agent
 
-**Implemented in the service and the client; the screens follow.** When the work is ready, the human can ask another agent to read it before they do. The words matter: a *review* ("revue") is done by an agent, the human *looks over* the work ("relecture"). The review never replaces the human's answer.
+**Implemented** in the app. When the work is ready, the human can ask another agent to read it before they do. The words matter: a *review* ("revue") is done by an agent, the human *looks over* the work ("relecture"). The review never replaces the human's answer.
 
 - **Who starts it**: the human, with a click, or with an option at launch, remembered for each project. The option gives one review at most for a launch; a review never starts another one, and corrections never start one by themselves.
 - **What the reviewer gets**: the request, the success criteria, the points already sent to an agent, and the changes (the list of files and the patch, cut at 60,000 characters; the rest is named, to be read in the folder). Either all the changes or those of the last batch. It never gets the reasoning or the messages of the first agent, nor what is still private to the human: points not sent, review drafts.
@@ -861,6 +893,7 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 
 - **Local API**: mandatory authentication even on `localhost` (local token stored in `%LOCALAPPDATA%`, or named pipe / Unix socket for the desktop app) and strict checking of the `Origin` header on WebSockets (protection against CSRF and DNS rebinding from the browser).
 - **Mobile webapp**: follow tasks, answer questions and approvals, use chats, from the phone, **on the local network**.
+- **The same words as the PC**: the Board and its compact list, what is new since the last visit, a task with its logbook, result and documents (questions, reactions), its points with photos, the guided review, the review by another agent and the team. The routes are a closed list ([`MOBILE-BUILD.md`](MOBILE-BUILD.md)).
 - **Disabled by default.**
 - **QR code pairing**: the desktop app shows a QR code, the phone scans it and receives an access token. Devices revocable at any time. On the LAN, plain HTTP exposes the token on the Wi-Fi: plan an explicit warning in the UI (and self-signed local TLS or Tailscale **[Later]**).
 - Later, optionally: access outside the local network via Tailscale.
@@ -1168,7 +1201,7 @@ Rules of the `act` mode:
 
 ### Interface
 - **Home**: the daily digest at the top, collapsible, with the date it was produced and the "Take stock" button.
-- **Since your last visit [Later]**. From the journal, show completed tasks, ready PRs, new blockers and quota changes since the previous visit, grouped by task across projects. Keep the time of that visit fixed while the user reads. Each event opens the relevant Thread, agent or decision. Keep this view usable with the concierge disabled. The service keeps the time, and the last version read of each document (`visit.json` in the data folder), so the app and the phone share it; it moves when the human says they saw everything, or when they come back after 30 minutes away.
+- **Since your last visit**: see §8. It works with the concierge turned off.
 - **Current decisions [Later]**. Show live counts from the filtered Board (§8) separately from the dated digest. A decision answered after publication disappears from the queue even if the earlier digest mentions it. Offer direct access to the queue and completed results.
 - **Inbox**: the concierge's note above each decision, with "Take this answer"; the "Stuck task" alerts.
 - **"Ask the concierge" panel**: a question field and the answers, modeled on the free chat (§9).

@@ -52,15 +52,17 @@ cross-project index, and makes deletion simple: there is only one task to delete
   global/events.jsonl            projects and their groups, devices, quotas, to-do order
   projects/<project>/            free chats
   concierge/                     daily digest across all tasks
+  visit.json                     until when the human saw what the tasks did
   tasks/<slug>-<short id>/
     events.jsonl                 journal of the task: structure, decisions, messages
     task.md                      readable copy of the description, generated
     files/                       what the human brings: specs, screenshots
     documents/                   what agents publish: audit.md, plan.md, report.md
-      .history/<name>/<n>.md     every version
+      .versions/<name>/<n>.md    every version
     notes/                       working notes between agents
     private-notes.json           private notes of the human, never given to an agent
     ignored-files.json           unpublished files the human chose to ignore
+    private/                     points "for me" and the review being written, never read by an agent
     runs/<run>/                  events.jsonl, structured outputs (JSON), frozen configuration
     agents/<agent>/              events.jsonl (transcript), session/
     worktrees/<name>/<repo>/     code
@@ -513,3 +515,72 @@ Each step is usable and testable on its own:
 
 SPEC sections to rewrite when the code follows: §3 (storage), §7 (artifacts), §8 (tasks, workstreams, closing),
 §10 (tools), §17 (one concierge per task, allowed to answer with a source).
+
+## 14. Follow, understand, act
+
+What the product does is in [`SPEC.md`](SPEC.md) §8 and §17. Here: what is written, what is
+computed from it, and where it lives.
+
+### Events
+
+The journals stay the only record. What is private is never a line of one: what is made from a
+journal (threads, prompts, digests, small jobs) cannot leak it.
+
+| Journal | Version | Events of these subjects |
+|---|---|---|
+| Task (`TaskEvent`) | 3 (2: the logbook, 3: the review by an agent) | points (`PointAdded`, `PointChanged`, `PointsOrdered`, `PointsPromised`, `PointsReceived`, `PointsSubmitted`, `TaskFollows`), documents (`DocumentQuestionAnswered`, `DocumentAnswerDelivery`), `BatchClosed`, `BatchNoted`, `AgentReview` (asked, started, done, failed, stopped, handled), `TeamAnswered` |
+| Run (`ExecutionEvent`) | 3 (3: `point_marked`) | `PointMarked` (start and end of a point), `Team` (same file, hand-back, agent down, choice, two versions, choice between them), `GateAnswered` with what the human had seen and chose for the open points |
+| Project (`ProjectEvent`) | 2 | free chats only |
+| Global (`GlobalEvent`) | 1 | |
+
+The intention to send points is written **before** they go, in optional fields of
+`PointsSubmitted` and not in an event of its own: an older HoneyPot cannot open a journal with
+an unknown event, and skips an unknown field.
+
+### Projections
+
+`STATE_VERSION` (a snapshot of another version is rebuilt): run 15, task 13, project 5, global 3.
+All in `honeypot-core/src/projection/`.
+
+| Question | Module |
+|---|---|
+| Where is a point, what did each sending give | `point_state` (the only word), `point_rounds`, `task_sending`, `entrusted` (which agents have a say), `point_words` (as an agent reads it) |
+| Which code belongs to a point | `point_marks` |
+| What the Board says of a task | `task_glance`, `work_seen` (tests, files, last words, tries), `said` |
+| What a run produced | `result_facts` |
+| The logbook, the review by an agent | `logbook`, `agent_review` |
+| The team | `team_seen`, `team_lanes`, `shared_files` |
+| An earlier version of a document | `task_versions` |
+
+Rules without state, beside them in `honeypot-core/src/`: `batch` (where a batch begins and ends),
+`stall` (the alerts, going in circles included), `visit`, `review_guide`, `team_plan`,
+`team_view`, `roles`, `orphans`, `private_draft`, `private_note`.
+
+### Where it lives
+
+| Subject | Service | Elsewhere |
+|---|---|---|
+| Points | `api/points/`, `api/private_drafts.rs` | store `private_drafts.rs` |
+| Documents, questions, reactions | `api/documents/`, `api/private_notes.rs`, `api/orphans.rs`, `orphans.rs` | store `private_notes.rs`, `ignored_files.rs` |
+| Guided review | `api/review/` | workspace `point_marks.rs`, engine `execution/ctx/point_marks.rs` |
+| Review by an agent | `api/agent_review/` | config `review_run.rs`, engine `tools/read_only.rs`, `tools/remarks.rs` |
+| Teams | `api/team/` | engine `execution/planned/`, `execution/hand_back.rs` |
+| Logbook, concierge notes, small jobs | `batches.rs`, `api/logbook.rs`, `task_concierge/` | |
+| Visit, result, roles | `api/visit.rs`, `api/result.rs`, `api/roles.rs`, `roles.rs` | store `visit.rs`, `settings.rs` |
+
+The words and counts of the screens are pure functions of `honeypot-view`, shared by the app and
+the phone (through `honeypot-mobile`). The routes are in
+[`API.md`](../src/crates/honeypot-service/API.md).
+
+### In the background
+
+Nothing below is waited for by a request, and a screen works without it.
+
+| Work | When | If it is lost |
+|---|---|---|
+| Files changed per task (`file_count.rs`) | once the agents are quiet | kept in memory: what the agents said they wrote shows |
+| Closing a batch (`batches.rs`) | after each event of a run, once nothing moved for 30 s | made again from the journals, never twice; at start, for a batch cut by a stop |
+| Files changed by commands (`folder_marks.rs`) | when a batch begins and ends | the batch shows what its agents said |
+| Note of a batch (`task_concierge/jobs/`) | after it is closed | the entry shows the facts |
+| Code of a point (workspace, hidden refs) | when an agent starts and ends it, one at a time per folder | the review says the code of that time is gone |
+| Following a review by an agent (`api/agent_review/follow.rs`) | while it runs | not resumed after a stop of the service |

@@ -104,6 +104,15 @@ impl Remark {
     }
 }
 
+/// The remark a point was made from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemarkRef {
+    /// The run of the reviewer.
+    pub review: ExecutionId,
+    /// The number of the remark in this review.
+    pub id: u32,
+}
+
 /// What the human decided of a remark.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

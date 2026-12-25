@@ -140,6 +140,7 @@ fn carry(
                     replaces: None,
                     place: point.place.clone().map(Box::new),
                     came_from: Some(id),
+                    remark: None,
                 };
                 let added = core.append_task(to, added)?.seq;
                 promise(core, to, vec![added], next)?;

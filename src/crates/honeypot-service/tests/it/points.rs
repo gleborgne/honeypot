@@ -176,6 +176,37 @@ async fn planned(service: &Running, task: &str, points: &[u64]) -> String {
     run
 }
 
+/// The plan becomes due while the human launches the task.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plan_due_during_a_launch_does_not_launch_again() {
+    let env = Env::new();
+    std::fs::write(env.repo.join(".gitattributes"), "slow.txt filter=slow\n").unwrap();
+    std::fs::write(env.repo.join("slow.txt"), "slow\n").unwrap();
+    git(&env.repo, &["add", "."]);
+    git(&env.repo, &["commit", "-m", "slow"]);
+    // Longer than the time between two looks at the plans.
+    git(&env.repo, &["config", "filter.slow.smudge", "sleep 7; cat"]);
+    let service = env.start();
+    let task = service.new_task("Now or tonight").await;
+    let at = jiff::Timestamp::now() + std::time::Duration::from_secs(3);
+    let plan = json!({ "at": at.to_string(), "orchestration": ORCHESTRATION });
+    let path = format!("/projects/{PROJECT}/tasks/{task}/schedule");
+    let (status, body) = service.call(Method::PUT, &path, Some(plan)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, run) = launch(&service, &task, &[]).await;
+    assert_eq!(status, StatusCode::CREATED, "{run}");
+    assert!(jiff::Timestamp::now() > at + std::time::Duration::from_secs(2));
+    // Behind the planned launch, if it waits for its turn.
+    add(&service, &task, "Later", None).await;
+    let started = run["id"].as_str().unwrap().to_owned();
+    assert_eq!(runs(&service, &task).await, [started]);
+    // Consumed by the launch, not refused.
+    let journal = std::fs::read_to_string(env.task_folder(&task).events()).unwrap();
+    assert!(!journal.contains("cannot start"), "{journal}");
+    service.shutdown();
+}
+
 /// The service stops between the run and the end of the plan: with points, or without any.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_plan_the_service_could_not_drop_is_never_launched_twice() {

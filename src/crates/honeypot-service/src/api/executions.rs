@@ -12,8 +12,8 @@ use honeypot_config::model::Effort;
 use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
 use honeypot_config::{Catalog, ResolveError, ResolvedOrchestration};
 use honeypot_core::projection::{
-    ArtifactRecord, CheckpointRecord, ExecutionState, RewindRecord, StepRecord, WorkspaceRecord,
-    WorktreeRecord,
+    ArtifactRecord, CheckpointRecord, ExecutionState, RewindRecord, ScheduledLaunch, StepRecord,
+    WorkspaceRecord, WorktreeRecord,
 };
 use honeypot_core::{
     CodeStart, ExecutionEvent, ExecutionId, ExecutionStatus, LaunchEnd, PointPromise, PointsTo,
@@ -207,6 +207,9 @@ pub(crate) fn lookup(core: &Core, id: &ExecutionId) -> ApiResult<(ExecRef, Execu
     Ok((exec, state))
 }
 
+/// The plan to start is not there any more: nothing to say to the human.
+pub(super) const PLAN_GONE: &str = "plan_gone";
+
 #[derive(Deserialize)]
 pub struct StartBody {
     #[serde(default)]
@@ -243,6 +246,9 @@ pub struct StartBody {
     /// What the human answered to the team offered for a plan.
     #[serde(skip)]
     pub(super) team: Option<super::team::Answer>,
+    /// The plan that starts, as it was read before the lock of the task.
+    #[serde(skip)]
+    pub(super) plan: Option<ScheduledLaunch>,
 }
 
 /// `null` is the default of the harness.
@@ -297,6 +303,7 @@ impl StartBody {
             agent_review: Some(agent_review),
             work: BTreeMap::new(),
             team: None,
+            plan: None,
         }
     }
 
@@ -342,13 +349,25 @@ pub(crate) async fn launch(
     core: Arc<Core>,
     project: ProjectId,
     task: TaskId,
-    body: StartBody,
+    mut body: StartBody,
 ) -> ApiResult<(ExecutionId, ExecRef, ExecutionState)> {
     let runtime = core.task(&task)?;
     let _gate = runtime.gate.lock().await;
     super::points::settle(&core, &task)?;
     let pstate = core.project_board(&project)?;
     let record = find_task(&pstate, &project, &task)?;
+    if let Some(plan) = &body.plan {
+        // Launched by hand, cancelled or changed while this waited for the lock.
+        if pstate.scheduled.get(&task) != Some(plan) {
+            return Err(ApiError::conflict(PLAN_GONE, "the plan is no longer there"));
+        }
+        // Those another run took meanwhile are done with.
+        let waits = |id: &u64| {
+            let point = record.point(*id);
+            point.is_some_and(|p| super::points::can_leave(&core, p))
+        };
+        body.points.retain(waits);
+    }
     if record.is_closed() {
         return Err(ApiError::conflict(
             "task_closed",
