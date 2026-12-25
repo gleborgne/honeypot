@@ -160,6 +160,7 @@ const OWN: &[(&str, &str)] = &[
     ("board-told-refused", "board"),
     ("board-quiet", "board"),
     ("board-finished", "board"),
+    ("board-points", "board"),
     ("board-preview", "board"),
     ("board-pinned", "board"),
     ("board-cut", "board"),
@@ -272,6 +273,20 @@ const OWN: &[(&str, &str)] = &[
     ("document-edit", "thread"),
     ("document-edit-conflict", "thread"),
     ("document-notes", "thread"),
+    // The points of a task: the list, one open, one being sent back or dropped, some ticked, the
+    // ways to hand them over, the handled ones, a task with private ones, one with none.
+    ("thread-points", "thread"),
+    ("thread-points-open", "thread"),
+    ("thread-points-redo", "thread"),
+    ("thread-points-drop", "thread"),
+    ("thread-points-send", "thread"),
+    ("thread-points-ways", "thread"),
+    ("thread-points-handled", "thread"),
+    ("thread-points-private", "thread"),
+    ("thread-points-empty", "thread"),
+    // A point noted on lines of code, and one without a task.
+    ("points-note", "thread"),
+    ("points-note-quick", "thread"),
     ("thread-simple", "thread"),
     ("thread-done", "thread"),
     ("thread-tabs", "thread"),
@@ -394,7 +409,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         }
         "gauge" => crate::app::status_bar::demo(shell),
         "board-story" | "board-told" | "board-told-refused" | "board-quiet" | "board-finished"
-        | "board-preview" | "board-pinned" => {
+        | "board-points" | "board-preview" | "board-pinned" => {
             crate::screens::board::demo(shell, name, window, cx);
         }
         "dialog-launch" => {
@@ -480,7 +495,10 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             shell.set_project(Some("honeypot".into()), window, cx);
             shell.filter.write("zzz", window, cx)
         }
-        name if name.starts_with("thread-") || name.starts_with("document") => {
+        name if ["thread-", "document", "points-note"]
+            .iter()
+            .any(|start| name.starts_with(start)) =>
+        {
             crate::screens::thread::demo(shell, name, window, cx)
         }
         name if name.starts_with("queue") => {

@@ -43,6 +43,10 @@ pub enum Menu {
     ChatAccount,
     /// How wide the conversations are, from the page of this agent.
     Width(u64),
+    /// What else can be done with a point.
+    Point(u64),
+    /// The other ways to hand over the ticked points.
+    PointWays,
     /// The versions of a document and what can be done with it, from its tab.
     Document(u64, DocumentMenu),
     /// Where to open a terminal, from the tabs of this pane.
@@ -277,6 +281,44 @@ pub(super) fn menu_row(id: String, name: String, hint: String, selected: bool) -
     } else {
         row
     }
+}
+
+/// A line of a menu of actions: what it does, and what follows.
+pub fn choice_row(
+    id: SharedString,
+    sign: AppIcon,
+    label: String,
+    hint: Option<String>,
+) -> Stateful<Div> {
+    focusable(
+        div()
+            .id(id)
+            .flex()
+            .flex_none()
+            .gap(px(10.))
+            .px(px(10.))
+            .py_2()
+            .rounded(theme::radius_small())
+            .cursor_pointer()
+            .role(Role::MenuItem)
+            .aria_label(label.clone())
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED))),
+    )
+    .child(div().flex_none().pt(px(2.)).child(icon(sign, ICON)))
+    .child(
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .child(div().text_size(theme::text_secondary()).child(label))
+            .children(hint.map(|hint| {
+                div()
+                    .text_size(theme::text_meta())
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .child(hint)
+            })),
+    )
 }
 
 /// The button that says who does the work, with its menu: the agents, then the recipes.

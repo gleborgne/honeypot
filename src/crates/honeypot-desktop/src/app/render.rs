@@ -6,7 +6,7 @@ use super::{CloseDialog, KEY_CONTEXT, Route, Shell};
 use crate::screens::{
     accounts, add_folder, agents, board, chats, close_task, cockpit, concierge, config, cut_notice,
     decision_queue, delete_task, global_settings, launch, lifecycle, new_task, onboarding,
-    orchestrations, projects, remove_project, review, settings, sign_in, thread,
+    orchestrations, points, projects, remove_project, review, settings, sign_in, thread,
 };
 use crate::window_bar;
 use honeypot_ui::i18n::tr;
@@ -19,8 +19,6 @@ impl Render for Shell {
         // The dialogs take the keyboard and give it back by themselves.
         let menu = self.project_menu || self.open_menu.is_some();
         layers::frame(&self.focus, menu, window, cx);
-        // Not one of them once it is docked beside the page.
-        crate::screens::points::restore_focus(self, window, cx);
         // Keyboard shortcuts need focus inside the shell, at start too.
         if window.focused(cx).is_none() {
             self.focus.focus(window, cx);
@@ -130,11 +128,9 @@ impl Render for Shell {
                 .flex_1()
                 .min_h_0()
                 .child(body)
-                .children(new_task::said(self, cx)),
+                .children(new_task::said(self, cx))
+                .children(points::notice(self, cx)),
         );
-        if self.points.docked() {
-            root = root.child(crate::screens::points::render(self, window, cx));
-        }
         if !self.startup.ready {
             root = root.children(super::status_bar::render(self, cx));
             root = root.children(super::status_bar::details(self, window, cx));
@@ -201,9 +197,8 @@ impl Render for Shell {
         if self.new_task.is_open() {
             root = root.child(new_task::render(self, window, cx));
         }
-        if self.points.open && !self.points.docked() {
-            root = root.child(crate::screens::points::render(self, window, cx));
-        }
+        root = root.children(points::note(self, window, cx));
+        root = root.children(points::to_task(self, cx));
         root = root.children(crate::screens::code_changed::render(self, window, cx));
         if self.palette.open {
             root = root.child(crate::screens::command_palette::render(self, cx));

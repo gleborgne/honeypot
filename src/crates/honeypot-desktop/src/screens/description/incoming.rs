@@ -168,7 +168,7 @@ pub fn tools(
 }
 
 /// Opens the system file picker and hands over the chosen files.
-fn pick_files(receive: Receive, window: &mut Window, cx: &mut Context<Shell>) {
+pub fn pick_files(receive: Receive, window: &mut Window, cx: &mut Context<Shell>) {
     let chosen = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: false,

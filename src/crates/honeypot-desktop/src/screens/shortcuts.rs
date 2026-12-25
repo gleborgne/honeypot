@@ -15,11 +15,10 @@ const PRIMARY: &str = "Cmd";
 #[cfg(not(target_os = "macos"))]
 const PRIMARY: &str = "Ctrl";
 
-fn commands() -> [(&'static str, &'static str, String); 9] {
+fn commands() -> [(&'static str, &'static str, String); 8] {
     [
         ("palette", "ui.palette.open", format!("{PRIMARY}+K")),
         ("point", "ui.points.add", "Alt+N".into()),
-        ("save_point", "ui.keys.save", format!("{PRIMARY}+Enter")),
         ("dictate", "ui.dictation.start", "Alt+D".into()),
         ("new", "ui.header.new_task", format!("{PRIMARY}+N")),
         ("1", "ui.nav.board", format!("{PRIMARY}+1")),
@@ -180,12 +179,8 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
         && !crate::focus::overlay_open(this, window, cx)
     {
         this.filter.write("", window, cx);
-    } else if this.points.open
-        && key.key == "escape"
-        && this.lightbox.is_none()
-        && (!this.points.docked() || this.points.editor_focused(window, cx))
-    {
-        this.points.close();
+    } else if key.key == "escape" && points::escape(this, window, cx) {
+        // The note, or what was written in the row of a point.
     } else if points::picking(this) && matches!(key.key.as_str(), "up" | "down") {
         points::step(this, key.key == "up", cx);
     } else {
@@ -200,13 +195,7 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
         else {
             return;
         };
-        if id == "save_point"
-            && this.points.writing()
-            && this.lightbox.is_none()
-            && this.points.editor_focused(window, cx)
-        {
-            points::store(this, window, cx);
-        } else if (this.points.open && !this.points.docked()) || id == "save_point" {
+        if this.points.noting() {
             return;
         } else {
             match id {
@@ -224,7 +213,7 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
                             crate::service_process::ServiceState::Running { .. }
                         ) =>
                 {
-                    points::open(this, None, window, cx)
+                    points::note_here(this, window, cx)
                 }
                 // The page behind a dialog does not move. The new task is put away with its words.
                 "new" | "1" | "2" | "3" | "4"
@@ -334,7 +323,6 @@ mod tests {
     #[test]
     fn conflicts_include_defaults_but_disabled_actions_release_the_key() {
         let mut keys = Shortcuts::default();
-        assert_eq!(keys.binding("save_point"), format!("{PRIMARY}+Enter"));
         let shortcut = chord(&Keystroke::parse("alt-n").unwrap());
         assert_eq!(keys.binding("point"), shortcut);
         assert!(keys.in_use("new", &shortcut));

@@ -230,9 +230,9 @@ fn points_block(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div
         tr("ui.points.add"),
         BtnKind::Secondary,
     )
-    .on_click(
-        cx.listener(move |this, _, window, cx| points::open(this, Some(id.clone()), window, cx)),
-    );
+    .on_click(cx.listener(move |this, _, window, cx| {
+        points::note_at(this, Some(id.clone()), None, window, cx)
+    }));
     let content = div()
         .flex()
         .flex_col()

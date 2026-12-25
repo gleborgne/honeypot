@@ -6,6 +6,7 @@ use gpui_kit::*;
 use super::answers::{ask_changes, decide, roll_back, verdict_rule};
 use super::hand_edits;
 use crate::app::Shell;
+use crate::screens::points;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -144,6 +145,7 @@ pub(super) fn action_bar(
                     ),
             );
     }
+    bar = bar.children(points::leaving(shell, &review.task));
     if shell.review.asking_changes {
         return bar
             .child(section_label(tr("ui.review.message")))

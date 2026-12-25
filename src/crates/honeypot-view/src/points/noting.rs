@@ -234,7 +234,7 @@ fn editing(title: String, text: &str, foot: String) -> EditForm {
         placeholder: tr("ui.points.note.text"),
         picture: picture_words(!pictures(text).is_empty()),
         save: tr("ui.points.update"),
-        cancel: tr("ui.points.undo"),
+        cancel: tr("ui.points.cancel"),
         foot,
     }
 }

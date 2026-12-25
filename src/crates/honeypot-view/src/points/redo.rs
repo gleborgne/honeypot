@@ -47,7 +47,7 @@ pub fn redo_form(point: &PointView, place: RedoIn) -> RedoForm {
         picture: picture_words(!pictures(&text).is_empty()),
         text,
         save: tr("ui.points.note.save"),
-        cancel: tr("ui.points.undo"),
+        cancel: tr("ui.points.cancel"),
         foot: tr(match (place, given) {
             (RedoIn::Review { narrow: false }, _) => "ui.points.redo.foot_review",
             (RedoIn::Review { narrow: true }, _) => "ui.points.redo.foot_review_short",

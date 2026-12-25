@@ -9,7 +9,7 @@ use crate::screens::machine_notice;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{Group, Mood, Row, Say, Sign, is_new, sign};
+use honeypot_view::board::{self, Group, Mood, Row, Say, Sign, is_new, sign};
 
 /// The line of a title.
 const TITLE_LINE: f32 = 21.;
@@ -42,16 +42,7 @@ pub(super) fn frame(drawn: &Drawn, row: &Row) -> Stateful<Div> {
 
 /// The sign, the title, "New", and since when.
 pub(super) fn title_row(drawn: &Drawn, row: &Row, say: &Say) -> Div {
-    let store = &drawn.shell.store;
-    let silent = store.silent_place(&row.task.id).is_some();
     let cut = drawn.cut_for(&row.task.id);
-    let sign = sign(
-        row,
-        say,
-        drawn.scene.alert(&row.task),
-        silent,
-        cut.is_some(),
-    );
     // What goes on without the human is known at that hour, and not later.
     let when = match cut.filter(|_| row.group == Group::Moving) {
         Some(known) => known.hour(drawn.clock),
@@ -69,7 +60,7 @@ pub(super) fn title_row(drawn: &Drawn, row: &Row, say: &Say) -> Div {
     div()
         .flex()
         .gap_2()
-        .child(sign_box(sign, cut.is_some()))
+        .child(sign_of(drawn, row, say))
         .child(title)
         .children(is_new(row, &drawn.scene, drawn.visit).then(new_badge))
         .child(
@@ -78,6 +69,18 @@ pub(super) fn title_row(drawn: &Drawn, row: &Row, say: &Say) -> Div {
                 .whitespace_nowrap()
                 .line_height(px(TITLE_LINE)),
         )
+}
+
+fn sign_of(drawn: &Drawn, row: &Row, say: &Say) -> Div {
+    let silent = drawn.shell.store.silent_place(&row.task.id).is_some();
+    let cut = drawn.cut_for(&row.task.id).is_some();
+    let alert = drawn.scene.alert(&row.task);
+    sign_box(sign(row, say, alert, silent, cut), cut)
+}
+
+/// The sign of the card of this task, for a list that is not made of cards.
+pub(super) fn row_sign(drawn: &Drawn, row: &Row) -> Div {
+    sign_of(drawn, row, &board::sentence(row, &drawn.scene))
 }
 
 fn sign_box(sign: Sign, faded: bool) -> Div {

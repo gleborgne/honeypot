@@ -15,7 +15,7 @@ use jiff::Timestamp;
 use crate::app::{Route, Shell};
 use crate::prefs;
 use crate::screens::{
-    cut_notice, decision_queue, gauge, group_actions, machine_notice, new_task, task_filter,
+    cut_notice, decision_queue, gauge, group_actions, machine_notice, new_task, points, task_filter,
 };
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
@@ -152,6 +152,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
             shell.store.refresh();
         }
         "board-finished" => shell.board.set_filter(Some(Filter::Finished)),
+        "board-points" => shell.board.set_filter(Some(Filter::PointsToCheck)),
         "board-preview" => preview::toggle(shell, &task, window, cx),
         "board-pinned" => preview::pin(shell, &task, window, cx),
         _ => {}
@@ -208,7 +209,10 @@ pub fn follow(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     }
     shell.board.set_filter(None);
-    if filter == Filter::PointsToCheck && shell.board.notice.current().is_none() {
+    if filter == Filter::PointsToCheck
+        && !points::was_last(shell)
+        && shell.board.notice.current().is_none()
+    {
         notice::tell(shell, notice::Taken::AllChecked, window, cx);
     }
     cx.notify();
@@ -249,7 +253,13 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .children(machine_notice::board_bands(shell, cx))
         .children(since_band::band(drawn, &news, cx));
 
-    for group in Group::ALL {
+    let to_check = shell.board.filter == Some(Filter::PointsToCheck);
+    if to_check {
+        let rows = Group::ALL.into_iter().flat_map(|group| board.rows(group));
+        let tasks = rows.map(|row| (&row.task, card_head::row_sign(drawn, row)));
+        page = page.child(points::to_check(shell, tasks.collect(), drawn.page, cx));
+    }
+    for group in Group::ALL.into_iter().filter(|_| !to_check) {
         let rows = board.rows(group);
         // "For later" is the drawer under the page.
         if group == Group::Later || rows.is_empty() {

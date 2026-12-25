@@ -7,6 +7,7 @@
 use honeypot_client::board::BoardTask;
 use honeypot_core::TaskId;
 
+mod drop;
 mod gestures;
 mod list;
 mod noting;
@@ -18,6 +19,7 @@ mod to_check;
 mod to_task;
 mod words;
 
+pub use drop::{DropForm, drop_form, reason};
 pub use gestures::{
     Done, Gesture, Gestures, PointGesture, UndoWords, Undoing, done, done_private, gestures, moved,
 };

@@ -81,6 +81,17 @@ fn sample_results() -> Vec<(TaskId, DocumentDetail)> {
             }),
         ),
         document(
+            "t-mails",
+            20,
+            json!({
+                "name": "summary", "kind": "report", "title": "E-mails d'inscription",
+                "summary": "Les trois e-mails suivent la langue de l'inscrit.",
+                "text": "# E-mails d'inscription\n\nLes textes sont dans un seul dossier, un \
+                         fichier par langue.\n\n## Ce qui change\n\nLes trois e-mails suivent \
+                         la langue de l'inscrit. Sans langue, l'e-mail part en anglais.\n",
+            }),
+        ),
+        document(
             "t-theme",
             26,
             json!({

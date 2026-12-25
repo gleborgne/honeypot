@@ -39,7 +39,7 @@
 //! - Board, each state: `board-cases` (one card of each kind), `board-told` (what the concierge
 //!   tells; `board-story` is accepted too), `board-told-refused` (it has nothing left for today), `board-quiet` (nothing new), `board-finished` (filtered on what finished),
 //!   `board-preview` (its card must be in view: scroll to it in a low window), `board-pinned`,
-//!   `board-cut`, `thread-cut` (the service no longer answers, for a few seconds).
+//!   `board-points` (the points to check of every task), `board-cut`, `thread-cut` (the service no longer answers, for a few seconds).
 //! - Board: `board` (the sample tasks; `home` and `kanban` are accepted too), `home-empty`
 //!   (nothing waits for the user).
 //! - Concierge (§17): `home-digest` (the Board when it is on), `home-digest-running`,
@@ -69,6 +69,10 @@
 //! - A document of a task: `document`, `document-passage` (the four gestures), `document-write` (a
 //!   question about the passage), `document-compare`, `document-old`, `document-edit`,
 //!   `document-edit-conflict`, `document-notes`.
+//! - Points of a task: `thread-points`, `thread-points-open` (one unfolded), `thread-points-redo`,
+//!   `thread-points-drop`, `thread-points-send` (two ticked), `thread-points-ways` (its menu),
+//!   `thread-points-handled`, `thread-points-private`, `thread-points-empty`; the quick note:
+//!   `points-note` (on lines of code), `points-note-quick` (no place, no task).
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the

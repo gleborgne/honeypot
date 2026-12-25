@@ -8,7 +8,7 @@ use honeypot_core::{MachineId, RequestId, TaskId};
 use super::{Route, Shell};
 use crate::screens::decisions::sending;
 use crate::screens::{
-    agents, board, concierge, decision_queue, global_settings, orchestrations, settings,
+    agents, board, concierge, decision_queue, global_settings, orchestrations, points, settings,
 };
 use crate::service_process::ServiceState;
 use crate::store::Side;
@@ -50,6 +50,7 @@ impl Shell {
         dirty |= self.follow_outage();
         self.follow_visit(window, cx);
         board::follow(self, window, cx);
+        points::follow(self, window, cx);
         // The other machines, and the images that arrived.
         let news = self.store.hear();
         for (execution, entry) in news.logs {

@@ -3,6 +3,7 @@
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use honeypot_core::PointPlace;
 
 use super::answers::pending_request;
 use super::comments::{open, under_row};
@@ -71,6 +72,14 @@ fn begin(shell: &Shell, split: bool) -> Option<Selection> {
     let view = &shell.review.changes;
     let side = split.then_some(Version::New);
     Selection::first(view.shown(), view.first_in_view(split), side)
+}
+
+/// The lines picked in the changes, as the place of a point.
+pub fn selected_place(shell: &Shell) -> Option<PointPlace> {
+    let view = &shell.review.changes;
+    let (anchor, code) = view.selection.as_ref()?.anchor(view.shown())?;
+    let revision = shell.review.review.as_ref()?.code.revision.clone();
+    view.shown().point_place(&anchor, code, revision)
 }
 
 /// C: the keyboard goes to the changes.
