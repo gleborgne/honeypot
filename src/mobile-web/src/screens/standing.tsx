@@ -18,7 +18,9 @@ import { Icon, type IconName } from '../ui/icons';
 import { useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
 import { failure } from './failure';
+import { Logbook, Report, Told } from './logbook';
 import { answersHere, QuickAnswers, SeeRequest, useShiftGuard } from './quick-answer';
+import { Questions } from './questions';
 import { Undo } from './since';
 
 /** The alert is really hidden after that: until then, nothing was asked of the PC. */
@@ -224,13 +226,22 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
   useKeptFocus();
   const ask = task.ask ? <Ask ask={task.ask} fresh={fresh} /> : null;
   const urgent = task.ask?.mood === 'yours';
+  const waiting = task.questions.filter((question) => !question.answered);
+  // Nothing goes on without them: before everything else.
+  const first = waiting.filter((question) => question.mood === 'yours');
+  const later = waiting.filter((question) => question.mood !== 'yours');
   return (
     <div className="gl-list">
       {urgent ? ask : null}
+      <Questions task={task.id} questions={first} fresh={fresh} />
       {task.circles ? <Circles key={task.circles.alert} circles={task.circles} write={write} /> : null}
+      {task.standing ? <Told standing={task.standing} measure={task.stands.measure} task={task.id} /> : <Stands stands={task.stands} />}
+      {task.result ? <Report report={task.result} task={task.id} changes={href('tasks', task.id, 'diff')} /> : null}
       {urgent ? null : ask}
-      <Stands stands={task.stands} />
+      <Questions task={task.id} questions={later} fresh={fresh} />
+      <Questions task={task.id} questions={task.questions.filter((question) => question.answered)} fresh={fresh} />
       <AtWork agents={task.agents} />
+      {task.logbook ? <Logbook log={task.logbook} task={task.id} /> : null}
       {task.steps.length > 0 ? (
         <section className="gl-list">
           <GroupTitle title={t('task.steps')} />

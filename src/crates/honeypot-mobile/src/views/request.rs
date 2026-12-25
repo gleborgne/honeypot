@@ -12,6 +12,8 @@ use honeypot_i18n::{tr, trf};
 use honeypot_view::viewmodel::{quick_review, relative_when};
 use jiff::Timestamp;
 
+use super::logbook::report_view;
+use super::task::result_of;
 use super::waiting_code::WaitingCode;
 use super::{accept, board, effects, labelled, permission, task};
 use crate::caller::Pc;
@@ -38,6 +40,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
         permission: None,
         question: None,
         review: None,
+        result: None,
         plan: None,
         hand_edits: code.hand_edits(),
         choices: choices(pc, &decision, &code),
@@ -69,6 +72,8 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
         }
         DecisionBody::DiffReview { summary, .. } => {
             view.review = Some(review(pc, &decision, summary, &code)?);
+            let run = result_of(&decision.task, Some(decision.execution.clone()));
+            view.result = report_view(pc, &run)?;
         }
         DecisionBody::StepFailure { error, .. } => view.text = without_folders(error),
         DecisionBody::TaskProposal { .. } | DecisionBody::StuckAlert { .. } => {}

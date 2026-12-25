@@ -3808,6 +3808,28 @@ mobile:
     not_encrypted: "La connexion avec le PC n'est pas chiffrée : sers-t'en sur un réseau de confiance."
     version: "HoneyPot %{version}"
     forget: "Oublier ce téléphone"
+  # --- phone, lot 2 ---
+  logbook:
+    title: "Carnet de bord"
+    read_document: "Lire le document"
+  question:
+    answered: "Déjà répondu"
+    reply: "Répondre"
+    keep: "Garder ma réponse"
+  document:
+    versions: "Choisir une version"
+    newer: "Une nouvelle version est arrivée pendant ta lecture."
+    show_newer: "Lire la nouvelle version"
+    gestures: "Ce que tu peux faire de ce passage"
+    react: "Réagir à un passage"
+    choose: "Quel passage ?"
+  compare:
+    added: "Ajouté"
+    removed: "Retiré"
+    changed: "Modifié"
+    explaining: "Le concierge résume les changements…"
+  story:
+    writing: "Le concierge raconte…"
 
 # Ce que dit le serveur des téléphones (`honeypot-mobile`).
 mobile_gateway:

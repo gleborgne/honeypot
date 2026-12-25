@@ -122,7 +122,7 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
-const READS: [&str; 14] = [
+const READS: [&str; 16] = [
     "/api/session",
     "/api/board",
     "/api/requests/req-perm",
@@ -130,6 +130,8 @@ const READS: [&str; 14] = [
     "/api/tasks/t-vague",
     "/api/tasks/t-vague/thread",
     "/api/tasks/t-vague/documents/plan-lots",
+    "/api/tasks/t-vague/documents/audit-performance/versions/1",
+    "/api/tasks/t-vague/documents/audit-performance/compare/1",
     "/api/tasks/t-vague/diff",
     "/api/new-task",
     "/api/chats",
@@ -138,7 +140,7 @@ const READS: [&str; 14] = [
     "/api/images/execution/exec-t-azure/a.png",
     "/api/images/chat/chat-quotas/a.png",
 ];
-const WRITES: [&str; 15] = [
+const WRITES: [&str; 21] = [
     "/api/unpair",
     "/api/requests/req-perm/answer",
     "/api/tasks",
@@ -146,6 +148,12 @@ const WRITES: [&str; 15] = [
     "/api/tasks/t-vague/control",
     "/api/tasks/t-vague/start",
     "/api/tasks/t-vague/opened",
+    "/api/tasks/t-vague/documents/audit-performance/explain/1",
+    "/api/tasks/t-vague/documents/audit-performance/read/2",
+    "/api/tasks/t-vague/documents/audit-performance/questions/q2/answer",
+    "/api/tasks/t-vague/documents/audit-performance/react",
+    "/api/tasks/t-vague/reactions/undo",
+    "/api/story",
     "/api/visit/present",
     "/api/visit/seen",
     "/api/visit/undo",

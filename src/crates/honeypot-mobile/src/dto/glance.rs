@@ -73,6 +73,8 @@ pub struct SinceView {
     pub news: Vec<SinceLine>,
     /// Still to look at, new or not.
     pub standing: Vec<SinceLine>,
+    /// "What happened?", asked with `POST /api/story`. `None`: the concierge is off.
+    pub story: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

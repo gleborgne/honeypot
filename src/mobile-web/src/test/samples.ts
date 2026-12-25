@@ -4,8 +4,13 @@ import type { BoardView } from '../api/types/BoardView';
 import type { ChatRow } from '../api/types/ChatRow';
 import type { ChatView } from '../api/types/ChatView';
 import type { Choice } from '../api/types/Choice';
+import type { CompareView } from '../api/types/CompareView';
 import type { DiffView } from '../api/types/DiffView';
+import type { DocumentView } from '../api/types/DocumentView';
+import type { LogbookPage } from '../api/types/LogbookPage';
 import type { NewTaskChoices } from '../api/types/NewTaskChoices';
+import type { QuestionView } from '../api/types/QuestionView';
+import type { ReactedView } from '../api/types/ReactedView';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestView } from '../api/types/RequestView';
 import type { TaskRow } from '../api/types/TaskRow';
@@ -59,6 +64,7 @@ export const board: BoardView = {
     when: 'yesterday, 18:40',
     news: [{ filter: 'decisions', text: '2 decisions', title: '2 decisions since yesterday', tasks: ['t1'] }],
     standing: [{ filter: 'circles', text: '1 goes in circles', title: '1 task goes in circles', tasks: ['t2'] }],
+    story: null,
   },
   digest: { title: 'Since this morning', text: 'One task is [done](#/tasks/t2).' },
   requests: [permissionCard, questionCard],
@@ -104,6 +110,7 @@ export const permission: RequestView = {
   permission: { risk: 'Deletes files', command: 'rm -rf dist', facts: [{ label: 'Folder', value: 'website' }] },
   question: null,
   review: null,
+  result: null,
   plan: null,
   hand_edits: null,
   choices: [
@@ -121,6 +128,7 @@ export const question: RequestView = {
   permission: null,
   question: { options: ['Monthly', 'Yearly'], seen: null },
   review: null,
+  result: null,
   plan: null,
   hand_edits: null,
   choices: [choice('reply', 'Send the answer', { primary: true, needs_text: true })],
@@ -143,6 +151,7 @@ export const review: RequestView = {
     next: 'Then the branch is merged.',
     unreadable: null,
   },
+  result: null,
   plan: null,
   hand_edits: null,
   choices: [choice('request_changes', 'Ask for changes', { needs_text: true }), choice('approve', 'Approve', { primary: true })],
@@ -154,6 +163,7 @@ export const plan: RequestView = {
   permission: null,
   question: null,
   review: null,
+  result: null,
   plan: { title: 'Plan', steps: ['Write the page'], criteria: ['It loads fast'] },
   hand_edits: null,
   choices: [choice('approve', 'Approve', { primary: true })],
@@ -166,6 +176,10 @@ export const task: TaskView = {
   project_id: 'p1',
   execution: 'run-a',
   ask: null,
+  questions: [],
+  standing: null,
+  result: null,
+  logbook: null,
   circles: null,
   stands: {
     sentence: 'The page loads.',
@@ -254,4 +268,107 @@ export const diff: DiffView = {
   ],
   cut: true,
   seen: 'abc123',
+};
+
+export const asked: QuestionView = {
+  document: 'plan.md',
+  id: 'q1',
+  title: 'To decide',
+  detail: 'Does not block the work',
+  mood: 'plain',
+  text: 'Keep Alt + M?',
+  why: null,
+  asked: 'Asked by Dev, in The plan, version 2',
+  choices: [
+    { id: 'keep', label: 'Keep', recommended: 'recommended' },
+    { id: 'remove', label: 'Remove', recommended: null },
+  ],
+  answered: null,
+};
+
+export const document: DocumentView = {
+  title: 'The plan',
+  text: '# The plan\n\nA fix can change this page.\n\nThe tests cover both.',
+  version: 2,
+  version_label: 'Version 2',
+  signed: 'Dev, at 10:20',
+  stale: 'The code changed 3 times since',
+  old: null,
+  versions: [
+    { version: 2, title: 'Version 2', detail: 'Dev, at 10:20', shown: true },
+    { version: 1, title: 'Version 1', detail: 'Dev, at 09:12', shown: false },
+  ],
+  essential: { title: 'The essential', text: 'Six steps.' },
+  since: { title: 'Since you last read it', from: 'version 1', text: 'The reader comes first.', see: 'See the change', version: 1 },
+  decide: { title: 'To decide', left: '1 left of 1', cards: [asked] },
+  gestures: [
+    { kind: 'note', label: 'Note it for me', detail: 'In the notes of the task', title: 'Note it', placeholder: 'A word', send: 'Keep' },
+    { kind: 'ask', label: 'Ask about it', detail: 'Goes to Dev', title: 'Ask Dev about it', placeholder: 'Your question', send: 'Send to Dev' },
+  ],
+};
+
+export const oldDocument: DocumentView = {
+  ...document,
+  text: 'The first text.',
+  version: 1,
+  version_label: 'Version 1',
+  stale: null,
+  old: { text: 'You read an old version.', go: 'Go to version 2' },
+  versions: document.versions.map((line) => ({ ...line, shown: line.version === 1 })),
+  since: null,
+  decide: null,
+  gestures: [],
+};
+
+export const compared: CompareView = {
+  document: 'The plan',
+  text: 'Version 2, compared with version 1',
+  title: 'What changed',
+  detail: '1 passage changed.',
+  leave: 'Leave the comparison',
+  parts: [
+    { kind: 'heading', text: '# The plan' },
+    { kind: 'same', label: '1 part without a change', text: 'The menu.' },
+    {
+      kind: 'changed',
+      words: [
+        { change: 'same', text: '- The reader comes ' },
+        { change: 'removed', text: 'last.' },
+        { change: 'added', text: 'before all.' },
+      ],
+    },
+  ],
+};
+
+export const reacted: ReactedView = {
+  text: 'Sent to Dev',
+  undo: 'Take back',
+  undone: 'Taken back',
+  made: { kind: 'message', execution: 'run-a', agent: 'dev', id: 'm1' },
+};
+
+const batch = { when: 'at 10:24', took: '42 min', stopped: null, author: '', facts: [], writing: null };
+
+export const logbook: LogbookPage = {
+  current: { text: 'Batch 3 under way. 1 agent at work.', asked: null, turns: true },
+  batches: [
+    {
+      ...batch,
+      number: 2,
+      title: 'Batch 2: the menu',
+      folded: null,
+      open: true,
+      rows: [{ label: 'Done', lines: [{ text: 'The menu answers the keyboard.', answer: null, when: null }] }],
+    },
+    {
+      ...batch,
+      number: 1,
+      title: 'Batch 1: the plan',
+      folded: 'The plan is ready.',
+      open: false,
+      rows: [{ label: 'To decide', lines: [{ text: 'Keep Alt + M?', answer: 'Yes', when: 'at 09:50' }] }],
+    },
+  ],
+  more: null,
+  unavailable: null,
 };

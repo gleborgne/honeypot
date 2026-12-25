@@ -19,14 +19,15 @@ use crate::caller::{Body, Caller, Keyed, Names};
 use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
-    AnswerBody, BoardView, BranchesView, ChatRow, ChatView, ControlBody, DiffView, DocumentView,
-    MessageBody, NewChatBody, NewTaskBody, NewTaskChoices, RequestView, RunnerChoice, SeenView,
-    StartBody, TaskView, ThreadView, UndoSeenBody,
+    AnswerBody, BoardView, BranchesView, ChatRow, ChatView, CompareView, ControlBody, DiffView,
+    DocumentView, ExplainedView, MadeView, MessageBody, NewChatBody, NewTaskBody, NewTaskChoices,
+    QuestionAnswerBody, ReactBody, RequestView, RunnerChoice, SeenView, StartBody, StoryView,
+    TaskView, ThreadView, UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
 use crate::refusal::{Answer, Refusal};
-use crate::views::{board, chat, new_task, request, task, thread, visit};
+use crate::views::{board, chat, document, new_task, request, story, task, thread, visit};
 use crate::{entry, images, live, page, theme_css};
 
 /// A write without pictures.
@@ -63,6 +64,29 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/tasks/{id}/thread", get(read_thread))
         .route("/api/tasks/{id}/branches", get(read_branches))
         .route("/api/tasks/{id}/documents/{name}", get(read_document))
+        .route(
+            "/api/tasks/{id}/documents/{name}/versions/{version}",
+            get(read_version),
+        )
+        .route(
+            "/api/tasks/{id}/documents/{name}/compare/{version}",
+            get(compare_version),
+        )
+        .route(
+            "/api/tasks/{id}/documents/{name}/explain/{version}",
+            post(explain_version),
+        )
+        .route(
+            "/api/tasks/{id}/documents/{name}/read/{version}",
+            post(document_read),
+        )
+        .route(
+            "/api/tasks/{id}/documents/{name}/questions/{question}/answer",
+            post(answer_question),
+        )
+        .route("/api/tasks/{id}/documents/{name}/react", post(react))
+        .route("/api/tasks/{id}/reactions/undo", post(undo_reaction))
+        .route("/api/story", post(story))
         .route("/api/tasks/{id}/diff", get(read_diff))
         .route("/api/tasks/{id}/runners", get(read_runners))
         .route("/api/tasks/{id}/control", post(control_task))
@@ -165,7 +189,33 @@ async fn read_branches(caller: Caller, Names([id]): Names<1>) -> Answer<Json<Bra
 
 async fn read_document(caller: Caller, Names([id, name]): Names<2>) -> Answer<Json<DocumentView>> {
     let id = id.as_str().into();
-    (caller.ask(move |pc| task::document(pc, &id, &name)).await).map(Json)
+    (caller
+        .ask(move |pc| document::view(pc, &id, &name, None))
+        .await)
+        .map(Json)
+}
+
+/// The number of a version, as the address writes it.
+fn version_of(written: &str) -> Answer<u32> {
+    written.parse().map_err(|_| Refusal::not_found())
+}
+
+async fn read_version(
+    caller: Caller,
+    Names([id, name, version]): Names<3>,
+) -> Answer<Json<DocumentView>> {
+    let (id, version) = (id.as_str().into(), version_of(&version)?);
+    let view = caller.ask(move |pc| document::view(pc, &id, &name, Some(version)));
+    view.await.map(Json)
+}
+
+async fn compare_version(
+    caller: Caller,
+    Names([id, name, version]): Names<3>,
+) -> Answer<Json<CompareView>> {
+    let (id, version) = (id.as_str().into(), version_of(&version)?);
+    let view = caller.ask(move |pc| document::compared(pc, &id, &name, version));
+    view.await.map(Json)
 }
 
 async fn read_diff(caller: Caller, Names([id]): Names<1>) -> Answer<Json<DiffView>> {
@@ -202,6 +252,69 @@ async fn answer_request(
     let id = id.as_str().into();
     caller.act(move |pc| request::answer(pc, &id, body)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn answer_question(
+    caller: Caller,
+    Names([id, name, question]): Names<3>,
+    Body(body): Body<QuestionAnswerBody>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    caller
+        .act(move |pc| document::answer(pc, &id, &name, &question, body))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn explain_version(
+    caller: Caller,
+    Names([id, name, version]): Names<3>,
+    Body(_): Body<Value>,
+) -> Answer<Json<ExplainedView>> {
+    let (id, version) = (id.as_str().into(), version_of(&version)?);
+    let said = caller.act(move |pc| document::explained(pc, &id, &name, version));
+    said.await.map(Json)
+}
+
+async fn document_read(
+    caller: Caller,
+    Names([id, name, version]): Names<3>,
+    Body(_): Body<Value>,
+) -> Answer<StatusCode> {
+    let (id, version) = (id.as_str().into(), version_of(&version)?);
+    caller
+        .act(move |pc| document::read(pc, &id, &name, version))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn react(
+    caller: Caller,
+    Names([id, name]): Names<2>,
+    Keyed { body, print }: Keyed<ReactBody>,
+) -> Answer<Json<Value>> {
+    let (what, key) = (format!("react {id} {name}"), body.key.clone());
+    let id = id.as_str().into();
+    caller
+        .act_once(&what, &print, &key, move |pc| {
+            document::react(pc, &id, &name, &body)
+        })
+        .await
+        .map(Json)
+}
+
+async fn undo_reaction(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<MadeView>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    caller.act(move |pc| document::undo(pc, &id, body)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn story(caller: Caller, Body(_): Body<Value>) -> Answer<Json<StoryView>> {
+    caller.act(story::tell).await.map(Json)
 }
 
 async fn control_task(

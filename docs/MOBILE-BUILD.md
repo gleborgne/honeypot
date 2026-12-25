@@ -1,7 +1,7 @@
 # Mobile web version: how it is built
 
 Decisions and reasons: [`MOBILE-WEB.md`](MOBILE-WEB.md). This page is the contract between the parts.
-Data types: `src/crates/honeypot-mobile/src/dto.rs` and `dto/glance.rs` (phone) and `src/crates/honeypot-core/src/mobile.rs`
+Data types: `src/crates/honeypot-mobile/src/dto.rs` and `dto/*.rs` (phone) and `src/crates/honeypot-core/src/mobile.rs`
 (desktop app).
 
 ## Parts
@@ -35,6 +35,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `POST /api/visit/present` | → 204, someone looks at the page |
 | `POST /api/visit/seen` | → `SeenView`, "All seen", with the mark it replaced |
 | `POST /api/visit/undo` | `UndoSeenBody` → 204, puts that mark back |
+| `POST /api/story` | → `StoryView`, "What happened?" told by the concierge; it takes its time |
 | `POST /api/alerts/{id}/hide` | → 204, hides an alert "goes in circles", nothing else |
 | `GET /api/requests/{id}` | → `RequestView` |
 | `POST /api/requests/{id}/answer` | `AnswerBody` → 204 |
@@ -44,7 +45,14 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/branches` | → `BranchesView`, what git says of the task; apart, because git is slow |
 | `GET /api/tasks/{id}/thread` | → `ThreadView` |
 | `POST /api/tasks/{id}/messages` | `MessageBody` → 204 |
-| `GET /api/tasks/{id}/documents/{name}` | → `DocumentView` |
+| `GET /api/tasks/{id}/documents/{name}` | → `DocumentView`, its newest version |
+| `GET /api/tasks/{id}/documents/{name}/versions/{version}` | → `DocumentView`, that version: no question, no gesture |
+| `POST /api/tasks/{id}/documents/{name}/read/{version}` | → 204, someone read this version |
+| `GET /api/tasks/{id}/documents/{name}/compare/{version}` | → `CompareView`, what changed from that version to the newest |
+| `POST /api/tasks/{id}/documents/{name}/explain/{version}` | → `ExplainedView`, the same in the words of the concierge |
+| `POST /api/tasks/{id}/documents/{name}/questions/{question}/answer` | `QuestionAnswerBody` (`option` or `text`) → 204 |
+| `POST /api/tasks/{id}/documents/{name}/react` | `ReactBody` → `ReactedView`, a note, a question, a remark or a point about a passage |
+| `POST /api/tasks/{id}/reactions/undo` | `MadeView` → 204, takes that back |
 | `GET /api/tasks/{id}/diff` | → `DiffView` |
 | `POST /api/tasks/{id}/control` | `ControlBody` → 204 |
 | `GET /api/tasks/{id}/runners` | → `RunnerChoice[]`, what can start this task |
@@ -113,6 +121,10 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
   `Cache-Control: no-store`.
 - While an agent works again on what there is to review, `ReviewPart.seen` is `null` and an approval is
   refused with 409 `code_changed`: read the request again.
+- A question asked in a document and in the conversation is one card. The phone answers the document; the gateway finds
+  the request that waits for the same answer and answers it too. The phone never names it.
+- The Markdown of a document is sent with its links already sorted: the web, another document of the same task, and
+  nothing else. The page never draws the HTML it holds.
 - Never in an answer: a path of the PC outside the text written by agents, the token of the local API. The gateway
   asks the service which folders the PC has (`GET /folders`), at most once a call, and leaves only the last name of a
   path in one of them; a path with a drive letter or on another machine is always cut. `/home/v1/users` stays whole
@@ -128,7 +140,15 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   finished today, finished yesterday, then the folds.
 - `#/only/<filter>`: the Board reduced to one count of "Since your last visit". It is an address, so that "back" works.
 - `#/tasks/<id>`: where the task stands. `#/tasks/<id>/thread`: its thread.
-- Amber, and "your turn", only when nothing goes on without the human. A request that does not hold up the work is
+  In order: what is urgent, where it stands (or what was done), what the last run gave, what is to decide, the
+  answers already given, who works, then the logbook: the last batch whole, the others on one line.
+- `#/tasks/<id>/documents/<name>`: a document. `…/versions/<n>`: one of its versions. `…/compare/<n>`: what changed since.
+  - What is on the screen does not move while it is read: a newer version is announced, and shown when asked.
+  - A passage is selected with the selection of the phone itself, or picked in a list ("React to a passage"). Then come
+    the gestures, and a sheet to write in. What was written stays when the sheet closes or the sending fails, and the
+    same `key` is sent again. It can be taken back for 8 s, unless it already left.
+  - The concierge is asked to explain a comparison once, when it opens, and to tell what happened only by a button.
+- Amber, and "your turn", only when nothing goes on without the human. A request or a question that does not hold up the work is
   "to decide", without amber.
 - The visit is one for all the screens of the person. The page says `present` when it comes on screen, then every
   minute while it is, never in the background; it says `opened` when a task opens and when it is left. These two are

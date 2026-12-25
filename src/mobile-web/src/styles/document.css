@@ -1,0 +1,165 @@
+/* A document: a sheet of paper, its versions, its comparison, and the gestures on a passage. */
+
+.doc {
+  background: var(--hp-surface);
+}
+.doc > .page-head {
+  border-bottom: 1px solid var(--hp-border);
+}
+.doc > .page-head h1 {
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.doc > .body {
+  padding-top: 1rem;
+}
+.doc-version {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  border: 0;
+  background: none;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--hp-text-strong-muted);
+}
+.doc-line {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--hp-border);
+}
+.doc-text .md {
+  gap: 0.75rem;
+}
+.doc-text ::selection {
+  background: color-mix(in srgb, var(--hp-running) 18%, var(--hp-surface));
+  color: var(--hp-text);
+}
+.doc-text ::highlight(passage) {
+  background-color: color-mix(in srgb, var(--hp-running) 18%, var(--hp-surface));
+  color: var(--hp-text);
+}
+
+/* The gestures: over the bottom of the text, which still scrolls */
+.doc-gestures {
+  flex: none;
+  max-height: 60dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+  border-radius: 1.125rem 1.125rem 0 0;
+  background: var(--hp-surface);
+  box-shadow: 0 -2px 24px color-mix(in srgb, var(--hp-scrim) 22%, transparent);
+  outline: 1px solid var(--hp-border);
+}
+.doc-gestures > button {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-height: 3.75rem;
+  padding: 0.625rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.doc-gestures > button > .icon {
+  margin-top: 0.125rem;
+}
+.doc-gestures .gl-small,
+.doc-blocks .gl-small {
+  display: block;
+}
+
+/* Where a few words are written */
+.writing {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.writing-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.writing-head h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.0625rem;
+}
+.writing-head .icon-btn {
+  margin: -0.5rem -0.5rem -0.5rem 0;
+}
+.writing-about {
+  margin: 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--hp-border-strong);
+  max-height: 6.5em;
+  overflow-y: auto;
+  color: var(--hp-text-strong-muted);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.writing-field {
+  min-height: 5.5rem;
+  border-color: var(--hp-text);
+}
+
+/* A list to choose from, in a sheet */
+.doc-blocks li + li {
+  border-top: 1px solid var(--hp-border);
+}
+.doc-blocks button {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+/* The comparison */
+.doc-said {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.doc-said h2 {
+  font-size: 1.0625rem;
+}
+.doc-part {
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--hp-border-strong);
+}
+.doc-added {
+  border-color: var(--hp-success);
+}
+.doc-removed {
+  border-color: var(--hp-danger);
+}
+.doc-removed .md {
+  color: var(--hp-text-subtle);
+}
+.doc-part ins {
+  background: color-mix(in srgb, var(--hp-success) 18%, var(--hp-surface));
+  text-decoration: none;
+}
+.doc-part del {
+  color: var(--hp-danger);
+}
+.doc-same > summary {
+  color: var(--hp-text-subtle);
+  font-size: 0.8125rem;
+}
+.doc-same[open] > summary > .icon {
+  transform: rotate(90deg);
+}

@@ -4,9 +4,13 @@
 //! Every sentence is ready to show, in the language of the phone: the page computes no wording,
 //! no order and no right.
 
+mod document;
 mod glance;
+mod logbook;
 
+pub use document::*;
 pub use glance::*;
+pub use logbook::*;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -177,6 +181,8 @@ pub struct RequestView {
     pub permission: Option<PermissionPart>,
     pub question: Option<QuestionPart>,
     pub review: Option<ReviewPart>,
+    /// What the run under review gave.
+    pub result: Option<ReportView>,
     pub plan: Option<PlanPart>,
     /// What was changed by hand since a review or a question of the recipe opened.
     pub hand_edits: Option<HandEditsPart>,
@@ -339,8 +345,16 @@ pub struct TaskView {
     /// The run shown here, sent back with [`ControlBody`]; `None` when it never started.
     pub execution: Option<String>,
     pub ask: Option<AskView>,
+    /// Asked in its documents. One also asked in the conversation is here, and not in `ask`.
+    pub questions: Vec<QuestionView>,
     pub circles: Option<CirclesView>,
     pub stands: StandsView,
+    /// Its text and its facts take the place of those of `stands`. `None`: nothing is known.
+    pub standing: Option<StandingView>,
+    /// What the last run gave, once nobody works and unless `standing` says it.
+    pub result: Option<ReportView>,
+    /// `None`: nothing was asked of an agent yet.
+    pub logbook: Option<LogbookPage>,
     /// Empty when nobody works.
     pub agents: Vec<AgentLine>,
     pub steps: Vec<StepRow>,
@@ -383,15 +397,6 @@ pub struct StepRow {
 pub struct DocumentLink {
     pub name: String,
     pub title: String,
-}
-
-/// `GET /api/tasks/{id}/documents/{name}`.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[ts(export)]
-pub struct DocumentView {
-    pub title: String,
-    /// Markdown.
-    pub text: String,
 }
 
 /// `GET /api/requests/{id}/diff`: what this review is about; `GET /api/tasks/{id}/diff`: the

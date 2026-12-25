@@ -8,7 +8,9 @@ export type Route =
   | { name: 'request'; id: string }
   | { name: 'request-diff'; id: string }
   | { name: 'task'; id: string; tab: 'thread' | 'progress' }
-  | { name: 'document'; id: string; document: string }
+  /** `version` null: the newest one. */
+  | { name: 'document'; id: string; document: string; version: number | null }
+  | { name: 'compare'; id: string; document: string; from: number }
   | { name: 'diff'; id: string }
   | { name: 'chats' }
   | { name: 'chat'; id: string }
@@ -32,12 +34,16 @@ export function parseRoute(hash: string): Route {
   } catch {
     return { name: 'board' };
   }
-  const [head, id, sub, rest] = parts;
+  const [head, id, sub, rest, part, number] = parts;
   if (head === 'only' && id && Object.hasOwn(FILTERS, id)) return { name: 'board', only: id as FilterView };
   if (head === 'requests' && id) return { name: sub === 'diff' ? 'request-diff' : 'request', id };
   if (head === 'tasks' && id) {
     if (sub === 'diff') return { name: 'diff', id };
-    if (sub === 'documents' && rest) return { name: 'document', id, document: rest };
+    if (sub === 'documents' && rest) {
+      const version = /^[1-9]\d{0,8}$/.test(number ?? '') ? Number(number) : null;
+      if (part === 'compare' && version !== null) return { name: 'compare', id, document: rest, from: version };
+      return { name: 'document', id, document: rest, version: part === 'versions' ? version : null };
+    }
     return { name: 'task', id, tab: sub === 'thread' ? 'thread' : 'progress' };
   }
   if (head === 'chats') {
@@ -51,6 +57,12 @@ export function parseRoute(hash: string): Route {
 
 export function href(...parts: string[]): string {
   return `#/${parts.map(encodeURIComponent).join('/')}`;
+}
+
+/** A document of a task; `version` null: the newest one. */
+export function documentHref(task: string, name: string, version: number | null = null): string {
+  const base = ['tasks', task, 'documents', name];
+  return version === null ? href(...base) : href(...base, 'versions', String(version));
 }
 
 /** `replace` keeps the screen left behind out of the history. */
