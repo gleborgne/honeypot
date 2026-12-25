@@ -39,6 +39,10 @@ impl Shell {
         if page == self.visit.page {
             return;
         }
+        // Where a note written from another program goes.
+        if let Some(task) = &page {
+            crate::prefs::set_last_task(task.as_str());
+        }
         // The one that closes too: what came while it was on screen was seen.
         let closed = std::mem::replace(&mut self.visit.page, page.clone());
         for task in closed.into_iter().chain(page) {

@@ -178,6 +178,7 @@ impl Route {
             "settings" => Self::Settings,
             name if settings::DEMOS.contains(&name) => Self::Settings,
             "shortcuts" => Self::Shortcuts,
+            name if name.starts_with("keys-") => Self::Shortcuts,
             "global-settings" => Self::GlobalSettings,
             "machines"
             | "machines-add"

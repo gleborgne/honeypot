@@ -76,6 +76,11 @@
 //!   `thread-points-drop`, `thread-points-send` (two ticked), `thread-points-ways` (its menu),
 //!   `thread-points-handled`, `thread-points-private`, `thread-points-empty`; the quick note:
 //!   `points-note` (on lines of code), `points-note-quick` (no place, no task).
+//! - The window of the shortcut that works outside the app (`--mock` only): `quick-note`,
+//!   `quick-note-mine` (kept for oneself), `quick-note-empty`, `quick-note-pick`,
+//!   `quick-note-failed`, `quick-note-done`. That shortcut in the settings: `keys-off`,
+//!   `keys-recording`, `keys-on`, `keys-refused`, `keys-taken`, `keys-inactive`,
+//!   `keys-unavailable`.
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the
@@ -117,7 +122,9 @@ mod demo;
 mod dictation;
 mod editor;
 mod focus;
+mod foreground;
 mod frames;
+mod global_keys;
 mod harness_check;
 mod harness_models;
 mod identity;
@@ -168,7 +175,7 @@ struct Config {
 impl Global for Config {}
 
 /// The shell of the main window, asked before the app quits.
-struct MainShell(WeakEntity<Shell>);
+struct MainShell(WeakEntity<Shell>, AnyWindowHandle);
 
 impl Global for MainShell {}
 
@@ -238,9 +245,12 @@ fn parse_args() -> Args {
 
 /// Opens the main window, or brings it to the front if it already exists.
 fn show_window(cx: &mut App) {
-    if let Some(handle) = cx.windows().into_iter().next() {
-        let _ = handle.update(cx, |_, window, _| window.activate_window());
-        return;
+    // Not the note window, which may be the only one open.
+    if let Some(handle) = cx.try_global::<MainShell>().map(|main| main.1) {
+        let shown = handle.update(cx, |_, window, _| window.activate_window());
+        if shown.is_ok() {
+            return;
+        }
     }
     let config = cx.global::<Config>().clone();
     let bounds = Bounds::centered(None, config.window, cx);
@@ -282,7 +292,7 @@ fn show_window(cx: &mut App) {
     });
     match opened {
         Ok((handle, shell)) => {
-            cx.set_global(MainShell(shell.downgrade()));
+            cx.set_global(MainShell(shell.downgrade(), handle));
             let _ = handle.update(cx, |_, window, cx| {
                 appearance::follow(window, cx);
                 window.on_window_should_close(cx, |_, cx| may_close_window(cx));
@@ -291,6 +301,30 @@ fn show_window(cx: &mut App) {
         Err(error) => eprintln!("honeypot-desktop: cannot open the window: {error}"),
     }
     cx.activate(true);
+}
+
+/// The keys of the whole computer were pressed.
+fn note_from_outside(cx: &mut App) {
+    // They are being recorded in the settings: that is where they go.
+    let main = cx.try_global::<MainShell>().and_then(|s| s.0.upgrade());
+    let recorded = main.is_some_and(|shell| {
+        shell.update(cx, |shell, cx| {
+            screens::shortcuts::pressed_outside(shell, cx)
+        })
+    });
+    let running = matches!(
+        cx.global::<Config>().service.state(),
+        service_process::ServiceState::Running { .. }
+    );
+    if recorded {
+        return;
+    }
+    if running {
+        screens::points::open_window(cx.global::<Config>().client.clone(), cx);
+    } else {
+        // Nothing to note on yet, or no more: the app says why.
+        show_window(cx);
+    }
 }
 
 /// Whether the window can close now. When a command runs in a terminal, the app asks first.
@@ -431,6 +465,10 @@ fn main() {
     let mock = args.mock;
     let on_quit = service.clone();
     let screen = args.screen.clone();
+    // `--screen quick-note…` opens the note window over the app, with the mock only.
+    let demo_note = screen
+        .clone()
+        .filter(|name| mock && name.starts_with("quick-note"));
     let (width, height) = args.window.unwrap_or((1360., 860.));
     let window = size(px(width), px(height));
 
@@ -489,8 +527,13 @@ fn main() {
             } else {
                 tray::start(show_window, move |cx| quit(&on_quit, cx), cx);
             }
+            global_keys::start(mock, note_from_outside, cx);
             if !hidden {
                 show_window(cx);
+            }
+            if let Some(screen) = demo_note.as_deref() {
+                let client = cx.global::<Config>().client.clone();
+                screens::points::demo_window(client, screen, cx);
             }
         });
 }

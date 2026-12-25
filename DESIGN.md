@@ -139,6 +139,19 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
 - The task is the one on screen, and can be changed: this drops the place. With no task on screen, the
   search of tasks comes first, drafts and finished ones included, closed ones not.
 
+### From anywhere
+
+- One shortcut works outside HoneyPot, hidden in the tray included. It is off until the human records keys
+  in Keyboard shortcuts, under the shortcuts of the app: at least two modifiers or a function key, never
+  Alt+N. Keys that another program has, or that type a character (AltGr), are refused and the old ones stay.
+  `--quiet` and `--mock` ask no key of the computer. Linux says that it cannot.
+- It opens a small window of its own (540px, a fifth down the screen in front, above the rest): the task
+  opened last, changeable with the search of tasks, the text, who reads it, Enter. No pictures and no
+  dictation there.
+- It takes the keyboard because the keys were pressed, and gives it back to the program that had it.
+  Enter notes, says so, and closes; Escape closes and keeps the text for next time. When the service
+  refuses or is away, the text stays and the reason is under it.
+
 ## Board
 
 - One list of all tasks. The title says it in words: "4 tasks in progress, 2 wait for you".
@@ -767,7 +780,7 @@ The values of HoneyPot's own themes; an imported one may change them.
 - **App shortcuts** live in Configuration → Keyboard shortcuts. Each can be reassigned or
   disabled. Defaults are Ctrl+N for a new task, Ctrl+1 … Ctrl+4 for navigation, Ctrl+K for the
   palette and Alt+D to dictate (a terminal that has the keyboard keeps both), Alt+N for point
-  capture. Use Cmd for Ctrl on macOS. Esc closes
+  capture. One more, off by default, works from any program (Points → From anywhere). Use Cmd for Ctrl on macOS. Esc closes
   the top dialog. Text editing and screen-specific commands keep their local bindings.
 - **What covers the page** (dialog, confirmation, drawer with a scrim, picture enlarged) is a layer,
   made with `components::modal` or, for another place or shape, `layers::over`. Never a scrim by

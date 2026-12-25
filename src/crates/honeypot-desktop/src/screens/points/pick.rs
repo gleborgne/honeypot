@@ -1,4 +1,5 @@
-//! The task a note goes to, chosen in the card of the note.
+//! The task a note goes to, chosen in the card of the note: the one of the app, or the small
+//! window opened from anywhere.
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
@@ -7,6 +8,7 @@ use honeypot_core::TaskId;
 use super::{model, quick};
 use crate::app::Shell;
 use crate::prefs;
+use crate::store::Store;
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -19,27 +21,60 @@ pub struct Pick {
     scroll: ScrollHandle,
 }
 
-pub fn open(window: &mut Window, cx: &mut Context<Shell>) -> Pick {
+/// The view that shows the list.
+pub trait Chooser: Sized + 'static {
+    fn pick(&self) -> Option<&Pick>;
+    fn pick_mut(&mut self) -> Option<&mut Pick>;
+    /// Where the tasks are read.
+    fn store(&self) -> &Store;
+    /// The task listed first.
+    fn last(&self) -> Option<&TaskId>;
+    fn choose(&mut self, task: TaskId, window: &mut Window, cx: &mut Context<Self>);
+}
+
+impl Chooser for Shell {
+    fn pick(&self) -> Option<&Pick> {
+        self.points.note.as_ref()?.pick.as_ref()
+    }
+
+    fn pick_mut(&mut self) -> Option<&mut Pick> {
+        self.points.note.as_mut()?.pick.as_mut()
+    }
+
+    fn store(&self) -> &Store {
+        &self.store
+    }
+
+    fn last(&self) -> Option<&TaskId> {
+        self.points.last.as_ref()
+    }
+
+    fn choose(&mut self, task: TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        quick::into(self, task, window, cx);
+    }
+}
+
+pub fn open<V: Chooser>(window: &mut Window, cx: &mut Context<V>) -> Pick {
     let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("ui.points.search")));
     search.update(cx, |field, cx| field.focus(window, cx));
     cx.subscribe_in(
         &search,
         window,
-        |shell: &mut Shell, _, event: &InputEvent, window, cx| match event {
+        |view: &mut V, _, event: &InputEvent, window, cx| match event {
             InputEvent::Change => {
-                if let Some(pick) = picked_from(shell) {
+                if let Some(pick) = view.pick_mut() {
                     pick.cursor = 0;
                 }
                 cx.notify();
             }
             InputEvent::PressEnter { .. } => {
-                let Some(pick) = shell.points.note.as_ref().and_then(|n| n.pick.as_ref()) else {
+                let Some(pick) = view.pick() else {
                     return;
                 };
-                let tasks = matches(shell, pick, cx);
+                let tasks = matches(view, pick, cx);
                 let task = tasks.get(pick.cursor).map(|task| task.id.clone());
                 if let Some(task) = task {
-                    quick::into(shell, task, window, cx);
+                    view.choose(task, window, cx);
                 }
             }
             _ => {}
@@ -53,32 +88,27 @@ pub fn open(window: &mut Window, cx: &mut Context<Shell>) -> Pick {
     }
 }
 
-fn picked_from(shell: &mut Shell) -> Option<&mut Pick> {
-    shell.points.note.as_mut()?.pick.as_mut()
-}
-
-fn matches<'a>(shell: &'a Shell, pick: &Pick, cx: &App) -> Vec<&'a BoardTask> {
+fn matches<'a, V: Chooser>(view: &'a V, pick: &Pick, cx: &App) -> Vec<&'a BoardTask> {
     model::destinations(
-        &shell.store.board,
+        &view.store().board,
         &pick.search.read(cx).value(),
-        shell.points.last.as_ref(),
+        view.last(),
         prefs::point_pin().as_deref(),
-        |task, project| shell.store.at(task).project_name(project),
+        |task, project| view.store().at(task).project_name(project),
     )
 }
 
 /// The arrows walk the tasks, not the text.
-pub fn picking(shell: &Shell) -> bool {
-    let note = shell.points.note.as_ref();
-    note.is_some_and(|note| note.pick.is_some())
+pub fn picking<V: Chooser>(view: &V) -> bool {
+    view.pick().is_some()
 }
 
-pub fn step(shell: &mut Shell, up: bool, cx: &mut Context<Shell>) {
-    let Some(pick) = shell.points.note.as_ref().and_then(|n| n.pick.as_ref()) else {
+pub fn step<V: Chooser>(view: &mut V, up: bool, cx: &mut Context<V>) {
+    let Some(pick) = view.pick() else {
         return;
     };
-    let n = matches(shell, pick, cx).len();
-    if let Some(pick) = picked_from(shell)
+    let n = matches(view, pick, cx).len();
+    if let Some(pick) = view.pick_mut()
         && n > 0
     {
         pick.cursor = (pick.cursor + if up { n - 1 } else { 1 }) % n;
@@ -87,12 +117,12 @@ pub fn step(shell: &mut Shell, up: bool, cx: &mut Context<Shell>) {
     }
 }
 
-pub fn render(shell: &Shell, pick: &Pick, cx: &mut Context<Shell>) -> Div {
-    let tasks = matches(shell, pick, cx);
+pub fn render<V: Chooser>(view: &V, pick: &Pick, cx: &mut Context<V>) -> Div {
+    let tasks = matches(view, pick, cx);
     let none = tasks.is_empty().then(|| muted(tr("ui.points.none")));
     let pin = prefs::point_pin();
     let rows: Vec<_> = (tasks.into_iter().enumerate())
-        .map(|(ix, task)| line(shell, task, ix == pick.cursor, pin.as_deref(), cx))
+        .map(|(ix, task)| line(view, task, ix == pick.cursor, pin.as_deref(), cx))
         .collect();
     let list = div()
         .id("point-results")
@@ -111,23 +141,23 @@ pub fn render(shell: &Shell, pick: &Pick, cx: &mut Context<Shell>) -> Div {
         .child(list)
 }
 
-fn line(
-    shell: &Shell,
+fn line<V: Chooser>(
+    view: &V,
     task: &BoardTask,
     on: bool,
     pin: Option<&str>,
-    cx: &mut Context<Shell>,
+    cx: &mut Context<V>,
 ) -> Stateful<Div> {
     let id = task.id.clone();
     let pinned = pin == Some(id.as_str());
     let projects = task.projects.iter();
     let mut words: Vec<String> = projects
-        .map(|project| shell.store.at(&id).project_name(project))
+        .map(|project| view.store().at(&id).project_name(project))
         .collect();
     if pinned {
         words.push(tr("ui.points.pinned").to_string());
     }
-    if shell.points.last.as_ref() == Some(&id) {
+    if view.last() == Some(&id) {
         words.push(tr("ui.points.last").to_string());
     }
     let row = focusable(
@@ -161,13 +191,13 @@ fn line(
             .child(muted(words.join(" · ")).truncate()),
     )
     .child(keep)
-    .on_click(cx.listener(move |shell, _, window, cx| {
-        quick::into(shell, id.clone(), window, cx);
+    .on_click(cx.listener(move |view: &mut V, _, window, cx| {
+        view.choose(id.clone(), window, cx);
     }))
 }
 
 /// Keeps a task first in this list.
-fn pin_button(task: &TaskId, pinned: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn pin_button<V: 'static>(task: &TaskId, pinned: bool, cx: &mut Context<V>) -> Stateful<Div> {
     let (sign, name) = if pinned {
         (AppIcon::Unpin, tr("ui.points.unpin"))
     } else {

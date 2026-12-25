@@ -16,9 +16,10 @@ use honeypot_client::{ClientResult, ServiceClient};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::points::{PictureWords, PointDraft, pictures};
+use honeypot_view::points::{self as model, Done, Noting, PictureWords, PointDraft, pictures};
 
-pub type Act = fn(&mut Shell, &mut Window, &mut Context<Shell>);
+/// What Enter does, in the view that holds the field.
+pub type Act<V = Shell> = fn(&mut V, &mut Window, &mut Context<V>);
 
 /// How a field on screen is reached again: where its pictures go, and where it is held.
 #[derive(Clone, Copy)]
@@ -45,13 +46,13 @@ pub struct Written {
 
 impl Field {
     /// Enter calls `save`; Shift+Enter goes to the next line.
-    pub fn new(
+    pub fn new<V: 'static>(
         text: &str,
         placeholder: &str,
         lines: (usize, usize),
-        save: Act,
+        save: Act<V>,
         window: &mut Window,
-        cx: &mut Context<Shell>,
+        cx: &mut Context<V>,
     ) -> Self {
         let kept: Vec<String> = pictures(text).into_iter().map(|p| p.file).collect();
         let words = (kept.iter()).fold(text.to_owned(), |text, file| {
@@ -69,8 +70,8 @@ impl Field {
         cx.subscribe_in(
             &input,
             window,
-            move |shell: &mut Shell, _, event: &InputEvent, window, cx| match event {
-                InputEvent::PressEnter { shift: false, .. } => save(shell, window, cx),
+            move |view: &mut V, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { shift: false, .. } => save(view, window, cx),
                 InputEvent::Change => cx.notify(),
                 _ => {}
             },
@@ -84,7 +85,7 @@ impl Field {
         }
     }
 
-    pub fn focus(&self, window: &mut Window, cx: &mut Context<Shell>) {
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
@@ -145,6 +146,37 @@ impl Field {
         dictation::button(id, self.input.clone(), cx)
     }
 
+    /// The words being written, with no frame around them.
+    pub fn editor(&self, label: &str) -> Textarea {
+        Textarea::new(&self.input)
+            .appearance(false)
+            .bordered(false)
+            .aria_label(SharedString::from(label.to_owned()))
+    }
+
+    /// The frame around the editor.
+    pub fn frame() -> Div {
+        div()
+            .w_full()
+            .min_h(px(44.))
+            .px(px(6.))
+            .py_1()
+            .rounded(theme::radius_small())
+            .border(px(1.5))
+            .border_color(c(theme::FOCUS_RING))
+            .bg(c(theme::SURFACE))
+    }
+
+    /// Why the words were not taken.
+    pub fn refusal(&self) -> Option<Div> {
+        self.error.clone().map(|error| {
+            div()
+                .text_size(theme::text_meta())
+                .text_color(c(theme::DANGER))
+                .child(error)
+        })
+    }
+
     /// The box to write in. `place`: whose pictures those already there are.
     pub fn view(
         &self,
@@ -191,17 +223,10 @@ impl Field {
             .map(|(ix, (file, image))| chip(file, ix + 1, image, cx))
             .collect();
         let paste = description::on_paste(receive, cx);
-        let editor = Textarea::new(&self.input)
-            .appearance(false)
-            .bordered(false)
-            .aria_label(SharedString::from(label.to_owned()))
+        let editor = self
+            .editor(label)
             .on_paste(move |item, window, app| paste(item, window, app));
-        let error = self.error.clone().map(|error| {
-            div()
-                .text_size(theme::text_meta())
-                .text_color(c(theme::DANGER))
-                .child(error)
-        });
+        let error = self.refusal();
         div()
             .flex()
             .flex_col()
@@ -209,15 +234,7 @@ impl Field {
             .w_full()
             .min_w_0()
             .child(
-                div()
-                    .w_full()
-                    .min_h(px(44.))
-                    .px(px(6.))
-                    .py_1()
-                    .rounded(theme::radius_small())
-                    .border(px(1.5))
-                    .border_color(c(theme::FOCUS_RING))
-                    .bg(c(theme::SURFACE))
+                Self::frame()
                     .on_drop(
                         cx.listener(move |shell, paths: &ExternalPaths, window, cx| {
                             cx.stop_propagation();
@@ -229,6 +246,24 @@ impl Field {
             .children((!chips.is_empty()).then(|| div().flex().flex_wrap().gap_2().children(chips)))
             .children(error)
     }
+}
+
+/// Writes a note on its task, for the task or for the human alone. Blocks, as [`store`] does.
+pub fn store_note(
+    client: &dyn ServiceClient,
+    (project, task): (&ProjectId, &TaskId),
+    written: Written,
+    noting: Noting,
+) -> Result<Done, SharedString> {
+    store(client, (project, task), written, |text| match noting {
+        Noting::Shared(mut point) => {
+            point.text = text.to_owned();
+            client.new_point(task, &point).map(|p| model::noted(&p))
+        }
+        Noting::Private { place, .. } => client
+            .add_private_point(task, text, place.as_ref())
+            .map(|p| model::noted_private(&p)),
+    })
 }
 
 /// Sends the pictures, then the text that shows them. Blocks: call it off the UI thread. The

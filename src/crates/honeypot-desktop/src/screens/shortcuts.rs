@@ -8,7 +8,10 @@ use gpui_kit::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layers;
+use honeypot_view::quick_note::Refusal;
 use std::collections::BTreeMap;
+
+mod global;
 
 #[cfg(target_os = "macos")]
 const PRIMARY: &str = "Cmd";
@@ -63,6 +66,8 @@ pub struct Shortcuts {
     bindings: BTreeMap<String, String>,
     capture: Option<&'static str>,
     error: Option<&'static str>,
+    /// Why the last keys do not open the note window from outside.
+    refused: Option<Refusal>,
 }
 impl Shortcuts {
     pub fn new(window: &Window, cx: &mut Context<Shell>) -> Self {
@@ -96,6 +101,14 @@ impl Shortcuts {
     pub fn cancel(&mut self) {
         self.capture = None;
         self.error = None;
+        self.refused = None;
+    }
+    /// The shortcut of the app that has these keys: the name of what it does.
+    fn used_by(&self, value: &str) -> Option<&'static str> {
+        commands()
+            .into_iter()
+            .find(|(id, _, _)| self.binding(id) == value)
+            .map(|(_, name, _)| name)
     }
     fn change(&mut self, id: &str, value: String) {
         self.bindings.insert(id.into(), value);
@@ -149,6 +162,10 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
     if let Some(id) = this.shortcuts.capture {
         if key.key == "escape" {
             this.shortcuts.cancel()
+        } else if id == global::ID {
+            global::record(this, key, cx)
+        } else if crate::global_keys::name(cx).is_some_and(|taken| taken == chord(key)) {
+            this.shortcuts.error = Some("ui.keys.conflict")
         } else {
             this.shortcuts.record(id, key)
         }
@@ -276,7 +293,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
                     },
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.shortcuts.error = None;
+                    this.shortcuts.cancel();
                     this.shortcuts.capture = (!active).then_some(id);
                     cx.notify()
                 })),
@@ -298,7 +315,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
             page = page.child(super::catalog_kit::field_error(tr(key).to_string()));
         }
     }
-    page.child(div().flex().child(
+    let page = page.child(div().flex().child(
         button("keys-reset", tr("ui.keys.reset"), BtnKind::Secondary).on_click(cx.listener(
             |this, _, _, cx| {
                 this.shortcuts = Shortcuts::default();
@@ -306,8 +323,38 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
                 cx.notify()
             },
         )),
-    ))
-    .into_any_element()
+    ));
+    page.children(global::render(shell, cx)).into_any_element()
+}
+
+/// The keys of the whole computer were pressed while they are being recorded: they are the ones
+/// already saved, and nothing changes. `false` when nothing is being recorded.
+pub fn pressed_outside(shell: &mut Shell, cx: &mut Context<Shell>) -> bool {
+    let recording = shell.shortcuts.capture == Some(global::ID);
+    if recording {
+        shell.shortcuts.cancel();
+        cx.notify();
+    }
+    recording
+}
+
+/// `--screen keys-…`: the page with the shortcut of the whole computer in a state.
+pub fn demo(shell: &mut Shell, name: &str, cx: &mut Context<Shell>) {
+    crate::global_keys::demo(name, cx);
+    shell.shortcuts.cancel();
+    if matches!(name, "keys-recording" | "keys-refused" | "keys-taken") {
+        shell.shortcuts.capture = Some(global::ID);
+    }
+    let keys = || "Ctrl+Alt+U".to_owned();
+    shell.shortcuts.refused = match name {
+        "keys-refused" => Some(Refusal::AltN),
+        "keys-taken" => Some(Refusal::Taken {
+            keys: keys(),
+            kept: Some("Ctrl+Alt+K".into()),
+        }),
+        _ => None,
+    };
+    cx.notify();
 }
 
 #[cfg(test)]
