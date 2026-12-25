@@ -226,7 +226,7 @@ export function ReviewSummary({ id, request, gone, next, position }: {
   request: RequestView;
   gone: string | null;
   next: string | undefined;
-  /** "Request 1 of 3", when several wait. */
+  /** "Decision 1 of 3", when several wait. */
   position: string | null;
 }) {
   const { t } = useWords();

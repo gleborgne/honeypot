@@ -19,7 +19,7 @@ use jiff::Timestamp;
 use super::links::document_text;
 use super::point_pictures as pictures;
 use super::waiting_code::WaitingCode;
-use super::{board, request, task};
+use super::{board, points, request, task};
 use crate::caller::Pc;
 use crate::dto::*;
 use crate::paths::without_folders;
@@ -343,6 +343,7 @@ fn page(read: &Read, writing: &Writing, point: u64, now: Timestamp) -> Answer<Gu
         sent_back: open.sent_back.map(said),
         asked: asked.filter(|said| !said.text.is_empty()),
         place: open.place.map(|place| GuidedPlace {
+            code: points::is_code(&place),
             text: without_folders(&place.text),
             excerpt: place.excerpt.map(|text| without_folders(&text)),
         }),

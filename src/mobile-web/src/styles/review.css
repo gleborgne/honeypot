@@ -53,11 +53,6 @@
 .rv-said h3 {
   font-weight: 400;
 }
-.rv-place {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-}
 .rv-proof > .icon {
   margin-top: 0.125rem;
 }

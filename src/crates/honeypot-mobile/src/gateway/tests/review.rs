@@ -59,6 +59,8 @@ async fn a_review_is_read_request_by_request() {
     let (site, pass) = site(MockGuide::First).await;
     let request = site.read("/api/requests/req-menu", &pass).await.json();
     assert_eq!(request["guided"], true, "{request}");
+    // Its report said the points only, which the guide shows itself.
+    assert!(request["result"].is_null(), "{request}");
     let view = view(&site, &pass).await;
     assert_eq!(view["pages"].as_array().map(Vec::len), Some(4), "{view}");
     assert!(view["batch"]["title"].is_string());

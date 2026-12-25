@@ -3927,7 +3927,7 @@ mobile:
     more: "Other choices"
   request:
     title: "Request"
-    position: "Request %{n} of %{total}"
+    position: "Decision %{n} of %{total}"
     skip: "Skip"
     open_task: "Open the task: %{title}"
     allow: "Allow"

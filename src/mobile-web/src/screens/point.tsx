@@ -14,6 +14,7 @@ import { Button, IconButton, Notice } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { Loaded, Screen, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
+import { Place } from '../ui/place';
 import { Shots } from '../ui/point-photos';
 import { Sheet } from '../ui/sheet';
 import { FormSheet, useSaid, useSend, type Written } from './points-parts';
@@ -56,13 +57,6 @@ function Round({ round, past }: { round: PointRoundView; past: boolean }) {
 }
 
 function Body({ view }: { view: PointPageView }) {
-  const place = view.place;
-  const where = place ? (
-    <>
-      <Icon name="file-text" size={14} />
-      {place.text}
-    </>
-  ) : null;
   return (
     <>
       <div className="stack">
@@ -86,16 +80,9 @@ function Body({ view }: { view: PointPageView }) {
               <Shots list={view.pictures} />
             </dd>
           ) : null}
-          {place ? (
+          {view.place ? (
             <dd>
-              {place.href ? (
-                <a className="meta pt-place" href={place.href}>
-                  {where}
-                </a>
-              ) : (
-                <span className="meta pt-place">{where}</span>
-              )}
-              {place.excerpt ? <blockquote className={place.code ? 'writing-about pt-code' : 'writing-about'}>{place.excerpt}</blockquote> : null}
+              <Place place={view.place} />
             </dd>
           ) : null}
         </div>

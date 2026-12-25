@@ -219,6 +219,8 @@ pub struct GuidedPlace {
     pub text: String,
     /// What was selected.
     pub excerpt: Option<String>,
+    /// Of code or of a terminal: drawn in a fixed width.
+    pub code: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

@@ -25,7 +25,7 @@ fn a_request_shows_what_was_asked_the_answer_and_its_proof() {
     assert!(
         asked
             .whole
-            .starts_with("Toi : quand je choisis une page, le menu doit se fermer."),
+            .starts_with("Toi : Quand je choisis une page, le menu doit se fermer."),
         "{}",
         asked.whole
     );
@@ -34,7 +34,7 @@ fn a_request_shows_what_was_asked_the_answer_and_its_proof() {
     assert_eq!(en.place.unwrap().text, "menu.tsx, line 61");
     // The proof is not in the answer too.
     let answer = fr.answer.unwrap();
-    assert_eq!(answer.text, "le choix de la langue ferme aussi le menu.");
+    assert_eq!(answer.text, "Le choix de la langue ferme aussi le menu.");
     assert_eq!(fr.answer_title, "Réponse de Dev");
     assert_eq!(en.answer_title, "Answer from Dev");
     let proof = fr.proof.unwrap();
@@ -62,6 +62,24 @@ fn what_the_agent_thinks_is_never_the_opinion_of_the_human() {
     assert_eq!(en.agent.unwrap().text, "Relecteur finds it done");
     assert_eq!(fr.state, RequestState::ToCheck);
     assert_eq!(fr.criteria.len(), 1);
+}
+
+#[test]
+fn a_criterion_of_a_request_names_the_other_points_only() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.select(14);
+    let [fr, en] = open(&shown);
+    assert_eq!(
+        fr.criteria[0].points,
+        Some(("Point 11".to_owned(), vec![11]))
+    );
+    assert_eq!(
+        en.criteria[0].points,
+        Some(("Point 11".to_owned(), vec![11]))
+    );
+    shown.select(12);
+    let [fr, _] = open(&shown);
+    assert_eq!(fr.criteria[0].points, None);
 }
 
 #[test]

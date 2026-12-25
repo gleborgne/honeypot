@@ -282,14 +282,17 @@ fn place_view(task: &BoardTask, place: PlaceWords) -> PointPlaceView {
         }
         _ => None,
     };
-    // Only a terminal opens nothing.
-    let code = matches!(place.opens, None | Some(PlaceTarget::Code { .. }));
     PointPlaceView {
-        code,
+        code: is_code(&place),
         text: without_folders(&place.text),
         excerpt: place.excerpt.map(|text| without_folders(&text)),
         href,
     }
+}
+
+/// A place in a source file or in a terminal, which opens nothing.
+pub(super) fn is_code(place: &PlaceWords) -> bool {
+    matches!(place.opens, None | Some(PlaceTarget::Code { .. }))
 }
 
 /// The band under the list, for the points ticked on the phone.

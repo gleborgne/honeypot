@@ -74,7 +74,7 @@ export const STATE_ICONS: Record<GuidedState, IconName> = {
 };
 
 /** `here`: the request being read, to which there is no link to give. */
-export function Criterion({ row, request, here }: { row: GuidedCriterion; request: string; here?: number }) {
+export function Criterion({ row, request }: { row: GuidedCriterion; request: string }) {
   const icon: IconName = row.passed === null ? 'circle' : row.passed ? 'circle-check' : 'triangle-alert';
   return (
     <li className={`met-${row.passed}`}>
@@ -83,7 +83,7 @@ export function Criterion({ row, request, here }: { row: GuidedCriterion; reques
         {row.text}
         <span className="meta">{row.said}</span>
         {row.note ? <span className="meta">{row.note}</span> : null}
-        {row.points && row.open !== null && row.open !== here ? (
+        {row.points && row.open !== null ? (
           <a className="rv-criterion-open" href={reviewHref(request, row.open)} onClick={leftSummary}>
             {row.points}
           </a>

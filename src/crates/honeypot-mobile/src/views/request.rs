@@ -18,8 +18,8 @@ use super::waiting_code::WaitingCode;
 use super::{accept, board, effects, labelled, permission, review as guided, task};
 use crate::caller::Pc;
 use crate::dto::{
-    AnswerBody, AnswerKind, Choice, Confirm, DiffView, PlanPart, QuestionPart, RequestView,
-    ReviewPart,
+    AnswerBody, AnswerKind, Choice, Confirm, DiffView, FactKind, PlanPart, QuestionPart,
+    ReportView, RequestView, ReviewPart,
 };
 use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
@@ -76,11 +76,26 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
             view.guided = guided::has_guide(pc, &decision);
             let run = result_of(&decision.task, Some(decision.execution.clone()));
             view.result = report_view(pc, &run)?;
+            if view.guided {
+                view.result = view.result.and_then(beside_guide);
+            }
         }
         DecisionBody::StepFailure { error, .. } => view.text = without_folders(error),
         DecisionBody::TaskProposal { .. } | DecisionBody::StuckAlert { .. } => {}
     }
     Ok(view)
+}
+
+/// Beside a guided review, the report leaves out the points, which the guide shows itself, and
+/// is nothing at all when it said only that.
+fn beside_guide(mut report: ReportView) -> Option<ReportView> {
+    report.facts.retain(|fact| fact.kind != FactKind::Points);
+    let says = report.failed
+        || report.text.is_some()
+        || report.document.is_some()
+        || !report.facts.is_empty()
+        || !report.notes.is_empty();
+    says.then_some(report)
 }
 
 pub(crate) fn answer(pc: &Pc<'_>, id: &RequestId, body: AnswerBody) -> Answer<()> {

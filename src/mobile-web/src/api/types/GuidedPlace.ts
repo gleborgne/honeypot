@@ -4,4 +4,8 @@ export type GuidedPlace = { text: string,
 /**
  * What was selected.
  */
-excerpt: string | null, };
+excerpt: string | null, 
+/**
+ * Of code or of a terminal: drawn in a fixed width.
+ */
+code: boolean, };

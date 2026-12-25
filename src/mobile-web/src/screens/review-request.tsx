@@ -16,6 +16,7 @@ import { Foot, Screen, Title, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
 import { Shots } from '../ui/point-photos';
 import { Sheet } from '../ui/sheet';
+import { Place } from '../ui/place';
 import { FormSheet, useSaid, useSend, type Written } from './points-parts';
 import { CodeBlock } from './review-code';
 import { Criterion, Reviewed, backToSummary, reviewHref, useReview } from './review-shared';
@@ -45,13 +46,7 @@ function Words({ id, page }: { id: string; page: GuidedRequest }) {
         <section className="rv-said">
           <h3 className="meta">{page.asked_title}</h3>
           {page.asked ? <Markdown text={page.asked.text} /> : null}
-          {page.place ? (
-            <p className="meta rv-place">
-              <Icon name="file-code" size={14} />
-              {page.place.text}
-            </p>
-          ) : null}
-          {page.place?.excerpt ? <blockquote className="writing-about">{page.place.excerpt}</blockquote> : null}
+          {page.place ? <Place place={page.place} /> : null}
           <Shots list={page.pictures} />
         </section>
       ) : null}
@@ -67,7 +62,7 @@ function Words({ id, page }: { id: string; page: GuidedRequest }) {
       {page.criteria.length > 0 ? (
         <ul className="criteria">
           {page.criteria.map((row) => (
-            <Criterion key={row.text} row={row} request={id} here={page.point} />
+            <Criterion key={row.text} row={row} request={id} />
           ))}
         </ul>
       ) : null}
