@@ -77,6 +77,16 @@ impl ToolBackend for Fake {
             version: 1,
         })
     }
+    async fn update_items(
+        &self,
+        _: &CallerIdentity,
+        req: UpdateItemsRequest,
+    ) -> ToolResult<UpdateItemsResponse> {
+        Ok(UpdateItemsResponse {
+            updated: req.items.into_iter().map(|i| i.id).collect(),
+            refused: Vec::new(),
+        })
+    }
     async fn read_document(&self, _: &CallerIdentity, _: ReadDocumentRequest) -> ToolResult<Value> {
         Ok(json!({ "documents": [] }))
     }
@@ -353,8 +363,8 @@ async fn initialize_and_role_filtering() {
 
     let agent_tools = tool_names(&h.rpc(agent.expose(), "tools/list", json!({})).await);
     let sup_tools = tool_names(&h.rpc(sup.expose(), "tools/list", json!({})).await);
-    assert_eq!(sup_tools.len(), 25);
-    assert_eq!(agent_tools.len(), 23);
+    assert_eq!(sup_tools.len(), 26);
+    assert_eq!(agent_tools.len(), 24);
     // Every agent may create agents.
     for t in [
         "spawn_agent",
@@ -402,7 +412,7 @@ async fn a_tool_left_out_of_the_list_still_answers() {
     caller.hidden = vec!["read_notes".to_owned()];
     let t = h.registry.register(caller);
     let tools = tool_names(&h.rpc(t.expose(), "tools/list", json!({})).await);
-    assert_eq!(tools.len(), 22);
+    assert_eq!(tools.len(), 23);
     assert!(!tools.contains(&"read_notes".to_owned()));
     let r = h.call(t.expose(), "read_notes", json!({})).await;
     assert_eq!(r["result"]["isError"], false);

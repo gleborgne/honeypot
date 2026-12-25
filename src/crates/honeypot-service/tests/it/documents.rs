@@ -29,16 +29,16 @@ pub struct Setup {
     pub service: Running,
     pub puppets: Puppets,
     /// `/tasks/{task}/documents`.
-    documents: String,
+    pub documents: String,
     pub task: String,
-    run: String,
+    pub run: String,
 }
 
 pub async fn start(env: &Env) -> Setup {
     start_with(env, "team").await
 }
 
-async fn start_with(env: &Env, orchestration: &str) -> Setup {
+pub async fn start_with(env: &Env, orchestration: &str) -> Setup {
     std::fs::write(env.root.join("agents/lead.yaml"), LEAD).unwrap();
     std::fs::write(env.root.join("orchestrations/team.yaml"), TEAM).unwrap();
     let puppets = Puppets::default();
@@ -63,7 +63,7 @@ async fn start_with(env: &Env, orchestration: &str) -> Setup {
     }
 }
 
-fn audit() -> Value {
+pub fn audit() -> Value {
     json!({
         "name": "audit",
         "kind": "audit",
@@ -85,7 +85,7 @@ async fn spawn(lead: &Puppet, items: &[&str]) {
     .await;
 }
 
-fn update(item: &str, status: &str, note: &str) -> Value {
+pub fn update(item: &str, status: &str, note: &str) -> Value {
     json!({ "item": item, "status": status, "note": note })
 }
 
@@ -660,22 +660,23 @@ async fn a_silent_agent_is_asked_where_it_is_during_its_work() {
     tracking(14).await;
     assert_eq!(lead.prompts().len(), 1, "too early: {:?}", lead.prompts());
 
-    lead.works("Read", 14..15);
+    // The reminder waits for a HoneyPot tool: none comes, it is sent.
+    lead.works("Read", 14..18);
     let prompts = reminded(1).await;
     assert!(prompts[1].contains("audit#F1"), "{}", prompts[1]);
     assert!(prompts[1].contains("15 actions"), "{}", prompts[1]);
 
     // Without an answer, the next one waits twice as long.
-    lead.works("Read", 15..44);
+    lead.works("Read", 18..44);
     let count = tracking(44).await;
     assert_eq!(lead.prompts().len(), 2, "{:?}", lead.prompts());
     assert_eq!(count["reminders"], 1, "{count}");
 
     // It says where it is: counted, and the next reminder comes after 15 actions again.
     lead.works("mcp__honeypot__update_item", 0..1);
-    lead.works("Read", 44..59);
+    lead.works("Read", 44..62);
     reminded(2).await;
-    let count = tracking(59).await;
+    let count = tracking(62).await;
     assert_eq!(count["signs"], 1, "{count}");
     s.service.shutdown();
 }

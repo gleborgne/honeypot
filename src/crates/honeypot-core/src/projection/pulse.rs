@@ -48,7 +48,7 @@ impl Activity {
             "ask_human" | "request_permission" | "wait_agent" => Self::Waiting,
             "send_message" | "read_messages" | "list_agents" | "spawn_agent" | "read_result"
             | "stop_agent" | "report_progress" | "publish_document" | "update_item"
-            | "write_note" | "claim_file" | "release_file" | "create_worktree"
+            | "update_items" | "write_note" | "claim_file" | "release_file" | "create_worktree"
             | "integrate_worktree" | "start_run" | "propose_task" | "submit_verdict"
             | "complete_step" | "write_artifact" | "todowrite" | "taskcreate" | "taskupdate" => {
                 Self::Coordinating
@@ -322,8 +322,8 @@ impl AgentPulse {
             }
             _ if !failed => match bare(&action.tool) {
                 "report_progress" => self.reported_at = Some(ts),
-                "write_artifact" | "publish_document" | "update_item" | "submit_verdict"
-                | "integrate_worktree" => self.outcome_at = Some(ts),
+                "write_artifact" | "publish_document" | "update_item" | "update_items"
+                | "submit_verdict" | "integrate_worktree" => self.outcome_at = Some(ts),
                 _ => {}
             },
             _ => {}

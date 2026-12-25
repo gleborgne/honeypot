@@ -10,6 +10,7 @@ mod approvals;
 mod checkpoints;
 mod coordination;
 mod gates;
+mod reminders;
 mod requests;
 mod talks;
 
@@ -46,6 +47,7 @@ use super::worktrees::NamedWorktree;
 
 pub(crate) use agents::{AgentEntry, NewAgent, Registered};
 pub use gates::{GateEdits, ReviewWords};
+pub(crate) use reminders::Due;
 pub(crate) use requests::{ParkedRequest, Question};
 pub(crate) use talks::Talk;
 

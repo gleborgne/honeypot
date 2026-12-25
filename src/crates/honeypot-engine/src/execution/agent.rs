@@ -8,6 +8,7 @@ mod idle;
 mod opening;
 mod outputs;
 mod prompt;
+mod reminders;
 mod session;
 mod setup;
 mod silence;

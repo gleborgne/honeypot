@@ -32,6 +32,13 @@ impl RepoMerge {
     }
 }
 
+/// An item `update_items` did not change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefusedItem {
+    pub id: String,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToolResponse {
@@ -51,6 +58,11 @@ pub enum ToolResponse {
     Document(DocumentExcerpt),
     Notes {
         content: String,
+    },
+    /// What `update_items` changed, and what it refused.
+    ItemsUpdated {
+        updated: Vec<String>,
+        refused: Vec<RefusedItem>,
     },
     Messages {
         messages: Vec<AgentMail>,

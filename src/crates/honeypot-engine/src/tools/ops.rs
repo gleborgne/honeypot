@@ -22,8 +22,8 @@ use crate::slot::AgentSlot;
 use crate::workspace::Workspace;
 
 use super::{
-    AgentId, AgentInfo, AgentStatus, CheckResult, ProfileInfo, Role, TaskProposal, ToolError,
-    ToolErrorCode, ToolRequest, ToolResponse, VerdictRecord,
+    AgentId, AgentInfo, AgentStatus, CheckResult, ItemChange, ProfileInfo, RefusedItem, Role,
+    TaskProposal, ToolError, ToolErrorCode, ToolRequest, ToolResponse, VerdictRecord,
 };
 
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
@@ -32,6 +32,8 @@ type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Sen
 const MAX_NAME_CHARS: usize = 40;
 /// More steps than this are no longer steps.
 const MAX_STEPS: usize = 50;
+/// Changes one `update_items` takes.
+const MAX_CHANGES: usize = 50;
 const ONE_SOURCE: &str = "give exactly one of `content` and `path`";
 
 /// What the engine knows about the caller.
@@ -156,8 +158,10 @@ async fn run(
                 status,
                 note,
             )?;
+            ctx.told_news(&me.id);
             Ok(ToolResponse::Ok)
         }
+        ToolRequest::UpdateItems { items } => update_items(ctx, &me.id, items),
         ToolRequest::WriteNote {
             topic,
             text,
@@ -228,6 +232,12 @@ async fn run(
                 .map(|n| n.chars().take(MAX_NAME_CHARS).collect::<String>())
                 .filter(|n| !n.is_empty());
             ctx.set_agent_progress(&me.id, progress, name)?;
+            let after = ctx
+                .with_agent(&me.id, |e| e.info.progress.clone())
+                .flatten();
+            if after != before {
+                ctx.told_news(&me.id);
+            }
             Ok(ToolResponse::Ok)
         }
         ToolRequest::SendMessage {
@@ -381,7 +391,11 @@ async fn run(
                 },
                 runs_on: runs_on.trimmed(),
             };
+            let gives_items = !spec.items.is_empty();
             let spawned = spawn(ctx, &me.id, spec).await?;
+            if gives_items {
+                ctx.items_handed_out(&me.id);
+            }
             Ok(ToolResponse::Spawned {
                 agent: spawned.agent,
                 existing: spawned.existing,
@@ -572,6 +586,40 @@ async fn run(
             })
         }
     }
+}
+
+/// Each change is one `update_item`: the same rules, one event, and a refusal that stops
+/// nothing else.
+fn update_items(
+    ctx: &ExecutionCtx,
+    agent: &AgentId,
+    items: Vec<ItemChange>,
+) -> Result<ToolResponse, ToolError> {
+    if items.is_empty() || items.len() > MAX_CHANGES {
+        return Err(ToolError::invalid(format!(
+            "`items` lists what changes: from 1 to {MAX_CHANGES} entries"
+        )));
+    }
+    let host = document_host(ctx)?;
+    let by = ctx.document_caller(agent);
+    let (mut updated, mut refused) = (Vec::new(), Vec::new());
+    for ItemChange { id, status, note } in items {
+        let note = note.filter(|n| !n.trim().is_empty());
+        let done = id
+            .parse::<ItemKey>()
+            .and_then(|key| host.update_item(&by, &key, status, note));
+        match done {
+            Ok(()) => updated.push(id),
+            Err(e) => refused.push(RefusedItem {
+                id,
+                reason: e.message,
+            }),
+        }
+    }
+    if !updated.is_empty() {
+        ctx.told_news(agent);
+    }
+    Ok(ToolResponse::ItemsUpdated { updated, refused })
 }
 
 fn document_host(ctx: &ExecutionCtx) -> Result<Arc<dyn DocumentHost>, ToolError> {

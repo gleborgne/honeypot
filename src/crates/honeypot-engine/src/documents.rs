@@ -236,12 +236,12 @@ the task.
 - Publish every audit, plan or report with `publish_document`: write it to a file, then give its \
 `path` and a summary of one or two sentences. When it lists points to handle, declare them as \
 `items` (`F1`, `F2`…) and start the heading of each one with its id.
-- Items you handle: `update_item` to `doing` when you start one, then to `done` (with a short \
-proof) or `dropped` (with the reason) before you start the next one. Never all of them at the \
-end: the human follows the work there.
+- Items you handle: `update_items` (several in one call; `update_item` for one) to `doing` when \
+you start one, then to `done` (with a short proof) or `dropped` (with the reason) before you \
+start the next one. Never all of them at the end: the human follows the work there.
 - The points the human adds to the task are the items of the document `task-points`, also when \
 they ask for them in a message. Read it, then follow each point the same way \
-(`update_item` with `task-points#<number>`): do not copy them in a plan of yours.
+(`update_items` with `task-points#<number>`): do not copy them in a plan of yours.
 - `write_note` for facts useful to the other agents. For the few things the person would want to \
 know before the end, add the audience `human` with a kind: `milestone`, `warning` or `finding`. \
 It is never required.
@@ -370,7 +370,7 @@ impl ExecutionCtx {
             .unfinished(&self.document_caller(agent));
         let shown = if open.is_empty() {
             "No item is shown as being handled by you. If you work on an item of a document, set \
-             it to `doing` with `update_item`. Otherwise say which step you are at with \
+             it to `doing` with `update_items`. Otherwise say which step you are at with \
              `report_progress`."
                 .to_owned()
         } else {
@@ -380,7 +380,7 @@ impl ExecutionCtx {
                 .collect();
             format!(
                 "The human sees you on:\n\n{}\n\nSet what is finished to `done` with a short proof \
-                 (`update_item`), and what you work on now to `doing`. If this is still right, \
+                 (`update_items`), and what you work on now to `doing`. If this is still right, \
                  say which step of it you are at with `report_progress`.",
                 items.join("\n")
             )
@@ -411,7 +411,7 @@ impl ExecutionCtx {
                 points.push(format!(
                     "the item `{key}` ({title}) is still `doing`: set it to `done` with a short \
                      proof, to `dropped` with the reason, or back to `todo` with what remains \
-                     (`update_item`)"
+                     (`update_items`)"
                 ));
             }
         }
@@ -438,7 +438,7 @@ impl ExecutionCtx {
 pub(crate) fn assignment_prompt(items: &[ItemKey], titles: &[String]) -> String {
     let mut out = String::from(
         "\n\n## Your items\n\nYou are in charge of these items. Read each one with \
-         `read_document` (`name` and `item`), then report on it with `update_item`:\n\n",
+         `read_document` (`name` and `item`), then report on it with `update_items`:\n\n",
     );
     for (key, title) in items.iter().zip(titles) {
         out.push_str(&format!("- `{key}`: {title}\n"));

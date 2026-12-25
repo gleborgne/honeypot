@@ -72,6 +72,35 @@ pub struct UpdateItemRequest {
     pub note: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct UpdateItemsRequest {
+    /// The changes, 50 at most.
+    pub items: Vec<ItemChange>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ItemChange {
+    /// `<document>#<item>`, e.g. `cache-audit#F1`.
+    pub id: String,
+    /// As in `update_item`.
+    pub status: ItemStatus,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct UpdateItemsResponse {
+    pub updated: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<RefusedChange>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RefusedChange {
+    pub id: String,
+    pub reason: String,
+}
+
 /// Who can read a note.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

@@ -61,6 +61,9 @@ pub enum ToolRequest {
         #[serde(default)]
         note: Option<String>,
     },
+    UpdateItems {
+        items: Vec<ItemChange>,
+    },
     WriteNote {
         topic: String,
         text: String,
@@ -227,6 +230,16 @@ pub enum ToolRequest {
     },
 }
 
+/// One change of `update_items`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ItemChange {
+    /// `<document>#<item>`.
+    pub id: String,
+    pub status: ItemStatus,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
 /// Names of the tools, as the MCP server exposes them.
 pub const TOOL_NAMES: &[&str] = &[
     "ask_human",
@@ -235,6 +248,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "publish_document",
     "read_document",
     "update_item",
+    "update_items",
     "write_note",
     "read_notes",
     "report_progress",

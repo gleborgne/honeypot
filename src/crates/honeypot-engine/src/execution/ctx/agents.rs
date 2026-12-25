@@ -71,6 +71,8 @@ pub(crate) struct AgentEntry {
     pub asks: Option<Asked>,
     /// The last of the waiting messages it was told of, without receiving them.
     pub told_mail: Option<String>,
+    /// The reminder HoneyPot holds for it, and when the work below it last moved.
+    pub(super) news: super::reminders::News,
     /// The agents it created.
     pub team: Arc<Team>,
     /// What it may create.
@@ -194,6 +196,7 @@ impl ExecutionCtx {
                 workdir: workdir.clone(),
                 asks: None,
                 told_mail: None,
+                news: Default::default(),
                 mailbox: saved.map_or_else(Vec::new, |s| self.waiting_mail(s.id.as_str())),
                 team: Arc::clone(&team),
                 crew,
