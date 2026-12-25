@@ -25,7 +25,7 @@ use honeypot_view::thread::{
 const LABEL: f32 = 86.;
 
 /// Opens what a fact talks about.
-fn open_fact(shell: &mut Shell, opens: &Opens, cx: &mut Context<Shell>) {
+fn open_fact(shell: &mut Shell, opens: &Opens, window: &mut Window, cx: &mut Context<Shell>) {
     match opens {
         // The changes are those of the task: nothing keeps the ones of a batch alone.
         Opens::BatchFiles(_) | Opens::TaskFiles => {
@@ -36,7 +36,7 @@ fn open_fact(shell: &mut Shell, opens: &Opens, cx: &mut Context<Shell>) {
         Opens::Document { name, .. } | Opens::Items { document: name } => {
             open_tab(shell, Tab::Document(name.clone()), cx);
         }
-        Opens::Points(numbers) => super::home_points::show(shell, numbers, cx),
+        Opens::Points(numbers) => super::home_points::show(shell, numbers, window, cx),
     }
 }
 
@@ -79,7 +79,7 @@ pub(super) fn facts(id: &str, facts: &[BatchFact], cx: &mut Context<Shell>) -> V
             .role(Role::Link)
             .aria_label(text.clone())
             .hover(|s| s.text_color(c(theme::TEXT)))
-            .on_click(cx.listener(move |this, _, _, cx| open_fact(this, &opens, cx)));
+            .on_click(cx.listener(move |this, _, window, cx| open_fact(this, &opens, window, cx)));
         row.child(focusable(link).child(text)).into_any_element()
     };
     facts.iter().enumerate().map(one).collect()

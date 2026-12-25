@@ -126,6 +126,17 @@ fn a_dropped_point_says_why_or_where_it_went() {
         both(|| ended(&point)),
         ["Parti dans une autre tâche", "Moved to another task"]
     );
+    // The screen knows that task: it is named, in the row too.
+    let mut other = super::sample::task(Vec::new());
+    other.id = "t-2".into();
+    other.title = "Adresses".into();
+    let sight = || Sight {
+        tasks: std::slice::from_ref(&other),
+        ..Sight::new(&task, noon())
+    };
+    let named = ["Parti dans « Adresses »", "Moved to “Adresses”"];
+    assert_eq!(both(|| open_point(&sight(), &point).ended.unwrap()), named);
+    assert_eq!(both(|| point_row(&sight(), &point).line.unwrap()), named);
 }
 
 #[test]

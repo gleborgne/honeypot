@@ -336,7 +336,7 @@ impl Shell {
             tooltip_gallery: false,
             decisions: decisions::DecisionsState::default(),
             queue: decision_queue::DecisionQueueState::new(cx),
-            points: crate::screens::points::Points::new(window, cx),
+            points: crate::screens::points::Points::default(),
             shortcuts: crate::screens::shortcuts::Shortcuts::new(window, cx),
             palette: crate::screens::command_palette::Palette::new(window, cx),
             filter: crate::screens::task_filter::TaskFilter::new(window, cx),
@@ -438,7 +438,7 @@ impl Shell {
         if self.code_changed.take().is_some() {
             return true;
         }
-        if !self.points.docked() && self.points.close() {
+        if self.points.close() {
             return true;
         }
         if new_task::close(self) {

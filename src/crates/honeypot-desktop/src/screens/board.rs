@@ -17,7 +17,7 @@ use jiff::Timestamp;
 use crate::app::{Route, Shell};
 use crate::prefs;
 use crate::screens::{
-    cut_notice, decision_queue, gauge, group_actions, machine_notice, new_task, task_filter,
+    cut_notice, decision_queue, gauge, group_actions, machine_notice, new_task, points, task_filter,
 };
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
@@ -76,6 +76,8 @@ pub struct BoardState {
     yesterday_folded: bool,
     /// The chosen line of the list must come in view.
     reveal: Rc<Cell<bool>>,
+    /// Where the lines of the list were at the last drawing.
+    measured: Rc<Cell<list::Measured>>,
     /// The width of the window at the last drawing.
     width: f32,
 }
@@ -94,12 +96,17 @@ impl BoardState {
             list: prefs::board_list(),
             yesterday_folded: false,
             reveal: Rc::default(),
+            measured: Rc::default(),
             width: 0.,
         }
     }
 
     pub fn filter(&self) -> Option<Filter> {
         self.filter
+    }
+
+    pub fn scroll(&self) -> &ScrollHandle {
+        &self.scroll
     }
 
     /// Another filter: the groups folded under the one before are open again.
@@ -180,7 +187,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
     match name {
         "board-story" | "board-told" => story::demo(shell, false),
         "board-told-refused" => story::demo(shell, true),
-        "board-list" => shell.board.set_list(true),
+        "board-list" | "board-list-40" | "board-list-120" => shell.board.set_list(true),
         "board-list-blocked" | "board-list-empty" | "board-list-machines" => {
             shell.board.set_list(true);
             if name.ends_with("-empty") {
@@ -195,6 +202,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
             shell.store.refresh();
         }
         "board-finished" => shell.board.set_filter(Some(Filter::Finished)),
+        "board-points" => shell.board.set_filter(Some(Filter::PointsToCheck)),
         "board-preview" => preview::toggle(shell, &task, window, cx),
         "board-pinned" => preview::pin(shell, &task, window, cx),
         _ => {}
@@ -252,7 +260,10 @@ pub fn follow(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     }
     shell.board.set_filter(None);
-    if filter == Filter::PointsToCheck && shell.board.notice.current().is_none() {
+    if filter == Filter::PointsToCheck
+        && !points::was_last(shell)
+        && shell.board.notice.current().is_none()
+    {
         notice::tell(shell, notice::Taken::AllChecked, window, cx);
     }
     cx.notify();
@@ -262,8 +273,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let (width, height) = (viewport_width(window), viewport_height(window));
     shell.board.width = width;
     shell.board.preview.prepare(window, cx);
-    if shell.board.list {
-        list::prepare(shell, window, cx);
+    let all = task_filter::filtered(shell);
+    let board = narrowed(shell, all.clone());
+    let as_list = shell.board.list;
+    let sections = as_list.then(|| list::sections(shell, &all, &board));
+    if let Some(sections) = &sections {
+        list::prepare(shell, sections, &board, window, cx);
     }
     // The menu of the projects is drawn by the shell itself.
     let projects = shell.project_filter(false, cx);
@@ -277,10 +292,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         clock: Timestamp::now(),
         page: page_width(width, keeps),
     };
-    let all = task_filter::filtered(shell);
     let title = head::title(drawn, &all);
-    let board = narrowed(shell, all.clone());
-    let as_list = shell.board.list;
 
     let mut page = div()
         .flex()
@@ -294,11 +306,15 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .children(decision_queue::summary(shell, cx))
         .children(gauge::board_notice(shell, cx))
         .children(machine_notice::board_bands(shell, cx));
-    let groups: &[Group] = if as_list {
+    // The points to check are read point by point, whatever the shape of the Board.
+    let to_check = shell.board.filter == Some(Filter::PointsToCheck) && board != Board::default();
+    let groups: &[Group] = if let Some(sections) = &sections {
         page = page
             .gap(px(list::GAP_OF_PAGE))
-            .child(list::filters(drawn, &all, cx))
-            .children(list::table(drawn, &all, &board, window, cx));
+            .child(list::filters(drawn, &all, cx));
+        if !to_check {
+            page = page.children(list::table(drawn, &all, &board, sections, window, cx));
+        }
         &[]
     } else {
         let mut news = since(&all, &drawn.scene, drawn.visit);
@@ -307,7 +323,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         &Group::ALL
     };
 
-    for group in groups.iter().copied() {
+    if to_check {
+        let rows = Group::ALL.into_iter().flat_map(|group| board.rows(group));
+        let tasks = rows.map(|row| (&row.task, card_head::row_sign(drawn, row)));
+        page = page.child(points::to_check(shell, tasks.collect(), drawn.page, cx));
+    }
+    for group in groups.iter().copied().filter(|_| !to_check) {
         let rows = board.rows(group);
         // "For later" is the drawer under the page.
         if group == Group::Later || rows.is_empty() {

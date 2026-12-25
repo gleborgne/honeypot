@@ -30,7 +30,7 @@ pub fn private_word() -> String {
 
 pub fn state_icon(state: PointState) -> AppIcon {
     match state {
-        PointState::ToCheck => AppIcon::CircleCheck,
+        PointState::ToCheck => AppIcon::Asking,
         PointState::ToResume => AppIcon::Relaunch,
         PointState::Sent => AppIcon::Send,
         PointState::Doing => AppIcon::Doing,

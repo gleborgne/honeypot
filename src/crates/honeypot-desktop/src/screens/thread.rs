@@ -12,6 +12,7 @@ use honeypot_core::{AgentRef, TaskId};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::pickers::Menu;
+use crate::screens::points;
 use crate::screens::side_edge;
 use crate::screens::task_filter::{scene, scoped};
 use honeypot_client::OutgoingMessage;
@@ -66,6 +67,7 @@ mod logbook;
 mod logbook_edit;
 mod page_parts;
 mod panes;
+mod points_places;
 mod reading;
 mod search_bar;
 mod side_rows;
@@ -87,6 +89,10 @@ pub use document_notes::{close as close_notes, dialog as notes_dialog};
 pub use document_passage::close as close_passage;
 use drawers::Drawer;
 pub use file_editor::leave_dialog;
+pub use points_places::{
+    Passage, document_place, leave_passage, open_document_at, open_file, open_message,
+    terminal_selection,
+};
 pub use state::{ThreadState, reach, send};
 pub use task_list::next_to;
 pub use terminal::{
@@ -138,6 +144,7 @@ pub fn reload(shell: &mut Shell) {
                     shell.thread.page_mut(&tab).document = Some(document);
                 }
             }
+            Tab::Points => points::read(shell, client.as_ref(), &task),
             Tab::Agent(agent) => {
                 let read = client.transcript(&agent.execution, &agent.agent);
                 if let Some(transcript) = shell.store.keep(read) {
@@ -372,6 +379,9 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
             }
         }
         name if name.starts_with("document") => document_demo::demo(shell, name, window, cx),
+        name if name.starts_with("thread-points") || name.starts_with("points-note") => {
+            points::demo(shell, name, window, cx);
+        }
         _ => {}
     }
 }

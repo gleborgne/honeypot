@@ -93,7 +93,10 @@ fn each_text_is_asked_with_its_words() {
     assert!(server.join().unwrap().ends_with(r#"{"since":null}"#));
 
     let (client, server) = serve("200 OK", r#"{"title":"T","body":"- b\n"}"#);
-    assert_eq!(client.pull_request_text(&task()).unwrap().title, "T");
+    let text = client.pull_request_text(&task(), "fr", true).unwrap();
+    assert_eq!(text.title, "T");
     let asked = server.join().unwrap();
     assert!(asked.starts_with("POST /api/v1/tasks/t%201/pull-request-text "));
+    let body: Json = serde_json::from_str(asked.lines().last().unwrap()).unwrap();
+    assert_eq!(body, json!({ "language": "fr", "again": true }));
 }

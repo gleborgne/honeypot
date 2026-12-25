@@ -556,7 +556,12 @@ impl LogbookClient for MockClient {
         Ok(SplitText { points, dropped: 0 })
     }
 
-    fn pull_request_text(&self, task: &TaskId) -> ClientResult<PullRequestText> {
+    fn pull_request_text(
+        &self,
+        task: &TaskId,
+        language: &str,
+        _again: bool,
+    ) -> ClientResult<PullRequestText> {
         self.concierge_of(task)?;
         if self.logbook(task)?.entries.is_empty() {
             return Err(ClientError::Api {
@@ -564,7 +569,28 @@ impl LogbookClient for MockClient {
                 message: "the logbook of the task is empty".into(),
             });
         }
-        if task.as_str() == "t-webhook" {
+        let text = |title: &str, body: &str| PullRequestText {
+            title: title.into(),
+            body: body.into(),
+        };
+        let webhook = task.as_str() == "t-webhook";
+        if language == "en" {
+            return Ok(if webhook {
+                text(
+                    "Tell the customer's site about each registration",
+                    "- A webhook leaves at each registration.\n\
+                     - When it fails, it tries again 3 times.\n",
+                )
+            } else {
+                text(
+                    "Programme page: fewer requests at the start",
+                    "- The page no longer asks three times for the same list.\n\
+                     - The list no longer stays empty after a change of language.\n\n\
+                     - [ ] Batches 5 and 6 are still to do.\n",
+                )
+            });
+        }
+        if webhook {
             return Ok(PullRequestText {
                 title: "Prévenir le site du client à chaque inscription".into(),
                 body: "- Un webhook part à chaque inscription.\n\

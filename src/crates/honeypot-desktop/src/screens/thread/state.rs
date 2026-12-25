@@ -82,7 +82,7 @@ struct Work {
 
 pub struct ThreadState {
     /// The task the fields below belong to.
-    pub(super) task: Option<TaskId>,
+    pub(in crate::screens) task: Option<TaskId>,
     /// The thread arrived at least once.
     pub(super) ready: bool,
     pub(super) thread: TaskThread,
@@ -90,7 +90,7 @@ pub struct ThreadState {
     pub(super) documents: Vec<DocumentSummary>,
     pub(super) notes: Vec<TaskNote>,
     /// The folders where the task works, with the state of their branch.
-    pub(super) places: Vec<TaskPlace>,
+    pub(in crate::screens) places: Vec<TaskPlace>,
     pub(super) places_read: bool,
 
     work: Work,
@@ -101,8 +101,6 @@ pub struct ThreadState {
 
     /// Groups of agents whose fold is not the default one.
     pub(super) toggled: HashSet<Place>,
-    /// Handled points of the human, shown whole on the first page.
-    pub(super) open_points: HashSet<(TaskId, u64)>,
     pub(super) list_scroll: ScrollHandle,
     /// The drawer "For later" under the list.
     pub(super) later_scroll: ScrollHandle,
@@ -145,7 +143,6 @@ impl ThreadState {
             kept: HashMap::new(),
             blank: Page::default(),
             toggled: HashSet::new(),
-            open_points: HashSet::new(),
             list_scroll: ScrollHandle::new(),
             later_scroll: ScrollHandle::new(),
             reveal: false,
@@ -265,7 +262,7 @@ impl ThreadState {
         &mut self.work.explorer
     }
 
-    pub(super) fn tabs(&self) -> &Tabs {
+    pub(in crate::screens) fn tabs(&self) -> &Tabs {
         &self.work.tabs
     }
 

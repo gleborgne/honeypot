@@ -196,9 +196,7 @@ fn trouble_line(trouble: &Trouble, cx: &mut Context<Shell>) -> Div {
 fn open_settings(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     shell.dictation.trouble = None;
     new_task::close(shell);
-    if !shell.points.docked() {
-        shell.points.close();
-    }
+    shell.points.close();
     shell.go(Route::Dictation, window, cx);
     cx.notify();
 }

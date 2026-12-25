@@ -60,6 +60,11 @@ app_icons! {
     Quiet => BellOff,
     Bell => Bell,
     Private => Lock,
+    Longer => Maximize2,
+    // Points: the lines they are about, and when they leave.
+    CodePlace => FileCode,
+    NextBatch => ListEnd,
+    InReview => MessageSquareReply,
     // Row actions.
     OpenTask => SquareArrowOutUpRight,
     Ide => CodeXml,
