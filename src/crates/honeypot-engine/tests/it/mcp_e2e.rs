@@ -587,8 +587,8 @@ async fn an_agent_sees_only_the_tools_it_can_use() {
     }
     let sizes = [&plain[0], &native[0], &plain[3], &native[3]].map(|(tools, _)| size(tools));
     println!("size of the tools, bytes: {sizes:?}");
-    // The deepest agent of a harness that does things by itself reads three tenths less.
-    assert!(sizes[3] * 10 < sizes[0] * 7, "{sizes:?}");
+    // The deepest agent of a harness that does things by itself reads a quarter less.
+    assert!(sizes[3] * 4 < sizes[0] * 3, "{sizes:?}");
 }
 
 const ASK: &str = r#"

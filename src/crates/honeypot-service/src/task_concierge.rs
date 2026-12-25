@@ -329,6 +329,14 @@ pub fn consider(
     if let Some(known) = core.desks.held_until(task, request) {
         return known;
     }
+    // Between two versions of a file, the human chooses from the comparison.
+    let compares = core.read_exec(execution, |state| {
+        let mut versions = state.team.versions.iter();
+        versions.any(|v| v.versions.request == *request)
+    });
+    if compares == Some(true) {
+        return None;
+    }
     let board = core.board();
     let record = board.tasks.get(task)?;
     let now = core.now();

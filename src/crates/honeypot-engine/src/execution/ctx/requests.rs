@@ -67,13 +67,25 @@ impl ExecutionCtx {
         question: Question,
         slot: Option<&AgentSlot>,
     ) -> Result<HumanAnswer, EngineError> {
+        self.ask_human_about(RequestId::new(), step, agent, question, slot)
+            .await
+    }
+
+    /// [`Self::ask_human_as`], for a request the journal already speaks of.
+    pub async fn ask_human_about(
+        &self,
+        request: RequestId,
+        step: &StepId,
+        agent: Option<&AgentId>,
+        question: Question,
+        slot: Option<&AgentSlot>,
+    ) -> Result<HumanAnswer, EngineError> {
         let Question {
             kind,
             prompt,
             options,
             missing,
         } = question;
-        let request = RequestId::new();
         let (tx, rx) = oneshot::channel();
         lock(&self.pending).insert(
             request.clone(),
@@ -154,6 +166,7 @@ impl ExecutionCtx {
             }
             Some(PendingTx::Human(_)) => {}
         }
+        self.note_version(request, &answer)?;
         // Journal first: the answer is durable before anything reacts to it.
         self.append(ExecutionEvent::HumanAnswered {
             request: request.clone(),

@@ -94,7 +94,7 @@ pub(super) async fn start_asked(
             let started = started(&ready, wanted, None);
             journal(core, task, &id, started)?;
             let reason = match reason {
-                FallbackReason::NoAccount => ReviewFailure::SignedOut,
+                FallbackReason::NoAccount | FallbackReason::ToolLimits => ReviewFailure::SignedOut,
                 FallbackReason::NoQuota => ReviewFailure::OutOfQuota,
             };
             journal(core, task, &id, AgentReviewChange::Failed { reason })

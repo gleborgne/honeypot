@@ -57,6 +57,35 @@ pub(super) fn with_documents<T>(
     f(&runtime, &state)
 }
 
+/// Nobody will do what an agent had left of the plans: the human decided it, `note` says why.
+pub(crate) fn drop_items_of(
+    core: &Core,
+    task: &TaskId,
+    agent: &AgentRef,
+    note: &str,
+) -> ApiResult<()> {
+    with_documents(core, task, |_, state| {
+        for (document, record) in &state.documents {
+            let left = record
+                .items
+                .iter()
+                .filter(|item| item.agent.as_ref() == Some(agent) && !item.status.is_handled());
+            for item in left {
+                let event = TaskEvent::ItemUpdated {
+                    document: document.clone(),
+                    item: item.id.clone(),
+                    status: ItemStatus::Dropped,
+                    by: Actor::Human,
+                    note: Some(note.to_owned()),
+                    agent: None,
+                };
+                core.append_task(task, event)?;
+            }
+        }
+        Ok(())
+    })
+}
+
 /// What the concierge of the task reads: one document or a part of it; the list without a name.
 pub(crate) fn part(
     core: &Core,

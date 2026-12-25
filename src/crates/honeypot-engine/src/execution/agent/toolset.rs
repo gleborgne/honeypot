@@ -23,6 +23,8 @@ struct Situation {
     has_worktrees: bool,
     /// A repository it works in declares a check.
     has_checks: bool,
+    /// Another agent created it, and reads what it hands back.
+    created: bool,
 }
 
 /// The tools to leave out, except those that `texts` name: nobody is told to use a tool it does
@@ -35,6 +37,7 @@ fn hidden(situation: Situation, texts: &[&str]) -> Vec<String> {
         has_agents,
         has_worktrees,
         has_checks,
+        created,
     } = situation;
     let follows = may_create_agents || supervises || has_agents;
     [
@@ -46,6 +49,7 @@ fn hidden(situation: Situation, texts: &[&str]) -> Vec<String> {
         ("wait_agent", follows),
         ("read_result", follows),
         ("stop_agent", follows),
+        ("submit_result", created),
     ]
     .into_iter()
     .filter(|(tool, useful)| !useful && !texts.iter().any(|text| text.contains(tool)))
@@ -78,6 +82,7 @@ pub(super) fn hidden_tools(ctx: &ExecutionCtx, run: &AgentRun) -> Vec<String> {
         has_agents: !ctx.descendants(&run.id).is_empty(),
         has_worktrees: ctx.has_worktrees(&run.id),
         has_checks,
+        created: run.role == Role::SubAgent,
     };
     let instructions = run.agent.instructions.as_deref().unwrap_or_default();
     let mut hidden = hidden(situation, &[&run.prompt, instructions]);
@@ -116,6 +121,7 @@ mod tests {
         has_agents: false,
         has_worktrees: false,
         has_checks: true,
+        created: true,
     };
 
     #[test]

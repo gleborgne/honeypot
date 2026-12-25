@@ -240,6 +240,9 @@ pub struct StartBody {
     /// Worktree mode: the work to go on from, by name of repository. Never from a client.
     #[serde(skip)]
     pub(super) work: BTreeMap<String, String>,
+    /// What the human answered to the team offered for a plan.
+    #[serde(skip)]
+    pub(super) team: Option<super::team::Answer>,
 }
 
 /// `null` is the default of the harness.
@@ -293,6 +296,7 @@ impl StartBody {
             code,
             agent_review: Some(agent_review),
             work: BTreeMap::new(),
+            team: None,
         }
     }
 
@@ -374,6 +378,10 @@ pub(crate) async fn launch(
     if let Some(engine) = body.engine {
         engine.apply(&mut resolved)?;
     }
+    let mut plan = String::new();
+    if let Some(team) = &body.team {
+        team.apply(&core, (&task, record), &mut resolved, &mut plan)?;
+    }
     let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
     let resolved = preflight::confirmed(
         &core,
@@ -387,6 +395,7 @@ pub(crate) async fn launch(
         code::bring(&core, &resolved, mode, body.repos.as_deref(), &body.code).await?;
     commits.extend(body.work);
     let mut spec = task_spec(&task, record, None);
+    spec.description.push_str(&plan);
     // What waits for an agent of an interrupted run leaves with this one instead.
     super::points::reclaim(&core, &task)?;
     let board = core.board();
@@ -429,6 +438,9 @@ pub(crate) async fn launch(
     })?;
     if body.agent_review == Some(true) {
         super::agent_review::ask(&core, &task, &started.0);
+    }
+    if let Some(team) = &body.team {
+        team.note(&core, &task);
     }
     if pstate.scheduled.contains_key(&task) {
         let unscheduled = core.append_task(

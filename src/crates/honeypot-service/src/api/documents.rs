@@ -24,7 +24,7 @@ mod views;
 pub(super) use answers::{check_no_answer, take_back};
 pub(crate) use answers::{look_all as settle_answers, on_execution_event};
 
-pub(crate) use host::{install, part, text, versions};
+pub(crate) use host::{drop_items_of, install, part, text, versions};
 use host::{publish_for_agent, with_documents};
 use questions::{QuestionView, checked_questions, question_views, still_open};
 pub use routes::{BODY_LIMIT, comment, get, list, notes, put, set_item};

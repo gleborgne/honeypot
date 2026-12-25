@@ -21,9 +21,11 @@ use crate::tools::{AgentStatus, ToolError, ToolRequest, engine_tool_name};
 use crate::turns::{Asked, Outgoing, difference};
 
 use crate::execution::ctx::{ExecutionCtx, ParkedRequest};
+use crate::execution::planned;
 
 use super::idle::{Sleep, called, next_turn, sleep_until_news};
 use super::opening::Opening;
+use super::reminders::LateMail;
 use super::silence::Silence;
 use super::{AgentRun, Attempt};
 
@@ -156,6 +158,7 @@ pub(super) struct Player<'a> {
     pub(super) silence: Silence,
     /// Until when a held reminder waits for a call of a HoneyPot tool.
     pub(super) held_until: Option<Instant>,
+    pub(super) late_mail: Option<LateMail>,
 }
 
 pub(super) async fn play_turn(
@@ -185,6 +188,7 @@ pub(super) async fn play_turn(
         carry: None,
         silence: Silence::new(Instant::now()),
         held_until: None,
+        late_mail: None,
     };
     let message = opening.outgoing.message();
     if let Err(e) = player.session.send(message).await {
@@ -500,6 +504,7 @@ impl Player<'_> {
                     is_error,
                     attachments,
                 })?;
+                planned::tell_same_file(ctx)?;
                 self.after_call(due).await?;
             }
             HarnessEvent::Image { image } => {

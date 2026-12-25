@@ -102,6 +102,8 @@ pub enum FallbackReason {
     NoAccount,
     /// Its account has nothing left for now.
     NoQuota,
+    /// The tools of the agent are limited, with names that mean nothing to another harness.
+    ToolLimits,
 }
 
 /// A role does not run on what the human chose.
@@ -118,6 +120,7 @@ impl RoleFallback {
         match self.reason {
             FallbackReason::NoAccount => "roles.fallback.no_account",
             FallbackReason::NoQuota => "roles.fallback.no_quota",
+            FallbackReason::ToolLimits => "roles.fallback.tool_limits",
         }
     }
 }

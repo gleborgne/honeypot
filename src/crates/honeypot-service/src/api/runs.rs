@@ -451,6 +451,7 @@ pub(crate) fn on_execution_event(
     crate::batches::on_execution_event(core, execution);
     super::documents::on_execution_event(core, execution, event);
     super::points::on_execution_event(core, execution, event);
+    super::team::on_execution_event(core, execution, event);
     let over = matches!(
         event,
         ExecutionEvent::StatusChanged {

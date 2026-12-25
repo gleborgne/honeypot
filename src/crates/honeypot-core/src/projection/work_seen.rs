@@ -97,6 +97,8 @@ pub struct AgentWork {
     /// Its last failed checks, whichever they are.
     pub failures: Vec<StallAttempt>,
     pub compactions: Vec<Compaction>,
+    /// The last tests it ran.
+    pub tests: Option<TestResult>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,6 +232,7 @@ impl WorkSeen {
         seq: u64,
         at: Timestamp,
     ) {
+        let work = self.agents.entry(agent.to_owned()).or_default();
         if check.is_test {
             let result = TestResult {
                 passed: outcome.passed,
@@ -240,9 +243,9 @@ impl WorkSeen {
                 source: check.source,
                 changes_since: 0,
             };
+            work.tests = Some(result.clone());
             push_last(&mut self.tests, result, MAX_FACTS);
         }
-        let work = self.agents.entry(agent.to_owned()).or_default();
         work.checked_at = Some(at);
         if outcome.passed {
             work.passed(check, at);
@@ -445,6 +448,7 @@ impl ExecutionState {
         if let Some(path) = written {
             let key = file_key(track, &path);
             self.work.wrote(agent, key, &path, seq, at);
+            self.team_wrote(agent, &path, at);
         }
     }
 

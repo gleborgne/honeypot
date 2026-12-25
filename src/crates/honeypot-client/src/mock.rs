@@ -21,11 +21,13 @@ mod places;
 mod remote;
 mod review;
 pub mod task_attachments;
+mod team;
 
 pub use agent_review::MockAgentReview;
 pub use board::MockGuide;
 pub use phones::{LAN_URL, MockPhones, TAILSCALE_URL};
 pub use review::MockReview;
+pub use team::MockTeam;
 
 mod accounts;
 mod agent_review;
@@ -64,6 +66,8 @@ struct State {
     review: Option<review::Demo>,
     /// The guided review of the demo, in the state of a mockup.
     guide: Option<MockGuide>,
+    /// The team of the demo, in the state of a mockup.
+    team: Option<team::Demo>,
     tasks: Vec<TaskCard>,
     decisions: Vec<Decision>,
     /// Who answered the decisions that are gone.
@@ -255,6 +259,7 @@ impl MockClient {
             with_verdict: true,
             review: None,
             guide: None,
+            team: None,
             tasks: sample_tasks(),
             decisions: sample_decisions(),
             answers: Default::default(),

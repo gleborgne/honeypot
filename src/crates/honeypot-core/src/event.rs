@@ -18,7 +18,7 @@ use crate::answered::DeviceRef;
 use crate::code::CodeStart;
 use crate::session::{ContextUse, SessionSettings};
 use crate::{
-    Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DocumentKind, ExecutionId, ExecutionStatus,
+    Actor, AgentRef, AgentRole, AgentRunStatus, DocumentKind, ExecutionId, ExecutionStatus,
     GroupId, HarnessKind, ItemSpec, ItemStatus, LaunchEnd, Progress, ProjectId, RequestId, RunsOn,
     StepId, StepState, TaskId, TokenUsage,
 };
@@ -35,8 +35,10 @@ mod mail;
 mod permission;
 mod point_mark;
 mod points;
+mod project;
 mod repos;
 mod review_seen;
+pub mod team;
 mod update;
 
 pub use account::{AccountSwitched, AgentOutOfCredit, SwitchCause};
@@ -64,6 +66,7 @@ pub use points::{
     PlaceLines, PointChange, PointChanged, PointPlace, PointPromise, PointsOrdered, PointsPromised,
     PointsReceived, PointsSending, PointsTo, TaskFollows,
 };
+pub use project::ProjectEvent;
 pub use repos::{WorkMode, WorkspaceRepo, WorktreeRepo};
 pub use review_seen::{OpenChoice, OpenPoints, ReviewSeen};
 pub use update::{TaskUpdate, TaskUpdateKind};
@@ -325,23 +328,13 @@ pub enum TaskEvent {
     BatchClosed(Box<BatchClosed>),
     BatchNoted(BatchNoted),
     AgentReview(AgentReviewEvent),
-}
-
-/// Project journal: its free chats.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ProjectEvent {
-    /// A free chat (§9) was opened: an agent session on the project outside any execution.
-    ChatCreated {
-        chat: ChatId,
-        harness: HarnessKind,
-        model: Option<String>,
-        /// Agent definition the chat runs (`chat` by default).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        agent: Option<String>,
-        /// Title shown in the chat list (the first message, shortened).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        title: Option<String>,
+    /// The human answered the team offered for this version of a plan. The offer never returns
+    /// for it.
+    TeamAnswered {
+        document: String,
+        version: u32,
+        /// Several agents, or one.
+        start: bool,
     },
 }
 
@@ -373,12 +366,6 @@ impl EventPayload for TaskEvent {
             }),
         }
     }
-}
-
-impl EventPayload for ProjectEvent {
-    /// Version 2: the tasks left for their own journals ([`TaskEvent`]). Journals of
-    /// version 1 are converted as a whole by the store, not event by event.
-    const SCHEMA_VERSION: u32 = 2;
 }
 
 /// Execution journal.
@@ -727,6 +714,8 @@ pub enum ExecutionEvent {
     GateAnswered(GateAnswered),
     /// The code when an agent started or finished a point.
     PointMarked(PointMark),
+    /// What happens to the agents of a team, beside their work.
+    Team(team::TeamEvent),
     /// Requests nobody will answer any more: their step was cancelled or rewound.
     RequestsWithdrawn {
         requests: Vec<RequestId>,

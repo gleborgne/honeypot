@@ -1,0 +1,115 @@
+//! The team of a task (lot 5): the one HoneyPot offers for a plan, the agents at work and who
+//! waits for whom, one that failed, and two versions of a file to compare.
+//!
+//! What the screens show is worked out by `honeypot_core::team_view`, as the service sends it.
+//! The demo is in `mock/team.rs`. Routes: `honeypot-service/API.md`, "Team".
+
+use honeypot_core::team_view::{MarkedFile, TeamProposal, TeamView, VersionAction, VersionsView};
+use honeypot_core::{ExecutionId, RequestId, TaskId, TeamChoice};
+use serde::Serialize;
+
+use crate::{ClientError, ClientResult};
+
+mod cached;
+mod http;
+
+pub(crate) use cached::{TeamKey, TeamValue, fetch};
+
+#[cfg(test)]
+mod tests;
+
+/// The answer to a [`TeamProposal`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct TeamAnswer {
+    /// Several agents; `false`: one agent carries out the whole plan.
+    pub start: bool,
+    /// The parts whose model the human changed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<PartModel>,
+    /// [`TeamProposal::version`]: refused (`team_plan_changed`) when the plan changed since.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PartModel {
+    /// The id of the part.
+    pub id: String,
+    pub model: String,
+}
+
+/// Which two versions to compare.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum WhichVersions {
+    /// Those the human settles.
+    Request(RequestId),
+    /// A file several agents write, as each one has it now. Only read.
+    Shared {
+        execution: ExecutionId,
+        repo: String,
+        path: String,
+        /// The two agents; `None`: the first two.
+        between: Option<(String, String)>,
+    },
+}
+
+fn unknown<T>() -> ClientResult<T> {
+    Err(ClientError::NotFound("team".into()))
+}
+
+/// The defaults answer "not found" (test clients). Every write runs off the UI thread.
+pub trait TeamClient {
+    /// `None`: nothing is offered now.
+    fn team_proposal(&self, task: &TaskId) -> ClientResult<Option<TeamProposal>> {
+        let _ = task;
+        unknown()
+    }
+    /// Starts the team, or a single agent. Returns the run that carries out the plan. The offer
+    /// never returns for this version of the plan.
+    fn answer_team(&self, task: &TaskId, answer: &TeamAnswer) -> ClientResult<ExecutionId> {
+        let _ = (task, answer);
+        unknown()
+    }
+    /// `execution`: `None` for the last run with several agents. `None` when there is none.
+    fn team(
+        &self,
+        task: &TaskId,
+        execution: Option<&ExecutionId>,
+    ) -> ClientResult<Option<TeamView>> {
+        let _ = (task, execution);
+        unknown()
+    }
+    /// What becomes of an agent that failed: one of [`MemberDown::choices`]. Refused
+    /// (`agent_not_down`) when somebody chose already.
+    ///
+    /// [`MemberDown::choices`]: honeypot_core::team_view::MemberDown::choices
+    fn choose_for_agent(
+        &self,
+        task: &TaskId,
+        execution: &ExecutionId,
+        agent: &str,
+        choice: TeamChoice,
+    ) -> ClientResult<()> {
+        let _ = (task, execution, agent, choice);
+        unknown()
+    }
+    fn restart_supervisor(&self, task: &TaskId, execution: &ExecutionId) -> ClientResult<()> {
+        let _ = (task, execution);
+        unknown()
+    }
+    fn versions(&self, task: &TaskId, which: &WhichVersions) -> ClientResult<VersionsView> {
+        let _ = (task, which);
+        unknown()
+    }
+    /// Returns the file to open for [`VersionAction::Unite`], nothing for the other ones.
+    /// [`VersionAction::United`] is refused (`versions_not_united`) while marks remain in it.
+    fn settle_versions(
+        &self,
+        task: &TaskId,
+        request: &RequestId,
+        action: &VersionAction,
+    ) -> ClientResult<Option<MarkedFile>> {
+        let _ = (task, request, action);
+        unknown()
+    }
+}

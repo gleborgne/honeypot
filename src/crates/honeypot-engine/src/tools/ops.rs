@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use honeypot_core::models::HarnessModels;
-use honeypot_core::{ExecutionEvent, HarnessKind, HumanRequestKind, Progress, TaskUpdate};
+use honeypot_core::{
+    ExecutionEvent, HandBack, HarnessKind, HumanRequestKind, Progress, TaskUpdate,
+};
 
 use crate::artifacts::{ArtifactScope, is_reserved};
 use crate::checks::run_locked_check;
@@ -13,6 +15,7 @@ use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, 
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Question, Scope};
 use crate::execution::mail::{Delivered, NewMail, beside};
+use crate::execution::planned::{self, Asker};
 use crate::execution::team::{Crew, Needs, SpawnSpec, Team, Until, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
 use crate::notes::{self, NoteScope};
@@ -412,12 +415,19 @@ async fn run(
                 warning: spawned.warning,
             })
         }
-        ToolRequest::IntegrateWorktree { name } => {
-            let done = worktrees::integrate(ctx, &me.id, name.trim()).await?;
+        ToolRequest::IntegrateWorktree { name, ask_human } => {
+            let asker = Asker {
+                agent: &me.id,
+                step: &me.step,
+                slot: Some(&caller.slot),
+                alone: false,
+            };
+            let merged = planned::integrate(ctx, &asker, name.trim(), ask_human).await?;
             Ok(ToolResponse::Integrated {
-                integrated: done.integrated,
-                branch: done.branch,
-                repos: done.repos,
+                integrated: merged.done.integrated,
+                branch: merged.done.branch,
+                repos: merged.done.repos,
+                advice: merged.advice,
             })
         }
         ToolRequest::CreateWorktree { name, repos, base } => {
@@ -513,6 +523,16 @@ async fn run(
                 ));
             }
             caller.team.complete();
+            Ok(ToolResponse::Ok)
+        }
+        ToolRequest::SubmitResult { done, left, risks } => {
+            let said = HandBack {
+                done,
+                left,
+                risks,
+                ..HandBack::default()
+            };
+            ctx.submit_hand_back(me, said)?;
             Ok(ToolResponse::Ok)
         }
         ToolRequest::WriteArtifact {

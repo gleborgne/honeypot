@@ -43,6 +43,7 @@ mod task_attachments;
 mod task_glance;
 mod task_search;
 mod tasks;
+mod team;
 mod thread;
 mod verdict;
 mod visit;
@@ -141,6 +142,7 @@ pub fn routes() -> Router<AppState> {
         .merge(private_notes::routes())
         .merge(private_drafts::routes())
         .merge(points::routes())
+        .merge(team::routes())
         .merge(result::routes())
         .merge(orphans::routes())
         .route(

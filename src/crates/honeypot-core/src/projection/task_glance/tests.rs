@@ -89,6 +89,8 @@ fn published(name: &str, kind: DocumentKind, items: &[&str]) -> TaskEvent {
                 id: (*id).into(),
                 title: format!("Item {id}"),
                 severity: None,
+                waits_for: Vec::new(),
+                files: Vec::new(),
             })
             .collect(),
         execution: None,

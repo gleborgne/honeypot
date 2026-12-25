@@ -221,6 +221,56 @@ is `null` or absent.
 - `facts`: `[{at, kind, ...}]`, 5 at most, latest first: `tests_passed {count}`, `tests_failed
   {failed}`, `point_done {number, text}`, `document_published {name, title}`, `step_done {text}`.
 
+### The team of a task
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/tasks/{t}/team-proposal` | the team HoneyPot offers for the plan, or `null` |
+| POST | `/tasks/{t}/team-proposal` | `{start: true, parts?: [{id, model}], version?, device?}` or `{start: false, version?, device?}` -> 201 `{execution}` |
+| GET | `/tasks/{t}/team?execution=` | the agents of a run; without `execution`, the last run with several agents; `null` when there is none |
+| POST | `/tasks/{t}/team/{agent}` | `{action: restart\|let_supervisor\|without_it, execution?, device?}` -> 204. `supervisor` stands for the agent that leads |
+| POST | `/tasks/{t}/team/supervisor/restart` | `{execution?, device?}` -> 204 |
+| GET | `/tasks/{t}/team/versions?request=` | the two versions of a file to settle |
+| GET | `/tasks/{t}/team/versions?execution=&repo=&path=[&left=&right=]` | two copies of a shared file, to read only |
+| POST | `/tasks/{t}/team/versions` | `{request, action: left\|right\|say\|unite\|united, text?, device?}` -> `null`, or `{file}` for `unite` |
+
+**The offer.** `{document, version, title, supervisor, parts: [{id, title, items: [{id, number, title}],
+files, agent}], fallbacks, cost}`; `supervisor` and `agent` are `{profile, harness, model}`: the model of the
+roles `chief` and `developer`. `fallbacks` (absent when empty): `{role, wanted, reason}` for a role that cannot
+run on what was chosen; `tool_limits`: the tools of the agent are limited for another harness. It exists when at least 2
+parts of the last plan remain, each with its files, and no agent works (or the run waits at the end of its
+planning). `cost` is `null` when unknown, which is always the case today. `parts` of the answer holds
+only the models that were changed. `start: false` starts one agent at once. Either answer is
+remembered: the question comes back only for a later version of the plan. The lists of tasks give the number
+of parts in `glance.team_offered`. Refused: 409 `no_team_proposal`, 409 `team_plan_changed` (`version` is not
+the one offered any more), 422 `unknown_part`.
+
+**The team.** `{execution, planned, over, started_at, now, supervisor, without_supervisor, agents, shared,
+versions}`.
+
+- `agents`: `{id, label, agent, leads, parent, worktree, status, done, total, current, spans, hand_back,
+  down}`. `done` and `total` count its items of the plans.
+- `spans`: `{state: working|waiting|done|failed, reason?, on?, from, to}`, 200 at most. `to: null`: still
+  so. A lane that ended closes with a `done` or `failed` span without length. `on`: ids of the agents it
+  waits for.
+- `hand_back`: `{at, done, left, risks, files, more_files, tests}`, what the agent said (3 lines each at most)
+  and what HoneyPot saw. Empty fields are absent.
+- `down`: `{reason, at, choice, chosen_at, choices, request, remaining}`. `choices` is empty once the human
+  chose, and while the run is interrupted. The supervisor has only `restart` and `without_it`.
+- `shared`: `{repo, path, agents, same_copy, told_at, united}`: files several agents write, both were told.
+- `versions`: `{request, repo, path, left, right, alone, found_at, open, choice, chosen_at}`, the files Git
+  could not unite. `alone`: no supervisor leads any more.
+
+Refused: 404 `no_team`, 404 `unknown_agent`, 409 `agent_not_down` (no such choice waits), 409 `not_running`.
+
+**Two versions.** `{execution, repo, path, request, left, right, can_choose, can_say, can_unite, choice}`; a
+side is `{agent, label, said, text, added: [{from, to}], binary, cut}`. `added` are the lines of `text` that
+the version both come from does not have. `text` is `null` when that side has no such file or it is not
+text, and is cut (`cut: true`) at 400,000 bytes. `say` needs a supervisor (409 `nobody_to_tell`), `unite` needs
+that nobody leads (409 `supervisor_unites`): it writes the file with both versions between Git's marks, outside
+the repository, and answers where. `united` takes it back: 422 `versions_not_united` while a mark remains,
+409 `nothing_to_unite` before `unite`. 409 `cannot_unite` when a side is not text. 404 `unknown_versions`: no such file.
+
 ### The logbook of a task
 
 A batch of work: one request of the human, then the work that follows, until no agent of that request

@@ -20,7 +20,7 @@ pub(crate) fn apply(
     if wanted.is_empty() {
         return Ok(());
     }
-    if crew.recipe {
+    if crew.recipe && !crew.planned {
         return Err(
             "the recipe of this step chooses what its agents run on: leave out `harness`, \
              `model` and `effort`"

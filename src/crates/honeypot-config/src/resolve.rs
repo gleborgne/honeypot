@@ -32,7 +32,7 @@ use crate::model::{
     OnError, OnReject, OneOrMany, Orchestration, PermissionPolicy, RepoConfig, Step, ToolSelection,
 };
 use crate::validate::DEFAULT_MAX_DEPTH;
-use honeypot_core::HarnessKind;
+use honeypot_core::{HarnessKind, RunsOn};
 
 /// Version of the resolved format. Increment it when the shape of [`ResolvedOrchestration`] changes.
 pub const RESOLVED_FORMAT: u32 = 1;
@@ -191,6 +191,27 @@ pub struct ResolvedSupervisedStep {
     pub input: OneOrMany,
     pub output: OneOrMany,
     pub on_error: OnError,
+    /// The team the human started from a plan: HoneyPot creates these agents itself. Never
+    /// written in a recipe.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seats: Vec<ResolvedSeat>,
+}
+
+/// One agent of a team started from a plan, in its own copy of the code.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolvedSeat {
+    /// The same after a restart of the service: the agent is created once.
+    pub key: String,
+    /// What the human calls it.
+    pub label: String,
+    /// One of `allowed_agents`.
+    pub profile: String,
+    pub prompt: String,
+    /// `<document>#<item>`.
+    pub items: Vec<String>,
+    /// Instead of what the profile says.
+    #[serde(default, skip_serializing_if = "RunsOn::is_empty")]
+    pub runs_on: RunsOn,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -570,6 +591,7 @@ impl<'a> Resolver<'a> {
                     input: s.input.clone(),
                     output: s.output.clone(),
                     on_error: s.on_error.clone(),
+                    seats: Vec::new(),
                 })
             }
             Step::Loop(s) => ResolvedStep::Loop(ResolvedLoopStep {
