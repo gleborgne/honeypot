@@ -93,6 +93,24 @@ fn review(kind: VerdictKind, points: &[&str]) -> One {
         .asks(body)
 }
 
+#[test]
+fn a_review_nobody_gave_an_opinion_on_says_so() {
+    let body = DecisionBody::DiffReview {
+        summary: "Le menu marche au clavier".into(),
+        files: 3,
+        last_step: true,
+        verdict: None,
+    };
+    let one = One::running().idle(ExecutionStatus::WaitingReview);
+    assert_eq!(
+        one.asks(body).says(),
+        [
+            "À relire. Aucun avis de revue. Le menu marche au clavier.",
+            "To review. No review verdict. Le menu marche au clavier.",
+        ]
+    );
+}
+
 fn verdict_of_the_demo() -> honeypot_client::VerdictView {
     let verdict = data().inbox.into_iter().find_map(|d| match d.body {
         DecisionBody::DiffReview { verdict, .. } => verdict,

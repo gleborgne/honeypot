@@ -27,6 +27,7 @@ mod moving;
 mod open_points;
 mod refusals;
 mod request;
+mod shown;
 mod writing;
 
 pub use after::{After, after_approval, after_corrections};
@@ -42,7 +43,8 @@ pub use moving::{Progress, after_good, beside, opening, progress};
 pub use open_points::{Approval, OpenLine, OpenPointsPanel, approve, open_points_panel};
 pub use refusals::{Answering, Refusal, RefusalButton, Way, refusal};
 pub use request::{AgentOpinion, OpenRequest, RequestGesture, Said, open_request};
-pub use writing::{Conflict, FileKey, Panel, Selected, Writing};
+pub use shown::{answers, code_of_files, is_of, known_documents, same_code};
+pub use writing::{Conflict, FileKey, NotSaved, Panel, Selected, Writing};
 
 /// What the texts of a review are made from.
 #[derive(Debug, Clone, Copy)]

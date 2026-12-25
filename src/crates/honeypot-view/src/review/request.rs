@@ -102,6 +102,8 @@ pub struct RequestGesture {
     pub label: String,
     pub icon: AppIcon,
     pub look: BtnKind,
+    /// Off while what was said a moment ago is on its way: one write at a time for one point.
+    pub enabled: bool,
 }
 
 /// `None`: no request is selected, or its point is not known yet.
@@ -260,6 +262,7 @@ fn gestures(
 ) -> (Vec<RequestGesture>, Vec<RequestGesture>) {
     use PointGesture as G;
     use RequestState as S;
+    let enabled = !review.writing.is_sending(request.point);
     let gesture = |kind: PointGesture| {
         let (key, icon, look) = match kind {
             G::Good => {
@@ -285,6 +288,7 @@ fn gestures(
             label: tr(key),
             icon,
             look,
+            enabled,
         }
     };
     // What was said a moment ago can be taken back as soon as the service has it.
@@ -310,10 +314,10 @@ fn gestures(
 }
 
 impl OpenRequest {
-    /// Whether this gesture is offered, for the keyboard.
+    /// Whether this gesture can be made now, for the keyboard.
     pub fn offers(&self, kind: PointGesture) -> bool {
         let mut all = self.main.iter().chain(&self.menu);
-        all.any(|gesture| gesture.kind == kind)
+        all.any(|gesture| gesture.kind == kind && gesture.enabled)
     }
 }
 

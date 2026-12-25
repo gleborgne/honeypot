@@ -75,7 +75,7 @@ pub(crate) fn span(review: &AgentReview, now: Timestamp) -> String {
     span_words(review.started_at, end).unwrap_or_default()
 }
 
-/// "Your last 6 reviews: 40 000 to 90 000 tokens.", or "Cost: unknown".
+/// "Your last 6 reviews: 40,000 to 90,000 tokens.", or "Cost: unknown".
 pub(crate) fn cost_words(cost: Option<&honeypot_core::agent_review::ReviewCost>) -> String {
     match cost {
         None => tr("ui.agent_review.cost.unknown"),

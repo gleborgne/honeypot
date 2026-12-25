@@ -87,7 +87,7 @@ fn the_window_says_what_is_read_and_what_it_costs() {
         spaced(&fr.cost),
         "Tes 6 dernières revues : 40 000 à 90 000 tokens."
     );
-    assert!(en.cost.contains('6'), "{}", en.cost);
+    assert!(en.cost.contains("40,000 to 90,000 tokens"), "{}", en.cost);
 
     // Another model was never tried.
     form.model = Some(sonnet());

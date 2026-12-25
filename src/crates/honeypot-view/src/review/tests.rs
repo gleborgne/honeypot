@@ -22,6 +22,7 @@ mod deciding;
 mod moving;
 mod refusing;
 mod request;
+mod shown;
 mod writing;
 
 /// A review of the demo on the screen.

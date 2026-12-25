@@ -4512,6 +4512,8 @@ mobile_gateway:
 "ui.guided.stays.other": "%{n} demandes resteront à vérifier."
 "ui.guided.all_seen": "Toutes tes demandes sont vérifiées."
 "ui.guided.approve": "Approuver"
+"ui.guided.not_saved": "Ta relecture n'est pas enregistrée. %{why}"
+"ui.guided.not_saved.again": "Réessayer"
 "ui.guided.corrections.short": "Corrections"
 "ui.guided.other": "Autres gestes"
 "ui.guided.close": "Fermer"

@@ -4,6 +4,7 @@ use jiff::Timestamp;
 
 use super::*;
 use crate::board::tests::sample::{One, both, noon};
+use crate::points::For;
 
 fn task(id: &str) -> BoardTask {
     let mut task = One::running().task;
@@ -44,6 +45,15 @@ fn spot(machine: Option<&str>, project: &str) -> Spot {
         machine: machine.map(Into::into),
         project: Some(project.into()),
     }
+}
+
+#[test]
+fn words_kept_stay_for_whom_they_were_written() {
+    // A shared note was written elsewhere since.
+    assert_eq!(opening_reader(Some(For::Me), false), For::Me);
+    assert_eq!(opening_reader(Some(For::Task), true), For::Task);
+    assert_eq!(opening_reader(None, true), For::Me);
+    assert_eq!(opening_reader(None, false), For::Task);
 }
 
 #[test]

@@ -77,12 +77,17 @@ impl AgentReviews {
     fn of_mut(&mut self, task: &TaskId) -> &mut Kept {
         self.kept.entry(task.clone()).or_default()
     }
+}
 
-    /// The fields keep their hint from their creation.
-    pub fn forget_fields(&mut self) {
-        for kept in self.kept.values_mut() {
-            kept.reason = None;
-        }
+/// A field keeps its hint from its creation: another language makes it again, with its words.
+pub fn rebuild_reasons(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let kept = shell.agent_review.kept.iter();
+    let written: Vec<(TaskId, String)> = kept
+        .filter_map(|(task, kept)| Some((task.clone(), kept.reason.as_ref()?.text(cx))))
+        .collect();
+    for (task, text) in written {
+        let field = opinion::reason_field(shell, &task, &text, window, cx);
+        shell.agent_review.of_mut(&task).reason = field;
     }
 }
 
@@ -95,13 +100,18 @@ fn on_screen(shell: &Shell) -> Option<TaskId> {
     }
 }
 
-/// Esc: the reason being written goes first. `false`: nothing was open.
+/// Esc: the reason being written goes first, unless it is on its way. `false`: nothing was open.
 pub fn close(shell: &mut Shell) -> bool {
     let Some(task) = on_screen(shell) else {
         return false;
     };
-    let kept = shell.agent_review.kept.get_mut(&task);
-    kept.is_some_and(|kept| kept.reason.take().is_some())
+    let Some(kept) = shell.agent_review.kept.get_mut(&task) else {
+        return false;
+    };
+    if kept.busy == Some(Act::Decide) && kept.reason.is_some() {
+        return true;
+    }
+    kept.reason.take().is_some()
 }
 
 fn gate(shell: &Shell, task: &BoardTask) -> Option<RequestId> {

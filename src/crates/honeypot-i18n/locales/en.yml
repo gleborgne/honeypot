@@ -4512,6 +4512,8 @@ mobile_gateway:
 "ui.guided.stays.other": "%{n} requests will stay to review."
 "ui.guided.all_seen": "All your requests are reviewed."
 "ui.guided.approve": "Approve"
+"ui.guided.not_saved": "Your review is not saved. %{why}"
+"ui.guided.not_saved.again": "Try again"
 "ui.guided.corrections.short": "Changes"
 "ui.guided.other": "Other gestures"
 "ui.guided.close": "Close"

@@ -416,7 +416,7 @@ impl Shell {
         self.new_task = new_task::NewTaskState::new(window, cx);
         self.prepare = prepare::PrepareState::new(window, cx);
         self.review = self.review.rebuilt(window, cx);
-        self.agent_review.forget_fields();
+        agent_review::rebuild_reasons(self, window, cx);
         self.chats = chats::ChatsState::new(window, cx);
         self.decisions = decisions::DecisionsState::default();
         self.startup = self.startup.rebuilt(window, cx);

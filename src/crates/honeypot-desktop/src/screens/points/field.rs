@@ -32,9 +32,28 @@ pub struct Field {
     pub input: Entity<TextareaState>,
     /// Pictures the text had before.
     kept: Vec<String>,
-    /// Pictures added here, under the name they will have.
-    files: Vec<(String, Incoming)>,
+    /// Pictures added here.
+    files: Vec<Added>,
     pub error: Option<SharedString>,
+}
+
+/// A picture added to the words.
+struct Added {
+    /// The name it will have.
+    name: String,
+    file: Incoming,
+    /// Made once: drawing it again copies nothing.
+    preview: Option<Arc<Image>>,
+}
+
+impl Added {
+    fn new(name: String, file: Incoming) -> Self {
+        Self {
+            name,
+            preview: file.preview_image(),
+            file,
+        }
+    }
 }
 
 /// What to store: the text with its links, and the files to send first.
@@ -108,30 +127,37 @@ impl Field {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
-    pub fn written(&self, cx: &App) -> Written {
+    /// The text with the links of its pictures. For each draw and each key: the pictures are not
+    /// copied, as [`Field::written`] does.
+    pub fn text(&self, cx: &App) -> String {
         let mut draft = PointDraft {
             text: self.input.read(cx).value().trim().to_owned(),
             ..PointDraft::default()
         };
-        let added = self.files.iter().map(|(name, _)| name);
+        let added = self.files.iter().map(|added| &added.name);
         for file in self.kept.iter().chain(added) {
             draft.add_picture(file);
         }
+        draft.text
+    }
+
+    /// What to send, with a copy of the pictures.
+    pub fn written(&self, cx: &App) -> Written {
         Written {
-            text: draft.text,
-            files: self.files.clone(),
+            text: self.text(cx),
+            files: self.added(),
         }
     }
 
     pub fn is_empty(&self, cx: &App) -> bool {
-        self.written(cx).text.trim().is_empty()
+        self.text(cx).trim().is_empty()
     }
 
     /// Pictures pasted, dropped or picked. The other files have nothing to do in a point.
     pub fn receive(&mut self, files: Vec<Incoming>) {
         self.error = None;
         for file in files {
-            let taken: Vec<String> = self.files.iter().map(|(name, _)| name.clone()).collect();
+            let taken: Vec<String> = self.files.iter().map(|f| f.name.clone()).collect();
             let name = file.name(&taken).filter(|_| file.is_image());
             let Some(name) = name else {
                 self.error = Some(tr("ui.description.error.type"));
@@ -139,22 +165,25 @@ impl Field {
             };
             // Free on the service too, whatever the other points already have.
             let stamp = jiff::Timestamp::now().as_nanosecond();
-            self.files.push((format!("hp-point-{stamp}-{name}"), file));
+            let name = format!("hp-point-{stamp}-{name}");
+            self.files.push(Added::new(name, file));
         }
     }
 
     /// The pictures added here: kept with the words of a note left for later.
     pub fn added(&self) -> Vec<(String, Incoming)> {
-        self.files.clone()
+        let files = self.files.iter();
+        files.map(|f| (f.name.clone(), f.file.clone())).collect()
     }
 
     pub fn restore(&mut self, files: Vec<(String, Incoming)>) {
-        self.files = files;
+        let files = files.into_iter();
+        self.files = files.map(|(name, file)| Added::new(name, file)).collect();
     }
 
     fn remove(&mut self, file: &str) {
         self.kept.retain(|kept| kept != file);
-        self.files.retain(|(name, _)| name != file);
+        self.files.retain(|added| added.name != file);
     }
 
     pub fn paperclip(
@@ -239,7 +268,7 @@ impl Field {
             )
         };
         let kept = (self.kept.iter()).map(|file| (file.as_str(), seen.get(file).cloned()));
-        let added = (self.files.iter()).map(|(name, file)| (name.as_str(), file.preview_image()));
+        let added = (self.files.iter()).map(|added| (added.name.as_str(), added.preview.clone()));
         let chips: Vec<_> = (kept.chain(added).enumerate())
             .map(|(ix, (file, image))| chip(file, ix + 1, image, cx))
             .collect();
@@ -308,7 +337,8 @@ pub fn store_note(
 }
 
 /// Sends the pictures, then the text that shows them. Blocks: call it off the UI thread. The
-/// pictures do not stay behind when the text is refused.
+/// pictures do not stay behind when the text is refused. They stay when nobody knows whether it
+/// was: the text may be there, and show them.
 pub fn store<T>(
     client: &dyn ServiceClient,
     (project, task): (&ProjectId, &TaskId),
@@ -335,14 +365,56 @@ pub fn store<T>(
         }
     }
     call(&text).map_err(|error| {
-        clean(&sent);
+        if error.is_refusal() {
+            clean(&sent);
+        }
         error.to_string().into()
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Incoming, Written, links};
+    use super::{Incoming, Written, links, store};
+    use honeypot_client::mock::MockClient;
+    use honeypot_client::{ClientError, TaskAttachmentClient};
+    use honeypot_core::{ProjectId, TaskId};
+
+    /// What is left of the picture of a point, once the service answered `error` to its text.
+    fn left_after(error: ClientError) -> usize {
+        let client = MockClient::new();
+        let (project, task) = (ProjectId::from("honeypot"), TaskId::from("t-azure"));
+        let count = || client.task_attachments(&project, &task).unwrap().len();
+        let before = count();
+        let png = Incoming::Bytes {
+            media_type: "image/png".into(),
+            bytes: vec![0x89, b'P', b'N', b'G'],
+        };
+        let name = "hp-point-12-capture-1.png".to_owned();
+        let written = Written {
+            text: links::image_link(&name),
+            files: vec![(name, png)],
+        };
+        let mut sent = 0;
+        let stored = store(&client, (&project, &task), written, |_| {
+            sent = count() - before;
+            Err::<(), _>(error)
+        });
+        assert!(stored.is_err());
+        assert_eq!(sent, 1);
+        count() - before
+    }
+
+    #[test]
+    fn a_picture_leaves_with_a_refused_text_and_stays_with_a_lost_answer() {
+        let refused = ClientError::Api {
+            code: "invalid".into(),
+            message: "Too long.".into(),
+        };
+        assert_eq!(left_after(refused), 0);
+        // The service may have written the text before the answer was lost.
+        assert_eq!(left_after(ClientError::Unavailable("cut".into())), 1);
+        assert_eq!(left_after(ClientError::BadResponse("cut".into())), 1);
+    }
 
     #[test]
     fn a_new_task_gets_its_pictures_under_the_usual_names() {

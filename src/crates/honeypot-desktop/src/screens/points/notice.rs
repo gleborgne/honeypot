@@ -154,7 +154,7 @@ fn undo(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
-/// At the bottom of the page, whatever page it is.
+/// Under the page, whatever page it is: a row of its own, over no button.
 pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement + use<>> {
     let told = shell.points.notice.current()?;
     let back = told.done.undo.as_ref().map(|words| {
@@ -176,7 +176,6 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement
         text = format!("{text}. {}", tr("ui.since.all_checked"));
     }
     let card = said_card("point-said", text, back.into_iter().chain(open));
-    let place = div().absolute().left_0().right_0().bottom(px(88.));
-    let place = place.flex().justify_center();
-    Some(place.child(deferred(card).with_priority(1)))
+    let place = div().flex().flex_none().justify_center();
+    Some(place.px_5().py_2().child(card))
 }

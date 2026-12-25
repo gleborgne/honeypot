@@ -28,7 +28,8 @@ use honeypot_view::viewmodel;
 pub(super) enum Under {
     /// A comment of the last review, by its place in the list.
     Previous(usize),
-    Comment(Anchor),
+    /// Its lines, with their code.
+    Comment(Anchor, String),
     /// The comment being written.
     Editor(Anchor),
 }
@@ -116,19 +117,20 @@ impl DiffView {
         // With no base left, "since" would show the same as "all".
         let last = last.filter(|l| l.repos.iter().any(|r| r.base == ReviewBase::LastReview));
         let since = last.map(|last| Changes::since(last.diff.clone(), &last.repos));
-        if all == self.all.diff() && since == self.since {
+        let all = Changes::all(all.clone());
+        if all == self.all && since == self.since {
             return false;
         }
-        self.put(Changes::all(all.clone()), since);
+        self.put(all, since);
         true
     }
 
     /// Takes the code of one request, or of a part of the changes.
-    pub(super) fn set_diff(&mut self, diff: DiffData) {
-        if diff == *self.all.diff() && self.since.is_none() {
+    pub(super) fn set_changes(&mut self, changes: Changes) {
+        if changes == self.all && self.since.is_none() {
             return;
         }
-        self.put(Changes::all(diff), None);
+        self.put(changes, None);
     }
 
     fn put(&mut self, all: Changes, since: Option<Changes>) {
