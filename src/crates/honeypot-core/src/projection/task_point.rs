@@ -224,6 +224,7 @@ mod tests {
             repos: None,
             end: None,
             points,
+            code: vec![],
         }
     }
 

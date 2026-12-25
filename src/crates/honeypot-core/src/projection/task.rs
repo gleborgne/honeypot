@@ -10,6 +10,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::{OpenSending, Projection, TASK_POINTS, TaskPoint};
+use crate::code::CodeStart;
 use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
 use crate::{
     DocumentRecord, ExecutionId, ExecutionStatus, GroupId, ItemRecord, LaunchEnd, ProjectId,
@@ -70,6 +71,8 @@ pub struct ScheduledLaunch {
     pub end: Option<LaunchEnd>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub code: Vec<CodeStart>,
     pub scheduled_at: Timestamp,
 }
 
@@ -357,6 +360,7 @@ impl Projection for TaskState {
                 repos,
                 end,
                 points,
+                code,
             } => {
                 let record = self.record.as_ref();
                 self.scheduled = Some(ScheduledLaunch {
@@ -366,6 +370,7 @@ impl Projection for TaskState {
                     repos: repos.clone(),
                     end: end.clone(),
                     points: record.map_or_else(Vec::new, |r| r.point_ids(points)),
+                    code: code.clone(),
                     scheduled_at: ts,
                 });
             }
@@ -771,6 +776,7 @@ mod tests {
                 repos: None,
                 end: None,
                 points: vec![],
+                code: vec![],
             },
         ];
         assert_eq!(replay(events.clone()).scheduled.unwrap().at, at);

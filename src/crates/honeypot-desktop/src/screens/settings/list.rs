@@ -4,7 +4,7 @@ use gpui_kit::*;
 use honeypot_core::ExecutionStatus;
 
 use super::create::open_create;
-use super::{mono_meta, page};
+use super::{mono_meta, on_machines, page};
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -69,7 +69,18 @@ fn no_project(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     card.child(actions)
 }
 
+/// The table of several machines needs more room than the forms.
+pub(super) const WIDE: f32 = 1200.;
+
+/// The list of the projects shows those of several machines.
+pub(super) fn wide(shell: &Shell) -> bool {
+    let list = shell.settings.create.is_none() && shell.project.is_none();
+    list && !shell.store.away.is_empty()
+}
+
 pub(super) fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
+    let several = wide(shell);
+    let lead = several.then(|| muted(tr("ui.machines.projects.lead")));
     let mut page = page().child(
         div()
             .flex()
@@ -78,7 +89,8 @@ pub(super) fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
             .child(
                 div()
                     .flex_1()
-                    .child(page_title(tr("ui.project.list_title"))),
+                    .child(page_title(tr("ui.project.list_title")))
+                    .children(lead),
             )
             .child(
                 button_with_icon(
@@ -90,7 +102,9 @@ pub(super) fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .on_click(cx.listener(|this, _, window, cx| open_create(this, window, cx))),
             ),
     );
-    if shell.store.projects.is_empty() {
+    if several {
+        page = page.max_w(px(WIDE)).child(on_machines::table(shell, cx));
+    } else if shell.store.projects.is_empty() {
         page = page.child(no_project(shell, cx));
     } else {
         let mut list = card().p_1();

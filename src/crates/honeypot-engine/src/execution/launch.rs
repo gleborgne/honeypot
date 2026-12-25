@@ -1,5 +1,6 @@
 //! Launching an execution: what to launch, starting it, resuming it, its handle.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use honeypot_config::ResolvedOrchestration;
@@ -69,6 +70,8 @@ pub struct StartRequest {
     pub folder: TaskLayout,
     /// Worktree mode: where the repositories found here start, instead of their `HEAD`.
     pub start_from: Vec<StartPoint>,
+    /// Worktree mode: the commit to start from, by name of repository. It must be there.
+    pub commits: BTreeMap<String, String>,
 }
 
 /// How an execution ended.
@@ -142,9 +145,11 @@ impl Engine {
             repos,
             folder,
             start_from,
+            commits,
         } = request;
         // Refused before anything exists on disk.
-        let bases = crate::runs::bases(&resolved.project.repos, repos.as_deref(), &start_from)?;
+        let mut bases = crate::runs::bases(&resolved.project.repos, repos.as_deref(), &start_from)?;
+        bases.extend(commits);
         let id = ExecutionId::new();
         let project = ProjectId::from(resolved.project.key.clone());
         if let Some(max) = resolved.project.max_agents {

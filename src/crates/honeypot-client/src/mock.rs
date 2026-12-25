@@ -26,6 +26,7 @@ pub use phones::{LAN_URL, MockPhones, TAILSCALE_URL};
 pub use review::MockReview;
 
 mod accounts;
+mod code;
 mod concierge_calls;
 mod conversation_calls;
 mod conversations;
@@ -101,6 +102,7 @@ struct State {
     phones: phones::Demo,
     /// Until when the human saw what the tasks did.
     visit: honeypot_core::Visit,
+    code: code::Demo,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -274,6 +276,7 @@ impl MockClient {
             places: places::Demo::new(),
             phones: phones::Demo::new(),
             visit: visit::sample_visit(),
+            code: code::Demo::default(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);

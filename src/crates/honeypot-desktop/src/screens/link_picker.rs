@@ -34,6 +34,7 @@ pub fn start_search(shell: &mut Shell, window: &mut Window, cx: &mut Context<She
     shell.picker_unfolded.clear();
     shell.picker_search.update(cx, |i, cx| {
         i.set_value("", window, cx);
+        i.set_placeholder(tr("ui.pick.search"), window, cx);
         i.focus(window, cx);
     });
 }

@@ -388,6 +388,7 @@ async fn start_for_agent(core: &Arc<Core>, request: RunRequest) -> Result<RunSta
         mode,
         repos,
         start_from,
+        commits: Default::default(),
         origin: Some(origin),
     };
     let (execution, _, _) = start_locked(core, run).await.map_err(|e| match e {

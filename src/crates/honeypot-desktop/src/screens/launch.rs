@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use honeypot_config::single_agent;
-use honeypot_core::{LaunchEnd, ProjectId, TaskId};
+use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::Shell;
-use crate::screens::launch_checks::{self, Subject};
+use crate::screens::launch_checks::{self, Start, Subject};
 use crate::screens::pickers::{self, Place};
 use crate::screens::{catalog_kit::field_error, description, link_picker, points, repo_choice};
 use crate::store::{Side, Store};
@@ -17,7 +17,6 @@ use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
-use honeypot_view::launch_checks::Gate;
 
 /// The repos a run on `projects` can work in.
 pub fn repos_of(store: &Side, projects: &[ProjectId]) -> Vec<String> {
@@ -154,11 +153,13 @@ impl LaunchDialog {
         )
     }
 
-    /// Options as the service wants them: only the ticked repos, and the end the human accepted.
-    fn final_options(&self, end: Option<LaunchEnd>) -> LaunchOptions {
+    /// Options as the service wants them: only the ticked repos, and what the
+    /// human said yes to.
+    fn final_options(&self, start: &Start) -> LaunchOptions {
         LaunchOptions {
             repos: repos_kept(&self.repos, &self.without),
-            end,
+            end: start.end.clone(),
+            code: start.code(),
             ..self.options.clone()
         }
     }
@@ -183,14 +184,14 @@ fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Co
         .launch
         .as_ref()
         .and_then(|dialog| dialog.subject(shell));
-    let Gate::Open(end) = launch_checks::gate(shell, subject.as_ref()) else {
+    let Some(start) = launch_checks::may_start(shell, subject.as_ref()) else {
         return;
     };
     let Some(mut dialog) = shell.launch.take() else {
         return;
     };
     shell.store.error = None;
-    let mut options = dialog.final_options(end);
+    let mut options = dialog.final_options(&start);
     options.points = points::included(shell, &dialog.task);
     crate::prefs::set_last_recipe(&options.orchestration);
     let link = dialog.ask_projects.then(|| dialog.links.clone());
@@ -200,13 +201,15 @@ fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Co
         window,
         cx,
         move |client| {
-            if let Some(links) = link {
-                client.link_task(&task, links)?;
-            }
-            match at {
-                Some(at) => client.schedule_task(&task, &at, options),
-                None => client.start_execution(&task, options).map(|_| ()),
-            }
+            start.leave(client, || {
+                if let Some(links) = link {
+                    client.link_task(&task, links)?;
+                }
+                match at {
+                    Some(at) => client.schedule_task(&task, &at, options),
+                    None => client.start_execution(&task, options).map(|_| ()),
+                }
+            })
         },
         move |this, result, window, cx| {
             match result {
@@ -252,7 +255,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let checks = launch_checks::view(shell, subject.as_ref(), cx);
     let ready = dialog.ready()
         && !known.is_some_and(|task| task.blocked)
-        && matches!(launch_checks::gate(shell, subject.as_ref()), Gate::Open(_));
+        && launch_checks::may_start(shell, subject.as_ref()).is_some();
     let chosen = Some(dialog.options.orchestration.as_str()).filter(|id| !id.is_empty());
     let picker = div().flex().child(pickers::launcher_picker(
         shell,

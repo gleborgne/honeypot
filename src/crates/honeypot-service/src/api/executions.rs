@@ -16,8 +16,8 @@ use honeypot_core::projection::{
     WorktreeRecord,
 };
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionStatus, LaunchEnd, PointsTo, ProjectId, RunOrigin,
-    StepId, TaskEvent, TaskId,
+    CodeStart, ExecutionEvent, ExecutionId, ExecutionStatus, LaunchEnd, PointsTo, ProjectId,
+    RunOrigin, StepId, TaskEvent, TaskId,
 };
 use honeypot_engine::artifacts::{ArtifactScope, EXECUTION_DIFF};
 use honeypot_engine::runs::StartPoint;
@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use super::inbox::{PendingView, pending_views};
 use super::runs::{OriginView, started_by, task_spec};
 use super::tasks::{ExecutionSummary, TaskPath, find_task};
-use super::{ApiJson, ApiQuery, execution_id, preflight};
+use super::{ApiJson, ApiQuery, code, execution_id, preflight};
 use crate::AppState;
 use crate::core::{Core, ExecRef};
 use crate::error::{ApiError, ApiResult};
@@ -229,6 +229,10 @@ pub struct StartBody {
     /// (`recipe_changed`). Absent = whatever the recipe is now.
     #[serde(default)]
     revision: Option<String>,
+    /// Worktree mode: the commit of an online branch to start from, for the repositories told;
+    /// the others start from what their copy is on.
+    #[serde(default)]
+    code: Vec<CodeStart>,
 }
 
 /// `null` is the default of the harness.
@@ -268,6 +272,7 @@ impl StartBody {
         repos: Option<Vec<String>>,
         end: Option<LaunchEnd>,
         points: Vec<u64>,
+        code: Vec<CodeStart>,
     ) -> Self {
         Self {
             points,
@@ -277,6 +282,7 @@ impl StartBody {
             engine: None,
             end,
             revision: None,
+            code,
         }
     }
 }
@@ -350,6 +356,7 @@ pub(crate) async fn launch(
         body.end.as_ref(),
     )
     .await?;
+    let commits = code::bring(&core, &resolved, mode, body.repos.as_deref(), &body.code).await?;
     let mut spec = task_spec(&task, record, None);
     let intent = if body.points.is_empty() {
         None
@@ -370,6 +377,7 @@ pub(crate) async fn launch(
         mode,
         repos: body.repos,
         start_from: Vec::new(),
+        commits,
         origin: None,
     };
     let started = start_locked(&core, run).await;
@@ -425,6 +433,8 @@ pub(crate) struct NewRun {
     pub mode: WorkspaceMode,
     pub repos: Option<Vec<String>>,
     pub start_from: Vec<StartPoint>,
+    /// The commit to start from, by name of repository.
+    pub commits: BTreeMap<String, String>,
     /// The agent that asked for it; `None` for the human.
     pub origin: Option<RunOrigin>,
 }
@@ -442,6 +452,7 @@ pub(crate) async fn start_locked(
         mode: run.mode,
         repos: run.repos,
         start_from: run.start_from,
+        commits: run.commits,
     };
     let engine = core.engine.clone();
     // Preparing worktrees runs git: off the async threads.

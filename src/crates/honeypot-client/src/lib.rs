@@ -15,6 +15,7 @@ pub mod api;
 pub mod board;
 pub mod cache;
 pub mod cannot_finish;
+pub mod code;
 pub mod concierge;
 pub mod config;
 pub mod conversation;
@@ -82,6 +83,7 @@ pub use settings::{
 
 pub use accounts::{AccountRemoval, AccountUse, AccountUseKind, AccountsClient};
 pub use board::BoardClient;
+pub use code::CodeClient;
 pub use conversation::{ConversationClient, ConversationRef, ConversationState};
 pub use groups::{GroupsClient, Links};
 /// One entry of a conversation with an agent (`honeypot_core::projection`, as the API sends it).

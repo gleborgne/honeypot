@@ -16,6 +16,7 @@ pub mod core;
 pub mod error;
 mod file_count;
 pub mod mobile;
+mod online;
 pub mod platform;
 mod private_data;
 pub mod sign_in;

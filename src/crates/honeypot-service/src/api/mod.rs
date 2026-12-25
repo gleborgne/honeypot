@@ -6,6 +6,7 @@ mod answered;
 mod approve_close;
 mod catalog;
 mod chats;
+mod code;
 mod concierge;
 mod config;
 mod control;
@@ -144,6 +145,11 @@ pub fn routes() -> Router<AppState> {
         // Executions
         .route("/launch-preview", post(launch_preview::preview))
         .route("/folders", get(folders::list))
+        // The code an agent of another machine starts from
+        .route("/code", post(code::of_launch))
+        .route("/code/here", post(code::here))
+        .route("/code/push", post(code::push))
+        .route("/origins", get(code::origins))
         .route(
             "/projects/{project}/launch-effects",
             get(effects::of_launches),

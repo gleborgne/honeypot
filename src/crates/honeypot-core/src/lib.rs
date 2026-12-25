@@ -12,6 +12,7 @@ pub mod accounts;
 pub mod answered;
 pub mod capabilities;
 pub mod checks;
+pub mod code;
 pub mod command_line;
 pub mod commands;
 pub mod concierge;
@@ -38,6 +39,7 @@ pub use accounts::AccountRef;
 pub use capabilities::{
     AgentOption, FOLDER_GRANT, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection,
 };
+pub use code::CodeStart;
 pub use commands::SlashCommand;
 pub use concierge::{
     ConciergeEvent, DigestTime, ScheduleState, SkipReason, WakeFailure, WakeTrigger,

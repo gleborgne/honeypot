@@ -18,6 +18,7 @@ use crate::accounts::Accounts;
 use crate::api::ChatDigest;
 use crate::config::{Clock, SnapshotPolicy};
 use crate::file_count::FileCounts;
+use crate::online::OnlineDesk;
 use crate::task_concierge::Desks;
 
 mod executions;
@@ -85,6 +86,7 @@ pub struct Core {
     pub(crate) desks: Desks,
     pub(crate) visit: Mutex<VisitStore>,
     pub(crate) files: FileCounts,
+    pub(crate) online: OnlineDesk,
 }
 
 fn load_catalog(root: &Path) -> Catalog {

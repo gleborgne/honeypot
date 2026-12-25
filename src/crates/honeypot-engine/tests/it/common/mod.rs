@@ -431,6 +431,7 @@ impl Fixture {
             mode,
             repos: None,
             start_from: Vec::new(),
+            commits: Default::default(),
         })
     }
 

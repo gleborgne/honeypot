@@ -115,6 +115,7 @@ impl Core {
             desks: Desks::new(concierge_timings),
             visit: Mutex::new(visit),
             files: FileCounts::default(),
+            online: Default::default(),
         };
 
         let added: Vec<ProjectId> = lock(&core.global)
