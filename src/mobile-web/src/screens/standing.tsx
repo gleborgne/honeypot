@@ -1,6 +1,6 @@
 // Where a task stands: what it asks, why it goes in circles, how far it is, who works on it.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import type { AgentLine } from '../api/types/AgentLine';
 import type { AskView } from '../api/types/AskView';
@@ -17,6 +17,7 @@ import { GroupTitle, Measure, Sentence } from '../ui/glance';
 import { Icon, type IconName } from '../ui/icons';
 import { useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
+import { AskReviewButton, ReviewBand } from './agent-review-entry';
 import { failure } from './failure';
 import { Logbook, Report, Told } from './logbook';
 import { answersHere, QuickAnswers, SeeRequest, useShiftGuard } from './quick-answer';
@@ -34,7 +35,8 @@ const STEP: Record<StepState, { icon: IconName; tone: 'ok' | 'run' | 'muted' | '
   failed: { icon: 'triangle-alert', tone: 'danger' },
 };
 
-function Ask({ ask, fresh }: { ask: AskView; fresh: boolean }) {
+/** `review`: asks an agent to read the work the human is asked to read. */
+function Ask({ ask, fresh, review }: { ask: AskView; fresh: boolean; review: ReactNode }) {
   const { t } = useWords();
   const guard = useShiftGuard([ask.card.id]);
   const here = answersHere(ask.card, ask.options);
@@ -56,7 +58,7 @@ function Ask({ ask, fresh }: { ask: AskView; fresh: boolean }) {
           </a>
         </>
       ) : (
-        <SeeRequest id={ask.card.id} />
+        <SeeRequest card={ask.card}>{review}</SeeRequest>
       )}
     </section>
   );
@@ -224,7 +226,11 @@ function Branches({ id }: { id: string }) {
 export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolean; write: (() => void) | null }) {
   const { t } = useWords();
   useKeptFocus();
-  const ask = task.ask ? <Ask ask={task.ask} fresh={fresh} /> : null;
+  const review = task.agent_review;
+  // Beside the reading of the human, when that is what the card asks for.
+  const beside = task.ask?.card.kind === 'review' && !answersHere(task.ask.card, task.ask.options);
+  const asking = review?.ask && beside ? <AskReviewButton task={task.id} ask={review.ask} fresh={fresh} /> : null;
+  const ask = task.ask ? <Ask ask={task.ask} fresh={fresh} review={asking} /> : null;
   const urgent = task.ask?.mood === 'yours';
   const waiting = task.questions.filter((question) => !question.answered);
   // Nothing goes on without them: before everything else.
@@ -234,12 +240,23 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
     <div className="gl-list">
       {urgent ? ask : null}
       <Questions task={task.id} questions={first} fresh={fresh} />
+      {review ? <ReviewBand task={task.id} entry={review} beside={asking !== null} fresh={fresh} /> : null}
       {task.circles ? <Circles key={task.circles.alert} circles={task.circles} write={write} /> : null}
       {task.standing ? <Told standing={task.standing} measure={task.stands.measure} task={task.id} /> : <Stands stands={task.stands} />}
       {task.result ? <Report report={task.result} task={task.id} changes={href('tasks', task.id, 'diff')} /> : null}
       {urgent ? null : ask}
       <Questions task={task.id} questions={later} fresh={fresh} />
       <Questions task={task.id} questions={task.questions.filter((question) => question.answered)} fresh={fresh} />
+      {task.team && task.ask?.card.team !== 'team' ? (
+        <a className="row-card" href={href('tasks', task.id, 'team')}>
+          <Icon name="users" />
+          <span className="stack grow">
+            <span>{task.team.title}</span>
+            {task.team.detail ? <span className="subtle">{task.team.detail}</span> : null}
+          </span>
+          <Icon name="chevron-right" size={18} />
+        </a>
+      ) : null}
       <AtWork agents={task.agents} />
       {task.logbook ? <Logbook log={task.logbook} task={task.id} /> : null}
       {task.steps.length > 0 ? (

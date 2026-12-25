@@ -12,6 +12,7 @@ import './styles/logbook.css';
 import './styles/document.css';
 import './styles/points.css';
 import './styles/review.css';
+import './styles/team.css';
 
 language.set(detectLang());
 

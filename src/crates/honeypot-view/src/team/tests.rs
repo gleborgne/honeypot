@@ -8,6 +8,8 @@ use honeypot_core::{HarnessKind, TaskId, TeamChoice, VersionChoice};
 use super::*;
 use crate::board::tests::sample::both;
 
+mod phone;
+
 fn story() -> TaskId {
     "t-intervenants".into()
 }
@@ -267,7 +269,7 @@ fn a_file_in_two_copies_can_be_compared() {
     let view = view("team");
     let [fr, en] = both(|| shared_cards(&view).remove(0));
     assert_eq!(fr.path, "src/Speakers.tsx");
-    assert_eq!(fr.text, "change dans deux copies : Écran et Service.");
+    assert_eq!(fr.text, "change dans deux copies\u{a0}: Écran et Service.");
     assert_eq!(
         no_hour(&fr.detail),
         "HoneyPot l'a dit aux deux agents à HH. Le superviseur réunira les deux versions."

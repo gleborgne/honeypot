@@ -3,6 +3,7 @@
 
 import { useState } from 'react';
 import { api } from '../api/client';
+import { ApiError } from '../api/http';
 import type { QuestionAnswerBody } from '../api/types/QuestionAnswerBody';
 import type { QuestionView } from '../api/types/QuestionView';
 import { useWords } from '../i18n/strings';
@@ -21,31 +22,40 @@ function Answers({ task, question, fresh, guard, said, keep }: Common & { keep?:
   const words = useWords();
   const { t } = words;
   const online = useOnline();
-  const [writing, setWriting] = useState(false);
+  // The question as it was when the sheet opened: the words typed answer that one.
+  const [writing, setWriting] = useState<QuestionView | null>(null);
+  const [moved, setMoved] = useState(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const blocked = !fresh || !online;
 
-  const send = async (body: QuestionAnswerBody) => {
+  const write = () => {
+    setProblem(null);
+    setMoved(false);
+    setWriting(question);
+  };
+  const send = async (read: QuestionView, body: QuestionAnswerBody) => {
     if (!guard.open()) return;
     setBusy(true);
     setProblem(null);
+    setMoved(false);
     try {
-      await api.answerQuestion(task, question.document, question.id, body);
-      setWriting(false);
+      await api.answerQuestion(task, read.document, read.id, read.mark === null ? body : { ...body, mark: read.mark });
+      setWriting(null);
       said(t('answered.reply'));
       keep?.();
     } catch (error) {
       setProblem(failure(words, error as Error, body.text !== undefined));
+      setMoved(error instanceof ApiError && error.code === 'question_changed');
     } finally {
       setBusy(false);
       refresh();
     }
   };
 
-  const write = question.choices.length > 0 ? null : (
-    <Button disabled={blocked || busy} onClick={() => setWriting(true)}>
+  const reply = question.choices.length > 0 ? null : (
+    <Button disabled={blocked || busy} onClick={write}>
       {t('question.reply')}
     </Button>
   );
@@ -62,7 +72,7 @@ function Answers({ task, question, fresh, guard, said, keep }: Common & { keep?:
             key={choice.id}
             tone={choice.recommended ? 'primary' : 'secondary'}
             disabled={blocked || busy}
-            onClick={() => void send({ option: choice.id })}
+            onClick={() => void send(question, { option: choice.id })}
           >
             <span>
               {choice.label}
@@ -70,10 +80,10 @@ function Answers({ task, question, fresh, guard, said, keep }: Common & { keep?:
             </span>
           </Button>
         ))}
-        {write}
+        {reply}
       </div>
-      {write ? null : (
-        <button type="button" className="gl-quiet" disabled={blocked || busy} onClick={() => setWriting(true)}>
+      {reply ? null : (
+        <button type="button" className="gl-quiet" disabled={blocked || busy} onClick={write}>
           {t('task.other_answer')}
         </button>
       )}
@@ -84,8 +94,8 @@ function Answers({ task, question, fresh, guard, said, keep }: Common & { keep?:
       ) : null}
       {writing ? (
         <WritingSheet
-          title={t(write ? 'question.reply' : 'task.other_answer')}
-          about={question.text}
+          title={t(reply ? 'question.reply' : 'task.other_answer')}
+          about={writing.text}
           placeholder={t('request.answer_placeholder')}
           send={t('write.send')}
           text={text}
@@ -93,8 +103,9 @@ function Answers({ task, question, fresh, guard, said, keep }: Common & { keep?:
           busy={busy}
           blocked={!fresh}
           problem={problem}
-          done={() => void send({ text: text.trim() })}
-          onClose={() => setWriting(false)}
+          look={moved ? t('question.look_again') : null}
+          done={() => void send(writing, { text: text.trim() })}
+          onClose={() => setWriting(null)}
         />
       ) : null}
     </>
@@ -155,7 +166,8 @@ export function Questions({ task, questions, fresh, here = false }: {
   const open = questions.filter((question) => !question.answered);
   const answered = questions.filter((question) => question.answered);
   const id = (question: QuestionView) => `${question.document}/${question.id}`;
-  const guard = useShiftGuard(open.map(id));
+  // The mark too: a question written again under the finger is another one.
+  const guard = useShiftGuard(open.map((question) => `${id(question)}/${question.mark}`));
   const [said, setSaid] = useState('');
   return (
     <>

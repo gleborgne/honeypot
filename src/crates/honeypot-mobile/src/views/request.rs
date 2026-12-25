@@ -9,13 +9,16 @@ use honeypot_client::{
 use honeypot_core::RequestId;
 use honeypot_core::answered::{AnsweredBy, AnsweredOutcome, AnsweredRequest};
 use honeypot_i18n::{tr, trf};
+use honeypot_view::team::team_ask;
 use honeypot_view::viewmodel::{quick_review, relative_when};
 use jiff::Timestamp;
 
 use super::logbook::report_view;
 use super::task::result_of;
 use super::waiting_code::WaitingCode;
-use super::{accept, board, effects, labelled, permission, review as guided, task};
+use super::{
+    accept, board, effects, labelled, permission, review as guided, same_question, task, team,
+};
 use crate::caller::Pc;
 use crate::dto::{
     AnswerBody, AnswerKind, Choice, Confirm, DiffView, FactKind, PlanPart, QuestionPart,
@@ -152,8 +155,20 @@ pub(crate) fn answer(pc: &Pc<'_>, id: &RequestId, body: AnswerBody) -> Answer<()
         AnswerKind::Skip => Reply::Skip.into(),
         AnswerKind::Abort => Reply::Abort.into(),
     };
+    if body.kind == AnswerKind::Reply && matches!(decision.body, DecisionBody::Question { .. }) {
+        same_question::answer_document(pc, &decision, &words)?;
+    }
     pc.answer_from(&pc.device, id, request)
         .map_err(|error| taken(pc, id, error))
+}
+
+/// The answer a document got, given to the agent that asks the same in the conversation. One that
+/// no longer waits has read it already.
+pub(super) fn reply(pc: &Pc<'_>, id: &RequestId, words: String) -> Answer<()> {
+    match pc.answer_from(&pc.device, id, Reply::Reply(words).into()) {
+        Err(error) if !is_gone(&error) => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 /// The changes the request is about: those of its own run, with the revision they were read at.
@@ -187,17 +202,20 @@ pub(super) fn unknown_or_answered(pc: &Pc<'_>, id: &RequestId) -> Refusal {
 
 /// The refusal of the service to an answer; someone else may have been faster.
 pub(super) fn taken(pc: &Pc<'_>, id: &RequestId, error: ClientError) -> Refusal {
-    let gone = match &error {
+    if is_gone(&error) {
+        unknown_or_answered(pc, id)
+    } else {
+        error.into()
+    }
+}
+
+fn is_gone(error: &ClientError) -> bool {
+    match error {
         ClientError::NotFound(_) => true,
         ClientError::Api { code, .. } => {
             matches!(code.as_str(), "unknown_request" | "already_answered")
         }
         _ => false,
-    };
-    if gone {
-        unknown_or_answered(pc, id)
-    } else {
-        error.into()
     }
 }
 
@@ -235,6 +253,9 @@ pub(super) fn short_options(pc: &Pc<'_>, decision: &Decision) -> Answer<Vec<Stri
     let DecisionBody::Question { options, .. } = &decision.body else {
         return Ok(Vec::new());
     };
+    if team_ask(&decision.body).is_some() {
+        return Ok(Vec::new());
+    }
     let short = |option: &String| option.chars().count() <= CHARS;
     if options.is_empty() || options.len() > MOST || !options.iter().all(short) {
         return Ok(Vec::new());
@@ -246,7 +267,8 @@ pub(super) fn short_options(pc: &Pc<'_>, decision: &Decision) -> Answer<Vec<Stri
     Ok(if simple { options.clone() } else { Vec::new() })
 }
 
-/// The buttons of a request, main one last.
+/// The buttons of a request, main one last. None for what a team asks: its own screen says what
+/// each choice does.
 pub(super) fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> {
     let choice = |kind, key: &str, needs_text, confirm: Option<Confirm>| Choice {
         kind,
@@ -256,6 +278,9 @@ pub(super) fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> V
         confirm,
         blocked: code.forbids(kind).map(WaitingCode::why),
     };
+    if team_ask(&decision.body).is_some() {
+        return Vec::new();
+    }
     let mut choices = match &decision.body {
         DecisionBody::Permission { .. } => {
             return permission::of(decision, None).map_or_else(Vec::new, |asked| asked.choices());
@@ -301,7 +326,10 @@ pub(super) fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> V
                 }),
             );
             // Like on the PC, the main button follows the advice of the reviewer.
-            if blocked {
+            if team::is_offered(pc, decision) {
+                // Approved by the choice between a team and a single agent.
+                vec![changes]
+            } else if blocked {
                 vec![approve, changes]
             } else {
                 vec![changes, approve]

@@ -29,6 +29,6 @@ result: ReportView | null, plan: PlanPart | null,
  */
 hand_edits: HandEditsPart | null, 
 /**
- * The buttons, main one last. Always at least one.
+ * The buttons, main one last. None for what a team asks ([`RequestCard::team`]).
  */
 choices: Array<Choice>, };

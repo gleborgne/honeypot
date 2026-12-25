@@ -75,6 +75,20 @@ before the service stopped is handled again at the next start.
 - `role_choice(role)` gives the model of a role and why it fell back. The review, the teams and the small jobs
   of the concierge use it. A profile whose tools are limited stays on its own harness.
 
+**Configuration.** None of this adds a key to a recipe or to an agent file
+(`honeypot-config/src/model.rs` is unchanged by it):
+
+| What | Where it is set |
+|---|---|
+| Instructions and model of the reviewer | `agents/reviewer.yaml` (root folder or project), optional. Its permissions, MCP servers, user settings and `fallback` are replaced: it only reads (`honeypot-config/src/review_run.rs`). Without the file, HoneyPot has its own reviewer. |
+| Model of a role | `settings.json` of the data folder, `roles: {chief, developer, reviewer, small_jobs}`, each `{harness, model?, effort?}`; absent or `null`: like the agent. Written by `PUT /roles/{role}` only. `acp` suits no role; `small_jobs` needs a harness that can run the concierge. |
+| Review asked at launch | `agent_review` in the launch or the plan; the projects that last asked for it are kept in `settings.json`. |
+| A team | `waits_for` and `files` on the items of a `plan` document. The agents of a team are `seats` of the frozen configuration of the run, never written in a recipe. |
+
+The reviewer chosen is: the model asked for in the request, else the role, else the agent file, else
+HoneyPot's own reviewer on the harness that did the work
+(`honeypot-service/src/api/agent_review/choice.rs`).
+
 **E. A team from a plan** (added after the phases).
 
 - The items of a plan may say `waits_for` (ids) and `files` (paths or globs). `honeypot-core/src/team_plan.rs`

@@ -41,7 +41,7 @@ pub fn short_name(model: &RoleModel) -> String {
     parts(model).join(" ")
 }
 
-/// "The Codex account has no quota left: like the agent for now."
+/// "The Codex account has no quota left: the agent's own model is used for now."
 pub fn fallback_words(fallback: &RoleFallback) -> String {
     let harness = harness_name(fallback.wanted.harness);
     trf(fallback.key(), &[("harness", harness)])

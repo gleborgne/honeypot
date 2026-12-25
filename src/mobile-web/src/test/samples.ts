@@ -33,6 +33,7 @@ export const permissionCard: RequestCard = {
   overdue: false,
   quick: false,
   held: null,
+  team: null,
 };
 
 export const questionCard: RequestCard = {
@@ -234,6 +235,8 @@ export const task: TaskView = {
   agents: [{ name: 'builder', does: 'Writing CSS, 2 min', working: true, circles: false }],
   documents: [{ name: 'plan.md', title: 'The plan' }],
   points: null,
+  agent_review: null,
+  team: null,
   description: 'A clearer pricing page.',
   can_write: true,
   can_start: true,
@@ -286,8 +289,8 @@ export const chat: ChatView = {
 
 export const newTaskChoices: NewTaskChoices = {
   projects: [
-    { id: 'p1', name: 'website', runners: [{ id: 'flow', name: 'Build and review', description: 'Two agents.', confirm: null, revision: 'rev-1' }] },
-    { id: 'p2', name: 'empty', runners: [] },
+    { id: 'p1', name: 'website', runners: [{ id: 'flow', name: 'Build and review', description: 'Two agents.', confirm: null, revision: 'rev-1' }], agent_review: null },
+    { id: 'p2', name: 'empty', runners: [], agent_review: null },
   ],
 };
 
@@ -309,6 +312,7 @@ export const diff: DiffView = {
 };
 
 export const asked: QuestionView = {
+  mark: 'mark-1',
   document: 'plan.md',
   id: 'q1',
   title: 'To decide',
@@ -359,6 +363,7 @@ export const oldDocument: DocumentView = {
 };
 
 export const compared: CompareView = {
+  version: 2,
   document: 'The plan',
   text: 'Version 2, compared with version 1',
   title: 'What changed',

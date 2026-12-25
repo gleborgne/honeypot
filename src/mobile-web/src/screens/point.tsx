@@ -210,7 +210,7 @@ export function Point({ id, point }: { id: string; point: number }) {
   const read = useResource(`point:${id}:${point}`, () => api.point(id, point));
   const judge = async (good: boolean, note: Written | null, key: string) => {
     const text = note?.text.trim() ?? '';
-    const body = { key, good, note: text === '' ? null : text, keep: note?.keep ?? null, images: note?.images ?? [], seen: null };
+    const body = { key, good, note: text === '' ? null : text, keep: note?.keep ?? null, images: note?.images ?? [], seen: null, request: null };
     sayDone(id, await api.judgePoint(id, point, body));
   };
   return (
@@ -219,7 +219,7 @@ export function Point({ id, point }: { id: string; point: number }) {
       point={read}
       run={async (_, gesture, key) => {
         if (gesture === 'good') return judge(true, null, key);
-        const done = await api.actPoint(id, point, { key, gesture });
+        const done = await api.actPoint(id, point, { key, gesture, request: null });
         sayDone(id, done);
         // A deleted point has no page left.
         if (gesture === 'delete') go(href('tasks', id, 'points'), true);

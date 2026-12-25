@@ -8,8 +8,9 @@ use serde_json::Value;
 
 use crate::caller::{Body, Caller, Keyed, Names};
 use crate::dto::{
-    ActPointBody, EditPointBody, JudgePointBody, NewPointBody, PointBandAnswer, PointPageView,
-    PointUndoCall, PointsToTaskBody, PointsView, SendPointsBody, SharePointBody, ToCheckView,
+    ActPointBody, EditPointBody, JudgePointBody, NewPointBody, PointBandAnswer, PointBandBody,
+    PointPageView, PointUndoCall, PointsToTaskBody, PointsView, SendPointsBody, SharePointBody,
+    ToCheckView,
 };
 use crate::refusal::{Answer, Refusal};
 use crate::routes::Phone;
@@ -21,7 +22,7 @@ pub(crate) fn routes() -> Router<Phone> {
         .route("/api/tasks/{id}/points/undo", post(undo))
         .route("/api/tasks/{id}/points/send", post(send))
         .route("/api/tasks/{id}/points/task", post(to_task))
-        .route("/api/tasks/{id}/points/band/{ids}", get(band))
+        .route("/api/tasks/{id}/points/band", post(band))
         .route("/api/tasks/{id}/points/{point}", get(page))
         .route("/api/tasks/{id}/points/{point}/act", post(act))
         .route("/api/tasks/{id}/points/{point}/edit", post(edit))
@@ -73,9 +74,14 @@ async fn private_page(caller: Caller, Names([id, point]): Names<2>) -> Answer<Js
     view.await.map(Json)
 }
 
-async fn band(caller: Caller, Names([id, ids]): Names<2>) -> Answer<Json<PointBandAnswer>> {
+/// Changes nothing. In a body: as many points as there are, which an address could not hold.
+async fn band(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<PointBandBody>,
+) -> Answer<Json<PointBandAnswer>> {
     let id = id.as_str().into();
-    let band = caller.ask(move |pc| points::band(pc, &id, &ids));
+    let band = caller.ask(move |pc| points::band(pc, &id, &body.ids));
     band.await.map(Json)
 }
 
@@ -116,7 +122,7 @@ async fn act(
     let (id, point) = (id.as_str().into(), point_of(&point)?);
     caller
         .act_once(&what, &print, &key, move |pc| {
-            writes::act(pc, &id, point, body.gesture)
+            writes::act(pc, &id, point, body)
         })
         .await
         .map(Json)

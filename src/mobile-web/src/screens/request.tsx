@@ -12,7 +12,7 @@ import { useWords } from '../i18n/strings';
 import { draft, edit } from '../state/draft';
 import { answerLost, codeChanged, mayHaveAnswered } from '../state/request-memory';
 import { refresh, useResource } from '../state/resource';
-import { go, href } from '../state/router';
+import { go, href, requestHref } from '../state/router';
 import { useStore } from '../state/store';
 import { confirmSpec } from '../ui/confirm-answer';
 import { Button, ButtonLink, IconLink, Notice } from '../ui/controls';
@@ -24,6 +24,7 @@ import { failure } from './failure';
 import { Report } from './logbook';
 import { HandEdits, Permission, Plan, Question, Review } from './request-parts';
 import { ReviewSummary } from './review';
+import { CodeMoved } from './review-shared';
 
 /** The order "Handle all" goes through, kept while the Board changes under it. */
 let queue: string[] = [];
@@ -191,6 +192,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
             {review ? <Review part={review} request={id} /> : null}
             {edits ? <HandEdits part={edits} /> : null}
             {plan ? <Plan part={plan} /> : null}
+            {card.team ? <ButtonLink to={requestHref(card)}>{t('team.offered')}</ButtonLink> : null}
             {wantsText && open ? (
               <label className="labelled">
                 {t(question ? (question.options.length ? 'request.own_words' : 'request.your_answer') : 'request.message')}
@@ -232,16 +234,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
               </Notice>
             ) : null}
             {changed ? (
-              <>
-                <Notice tone="danger" icon="triangle-alert">
-                  {t('request.code_changed')}
-                </Notice>
-                <a className="row-card" href={href('requests', id, 'diff')}>
-                  <Icon name="file-text" />
-                  <span className="grow">{t('task.changes')}</span>
-                  <Icon name="chevron-right" size={18} />
-                </a>
-              </>
+              <CodeMoved id={id} />
             ) : null}
             <div className="buttons">
               {view.choices.map((choice) => (
@@ -277,6 +270,12 @@ export function Request({ id }: { id: string }) {
   useEffect(() => {
     document.querySelector('[data-scroll]')?.scrollTo?.(0, 0);
   }, [id]);
+
+  // What a team asks is answered on its own screens: here there would be no button.
+  const team = request.data?.card.team && request.data.choices.length === 0 ? requestHref(request.data.card) : null;
+  useEffect(() => {
+    if (team !== null && gone === null) go(team, true);
+  }, [team, gone]);
 
   // A guided review has screens of its own, in the same queue.
   if (request.data?.guided) {

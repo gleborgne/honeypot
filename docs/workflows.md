@@ -43,6 +43,18 @@ your feedback. Approval completes the run because review is the last step.
 These examples use the [example agents](../src/examples/root/agents/). Check the CLI and
 model for each agent and any step overrides before using them with your own accounts.
 
+## A second opinion and teams
+
+When the work is ready, **Ask for a review** has another agent read it before you do. It changes
+no file, and you choose what gets fixed. You can also ask for it when you launch a task. An agent
+file named `reviewer` gives it your instructions; without one, HoneyPot uses its own.
+
+**Configuration → Team** sets the harness, model and effort of each role: supervisor, developers,
+reviewer and small jobs.
+
+When a plan has parts that can move at the same time, HoneyPot offers one agent for each. Nothing
+starts until you accept.
+
 ## Where agents work
 
 Choose a separate Git worktree to keep your checkout available, or choose **Current branch**

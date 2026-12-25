@@ -138,17 +138,18 @@ function Rest({ rest, request }: { rest: GuidedRest; request: string }) {
   );
 }
 
-function Body({ id, view, request, gone, next, fresh }: {
+function Body({ id, view, request, gone, next, fresh, changed }: {
   id: string;
   view: GuidedView;
   request: RequestView;
   gone: string | null;
   next: string | undefined;
   fresh: boolean;
+  changed: boolean;
 }) {
   const { t } = useWords();
   const said = useSaid(view.card.task);
-  const answer = useAnswer(id, view, fresh);
+  const answer = useAnswer(id, view, fresh, changed);
   const elsewhere = answer.done ? null : gone;
   const nextLink = (
     <ButtonLink tone="primary" to={next ? href('requests', next) : '#/'}>
@@ -249,7 +250,7 @@ export function ReviewSummary({ id, request, gone, next, position }: {
       }
     >
       {review.data ? (
-        <Body id={id} view={review.data} request={request} gone={gone} next={next} fresh={review.fresh} />
+        <Body id={id} view={review.data} request={request} gone={gone} next={next} fresh={review.fresh} changed={review.changed} />
       ) : (
         <Reviewed review={review}>{() => null}</Reviewed>
       )}

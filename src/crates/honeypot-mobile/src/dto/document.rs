@@ -79,6 +79,8 @@ pub struct ToDecideView {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct CompareView {
+    /// The newest version: the one compared here.
+    pub version: u32,
     /// The title of the document.
     pub document: String,
     /// "Version 3, compared with version 2, your last reading".
@@ -94,6 +96,8 @@ pub struct CompareView {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct ExplainedView {
+    /// The version it speaks of. Another one than [`CompareView::version`]: written meanwhile.
+    pub version: u32,
     /// Takes the place of [`CompareView::detail`].
     pub detail: String,
     /// `None`: it is off, or has nothing to say.

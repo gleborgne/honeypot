@@ -43,8 +43,8 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/requests/{id}/review` | → `GuidedView`, the guided review, when `RequestView.guided` |
 | `GET /api/requests/{id}/review/diff/{what}` | → `DiffView`, what one request (its point) or one part (`core`, `tests`, `generated`) changed |
 | `POST /api/requests/{id}/review/draft` | `GuidedDraftBody` → `GuidedSaved`, keeps the message of the corrections in the draft of the review |
-| `POST /api/requests/{id}/review/approve` | `GuidedApproveBody` → `GuidedAnswer` (`done` or `refused` with its ways out) |
-| `POST /api/requests/{id}/review/corrections` | `GuidedCorrectionsBody` → `GuidedAnswer` |
+| `POST /api/requests/{id}/review/approve` | `GuidedApproveBody` → `GuidedAnswer` (`done` or `refused` with its ways out); `seen` and `documents` are those that were shown |
+| `POST /api/requests/{id}/review/corrections` | `GuidedCorrectionsBody` → `GuidedAnswer`, the same |
 | `GET /api/tasks/{id}` | → `TaskView` |
 | `POST /api/tasks/{id}/opened` | → 204, what is new in this task was seen |
 | `GET /api/tasks/{id}/branches` | → `BranchesView`, what git says of the task; apart, because git is slow |
@@ -53,24 +53,34 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/documents/{name}` | → `DocumentView`, its newest version |
 | `GET /api/tasks/{id}/documents/{name}/versions/{version}` | → `DocumentView`, that version: no question, no gesture |
 | `POST /api/tasks/{id}/documents/{name}/read/{version}` | → 204, someone read this version |
-| `GET /api/tasks/{id}/documents/{name}/compare/{version}` | → `CompareView`, what changed from that version to the newest |
-| `POST /api/tasks/{id}/documents/{name}/explain/{version}` | → `ExplainedView`, the same in the words of the concierge |
-| `POST /api/tasks/{id}/documents/{name}/questions/{question}/answer` | `QuestionAnswerBody` (`option` or `text`) → 204 |
+| `GET /api/tasks/{id}/documents/{name}/compare/{version}` | → `CompareView`, what changed from that version to the newest, whose number is `version` |
+| `POST /api/tasks/{id}/documents/{name}/explain/{version}` | → `ExplainedView`, the same in the words of the concierge; about `version` only |
+| `POST /api/tasks/{id}/documents/{name}/questions/{question}/answer` | `QuestionAnswerBody` (`option` or `text`, and the `mark` of the question that was shown) → 204; 409 `question_changed` when it is another one now |
 | `POST /api/tasks/{id}/documents/{name}/react` | `ReactBody` → `ReactedView`, a note, a question, a remark or a point about a passage |
 | `POST /api/tasks/{id}/reactions/undo` | `MadeView` → 204, takes that back |
 | `GET /api/points` | → `ToCheckView`, the points to check across the tasks |
 | `GET /api/tasks/{id}/points` | → `PointsView`, the points of a task by group, the private ones apart |
 | `POST /api/tasks/{id}/points` | `NewPointBody` → `PointDoneView`, notes a point, shared or private |
 | `GET /api/tasks/{id}/points/{point}` | → `PointPageView`, one point with its rounds; `{point}` is its id, not its number |
-| `POST /api/tasks/{id}/points/{point}/judge` | `JudgePointBody` → `PointDoneView`, "good" or "to do again" |
-| `POST /api/tasks/{id}/points/{point}/act` | `ActPointBody` → `PointDoneView`, drop, restore, delete |
+| `POST /api/tasks/{id}/points/{point}/judge` | `JudgePointBody` → `PointDoneView`, "good" or "to do again"; `request`: the review its button is on |
+| `POST /api/tasks/{id}/points/{point}/act` | `ActPointBody` → `PointDoneView`, drop, restore, delete; `request`: the same |
 | `POST /api/tasks/{id}/points/{point}/edit` | `EditPointBody` → 204 |
-| `GET /api/tasks/{id}/points/band/{ids}` | → `PointBandAnswer`, what the button says for the ticked points (`ids` joined by `-`) |
+| `POST /api/tasks/{id}/points/band` | `PointBandBody` → `PointBandAnswer`, what the button says for the ticked points; writes nothing, and is a `POST` because the ids have no limit |
 | `POST /api/tasks/{id}/points/send` | `SendPointsBody` → `PointDoneView` |
 | `POST /api/tasks/{id}/points/task` | `PointsToTaskBody` → `PointsMovedView`, a new task with these points |
 | `POST /api/tasks/{id}/points/undo` | `PointUndoCall` → 204 |
 | `GET /api/tasks/{id}/private-points/{point}` | → `PointPageView`, a private point of this task |
 | `POST /api/tasks/{id}/private-points/{point}/share`, `…/edit`, `…/delete` | Shares it (`PointDoneView`), rewrites or deletes it (204) |
+| `GET /api/tasks/{id}/review` | → `AgentReviewView`, the review by an agent: its form, that it runs, why it failed, or its remarks |
+| `POST /api/tasks/{id}/review` | `StartReviewBody` → `Said`; `model` `null`: the advised one |
+| `POST /api/tasks/{id}/review/stop` | `StopReviewBody` → `Said` |
+| `POST /api/tasks/{id}/review/remarks` | `DecideRemarksBody` (`fix`, `keep` or `dismiss`) → `Said` |
+| `GET /api/tasks/{id}/review/code/{remark}` | → `RemarkCodeView`, the code a remark is about; `{remark}` is its number, never a path |
+| `GET /api/tasks/{id}/team` | → `TeamPageView`, the offer of a team, or its agents and what they ask |
+| `POST /api/tasks/{id}/team` | `AnswerTeamBody` → `Said`, a team or a single agent, for the version of the plan that was shown |
+| `POST /api/tasks/{id}/team/agents/{agent}` | `ChooseForAgentBody` → `Said`, what to do of an agent that failed |
+| `GET /api/tasks/{id}/versions/{which}` | → `VersionsPageView`, two versions of a file. `{which}`: the request that asks to choose, or `shared-<n>`, the nth file of `TeamDetailView.shared`, read only |
+| `POST /api/tasks/{id}/versions/{which}` | `SettleVersionsBody` (`left`, `right` or `say`) → `Said` |
 | `GET /api/tasks/{id}/diff` | → `DiffView` |
 | `POST /api/tasks/{id}/control` | `ControlBody` → 204 |
 | `GET /api/tasks/{id}/runners` | → `RunnerChoice[]`, what can start this task |
@@ -143,6 +153,13 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
   the request that waits for the same answer and answers it too. The phone never names it.
 - The Markdown of a document is sent with its links already sorted: the web, another document of the same task, and
   nothing else. The page never draws the HTML it holds.
+- A phone names neither a file, a repository nor a run of its own: the gateway finds them again from the task. What it
+  sends back (`review`, `run`, `request`, `version`) is only compared with what is there: 409 `state_changed`, or
+  `already_answered` when somebody chose first. Another task, another request: 404.
+- The two versions of a file are cut at 2,000 lines of 500 characters, and the page says so. Uniting them on the PC has no
+  route here: `ui.team.compare.unite.on_phone` says it when nobody leads the team.
+- Other refusals of a review and of a team: 400 `not_a_choice` (a model, a scope or a choice that is not offered), 400
+  `words_needed`, 409 `place_gone` (the code of a remark is no longer in the changes).
 - Never in an answer: a path of the PC outside the text written by agents, the token of the local API. The gateway
   asks the service which folders the PC has (`GET /folders`), at most once a call, and leaves only the last name of a
   path in one of them; a path with a drive letter or on another machine is always cut. `/home/v1/users` stays whole
@@ -182,7 +199,7 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   - A passage is selected with the selection of the phone itself, or picked in a list ("React to a passage"). Then come
     the gestures, and a sheet to write in. What was written stays when the sheet closes or the sending fails, and the
     same `key` is sent again. It can be taken back for 8 s, unless it already left.
-  - The concierge is asked to explain a comparison once, when it opens, and to tell what happened only by a button.
+  - The concierge is asked to explain a comparison once for each version compared, and to tell what happened only by a button.
 - `#/tasks/<id>/points`: the points of a task by group, the private ones last. `…/points/<id>`: one point;
   `…/points/private/<id>`: a private one. `#/only/points_to_check`: the points to check, task by task.
   - The words, the groups and the counts are those of `honeypot_view::points`, as on the PC.
@@ -199,6 +216,20 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
     `EditPointBody` names the pictures of the old text that stay (none named: all). A picture that only a private point
     showed is deleted with the point, or when removed from it. A refused or cut sending writes nothing and the page
     keeps the text and the photos. The list of points and the note take the larger request body.
+- `#/tasks/<id>/review`: the review by an agent, `…/review/ask`: its form, `…/review/code/<n>`: the code of a remark.
+  The words are those of `honeypot_view::agent_review` (`agent_review/phone.rs` for what only the phone shows).
+  - `DecideView` has one text per number of ticked remarks: the page takes the one at that place and counts nothing else.
+    The ticks stay while the reader goes to the code and comes back.
+  - One dark button: "Have 2 remarks fixed", or "Review it yourself" when none is ticked.
+  - The option of a new task is that of the project (`ProjectChoice.agent_review`). A task that exists is started without
+    the question: `agent_review` is `null`: no review is asked, and the choice kept for the project stays.
+- `#/tasks/<id>/team`: the offer, then the agents by group. `…/versions/<which>`: two versions of a file.
+  The words are those of `honeypot_view::team` (`team/phone.rs`).
+  - A request of a team opens there (`RequestCard.team`), never on its own page: each choice needs the line that says what
+    it does. The models are changed on the PC only.
+  - An agent opens the thread of the task.
+  - The versions are read only while one of their two agents works. "Say what to keep" needs a supervisor.
+  - `views/tests/said_alike.rs` compares the sentences of the Board, the list and the task with those of the PC.
 - Amber, and "your turn", only when nothing goes on without the human. A request or a question that does not hold up the work is
   "to decide", without amber.
 - The visit is one for all the screens of the person. The page says `present` when it comes on screen, then every
@@ -225,6 +256,12 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
 - Code: an answer to a review, or to a question of the recipe, sends back the `seen` it was shown. The engine compares
   it while it holds the answer, and also checks that the run still waits at that gate: otherwise 409 `code_changed`.
   Changes that cannot be read cannot be approved.
+- An answer carries what was on the screen, never what was read since: the page remembers the first `seen` and the first
+  `documents` it showed of a review, and changes them only when the person opens the changes again or says to send anyway.
+  The `mark` of a question is the one of the text that was being answered.
+- A question of a document and one of the conversation are the same only when an agent asked it there
+  (`views/same_question.rs`). A review, a permission, a failure or a gate of the recipe never takes the words given to
+  a document.
 - An answer to a gate and an agent of the run that goes back to work exclude each other: whichever comes second sees
   what the first one did.
 - Changes the person made by hand are listed in the review. When a refusal puts them aside, it needs `confirmed`: all
@@ -294,7 +331,9 @@ npm run dev       # page alone, talks to the gateway of `cargo run -p honeypot-m
 
 The demo takes the name of a review case, to see the states that are rare: `… --example demo -- review-held`,
 or for the guided review `review-guide`, `-redo`, `-corrections`, `-approve`, `-mixed`, `-no-points`, `-again`,
-`-gone`. `HONEYPOT_DEMO_PORT` takes another port than 7431.
+`-gone`. For the review by an agent: `agent-review-ask`, `-running`, `-done`, `-failed`, `-nothing`, `-handled`,
+`-fallback`. For a team: `team-proposal`, `team`, `team-failed`, `team-supervisor`, `team-versions`, `team-alone`,
+`team-over`, `team-none`. The task is `t-intervenants`. `HONEYPOT_DEMO_PORT` takes another port than 7431.
 
 `honeypot-mobile` embeds `src/mobile-web/dist/`. Without it, Cargo still builds and tests everything and the
 phone sees "page not built"; the release scripts build it first and stop if it is missing.

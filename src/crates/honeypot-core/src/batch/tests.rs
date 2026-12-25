@@ -562,6 +562,7 @@ fn the_points_sent_with_a_launch_are_what_was_asked() {
         replaces: None,
         place: None,
         came_from: None,
+        remark: None,
     };
     task.add(2, point("Not sent"));
     task.add(2, point("Bigger title"));
@@ -604,6 +605,7 @@ fn the_points_sent_to_an_agent_are_what_was_asked() {
             replaces: None,
             place: None,
             came_from: None,
+            remark: None,
         };
         task.add(2, point);
     }

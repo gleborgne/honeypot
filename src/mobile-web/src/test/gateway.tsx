@@ -32,7 +32,7 @@ export interface Sent {
   readonly headers?: Record<string, string>;
 }
 
-/** A route answers with data, `[status, body]` for a refusal, or `'offline'`. */
+/** A route answers with data (or a function of the body that gives it), `[status, body]` for a refusal, or `'offline'`. */
 export type Route = unknown;
 
 export function gateway(routes: Record<string, Route>): Sent[] {
@@ -45,7 +45,7 @@ export function gateway(routes: Record<string, Route>): Sent[] {
     Object.defineProperty(call, 'headers', { value: init.headers ?? {} });
     sent.push(call);
     const found = routes[`${method} ${path}`];
-    const answer = typeof found === 'function' ? (found as () => unknown)() : found;
+    const answer = typeof found === 'function' ? (found as (body: unknown) => unknown)(call.body) : found;
     if (answer === 'offline') throw new TypeError('network');
     if (answer === undefined) {
       return method === 'POST'

@@ -6,6 +6,10 @@ import type { ComparedView } from "./ComparedView";
  */
 export type CompareView = { 
 /**
+ * The newest version: the one compared here.
+ */
+version: number, 
+/**
  * The title of the document.
  */
 document: string, 

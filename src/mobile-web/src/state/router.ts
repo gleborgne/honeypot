@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import type { FilterView } from '../api/types/FilterView';
+import type { RequestCard } from '../api/types/RequestCard';
 
 export type Route =
   | { name: 'board'; only?: FilterView }
@@ -21,6 +22,14 @@ export type Route =
   | { name: 'points'; id: string }
   | { name: 'point'; id: string; point: number }
   | { name: 'private-point'; id: string; point: string }
+  /** The review of a task by an agent, and the form that asks for it. */
+  | { name: 'agent-review'; id: string }
+  | { name: 'ask-review'; id: string }
+  /** The code one of its remarks is about. */
+  | { name: 'remark-code'; id: string; remark: string }
+  /** The team of agents of a task, and two versions of one of its files. */
+  | { name: 'team'; id: string }
+  | { name: 'versions'; id: string; which: string }
   | { name: 'chats' }
   | { name: 'chat'; id: string }
   | { name: 'new-chat' }
@@ -58,6 +67,13 @@ export function parseRoute(hash: string): Route {
   }
   if (head === 'tasks' && id) {
     if (sub === 'diff') return { name: 'diff', id };
+    if (sub === 'team') return { name: 'team', id };
+    if (sub === 'versions' && rest) return { name: 'versions', id, which: rest };
+    if (sub === 'review') {
+      if (rest === 'ask') return { name: 'ask-review', id };
+      if (rest === 'code' && part) return { name: 'remark-code', id, remark: part };
+      return { name: 'agent-review', id };
+    }
     if (sub === 'points') {
       if (rest === 'private' && part) return { name: 'private-point', id, point: part };
       if (/^[1-9]\d{0,8}$/.test(rest ?? '')) return { name: 'point', id, point: Number(rest) };
@@ -81,6 +97,13 @@ export function parseRoute(hash: string): Route {
 
 export function href(...parts: string[]): string {
   return `#/${parts.map(encodeURIComponent).join('/')}`;
+}
+
+/** Where a request is answered: a team has its own screens. */
+export function requestHref(card: RequestCard): string {
+  if (card.team === 'team') return href('tasks', card.task, 'team');
+  if (card.team === 'versions') return href('tasks', card.task, 'versions', card.id);
+  return href('requests', card.id);
 }
 
 /** A document of a task; `version` null: the newest one. */

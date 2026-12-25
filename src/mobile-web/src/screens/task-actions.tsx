@@ -114,7 +114,7 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
       try {
         // The project on screen: the runners may already be those of another one.
         const { id, revision } = runner;
-        await api.startTask(task.id, { key: kept.key, runner: id, revision, project: task.project_id, confirmed, points: [] });
+        await api.startTask(task.id, { key: kept.key, runner: id, revision, project: task.project_id, confirmed, points: [], agent_review: null });
       } catch (error) {
         if (error instanceof ApiError) keys.current.delete(name);
         throw error;

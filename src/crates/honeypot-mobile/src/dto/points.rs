@@ -421,6 +421,9 @@ pub struct JudgePointBody {
     /// The code on the screen, from a guided review: what was judged.
     #[serde(default)]
     pub seen: Option<String>,
+    /// The guided review the button is on. `None`: the page of the point.
+    #[serde(default)]
+    pub request: Option<String>,
 }
 
 /// `POST …/points/{point}/act`: a gesture without words.
@@ -430,6 +433,9 @@ pub struct JudgePointBody {
 pub struct ActPointBody {
     pub key: String,
     pub gesture: PointGestureKind,
+    /// The guided review the button is on. `None`: the page of the point.
+    #[serde(default)]
+    pub request: Option<String>,
 }
 
 /// `POST …/points/{point}/edit` and `POST …/private-points/{point}/edit`.
@@ -503,7 +509,16 @@ pub struct PointBandView {
     pub to_task: Option<PointToTaskView>,
 }
 
-/// `GET …/points/band/{ids}`, the ids joined with `-`.
+/// `POST …/points/band`: the points ticked on the phone.
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PointBandBody {
+    #[ts(type = "number[]")]
+    pub ids: Vec<u64>,
+}
+
+/// `POST …/points/band`.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct PointBandAnswer {

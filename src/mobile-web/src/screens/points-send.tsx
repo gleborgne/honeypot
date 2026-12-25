@@ -106,7 +106,7 @@ export function SendBand({ task, band, stale, sent }: {
         const { id, revision } = runner;
         const own = confirmed ? (confirmedKeys.current.get(key) ?? newKey()) : key;
         if (confirmed) confirmedKeys.current.set(key, own);
-        await api.startTask(task, { key: own, runner: id, revision, project, confirmed, points: band.ids });
+        await api.startTask(task, { key: own, runner: id, revision, project, confirmed, points: band.ids, agent_review: null });
       };
       try {
         await confirmedStart(runner.confirm, (confirm, why) => ask(startSpec(words, confirm, why, runner.name)), post);

@@ -13,7 +13,7 @@ import { useWords } from '../i18n/strings';
 import { boardLook, chooseLook } from '../state/board-look';
 import { useKeptFocus } from '../state/kept-focus';
 import { useResource } from '../state/resource';
-import { href } from '../state/router';
+import { href, requestHref } from '../state/router';
 import { useStore } from '../state/store';
 import { Empty, IconButton, IconLink } from '../ui/controls';
 import { Fold } from '../ui/fold';
@@ -60,7 +60,7 @@ function YourCard({ one: { row, card }, fresh, guard }: { one: Mine; fresh: bool
   const here = card !== null && answersHere(card);
   return (
     <article className="card waiting gl-card">
-      <a className="gl-enter" href={row ? href('tasks', row.id) : href('requests', card?.id ?? '')}>
+      <a className="gl-enter" href={row ? href('tasks', row.id) : card ? requestHref(card) : '#/'}>
         <CardHead mark="yours" title={row?.title ?? card?.task_title ?? ''} when={row?.when ?? card?.since ?? ''} isNew={row?.is_new ?? false} />
         <Sentence text={sentence} mood="plain" whole />
       </a>
@@ -68,7 +68,7 @@ function YourCard({ one: { row, card }, fresh, guard }: { one: Mine; fresh: bool
       {here && card.command && !sentence.includes(card.command) ? <code className="command">{card.command}</code> : null}
       {card?.held ? <span className="gl-small gl-mood-alert">{card.held}</span> : null}
       {here ? <QuickAnswers card={card} fresh={fresh} guard={guard} /> : null}
-      {card && !here ? <SeeRequest id={card.id} /> : null}
+      {card && !here ? <SeeRequest card={card} /> : null}
       {row?.more ? <span className="gl-small">{row.more}</span> : null}
     </article>
   );

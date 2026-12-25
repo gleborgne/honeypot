@@ -31,7 +31,12 @@ const LOOK: Record<GestureKind, IconName> = {
 interface Writing {
   gesture: GestureView;
   passage: Passage;
+  /** The version the passage was chosen in: a newer one may come while the words are written. */
+  version: number;
 }
+
+/** What was typed is about one passage, for one gesture: it never shows up under another. */
+const draftOf = ({ gesture, passage, version }: Writing) => JSON.stringify([gesture.kind, version, passage.quote]);
 
 /** The one that waits for a word: a question. The others may go without. */
 const needsWords = (kind: GestureKind) => kind === 'ask';
@@ -75,7 +80,8 @@ export function Gestures({ task, name, version, gestures, box, choosing, chosen 
   const online = useOnline();
   const { passage, clear } = usePassage(box, gestures.length > 0);
   const [writing, setWriting] = useState<Writing | null>(null);
-  const [text, setText] = useState('');
+  const [texts, setTexts] = useState<Readonly<Record<string, string>>>({});
+  const typed = (about: Writing) => texts[draftOf(about)] ?? '';
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<ReactedView | { undone: string } | null>(null);
@@ -105,8 +111,9 @@ export function Gestures({ task, name, version, gestures, box, choosing, chosen 
     byList.current = false;
   }, [passage]);
 
-  const send = async ({ gesture, passage }: Writing) => {
-    const body = { kind: gesture.kind, version, quote: passage.quote, text: text.trim() };
+  const send = async (about: Writing) => {
+    const { gesture, passage, version } = about;
+    const body = { kind: gesture.kind, version, quote: passage.quote, text: typed(about).trim() };
     const of = JSON.stringify(body);
     if (key.current.of !== of) key.current = { of, key: newKey() };
     setBusy(true);
@@ -115,7 +122,7 @@ export function Gestures({ task, name, version, gestures, box, choosing, chosen 
       setDone(await api.react(task, name, { key: key.current.key, ...body }));
       key.current = { of: '', key: '' };
       setWriting(null);
-      setText('');
+      setTexts(({ [draftOf(about)]: _sent, ...others }) => others);
       clear();
     } catch (error) {
       setProblem(failure(words, error as Error, true));
@@ -164,7 +171,7 @@ export function Gestures({ task, name, version, gestures, box, choosing, chosen 
               disabled={!online}
               onClick={() => {
                 setProblem(null);
-                setWriting({ gesture, passage });
+                setWriting({ gesture, passage, version });
               }}
             >
               <Icon name={LOOK[gesture.kind]} size={20} />
@@ -180,9 +187,9 @@ export function Gestures({ task, name, version, gestures, box, choosing, chosen 
         <NewPoint
           task={task}
           words={note}
-          passage={{ document: name, version, quote: writing.passage.quote }}
+          passage={{ document: name, version: writing.version, quote: writing.passage.quote }}
           shared={async (text, key) => {
-            setDone(await api.react(task, name, { key, kind: 'point', version, quote: writing.passage.quote, text }));
+            setDone(await api.react(task, name, { key, kind: 'point', version: writing.version, quote: writing.passage.quote, text }));
             close();
             clear();
           }}
@@ -199,8 +206,8 @@ export function Gestures({ task, name, version, gestures, box, choosing, chosen 
           about={writing.passage.quote}
           placeholder={writing.gesture.placeholder}
           send={writing.gesture.send}
-          text={text}
-          edit={setText}
+          text={typed(writing)}
+          edit={(text) => setTexts((others) => ({ ...others, [draftOf(writing)]: text }))}
           optional={!needsWords(writing.gesture.kind)}
           busy={busy}
           problem={problem}

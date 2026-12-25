@@ -284,7 +284,7 @@ fn waited_key(reason: WaitReason) -> &'static str {
 }
 
 /// What the agent does now, or how it ended.
-fn state_words(view: &TeamView, member: &TeamMember) -> String {
+pub(super) fn state_words(view: &TeamView, member: &TeamMember) -> String {
     let Some(last) = member.spans.last() else {
         return tr("ui.team.lane.not_started");
     };

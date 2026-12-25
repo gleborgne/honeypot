@@ -14,6 +14,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::accounts::AccountRef;
+use crate::agent_review::RemarkRef;
 use crate::answered::DeviceRef;
 use crate::code::CodeStart;
 use crate::session::{ContextUse, SessionSettings};
@@ -146,6 +147,9 @@ pub enum TaskEvent {
         /// The point of the task this one follows that it takes over: see `TaskFollows`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         came_from: Option<u64>,
+        /// The remark of a reviewer it was made from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remark: Option<RemarkRef>,
     },
     /// The human takes back a point nobody took yet. Now `PointChange::Withdrawn`.
     PointRemoved {

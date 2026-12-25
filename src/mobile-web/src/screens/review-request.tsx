@@ -9,6 +9,7 @@ import type { GuidedView } from '../api/types/GuidedView';
 import { useWords } from '../i18n/strings';
 import { draft } from '../state/draft';
 import { sayDone } from '../state/points-done';
+import { shownOf } from '../state/request-memory';
 import { go, href } from '../state/router';
 import { Button, IconButton, Notice } from '../ui/controls';
 import { Icon } from '../ui/icons';
@@ -19,7 +20,7 @@ import { Sheet } from '../ui/sheet';
 import { Place } from '../ui/place';
 import { FormSheet, useSaid, useSend, type Written } from './points-parts';
 import { CodeBlock } from './review-code';
-import { Criterion, Reviewed, backToSummary, reviewHref, useReview } from './review-shared';
+import { CodeMoved, Criterion, Reviewed, backToSummary, reviewHref, useReview } from './review-shared';
 
 function Said({ title, text, icon }: { title: string; text: string; icon?: 'circle-check' }) {
   return (
@@ -84,7 +85,7 @@ function Progress({ page }: { page: GuidedRequest }) {
   );
 }
 
-function Page({ id, view, page, fresh }: { id: string; view: GuidedView; page: GuidedRequest; fresh: boolean }) {
+function Page({ id, view, page, fresh, changed }: { id: string; view: GuidedView; page: GuidedRequest; fresh: boolean; changed: boolean }) {
   const online = useOnline();
   const said = useSaid(view.card.task);
   const { busy, problem, send, forget } = useSend();
@@ -107,7 +108,8 @@ function Page({ id, view, page, fresh }: { id: string; view: GuidedView; page: G
       note: written?.text ?? null,
       keep: written?.keep ?? null,
       images: written?.images ?? [],
-      seen: view.seen,
+      seen: shownOf(id).seen,
+      request: id,
     });
 
   const take = async (button: GuidedButton) => {
@@ -116,8 +118,8 @@ function Page({ id, view, page, fresh }: { id: string; view: GuidedView; page: G
       setKind(button.kind);
       return setOpen('form');
     }
-    const went = await send({ gesture: button.kind, point: page.point, seen: view.seen }, async (key) => {
-      const done = button.kind === 'good' ? await judge(true, null, key) : await api.actPoint(task, page.point, { key, gesture: button.kind });
+    const went = await send({ gesture: button.kind, point: page.point, seen: shownOf(id).seen }, async (key) => {
+      const done = button.kind === 'good' ? await judge(true, null, key) : await api.actPoint(task, page.point, { key, gesture: button.kind, request: id });
       sayDone(task, done);
     });
     if (went && button.kind === 'good') onward();
@@ -125,7 +127,7 @@ function Page({ id, view, page, fresh }: { id: string; view: GuidedView; page: G
 
   const written = async (given: Written) => {
     const went = await send(
-      { judge: given, point: page.point, seen: view.seen },
+      { judge: given, point: page.point, seen: shownOf(id).seen },
       async (key) => sayDone(task, await judge(false, given, key)),
       true,
     );
@@ -148,6 +150,7 @@ function Page({ id, view, page, fresh }: { id: string; view: GuidedView; page: G
             {view.held}
           </Notice>
         ) : null}
+        {changed ? <CodeMoved id={id} /> : null}
         {problem && !open ? (
           <Notice tone="danger" icon="triangle-alert">
             {problem}
@@ -182,7 +185,7 @@ function Menu({ id, view, page }: { id: string; view: GuidedView; page: GuidedRe
   const run = async (button: GuidedButton) => {
     if (button.kind === 'redo' || button.kind === 'complete') return setForm(true);
     const went = await send({ gesture: button.kind, point: page.point }, async (key) =>
-      sayDone(task, await api.actPoint(task, page.point, { key, gesture: button.kind })),
+      sayDone(task, await api.actPoint(task, page.point, { key, gesture: button.kind, request: id })),
     );
     if (went) setShown(false);
   };
@@ -221,7 +224,7 @@ function Menu({ id, view, page }: { id: string; view: GuidedView; page: GuidedRe
             const went = await send(
               { judge: given, point: page.point },
               async (key) =>
-                sayDone(task, await api.judgePoint(task, page.point, { key, good: false, note: given.text, keep: given.keep, images: given.images, seen: view.seen })),
+                sayDone(task, await api.judgePoint(task, page.point, { key, good: false, note: given.text, keep: given.keep, images: given.images, seen: shownOf(id).seen, request: id })),
               true,
             );
             if (!went) return;
@@ -259,7 +262,7 @@ export function ReviewPoint({ id, point }: { id: string; point: number }) {
       }
     >
       {view && page ? (
-        <Page id={id} view={view} page={page} fresh={review.fresh} />
+        <Page id={id} view={view} page={page} fresh={review.fresh} changed={review.changed} />
       ) : (
         <Reviewed review={review}>
           {() => (

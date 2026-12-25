@@ -1,9 +1,12 @@
 //! What a guided review sends: the message being written, the approval with what becomes of the
 //! open points, the corrections. What is said of one request goes by the routes of the points.
 
+use std::collections::BTreeMap;
+
 use honeypot_client::points::DraftSaved;
 use honeypot_client::{ClientError, Decided, DecisionBody};
 use honeypot_core::{OpenChoice, RequestId, ReviewDraft};
+use honeypot_i18n::tr;
 use honeypot_view::review::{self as model, After, Answering, Review, Writing};
 
 use super::request::{self, choices};
@@ -34,18 +37,14 @@ pub(crate) fn draft(pc: &Pc<'_>, id: &RequestId, body: GuidedDraftBody) -> Answe
             conflict: None,
         },
         DraftSaved::Changed(there) => {
-            let mut writing = Writing::default();
-            writing.message = body.message;
-            writing.saved(DraftSaved::Changed(there.clone()));
-            let conflict = writing
-                .conflict()
-                .filter(|_| there.message != writing.message);
+            // An empty message is one too: clearing what another device wrote is asked first.
+            let other = there.message != body.message;
             GuidedSaved {
                 revision: revision(there.revision),
-                conflict: conflict.map(|conflict| GuidedConflict {
-                    text: conflict.text,
-                    take: conflict.take,
-                    keep: conflict.keep,
+                conflict: other.then(|| GuidedConflict {
+                    text: tr("ui.guided.conflict"),
+                    take: tr("ui.guided.conflict.take"),
+                    keep: tr("ui.guided.conflict.keep"),
                     message: there.message,
                 }),
             }
@@ -53,12 +52,18 @@ pub(crate) fn draft(pc: &Pc<'_>, id: &RequestId, body: GuidedDraftBody) -> Answe
     })
 }
 
+/// What was on the screen of the phone: an answer is about that, never about what is read now.
+struct Shown {
+    seen: Option<String>,
+    documents: BTreeMap<String, u32>,
+    draft: u32,
+}
+
 /// What both answers check, and what they are made from.
 struct Given {
     read: Read,
     writing: Writing,
-    seen: Option<String>,
-    revision: u32,
+    shown: Shown,
 }
 
 impl Given {
@@ -67,8 +72,7 @@ impl Given {
         id: &RequestId,
         kind: AnswerKind,
         message: String,
-        seen: Option<String>,
-        revision: u32,
+        shown: Shown,
     ) -> Answer<Self> {
         let read = Read::of(pc, id)?;
         if let Some(why) = read.code.forbids(kind) {
@@ -79,15 +83,14 @@ impl Given {
         Ok(Self {
             read,
             writing,
-            seen,
-            revision,
+            shown,
         })
     }
 
     /// The phone was given a revision: an answer without it is one to nobody knows what.
     fn moved(&self) -> Option<ClientError> {
         let now = self.read.code.revision()?;
-        (self.seen.as_ref() != Some(&now)).then(|| ClientError::Api {
+        (self.shown.seen.as_ref() != Some(&now)).then(|| ClientError::Api {
             code: "code_changed".into(),
             message: String::new(),
         })
@@ -110,8 +113,9 @@ impl Given {
         open: Option<OpenChoice>,
     ) -> honeypot_client::ReviewDecision {
         let mut decision = review.decision(open);
-        decision.words.seen.clone_from(&self.seen);
-        decision.draft = Some(self.revision.into());
+        decision.words.seen.clone_from(&self.shown.seen);
+        decision.documents.clone_from(&self.shown.documents);
+        decision.draft = Some(self.shown.draft.into());
         decision
     }
 
@@ -160,7 +164,7 @@ fn done(after: After, goes_on: Option<PointLinkView>) -> GuidedAnswer {
 fn back_to(read: &Read) -> PointLinkView {
     PointLinkView {
         id: read.decision.task.to_string(),
-        label: honeypot_i18n::tr("ui.points.task.open"),
+        label: tr("ui.points.task.open"),
     }
 }
 
@@ -174,8 +178,11 @@ pub(crate) fn approve(
         id,
         AnswerKind::Approve,
         body.message,
-        body.seen,
-        body.revision,
+        Shown {
+            seen: body.seen,
+            documents: body.documents,
+            draft: body.revision,
+        },
     )?;
     if let Some(error) = given.moved() {
         return given.refusal(pc, Answering::Approve, error);
@@ -185,6 +192,16 @@ pub(crate) fn approve(
         GuidedChoice::NewTask => OpenChoice::NewTask,
         GuidedChoice::Accept => OpenChoice::Accept,
     });
+    // Points settled on the PC meanwhile: sending them back would approve the review instead.
+    let nothing_open =
+        model::open_points_panel(&given.read.review(&given.writing, pc.now)).is_none();
+    if nothing_open && matches!(open, Some(OpenChoice::SendBack | OpenChoice::NewTask)) {
+        let error = ClientError::Api {
+            code: "nothing_open".into(),
+            message: String::new(),
+        };
+        return given.refusal(pc, Answering::Approve, error);
+    }
     // Sending points back is asking for changes.
     let kind = match open {
         Some(OpenChoice::SendBack) => AnswerKind::RequestChanges,
@@ -214,8 +231,11 @@ pub(crate) fn corrections(
         id,
         AnswerKind::RequestChanges,
         body.message,
-        body.seen,
-        body.revision,
+        Shown {
+            seen: body.seen,
+            documents: body.documents,
+            draft: body.revision,
+        },
     )?;
     if let Some(error) = given.moved() {
         return given.refusal(pc, Answering::Corrections, error);

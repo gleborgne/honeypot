@@ -14,7 +14,7 @@ use honeypot_engine::WorkspaceMode;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::executions::{StartBody, add_linked_repos, launch, resolve};
+use super::executions::{PLAN_GONE, StartBody, add_linked_repos, launch, resolve};
 use super::tasks::{TaskPath, TaskView, find_task, unknown_task, view_of};
 use super::{ApiJson, code, preflight, project_id};
 use crate::AppState;
@@ -235,12 +235,7 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
         .filter(|(_, plan)| plan.at <= now)
         .filter_map(|(task, plan)| {
             let record = board.tasks.get(task)?;
-            let mut plan = plan.clone();
-            // Those another run took meanwhile are done with.
-            let waits =
-                |id: &u64| (record.point(*id)).is_some_and(|p| super::points::can_leave(core, p));
-            plan.points.retain(waits);
-            Some((record.main_project()?.clone(), task.clone(), plan))
+            Some((record.main_project()?.clone(), task.clone(), plan.clone()))
         })
         .collect();
     {
@@ -249,7 +244,7 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
                 WorkMode::Worktree => WorkspaceMode::Worktree,
                 WorkMode::CurrentBranch => WorkspaceMode::CurrentBranch,
             };
-            let body = StartBody::new(
+            let mut body = StartBody::new(
                 plan.orchestration.clone(),
                 Some(mode),
                 plan.repos.clone(),
@@ -258,12 +253,19 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
                 plan.code.clone(),
                 plan.agent_review,
             );
+            body.plan = Some(plan.clone());
             match launch(Arc::clone(core), project.clone(), task.clone(), body).await {
                 Ok((id, _, _)) => {
                     tracing::info!(project = %project, task = %task, execution = %id, "planned launch started");
                 }
                 Err(e) if e.code == "task_blocked" => {
                     tracing::debug!(task = %task, code = e.code, "planned launch waits");
+                }
+                // Another plan may have taken its place while this one was tried.
+                Err(e)
+                    if e.code == PLAN_GONE || core.board().scheduled.get(&task) != Some(&plan) =>
+                {
+                    tracing::debug!(task = %task, code = e.code, "planned launch already over");
                 }
                 Err(e) => {
                     tracing::warn!(task = %task, error = %e, "planned launch dropped");

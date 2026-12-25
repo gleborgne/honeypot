@@ -88,7 +88,11 @@ async fn a_new_point_is_shared_or_kept_and_the_band_sends_it() {
     let new = json!({ "key": "n", "text": "A new one" });
     let noted = site.write(path, &pass, new).await.json();
     let id = noted["undo"]["call"]["id"].as_u64().expect("an id");
-    let band = site.read(&format!("{path}/band/{id}"), &pass).await.json();
+    // As many as the list has: an address could not hold them.
+    let many: Vec<u64> = (1_000_000..1_000_200).chain([id]).collect();
+    let body = json!({ "ids": many });
+    let band = site.write(&format!("{path}/band"), &pass, body).await;
+    let band = band.json();
     let way = band["band"]["way"].clone();
     assert_eq!(way["kind"], "agent", "{band}");
     let send = json!({ "key": "s", "ids": [id], "way": way });

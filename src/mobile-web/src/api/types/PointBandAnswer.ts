@@ -2,7 +2,7 @@
 import type { PointBandView } from "./PointBandView";
 
 /**
- * `GET …/points/band/{ids}`, the ids joined with `-`.
+ * `POST …/points/band`.
  */
 export type PointBandAnswer = { 
 /**

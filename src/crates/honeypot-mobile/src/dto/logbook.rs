@@ -58,6 +58,8 @@ pub struct StandingView {
 pub struct QuestionView {
     pub document: String,
     pub id: String,
+    /// Of the text on this card, sent back with the answer.
+    pub mark: Option<String>,
     /// "Your turn", or "To decide" when the work goes on.
     pub title: String,
     pub detail: String,
@@ -99,6 +101,9 @@ pub struct QuestionAnswerBody {
     pub option: Option<String>,
     #[ts(optional)]
     pub text: Option<String>,
+    /// `QuestionView::mark`: the question the human read.
+    #[ts(optional)]
+    pub mark: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

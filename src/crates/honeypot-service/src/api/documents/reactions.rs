@@ -214,7 +214,7 @@ async fn add_point(
     let runtime = core.task(task)?;
     let _gate = runtime.gate.lock().await;
     points::settle(core, task)?;
-    let added = points::add_one(core, task, text, review, Some(place))?;
+    let added = points::add_one(core, task, text, review, Some(place), None)?;
     let number = runtime.read(|state| {
         let point = state.record.as_ref().and_then(|r| r.point(added));
         point.map(|p| p.number)

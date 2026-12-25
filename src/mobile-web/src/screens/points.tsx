@@ -5,14 +5,16 @@ import { api } from '../api/client';
 import type { ClosedPointsView } from '../api/types/ClosedPointsView';
 import type { PointRowView } from '../api/types/PointRowView';
 import type { PointsView } from '../api/types/PointsView';
+import { useWords } from '../i18n/strings';
 import { held, sayDone } from '../state/points-done';
 import { useResource } from '../state/resource';
 import { href } from '../state/router';
 import { useStore } from '../state/store';
-import { Empty, IconButton, Notice } from '../ui/controls';
+import { Button, Empty, IconButton, Notice } from '../ui/controls';
 import { GroupTitle } from '../ui/glance';
 import { Icon } from '../ui/icons';
 import { Loaded, Screen } from '../ui/layout';
+import { failure } from './failure';
 import { NewPoint } from './points-new';
 import { PointCard, PointRow, useSaid, useSend } from './points-parts';
 import { SendBand } from './points-send';
@@ -82,6 +84,8 @@ function Groups({ task, view, ticked, tick, cancel }: {
 }
 
 export function Points({ id }: { id: string }) {
+  const words = useWords();
+  const { t } = words;
   const points = useResource(`points:${id}`, () => api.points(id));
   const view = points.data;
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
@@ -95,11 +99,13 @@ export function Points({ id }: { id: string }) {
   );
   const ids = [...ticked].filter((one) => boxes.has(one)).sort((a, b) => a - b);
   const asked = ids.join('-');
-  const band = useResource(`band:${id}:${asked}`, () => (asked === '' ? Promise.resolve({ band: null }) : api.pointBand(id, ids)));
+  const band = useResource(`band:${id}:${asked}`, () => (asked === '' ? Promise.resolve({ band: null }) : api.pointBand(id, ids)), false);
   // The words of the band before this one stay while the new ones are read.
   const [last, setLast] = useState(band.data?.band ?? null);
   if (band.data && band.data.band !== last) setLast(band.data.band);
   const shown = asked === '' ? null : (band.data?.band ?? last);
+  // Without its words nothing can leave: the reason is said, never a button that stays off.
+  const unread = asked !== '' && band.error ? failure(words, band.error) : null;
 
   const tick = (one: number, on: boolean) => {
     const next = new Set(ticked);
@@ -108,7 +114,7 @@ export function Points({ id }: { id: string }) {
     setTicked(next);
   };
   const cancel = (point: number) =>
-    void send({ cancel: point }, async (key) => sayDone(id, await api.actPoint(id, point, { key, gesture: 'cancel_promise' })));
+    void send({ cancel: point }, async (key) => sayDone(id, await api.actPoint(id, point, { key, gesture: 'cancel_promise', request: null })));
 
   return (
     <Screen className="points"
@@ -118,9 +124,17 @@ export function Points({ id }: { id: string }) {
         </Head>
       }
       foot={
-        shown || said ? (
+        shown || said || unread ? (
           <div className="foot">
             {said}
+            {unread ? (
+              <>
+                <Notice tone="danger" icon="triangle-alert">
+                  {unread}
+                </Notice>
+                <Button onClick={band.reload}>{t('common.retry')}</Button>
+              </>
+            ) : null}
             {shown ? (
               <SendBand
                 task={id}

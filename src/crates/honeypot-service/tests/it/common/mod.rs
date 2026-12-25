@@ -28,7 +28,9 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 pub mod phones;
 pub mod puppet;
 
-pub const TIMEOUT: Duration = Duration::from_secs(90);
+/// The longest wait for something to happen. Only a failure lasts that long: on a loaded machine
+/// a run that goes well was seen to take more than 90 seconds, Git alone 20 between two steps.
+pub const TIMEOUT: Duration = Duration::from_secs(240);
 pub const PROJECT: &str = "demo";
 pub const ORCHESTRATION: &str = "fake-flow";
 

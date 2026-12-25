@@ -2,7 +2,9 @@
 //! `cargo run -p honeypot-mobile --example demo`. A case of the review may follow:
 //! `-- review-hand-edits`, `review-held`, `review-unreadable`, `review-moving`…, or for the guided
 //! review `review-guide`, `-redo`, `-corrections`, `-approve`, `-mixed`, `-no-points`, `-again`,
-//! `-gone`. `HONEYPOT_DEMO_PORT` takes another port than 7431.
+//! `-gone`. For the review by an agent: `agent-review-ask`, `-running`, `-done`, `-failed`,
+//! `-nothing`, `-handled`, `-fallback`. For a team: `team-proposal`, `team`, `team-failed`,
+//! `team-supervisor`, `team-versions`, `team-alone`, `team-over`, `team-none`. `HONEYPOT_DEMO_PORT` takes another port than 7431.
 //!
 //! Two shortcuts live here and nowhere else, in a layer in front of the real routes: the code
 //! [`CODE`] always opens a window of its own, and the page may come from Vite's dev server.
@@ -18,7 +20,7 @@ use axum::http::header::{CONTENT_LENGTH, ORIGIN};
 use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use honeypot_client::mock::{MockClient, MockGuide, MockReview};
+use honeypot_client::mock::{MockAgentReview, MockClient, MockGuide, MockReview, MockTeam};
 use honeypot_core::mobile::{MobileChannel, MobileDevice};
 use honeypot_mobile::devices::Devices;
 use honeypot_mobile::door::Door;
@@ -59,12 +61,15 @@ async fn main() -> anyhow::Result<()> {
     let url = door.url().to_owned();
     let mut client = MockClient::new();
     if let Some(name) = std::env::args().nth(1) {
-        client = match MockGuide::of_screen(&name) {
-            Some(case) => client.with_guide(case),
-            None => {
-                let case = MockReview::of_screen(&name);
-                client.with_review(case.with_context(|| format!("unknown case: {name}"))?)
-            }
+        client = if let Some(case) = MockGuide::of_screen(&name) {
+            client.with_guide(case)
+        } else if let Some(case) = MockAgentReview::of_screen(&name) {
+            client.with_agent_review(case)
+        } else if let Some(case) = MockTeam::of_screen(&name) {
+            client.with_team(case)
+        } else {
+            let case = MockReview::of_screen(&name);
+            client.with_review(case.with_context(|| format!("unknown case: {name}"))?)
         };
     }
     let gateway = Gateway::new(

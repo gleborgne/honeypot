@@ -204,7 +204,7 @@ async fn share(
         points[position(&points, &id)?].clone()
     };
     let place = point.place.map(|place| *place);
-    let added = points::add_one(core, &task, point.text, body.review, place)?;
+    let added = points::add_one(core, &task, point.text, body.review, place, None)?;
     // In that order: a stop in between shows it twice, and loses nothing.
     change(core, &task, |points| {
         points.retain(|p| p.id != id);

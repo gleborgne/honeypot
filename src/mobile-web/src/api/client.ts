@@ -8,6 +8,17 @@ import type { GuidedDraftBody } from './types/GuidedDraftBody';
 import type { GuidedSaved } from './types/GuidedSaved';
 import type { GuidedView } from './types/GuidedView';
 import type { EditPointBody } from './types/EditPointBody';
+import type { AgentReviewView } from './types/AgentReviewView';
+import type { AnswerTeamBody } from './types/AnswerTeamBody';
+import type { ChooseForAgentBody } from './types/ChooseForAgentBody';
+import type { DecideRemarksBody } from './types/DecideRemarksBody';
+import type { RemarkCodeView } from './types/RemarkCodeView';
+import type { Said } from './types/Said';
+import type { SettleVersionsBody } from './types/SettleVersionsBody';
+import type { StartReviewBody } from './types/StartReviewBody';
+import type { StopReviewBody } from './types/StopReviewBody';
+import type { TeamPageView } from './types/TeamPageView';
+import type { VersionsPageView } from './types/VersionsPageView';
 import type { ActPointBody } from './types/ActPointBody';
 import type { AnswerBody } from './types/AnswerBody';
 import type { BoardView } from './types/BoardView';
@@ -55,6 +66,9 @@ const enc = encodeURIComponent;
 const pointsPath = (id: string) => `/api/tasks/${enc(id)}/points`;
 const privatePath = (id: string, point: string) => `/api/tasks/${enc(id)}/private-points/${enc(point)}`;
 const reviewPath = (id: string) => `/api/requests/${enc(id)}/review`;
+const agentReviewPath = (id: string) => `/api/tasks/${enc(id)}/review`;
+const teamPath = (id: string) => `/api/tasks/${enc(id)}/team`;
+const versionsPath = (id: string, which: string) => `/api/tasks/${enc(id)}/versions/${enc(which)}`;
 const documentPath = (id: string, name: string) => `/api/tasks/${enc(id)}/documents/${enc(name)}`;
 
 export const api = {
@@ -104,7 +118,7 @@ export const api = {
   points: (id: string) => get<PointsView>(pointsPath(id)),
   point: (id: string, point: number) => get<PointPageView>(`${pointsPath(id)}/${point}`),
   privatePoint: (id: string, point: string) => get<PointPageView>(privatePath(id, point)),
-  pointBand: (id: string, ids: number[]) => get<PointBandAnswer>(`${pointsPath(id)}/band/${ids.join('-')}`),
+  pointBand: (id: string, ids: number[]) => post<PointBandAnswer>(`${pointsPath(id)}/band`, { ids }),
   notePoint: (id: string, body: NewPointBody) => post<PointDoneView>(pointsPath(id), body),
   judgePoint: (id: string, point: number, body: JudgePointBody) => post<PointDoneView>(`${pointsPath(id)}/${point}/judge`, body),
   actPoint: (id: string, point: number, body: ActPointBody) => post<PointDoneView>(`${pointsPath(id)}/${point}/act`, body),
@@ -118,6 +132,17 @@ export const api = {
   pointsToTask: (id: string, body: PointsToTaskBody) => post<PointsMovedView>(`${pointsPath(id)}/task`, body),
   diff: (id: string) => get<DiffView>(`/api/tasks/${enc(id)}/diff`),
   control: (id: string, body: ControlBody) => post(`/api/tasks/${enc(id)}/control`, body),
+  /** The review by an agent. The one of the human is `review`, by its request. */
+  agentReview: (id: string) => get<AgentReviewView>(agentReviewPath(id)),
+  startReview: (id: string, body: StartReviewBody) => post(agentReviewPath(id), body),
+  stopReview: (id: string, body: StopReviewBody) => post(`${agentReviewPath(id)}/stop`, body),
+  decideRemarks: (id: string, body: DecideRemarksBody) => post<Said>(`${agentReviewPath(id)}/remarks`, body),
+  remarkCode: (id: string, remark: string) => get<RemarkCodeView>(`${agentReviewPath(id)}/code/${enc(remark)}`),
+  team: (id: string) => get<TeamPageView>(teamPath(id)),
+  answerTeam: (id: string, body: AnswerTeamBody) => post(teamPath(id), body),
+  chooseForAgent: (id: string, agent: string, body: ChooseForAgentBody) => post(`${teamPath(id)}/agents/${enc(agent)}`, body),
+  versions: (id: string, which: string) => get<VersionsPageView>(versionsPath(id, which)),
+  settleVersions: (id: string, which: string, body: SettleVersionsBody) => post(versionsPath(id, which), body),
   newTaskChoices: () => get<NewTaskChoices>('/api/new-task'),
   createTask: (body: NewTaskBody) => post<Created>('/api/tasks', body),
   taskRunners: (id: string) => get<RunnerChoice[]>(`/api/tasks/${enc(id)}/runners`),

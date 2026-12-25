@@ -2,21 +2,53 @@
 //! answers that the state changed, and the page reads again.
 
 use axum::http::StatusCode;
+use honeypot_client::board::BoardTask;
 use honeypot_client::points::{Judgement, PointEdit};
+use honeypot_client::{ClientError, ClientResult};
 use honeypot_core::document::AgentRef;
-use honeypot_core::{PointPlace, PointPromise, TaskId};
+use honeypot_core::projection::PointView;
+use honeypot_core::{PointPlace, PointPromise, RequestId, TaskId};
 use honeypot_view::points::{
     self as model, Done, For, Noting, PointDraft, PointGesture, RedoIn, Undoing,
 };
 
 use super::point_pictures as pictures;
 use super::points::{point_of, private_of, task_of};
+use super::review;
 use crate::caller::{Pc, is_name};
 use crate::dto::*;
 use crate::refusal::{Answer, Refusal};
 
 fn changed_meanwhile() -> Refusal {
     Refusal::conflict("state_changed")
+}
+
+/// What the screen of the phone offers for this point: the list of the points, or the review whose
+/// `request` it sent.
+fn offered(
+    pc: &Pc<'_>,
+    task: &BoardTask,
+    point: &PointView,
+    request: Option<String>,
+) -> Answer<Vec<PointGesture>> {
+    match request {
+        Some(request) => {
+            review::offered(pc, &RequestId::from(request.as_str()), &task.id, point.id)
+        }
+        None => {
+            let gestures = model::gestures(task, point);
+            let all = gestures.main.into_iter().chain(gestures.menu);
+            Ok(all.map(|gesture| gesture.kind).collect())
+        }
+    }
+}
+
+/// Takes back the pictures of what was refused. When it is not known whether it was written, they
+/// stay: what was written may show them.
+fn unless_written(pc: &Pc<'_>, task: &BoardTask, files: &[String], error: &ClientError) {
+    if error.is_refusal() {
+        pictures::discard(pc, task, files);
+    }
 }
 
 pub(crate) fn note(pc: &Pc<'_>, id: &TaskId, body: NewPointBody) -> Answer<PointDoneView> {
@@ -47,22 +79,18 @@ pub(crate) fn note(pc: &Pc<'_>, id: &TaskId, body: NewPointBody) -> Answer<Point
     draft.text = body.text;
     let files = pictures::store(pc, &task, body.images, 0)?;
     draft.text = pictures::linked(&draft.text, &files);
-    let noted = draft
-        .ready(Some(&task))
-        .map_err(|why| Refusal::said(StatusCode::BAD_REQUEST, "empty_point", why))
-        .and_then(|noting| {
-            Ok(match noting {
-                Noting::Shared(new) => model::noted(&pc.new_point(id, &new)?),
-                Noting::Private { text, place } => {
-                    model::noted_private(&pc.add_private_point(id, &text, place.as_ref())?)
-                }
-            })
-        });
-    // Nothing was noted: its pictures do not stay.
-    if noted.is_err() {
+    let noting = draft.ready(Some(&task)).map_err(|why| {
         pictures::discard(pc, &task, &files);
-    }
-    noted.map(done)
+        Refusal::said(StatusCode::BAD_REQUEST, "empty_point", why)
+    })?;
+    let noted: ClientResult<Done> = match noting {
+        Noting::Shared(new) => pc.new_point(id, &new).map(|new| model::noted(&new)),
+        Noting::Private { text, place } => pc
+            .add_private_point(id, &text, place.as_ref())
+            .map(|new| model::noted_private(&new)),
+    };
+    let noted = noted.inspect_err(|error| unless_written(pc, &task, &files, error))?;
+    Ok(done(noted))
 }
 
 pub(crate) fn judge(
@@ -73,14 +101,14 @@ pub(crate) fn judge(
 ) -> Answer<PointDoneView> {
     let task = task_of(pc, id)?;
     let before = point_of(&task, point)?;
-    let offered = model::gestures(&task, before);
+    let offered = offered(pc, &task, before, body.request)?;
     let kind = [
         PointGesture::Good,
         PointGesture::Complete,
         PointGesture::Redo,
     ]
     .into_iter()
-    .find(|kind| (*kind == PointGesture::Good) == body.good && offered.offers(*kind))
+    .find(|kind| (*kind == PointGesture::Good) == body.good && offered.contains(kind))
     .ok_or_else(changed_meanwhile)?;
     let mut added = Vec::new();
     let says = match body.good {
@@ -97,7 +125,7 @@ pub(crate) fn judge(
         }
     };
     if let Err(error) = pc.judge_point(id, before.id, &says) {
-        pictures::discard(pc, &task, &added);
+        unless_written(pc, &task, &added, &error);
         return Err(error.into());
     }
     Ok(done(model::done(kind, before)))
@@ -107,13 +135,13 @@ pub(crate) fn act(
     pc: &Pc<'_>,
     id: &TaskId,
     point: u64,
-    gesture: PointGestureKind,
+    body: ActPointBody,
 ) -> Answer<PointDoneView> {
     use PointGesture as G;
     use PointGestureKind as K;
     let task = task_of(pc, id)?;
     let before = point_of(&task, point)?;
-    let kind = match gesture {
+    let kind = match body.gesture {
         K::TakeBack => G::TakeBack,
         K::CancelPromise => G::CancelPromise,
         K::Drop => G::Drop,
@@ -123,7 +151,7 @@ pub(crate) fn act(
         // They have words: their own routes.
         K::Good | K::Redo | K::Complete | K::Edit | K::Share => return Err(Refusal::bad_request()),
     };
-    if !model::gestures(&task, before).offers(kind) {
+    if !offered(pc, &task, before, body.request)?.contains(&kind) {
         return Err(changed_meanwhile());
     }
     match kind {
@@ -320,5 +348,48 @@ fn done(done: Done) -> PointDoneView {
     PointDoneView {
         text: done.text,
         undo,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use honeypot_client::BoardClient;
+    use honeypot_client::mock::MockClient;
+    use honeypot_client::task_attachments::TaskAttachmentClient;
+    use honeypot_core::answered::DeviceRef;
+
+    #[test]
+    fn a_picture_leaves_only_when_nothing_was_written() {
+        let client = MockClient::new();
+        let free = || Ok(());
+        let device = DeviceRef {
+            id: "d".into(),
+            name: "Phone".into(),
+        };
+        let pc = Pc::new(&client, &free, device);
+        let task = client.board_task(&"t-mails".into()).expect("a task");
+        let photo = ImageBody {
+            name: "p.png".into(),
+            media_type: "image/png".into(),
+            data: "iVBORw0KGgpyZXN0".into(),
+        };
+        let files = pictures::store(&pc, &task, vec![photo], 0).expect("stored");
+        let stays = || {
+            let all = client.task_attachments(&"p".into(), &task.id);
+            let all = all.expect("attachments");
+            all.iter()
+                .any(|attachment| files.contains(&attachment.file))
+        };
+        // The answer was lost: the point may be there, and show it.
+        for lost in [
+            ClientError::Unavailable("cut".into()),
+            ClientError::BadResponse("half".into()),
+        ] {
+            unless_written(&pc, &task, &files, &lost);
+            assert!(stays(), "{lost:?}");
+        }
+        unless_written(&pc, &task, &files, &ClientError::NotFound("task".into()));
+        assert!(!stays());
     }
 }

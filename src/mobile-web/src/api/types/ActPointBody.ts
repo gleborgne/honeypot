@@ -4,4 +4,8 @@ import type { PointGestureKind } from "./PointGestureKind";
 /**
  * `POST …/points/{point}/act`: a gesture without words.
  */
-export type ActPointBody = { key: string, gesture: PointGestureKind, };
+export type ActPointBody = { key: string, gesture: PointGestureKind, 
+/**
+ * The guided review the button is on. `None`: the page of the point.
+ */
+request: string | null, };

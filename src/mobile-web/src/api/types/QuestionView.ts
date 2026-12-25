@@ -8,6 +8,10 @@ import type { QuestionChoice } from "./QuestionChoice";
  */
 export type QuestionView = { document: string, id: string, 
 /**
+ * Of the text on this card, sent back with the answer.
+ */
+mark: string | null, 
+/**
  * "Your turn", or "To decide" when the work goes on.
  */
 title: string, detail: string, mood: MoodView, text: string, why: string | null, 

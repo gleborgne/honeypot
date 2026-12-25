@@ -9,6 +9,7 @@ import type { GuidedState } from '../api/types/GuidedState';
 import type { GuidedView } from '../api/types/GuidedView';
 import { useWords } from '../i18n/strings';
 import { adopt } from '../state/review-message';
+import { reviewChanged } from '../state/request-memory';
 import { useResource, type Resource } from '../state/resource';
 import { href } from '../state/router';
 import { ButtonLink, Notice } from '../ui/controls';
@@ -31,13 +32,32 @@ export function backToSummary(id: string): void {
   else location.replace(reviewHref(id));
 }
 
-export function useReview(id: string): Resource<GuidedView> {
+/** `changed`: the code is no longer what the person was shown first, on any screen of the review. */
+export function useReview(id: string): Resource<GuidedView> & { changed: boolean } {
   const review = useResource(`review:${id}`, () => api.review(id));
+  const changed = review.data ? reviewChanged(id, review.data.seen, review.data.documents) : false;
   const draft = review.data?.draft;
   useEffect(() => {
     if (draft) adopt(id, draft);
   }, [id, draft]);
-  return review;
+  return { ...review, changed };
+}
+
+/** In the foot, with the buttons it is about: the way to see the code as it is now. */
+export function CodeMoved({ id }: { id: string }) {
+  const { t } = useWords();
+  return (
+    <>
+      <Notice tone="danger" icon="triangle-alert">
+        {t('request.code_changed')}
+      </Notice>
+      <a className="row-card" href={href('requests', id, 'diff')}>
+        <Icon name="file-text" />
+        <span className="grow">{t('task.changes')}</span>
+        <Icon name="chevron-right" size={18} />
+      </a>
+    </>
+  );
 }
 
 /** Why the request cannot be read any more, when it was answered. */
