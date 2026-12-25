@@ -142,6 +142,8 @@ app_icons! {
     Asking => CircleQuestionMark,
     Verified => BadgeCheck,
     Doing => CircleDashed,
+    // What a task shows from outside.
+    InCircles => RefreshCwOff,
     // Configuration sub-navigation.
     Folder => Folder,
     Machine => Monitor,

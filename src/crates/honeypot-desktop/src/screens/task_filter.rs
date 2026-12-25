@@ -16,7 +16,7 @@ use honeypot_client::Links;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme;
-use honeypot_view::board::{Board, Group};
+use honeypot_view::board::{Board, Group, Scene};
 use honeypot_view::task_filter::{count, narrow, only_later, words};
 
 pub struct TaskFilter {
@@ -76,6 +76,23 @@ impl TaskFilter {
         self.input
             .update(cx, |input, cx| input.set_value(query, window, cx));
     }
+}
+
+/// What the words of the tasks are made from, now.
+pub fn scene(shell: &Shell) -> Scene<'_> {
+    Scene {
+        tasks: &shell.store.board,
+        cards: &shell.store.tasks,
+        inbox: &shell.store.inbox,
+        now: Timestamp::now(),
+    }
+}
+
+/// The tasks beside an open one, narrowed like the ones of [`filtered`]. "Your turn" holds only
+/// those where nothing goes on without the human.
+pub fn beside(shell: &Shell) -> Board {
+    let board = scene(shell).board(shell.only().as_ref());
+    narrow(machine_filter::keep(shell, board), &shell.filter.query)
 }
 
 /// The tasks linked to `only`, in their groups; `None`: every task.

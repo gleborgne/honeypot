@@ -27,7 +27,7 @@ pub(super) fn header(
     let actions = if shell.cockpit.life.viewing.is_some() {
         div()
     } else {
-        lifecycle::action_bar(shell, card, exec, false, cx)
+        lifecycle::action_bar(shell, card, exec, lifecycle::BarLook::Page, cx)
     };
     let meta = viewmodel::join_meta([
         card.project_label(),

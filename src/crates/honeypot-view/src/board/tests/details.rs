@@ -1,5 +1,6 @@
 //! Around the sentence: the chips, the preview, the head of the task, the service that is cut.
 
+use honeypot_client::{CirclesCause, DecisionBody};
 use honeypot_core::ExecutionStatus;
 use honeypot_core::projection::{Activity, FactKind, NextPoint, PlanKind, WaitReason};
 use jiff::SignedDuration;
@@ -291,4 +292,113 @@ fn a_cut_service_keeps_the_last_state_and_its_hour() {
     }) {
         assert!(text.iter().all(|t| !t.starts_with("ui.")), "{text:?}");
     }
+}
+
+#[test]
+fn an_agent_says_the_same_words_under_its_name() {
+    let mut one = busy();
+    one.glance()
+        .agents
+        .insert(0, waits("chief", "Chef", WaitReason::Children));
+    one.glance().agents[0].wait_for = vec!["dev".into()];
+    let mut one = one.asks(circles(CirclesCause::SameCheck, 4, "lit un ticket"));
+    let alert = one.inbox.last_mut().unwrap();
+    alert.execution = "x-1".into();
+    if let DecisionBody::StuckAlert { agent, .. } = &mut alert.body {
+        *agent = Some("dev".into());
+    }
+    let words = |one: &One| {
+        let told = one.both(agent_words);
+        told.map(|agents| agents.into_iter().map(|a| a.words).collect::<Vec<_>>())
+    };
+    let some = |text: &str| Some(text.to_owned());
+    // The third one works: at what is not known, so nothing is said.
+    assert_eq!(
+        words(&one),
+        [
+            [some("Attend Dev"), some("Modifie menu.tsx"), None],
+            [some("Waits for Dev"), some("Changes menu.tsx"), None],
+        ]
+    );
+    let told = one.on(agent_words);
+    let circles: Vec<bool> = told.iter().map(|a| a.circles).collect();
+    assert_eq!(circles, [false, true, false]);
+    assert_eq!(told[1].since.as_deref(), Some("2 min"));
+    assert_eq!((told[0].working, told[1].working), (false, true));
+}
+
+/// Title, then what is beside the bar.
+fn heads(one: &One) -> [[String; 2]; 2] {
+    one.both(|row, scene| {
+        let head = task_head(row, scene);
+        [head.title, head.beside.unwrap_or_default()]
+    })
+}
+
+#[test]
+fn the_head_of_a_task_says_where_it_stands() {
+    let mut works = busy();
+    works.glance().plans.truncate(1);
+    works.glance().plans[0].added = 2;
+    let expected = [
+        ["1 fait sur 3", "Lecteur d'écran en cours"],
+        ["1 of 3 done", "Lecteur d'écran in progress"],
+    ];
+    assert_eq!(heads(&works), expected);
+    let added = works.both(|row, scene| task_head(row, scene).added.unwrap());
+    assert_eq!(added, ["+2 étapes", "+2 steps"]);
+
+    // Nobody works until the human answers.
+    let mut held = works;
+    held.glance().agents = vec![waits("dev", "Dev", WaitReason::Human)];
+    held.glance().agents[0].since = Some(ago(24 * 60));
+    let expected = [
+        ["Attend ta réponse", "1 fait sur 3, arrêtée hier à 12 h 00"],
+        [
+            "Waits for your answer",
+            "1 of 3 done, stopped yesterday at 12:00",
+        ],
+    ];
+    assert_eq!(heads(&held), expected);
+    assert_eq!(held.on(|row, scene| task_head(row, scene).added), None);
+
+    held.inbox.clear();
+    let mut stopped = held.idle(ExecutionStatus::Interrupted);
+    stopped.task.updated_at = ago(24 * 60);
+    assert_eq!(
+        heads(&stopped)[0],
+        ["Arrêtée hier à 12 h 00", "1 fait sur 3"]
+    );
+    let failed = stopped.idle(ExecutionStatus::Failed);
+    assert_eq!(
+        heads(&failed)[0],
+        ["A échoué hier à 12 h 00", "1 fait sur 3"]
+    );
+    let over = failed.idle(ExecutionStatus::Succeeded);
+    assert_eq!(heads(&over)[1], ["Finished", "1 of 3 done"]);
+}
+
+#[test]
+fn the_head_has_words_when_no_plan_is_known() {
+    let works = One::running();
+    assert_eq!(heads(&works)[0], ["En cours", "Aucun plan annoncé"]);
+    let quota = One::running().idle(ExecutionStatus::PausedQuota);
+    assert_eq!(heads(&quota)[0], ["Attend le retour du quota", ""]);
+    let over = One::running().idle(ExecutionStatus::Succeeded);
+    assert_eq!(heads(&over)[0], ["Finie", ""]);
+}
+
+#[test]
+fn the_open_task_gives_its_hour() {
+    let mut held = One::running().asks(question("Quelle heure ?"));
+    held.glance().agents.clear();
+    held.task.agents = 0;
+    let moments = |one: &One| one.both(|row, scene| moment(row, scene).unwrap_or_default());
+    assert_eq!(moments(&held), ["depuis 11 h 57", "since 11:57"]);
+    held.inbox[0].minutes_ago = 24 * 60;
+    assert_eq!(moments(&held)[0], "depuis hier, 12 h 00");
+    assert_eq!(moments(&One::running())[0], "", "it works");
+    let mut over = One::running().idle(ExecutionStatus::Succeeded);
+    over.task.updated_at = ago(24 * 60);
+    assert_eq!(moments(&over)[0], "Finie hier à 12 h 00");
 }

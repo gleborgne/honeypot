@@ -97,6 +97,7 @@ pub fn finish(
     }
     if state == State::Taken {
         shell.decisions.replies.remove(id);
+        shell.decisions.replying.remove(id);
     }
     match state {
         State::Taken => decision_queue::confirmed(shell, id, window, cx),
@@ -164,6 +165,7 @@ pub fn send_request(
 
 /// Forgets what was sent about requests that are gone, except what the queue still says.
 pub fn prune(shell: &mut Shell) {
+    super::hiding::prune(shell);
     let gone: Vec<String> = shell
         .decisions
         .sent

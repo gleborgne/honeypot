@@ -1,0 +1,151 @@
+//! What each agent of a task does or waits for. The same words everywhere: after its name in the
+//! preview ("Dev runs the tests"), alone under its name in the task page ("Runs the tests").
+
+use honeypot_core::projection::{GlanceAgent, WaitReason};
+use honeypot_core::{AgentRunStatus, ExecutionId};
+use honeypot_i18n::{tr, trf};
+use jiff::Timestamp;
+
+use super::action::{action_words, is_quoted};
+use super::scene::{agent_name, is_circles, is_working, span_words};
+use super::sentence::upper_first;
+use super::{Row, Scene};
+use crate::viewmodel;
+use honeypot_client::DecisionBody;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentLine {
+    /// "Dev runs the tests", "Supervisor waits for Dev".
+    pub text: String,
+    /// "2 min"; `None` under one minute, or when it is not known.
+    pub since: Option<String>,
+    /// It works now: the sign beside it may turn.
+    pub working: bool,
+}
+
+/// What an agent does, for a place that shows its name already.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentWords {
+    /// Of which run: the same agent has the same id in the next one.
+    pub execution: ExecutionId,
+    pub id: String,
+    /// "Runs the tests", "Waits for Dev". `None`: it works, HoneyPot does not know at what.
+    pub words: Option<String>,
+    /// "2 min"; `None` under one minute, or when it is not known.
+    pub since: Option<String>,
+    /// It works now.
+    pub working: bool,
+    /// It waits for the human.
+    pub asks: bool,
+    /// It works and gets nowhere: said by the alert of the task.
+    pub circles: bool,
+}
+
+/// The agents of the task HoneyPot tells about, in the order of the service.
+pub fn agent_words(row: &Row, scene: &Scene<'_>) -> Vec<AgentWords> {
+    let agents = &row.task.glance.agents;
+    let alerts = scene.alerts(&row.task);
+    let circles = |agent: &GlanceAgent| {
+        alerts.iter().any(|alert| match &alert.body {
+            DecisionBody::StuckAlert {
+                agent: Some(id), ..
+            } => is_circles(alert) && *id == agent.id && alert.execution == agent.execution,
+            _ => false,
+        })
+    };
+    let tell = |agent: &GlanceAgent| {
+        let does = does(agent, agents, scene.now);
+        AgentWords {
+            execution: agent.execution.clone(),
+            id: agent.id.clone(),
+            words: does.words.map(|(words, _)| upper_first(&words)),
+            since: does.since,
+            working: does.working,
+            asks: !does.working
+                && matches!(agent.wait, Some(WaitReason::Human | WaitReason::Permission)),
+            circles: circles(agent),
+        }
+    };
+    agents.iter().map(tell).collect()
+}
+
+pub(super) fn agent_line(agent: &GlanceAgent, all: &[GlanceAgent], now: Timestamp) -> AgentLine {
+    let who = agent_name(agent.label.as_deref(), &agent.id);
+    let does = does(agent, all, now);
+    let say = |key: &str, what: String| trf(key, &[("who", who.clone()), ("what", what)]);
+    AgentLine {
+        text: match does.words {
+            Some((words, true)) => say("ui.glance.agent.own_words", words),
+            Some((words, false)) => say("ui.glance.agent.does", lower_first(&words)),
+            None => say("ui.glance.agent.does", tr("ui.glance.agent.working")),
+        },
+        since: does.since,
+        working: does.working,
+    }
+}
+
+struct Does {
+    /// With whether they are the own words of the agent. `None`: it works, no more is known.
+    words: Option<(String, bool)>,
+    since: Option<String>,
+    working: bool,
+}
+
+fn does(agent: &GlanceAgent, all: &[GlanceAgent], now: Timestamp) -> Does {
+    let working = is_working(agent);
+    let action = agent.action.as_ref().filter(|_| working);
+    let act = action.and_then(|action| Some((action_words(action)?, is_quoted(action))));
+    let since = action
+        .filter(|_| act.is_some())
+        .map(|a| a.started_at)
+        .or(agent.since);
+    Does {
+        words: match act {
+            None if !working => Some((waiting_words(agent, all), false)),
+            act => act,
+        },
+        since: since.and_then(|at| span_words(at, now)),
+        working,
+    }
+}
+
+/// "waits for Dev", "waits for your answer".
+fn waiting_words(agent: &GlanceAgent, all: &[GlanceAgent]) -> String {
+    let key = match (agent.wait, agent.status) {
+        (Some(WaitReason::Human), _) => "ui.glance.agent.wait.human",
+        (Some(WaitReason::Permission), _) => "ui.glance.agent.wait.permission",
+        (Some(WaitReason::Message), _) | (None, AgentRunStatus::WaitingMessage) => {
+            "ui.glance.agent.wait.message"
+        }
+        (Some(WaitReason::SignIn), _) | (None, AgentRunStatus::WaitingSignIn) => {
+            "ui.glance.agent.wait.sign_in"
+        }
+        (Some(WaitReason::Slot), _) | (None, AgentRunStatus::Queued) => "ui.glance.agent.wait.slot",
+        (Some(WaitReason::Quota), _) => "ui.glance.agent.wait.quota",
+        (Some(WaitReason::Paused), _) => "ui.glance.agent.wait.paused",
+        (Some(WaitReason::Children), _) | (None, AgentRunStatus::Asleep) => {
+            let names = agent.wait_for.iter().map(|id| {
+                let known = all.iter().find(|a| &a.id == id);
+                agent_name(known.and_then(|a| a.label.as_deref()), id)
+            });
+            let names: Vec<String> = names.collect();
+            match viewmodel::first_names(&names) {
+                Some(names) => return trf("ui.glance.agent.wait.named", &[("names", names)]),
+                None => "ui.glance.agent.wait.children",
+            }
+        }
+        (None, AgentRunStatus::Succeeded) => "ui.glance.agent.done",
+        (None, AgentRunStatus::Failed) => "ui.glance.agent.failed",
+        (None, AgentRunStatus::Running) => "ui.glance.agent.working",
+    };
+    tr(key)
+}
+
+/// The words of the app start like a sentence; after a name they go on.
+fn lower_first(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}

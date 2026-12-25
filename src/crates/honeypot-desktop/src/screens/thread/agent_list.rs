@@ -2,7 +2,7 @@
 
 use gpui_kit::*;
 
-use super::open_tab;
+use super::{drawers, open_tab};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::mono_label;
@@ -12,10 +12,16 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, AgentGroup, AgentRow, AgentState, Place};
 
+/// Around the rows: their background shows under the pointer.
+const LIST_SIDE: f32 = 8.;
+/// In a row, so that its sign is under the title of the column. The row has a border too.
+const ROW_SIDE: f32 = drawers::SIDE - LIST_SIDE - 1.;
+
 /// The body of the "Agents" section.
 pub(super) fn agents(
     shell: &Shell,
     groups: &[AgentGroup],
+    held: bool,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let st = &shell.thread;
@@ -27,7 +33,7 @@ pub(super) fn agents(
         .flex_1()
         .min_h_0()
         .gap_0p5()
-        .px(px(10.))
+        .px(px(LIST_SIDE))
         .pb_4()
         .overflow_y_scroll();
     if groups.is_empty() {
@@ -35,7 +41,7 @@ pub(super) fn agents(
     }
     if inbox {
         for row in model::agent_inbox(groups) {
-            list = list.child(agent_item(shell, &row, true, cx));
+            list = list.child(agent_item(shell, &row, true, held, cx));
         }
     } else {
         // Nothing in a worktree: a heading over the only group says nothing.
@@ -47,7 +53,13 @@ pub(super) fn agents(
             }
             if open {
                 for row in &group.rows {
-                    list = list.child(agent_item(shell, row, group.place == Place::Finished, cx));
+                    list = list.child(agent_item(
+                        shell,
+                        row,
+                        group.place == Place::Finished,
+                        held,
+                        cx,
+                    ));
                 }
             }
         }
@@ -75,7 +87,7 @@ fn agent_heading(group: &AgentGroup, open: bool, cx: &mut Context<Shell>) -> Sta
             .items_center()
             .gap_1p5()
             .h(px(36.))
-            .px(px(8.))
+            .px(px(ROW_SIDE + 1.))
             .rounded(theme::radius_small())
             .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_STRONG_MUTED))
@@ -114,6 +126,9 @@ fn agent_heading(group: &AgentGroup, open: bool, cx: &mut Context<Shell>) -> Sta
 
 /// The state of an agent, as a small sign.
 pub(super) fn state_icon(row: &AgentRow) -> AnyElement {
+    if row.circles {
+        return icon_colored(AppIcon::InCircles, ICON, theme::DANGER).into_any_element();
+    }
     let sign =
         |name: AppIcon, color: theme::Color| icon_colored(name, ICON, color).into_any_element();
     match row.state {
@@ -133,15 +148,23 @@ pub(super) fn state_icon(row: &AgentRow) -> AnyElement {
     }
 }
 
-/// `place`: say in which worktree it works.
+/// `place`: say in which worktree it works. `held`: nothing goes on in the task without the human;
+/// only then is the agent that asks amber.
 fn agent_item(
     shell: &Shell,
     row: &AgentRow,
     place: bool,
+    held: bool,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let selected = *shell.thread.tabs().active() == Tab::Agent(row.agent.clone());
     let asks = row.state == AgentState::Asks;
+    let amber = asks && held;
+    let sign = if asks && !held {
+        icon_colored(AppIcon::Asking, ICON, theme::TEXT_STRONG_MUTED).into_any_element()
+    } else {
+        state_icon(row)
+    };
     let agent = row.agent.clone();
     let worktree = row.worktree.clone().filter(|_| place);
     // The mailbox shows the last words of an agent; the tree, what it does.
@@ -158,9 +181,8 @@ fn agent_item(
             .flex()
             .flex_none()
             .items_start()
-            .gap_2()
-            .pl(px(26.))
-            .pr(px(8.))
+            .gap(px(10.))
+            .px(px(ROW_SIDE))
             .py(px(8.))
             .rounded(theme::radius_small())
             .border_1()
@@ -172,14 +194,13 @@ fn agent_item(
                 open_tab(this, Tab::Agent(agent.clone()), cx);
             })),
     )
-    .child(div().flex_none().mt(px(2.)).child(state_icon(row)))
+    .child(div().flex_none().mt(px(3.5)).child(sign))
     .child(
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
-            .gap_0p5()
             .child(
                 div()
                     .flex()
@@ -203,27 +224,27 @@ fn agent_item(
             )
             .children((!line.is_empty()).then(|| {
                 div()
-                    .truncate()
+                    .line_clamp(2)
+                    .text_ellipsis()
                     .text_size(theme::text_secondary())
                     .text_color(c(match row.state {
                         AgentState::Failed => theme::DANGER,
-                        _ => theme::TEXT_STRONG_MUTED,
+                        // Over amber, the subtle grey is hard to read.
+                        AgentState::Asks if held => theme::TEXT_STRONG_MUTED,
+                        _ => theme::TEXT_SUBTLE,
                     }))
                     .child(line)
             }))
             .children(worktree.map(mono_label)),
     );
-    if prefs::agents_inbox() {
-        item = item.pl(px(8.));
-    }
-    if asks {
+    if amber {
         item = item.bg(c(theme::YOUR_TURN_BG));
     } else if !selected {
         item = item.hover(|s| s.bg(c(theme::SURFACE_MUTED)));
     }
     if selected {
         item = item.border_color(c(theme::TEXT));
-        if !asks {
+        if !amber {
             item = item.bg(c(theme::SURFACE));
         }
     }

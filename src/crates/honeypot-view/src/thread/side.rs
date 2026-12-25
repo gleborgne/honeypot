@@ -24,8 +24,8 @@ impl Side {
     /// The width before the human changes it, in logical pixels.
     pub fn usual(self) -> f32 {
         match self {
-            Self::Tasks => 290.,
-            Self::Task => 300.,
+            Self::Tasks => 272.,
+            Self::Task => 264.,
             Self::ReviewFiles => 240.,
         }
     }

@@ -6,11 +6,13 @@
 //! head of a task and the phone. They say facts only: what HoneyPot does not know is absent.
 
 mod action;
+mod agent_words;
 mod chips;
 mod groups;
 mod head;
 mod known_state;
 mod measure;
+mod moment;
 mod names;
 mod preview;
 mod progress;
@@ -22,16 +24,19 @@ mod sentence;
 mod since;
 
 pub use crate::dependents::{Sort as Order, held_text};
+pub use agent_words::{AgentLine, AgentWords, agent_words};
 pub use chips::{Chip, ChipKind, chips};
 pub use groups::{Board, Group, Row, Tone, board};
-pub use head::{RequestHead, request_head, standing};
+pub use head::{RequestHead, TaskHead, request_head, standing, task_head};
 pub use known_state::KnownState;
 pub use measure::{Measure, Segment, measure};
+pub use moment::moment;
 pub use names::{initials, launcher_name, linked_text};
-pub use preview::{AgentLine, FactLine, Preview, preview};
+pub use preview::{FactLine, Preview, preview};
 pub use progress::progress_text;
 pub use request::{decision_text, needs_you};
-pub use scene::{Scene, at_work, forgotten_points, is_held_by_you};
+pub use scene::{Scene, agent_label, at_work, forgotten_points, holds, is_circles, is_held_by_you};
+pub(crate) use sentence::upper_first;
 pub use sentence::{Mood, Quoted, Say, SayKind, sentence};
 pub use since::{Filter, Since, SinceItem, is_new, since};
 

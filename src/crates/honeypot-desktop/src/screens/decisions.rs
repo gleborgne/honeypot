@@ -18,10 +18,14 @@ use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::viewmodel::{self, Always, Choice, DecisionKind};
 
+mod hiding;
 mod permission;
+mod reply;
 pub mod sending;
 mod stuck;
 
+pub use hiding::{hide_alert, show_again};
+pub use reply::{send_reply, toggle_reply};
 pub use stuck::alerts_card;
 
 #[derive(Default)]
@@ -32,6 +36,9 @@ pub struct DecisionsState {
     unfolded: HashSet<String>,
     /// The folder picked for "Always", by request. None: only the file asked.
     folders: HashMap<String, String>,
+    /// The questions whose field for another answer is open.
+    replying: HashMap<String, Subscription>,
+    hiding: hiding::Hiding,
     /// The answers given and what became of them, by request (or by task, for a stopped run).
     sent: HashMap<String, sending::Sent>,
 }
@@ -268,7 +275,18 @@ pub fn decision_card(
             },
             &[("age", viewmodel::format_age(decision.minutes_ago))],
         ))));
-    let body = match &decision.body {
+    let body = decision_body(shell, decision, window, cx);
+    card().gap_3().p_4().child(head).child(body)
+}
+
+/// What is asked and its answers, without the title of the card.
+pub fn decision_body(
+    shell: &mut Shell,
+    decision: &Decision,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Div {
+    match &decision.body {
         DecisionBody::Permission {
             agent,
             command,
@@ -422,9 +440,7 @@ pub fn decision_card(
             agent,
             details,
         } => stuck::body(decision, *rule, agent.as_deref(), details, cx),
-    };
-
-    card().gap_3().p_4().child(head).child(body)
+    }
 }
 
 /// The first line of a card: what it is, then where in small.

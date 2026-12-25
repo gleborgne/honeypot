@@ -211,10 +211,15 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   drawer **For later** at the bottom. J / K move to the next or previous task of the open groups.
   Folded into its rail, the list shows the tasks in progress and the open one.
   **The more a task needs the human, the more room it takes.** Your turn: a card with an `accent`
-  border. Moving: a white card with a thin border, its title on two lines at most. Waiting: one line,
-  with why it waits in a few words. Finished and closed: one grey line, under a rule that cuts them
-  from what is in progress; the action icons take the place of the time under the pointer or with
-  the keyboard focus. An unknown progress shows no bar.
+  border, what it waits for, then since when for the open one. Moving: a white card with a thin border,
+  one sentence that says what it obtained last, then its measure: a bar in pieces and its words ("4 of
+  7 done"). Waiting: one line, with why it waits in a few words. Finished and closed: one grey line; the
+  action icons take the place of the time under the pointer or with the keyboard focus. The open task is
+  always a card, with a black border. An unknown progress shows no bar. The words come from
+  `honeypot_view::board`: the list, the head of the task and the preview say the same thing.
+  An agent that **goes in circles** gives its task the `InCircles` icon in `danger` in place of the dot,
+  and a sentence in `danger`; the task stays where it is, because it still works.
+  A question that can wait is one line on the card ("1 to decide"), never amber.
   The titles of the finished and closed groups, here and on the Board, hold a menu **…**: **Close all**
   (finished only) and **Delete all**. It acts on the tasks the filter shows. One question lists them, those
   whose work would be lost first and in `danger`; they go one after the other, and a refusal does not
@@ -225,22 +230,25 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   groups, the whole title, the start of the description, then where it stands. When it waits for
   you, the request comes last instead (commands, question and answers, steps of the plan, error),
   with the same buttons as on the Board: the pointer can go to the card, which stays open under it.
-- **Titles of the groups, in the task list**: 12px and grey, quieter than the tasks. Only "Your turn"
-  is written at the size of the body, with its count on amber.
-- **Marks of the task list**: an icon replaces the dot. Hand on an `accent` disc (your turn), alert
-  circle in `danger` (failed, stuck), turning loader in `running`, clock or pause in gray (waiting),
-  check in `success` (finished), cross in gray (cancelled), archive in gray (closed).
+- **Titles of the groups, in the task list**: 12px and grey with their count, quieter than the tasks,
+  "Your turn" too: the borders of its cards say it.
+- **Marks of the task list**: a dot in the colour of the group before the title of a card, `accent` or
+  `running`; the `InCircles` icon in `danger` replaces it. A line has an icon: clock or pause in gray
+  (waiting), check in `success` (finished), cross in gray (cancelled), archive in gray (closed). In
+  the rail, the border of the square says it: `accent`, `danger`, or thin.
 - **A permission request reads as a sentence**, on the Board too: what the agent says it is for, else
   the programs it runs, never the raw command line. A deletion or a push is always said first; in
   the task list it is in red.
-- **Agents**: shown when the task has more than one, and foldable. "The task" comes first (back to
-  the conversation), then the agents either as a **tree** (without a worktree, one group per
-  worktree, finished, earlier runs) or as an **inbox** (who asks you first, then latest
-  activity). An agent that asks has an amber background. The **"+"** of the heading launches an
-  agent in the task, through the launch dialog, also while others work. It is off when the
-  task is closed or waits for another one, and its tooltip says why.
-- **Widths**: the right edge of the task list and of the open task's column can be dragged (220 to
-  640), or moved with the arrow keys; a double-click gives the usual width back. The widths are kept
+- **Agents**: "The task" comes first when there are several (back to the conversation), then the agents
+  either as a **tree** (without a worktree, one group per worktree, finished, earlier runs) or as an
+  **inbox** (who asks you first, then latest activity). Under the name of an agent: what it does now or
+  what it waits for, in the words of the preview, on two lines at most, and for how long at right.
+  Only an agent that works has a turning icon; the one that goes in circles has `InCircles` in `danger`.
+  The background of an agent that asks is amber only when nothing goes on in the task without you. The
+  **"+"** of the heading launches an agent in the task, through the launch dialog, also while others
+  work. It is off when the task is closed or waits for another one, and its tooltip says why.
+- **Widths**: 272 for the task list, 264 for the open task's column, 52 for each once folded. Their right
+  edges can be dragged (220 to 640), or moved with the arrow keys; a double-click gives the usual width back. The widths are kept
   between runs. In a small window the columns shrink, so that the conversation keeps its room.
 - **Agents, Git and Files** are the sections of the column of the open task. One is open at a time:
   it takes all the height, and the headings of the others stay in sight. A closed Git section says
@@ -250,8 +258,15 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   the black one, and its question opens right under it. A file reads name first, then folder, then
   what changed. Eight lines per list, then "show the others". With several branches, each one folds
   to its name and one line; the branch in conflict, else the first with something to do, is open.
-- **Task header**: title (a pencil changes it in place), project, run actions, "technical
-  details" icon, at the top of the column of the open task.
+- **Name of the task**: title (a pencil changes it in place) and project, at the top of the column of the
+  open task.
+- **Head of the task**: the bar under the tabs, on one line. In this order: the state in words, in
+  semibold ("4 of 7 done", "Waits for your answer", "Finished"); the measure in pieces, 260px at most; what is
+  current, or since when it is stopped, on two lines at most; the actions, 36px squares with a tooltip. The
+  pieces: `running` for the done ones, paler for those at work, `border` for the rest; `accent` when the
+  task waits for you, `success` once finished. Steps added since the plan was agreed are dashed, with "+n steps". No plan: no bar
+  and no number. **One dark button at most** on the page: in the head only when no card below asks for
+  something; the buttons of the head are light otherwise.
 - **Home of the task**: the state bar over the whole width, then columns that follow the width of
   the page, not of the window:
 
@@ -267,11 +282,20 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   (`bubble`) with a round sign, you in bubbles at right (`bubble-you`); who and when in small text.
   What happened (a launch, a step) is a small centred line. Once answered, a question stays as a
   quote with the answer. The box at the bottom writes to the task.
-- **What waits for you** (a review, a question, a permission, a failure): amber cards, answered in
-  place. They are the first thing one sees, and never scroll away with the conversation: fixed at
-  the top of the column "Where it stands", or above the conversation when there is one column. They
-  take 80 % of the height of the column at most (60 % above the conversation), then scroll on
-  their own.
+- **What waits for you** (a review, a question, a permission, a failure): cards answered in place, first
+  what holds the task, then the alerts, then what can wait. They never scroll away with the
+  conversation: fixed at the top of the column "Where it stands", or above the conversation when there
+  is one column. They take 80 % of the height of the column at most (60 % above the conversation), then
+  scroll on their own.
+  - **Amber, "Your turn"**: nothing goes on without the answer. **White, "To decide"**: the work goes on.
+    With one column, a white question whose words and answers fit takes one line.
+  - A question: its first line, the explanation, who asks (a link to that agent), the answers as light
+    buttons, since nothing says which one is right, then **Answer something else**, which opens a field
+    under them with the keyboard in it. Enter sends, Escape folds it and keeps the words.
+  - **An agent that goes in circles**: a white card with a title in `danger`, one sentence with the count, then
+    each try with its time, what failed and what had changed. Three icons: open the agent, write to it
+    (the keyboard goes to its message box), hide. A hidden alert leaves one line with **Undo** for 6
+    seconds; the service only hears of it after that. It comes back after 3 new failures.
 - **Where it stands**: the agents at work, the steps of the task by name (the items of its plans, or
   what its lone agent announced) with a mark for those done and the one at work, the documents they published, the files changed and not
   committed, the notes (folded). A click opens each one in place. In one column, the documents and
@@ -641,6 +665,8 @@ The values of HoneyPot's own themes; an imported one may change them.
   embeds only the icons it uses: add a variant to `AppIcon` in `components/icons.rs`, which
   feeds `icon_assets!` and `AppAssets`. No other icon set, no copied SVG files, and never a
   unicode glyph (`✓ × ▸ •`) as an icon. Status dots and bullets are drawn as divs.
+- **An agent that goes in circles** is `InCircles` (`refresh-cw-off`) in `danger`, everywhere: never the turning
+  loader, which says that it moves forward.
 - **Sizes.** 16px inline and in buttons, 14px in small headings, chips and dense rows, 28px in
   empty states and round badges (decision kinds, step kinds).
 - **Icon button.** Ghost square of 28px, radius 8px, `text-subtle` icon; hover `surface-muted`

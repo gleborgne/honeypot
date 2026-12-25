@@ -10,6 +10,28 @@ const OTHER_CHECKS: &[&str] = &[
     "build", "check", "clippy", "compil", "fmt", "format", "lint", "tsc", "type",
 ];
 
+/// The last word of the keys that tell this circle, with its count and its subject.
+fn kind(details: &StallDetails) -> (&'static str, u32, Option<&str>) {
+    let count = details
+        .count
+        .unwrap_or(details.attempts.len().try_into().unwrap_or(0));
+    let subject = details.subject.as_deref().map(str::trim);
+    let subject = subject.filter(|s| !s.is_empty());
+    let (Some(cause), 2..) = (details.cause, count) else {
+        return ("unknown", count, None);
+    };
+    let is_test = subject.is_none_or(|name| {
+        let name = name.to_lowercase();
+        name.contains("test") || !OTHER_CHECKS.iter().any(|word| name.contains(word))
+    });
+    match cause {
+        CirclesCause::SameCheck if is_test => ("test", count, subject),
+        CirclesCause::SameCheck => ("check", count, subject),
+        CirclesCause::SameFile => ("file", count, subject),
+        CirclesCause::Compactions => ("compactions", count, None),
+    }
+}
+
 /// What shows it: "the same test has failed 4 times, “reads a ticket without a title”.".
 /// `whole`: with the name of the test or of the file.
 pub fn circles_reason_with(
@@ -17,39 +39,43 @@ pub fn circles_reason_with(
     details: &StallDetails,
     whole: bool,
 ) -> String {
-    let count = details
-        .count
-        .unwrap_or(details.attempts.len().try_into().unwrap_or(0));
-    let subject = details.subject.as_deref().map(str::trim);
-    let subject = subject.filter(|s| !s.is_empty());
-    let (Some(cause), 2..) = (details.cause, count) else {
-        return translate("ui.stall.circles.unknown", &[]);
-    };
-    let is_test = subject.is_none_or(|name| {
-        let name = name.to_lowercase();
-        name.contains("test") || !OTHER_CHECKS.iter().any(|word| name.contains(word))
-    });
-    let (plain, named) = match cause {
-        CirclesCause::SameCheck if is_test => {
-            ("ui.stall.circles.test", "ui.stall.circles.test_named")
-        }
-        CirclesCause::SameCheck => ("ui.stall.circles.check", "ui.stall.circles.check_named"),
-        CirclesCause::SameFile => ("ui.stall.circles.file", "ui.stall.circles.file_named"),
-        CirclesCause::Compactions => (
-            "ui.stall.circles.compactions",
-            "ui.stall.circles.compactions",
-        ),
-    };
+    let (kind, count, subject) = kind(details);
+    let key = format!("ui.stall.circles.{kind}");
     let count = ("count", count.to_string());
     match subject.filter(|_| whole) {
-        Some(subject) => translate(named, &[count, ("subject", subject.to_owned())]),
-        None => translate(plain, &[count]),
+        Some(subject) => translate(
+            &format!("{key}_named"),
+            &[count, ("subject", subject.to_owned())],
+        ),
+        None => translate(&key, &[count]),
     }
 }
 
 /// [`circles_reason_with`] in the language of the UI.
 pub fn circles_reason(details: &StallDetails, whole: bool) -> String {
     circles_reason_with(&honeypot_i18n::translate, details, whole)
+}
+
+/// The same for one line of a list, after "Going in circles:": "same test, 4 tries".
+pub(crate) fn circles_short(details: &StallDetails) -> String {
+    let (kind, count, _) = kind(details);
+    trf(
+        &format!("ui.stall.circles.short.{kind}"),
+        &[("count", count.to_string())],
+    )
+}
+
+/// The same with its agent, for the card of the alert: "Reading the tickets has failed the same
+/// test 4 times: “reads a ticket without a title”.".
+pub fn circles_sentence(who: &str, details: &StallDetails) -> String {
+    let (kind, count, subject) = kind(details);
+    let mut args = vec![("who", who.to_owned()), ("count", count.to_string())];
+    let mut key = format!("ui.stall.circles.who.{kind}");
+    if let Some(subject) = subject {
+        key.push_str("_named");
+        args.push(("subject", subject.to_owned()));
+    }
+    trf(&key, &args)
 }
 
 /// One try, for the card of the alert.

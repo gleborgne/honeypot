@@ -1,0 +1,187 @@
+//! What waits for the human at the top of a task, one card each, the most pressing first.
+
+use honeypot_client::board::BoardTask;
+use honeypot_client::{Decision, DecisionBody};
+
+use honeypot_core::RequestId;
+
+use super::Block;
+use crate::board::{at_work, holds, is_circles};
+use crate::viewmodel::decisions_by_card;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum WaitingCard {
+    /// Asked in the conversation. `held`: nothing goes on without the answer.
+    Ask { block: Block, held: bool },
+    /// Asked elsewhere.
+    Request { decision: Decision, held: bool },
+    /// An agent works and gets nowhere: its tries.
+    Circles(Decision),
+    /// The other alerts of the task, in one card.
+    Alerts(Vec<Decision>),
+}
+
+impl WaitingCard {
+    /// What holds the work, then what goes wrong, then what can wait.
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Ask { held: true, .. } | Self::Request { held: true, .. } => 0,
+            Self::Circles(_) => 1,
+            Self::Alerts(_) => 2,
+            Self::Ask { .. } | Self::Request { .. } => 3,
+        }
+    }
+}
+
+/// `asks` and `elsewhere` are those of [`super::HomeTalk`].
+pub fn waiting_cards(
+    task: &BoardTask,
+    asks: Vec<Block>,
+    elsewhere: Vec<Decision>,
+    inbox: &[Decision],
+) -> Vec<WaitingCard> {
+    let (circles, others): (Vec<_>, Vec<_>) = elsewhere.into_iter().partition(is_circles);
+    let mut cards: Vec<WaitingCard> = asks
+        .into_iter()
+        .map(|block| {
+            let held = match &block {
+                Block::Ask { request, .. } => holds_ask(task, request, inbox),
+                _ => false,
+            };
+            WaitingCard::Ask { block, held }
+        })
+        .collect();
+    cards.extend(circles.into_iter().map(WaitingCard::Circles));
+    for mut card in decisions_by_card(&others) {
+        let alerts = matches!(card[0].body, DecisionBody::StuckAlert { .. });
+        cards.push(if alerts {
+            WaitingCard::Alerts(card)
+        } else {
+            let decision = card.remove(0);
+            let held = holds(task, &decision);
+            WaitingCard::Request { decision, held }
+        });
+    }
+    cards.sort_by_key(WaitingCard::rank);
+    cards
+}
+
+/// Nothing goes on in the task without the answer to this question of its conversation.
+pub fn holds_ask(task: &BoardTask, request: &RequestId, inbox: &[Decision]) -> bool {
+    let known = inbox.iter().find(|decision| decision.id == *request);
+    // Not in the inbox yet: nobody at work is then what tells.
+    known.map_or(at_work(task) == 0, |decision| holds(task, decision))
+}
+
+/// The first line of what an agent asks is the question, the rest explains it.
+pub fn question_parts(prompt: &str) -> (String, String) {
+    let prompt = prompt.trim();
+    let (question, rest) = prompt.split_once('\n').unwrap_or((prompt, ""));
+    (question.trim().to_owned(), rest.trim().to_owned())
+}
+
+/// A question short enough to stand on one line with its answers. One without answers to pick
+/// needs its own words, and one that is explained must be read whole.
+pub fn fits_one_line(question: &str, rest: &str, options: &[String]) -> bool {
+    let answers: usize = options.iter().map(|option| option.chars().count()).sum();
+    rest.is_empty() && question.chars().count() <= 140 && (1..=44).contains(&answers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use honeypot_client::board::BoardClient;
+    use honeypot_client::mock::MockClient;
+    use honeypot_client::{ServiceClient, StallRule};
+
+    fn ask(decision: &Decision) -> Block {
+        Block::Ask {
+            id: decision.id.to_string(),
+            request: decision.id.clone(),
+            prompt: "Ready?".into(),
+            options: Vec::new(),
+            from: None,
+            held: None,
+        }
+    }
+
+    /// A task of the demo, its question, and its alerts.
+    fn circling() -> (BoardTask, Decision, Vec<Decision>) {
+        let mock = MockClient::new();
+        let task = mock.board().unwrap();
+        let task = task.into_iter().find(|t| t.id.as_str() == "t-azure");
+        let inbox = mock.inbox().unwrap();
+        let of_task = |d: &&Decision| d.task.as_str() == "t-azure";
+        let alerts = inbox.iter().filter(of_task).cloned().collect();
+        let mut question = inbox
+            .iter()
+            .find(|d| matches!(d.body, DecisionBody::Question { .. }))
+            .cloned()
+            .unwrap();
+        question.id = RequestId::from("asked");
+        question.task = "t-azure".into();
+        (task.unwrap(), question, alerts)
+    }
+
+    fn names(cards: &[WaitingCard]) -> Vec<&'static str> {
+        cards
+            .iter()
+            .map(|card| match card {
+                WaitingCard::Ask { held: true, .. } => "held",
+                WaitingCard::Ask { .. } => "neutral",
+                WaitingCard::Request { .. } => "request",
+                WaitingCard::Circles(_) => "circles",
+                WaitingCard::Alerts(_) => "alerts",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn what_can_wait_comes_after_what_goes_wrong() {
+        let (task, question, alerts) = circling();
+        let asks = vec![ask(&question)];
+        let inbox = [question];
+        let cards = waiting_cards(&task, asks, alerts, &inbox);
+        assert_eq!(names(&cards), ["circles", "alerts", "neutral"]);
+        // Its tries have a card of their own, and are not told twice.
+        let WaitingCard::Alerts(others) = &cards[1] else {
+            panic!("the other alerts");
+        };
+        assert!(others.iter().all(|d| !matches!(
+            d.body,
+            DecisionBody::StuckAlert {
+                rule: StallRule::GoesInCircles,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn a_long_question_is_not_put_on_one_line() {
+        let answers = ["Keep it".to_owned(), "Remove it".to_owned()];
+        assert!(fits_one_line("Keep the old shortcut?", "", &answers));
+        assert!(!fits_one_line(
+            "Keep the old shortcut?",
+            "It is in the menu.",
+            &answers
+        ));
+        assert!(!fits_one_line("Which one?", "", &[]));
+        assert!(!fits_one_line("Which one?", "", &["word ".repeat(20)]));
+        let (question, rest) = question_parts(" Keep it?\nIt is in the menu. ");
+        assert_eq!(
+            (question.as_str(), rest.as_str()),
+            ("Keep it?", "It is in the menu.")
+        );
+    }
+
+    #[test]
+    fn what_holds_the_work_comes_first() {
+        let (mut task, question, alerts) = circling();
+        for agent in &mut task.glance.agents {
+            agent.wait = Some(honeypot_core::projection::WaitReason::Human);
+        }
+        let asks = vec![ask(&question)];
+        let cards = waiting_cards(&task, asks, alerts, &[question]);
+        assert_eq!(names(&cards), ["held", "circles", "alerts"]);
+    }
+}

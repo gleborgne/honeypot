@@ -5,7 +5,7 @@ use honeypot_client::DecisionBody;
 use honeypot_core::KanbanColumn;
 use honeypot_i18n::tr;
 
-use crate::board::{Group, Row, Tone};
+use crate::board::{Group, Row, Scene, Tone};
 use crate::palette;
 use crate::style::AppIcon;
 use crate::viewmodel::{TaskState, scheduled_when};
@@ -14,52 +14,55 @@ use crate::viewmodel::{TaskState, scheduled_when};
 pub struct Mark {
     pub icon: AppIcon,
     pub color: palette::Color,
-    pub look: MarkLook,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MarkLook {
-    Still,
-    /// Agents are at work.
-    Turning,
-    /// On a disc of the color: the human is asked something.
-    Disc,
 }
 
 pub fn mark(row: &Row) -> Mark {
-    let still = |icon, color| Mark {
-        icon,
-        color,
-        look: MarkLook::Still,
-    };
+    let sign = |icon, color| Mark { icon, color };
     // The state alone: a task held by a slot is already in its own group.
     let state = TaskState::of_status(row.task.status, false);
     match row.group {
-        Group::YourTurn if is_problem(row, state) => still(AppIcon::CircleAlert, palette::DANGER),
-        Group::YourTurn => Mark {
-            icon: AppIcon::HumanGate,
-            color: palette::ACCENT,
-            look: MarkLook::Disc,
-        },
-        Group::Moving if row.tone == Tone::Alert => still(AppIcon::CircleAlert, palette::DANGER),
-        Group::Moving => Mark {
-            icon: AppIcon::Spinner,
-            color: palette::RUNNING,
-            look: MarkLook::Turning,
-        },
+        Group::YourTurn if is_problem(row, state) => sign(AppIcon::CircleAlert, palette::DANGER),
+        Group::YourTurn => sign(AppIcon::HumanGate, palette::ACCENT),
+        Group::Moving if row.tone == Tone::Alert => sign(AppIcon::CircleAlert, palette::DANGER),
+        Group::Moving => sign(AppIcon::Spinner, palette::RUNNING),
         Group::Waiting => {
             let icon = match state {
                 TaskState::Paused | TaskState::PausedQuota => AppIcon::Pause,
                 _ => AppIcon::Waiting,
             };
-            still(icon, palette::TEXT_SUBTLE)
+            sign(icon, palette::TEXT_SUBTLE)
         }
-        Group::Later => still(AppIcon::CircleTodo, palette::TEXT_SUBTLE),
-        Group::Closed => still(AppIcon::Archive, palette::TEXT_SUBTLE),
+        Group::Later => sign(AppIcon::CircleTodo, palette::TEXT_SUBTLE),
+        Group::Closed => sign(AppIcon::Archive, palette::TEXT_SUBTLE),
         Group::DoneToday | Group::DoneEarlier if row.task.column == KanbanColumn::Cancelled => {
-            still(AppIcon::Close, palette::TEXT_SUBTLE)
+            sign(AppIcon::Close, palette::TEXT_SUBTLE)
         }
-        Group::DoneToday | Group::DoneEarlier => still(AppIcon::Check, palette::SUCCESS),
+        Group::DoneToday | Group::DoneEarlier => sign(AppIcon::Check, palette::SUCCESS),
+    }
+}
+
+/// The sign before the title of a task shown as a card. The colour is never the only signal: the
+/// sentence under it, or the title of its group, says the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardMark {
+    Dot(palette::Color),
+    Icon(AppIcon, palette::Color),
+}
+
+pub fn card_mark(row: &Row, scene: &Scene<'_>) -> CardMark {
+    match row.group {
+        Group::YourTurn => CardMark::Dot(palette::ACCENT),
+        Group::Moving if scene.goes_in_circles(&row.task) => {
+            CardMark::Icon(AppIcon::InCircles, palette::DANGER)
+        }
+        Group::Moving => CardMark::Dot(palette::RUNNING),
+        Group::DoneToday | Group::DoneEarlier if row.task.column != KanbanColumn::Cancelled => {
+            CardMark::Icon(AppIcon::CircleCheck, palette::SUCCESS)
+        }
+        _ => {
+            let mark = mark(row);
+            CardMark::Icon(mark.icon, mark.color)
+        }
     }
 }
 
@@ -113,6 +116,44 @@ mod tests {
         )
     }
 
+    #[test]
+    fn a_card_says_who_moves_and_which_task_goes_in_circles() {
+        let mock = MockClient::new();
+        let (tasks, cards) = (mock.board().unwrap(), mock.kanban().unwrap());
+        let inbox = mock.inbox().unwrap();
+        let scene = Scene {
+            tasks: &tasks,
+            cards: &cards,
+            inbox: &inbox,
+            now: Timestamp::now(),
+        };
+        let board = scene.board(None);
+        let circles = CardMark::Icon(AppIcon::InCircles, palette::DANGER);
+        for row in &board.moving {
+            let expected = match row.task.id.as_str() {
+                "t-azure" => circles,
+                _ => CardMark::Dot(palette::RUNNING),
+            };
+            assert_eq!(card_mark(row, &scene), expected, "{}", row.task.id);
+        }
+        assert!(
+            board
+                .moving
+                .iter()
+                .any(|row| row.task.id.as_str() == "t-azure")
+        );
+        for row in &board.your_turn {
+            assert_eq!(card_mark(row, &scene), CardMark::Dot(palette::ACCENT));
+        }
+        let mut done = board.moving[0].clone();
+        done.group = Group::DoneToday;
+        let check = CardMark::Icon(AppIcon::CircleCheck, palette::SUCCESS);
+        assert_eq!(card_mark(&done, &scene), check);
+        done.task.column = KanbanColumn::Cancelled;
+        let cancelled = CardMark::Icon(AppIcon::Close, palette::TEXT_SUBTLE);
+        assert_eq!(card_mark(&done, &scene), cancelled);
+    }
+
     /// A row put in `group` with nothing asked.
     fn row(group: Group, status: Option<ExecutionStatus>) -> Row {
         let mut row = mock_board().moving[0].clone();
@@ -130,14 +171,6 @@ mod tests {
         assert_eq!(mark(&asked).icon, AppIcon::HumanGate);
         let failed = row(Group::YourTurn, Some(ExecutionStatus::Failed));
         assert_eq!(mark(&failed).icon, AppIcon::CircleAlert);
-    }
-
-    #[test]
-    fn only_a_healthy_task_at_work_turns() {
-        let mut moving = row(Group::Moving, Some(ExecutionStatus::Running));
-        assert_eq!(mark(&moving).look, MarkLook::Turning);
-        moving.tone = Tone::Alert;
-        assert_eq!(mark(&moving).look, MarkLook::Still);
     }
 
     #[test]

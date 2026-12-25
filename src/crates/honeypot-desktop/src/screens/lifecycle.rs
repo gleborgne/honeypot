@@ -18,7 +18,9 @@ mod confirmation;
 mod reason_panel;
 mod task_history;
 
-pub use action_bar::{action_bar, error_line, header_meta, older_banner, resume_all_button};
+pub use action_bar::{
+    BarLook, action_bar, error_line, header_meta, older_banner, resume_all_button, square,
+};
 pub use confirmation::confirm_overlay;
 pub use reason_panel::reason_panel;
 pub use task_history::{history_section, task_section};

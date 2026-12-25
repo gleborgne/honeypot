@@ -40,28 +40,28 @@ pub fn can_close(status: Option<ExecutionStatus>) -> bool {
     status.is_some_and(api::is_final)
 }
 
-/// The "Close the task" button of a finished task's header; `None` while it runs.
+/// The "Close the task" button of a finished task's header; `None` while it runs. `square`: with
+/// a border, as its neighbours.
 pub fn close_button(
     card: &TaskCard,
     status: ExecutionStatus,
+    square: bool,
     cx: &mut Context<Shell>,
 ) -> Option<Stateful<Div>> {
     if !can_close(Some(status)) {
         return None;
     }
+    let (id, sign, label) = ("close-task", AppIcon::Archive, tr("ui.close_task.button"));
+    let button = if square {
+        super::lifecycle::square(id, sign, label, BtnKind::Secondary)
+    } else {
+        icon_button(id, sign, label, IconBtnKind::Ghost)
+    };
     let (project, task, title) = (card.project.clone(), card.id.clone(), card.title.clone());
-    Some(
-        icon_button(
-            "close-task",
-            AppIcon::Archive,
-            tr("ui.close_task.button"),
-            IconBtnKind::Ghost,
-        )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            ask(this, &project, &task, &title);
-            cx.notify();
-        })),
-    )
+    Some(button.on_click(cx.listener(move |this, _, _, cx| {
+        ask(this, &project, &task, &title);
+        cx.notify();
+    })))
 }
 
 /// Opens the confirmation.

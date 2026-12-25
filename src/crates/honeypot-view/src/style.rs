@@ -135,6 +135,8 @@ app_icons! {
     Asking,
     Verified,
     Doing,
+    // What a task shows from outside.
+    InCircles,
     // Configuration sub-navigation.
     Folder,
     Machine,
