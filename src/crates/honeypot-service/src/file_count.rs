@@ -23,6 +23,8 @@ use crate::core::{Core, Frame, lock};
 const QUIET: Duration = Duration::from_secs(2);
 /// Agents that never stop are counted all the same.
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
+/// Longest time for one Git command, even in a very large repository.
+pub(crate) const GIT_LIMIT: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 pub(crate) struct FileCounts {
@@ -43,17 +45,17 @@ struct Counted {
 }
 
 /// The run is part of it: two runs on the same branch of the human each have their start.
-type PlaceKey = (ExecutionId, PathBuf);
+pub(crate) type PlaceKey = (ExecutionId, PathBuf);
 
 /// A folder where a run works.
-struct Place {
-    repo: String,
-    base: Base,
+pub(crate) struct Place {
+    pub repo: String,
+    pub base: Base,
     /// The changes in it are those of the run, whenever they are counted.
-    own: bool,
+    pub own: bool,
 }
 
-enum Base {
+pub(crate) enum Base {
     /// The code before the first step; the first checkpoint for an old run.
     Start(Option<String>),
     Commit(String),
@@ -105,7 +107,8 @@ impl FileCounts {
         })
     }
 
-    fn folder(&self, folder: &Path) -> Arc<Mutex<()>> {
+    /// To hold while Git reads this folder.
+    pub fn folder(&self, folder: &Path) -> Arc<Mutex<()>> {
         let mut folders = lock(&self.folders);
         folders.retain(|_, held| Arc::strong_count(held) > 1);
         Arc::clone(folders.entry(folder.to_owned()).or_default())
@@ -252,7 +255,7 @@ fn count_now(core: &Core, task: &TaskId, runs: &BTreeSet<ExecutionId>) {
 }
 
 /// The folders where the runs of a task work, each with what it is compared with.
-fn places(core: &Core, record: &TaskRecord) -> BTreeMap<PlaceKey, Place> {
+pub(crate) fn places(core: &Core, record: &TaskRecord) -> BTreeMap<PlaceKey, Place> {
     let mut found = BTreeMap::new();
     for run in &record.executions {
         let read = core.read_exec(&run.execution, |state| {
@@ -301,7 +304,7 @@ fn changed(
         Base::Start(first) => start_ref(folder, run.as_str(), first.as_deref())?,
         Base::Commit(commit) => Some(commit.clone()),
     };
-    let git = Repo::open(folder)?;
+    let git = Repo::open(folder)?.within(GIT_LIMIT);
     let Some(base) = base else {
         return Ok(None);
     };

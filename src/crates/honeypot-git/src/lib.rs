@@ -25,7 +25,7 @@ mod work_state;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tempfile::TempDir;
 
@@ -96,6 +96,8 @@ pub enum Merge {
 #[derive(Debug, Clone)]
 pub struct Repo {
     root: PathBuf,
+    /// Longest time one command may take.
+    limit: Option<Duration>,
 }
 
 impl Repo {
@@ -115,7 +117,17 @@ impl Repo {
         }
         Ok(Self {
             root: PathBuf::from(top),
+            limit: None,
         })
+    }
+
+    /// The same repository, where a command that takes longer than `limit` is killed
+    /// ([`GitError::TimedOut`]).
+    pub fn within(self, limit: Duration) -> Self {
+        Self {
+            limit: Some(limit),
+            ..self
+        }
     }
 
     /// Top-level directory of the working tree.
@@ -124,7 +136,7 @@ impl Repo {
     }
 
     fn git(&self) -> Git {
-        Git::new(&self.root)
+        Git::new(&self.root).limited(self.limit)
     }
 
     /// Commit id of `HEAD`, `None` on a repository without commits.

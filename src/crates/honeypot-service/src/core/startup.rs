@@ -4,6 +4,7 @@ use crate::accounts::Accounts;
 use crate::batches::Batches;
 use crate::config::{Clock, SnapshotPolicy};
 use crate::file_count::FileCounts;
+use crate::folder_marks::FolderMarks;
 use crate::task_concierge::{Desks, Timings};
 use honeypot_core::{GlobalState, ProjectId, ProjectState, TaskBoard, TaskId, TaskState};
 use honeypot_engine::{Engine, EngineConfig, GitHost, HarnessRegistry};
@@ -116,6 +117,7 @@ impl Core {
             desks: Desks::new(concierge_timings),
             visit: Mutex::new(visit),
             files: FileCounts::default(),
+            folder_marks: FolderMarks::default(),
             batches: Batches::new(concierge_timings.group),
             kept: Default::default(),
             online: Default::default(),

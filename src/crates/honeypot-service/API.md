@@ -207,7 +207,8 @@ is `null` or absent.
 
 A batch of work: one request of the human, then the work that follows, until no agent of that request
 works any more and nothing moves for 30 s. The service writes it down when something changed: a file,
-an item, a document or a point. A plain question makes no entry.
+an item, a document or a point. A plain question makes no entry. Files written by a command count too,
+seen with Git: `files` is then "at least" (`exact: false`).
 
 | Method | Path | Notes |
 |---|---|---|

@@ -187,6 +187,7 @@ impl DataLayout {
 ///   runs/<run>/
 ///     events.jsonl           journal of the run
 ///     artifacts/
+///     folder-marks.json      what its folders held between its batches
 ///     attachments/           images of the messages written to its agents
 ///     sessions/<agent>/      ephemeral
 ///     snapshots/
@@ -275,6 +276,12 @@ impl TaskLayout {
 
     pub fn run_artifacts(&self, run: &ExecutionId) -> PathBuf {
         self.run_dir(run).join("artifacts")
+    }
+
+    /// What the folders of a run of the human held between its batches: live state, the service
+    /// works without it.
+    pub fn run_folder_marks(&self, run: &ExecutionId) -> PathBuf {
+        self.run_dir(run).join("folder-marks.json")
     }
 
     /// Images attached to the messages the human wrote to the agents of a run.

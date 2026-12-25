@@ -3,8 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
-use honeypot_git::{Change, Repo};
+use honeypot_git::{Change, GitError, Repo};
 use tempfile::TempDir;
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -113,4 +114,26 @@ fn a_checkpoint_kept_under_another_name_outlives_a_new_one() {
     let show = |rev: &str| git(&dir, &["show", &format!("{rev}:a.txt")]);
     assert_eq!(show(&kept), "1\n2\n3");
     assert_eq!(show(&again.reference), "changed");
+}
+
+#[test]
+fn a_content_that_was_written_is_held_and_another_is_not() {
+    let (_tmp, dir, repo) = lab();
+    fs::write(dir.join("a.txt"), "changed").expect("write");
+    let tree = repo.working_tree_id().expect("tree");
+    assert!(repo.holds_tree(&tree).expect("asked"));
+    assert!(!repo.holds_tree(&"1".repeat(40)).expect("asked"));
+}
+
+#[test]
+fn a_command_that_takes_too_long_is_given_up() {
+    let (_tmp, _dir, repo) = lab();
+    let repo = repo.within(Duration::ZERO);
+    let given_up = repo.working_tree_id();
+    assert!(
+        matches!(given_up, Err(GitError::TimedOut(_))),
+        "{given_up:?}"
+    );
+    let repo = repo.within(Duration::from_secs(120));
+    repo.working_tree_id().expect("tree");
 }
