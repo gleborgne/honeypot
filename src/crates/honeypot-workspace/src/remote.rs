@@ -22,6 +22,34 @@ pub fn host_of(url: &str) -> Option<String> {
     split(url).map(|(host, _)| host)
 }
 
+/// The online repository behind a remote, the same on every machine that has a copy of it,
+/// whatever way it is reached: `github.com/acme/app`. No user, no token. `None` for a folder.
+///
+/// Hosts do not agree on capitals: compare two of them without.
+pub fn origin_of(url: &str) -> Option<String> {
+    match RemoteSite::of(url) {
+        Some(RemoteSite::GitHub { host, owner, repo }) => Some(format!("{host}/{owner}/{repo}")),
+        Some(RemoteSite::AzureDevOps {
+            organization,
+            project,
+            repo,
+        }) => {
+            let organization = organization.strip_prefix("https://")?;
+            Some(if project == repo {
+                format!("{organization}/{repo}")
+            } else {
+                format!("{organization}/{project}/{repo}")
+            })
+        }
+        None => {
+            let (host, path) = split(url)?;
+            let path = decoded(path.trim_matches('/'));
+            let path = path.strip_suffix(".git").unwrap_or(&path);
+            (!path.is_empty()).then(|| format!("{host}/{path}"))
+        }
+    }
+}
+
 impl RemoteSite {
     /// `None`: another host, or a folder.
     pub fn of(url: &str) -> Option<Self> {
@@ -214,6 +242,40 @@ mod tests {
         ] {
             assert_eq!(RemoteSite::of(url), None, "{url}");
         }
+    }
+
+    #[test]
+    fn every_way_to_reach_a_repository_gives_the_same_origin() {
+        let same = |urls: &[&str], origin: &str| {
+            for url in urls {
+                assert_eq!(origin_of(url).as_deref(), Some(origin), "{url}");
+            }
+        };
+        same(
+            &[
+                "https://someone:token@github.com/acme/app.git",
+                "git@github.com-work:acme/app.git",
+                "ssh://git@ssh.github.com:443/acme/app",
+            ],
+            "github.com/acme/app",
+        );
+        same(
+            &[
+                "https://acme.visualstudio.com/My%20project/_git/app",
+                "git@ssh.dev.azure.com:v3/acme/My%20project/app",
+            ],
+            "dev.azure.com/acme/My project/app",
+        );
+        same(
+            &[
+                "https://me:secret@GitLab.com/group/sub/app.git",
+                "git@gitlab.com:group/sub/app.git/",
+                "ssh://git@gitlab.com:2222/group/sub/app",
+            ],
+            "gitlab.com/group/sub/app",
+        );
+        assert_eq!(origin_of("C:/repos/app.git"), None);
+        assert_eq!(origin_of("/srv/git/app.git"), None);
     }
 
     #[test]

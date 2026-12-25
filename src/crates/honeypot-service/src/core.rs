@@ -14,6 +14,7 @@ use tokio::sync::{broadcast, watch};
 
 use crate::accounts::Accounts;
 use crate::config::{Clock, SnapshotPolicy};
+use crate::online::OnlineDesk;
 use crate::task_concierge::Desks;
 
 mod executions;
@@ -77,6 +78,7 @@ pub struct Core {
     pub(crate) accounts: Accounts,
     /// What the concierge of each task looks at.
     pub(crate) desks: Desks,
+    pub(crate) online: OnlineDesk,
 }
 
 fn load_catalog(root: &Path) -> Catalog {

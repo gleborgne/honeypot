@@ -110,6 +110,7 @@ impl Core {
             concierge,
             accounts,
             desks: Desks::new(concierge_timings),
+            online: Default::default(),
         };
 
         let added: Vec<ProjectId> = lock(&core.global)

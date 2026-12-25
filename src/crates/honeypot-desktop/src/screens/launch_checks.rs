@@ -2,7 +2,12 @@
 //! that unfolds into the steps, then what cannot work, what makes the run wait, and the choice to
 //! end it at the last review. The words and the rules are in [`honeypot_view::launch_checks`].
 
+mod branch_menu;
 mod remote;
+mod start;
+
+pub use branch_menu::demo as demo_branches;
+pub use start::{Start, may_start};
 
 use gpui_kit::*;
 use honeypot_core::{ExecutionStatus, LaunchEnd, MachineId, ProjectId, TaskId};
@@ -15,6 +20,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::code_start;
 use honeypot_view::launch_checks::{self as checks, Gate, StepRow};
 use honeypot_view::viewmodel;
 
@@ -67,12 +73,27 @@ pub struct ChecksState {
     open: Option<Place>,
     /// The end the human said yes to, for this launch and no other.
     accepted: Option<(Subject, LaunchEnd)>,
+    /// What the human chose of the code an agent of another machine starts from.
+    code: code_start::Kept<start::About>,
+    /// The online repositories are being asked again.
+    asking: bool,
 }
 
 impl ChecksState {
     /// The launch went through: the next one asks again.
     pub fn done(&mut self) {
         self.accepted = None;
+        self.code = code_start::Kept::default();
+    }
+
+    /// The new task exists but did not start: the launch dialog goes on with the same choices.
+    pub fn retry(&mut self, task: &TaskId) {
+        self.accepted = None;
+        self.code.move_to(|about| start::About {
+            place: Place::Launch,
+            task: Some(task.clone()),
+            ..about
+        });
     }
 }
 
@@ -83,7 +104,7 @@ fn preview(shell: &Shell, subject: &Subject) -> ClientResult<LaunchPreview> {
 
 /// Whether the launch may be asked for, and where its run ends. Not known yet counts as yes: the
 /// service checks again.
-pub fn gate(shell: &Shell, subject: Option<&Subject>) -> Gate {
+fn gate(shell: &Shell, subject: Option<&Subject>) -> Gate {
     let Some(subject) = subject else {
         return Gate::Open(None);
     };
@@ -136,13 +157,14 @@ pub fn view(shell: &Shell, subject: Option<&Subject>, cx: &mut Context<Shell>) -
     let accounts = &shell.store.side(subject.machine.as_ref()).accounts;
     let paused = checks::paused(&preview, accounts);
     // These two know the task to plan, and what is chosen for it.
-    let later: Option<gauge::Later> = match (subject.place, &gate) {
-        (Place::Launch, Gate::Open(_)) => Some(launch::later),
-        (Place::Prepare, Gate::Open(_)) => Some(prepare::later),
+    let later: Option<gauge::Later> = match subject.place {
+        Place::Launch => Some(launch::later),
+        Place::Prepare => Some(prepare::later),
         _ => None,
     };
+    let later = later.filter(|_| may_start(shell, Some(subject)).is_some());
     let levels = gauge::launch_lines(accounts, &preview, later, cx);
-    let before = remote::before(shell, subject, &preview);
+    let before = remote::before(shell, subject, &preview, cx);
     Some(
         view.children(before)
             .children(in_place(&preview, subject.question.mode))

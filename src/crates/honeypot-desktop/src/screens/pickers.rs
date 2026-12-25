@@ -51,6 +51,9 @@ pub enum Menu {
     Tree,
     /// What can be done on all the tasks of a group (`group_actions.rs`).
     Group(Group),
+    /// The branch a run starts from on another machine, in the nth repository
+    /// (`launch_checks/branch_menu.rs`).
+    Branch(Place, usize),
     /// The machine of a new task (`new_task/place.rs`).
     Where,
     /// The machine whose tasks are shown (`machine_filter.rs`).

@@ -5,6 +5,7 @@ use super::*;
 use crate::app::Route;
 use crate::screens::pickers::{Menu, below, menu_box, toggle};
 use crate::store::Away;
+use honeypot_view::machine_projects::same_projects;
 use honeypot_view::machines;
 use jiff::Timestamp;
 
@@ -104,10 +105,11 @@ fn menu(shell: &Shell, scope: &[ProjectId], cx: &mut Context<Shell>) -> Stateful
         .child(line(shell, here, cx));
     for away in &shell.store.away {
         let refused = machines::why_not(&away.view, now);
-        let there: Vec<ProjectId> = away.side.projects.iter().map(|p| p.id.clone()).collect();
+        let from = shell.new_task.side(&shell.store).known();
+        let there = same_projects(scope, from, away.side.known()).len();
         let open = refused.is_none();
         let why = refused
-            .unwrap_or_else(|| machines::where_line(&away.machine.profile.os, scope, &there));
+            .unwrap_or_else(|| machines::where_line(&away.machine.profile.os, scope.len(), there));
         let silent = machines::look(&away.view) == machines::Look::Silent;
         let one = Line {
             id: Some(away.id().clone()),
@@ -245,11 +247,11 @@ fn go_to(shell: &mut Shell, machine: Option<MachineId>) {
     if st.machine == machine {
         return;
     }
-    let scope = st.links.scope(&st.side(&shell.store).tree);
+    let from = st.side(&shell.store);
+    let scope = st.links.scope(&from.tree);
+    let to = shell.store.side(machine.as_ref());
+    let kept = same_projects(&scope, from.known(), to.known());
     st.machine = machine;
-    let projects = &st.side(&shell.store).projects;
-    let there: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
-    let kept = machines::same_project(&scope, &there);
     st.links_chosen = !kept.is_empty();
     st.links = kept.into();
     st.options.reset();
@@ -262,4 +264,26 @@ pub fn demo(shell: &mut Shell, menu: bool) {
     let first = shell.store.away.first().map(|away| away.id().clone());
     go_to(shell, first);
     shell.open_menu = menu.then_some(Menu::Where);
+}
+
+/// Demo: another machine works on a project whose commits are not all online, or on several.
+pub fn demo_code(shell: &mut Shell, several: bool, window: &mut Window, cx: &mut Context<Shell>) {
+    let projects: &[&str] = if several {
+        &["site-web", "inwink-front", "api-events"]
+    } else {
+        &["site-web"]
+    };
+    let st = &mut shell.new_task;
+    // Demo data, like the mock's tasks (not UI text).
+    let text = "Trier les sessions par heure de début, puis par salle.".to_owned();
+    st.text.set_value(text, window, cx);
+    st.links = projects
+        .iter()
+        .map(|id| ProjectId::from(*id))
+        .collect::<Vec<_>>()
+        .into();
+    st.links_chosen = true;
+    // An agent alone: nothing to send online at the end, so every repository will do.
+    st.launcher = several.then(|| "agent:dev".to_owned());
+    demo(shell, false);
 }

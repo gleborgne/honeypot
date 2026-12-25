@@ -7,8 +7,8 @@ use honeypot_client::Counters;
 use honeypot_client::launch_preview::LaunchRepo;
 use honeypot_client::link::{LinkState, LinkView};
 use honeypot_client::machine::Trouble;
+use honeypot_core::MachineId;
 use honeypot_core::accounts::AccountsView;
-use honeypot_core::{MachineId, ProjectId};
 use honeypot_i18n::{tr, trf};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -286,19 +286,12 @@ pub fn already_known(
     ))
 }
 
-/// The project chosen here, on another machine: kept when it has one of the same name. (Matching
-/// them by their Git address is a later step.)
-pub fn same_project(chosen: &[ProjectId], there: &[ProjectId]) -> Vec<ProjectId> {
-    let kept = chosen.iter().filter(|id| there.contains(id));
-    kept.cloned().collect()
-}
-
 /// Under the name of a machine that answers, in the list of the machines of a new task: "Linux. Le
-/// projet y est déjà".
-pub fn where_line(os: &str, chosen: &[ProjectId], there: &[ProjectId]) -> String {
-    let key = if chosen.is_empty() {
+/// projet y est déjà". `chosen`: how many projects are, `there`: how many of them it has.
+pub fn where_line(os: &str, chosen: usize, there: usize) -> String {
+    let key = if chosen == 0 {
         "ui.machines.where.no_project"
-    } else if chosen.iter().all(|id| there.contains(id)) {
+    } else if there >= chosen {
         "ui.machines.where.project_there"
     } else {
         "ui.machines.where.project_missing"

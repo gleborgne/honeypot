@@ -103,6 +103,9 @@ pub struct LaunchOptions {
     pub engine: Option<EngineChoice>,
     /// The human chose to end this run at a review, before steps certain to fail.
     pub end: Option<honeypot_core::LaunchEnd>,
+    /// On another machine: the online commit each repository starts from. One that is not listed
+    /// starts from what its copy there has.
+    pub code: Vec<honeypot_core::CodeStart>,
 }
 
 /// The model and the effort of an agent; `None` is the default of its harness.

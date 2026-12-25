@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use reqwest::Method;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::time::Duration;
 
 impl HttpClient {
     // ------------------------------------------------------------ execution control, planning
@@ -64,7 +65,7 @@ impl HttpClient {
     ) -> ClientResult<()> {
         let at = api::parse_local_time(at, Timestamp::now())?;
         let repos = (!options.repos.is_empty()).then(|| options.repos.clone());
-        self.send(
+        self.send_within(
             Method::PUT,
             &format!("/tasks/{}/schedule", segment(task.as_str())),
             Some(&json!({
@@ -74,7 +75,9 @@ impl HttpClient {
                 "repos": repos,
                 "end": options.end,
                 "points": options.points,
+                "code": options.code,
             })),
+            start_limit(options),
         )?;
         Ok(())
     }
@@ -170,18 +173,32 @@ impl HttpClient {
         let mode = mode_name(options.mode);
         // No repo listed means "all of them" for the service.
         let repos = (!options.repos.is_empty()).then(|| options.repos.clone());
-        let exec: ApiExecution = self.post(
+        let answer = self.send_within(
+            Method::POST,
             &format!("/tasks/{}/executions", segment(task.as_str())),
-            &json!({
+            Some(&json!({
                 "orchestration": options.orchestration,
                 "mode": mode,
                 "repos": repos,
                 "engine": options.engine,
                 "points": options.points,
                 "end": options.end,
+                "code": options.code,
                 "revision": revision,
-            }),
+            })),
+            start_limit(options),
         )?;
+        let exec: ApiExecution =
+            serde_json::from_str(&answer).map_err(|e| ClientError::BadResponse(e.to_string()))?;
         Ok(exec.id)
+    }
+}
+
+/// The service brings the chosen commits before it answers, for five minutes at most.
+fn start_limit(options: &LaunchOptions) -> Duration {
+    if options.code.is_empty() {
+        REQUEST_TIMEOUT
+    } else {
+        Duration::from_secs(330)
     }
 }

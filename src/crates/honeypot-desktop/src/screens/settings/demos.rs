@@ -17,6 +17,7 @@ use honeypot_ui::view_switch::{self, ViewMode};
 /// Names of `--screen` that show a state of this page (see `main.rs`).
 pub const DEMOS: &[&str] = &[
     "projects",
+    "projects-machines",
     "project-empty",
     "project",
     "project-yaml",
@@ -36,7 +37,7 @@ pub const DEMOS: &[&str] = &[
 /// Starts a demo: the project to show, and the state to put on it once read.
 pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
     match name {
-        "projects" | "project-empty" => {}
+        "projects" | "projects-machines" | "project-empty" => {}
         "project-new" | "project-new-error" => {
             open_create(shell, window, cx);
             if name == "project-new-error" {

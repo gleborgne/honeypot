@@ -46,6 +46,7 @@ async fn attachments_are_copied_next_to_task_md() {
             mode: WorkspaceMode::Worktree,
             repos: None,
             start_from: Vec::new(),
+            commits: Default::default(),
         })
         .unwrap();
     let id = handle.id().clone();
@@ -89,6 +90,7 @@ async fn task_md_is_unchanged_without_attachments() {
             mode: WorkspaceMode::Worktree,
             repos: None,
             start_from: Vec::new(),
+            commits: Default::default(),
         })
         .unwrap();
     let id = handle.id().clone();

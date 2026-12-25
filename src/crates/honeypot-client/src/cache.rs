@@ -14,6 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use honeypot_core::code::{CodeAnswer, CodeHereQuestion, CodeQuestion, ProjectOrigins};
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 
 use super::*;
@@ -48,6 +49,9 @@ pub(super) enum Key {
     ExecutionById(TaskId, ExecutionId),
     Quotas,
     LaunchPreview(LaunchQuestion),
+    Code(CodeQuestion),
+    CodeHere(CodeHereQuestion),
+    Origins,
     TaskAttachments(ProjectId, TaskId),
     Board,
     BoardTask(TaskId),
@@ -88,6 +92,8 @@ pub(super) enum Value {
     TaskInfo(Box<TaskInfo>),
     Quotas(Vec<QuotaState>),
     LaunchPreview(Box<LaunchPreview>),
+    Code(CodeAnswer),
+    Origins(Vec<ProjectOrigins>),
     TaskAttachments(Vec<TaskAttachment>),
     Board(Vec<board::BoardTask>),
     BoardTask(Box<board::BoardTask>),
@@ -137,6 +143,9 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::LaunchPreview(question) => {
             Value::LaunchPreview(Box::new(client.launch_preview(question)?))
         }
+        Key::Code(question) => Value::Code(client.code(question)?),
+        Key::CodeHere(question) => Value::Code(client.code_here(question)?),
+        Key::Origins => Value::Origins(client.origins()?),
         Key::TaskAttachments(project, task) => {
             Value::TaskAttachments(client.task_attachments(project, task)?)
         }

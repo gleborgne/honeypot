@@ -81,6 +81,7 @@ fn errors_are_kept_and_retried() {
     impl crate::PhonesClient for MockDown {}
     impl ReviewClient for MockDown {}
     impl LaunchPreviewClient for MockDown {}
+    impl CodeClient for MockDown {}
     impl ConversationClient for MockDown {}
     impl SignInClient for MockDown {}
     impl crate::board::BoardClient for MockDown {}

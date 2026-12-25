@@ -7,13 +7,12 @@ use gpui_kit::*;
 use crate::app::Shell;
 use crate::screens::description::{self, Incoming, LinkIn};
 use crate::screens::launch;
-use crate::screens::launch_checks::{self, Subject};
+use crate::screens::launch_checks::{self, Start, Subject};
 use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
 use crate::screens::points;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
-use honeypot_view::launch_checks::Gate;
 
 pub(super) fn receive(
     shell: &mut Shell,
@@ -82,7 +81,7 @@ pub(super) fn subject(shell: &Shell, task: &BoardTask) -> Option<Subject> {
 /// The checks of the launch let it through.
 pub(super) fn may_launch(shell: &Shell, task: &BoardTask) -> bool {
     let subject = subject(shell, task);
-    matches!(launch_checks::gate(shell, subject.as_ref()), Gate::Open(_))
+    launch_checks::may_start(shell, subject.as_ref()).is_some()
 }
 
 /// What a launch needs, or `None` with the reason on the page.
@@ -91,7 +90,7 @@ fn options(
     task: &BoardTask,
     window: &mut Window,
     cx: &mut Context<Shell>,
-) -> Option<LaunchOptions> {
+) -> Option<(LaunchOptions, Start)> {
     if task.projects.is_empty() {
         shell.prepare.notice = Some("ui.new.need_project");
         link_picker::open(shell, Place::Prepare, window, cx);
@@ -102,20 +101,22 @@ fn options(
         return None;
     };
     let subject = subject(shell, task);
-    let Gate::Open(end) = launch_checks::gate(shell, subject.as_ref()) else {
+    let Some(start) = launch_checks::may_start(shell, subject.as_ref()) else {
         shell.prepare.notice = Some("ui.launch_checks.blocked");
         return None;
     };
     let all = repos(shell, task);
     let st = &shell.prepare;
-    Some(LaunchOptions {
+    let options = LaunchOptions {
         orchestration,
         points: points::included(shell, &task.id),
         mode: st.mode,
         repos: launch::repos_kept(&all, &st.without),
         engine: None,
-        end,
-    })
+        end: start.end.clone(),
+        code: start.code(),
+    };
+    Some((options, start))
 }
 
 pub(super) fn launch(
@@ -128,7 +129,7 @@ pub(super) fn launch(
     if shell.prepare.starting {
         return;
     }
-    let Some(options) = options(shell, task, window, cx) else {
+    let Some((options, start)) = options(shell, task, window, cx) else {
         return;
     };
     let st = &mut shell.prepare;
@@ -145,10 +146,12 @@ pub(super) fn launch(
         window,
         cx,
         move |client| {
-            if let Some(change) = change {
-                client.change_task(&sent, change)?;
-            }
-            client.start_execution(&sent, options)
+            start.leave(client, || {
+                if let Some(change) = change {
+                    client.change_task(&sent, change)?;
+                }
+                client.start_execution(&sent, options)
+            })
         },
         move |shell, result, window, cx| {
             shell.prepare.starting = false;
@@ -191,7 +194,7 @@ pub(super) fn plan_at(
     cx: &mut Context<Shell>,
 ) {
     cx.notify();
-    let Some(options) = options(shell, task, window, cx) else {
+    let Some((options, start)) = options(shell, task, window, cx) else {
         return;
     };
     let id = task.id.clone();
@@ -199,7 +202,7 @@ pub(super) fn plan_at(
         shell.machine_of(&id),
         window,
         cx,
-        move |client| client.schedule_task(&id, &at, options),
+        move |client| start.leave(client, || client.schedule_task(&id, &at, options)),
         |shell, (), window, cx| {
             shell.checks.done();
             let when = shell.prepare.when.clone();

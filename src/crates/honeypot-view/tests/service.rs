@@ -180,6 +180,7 @@ fn fake_flow() -> LaunchOptions {
         repos: Vec::new(),
         engine: None,
         end: None,
+        code: Vec::new(),
     }
 }
 
