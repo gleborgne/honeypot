@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/styles/parts.css"
+        ],
+        "createdAt": "2026-12-24T22:52:21.619Z",
+        "reason": "Claude: false positive, neutral left line of a markdown blockquote (.md blockquote), not a card accent"
+      }
+    ]
+  }
+}
