@@ -38,6 +38,8 @@ mod proposals;
 mod publish;
 mod results;
 mod review;
+mod review_decision;
+mod review_guide;
 mod runs;
 mod settings;
 mod several_accounts;

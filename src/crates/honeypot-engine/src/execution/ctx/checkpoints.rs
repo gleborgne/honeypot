@@ -20,6 +20,7 @@ impl ExecutionCtx {
     // -----------------------------------------------------------------------
 
     pub fn checkpoint(&self, step: &StepId) -> Result<(), EngineError> {
+        self.settle_point_marks();
         let known: BTreeSet<String> = self.journal.with_state(|state| {
             let repos = state.checkpoints.iter();
             repos.map(|c| c.repo.clone()).collect()
@@ -48,6 +49,7 @@ impl ExecutionCtx {
         if !known {
             return Ok(());
         }
+        self.settle_point_marks();
         // Until the code is back: an agent the human writes to works on the code of after.
         let hold = self.hold_gate();
         self.suspend_gate(&hold)?;

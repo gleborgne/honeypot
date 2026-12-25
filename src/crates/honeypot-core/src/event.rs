@@ -32,8 +32,10 @@ mod global;
 mod human;
 mod mail;
 mod permission;
+mod point_mark;
 mod points;
 mod repos;
+mod review_seen;
 mod update;
 
 pub use account::{AccountSwitched, AgentOutOfCredit, SwitchCause};
@@ -53,11 +55,13 @@ pub use global::GlobalEvent;
 pub use human::{AnswerSource, HumanAnswer, HumanRequestKind, SourceKind};
 pub use mail::{AgentMailSent, MailOutcome};
 pub use permission::{LearnScope, PermissionDecision};
+pub use point_mark::{PointEdge, PointMark};
 pub use points::{
     PlaceLines, PointChange, PointChanged, PointPlace, PointPromise, PointsOrdered, PointsPromised,
     PointsReceived, PointsSending, PointsTo, TaskFollows,
 };
 pub use repos::{WorkMode, WorkspaceRepo, WorktreeRepo};
+pub use review_seen::{OpenChoice, OpenPoints, ReviewSeen};
 pub use update::{TaskUpdate, TaskUpdateKind};
 
 /// Envelope shared by all journal lines.
@@ -712,6 +716,8 @@ pub enum ExecutionEvent {
     /// A `human_gate` is answered: the code the human saw, and their comments. The answer
     /// itself follows, in `HumanAnswered`.
     GateAnswered(GateAnswered),
+    /// The code when an agent started or finished a point.
+    PointMarked(PointMark),
     /// Requests nobody will answer any more: their step was cancelled or rewound.
     RequestsWithdrawn {
         requests: Vec<RequestId>,
@@ -754,7 +760,8 @@ pub enum MessageDelivery {
 impl EventPayload for ExecutionEvent {
     /// Version 2: "allow always" carries its scope (`allow_always_project` /
     /// `allow_always_agent`) instead of the bare `allow_always` of version 1.
-    const SCHEMA_VERSION: u32 = 2;
+    /// Version 3: the code of the points (`point_marked`).
+    const SCHEMA_VERSION: u32 = 3;
 
     fn upgrade(from: u32, mut raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
         match from {
@@ -768,7 +775,7 @@ impl EventPayload for ExecutionEvent {
                 }
                 Ok(raw)
             }
-            v if v == Self::SCHEMA_VERSION => Ok(raw),
+            2..=Self::SCHEMA_VERSION => Ok(raw),
             _ => Err(UpgradeError::Unsupported {
                 found: from,
                 current: Self::SCHEMA_VERSION,

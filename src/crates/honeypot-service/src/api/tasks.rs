@@ -19,6 +19,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::afterword::check_quiet;
+use super::review::decision::Decided;
 use super::runs::{OriginView, StepsBrief, lone_agent_brief, steps_brief};
 use super::task_activity::{Doing, WorktreeView, activity};
 use super::task_glance::glance;
@@ -683,6 +684,18 @@ pub struct CloseReport {
     /// Worktrees, checkpoint refs, branches and session directories handled, one line
     /// each (freed, kept with a reason, or failed with an error).
     resources: Vec<ReleasedResource>,
+    /// What became of its points when a review was approved in the same call.
+    #[serde(flatten)]
+    pub(super) decided: Decided,
+}
+
+/// The points left were sent back: the task goes on.
+pub(super) fn still_open(core: &Core, task: &TaskId, decided: Decided) -> ApiResult<CloseReport> {
+    Ok(CloseReport {
+        task: view_of(core, task)?,
+        resources: Vec::new(),
+        decided,
+    })
 }
 
 /// `POST /tasks/{t}/close` (§8): only when every execution of the task is
@@ -732,6 +745,7 @@ pub async fn close(
     Ok(Json(CloseReport {
         task: view_of(core, &task)?,
         resources,
+        decided: Decided::default(),
     }))
 }
 

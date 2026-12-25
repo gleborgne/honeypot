@@ -251,6 +251,35 @@ async fn empty_draft(
     write(&state.core, &task_id(task), empty).map(Json)
 }
 
+/// The review the human answers with is the draft at `revision`: refused when another device wrote
+/// in it since.
+pub(super) fn check_draft(core: &Core, task: &TaskId, revision: u64) -> ApiResult<()> {
+    let runtime = core.task(task)?;
+    let _guard = lock(&runtime.documents);
+    let kept = honeypot_store::review_draft(&runtime.folder).map_err(ApiError::internal)?;
+    match kept.revision == revision {
+        true => Ok(()),
+        false => Err(changed(&kept)?),
+    }
+}
+
+/// The answer left: its draft goes, unless somebody wrote in it meanwhile.
+pub(super) fn sent_draft(core: &Core, task: &TaskId, revision: u64) {
+    let empty = ReviewDraft {
+        revision,
+        ..ReviewDraft::default()
+    };
+    if let Err(e) = write(core, task, empty) {
+        tracing::warn!(task = %task, error = %e, "the draft of a review that was sent stays");
+    }
+}
+
+fn changed(kept: &ReviewDraft) -> ApiResult<ApiError> {
+    let kept = serde_json::to_value(kept).map_err(ApiError::internal)?;
+    let text = "another device wrote the review since: read it again";
+    Ok(ApiError::conflict("draft_changed", text).with("draft", kept))
+}
+
 fn write(core: &Core, task: &TaskId, draft: ReviewDraft) -> ApiResult<ReviewDraft> {
     let runtime = core.task(task)?;
     let draft = ReviewDraft {
@@ -267,13 +296,6 @@ fn write(core: &Core, task: &TaskId, draft: ReviewDraft) -> ApiResult<ReviewDraf
             core.publish(Frame::PrivateDraftsChanged { task: task.clone() });
             Ok(draft)
         }
-        DraftWrite::Stale(kept) => {
-            let kept = serde_json::to_value(kept).map_err(ApiError::internal)?;
-            Err(ApiError::conflict(
-                "draft_changed",
-                "another device wrote the review since: read it again",
-            )
-            .with("draft", kept))
-        }
+        DraftWrite::Stale(kept) => Err(changed(&kept)?),
     }
 }

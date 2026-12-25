@@ -22,8 +22,8 @@ use crate::permissions::launches::started_agents;
 use crate::tools::{AgentId, AgentMail, ItemChange, RepoMerge, ToolRequest, ToolResponse, Verdict};
 
 use super::mapping::{
-    answer_text, note_for_human, note_scope, progress_line, published, questions, role_name,
-    status_name, unexpected,
+    answer_text, criterion_checked, note_for_human, note_scope, point_checked, progress_line,
+    published, questions, role_name, status_name, unexpected,
 };
 use super::{LAUNCH_DENIED_MESSAGE, McpBackend, PERMISSION_DENIED_MESSAGE, caller_of};
 
@@ -635,7 +635,8 @@ impl ToolBackend for McpBackend {
         let request = ToolRequest::SubmitVerdict {
             verdict,
             points,
-            criteria: Vec::new(),
+            criteria: req.criteria.into_iter().map(criterion_checked).collect(),
+            checked: req.points.into_iter().map(point_checked).collect(),
         };
         self.call_ack(caller, request).await
     }

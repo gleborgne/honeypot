@@ -20,6 +20,7 @@ pub mod concierge;
 pub mod document;
 pub mod event;
 pub mod family;
+pub mod file_class;
 pub mod groups;
 pub mod harness;
 pub mod ids;
@@ -33,6 +34,7 @@ pub mod point_place;
 pub mod private_draft;
 pub mod private_note;
 pub mod projection;
+pub mod review_guide;
 pub mod runs_on;
 pub mod session;
 pub mod stall;
@@ -60,13 +62,14 @@ pub use event::{
     BatchNoted, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered, EditedFile,
     EventEnvelope, EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened, GlobalEvent,
     HandCommit, HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery,
-    NoteLines, NoteSide, PermissionDecision, PlaceLines, PointChange, PointChanged, PointPlace,
-    PointPromise, PointsOrdered, PointsPromised, PointsReceived, PointsSending, PointsTo,
-    ProjectEvent, QuestionOption, RepoEdits, RepoMark, ReviewNote, RunOrigin, SourceKind,
-    SwitchCause, TaskEvent, TaskFollows, TaskUpdate, TaskUpdateKind, WorkMode, WorkspaceRepo,
-    WorktreeRepo,
+    NoteLines, NoteSide, OpenChoice, OpenPoints, PermissionDecision, PlaceLines, PointChange,
+    PointChanged, PointEdge, PointMark, PointPlace, PointPromise, PointsOrdered, PointsPromised,
+    PointsReceived, PointsSending, PointsTo, ProjectEvent, QuestionOption, RepoEdits, RepoMark,
+    ReviewNote, ReviewSeen, RunOrigin, SourceKind, SwitchCause, TaskEvent, TaskFollows, TaskUpdate,
+    TaskUpdateKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 pub use family::StateFamily;
+pub use file_class::{FileClass, file_class};
 pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};
 pub use harness::HarnessKind;
 pub use ids::{

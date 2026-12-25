@@ -14,11 +14,11 @@ use crate::error::WorkspaceError;
 use crate::workspace::Workspace;
 
 /// Files and commits described for one repository; the others are counted.
-const MAX_FILES: usize = 200;
+pub(crate) const MAX_FILES: usize = 200;
 const MAX_COMMITS: usize = 20;
 
 /// Checkpoint names HoneyPot takes for itself start with this: no step is called so.
-const OWN_PREFIX: &str = "__hp-";
+pub(crate) const OWN_PREFIX: &str = "__hp-";
 
 /// Name of the checkpoint a run is compared with: the code before its first step, which going
 /// back to that step does not replace.
@@ -166,11 +166,11 @@ fn repo_edits(git: &Repo, mark: &RepoMark, tree: &str) -> Result<RepoEdits, Work
     Ok(out)
 }
 
-fn left(count: usize, most: usize) -> u32 {
+pub(crate) fn left(count: usize, most: usize) -> u32 {
     u32::try_from(count.saturating_sub(most)).unwrap_or(u32::MAX)
 }
 
-fn edited(file: PathChange) -> EditedFile {
+pub(crate) fn edited(file: PathChange) -> EditedFile {
     EditedFile {
         change: match file.change {
             Change::Added => FileChange::Added,

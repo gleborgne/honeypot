@@ -344,6 +344,8 @@ fn integrate_blocking(
     caller: &AgentId,
     name: &str,
 ) -> Result<Integration, ToolError> {
+    // The code of a point is that of its worktree, not of the merge.
+    ctx.settle_point_marks();
     let into = ctx
         .with_agent(caller, |e| e.place.clone())
         .ok_or_else(|| ToolError::not_found(format!("agent {caller}")))?;

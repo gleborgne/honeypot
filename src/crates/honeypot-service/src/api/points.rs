@@ -18,35 +18,34 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
-use honeypot_config::{ResolvedOrchestration, model::OnReject, resolve::ResolvedStep};
 use honeypot_core::projection::{
     PointState, PointView, TaskPoint, TaskRecord, point_state, points_for_agent,
 };
-use honeypot_core::{
-    ExecutionId, ExecutionStatus, HumanAnswer, PointPlace, PointPromise, PointsTo, RequestId,
-    TaskEvent, TaskId,
-};
+use honeypot_core::{ExecutionId, PointPlace, TaskEvent, TaskId};
 use serde::Deserialize;
 use std::sync::Arc;
 
 mod carried;
 mod commands;
+pub(super) mod corrections;
+pub(super) mod marks;
 mod send;
 mod sending;
 mod to_task;
 
 pub(super) use carried::{check_no_points, note_received, on_execution_event, reclaim};
-pub(super) use commands::withdraw;
+pub(super) use commands::{stopped, withdraw};
 pub(super) use send::with_promised;
 pub(crate) use sending::settle_all;
 pub(super) use sending::{announce, closed, settle};
+pub(super) use to_task::follow_up;
 
 pub fn routes() -> Router<AppState> {
     Router::new().nest(
         "/tasks/{task}/points",
         Router::new()
             .route("/", get(list).post(add))
-            .route("/review", post(review))
+            .route("/review", post(corrections::review))
             .route("/route", get(send::route))
             .route("/send", post(send::send))
             .route("/order", put(commands::order))
@@ -238,90 +237,6 @@ fn write_after(text: &mut String, points: &str) {
         text.push_str("\n\n");
     }
     text.push_str(points);
-}
-
-#[derive(Deserialize)]
-pub struct ReviewPoints {
-    request: RequestId,
-    points: Vec<u64>,
-    comment: String,
-    #[serde(flatten)]
-    words: super::review::Words,
-}
-pub async fn review(
-    State(state): State<AppState>,
-    Path(path): Path<TaskPath>,
-    ApiJson(body): ApiJson<ReviewPoints>,
-) -> ApiResult<StatusCode> {
-    let core = &state.core;
-    let runtime = core.task(&path.task)?;
-    let _guard = runtime.gate.lock().await;
-    settle(core, &path.task)?;
-    let board = path.board(core)?;
-    let record = path.find(&board)?;
-    let mut feedback = body.comment;
-    let chosen = chosen(
-        core,
-        record,
-        &with_promised(core, record, &body.points, PointPromise::Review),
-    )?;
-    // The step that corrects copies the pictures its feedback names: their links stay as they are.
-    write_after(&mut feedback, &points_for_agent(&chosen));
-    let points = chosen.iter().map(|p| p.id).collect();
-    let execution = record
-        .executions
-        .iter()
-        .find(|run| {
-            core.engine.state(&run.execution).and_then(|s| {
-                s.pending
-                    .get(&body.request)
-                    .map(|p| p.kind.waiting_status())
-            }) == Some(ExecutionStatus::WaitingReview)
-        })
-        .ok_or_else(|| ApiError::conflict("unknown_request", "this review is no longer waiting"))?;
-    // A gate with the default reject policy cancels its run. A point batch promises
-    // corrections, so never consume that decision or mark the points sent there.
-    let can_retry = core.engine.state(&execution.execution).is_some_and(|s| {
-        s.pending.get(&body.request).is_some_and(|pending| {
-            serde_json::from_value::<ResolvedOrchestration>(s.resolved_config.clone())
-                .is_ok_and(|plan| can_correct(&plan.root.steps, pending.step.as_str()))
-        })
-    });
-    if !can_retry {
-        return Err(ApiError::conflict(
-            "review_stops",
-            "this gate has no correction step",
-        ));
-    }
-    let run = &execution.execution;
-    let to = PointsTo::Review {
-        execution: run.clone(),
-        request: body.request.clone(),
-    };
-    let intent = announce(core, &path.task, points, to)?;
-    let answered = core.engine.answer_gate(
-        run,
-        &body.request,
-        HumanAnswer::Reject { feedback },
-        body.words.into(),
-    );
-    closed(core, &path.task, &intent, answered.is_ok().then_some(run));
-    answered?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-fn can_correct(steps: &[ResolvedStep], path: &str) -> bool {
-    steps.iter().any(|step| match step {
-        ResolvedStep::HumanGate(gate) => {
-            gate.id == path && matches!(gate.on_reject, OnReject::Goto(_))
-        }
-        ResolvedStep::Loop(inner) => can_correct(&inner.steps, path),
-        ResolvedStep::Orchestration(sub) => path
-            .strip_prefix(&sub.id)
-            .and_then(|s| s.strip_prefix('.'))
-            .is_some_and(|rest| can_correct(&sub.scope.steps, rest)),
-        _ => false,
-    })
 }
 
 /// What this run was given, for an agent that resumes: the points still open in full, and one line

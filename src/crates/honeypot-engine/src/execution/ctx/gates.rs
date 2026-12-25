@@ -3,12 +3,13 @@
 //!
 //! Nobody commits, restores or removes these edits here: they are read, and said.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::MutexGuard;
 
 use honeypot_core::{
-    ExecutionEvent, FileChange, GateAnswered, GateOpened, HandEdits, RepoEdits, RequestId,
-    ReviewNote, StepId,
+    ExecutionEvent, FileChange, GateAnswered, GateOpened, HandEdits, OpenPoints, RepoEdits,
+    RequestId, ReviewNote, ReviewSeen, StepId,
 };
 use honeypot_workspace::marks::{self, Edits};
 
@@ -28,6 +29,12 @@ pub struct ReviewWords {
     pub seen: Option<String>,
     pub message: Option<String>,
     pub comments: Vec<ReviewNote>,
+    /// Name of a document of the task -> the version they had before them.
+    pub documents: BTreeMap<String, u32>,
+    /// The points they judged.
+    pub points: Vec<u64>,
+    /// What becomes of the points still to do.
+    pub open: Option<OpenPoints>,
 }
 
 /// What changed since the gate that waits opened.
@@ -72,6 +79,7 @@ impl ExecutionCtx {
         if known {
             return Ok(());
         }
+        self.settle_point_marks();
         let repos = self.mark_code()?;
         self.append(ExecutionEvent::GateOpened(GateOpened {
             step: step.clone(),
@@ -170,6 +178,8 @@ impl ExecutionCtx {
         if from_device && gate.as_ref().is_none_or(|gate| gate.step != *step) {
             return Err(EngineError::CodeChanged);
         }
+        // What the human did not say they saw is what waited for them: nothing changed since.
+        let waited = gate.as_ref().map(|gate| gate.edits.revision.clone());
         if let Some(gate) = gate {
             let edited = !gate.edits.repos.is_empty();
             match words.seen.as_deref() {
@@ -198,6 +208,12 @@ impl ExecutionCtx {
             repos,
             message: words.message,
             comments: words.comments,
+            saw: ReviewSeen {
+                code: words.seen.or(waited),
+                documents: words.documents,
+                points: words.points,
+                open: words.open,
+            },
         }))
     }
 

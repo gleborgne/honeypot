@@ -28,6 +28,7 @@ pub(super) use agents::{LOT_4, LOT_5, LOT_6, sessions};
 use agents::{big_agents, runs_of};
 pub(super) use conversations::sample_agent_chats;
 use documents::{count, outcome, sample_documents, sample_notes};
+pub use points::MockGuide;
 pub(super) use points::{Points, sample_points};
 use results::{document_mut, known};
 use tasks::{board_task, runs};

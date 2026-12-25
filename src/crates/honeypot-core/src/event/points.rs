@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::NoteSide;
+use super::{NoteSide, OpenChoice};
 use crate::{ExecutionId, ProjectId, RequestId, TaskId};
 
 /// The points are about to go out. A `PointsSubmitted` that `settles` the same key follows.
@@ -40,6 +40,18 @@ pub enum PointsTo {
         agent: String,
         /// The message that carries the points.
         message: String,
+    },
+    /// Nowhere: the human approves the work that a review shows, and the points follow. The ids
+    /// are those still to do.
+    Approval {
+        execution: ExecutionId,
+        request: RequestId,
+        /// What becomes of the points still to do.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        choice: Option<OpenChoice>,
+        /// Answered points the human said nothing of: the approval finds them good.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        accepted: Vec<u64>,
     },
 }
 

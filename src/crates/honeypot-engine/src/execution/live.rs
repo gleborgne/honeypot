@@ -5,7 +5,7 @@ use std::sync::Arc;
 use honeypot_core::answered::DeviceRef;
 use honeypot_core::{
     Actor, AnswerSource, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
-    PermissionDecision, RequestId, StepId,
+    PermissionDecision, PointEdge, RequestId, StepId,
 };
 use honeypot_store::TaskLayout;
 
@@ -73,6 +73,22 @@ impl Engine {
     ) -> Result<(), EngineError> {
         self.live(execution)?
             .answer_human(request, answer, Actor::Human, None, words, device)
+    }
+
+    /// An agent of a run starts a point, or finished it: keeps the code as it is now, to show
+    /// what changed for this point (`ExecutionState::point_marks`). Returns at once; nothing
+    /// happens for a run that is over.
+    pub fn mark_point(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        point: u64,
+        round: u32,
+        edge: PointEdge,
+    ) {
+        if let Some(ctx) = self.services.execution(execution) {
+            ctx.ask_point_mark(agent, point, round, edge);
+        }
     }
 
     /// What changed by hand since the gate that waits opened. `None` when no gate waits.
@@ -283,6 +299,7 @@ impl Engine {
         }
         let agents = ctx.shutdown_agents().await;
         super::control::processes_gone(driver.iter().chain(&agents)).await;
+        ctx.settle_point_marks();
         lock(&self.services.executions).remove(execution);
         ctx.tell_the_other_runs();
         let journaled = ctx.set_status(ExecutionStatus::Cancelled, None);

@@ -11,6 +11,7 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::review::Words;
+use super::review::decision::{self, Decided};
 use super::runs::{OriginView, is_last_step};
 use super::{ApiJson, answered, execution_id, verdict};
 use crate::AppState;
@@ -412,7 +414,7 @@ async fn answer_apart(
     execution: ExecutionId,
     request: &RequestId,
     body: AnswerBody,
-) -> ApiResult<()> {
+) -> ApiResult<Decided> {
     let (core, request) = (Arc::clone(core), request.clone());
     tokio::task::spawn_blocking(move || answer_in(&core, &execution, &request, body))
         .await
@@ -424,7 +426,7 @@ fn answer_in(
     execution: &ExecutionId,
     request: &RequestId,
     body: AnswerBody,
-) -> ApiResult<()> {
+) -> ApiResult<Decided> {
     let state = core.engine.state(execution).ok_or_else(|| {
         ApiError::conflict(
             "not_running",
@@ -436,6 +438,19 @@ fn answer_in(
     })?;
     match (&pending.kind, body) {
         (
+            PendingKind::Human {
+                kind: HumanRequestKind::Review,
+                ..
+            },
+            AnswerBody::Human {
+                answer,
+                words,
+                device,
+            },
+        ) => {
+            return decision::answer(core, execution, request, answer, words, device);
+        }
+        (
             PendingKind::Human { .. },
             AnswerBody::Human {
                 answer,
@@ -444,7 +459,7 @@ fn answer_in(
             },
         ) => {
             core.engine
-                .answer_gate_from(execution, request, answer, words.into(), device)?;
+                .answer_gate_from(execution, request, answer, words.plain(), device)?;
         }
         (
             PendingKind::Permission { .. },
@@ -465,18 +480,27 @@ fn answer_in(
             ));
         }
     }
-    Ok(())
+    Ok(Decided::default())
 }
 
+/// `POST /executions/{e}/requests/{r}/answer`: 204, or 200 with what became of the points of the
+/// task when an approval did something of them.
 pub async fn answer_in_execution(
     State(state): State<AppState>,
     Path((execution, request)): Path<(String, String)>,
     ApiJson(body): ApiJson<AnswerBody>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let request = RequestId::from(request);
     match answer_apart(&state.core, execution_id(execution), &request, body).await {
-        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Ok(decided) => Ok(answered_with(decided)),
         Err(refusal) => Err(answered::or_answered(&state.core, &request, refusal).await),
+    }
+}
+
+fn answered_with(decided: Decided) -> Response {
+    match decided.is_empty() {
+        true => StatusCode::NO_CONTENT.into_response(),
+        false => Json(decided).into_response(),
     }
 }
 
@@ -485,7 +509,7 @@ pub async fn answer(
     State(state): State<AppState>,
     Path(request): Path<String>,
     ApiJson(body): ApiJson<AnswerBody>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let core = &state.core;
     let request = RequestId::from(request);
     let execution = core.engine.open_executions().into_iter().find(|id| {
@@ -501,7 +525,7 @@ pub async fn answer(
         )),
     };
     match done {
-        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Ok(decided) => Ok(answered_with(decided)),
         Err(refusal) => Err(answered::or_answered(core, &request, refusal).await),
     }
 }

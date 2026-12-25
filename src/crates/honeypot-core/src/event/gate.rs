@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::ReviewSeen;
 use crate::{RequestId, StepId};
 
 /// One repository at a moment: a snapshot of its files, and where its branch was.
@@ -190,4 +191,7 @@ pub struct GateAnswered {
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<ReviewNote>,
+    /// What they had before them, and what they decided for the open points.
+    #[serde(default, skip_serializing_if = "ReviewSeen::is_empty")]
+    pub saw: ReviewSeen,
 }

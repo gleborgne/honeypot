@@ -15,7 +15,7 @@ use super::commands::stopped;
 use super::{can_leave, locked, state_of};
 use crate::AppState;
 use crate::api::ApiJson;
-use crate::api::tasks::TaskPath;
+use crate::api::tasks::{TaskPath, unknown_task};
 use crate::core::{Core, NewTask};
 use crate::error::{ApiError, ApiResult};
 
@@ -55,35 +55,57 @@ pub async fn to_task(
                 "the selected points have changed",
             ));
         }
-        let first = known[0].item.title.clone();
-        for id in &ids {
-            // The messages change one after the other.
-            let board = core.board();
-            let now = board.tasks.get(task).unwrap_or(record);
-            if let Some(point) = now.point(*id) {
-                stopped(core, task, now, point)?;
-            }
-        }
         let title = body.title.map(|t| t.trim().to_owned());
         let title = title.filter(|t| !t.is_empty());
-        let new = core.create_task(NewTask {
-            title: title.unwrap_or(first),
-            projects: record.own_projects.clone(),
-            groups: record.groups.clone(),
-            description: String::new(),
-            success_criteria: Vec::new(),
-            ticket_url: None,
-        })?;
-        // First: after a stop, it says which points were on their way.
-        let follows = TaskFollows {
-            task: task.clone(),
-            points: ids,
-        };
-        core.append_task(&new, TaskEvent::TaskFollows(follows.clone()))?;
-        carry(core, &new, &follows, |_| true)?;
-        Ok(NewTaskOfPoints { task: new })
+        let task = follow_up(core, task, ids, title)?;
+        Ok(NewTaskOfPoints { task })
     });
     made.await.map(|made| (StatusCode::CREATED, Json(made)))
+}
+
+/// Makes the task that takes the points `ids`, their first ids. Done again after a stop, it goes on
+/// with the task it had made. The caller holds the gate of the task.
+pub(in crate::api) fn follow_up(
+    core: &Core,
+    task: &TaskId,
+    ids: Vec<u64>,
+    title: Option<String>,
+) -> ApiResult<TaskId> {
+    let follows = TaskFollows {
+        task: task.clone(),
+        points: ids,
+    };
+    let known = core.board();
+    let mut known = known.tasks.iter();
+    let made = known.find(|(_, new)| new.follows.as_ref() == Some(&follows));
+    if let Some((made, _)) = made {
+        carry(core, made, &follows, |p| !state_of(core, p).is_closed())?;
+        return Ok(made.clone());
+    }
+    let mut first = None;
+    for id in &follows.points {
+        // The messages change one after the other.
+        let board = core.board();
+        let now = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+        if let Some(point) = now.point(*id).filter(|p| !state_of(core, p).is_closed()) {
+            first.get_or_insert_with(|| point.item.title.clone());
+            stopped(core, task, now, point)?;
+        }
+    }
+    let board = core.board();
+    let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+    let new = core.create_task(NewTask {
+        title: title.or(first).unwrap_or_else(|| record.title.clone()),
+        projects: record.own_projects.clone(),
+        groups: record.groups.clone(),
+        description: String::new(),
+        success_criteria: Vec::new(),
+        ticket_url: None,
+    })?;
+    // First: after a stop, it says which points were on their way.
+    core.append_task(&new, TaskEvent::TaskFollows(follows.clone()))?;
+    carry(core, &new, &follows, |p| !state_of(core, p).is_closed())?;
+    Ok(new)
 }
 
 /// Gives the points to the task that follows, one after the other: each one is written there,

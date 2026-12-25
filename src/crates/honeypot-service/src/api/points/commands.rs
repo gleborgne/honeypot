@@ -6,12 +6,13 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use honeypot_core::projection::{PointState, PointView, TaskPoint, TaskRecord};
 use honeypot_core::{
-    PointChange, PointChanged, PointPlace, PointPromise, PointsOrdered, TaskEvent, TaskId,
+    ItemStatus, PointChange, PointChanged, PointPlace, PointPromise, PointsOrdered, TaskEvent,
+    TaskId,
 };
 use serde::Deserialize;
 
 use super::carried::{promise, rewrite};
-use super::{can_leave, locked, placed, state_of, view};
+use super::{can_leave, locked, marks, placed, state_of, view};
 use crate::AppState;
 use crate::api::ApiJson;
 use crate::api::tasks::TaskPath;
@@ -210,14 +211,16 @@ pub async fn drop_one(
         let point = &stopped(core, task, record, point)?;
         let reason = body.reason.map(|r| r.trim().to_owned());
         let reason = reason.filter(|r| !r.is_empty());
-        append(core, task, point.id, PointChange::Dropped { reason })
+        append(core, task, point.id, PointChange::Dropped { reason })?;
+        marks::moved(core, task, &point.item.id, ItemStatus::Dropped);
+        Ok(())
     });
     done.await.map(|()| StatusCode::NO_CONTENT)
 }
 
 /// Nobody works on the point any more: it leaves the message that carries it, or the agent that
 /// has it hears that it can stop. The point as it is then; a good one is refused.
-pub(super) fn stopped(
+pub(in crate::api) fn stopped(
     core: &Core,
     task: &TaskId,
     record: &TaskRecord,
@@ -322,7 +325,10 @@ pub async fn judge(
         let change = PointChange::Judged {
             good: body.good,
             note: body.note.filter(|n| !n.trim().is_empty()),
-            seen: body.seen,
+            seen: match body.good {
+                true => marks::seen(core, record, point, body.seen),
+                false => body.seen,
+            },
         };
         append(core, task, point.id, change)?;
         view(core, task, id)

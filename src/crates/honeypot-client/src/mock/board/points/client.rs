@@ -9,7 +9,7 @@ use crate::points::{
     DraftSaved, Judgement, NewPoint, PointEdit, PointsClient, PointsRoute, Recipient, When,
 };
 
-fn refused(code: &str) -> ClientError {
+pub(super) fn refused(code: &str) -> ClientError {
     ClientError::Api {
         code: code.into(),
         message: "demo".into(),

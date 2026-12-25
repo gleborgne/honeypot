@@ -149,7 +149,7 @@ the project of the path, else of the main project: without any (an empty group t
 | GET | `/projects/{p}/tasks/{t}/attachments` | `{attachments: [{id, file, media_type, size, path, referenced}]}`, by file name; `referenced`: the description contains `path`. Every regular file of the folder whose name does not start with a dot |
 | GET | `/projects/{p}/tasks/{t}/attachments/{file}` | the file, with its media type; anything but an image also gets `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment`; 404 `unknown_attachment` (also for a name with a path separator, `..` or a leading dot) |
 | DELETE | `/projects/{p}/tasks/{t}/attachments/{file}` | 204; 404 `unknown_attachment`; 409 `task_closed` |
-| POST | `/tasks/{t}/approve-and-close` | `{request}`: approves the review that ends the run (`last_step: true` in the inbox), waits for the end of the run, then answers as `close`. 409 `steps_left` (nothing approved), `execution_active`, or `still_finishing` (approved, not closed yet: send it again) |
+| POST | `/tasks/{t}/approve-and-close` | `{request}`: approves the review that ends the run (`last_step: true` in the inbox), waits for the end of the run, then answers as `close`. 409 `steps_left` (nothing approved), `execution_active`, or `still_finishing` (approved, not closed yet: send it again). With points still open: "Guided review" |
 | PUT / DELETE | `/projects/{p}/tasks/{t}/dependencies/{d}` | "t waits for d"; cycles refused |
 | GET | `/projects/{p}/kanban` | `{project, columns: [{column, tasks}]}`, the 9 columns in order: `todo, in_progress, waiting_answer, to_review, done, failed, cancelled, paused_quota, interrupted` |
 | GET | `/kanban` | same, all added projects (`project: null`) |
@@ -297,13 +297,13 @@ happened after it was opened. Kept in `visit.json`; at the first start the mark 
 | POST | `/tasks/{t}/points/{id}/take-back` | 204: a `sent` point leaves its message and is `available` again |
 | POST | `/tasks/{t}/points/{id}/drop` | `{reason?}` -> 204, whoever has it. An agent at work on it is told to stop |
 | POST | `/tasks/{t}/points/{id}/restore` | undoes the last deletion, drop or opinion -> point |
-| POST | `/tasks/{t}/points/{id}/judge` | `{good, note?, seen?}` -> point, once an agent answered. `good: false` puts it back to `to_resume` with the note; no agent starts. `seen`: the version of the work the human had before them |
+| POST | `/tasks/{t}/points/{id}/judge` | `{good, note?, seen?}` -> point, once an agent answered. `good: false` puts it back to `to_resume` with the note; no agent starts. `seen`: the version of the work the human had before them; the service fills it in for a `good` without a usable one |
 | PUT | `/tasks/{t}/points/order` | `{ids}` -> 204: these first, the others after them as they were |
 | PUT | `/tasks/{t}/points/promise` | `{ids, to: next_batch\|review\|null}` -> 204: they leave by themselves with the next launch or message (`next_batch`) or with the next correction request (`review`); `null` cancels |
 | GET | `/tasks/{t}/points/route` | who would get points sent now: `{to: {execution, agent, label}, when: now\|end_of_turn}`, or `null` when nobody works |
 | POST | `/tasks/{t}/points/send` | `{ids, to?: {execution, agent}}` -> the same view. Without `to`, the agent in charge. 409 `nobody_at_work`: launch instead |
 | POST | `/tasks/{t}/points/to-task` | `{ids, title?}` -> 201 `{task}`: a new task on the same projects gets them, with their place; here they are dropped with `moved_to` |
-| POST | `/tasks/{t}/points/review` | `{request, points: [id], comment}` submits the selected points, those promised to the review, and the global and line comments as one correction request. 204 |
+| POST | `/tasks/{t}/points/review` | `{request, points?: [id], comment?, seen?, message?, comments?, documents?, draft?, device?}` submits the selected points, those promised to the review, and the global and line comments as one correction request. Without `points`: every point of the run the human wants done again. Without `comment`, the agents read `message` and `comments`. All of it leaves or nothing does. 204; 422 `invalid_points` when there is nothing to correct |
 
 A point: `{id, number, created_at, text, review, submitted, item, state, place?, promised?, rounds?,
 moved_to?, undo?}`. `id` is the sequence of the addition in the task journal; the sequence of each edit
@@ -413,8 +413,9 @@ from it. The repositories left out start from what their copy is on. 422 `code_n
 | GET | `/executions/{e}/events?from=` | durable journal events from a seq |
 | GET | `/executions/{e}/artifacts` | artifacts, plus the virtual `execution.diff` |
 | GET | `/executions/{e}/artifacts/{name}` | raw text |
-| GET | `/executions/{e}/diff` | diff of the execution (computed with git), against the code before its first step |
+| GET | `/executions/{e}/diff` | diff of the execution (computed with git), against the code before its first step. `?from=&to=&repo=&path=`: between two moments ("Guided review") |
 | GET | `/executions/{e}/review` | what a review needs beside the diff: `{request, revision, shared, puts_aside, hand_edits, last_review}` (below) |
+| GET | `/executions/{e}/review/guide?request=` | the points of the run with their code, and the changes that belong to none ("Guided review") |
 
 `GET /executions/{e}/review`: `request`: the review or question that waits (`null` without one).
 `revision` names the code as it is now, to send back as `seen` with the answer: read it **before** the
@@ -592,6 +593,55 @@ The answer to a review or a question of the run also takes `{seen?, message?, co
 `last_review`; the feedback holds them too). `points/review` and `approve-and-close` take the same.
 409 `hand_edits`: files changed by hand since the gate opened and the answer has no `seen`; 409
 `code_changed`: they changed again since `seen`. Nothing is answered then. `abort` is never refused.
+
+### Guided review
+
+`GET /executions/{e}/review/guide?request=` -> `{request?, again, batch?, requests, rest, rest_gone?,
+criteria, open_points}`. It reads the repositories. `request` is optional: 404 `unknown_request` when it
+is not the review that waits any more.
+
+- `again`: the human answered a review of this run before. `batch`: the last batch of the logbook, with
+  its text.
+- `requests`: `[{point, number, title, round, state, answer?, proof?, sent_back?, criteria: [ids],
+  verdict?, repos, mixed_with: [ids], since_agreed?}]`, those the human sent back first, the unchanged
+  ones last.
+  - `state`: `to_check`, `good` and `redo` (said in this review), `to_resume` (no agent answered, or
+    refused before), `unchanged` (found good before, and none of its files changed since). A point found
+    good whose files changed is `to_check` again, with these files only in `since_agreed`; an empty
+    list means that something may have changed and HoneyPot cannot tell what.
+  - `repos` and `since_agreed`: `[{repo, from?, to?, files, more_files?, gone?}]`. `from` and `to` go to
+    the diff route as they are; without `to`, the code of now. `gone: true`: the code of that time is
+    no longer kept, and `files` says nothing.
+  - `mixed_with`: the points that advanced in the same folder meanwhile. The code is theirs too.
+  - `verdict`: `{id, passed, note?}`, what a reviewing agent says. It never changes `state`.
+- `rest`: `{core, tests, generated, more_files?}`, the changed files no request explains: `[{repo, path,
+  from?, change, added, removed, by_hand?}]`. Their diff is in the diff of the whole run. `rest_gone`:
+  the code before the first step is lost, so nothing can be said of them.
+- `criteria`: `[{id, text, verdict?: {passed, note?, by}, points}]`, the success criteria of the task;
+  `id` is their place, from 1.
+- `open_points`: the points an approval would leave behind. When there are some, it needs `open`.
+
+`GET /executions/{e}/diff?from=&to=&repo=&path=`: the changes between two moments, `path` repeated for
+each file. Name the files: without `path`, what was changed by hand meanwhile is in it too. 422
+`invalid_query` (`from` missing or not one of this run, unknown repository, or none named when there are
+several), 409 `code_gone`.
+
+The answer to a review (`/inbox/{request}/answer`, `/executions/{e}/requests/{request}/answer`,
+`approve-and-close`) also takes:
+
+- `documents`: `{name: version}`, those the human had before them, kept in the journal with the points
+  as they were judged.
+- `draft`: the revision of the private draft the words come from. 409 `draft_changed` when another
+  device wrote since; the draft is emptied once the answer is in.
+- `open`, with an approval: `send_back` (nothing is approved: the open points go back to the agents as a
+  correction request), `new_task` (approved, and a new task gets them) or `accept` (approved, and they
+  are dropped with a reason). Without it, 409 `open_points` with `open_points: [ids]` in the error, and
+  nothing is answered. This holds for every client, on the review that ends a run the human started.
+
+An approval accepts the points of the run that were left to check. It answers 204 when there is nothing
+to say, else 200 `{accepted?, open?, follow_up?}`: how many were accepted that way, the choice, and the
+new task. `approve-and-close` adds the same fields to its answer; with `open: "send_back"` the task is
+not closed.
 
 ### Concierge (§17)
 | Method | Path | Notes |

@@ -20,6 +20,7 @@ mod cmd;
 mod error;
 mod files;
 mod online;
+mod snapshots;
 mod work_state;
 
 use std::fs;

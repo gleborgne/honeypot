@@ -27,6 +27,7 @@ pub trait ServiceClient:
     + board::BoardClient
     + CodeClient
     + GroupsClient
+    + GuideClient
     + LaunchPreviewClient
     + LifecycleClient
     + TaskAttachmentClient

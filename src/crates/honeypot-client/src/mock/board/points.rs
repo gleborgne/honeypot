@@ -17,7 +17,10 @@ use super::*;
 use crate::mock::State;
 
 mod client;
+mod guide;
 mod samples;
+
+pub use guide::MockGuide;
 
 /// `(text, status, who works on it, last word)`
 pub(super) type PointRow = (&'static str, &'static str, &'static str, &'static str);

@@ -137,3 +137,31 @@ fn a_command_that_takes_too_long_is_given_up() {
     let repo = repo.within(Duration::from_secs(120));
     repo.working_tree_id().expect("tree");
 }
+
+#[test]
+fn snapshots_are_compared_renamed_and_forgotten_one_by_one() {
+    let (_tmp, dir, repo) = lab();
+    let one = repo.create_checkpoint("e", "one").expect("checkpoint");
+    fs::write(dir.join("a.txt"), "1\ntwo\n3\n").expect("write");
+    fs::write(dir.join("b[1].txt"), "new\n").expect("write");
+    let two = repo.create_checkpoint("e", "two").expect("checkpoint");
+    let (from, to) = (&one.reference, &two.reference);
+    let all = repo.diff_between(from, to, &[]).expect("diff");
+    assert!(all.contains("+two") && all.contains("b/b[1].txt"));
+    // A path is a path, not a pattern.
+    let only = ["b[1].txt".to_owned()];
+    let part = repo.diff_between(from, to, &only).expect("diff");
+    assert!(part.contains("+new") && !part.contains("+two"));
+    assert!(repo.diff_between("--output=x", to, &[]).is_err());
+
+    let kept = repo.keep_revision("e", from, "kept").expect("keep");
+    let gone = repo.forget_checkpoints("e", |name| name == "one");
+    assert_eq!(gone.expect("forget"), 1);
+    assert!(repo.resolve(from).expect("resolve").is_none());
+    let same = repo.diff_between(&kept, to, &[]).expect("diff");
+    assert!(same.contains("+two"));
+    assert!(repo.keep_revision("e", from, "again").is_err());
+    // They go with the others.
+    repo.delete_checkpoints("e").expect("delete");
+    assert!(repo.resolve(&kept).expect("resolve").is_none());
+}

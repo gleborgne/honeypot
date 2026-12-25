@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::pulse::doer;
 use super::{
-    AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, Projection, Tokens, WorkSeen,
+    AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, PointMarks, Projection, Tokens,
+    WorkSeen,
 };
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
@@ -69,6 +70,9 @@ pub struct ExecutionState {
     /// The code around the `human_gate` steps.
     #[serde(default)]
     pub gates: Gates,
+    /// The code of the points.
+    #[serde(default)]
+    pub point_marks: PointMarks,
     /// What its agents used, turn by turn.
     #[serde(default)]
     pub tokens: Tokens,
@@ -282,6 +286,7 @@ impl Default for ExecutionState {
             coordination: Coordination::default(),
             accounts: AccountsInUse::default(),
             gates: Gates::default(),
+            point_marks: PointMarks::default(),
             tokens: Tokens::default(),
             work: WorkSeen::default(),
         }
@@ -483,8 +488,8 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    /// Version 12: what the agents did and tried (`work`), and what a command is for.
-    const STATE_VERSION: u32 = 12;
+    /// Version 13: the code of the points (`point_marks`), what the last review saw.
+    const STATE_VERSION: u32 = 13;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -627,13 +632,16 @@ impl Projection for ExecutionState {
                 step,
                 repo,
                 git_ref,
-            } => self.checkpoints.push(CheckpointRecord {
-                step: step.clone(),
-                repo: repo.clone(),
-                git_ref: git_ref.clone(),
-                seq,
-                created_at: ts,
-            }),
+            } => {
+                self.point_marks.checkpoint(seq, repo, git_ref);
+                self.checkpoints.push(CheckpointRecord {
+                    step: step.clone(),
+                    repo: repo.clone(),
+                    git_ref: git_ref.clone(),
+                    seq,
+                    created_at: ts,
+                });
+            }
             ExecutionEvent::StatusChanged { status, reason } => {
                 self.lifecycle = *status;
                 self.status_reason.clone_from(reason);
@@ -707,6 +715,7 @@ impl Projection for ExecutionState {
                 git_ref,
                 safety_ref,
             } => {
+                self.point_marks.checkpoint(seq, repo, git_ref);
                 self.gates
                     .restored(&self.checkpoints, step, repo, safety_ref.as_deref());
                 self.restores.push(RestoreRecord {
@@ -718,9 +727,16 @@ impl Projection for ExecutionState {
                     restored_at: ts,
                 });
             }
-            ExecutionEvent::GateOpened(gate) => self.gates.opened(gate),
+            ExecutionEvent::GateOpened(gate) => {
+                self.gates.opened(gate);
+                self.point_marks.whole(seq, None, &gate.repos);
+            }
             ExecutionEvent::HandEdits(edits) => self.gates.edited(edits, seq),
-            ExecutionEvent::GateAnswered(gate) => self.gates.answered(gate, ts),
+            ExecutionEvent::GateAnswered(gate) => {
+                self.gates.answered(gate, envelope.seq, ts);
+                self.point_marks.whole(seq, None, &gate.repos);
+            }
+            ExecutionEvent::PointMarked(mark) => self.point_marks.marked(seq, mark),
             ExecutionEvent::WorkspacePrepared { mode, repos } => {
                 self.workspace = Some(WorkspaceRecord {
                     mode: *mode,
@@ -740,6 +756,7 @@ impl Projection for ExecutionState {
                 if let Some(tree) = self.worktrees.iter_mut().find(|w| w.name == *name) {
                     tree.integrated = true;
                 }
+                self.point_marks.merged(seq, name);
             }
             ExecutionEvent::WorktreeRemoved { name } => {
                 self.worktrees.retain(|w| w.name != *name);

@@ -1,5 +1,6 @@
 //! What a tool call asks for, and the names of the tools.
 
+use honeypot_core::review_guide::PointVerdict;
 use honeypot_core::{
     DocumentKind, DocumentQuestion, HarnessKind, ItemSpec, ItemStatus, RunsOn, TaskUpdateKind,
 };
@@ -203,6 +204,9 @@ pub enum ToolRequest {
         points: Vec<String>,
         #[serde(default)]
         criteria: Vec<CriterionVerdict>,
+        /// See [`super::VerdictRecord::checked`].
+        #[serde(default)]
+        checked: Vec<PointVerdict>,
     },
     ProposeTask {
         title: String,

@@ -200,6 +200,7 @@ async fn a_correction_keeps_the_hand_edits_and_the_review_is_remembered() {
         seen: Some(edits(&f, &id).edits.revision),
         message: Some("Please add tests".into()),
         comments: vec![comment.clone()],
+        ..ReviewWords::default()
     };
     f.engine
         .answer_gate(&id, &request, reject(), words)

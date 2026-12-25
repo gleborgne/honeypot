@@ -12,6 +12,7 @@ use honeypot_store::TaskLayout;
 
 use super::carried::look;
 use super::to_task::finish_moves;
+use crate::api::review::decision;
 use crate::core::{Core, ExecRef};
 use crate::error::ApiResult;
 
@@ -34,9 +35,9 @@ pub(crate) fn announce(
             ids: Vec::new(),
             execution: match &intent.to {
                 PointsTo::Launch { .. } => ExecutionId::from(""),
-                PointsTo::Review { execution, .. } | PointsTo::Agent { execution, .. } => {
-                    execution.clone()
-                }
+                PointsTo::Review { execution, .. }
+                | PointsTo::Agent { execution, .. }
+                | PointsTo::Approval { execution, .. } => execution.clone(),
             },
             sending: Some(intent.clone()),
             settles: None,
@@ -116,6 +117,21 @@ pub(crate) fn settle(core: &Core, task: &TaskId) -> ApiResult<()> {
             PointsTo::Agent {
                 execution, message, ..
             } => was_written(&runtime.folder, execution, message).then(|| execution.clone()),
+            PointsTo::Approval {
+                execution,
+                request,
+                choice,
+                accepted,
+            } => {
+                if was_approved(&runtime.folder, execution, request)
+                    && let Err(e) = decision::apply(core, task, execution, *choice, ids, accepted)
+                {
+                    // The next command tries again: the points must not hold the task.
+                    tracing::error!(task = %task, error = %e, "the points an approval left");
+                    continue;
+                }
+                None
+            }
         };
         tracing::info!(task = %task, points = ?open.intent.ids, run = ?run, "points left on their way");
         close(core, task, &open.intent, run.as_ref())?;
@@ -194,6 +210,16 @@ fn was_answered(folder: &TaskLayout, run: &ExecutionId, asked: &RequestId, ids: 
             answer: HumanAnswer::Reject { feedback },
             ..
         } if request == asked && holds(feedback, ids))
+    })
+}
+
+fn was_approved(folder: &TaskLayout, run: &ExecutionId, asked: &RequestId) -> bool {
+    run_events(folder, run).iter().any(|e| {
+        matches!(&e.event, ExecutionEvent::HumanAnswered {
+            request,
+            answer: HumanAnswer::Approve { .. },
+            ..
+        } if request == asked)
     })
 }
 

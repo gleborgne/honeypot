@@ -68,8 +68,8 @@ pub(super) fn build_prompt(
     }
     if !task.success_criteria.is_empty() {
         out.push_str("## Success criteria\n\n");
-        for c in &task.success_criteria {
-            out.push_str(&format!("- {c}\n"));
+        for (i, c) in task.success_criteria.iter().enumerate() {
+            out.push_str(&format!("{}. {c}\n", i + 1));
         }
         out.push('\n');
     }

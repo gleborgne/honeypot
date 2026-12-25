@@ -180,6 +180,10 @@ pub fn routes() -> Router<AppState> {
         .route("/executions/{execution}/diff", get(review::diff))
         .route("/executions/{execution}/review", get(review::get))
         .route(
+            "/executions/{execution}/review/guide",
+            get(review::guide::get),
+        )
+        .route(
             "/executions/{execution}/requests/{request}/answer",
             post(inbox::answer_in_execution),
         )

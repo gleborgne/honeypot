@@ -220,7 +220,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<SubmitVerdictRequest>(
             "submit_verdict",
             "Submit your review verdict for the current step: approve, request_changes or \
-             reject, with comments. Call it exactly once when your review is complete.",
+             reject, with comments and what you checked: the human reads it, and decides. Call it \
+             exactly once when your review is complete.",
         ),
         spec::<ProposeTaskRequest>(
             "propose_task",

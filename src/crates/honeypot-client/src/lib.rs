@@ -48,6 +48,7 @@ mod executions;
 mod projects;
 mod review;
 mod review_code;
+pub mod review_guide;
 mod service;
 mod tasks;
 
@@ -74,6 +75,7 @@ pub use executions::{
 pub use projects::{Counters, HarnessUsage, ProjectSummary, project_label};
 pub use review::{CriterionView, Proof, ReviewView, VerdictKind, VerdictView, Worktree};
 pub use review_code::{LastReview, RepoSince, ReviewBase, ReviewClient, ReviewCode, ReviewWords};
+pub use review_guide::{ApprovedTask, Decided, GuideClient, ReviewDecision};
 pub use service::{ServiceClient, ServiceEvent};
 pub use tasks::{
     Badge, ClosedTask, EngineChoice, LaunchOptions, ReleaseOutcome, ReleasedLine, TaskActivity,

@@ -1,6 +1,6 @@
 //! The [`DocumentHost`] given to the engine: what agents do with documents.
 
-use crate::api::points::note_received;
+use crate::api::points::{marks as point_marks, note_received};
 use crate::api::runs::api_to_tool;
 use crate::core::{Core, TaskRuntime, lock};
 use crate::error::{ApiError, ApiResult};
@@ -196,7 +196,11 @@ impl DocumentHost for Host {
                 note,
                 agent,
             };
-            core.append_task(&by.task, event).map(|_| ())
+            core.append_task(&by.task, event)?;
+            if key.document == TASK_POINTS {
+                point_marks::moved(core, &by.task, &found.id, status);
+            }
+            Ok(())
         })
     }
 
@@ -221,6 +225,7 @@ impl DocumentHost for Host {
                 ids.push(check_assign(core, by, state, key)?.id.clone());
             }
             for (key, item) in items.iter().zip(ids) {
+                let point = (key.document == TASK_POINTS).then(|| item.clone());
                 let event = TaskEvent::ItemUpdated {
                     document: key.document.clone(),
                     item,
@@ -230,6 +235,9 @@ impl DocumentHost for Host {
                     agent: Some(to.clone()),
                 };
                 core.append_task(&by.task, event)?;
+                if let Some(point) = point {
+                    point_marks::moved(core, &by.task, &point, ItemStatus::Doing);
+                }
             }
             Ok(())
         })

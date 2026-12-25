@@ -463,7 +463,7 @@ steps:
 The task only moves to `Done` when the CI is green (if the parent orchestration uses `watch-ci`).
 
 ### Loop exit conditions
-- **verdict**: an agent calls the MCP tool `submit_verdict` (`approved` / `changes_requested` + list of points);
+- **verdict**: an agent calls the MCP tool `submit_verdict` (`approved` / `changes_requested` + list of points; optionally what it says of each success criterion and of each point of the human);
 - **command**: a command succeeds (exit code 0), e.g. `npm test`;
 - **artifact**: a field of a structured artifact has a given value, e.g. `artifact: { name: ci_logs, field: status, equals: success }` (`verdict` is a shortcut for this case);
 - **human**: the human says "that's enough";
@@ -724,6 +724,19 @@ Both start from a message the human picks in the conversation of an agent, or in
 - The previous comments stay under the lines they were about, and in the left column. Each says whether its lines changed since, whether only the rest of the file changed, or whether the file is gone from the changes.
 - When the base is gone in a repository (branch rebased or reset, snapshot missing), the review says so and shows all its changes.
 
+#### Guided review: point by point
+
+**Implemented in the service and the client; the screens follow.** A review is read by what the human asked for, not by file.
+
+- **The code of a point**: when an agent starts a point and when it is done with it (or drops it), HoneyPot keeps the code of the folder it works in, in hidden Git references. It happens in the background, one at a time for each folder, and touches neither the files nor the index. A point answered without having been started counts from the last mark of the run. The marks of the last 3 rounds of a point are kept; all go with the task.
+- **Never a wrong diff**: when a mark is lost, the review says that the code of that time is gone. When several points advanced in the same folder at once, each says which ones its changes are mixed with. What was changed by hand while a review waited is given to no point.
+- **The rest**: the changed files that no point explains are listed apart: the code, the tests, and the generated files (lock files, snapshots, schemas…).
+- **Second pass**: a point found good stays so only while none of its files changed. Else it is to check again, with these files only. The points that did not move come last.
+- **Asking for corrections** sends the points to do again with their notes, the points promised to the review, the comments and the message: all of it, or nothing.
+- **Approving with points still open** (not done, or refused) needs a choice, on every device: send them back to the agents, put them in a new task, or accept without them. It is asked at the review that ends the run. The points the human did not look at are accepted with the work, and the answer says how many.
+- **What was seen**: the answer keeps the revision of the code, the version of the documents and the judgement of each point the human had before them.
+- **Known limits**: an agent may write before the mark of its point is taken, and that change then counts as earlier. When an agent reports several points only at the end, the first one holds all their code. Two runs in the same folder are not told apart.
+
 #### Review by success criterion **[Later]**
 
 - **Implemented**: on the Board, in the Thread and in Review, the verdict of the current run and revision, its first blocking point before the summary, “See blocker” instead of quick approval when corrections are requested, “Approve anyway” only inside Review, and a missing verdict said explicitly. A fresh look is asked for when the reviewed files change (above).
@@ -800,7 +813,7 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `read_result` / `stop_agent` | On the caller's own descendants only: status and full report of an agent; stop an agent and everything below it. |
 | `complete_step` | Reserved for supervisors: declares the `supervised` step finished (refused while a sub-agent is running, or while a request or an answer of another agent waits to be read). |
 | `write_artifact` | Writes an artifact of the step (name + content or path), checked against its schema. |
-| `submit_verdict` | Structured verdict of a reviewer (loop exit condition), success criterion by criterion. |
+| `submit_verdict` | Structured verdict of a reviewer (loop exit condition), success criterion by criterion, and point by point of the human's. Shown as the agent's opinion, never as the human's. |
 | `propose_task` | Propose a new task (→ inbox). |
 | `create_worktree` | For **every agent**: a named copy of the code, one git worktree per repository, on its own branch. Parameters: `name`, `repos` (default: all), `base` (default: the caller's last commit). An existing name is returned as it is. Limit: 20 per run. They are freed or deleted with the task, like the run's own worktrees. |
 | `integrate_worktree` | For **every agent**: merges a named worktree into the caller's files, once the agents working in it have finished, then removes its folder. Refused while the caller has uncommitted changes. On a conflict nothing changes in that repository and the files to resolve are listed. |

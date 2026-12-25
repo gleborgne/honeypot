@@ -1,7 +1,7 @@
 //! What a step hands back: completion, artifacts, verdicts and proposed tasks.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::PublishedDocument;
 
@@ -35,6 +35,62 @@ pub struct SubmitVerdictRequest {
     pub verdict: VerdictKind,
     /// Justification; for `request_changes`, the concrete changes required.
     pub comments: String,
+    /// The success criteria you checked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub criteria: Vec<Checked>,
+    /// The points of the human you checked (`task-points`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<Checked>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Checked {
+    /// Its number.
+    #[serde(deserialize_with = "number")]
+    #[schemars(with = "u32")]
+    pub id: u64,
+    pub passed: bool,
+    /// What shows it, or what is missing.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// For a criterion: the points that serve it.
+    #[serde(default, deserialize_with = "numbers")]
+    #[schemars(with = "Vec<u32>")]
+    pub points: Vec<u64>,
+}
+
+/// Agents write `12`, `"12"` or `"task-points#12"`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Written {
+    Number(u64),
+    Text(String),
+}
+
+impl Written {
+    fn read(self) -> Result<u64, String> {
+        match self {
+            Self::Number(n) => Ok(n),
+            Self::Text(text) => {
+                let last = text.rsplit('#').next().unwrap_or_default().trim();
+                last.parse()
+                    .map_err(|_| format!("{text:?} is not a number of the list"))
+            }
+        }
+    }
+}
+
+fn number<'de, D: Deserializer<'de>>(from: D) -> Result<u64, D::Error> {
+    Written::deserialize(from)?
+        .read()
+        .map_err(serde::de::Error::custom)
+}
+
+fn numbers<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<u64>, D::Error> {
+    let written = Vec::<Written>::deserialize(from)?;
+    let read = written.into_iter().map(Written::read);
+    read.collect::<Result<_, _>>()
+        .map_err(serde::de::Error::custom)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

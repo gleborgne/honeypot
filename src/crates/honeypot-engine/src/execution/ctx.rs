@@ -10,6 +10,7 @@ mod approvals;
 mod checkpoints;
 mod coordination;
 mod gates;
+mod point_marks;
 mod reminders;
 mod requests;
 mod talks;
@@ -177,6 +178,8 @@ pub(crate) struct ExecutionCtx {
     pending: Mutex<HashMap<RequestId, Pending>>,
     /// See [`gates::GateHold`].
     gate_hold: Mutex<()>,
+    /// The snapshots of the points not taken yet.
+    point_queue: point_marks::PointQueue,
     learned: Mutex<HashMap<String, Learned>>,
     agents: Mutex<BTreeMap<AgentId, AgentEntry>>,
     next_agent: AtomicU64,
@@ -229,6 +232,7 @@ impl ExecutionCtx {
             folder,
             pending: Mutex::new(HashMap::new()),
             gate_hold: Mutex::new(()),
+            point_queue: point_marks::PointQueue::default(),
             learned: Mutex::new(HashMap::new()),
             agents: Mutex::new(BTreeMap::new()),
             next_agent: AtomicU64::new(1),

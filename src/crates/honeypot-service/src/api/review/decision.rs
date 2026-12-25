@@ -1,0 +1,267 @@
+//! The answer of the human to a review, and what it makes of the points of the task: the points
+//! still open get one choice for all of them, the ones the human did not look at are accepted
+//! with the work.
+
+use honeypot_core::answered::DeviceRef;
+use honeypot_core::projection::{ExecutionState, PointState, TaskPoint, TaskRecord};
+use honeypot_core::review_guide::{open_points, points_of};
+use honeypot_core::{
+    ExecutionId, HumanAnswer, OpenChoice, OpenPoints, PointChange, PointChanged, PointsTo,
+    RequestId, TaskEvent, TaskId,
+};
+use serde::Serialize;
+
+use super::Words;
+use crate::api::inbox::is_final_review;
+use crate::api::points::{announce, closed, corrections, follow_up, settle, state_of, stopped};
+use crate::api::tasks::unknown_task;
+use crate::core::Core;
+use crate::error::{ApiError, ApiResult};
+
+/// What an answer did of the points of the task.
+#[derive(Debug, Default, Serialize)]
+pub struct Decided {
+    /// Points the human had not looked at: the approval found them good.
+    #[serde(skip_serializing_if = "is_zero")]
+    accepted: u32,
+    /// What became of the points still open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::api) open: Option<OpenChoice>,
+    /// The task that took them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    follow_up: Option<TaskId>,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // The signature serde asks for.
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+impl Decided {
+    pub fn is_empty(&self) -> bool {
+        self.accepted == 0 && self.open.is_none()
+    }
+}
+
+/// A review that waits.
+#[derive(Clone, Copy)]
+pub(in crate::api) struct Review<'a> {
+    pub task: &'a TaskId,
+    pub run: &'a ExecutionId,
+    pub request: &'a RequestId,
+}
+
+impl Review<'_> {
+    fn is_gone(self) -> ApiError {
+        let text = format!("no pending request {}", self.request);
+        ApiError::not_found("unknown_request", text)
+    }
+}
+
+/// Answers a review. Not from the async threads: it waits for the gate of the task, and Git
+/// looks at the code.
+pub(in crate::api) fn answer(
+    core: &Core,
+    run: &ExecutionId,
+    request: &RequestId,
+    answer: HumanAnswer,
+    words: Words,
+    device: Option<DeviceRef>,
+) -> ApiResult<Decided> {
+    let task = core
+        .exec_ref(run)
+        .map(|run| run.task)
+        .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {run}")))?;
+    let runtime = core.task(&task)?;
+    let _gate = runtime.gate.blocking_lock();
+    settle(core, &task)?;
+    let review = Review {
+        task: &task,
+        run,
+        request,
+    };
+    if let HumanAnswer::Approve { comment } = answer {
+        return approve(core, review, comment, words, device);
+    }
+    let draft = words.draft(core, &task)?;
+    let words = words.into_review(judged(core, review)?, None);
+    core.engine
+        .answer_gate_from(run, request, answer, words, device)?;
+    draft.sent(core, &task);
+    Ok(Decided::default())
+}
+
+/// The caller holds the gate of the task, and settled what was on its way.
+pub(in crate::api) fn approve(
+    core: &Core,
+    review: Review<'_>,
+    comment: Option<String>,
+    words: Words,
+    device: Option<DeviceRef>,
+) -> ApiResult<Decided> {
+    let Review { task, run, request } = review;
+    let board = core.board();
+    let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+    let state = core.engine.state(run).ok_or_else(|| review.is_gone())?;
+    let left = left_behind(core, record, run, &state);
+    let choice = match words.open {
+        _ if left.is_empty() => None,
+        Some(choice) => Some(choice),
+        None => {
+            let text = "some points are still open: say what becomes of them";
+            return Err(ApiError::conflict("open_points", text).with("open_points", left));
+        }
+    };
+    if choice == Some(OpenChoice::SendBack) {
+        corrections::send_back(core, review, left, words, device)?;
+        return Ok(Decided {
+            open: choice,
+            ..Decided::default()
+        });
+    }
+    let accepted: Vec<u64> = points_of(record, run)
+        .into_iter()
+        .filter(|point| state_of(core, point) == PointState::ToCheck)
+        .map(|point| point.id)
+        .collect();
+    let draft = words.draft(core, task)?;
+    let open = choice.map(|choice| OpenPoints {
+        choice,
+        points: left.clone(),
+    });
+    let words = words.into_review(judged(core, review)?, open);
+    let answer = HumanAnswer::Approve { comment };
+    if left.is_empty() && accepted.is_empty() {
+        core.engine
+            .answer_gate_from(run, request, answer, words, device)?;
+        draft.sent(core, task);
+        return Ok(Decided::default());
+    }
+    let to = PointsTo::Approval {
+        execution: run.clone(),
+        request: request.clone(),
+        choice,
+        accepted: accepted.clone(),
+    };
+    let intent = announce(core, task, left.clone(), to)?;
+    let answered = core
+        .engine
+        .answer_gate_from(run, request, answer, words, device);
+    if let Err(e) = answered {
+        closed(core, task, &intent, None);
+        return Err(e.into());
+    }
+    draft.sent(core, task);
+    let follow_up = match apply(core, task, run, choice, &left, &accepted) {
+        Ok(follow_up) => {
+            closed(core, task, &intent, None);
+            follow_up
+        }
+        // The work is approved. The intention stays open: the next command does the rest.
+        Err(e) => {
+            tracing::error!(task = %task, error = %e.message, "the points an approval left");
+            None
+        }
+    };
+    Ok(Decided {
+        accepted: u32::try_from(accepted.len()).unwrap_or(u32::MAX),
+        open: choice,
+        follow_up,
+    })
+}
+
+/// What an approval that is in makes of the points: `ids` were still open, `accepted` were
+/// answered. Done again after a stop, it does only what is left. The caller holds the gate.
+pub(in crate::api) fn apply(
+    core: &Core,
+    task: &TaskId,
+    run: &ExecutionId,
+    choice: Option<OpenChoice>,
+    ids: &[u64],
+    accepted: &[u64],
+) -> ApiResult<Option<TaskId>> {
+    let board = core.board();
+    let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+    let review = core.exec_state(run).and_then(|st| st.gates.last_review);
+    let seen = review.and_then(|review| review.saw.code);
+    let change = |point: &TaskPoint, change| {
+        let id = point.id;
+        core.append_task(task, TaskEvent::PointChanged(PointChanged { id, change }))
+    };
+    for point in accepted.iter().filter_map(|id| record.point(*id)) {
+        if state_of(core, point) == PointState::ToCheck {
+            let good = PointChange::Judged {
+                good: true,
+                note: None,
+                seen: seen.clone(),
+            };
+            change(point, good)?;
+        }
+    }
+    match choice {
+        None | Some(OpenChoice::SendBack) => Ok(None),
+        Some(OpenChoice::NewTask) => follow_up(core, task, ids.to_vec(), None).map(Some),
+        Some(OpenChoice::Accept) => {
+            let locale = core.concierge.language();
+            let reason = honeypot_i18n::translate_in(&locale, "review.point_left_out", &[]);
+            for id in ids {
+                // The messages that carry them change one after the other.
+                let board = core.board();
+                let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+                let point = record.point(*id);
+                if let Some(point) = point.filter(|p| !state_of(core, p).is_closed()) {
+                    let point = stopped(core, task, record, point)?;
+                    let reason = Some(reason.clone());
+                    change(&point, PointChange::Dropped { reason })?;
+                }
+            }
+            Ok(None)
+        }
+    }
+}
+
+/// The points an approval of the review that waits in `run` would leave behind. None when the
+/// approval ends nothing: a review in the middle of a run, or of a run another one started.
+pub(super) fn left_behind(
+    core: &Core,
+    record: &TaskRecord,
+    run: &ExecutionId,
+    state: &ExecutionState,
+) -> Vec<u64> {
+    let ends = state.pending.values().any(|p| is_final_review(state, p));
+    if !ends || record.execution(run).is_none_or(|e| e.origin.is_some()) {
+        return Vec::new();
+    }
+    let below = record.runs_below(run);
+    let ours = |id: &ExecutionId| id == run || below.iter().any(|e| e.execution == *id);
+    let live = |id: &ExecutionId| core.exec_state(id).is_some_and(|state| state.may_answer());
+    let mut left = open_points(record, live);
+    left.retain(|id| {
+        let Some(point) = record.point(*id) else {
+            return false;
+        };
+        // Another run has it, and goes on.
+        let busy = matches!(state_of(core, point), PointState::Sent | PointState::Doing);
+        let round = point.rounds.last();
+        let worker = round.and_then(|r| Some(&r.worker.as_ref()?.execution));
+        let mut runs = round.and_then(|r| r.execution.as_ref()).into_iter();
+        !busy || runs.by_ref().chain(worker).any(ours)
+    });
+    left
+}
+
+/// The points the human judged since the last review of the run.
+pub(in crate::api) fn judged(core: &Core, review: Review<'_>) -> ApiResult<Vec<u64>> {
+    let state = core.engine.state(review.run);
+    let state = state.ok_or_else(|| review.is_gone())?;
+    let before = state.gates.last_review.map(|last| last.at);
+    let board = core.board();
+    let record = board.tasks.get(review.task);
+    let points = record.map(|record| points_of(record, review.run));
+    let now = |point: &&TaskPoint| {
+        let opinion = point.opinion();
+        opinion.is_some_and(|o| before.is_none_or(|before| o.at > before))
+    };
+    let points = points.into_iter().flatten().filter(now);
+    Ok(points.map(|p| p.id).collect())
+}

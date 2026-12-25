@@ -22,6 +22,7 @@ mod remote;
 mod review;
 pub mod task_attachments;
 
+pub use board::MockGuide;
 pub use phones::{LAN_URL, MockPhones, TAILSCALE_URL};
 pub use review::MockReview;
 
@@ -59,6 +60,8 @@ struct State {
     with_verdict: bool,
     /// What happened to the code of the review of the demo.
     review: Option<review::Demo>,
+    /// The guided review of the demo, in the state of a mockup.
+    guide: Option<MockGuide>,
     tasks: Vec<TaskCard>,
     decisions: Vec<Decision>,
     /// Who answered the decisions that are gone.
@@ -248,6 +251,7 @@ impl MockClient {
         let state = Arc::new(Mutex::new(State {
             with_verdict: true,
             review: None,
+            guide: None,
             tasks: sample_tasks(),
             decisions: sample_decisions(),
             answers: Default::default(),

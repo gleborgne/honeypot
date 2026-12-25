@@ -18,6 +18,7 @@ pub mod git_host;
 pub mod marks;
 pub mod place_files;
 pub mod places;
+pub mod point_marks;
 pub mod release;
 pub mod remote;
 pub mod workspace;

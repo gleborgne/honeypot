@@ -526,8 +526,12 @@ async fn run(
         ToolRequest::SubmitVerdict {
             verdict,
             points,
-            criteria,
+            mut criteria,
+            checked,
         } => {
+            for c in &mut criteria {
+                c.named_by(&ctx.task.success_criteria)?;
+            }
             let step_local = me
                 .step
                 .as_str()
@@ -538,6 +542,7 @@ async fn run(
                 verdict,
                 points,
                 criteria,
+                checked,
                 agent: me.name.clone(),
                 step: me.step.clone(),
                 step_local,
