@@ -19,7 +19,7 @@ use crate::screens::points::field::Field;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::i18n::tr;
-use honeypot_view::review::{Answering, Reads, Review, Selected, Writing};
+use honeypot_view::review::{Answering, Reads, Review, Selected, Writing, answers};
 use honeypot_view::review_comments::ReviewComments;
 
 mod code_pane;
@@ -37,7 +37,7 @@ mod screen;
 pub(super) use code_pane::whole;
 use decide::Asked;
 pub use decide::choose;
-pub(super) use decide::{press_approve, press_corrections};
+pub(super) use decide::{key_approve, press_corrections};
 pub(super) use judge::{key_bindings, on_keys};
 pub(super) use line::slim_line;
 pub use reads::follow;
@@ -88,7 +88,7 @@ pub(super) struct GuidedState {
     /// The message of the corrections.
     message: Entity<TextareaState>,
     pub(super) open: Option<Guided>,
-    /// The reviews left with something written.
+    /// The reviews left with something begun, without their diffs.
     left: HashMap<TaskId, Guided>,
     /// This task has no guide: the review without it.
     plain: Option<TaskId>,
@@ -149,7 +149,7 @@ impl GuidedState {
         }
         // Their fields speak the language of before.
         for guided in left.values_mut() {
-            guided.keep_notes(cx);
+            guided.rebuild_notes(window, cx);
         }
         Self {
             left,
@@ -159,8 +159,12 @@ impl GuidedState {
 
     /// The review on screen is about to be another one.
     fn leave(&mut self) {
-        if let Some(open) = self.open.take() {
-            self.left.insert(open.task.clone(), open);
+        if let Some(mut open) = self.open.take() {
+            // The code is read again when the human comes back.
+            (open.diffs, open.shown) = (Vec::new(), None);
+            if open.saving || open.sending || open.writing.is_begun() {
+                self.left.insert(open.task.clone(), open);
+            }
         }
         (self.plain, self.read_at, self.read_for) = (None, None, None);
         (self.reading, self.stale) = (false, true);
@@ -224,15 +228,20 @@ impl Guided {
     fn pull_notes(&mut self, cx: &App) {
         for (point, field) in &self.notes {
             if self.writing.note(*point).is_some() {
-                let typed = field.written(cx).text;
+                let typed = field.text(cx);
                 self.writing.type_note(*point, &typed);
             }
         }
     }
 
-    fn keep_notes(&mut self, cx: &App) {
-        self.pull_notes(cx);
-        self.notes.clear();
+    /// The same notes, with their pictures, in fields of the language of now.
+    fn rebuild_notes(&mut self, window: &mut Window, cx: &mut Context<Shell>) {
+        let placeholder = tr("ui.points.redo.text");
+        for field in self.notes.values_mut() {
+            let (text, files) = (field.text(cx), field.added());
+            *field = judge::note_field(&text, &placeholder, window, cx);
+            field.restore(files);
+        }
     }
 }
 
@@ -370,10 +379,19 @@ pub(super) fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<She
         cx.notify();
         return true;
     }
+    if shell.review.is_guided() && std::mem::take(&mut shell.review.confirm_override) {
+        cx.notify();
+        return true;
+    }
     shell.review.pull(cx);
     let Some(open) = shell.review.guided.open.as_mut() else {
         return false;
     };
+    // Once it left, the answer is not taken back from here.
+    if open.sending {
+        return true;
+    }
+    let held = open.held.take().is_some();
     let note = match open.writing.selected {
         Some(Selected::Request(point)) if open.writing.note(point).is_some() => Some(point),
         _ => None,
@@ -383,7 +401,7 @@ pub(super) fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<She
     } else if let Some(point) = note {
         open.writing.close_note(point);
         open.notes.remove(&point);
-    } else {
+    } else if !held {
         return false;
     }
     shell.review.focus.focus(window, cx);
@@ -391,9 +409,11 @@ pub(super) fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<She
     true
 }
 
-/// Whether the human can answer: the review still waits, and no decision is on its way.
+/// Whether the human can answer: the review on the screen still waits, and no decision is on its
+/// way.
 fn can_answer(shell: &Shell, open: &Guided) -> bool {
-    !open.over && !open.sending && pending_request(shell, &open.task).is_some()
+    let pending = pending_request(shell, &open.task);
+    !open.over && !open.sending && answers(&open.guide, pending.as_ref())
 }
 
 fn answering(asked: Asked) -> Answering {

@@ -318,6 +318,9 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .flex_shrink_1()
         .min_h_0()
         .gap_4()
+        // What scrolls is cut at its edge: room for the ring of the keyboard.
+        .mx(px(-6.))
+        .px(px(6.))
         .overflow_y_scroll()
         .children(
             known

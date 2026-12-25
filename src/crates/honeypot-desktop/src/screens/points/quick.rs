@@ -144,7 +144,7 @@ fn find(shell: &mut Shell) -> Option<&mut Field> {
 
 fn draft(note: &Note, cx: &App) -> PointDraft {
     PointDraft {
-        text: note.field.written(cx).text,
+        text: note.field.text(cx),
         place: note.place.clone(),
         keep: note.keep,
     }

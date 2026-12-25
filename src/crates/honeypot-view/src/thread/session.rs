@@ -169,13 +169,17 @@ pub fn context_gauge(context: &ContextUse) -> Option<ContextGauge> {
     })
 }
 
-/// "84 000", with spaces which never break a line.
+/// "84 000" with spaces which never break a line, "84,000" in English.
 pub(crate) fn thousands(n: u64) -> String {
+    let between = match honeypot_i18n::current_locale().as_str() {
+        "en" => ',',
+        _ => '\u{a0}',
+    };
     let digits = n.to_string();
     let mut out = String::new();
     for (ix, digit) in digits.chars().enumerate() {
         if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
-            out.push('\u{a0}');
+            out.push(between);
         }
         out.push(digit);
     }
@@ -220,7 +224,11 @@ mod tests {
         let gauge = |tokens, window| context_gauge(&ContextUse { tokens, window });
         let half = gauge(Some(84_000), Some(200_000)).unwrap();
         assert_eq!(half.percent, 42);
-        assert!(half.detail.contains("84\u{a0}000"));
+        let [fr, en] = crate::board::tests::sample::both(|| thousands(1_084_000));
+        assert_eq!(
+            (fr.as_str(), en.as_str()),
+            ("1\u{a0}084\u{a0}000", "1,084,000")
+        );
         assert_eq!(gauge(Some(300), Some(200)).unwrap().percent, 100);
         assert_eq!(gauge(Some(1), None), None);
         assert_eq!(gauge(Some(1), Some(0)), None);

@@ -57,6 +57,7 @@ fn save(shell: &mut Shell, task: TaskId, window: &mut Window, cx: &mut Context<S
     };
     guided.saving = true;
     let of = task.clone();
+    let tried = draft.clone();
     reads::run(
         shell,
         &task.clone(),
@@ -69,12 +70,17 @@ fn save(shell: &mut Shell, task: TaskId, window: &mut Window, cx: &mut Context<S
             if let Some(guided) = shell.review.guided.of(&task) {
                 guided.saving = false;
             }
-            // Refused, or cut: it is tried again at the next change.
-            if let Ok(saved) = saved {
-                if here {
+            match saved {
+                Ok(saved) if here => {
                     (shell.review).rewrite(window, cx, |writing| writing.saved(saved));
-                } else if let Some(guided) = shell.review.guided.of(&task) {
-                    guided.writing.saved(saved);
+                }
+                saved => {
+                    if let Some(guided) = shell.review.guided.of(&task) {
+                        match saved {
+                            Ok(saved) => guided.writing.saved(saved),
+                            Err(error) => guided.writing.not_saved(tried, error),
+                        }
+                    }
                 }
             }
             if here {

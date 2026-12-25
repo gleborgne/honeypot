@@ -433,8 +433,9 @@ fn foot(review: &Review<'_>) -> GuidedFoot {
         dark: button.look == BtnKind::Primary,
         enabled: button.enabled,
     };
+    let words: Vec<String> = foot.notice.into_iter().chain(foot.text).collect();
     GuidedFoot {
-        text: foot.text,
+        text: (!words.is_empty()).then(|| words.join(" ")),
         approve: action(foot.approve),
         corrections: action(foot.corrections),
     }

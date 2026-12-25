@@ -67,7 +67,8 @@ fn on_key(shell: &mut Shell, kinds: &[PointGesture], window: &mut Window, cx: &m
         return;
     };
     let mut buttons = shown.main.iter().map(|gesture| gesture.kind);
-    if let Some(kind) = buttons.find(|kind| kinds.contains(kind)) {
+    let kind = buttons.find(|kind| kinds.contains(kind));
+    if let Some(kind) = kind.filter(|kind| shown.offers(*kind)) {
         act(shell, shown.point, kind, window, cx);
     }
 }
@@ -85,7 +86,11 @@ pub(super) fn act(
     let Some(open) = shell.review.guided.open.as_ref() else {
         return;
     };
-    if open.over || open.sending {
+    let writes = matches!(
+        kind,
+        PointGesture::Good | PointGesture::Redo | PointGesture::Complete | PointGesture::Recheck
+    );
+    if open.over || open.sending || (writes && open.writing.is_sending(point)) {
         return;
     }
     match kind {
@@ -193,11 +198,20 @@ fn start_note(shell: &mut Shell, point: u64, window: &mut Window, cx: &mut Conte
     let Some(form) = shown.and_then(|shown| shown.form) else {
         return;
     };
-    let field = Field::new(&form.text, &form.placeholder, (1, 8), save_note, window, cx);
+    let field = note_field(&form.text, &form.placeholder, window, cx);
     field.focus(window, cx);
     change(shell, cx, |open| {
         open.notes.insert(point, field);
     });
+}
+
+pub(super) fn note_field(
+    text: &str,
+    placeholder: &str,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Field {
+    Field::new(text, placeholder, (1, 8), save_note, window, cx)
 }
 
 /// "Note": the request is to do again, for this reason.
@@ -216,6 +230,9 @@ pub(super) fn save_note(shell: &mut Shell, window: &mut Window, cx: &mut Context
     let Some(Selected::Request(point)) = open.writing.selected else {
         return;
     };
+    if open.over || open.sending || open.writing.is_sending(point) {
+        return;
+    }
     let Some(written) = open.note().map(|field| {
         field.error = None;
         field.written(cx)

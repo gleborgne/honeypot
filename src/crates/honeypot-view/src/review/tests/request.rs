@@ -143,8 +143,14 @@ fn a_note_shows_at_once_and_can_be_taken_back() {
         fr.opinion.unwrap().whole,
         "Toi, à l'instant : il reste ouvert"
     );
-    assert_eq!(en.opinion.unwrap().whole, "You, just now: il reste ouvert");
     assert_eq!(labels(&fr.main), ["Modifier", "Annuler"]);
+    // One write at a time: a second one could reach the service before the first.
+    assert!(fr.main.iter().all(|gesture| !gesture.enabled));
+    assert!(!en.offers(PointGesture::Recheck) && !en.offers(PointGesture::Complete));
+    assert_eq!(en.opinion.unwrap().whole, "You, just now: il reste ouvert");
+    let point = shown.card.points.iter().find(|p| p.id == 14).unwrap();
+    shown.writing.start_note(point);
+    assert_eq!(shown.writing.note(14), None);
     // And after.
     shown.judge(14, &judgement);
     let [fr, _] = open(&shown);
@@ -153,6 +159,7 @@ fn a_note_shows_at_once_and_can_be_taken_back() {
         "Toi, à l'instant : il reste ouvert"
     );
     assert_eq!(labels(&fr.main), ["Modifier", "Annuler"]);
+    assert!(fr.main.iter().all(|gesture| gesture.enabled));
     let point = shown.card.points.iter().find(|p| p.id == 14).unwrap();
     shown.writing.start_note(point);
     assert_eq!(shown.writing.note(14), Some("il reste ouvert"));

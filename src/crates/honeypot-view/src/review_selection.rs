@@ -4,10 +4,7 @@
 use honeypot_client::{DiffKind, DiffLine};
 use honeypot_core::NoteLines;
 
-use crate::review_places::{Anchor, Changes, Version, file_path, number};
-
-/// How much code a comment quotes.
-const QUOTED_LINES: usize = 40;
+use crate::review_places::{Anchor, Changes, QUOTED_LINES, Version, file_path, number};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Selection {
