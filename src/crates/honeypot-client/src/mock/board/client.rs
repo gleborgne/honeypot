@@ -333,24 +333,13 @@ impl BoardClient for MockClient {
     fn documents(&self, task: &TaskId) -> ClientResult<Vec<DocumentSummary>> {
         let s = self.lock();
         let (card, _) = s.card(task)?;
-        if task.as_str() != BIG_TASK {
-            return Ok(outcome(card).into_iter().map(|d| d.summary).collect());
-        }
-        Ok(s.board
-            .documents
-            .iter()
-            .map(|d| d.summary.clone())
-            .collect())
+        Ok(known(&s, card).into_iter().map(|d| d.summary).collect())
     }
 
     fn document(&self, task: &TaskId, name: &str) -> ClientResult<DocumentDetail> {
         let s = self.lock();
         let (card, _) = s.card(task)?;
-        let known = match task.as_str() {
-            BIG_TASK => s.board.documents.clone(),
-            _ => outcome(card).into_iter().collect(),
-        };
-        known
+        known(&s, card)
             .into_iter()
             .find(|d| d.summary.name == name)
             .ok_or_else(|| ClientError::NotFound(name.to_owned()))
@@ -358,13 +347,13 @@ impl BoardClient for MockClient {
 
     fn set_item(
         &self,
-        _task: &TaskId,
+        task: &TaskId,
         document: &str,
         item: &str,
         status: ItemStatus,
         note: Option<String>,
     ) -> ClientResult<()> {
-        self.change_item(document, item, |found| {
+        self.change_item(task, document, item, |found| {
             found.status = status;
             found.log.push(ItemLog {
                 at: Timestamp::now(),
@@ -385,19 +374,15 @@ impl BoardClient for MockClient {
 }
 
 impl MockClient {
-    fn change_item(
+    pub(super) fn change_item(
         &self,
+        task: &TaskId,
         document: &str,
         item: &str,
         change: impl FnOnce(&mut DocumentItem),
     ) -> ClientResult<()> {
         let mut s = self.lock();
-        let doc = s
-            .board
-            .documents
-            .iter_mut()
-            .find(|d| d.summary.name == document)
-            .ok_or_else(|| ClientError::NotFound(document.to_owned()))?;
+        let doc = document_mut(&mut s, task, document)?;
         let found = doc
             .items
             .iter_mut()

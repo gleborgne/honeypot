@@ -31,6 +31,20 @@ impl Repo {
         }
     }
 
+    /// Those of `paths` (relative to the root, with `/`) that the last commit holds.
+    pub fn committed(&self, paths: &[String]) -> Result<HashSet<String>> {
+        if paths.is_empty() || self.head()?.is_none() {
+            return Ok(HashSet::new());
+        }
+        let out = self
+            .git()
+            .args(["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"])
+            .arg("--")
+            .args(paths)
+            .run()?;
+        Ok(names(&out.stdout).collect())
+    }
+
     /// The files whose path contains `text`, whatever the case, `limit` at most. Ignored files
     /// do not count.
     pub fn find_files(&self, text: &str, limit: usize) -> Result<Vec<String>> {

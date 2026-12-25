@@ -26,12 +26,13 @@ pub async fn list(
     Path(task): Path<String>,
 ) -> ApiResult<Json<Vec<DocumentView>>> {
     let core = &state.core;
-    with_documents(core, &task_id(task), |_, state| {
+    let task = task_id(task);
+    with_documents(core, &task, |_, state| {
         let mut names = Names::new(core);
         let mut views: Vec<DocumentView> = state
             .documents
             .iter()
-            .map(|(name, d)| DocumentView::new(&mut names, name, d))
+            .map(|(name, d)| DocumentView::new(&mut names, &task, name, d))
             .collect();
         views.sort_by_key(|d| std::cmp::Reverse(d.updated_at));
         Ok(Json(views))
@@ -51,8 +52,9 @@ pub async fn get(
     ApiQuery(query): ApiQuery<VersionQuery>,
 ) -> ApiResult<Json<DocumentDetail>> {
     let core = &state.core;
-    with_documents(core, &task_id(task), |runtime, state| {
-        detail(core, runtime, state, &name_of(&name)?, query.version).map(Json)
+    let task = task_id(task);
+    with_documents(core, &task, |runtime, state| {
+        detail(core, &task, runtime, state, &name_of(&name)?, query.version).map(Json)
     })
 }
 
@@ -120,7 +122,7 @@ pub async fn put(
             let version = current.map_or(1, |r| r.version + 1);
             store_version(core, &task, runtime, Actor::Human, version, new)?;
         }
-        detail(core, runtime, &runtime.state(), &name, None).map(Json)
+        detail(core, &task, runtime, &runtime.state(), &name, None).map(Json)
     })
 }
 
@@ -170,7 +172,7 @@ fn item_changed(
 ) -> ApiResult<Json<ItemChanged>> {
     let told = message.and_then(|text| tell(core, task, key, text));
     let document = with_documents(core, task, |runtime, state| {
-        detail(core, runtime, state, &key.document, None)
+        detail(core, task, runtime, state, &key.document, None)
     })?;
     Ok(Json(ItemChanged {
         delivered_to: told.map(|a| Names::new(core).view(&Actor::Agent(a))),

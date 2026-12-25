@@ -202,6 +202,12 @@ impl Puppets {
         self.lost.store(true, Ordering::SeqCst);
     }
 
+    /// What every session was sent so far.
+    pub fn all_prompts(&self) -> Vec<String> {
+        let started = self.started.lock().unwrap();
+        started.iter().flat_map(Puppet::prompts).collect()
+    }
+
     /// How many sessions `agent` opened so far.
     #[allow(dead_code)] // not every test binary counts
     pub fn count(&self, agent: &str) -> usize {

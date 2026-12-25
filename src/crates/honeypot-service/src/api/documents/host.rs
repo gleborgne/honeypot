@@ -13,8 +13,8 @@ use honeypot_engine::{
 use std::sync::{Arc, Weak};
 
 use super::{
-    adopt_edits, check_content, check_rewrite, check_status, clean, document, is_same, item,
-    may_decide, name_of, normalized, refused, store_version, text_of,
+    adopt_edits, check_content, check_rewrite, check_status, checked_questions, clean, document,
+    is_same, item, may_decide, name_of, normalized, refused, store_version, text_of,
 };
 
 struct Host {
@@ -270,7 +270,7 @@ fn check_assign<'a>(
     Ok(found)
 }
 
-fn publish_for_agent(
+pub(super) fn publish_for_agent(
     core: &Core,
     runtime: &TaskRuntime,
     state: &TaskState,
@@ -307,6 +307,10 @@ fn publish_for_agent(
     }
     let current = state.documents.get(&new.name);
     new.items = normalized(new.items, current);
+    new.questions = match new.questions {
+        Some(asked) => Some(checked_questions(asked, current)?),
+        None => None,
+    };
     let version = match current {
         None => 1,
         Some(record) => {

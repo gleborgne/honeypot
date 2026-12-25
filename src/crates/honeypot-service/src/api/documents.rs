@@ -10,19 +10,89 @@
 #[cfg(doc)]
 use honeypot_engine::DocumentHost;
 
+mod answers;
 mod host;
+mod passage;
+mod questions;
+mod reactions;
 mod routes;
 mod rules;
 mod store;
+mod versions;
 mod views;
 
-use host::with_documents;
+pub(super) use answers::check_no_answer;
+pub(crate) use answers::{look_all as settle_answers, on_execution_event};
+
 pub(crate) use host::{install, part, text, versions};
+use host::{publish_for_agent, with_documents};
+use questions::{QuestionView, checked_questions, question_views, still_open};
 pub use routes::{BODY_LIMIT, comment, get, list, notes, put, set_item};
 use rules::{
     check_content, check_rewrite, check_status, clean, document, is_live, is_same, item, line_of,
     may_decide, name_of, normalized, refused, stale,
 };
-use store::{adopt_edits, as_published, same_text, store_version, text_of};
+use store::{adopt_edits, as_published, same_text, store_version, text_of, unknown_version};
 pub use views::{ActorView, DocumentDetail, DocumentView};
 use views::{Names, detail};
+
+use axum::Router;
+use axum::routing::{get as reading, post};
+use honeypot_core::TaskId;
+
+use crate::AppState;
+use crate::core::Core;
+use crate::error::ApiResult;
+
+/// What the human does with a document besides writing it.
+pub fn reading_routes() -> Router<AppState> {
+    Router::new()
+        .route("/tasks/{task}/questions", reading(questions::list))
+        .nest(
+            "/tasks/{task}/documents/{name}",
+            Router::new()
+                .route("/versions", reading(versions::list))
+                .route("/read", post(versions::mark_read))
+                .route("/questions/{question}/answer", post(answers::post))
+                .route("/reactions", post(reactions::post)),
+        )
+        .route("/tasks/{task}/reactions/undo", post(reactions::undo))
+}
+
+/// Publishes for `by`, as if it had called the tool.
+pub(crate) fn publish_as(
+    core: &Core,
+    by: &honeypot_engine::DocumentCaller,
+    new: impl FnOnce(&honeypot_core::TaskState) -> ApiResult<honeypot_engine::NewDocument>,
+) -> ApiResult<honeypot_engine::Published> {
+    with_documents(core, &by.task, |runtime, state| {
+        publish_for_agent(core, runtime, state, by, new(state)?)
+    })
+}
+
+/// The text of one version.
+pub(super) fn version_text(
+    core: &Core,
+    task: &TaskId,
+    name: &str,
+    version: u32,
+) -> ApiResult<String> {
+    text_of(&*core.task(task)?, name, version)
+}
+
+pub(super) fn actor_view(core: &Core, actor: &honeypot_core::Actor) -> ActorView {
+    Names::new(core).view(actor)
+}
+
+/// The texts of the last version of every document, by name.
+pub(crate) fn texts(core: &Core, task: &TaskId) -> ApiResult<Vec<(String, String)>> {
+    with_documents(core, task, |runtime, state| {
+        let all = state.documents.iter();
+        // A version without its text is told by whoever opens it.
+        Ok(all
+            .filter_map(|(name, d)| Some((name.clone(), text_of(runtime, name, d.version).ok()?)))
+            .collect())
+    })
+}
+
+pub(crate) use store::same_text as is_same_text;

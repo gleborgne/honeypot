@@ -59,6 +59,8 @@ cross-project index, and makes deletion simple: there is only one task to delete
     documents/                   what agents publish: audit.md, plan.md, report.md
       .history/<name>/<n>.md     every version
     notes/                       working notes between agents
+    private-notes.json           private notes of the human, never given to an agent
+    ignored-files.json           unpublished files the human chose to ignore
     runs/<run>/                  events.jsonl, structured outputs (JSON), frozen configuration
     agents/<agent>/              events.jsonl (transcript), session/
     worktrees/<name>/<repo>/     code
@@ -270,7 +272,7 @@ and Antigravity send them. HoneyPot reads the ACP updates and Claude's to-do too
 
 ### Tools made to be cheap
 
-- `publish_document(name, kind, title, summary, path | content, items?)`. **`path` is preferred**:
+- `publish_document(name, kind, title, summary, path | content, items?, questions?)`. **`path` is preferred**:
   the agent writes its file once and the service copies it, instead of the model producing the
   whole text a second time. The path must be inside the agent's own folders.
 - `summary` is one or two sentences. It feeds the task page, the other agents and the concierge.

@@ -3,7 +3,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::TaskRecord;
+use super::{TaskRecord, TaskState};
 use crate::{Actor, DocumentRecord, ExecutionId, ItemRecord, ItemSpec, ItemStatus};
 
 /// The points as agents read and follow them: a document of the task nobody publishes, where
@@ -130,6 +130,32 @@ impl TaskRecord {
     }
 }
 
+impl TaskState {
+    /// Takes back a point nobody took. The last one leaves; another one is dropped, so that those
+    /// after it keep their number.
+    pub(super) fn remove_point(&mut self, at: Timestamp, id: u64) {
+        let Some(record) = self.record.as_mut() else {
+            return;
+        };
+        let Some(place) = record.points.iter().position(|p| p.is(id)) else {
+            return;
+        };
+        if !record.points[place].is_waiting() {
+            return;
+        }
+        let id = record.points[place].id;
+        if place + 1 == record.points.len() {
+            record.points.pop();
+        } else {
+            let item = &mut record.points[place].item;
+            item.update(at, &Actor::Human, ItemStatus::Dropped, None, None);
+        }
+        if let Some(launch) = self.scheduled.as_mut() {
+            launch.points.retain(|p| *p != id);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +261,32 @@ mod tests {
             text: text.into(),
             by: Actor::Human,
         }
+    }
+
+    #[test]
+    fn a_point_taken_back_never_renumbers_the_others() {
+        let mut events = vec![created(), added("One"), added("Two"), added("Three")];
+        events.push(planned(vec![3, 4]));
+        events.push(TaskEvent::PointRemoved { id: 3 });
+        let state = TaskState::replay(&envelopes(events.clone()));
+        assert_eq!(state.scheduled.unwrap().points, [4]);
+        let points = state.record.unwrap().points;
+        let left: Vec<_> = points.iter().map(|p| (p.id, p.is_waiting())).collect();
+        assert_eq!(left, [(2, true), (3, false), (4, true)]);
+        assert_eq!(points[1].item.status, ItemStatus::Dropped);
+
+        events.push(TaskEvent::PointRemoved { id: 4 });
+        // A point an agent took stays.
+        events.push(TaskEvent::PointsSubmitted {
+            ids: vec![2],
+            execution: "run".into(),
+            sending: None,
+            settles: None,
+        });
+        events.push(TaskEvent::PointRemoved { id: 2 });
+        let points = TaskState::replay(&envelopes(events)).record.unwrap().points;
+        assert_eq!(points.iter().map(|p| p.id).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(points[0].item.status, ItemStatus::Todo);
     }
 
     /// The journal as every version of the app wrote it: an edit names the id it replaces.

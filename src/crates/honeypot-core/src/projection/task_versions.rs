@@ -42,6 +42,10 @@ mod tests {
                     severity: None,
                 })
                 .collect(),
+            execution: None,
+            step: None,
+            code: None,
+            questions: vec![],
         }
     }
 

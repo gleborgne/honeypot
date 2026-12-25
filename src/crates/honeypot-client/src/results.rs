@@ -1,0 +1,297 @@
+//! What a run produced and what the human does with it: the result, the versions of a document,
+//! its questions, the reactions to a passage, the private notes, the files nobody published.
+//!
+//! [`ResultsClient`] is a supertrait of [`super::ServiceClient`]; its HTTP and cached
+//! implementations live in `results/`, the demo one in `mock/board/results.rs`. The defaults
+//! answer "not found": a service older than these routes has none of it.
+
+use honeypot_core::projection::{ResultFacts, ResultTarget};
+use honeypot_core::{
+    AgentRef, DocumentKind, DocumentQuestion, ExecutionId, PrivateNote, StepId, TaskId,
+};
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use super::board::{Author, DocumentDetail};
+use super::{ClientError, ClientResult};
+
+mod cached;
+mod http;
+
+pub(super) use cached::{ResultsKey, ResultsValue, fetch};
+
+/// The result of a task, or of one of its runs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TaskResult {
+    #[serde(flatten)]
+    pub facts: ResultFacts,
+    /// Who wrote the document shown.
+    #[serde(default)]
+    pub author: Option<Author>,
+    /// The version of that document the human read last.
+    #[serde(default)]
+    pub read_version: Option<u32>,
+}
+
+/// One version of a document, without its text.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct DocumentVersion {
+    pub version: u32,
+    pub at: Timestamp,
+    pub by: Author,
+    pub kind: DocumentKind,
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub execution: Option<ExecutionId>,
+    #[serde(default)]
+    pub step: Option<StepId>,
+    /// The commit or the tree its author had before its eyes.
+    #[serde(default)]
+    pub code: Option<String>,
+}
+
+/// A question of a document, with the answer of the human when there is one.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AskedQuestion {
+    #[serde(flatten)]
+    pub question: DocumentQuestion,
+    /// The version that asked it first.
+    pub version: u32,
+    pub asked_at: Timestamp,
+    #[serde(default)]
+    pub answer: Option<GivenAnswer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GivenAnswer {
+    #[serde(default)]
+    pub option: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    pub by: Author,
+    pub at: Timestamp,
+    pub state: AnswerState,
+    /// The agent that has it, or will read it.
+    #[serde(default)]
+    pub to: Option<Author>,
+    /// No agent read it: another answer may take its place.
+    #[serde(default)]
+    pub can_change: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnswerState {
+    /// Nobody could take it yet: it goes to the next agent that works on it.
+    Kept,
+    Waiting,
+    Delivered,
+    /// The human took its message back.
+    Removed,
+}
+
+/// A question among those of all the documents of a task.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TaskQuestion {
+    pub document: String,
+    /// The title of the document.
+    pub title: String,
+    #[serde(flatten)]
+    pub asked: AskedQuestion,
+}
+
+/// What the human answers: an option, or their own words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionReply {
+    Option(String),
+    Text(String),
+}
+
+/// A document the human writes or edits. What is `None` stays as it was.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct DocumentEdit {
+    pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<DocumentKind>,
+    /// The version edited; required when the document exists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub based_on: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReactionKind {
+    /// For the human only: no agent ever gets it.
+    Note,
+    /// A question to the author.
+    Ask,
+    /// Kept for the next review.
+    Review,
+    Point,
+}
+
+/// What the human does with a passage of a document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Reaction {
+    pub kind: ReactionKind,
+    pub version: u32,
+    pub quote: String,
+    /// Required for [`ReactionKind::Ask`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// What a reaction made. Sent back as it is to take it back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Made {
+    Note {
+        id: String,
+    },
+    Message {
+        #[serde(flatten)]
+        to: AgentRef,
+        id: String,
+    },
+    Point {
+        id: u64,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Reacted {
+    pub made: Made,
+    /// `false`: it already left.
+    pub can_undo: bool,
+    /// The number the human reads, for a point.
+    #[serde(default)]
+    pub number: Option<usize>,
+    /// The agent that gets the question.
+    #[serde(default)]
+    pub to: Option<Author>,
+}
+
+/// A document made from a file nobody had published.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PublishedFile {
+    pub name: String,
+    pub version: u32,
+}
+
+fn older_service<T>() -> ClientResult<T> {
+    Err(ClientError::NotFound("results".into()))
+}
+
+pub trait ResultsClient {
+    /// `target.execution`: `None` for the run that says where the task stands.
+    fn result(&self, target: &ResultTarget) -> ClientResult<TaskResult> {
+        let _ = target;
+        older_service()
+    }
+
+    /// One version of a document, with the tracking of today next to it.
+    fn document_at(&self, task: &TaskId, name: &str, version: u32) -> ClientResult<DocumentDetail> {
+        let _ = (task, name, version);
+        older_service()
+    }
+    /// The last one first.
+    fn document_versions(&self, task: &TaskId, name: &str) -> ClientResult<Vec<DocumentVersion>> {
+        let _ = (task, name);
+        older_service()
+    }
+    fn write_document(
+        &self,
+        task: &TaskId,
+        name: &str,
+        edit: &DocumentEdit,
+    ) -> ClientResult<DocumentDetail> {
+        let _ = (task, name, edit);
+        older_service()
+    }
+    /// The agent that got the comment; `None` when nobody works on the item any more.
+    fn comment_item(
+        &self,
+        task: &TaskId,
+        document: &str,
+        item: &str,
+        text: &str,
+    ) -> ClientResult<Option<Author>> {
+        let _ = (task, document, item, text);
+        older_service()
+    }
+    /// The human read this version.
+    fn mark_read(&self, task: &TaskId, name: &str, version: u32) -> ClientResult<()> {
+        let _ = (task, name, version);
+        older_service()
+    }
+
+    /// The questions of all the documents, the open ones first.
+    fn task_questions(&self, task: &TaskId) -> ClientResult<Vec<TaskQuestion>> {
+        let _ = task;
+        older_service()
+    }
+    /// Answers, or changes an answer no agent has read.
+    fn answer_question(
+        &self,
+        task: &TaskId,
+        document: &str,
+        question: &str,
+        reply: &QuestionReply,
+    ) -> ClientResult<DocumentDetail> {
+        let _ = (task, document, question, reply);
+        older_service()
+    }
+
+    fn react(&self, task: &TaskId, document: &str, reaction: &Reaction) -> ClientResult<Reacted> {
+        let _ = (task, document, reaction);
+        older_service()
+    }
+    fn undo_reaction(&self, task: &TaskId, made: &Made) -> ClientResult<()> {
+        let _ = (task, made);
+        older_service()
+    }
+    /// The last one first.
+    fn private_notes(&self, task: &TaskId) -> ClientResult<Vec<PrivateNote>> {
+        let _ = task;
+        older_service()
+    }
+    fn delete_private_note(&self, task: &TaskId, note: &str) -> ClientResult<()> {
+        let _ = (task, note);
+        older_service()
+    }
+
+    /// The Markdown files a run left unpublished.
+    fn orphans(&self, task: &TaskId, execution: Option<&ExecutionId>) -> ClientResult<Vec<String>> {
+        let _ = (task, execution);
+        older_service()
+    }
+    fn publish_orphan(
+        &self,
+        task: &TaskId,
+        execution: Option<&ExecutionId>,
+        path: &str,
+    ) -> ClientResult<PublishedFile> {
+        let _ = (task, execution, path);
+        older_service()
+    }
+    /// It is not proposed again.
+    fn ignore_orphan(
+        &self,
+        task: &TaskId,
+        execution: Option<&ExecutionId>,
+        path: &str,
+    ) -> ClientResult<()> {
+        let _ = (task, execution, path);
+        older_service()
+    }
+}
+
+#[cfg(test)]
+mod tests;

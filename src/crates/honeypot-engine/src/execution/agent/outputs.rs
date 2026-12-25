@@ -50,7 +50,7 @@ pub(super) fn adopt_bare_outputs(
 ) -> Result<(), EngineError> {
     for output in outputs {
         if let Some(bytes) = adopt_bare(ctx, scope, step, output)? {
-            ctx.publish_artifact(agent, scope, output, &bytes);
+            ctx.publish_artifact(agent, scope, output, &bytes, step, None);
         }
     }
     Ok(())

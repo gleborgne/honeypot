@@ -9,6 +9,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ExecutionId, PlanStep};
 
+mod questions;
+#[cfg(test)]
+mod tests;
+mod versions;
+
+pub use questions::{AnswerRecord, QuestionRecord, SentAnswer};
+pub(crate) use versions::Publication;
+pub use versions::VersionRecord;
+
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
@@ -195,6 +204,12 @@ pub struct DocumentRecord {
     /// before it is another plan: it starts at 0 again.
     #[serde(default)]
     pub added: u32,
+    /// Oldest first.
+    #[serde(default)]
+    pub versions: Vec<VersionRecord>,
+    /// What it asks the human, and what they answered.
+    #[serde(default)]
+    pub questions: Vec<QuestionRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -331,6 +346,8 @@ impl DocumentRecord {
             updated_at: at,
             items: Vec::new(),
             added: 0,
+            versions: Vec::new(),
+            questions: Vec::new(),
         }
     }
 
@@ -377,7 +394,7 @@ impl DocumentRecord {
 }
 
 #[cfg(test)]
-mod tests {
+mod progress_tests {
     use super::*;
     use crate::PlanStatus;
 

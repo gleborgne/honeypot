@@ -68,6 +68,11 @@ pub enum Frame {
     QuestionsReleased {
         task: TaskId,
     },
+    /// The human noted something for themselves, or took it back: read
+    /// `GET /tasks/{t}/private-notes` again.
+    PrivateNotesChanged {
+        task: TaskId,
+    },
     /// The human committed, pushed or merged in a place of the task: read its places again.
     PlacesChanged {
         task: TaskId,

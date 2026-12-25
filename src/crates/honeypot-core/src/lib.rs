@@ -27,7 +27,9 @@ pub mod launch;
 pub mod limits;
 pub mod mobile;
 pub mod models;
+pub mod orphans;
 pub mod plan;
+pub mod private_note;
 pub mod projection;
 pub mod runs_on;
 pub mod session;
@@ -47,17 +49,18 @@ pub use concierge::{
     ConciergeEvent, DigestTime, ScheduleState, SkipReason, WakeFailure, WakeTrigger,
 };
 pub use document::{
-    Actor, AgentRef, DocumentKind, DocumentRecord, ItemCounts, ItemEntry, ItemRecord, ItemSpec,
-    ItemStatus, Progress,
+    Actor, AgentRef, AnswerRecord, DocumentKind, DocumentRecord, ItemCounts, ItemEntry, ItemRecord,
+    ItemSpec, ItemStatus, Progress, QuestionRecord, SentAnswer, VersionRecord,
 };
 pub use event::{
-    AccountSwitched, AgentMailSent, AgentOutOfCredit, AnswerSource, Attachment, BackgroundCommand,
-    BackgroundCommandChanged, BackgroundKind, BackgroundStatus, BatchClosed, BatchNoted,
-    EditedFile, EventEnvelope, EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened,
-    GlobalEvent, HandCommit, HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome,
-    MessageDelivery, NoteLines, NoteSide, PermissionDecision, PointsSending, PointsTo,
-    ProjectEvent, RepoEdits, RepoMark, ReviewNote, RunOrigin, SourceKind, SwitchCause, TaskEvent,
-    TaskUpdate, TaskUpdateKind, WorkMode, WorkspaceRepo, WorktreeRepo,
+    AccountSwitched, AgentMailSent, AgentOutOfCredit, AnswerDelivery, AnswerSource, Attachment,
+    BackgroundCommand, BackgroundCommandChanged, BackgroundKind, BackgroundStatus, BatchClosed,
+    BatchNoted, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered, EditedFile,
+    EventEnvelope, EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened, GlobalEvent,
+    HandCommit, HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery,
+    NoteLines, NoteSide, PermissionDecision, PointsSending, PointsTo, ProjectEvent, QuestionOption,
+    RepoEdits, RepoMark, ReviewNote, RunOrigin, SourceKind, SwitchCause, TaskEvent, TaskUpdate,
+    TaskUpdateKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};
@@ -68,6 +71,7 @@ pub use ids::{
 pub use launch::LaunchEnd;
 pub use limits::{AccountLimits, LimitReading, LimitReport, LimitWindow};
 pub use plan::{PlanStatus, PlanStep};
+pub use private_note::PrivateNote;
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
 pub use runs_on::RunsOn;
 pub use session::{AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange};

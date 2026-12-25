@@ -109,6 +109,7 @@ impl SignInClient for MockDown {}
 impl crate::board::BoardClient for MockDown {}
 impl GroupsClient for MockDown {}
 impl VisitClient for MockDown {}
+impl ResultsClient for MockDown {}
 impl LogbookClient for MockDown {}
 impl crate::accounts::AccountsClient for MockDown {}
 impl ServiceClient for MockDown {

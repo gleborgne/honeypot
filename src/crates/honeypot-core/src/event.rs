@@ -26,6 +26,7 @@ use crate::{
 mod account;
 mod background;
 mod batches;
+mod document_questions;
 mod gate;
 mod global;
 mod human;
@@ -40,6 +41,10 @@ pub use background::{
     BackgroundCommand, BackgroundCommandChanged, BackgroundKind, BackgroundStatus,
 };
 pub use batches::{BatchClosed, BatchNoted};
+pub use document_questions::{
+    AnswerDelivery, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered,
+    MAX_OPTIONS, MAX_QUESTIONS, QuestionOption,
+};
 pub use gate::{
     EditedFile, FileChange, GateAnswered, GateOpened, HandCommit, HandEdits, NoteLines, NoteSide,
     RepoEdits, RepoMark, ReviewNote,
@@ -122,6 +127,10 @@ pub enum TaskEvent {
         text: String,
         review: bool,
         replaces: Option<u64>,
+    },
+    /// The human takes back a point nobody took yet.
+    PointRemoved {
+        id: u64,
     },
     /// `ids` went to `execution`. With `sending` nothing went out yet: `ids` is empty, and
     /// `execution` too when no run exists. With `settles` and no `ids`, nothing went out at all.
@@ -261,7 +270,20 @@ pub enum TaskEvent {
         /// Items added or renamed. Those left out stay.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         items: Vec<ItemSpec>,
+        /// The run whose result it is. Absent: the one of its author.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        execution: Option<ExecutionId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<StepId>,
+        /// The code the author had before its eyes: a commit, or the id of a tree.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        /// Every question this version leaves open. One answered before keeps its answer.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        questions: Vec<DocumentQuestion>,
     },
+    DocumentQuestionAnswered(DocumentQuestionAnswered),
+    DocumentAnswerDelivery(DocumentAnswerDelivery),
     ItemUpdated {
         document: String,
         item: String,

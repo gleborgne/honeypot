@@ -112,6 +112,7 @@ async fn run(
             path,
             items,
             based_on,
+            questions,
         } => {
             let host = document_host(ctx)?;
             let text = match (content, path) {
@@ -128,6 +129,9 @@ async fn run(
                 items,
                 based_on,
                 artifact: false,
+                questions,
+                step: Some(me.step.clone()),
+                code: documents::code_of(&caller.workdir).await,
             };
             host.publish(&ctx.document_caller(&me.id), new)
                 .map(ToolResponse::Published)
@@ -511,7 +515,14 @@ async fn run(
             name,
             content,
             path,
-        } => write_artifact(ctx, caller, &name, content, path),
+        } => {
+            // Data never becomes a document: no mark to wait for.
+            let code = match name.ends_with(".json") {
+                true => None,
+                false => documents::code_of(&caller.workdir).await,
+            };
+            write_artifact(ctx, caller, &name, content, path, code)
+        }
         ToolRequest::SubmitVerdict {
             verdict,
             points,
@@ -689,6 +700,7 @@ fn write_artifact(
     name: &str,
     content: Option<String>,
     path: Option<String>,
+    code: Option<String>,
 ) -> Result<ToolResponse, ToolError> {
     ArtifactScope::validate_name(name)?;
     if is_reserved(name) {
@@ -710,8 +722,9 @@ fn write_artifact(
     if name.ends_with(".json") && serde_json::from_slice::<serde_json::Value>(&bytes).is_err() {
         return Err(ToolError::invalid(format!("{name} is not valid JSON")));
     }
-    let written = ctx.put_artifact(&caller.scope, &caller.info.step, name, &bytes)?;
-    let published = ctx.publish_artifact(&caller.info.id, &caller.scope, name, &bytes);
+    let step = &caller.info.step;
+    let written = ctx.put_artifact(&caller.scope, step, name, &bytes)?;
+    let published = ctx.publish_artifact(&caller.info.id, &caller.scope, name, &bytes, step, code);
     let (document, warning) = match published.transpose() {
         Ok(document) => (document, None),
         Err(e) => (

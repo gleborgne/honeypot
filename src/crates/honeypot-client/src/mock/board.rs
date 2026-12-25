@@ -20,6 +20,7 @@ mod documents;
 mod glance;
 mod points;
 mod pulse;
+mod results;
 mod tasks;
 mod thread;
 
@@ -28,6 +29,7 @@ use agents::{big_agents, runs_of};
 pub(super) use conversations::sample_agent_chats;
 use documents::{count, outcome, sample_documents, sample_notes};
 pub(super) use points::sample_points;
+use results::{document_mut, known};
 use tasks::{board_task, runs};
 use thread::{asking_agent, sample_thread, thread};
 
@@ -40,6 +42,7 @@ pub const GROUP_TASK: &str = "t-certificats";
 /// The parts of the demo tasks the cards do not hold.
 pub(super) struct Demo {
     documents: Vec<DocumentDetail>,
+    results: results::Results,
     /// Entries of the threads, besides the ones read from the cards and the decisions.
     threads: Vec<(TaskId, ThreadEntry)>,
     /// Links changed in the demo, or tasks linked to several projects.
@@ -49,8 +52,10 @@ pub(super) struct Demo {
 
 impl Demo {
     pub(super) fn new() -> Self {
+        let mut documents = sample_documents();
         Self {
-            documents: sample_documents(),
+            results: results::Results::new(&mut documents),
+            documents,
             threads: sample_thread(),
             links: BTreeMap::from([
                 (

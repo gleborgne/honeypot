@@ -1,6 +1,6 @@
 use super::*;
 use crate::projection::test_util::envelopes;
-use crate::{Actor, AgentRef, DocumentKind, ItemSpec, ItemStatus};
+use crate::Actor;
 
 fn created() -> TaskEvent {
     TaskEvent::TaskCreated {
@@ -195,66 +195,6 @@ fn proposals_wait_until_resolved() {
     ]);
     assert_eq!(state.proposals.keys().collect::<Vec<_>>(), vec!["p2"]);
     assert_eq!(state.proposals["p2"].proposed_by, "reviewer");
-}
-
-#[test]
-fn documents_keep_their_items_across_versions() {
-    let me = Actor::Agent(AgentRef {
-        execution: "e1".into(),
-        agent: "auditor-1".into(),
-    });
-    let dev = AgentRef {
-        execution: "e1".into(),
-        agent: "dev-1".into(),
-    };
-    let item = |id: &str, title: &str| ItemSpec {
-        id: id.into(),
-        title: title.into(),
-        severity: Some("high".into()),
-    };
-    let published = |version, items| TaskEvent::DocumentPublished {
-        document: "audit".into(),
-        kind: DocumentKind::Audit,
-        title: "Audit".into(),
-        summary: format!("Version {version}"),
-        version,
-        by: me.clone(),
-        items,
-    };
-    let updated = |status, by: &Actor, agent: Option<&AgentRef>| TaskEvent::ItemUpdated {
-        document: "audit".into(),
-        item: "F1".into(),
-        status,
-        by: by.clone(),
-        note: None,
-        agent: agent.cloned(),
-    };
-    let state = replay(vec![
-        created(),
-        published(1, vec![item("F1", "Slow query"), item("F2", "Big images")]),
-        updated(ItemStatus::Doing, &me, Some(&dev)),
-        updated(ItemStatus::Done, &Actor::Agent(dev.clone()), None),
-        TaskEvent::ItemCommented {
-            document: "audit".into(),
-            item: "F1".into(),
-            text: "Nice".into(),
-            by: Actor::Human,
-        },
-        published(2, vec![item("F1", "Slow login query")]),
-    ]);
-    let audit = &state.documents["audit"];
-    assert_eq!((audit.version, audit.summary.as_str()), (2, "Version 2"));
-    assert_eq!(audit.items.len(), 2, "a dropped line is not a dropped item");
-    let f1 = audit.item("F1").unwrap();
-    assert_eq!(
-        (f1.title.as_str(), f1.status),
-        ("Slow login query", ItemStatus::Done)
-    );
-    assert_eq!(f1.agent.as_ref(), Some(&dev));
-    assert_eq!(f1.done_by, Some(Actor::Agent(dev)));
-    assert_eq!(f1.log.len(), 3);
-    let counts = audit.counts();
-    assert_eq!((counts.total, counts.todo, counts.handled()), (2, 1, 1));
 }
 
 #[test]

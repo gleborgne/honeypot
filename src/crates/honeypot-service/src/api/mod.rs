@@ -21,12 +21,15 @@ mod inbox;
 mod launch_preview;
 mod logbook;
 mod mobile;
+mod orphans;
 mod place_files;
 mod places;
 mod planning;
 mod points;
 mod preflight;
+mod private_notes;
 mod projects;
+mod result;
 mod review;
 mod runs;
 mod sessions;
@@ -45,8 +48,8 @@ mod ws;
 pub(crate) use chats::{ChatDigest, resume_signed_out as resume_signed_out_chats};
 pub(crate) use control::reopen_gates;
 pub(crate) use documents::{
-    install as install_document_host, part as document_part, text as document_text,
-    versions as document_versions,
+    install as install_document_host, is_same_text, part as document_part, publish_as,
+    settle_answers, text as document_text, texts as document_texts, versions as document_versions,
 };
 pub(crate) use inbox::watch_stall_alerts;
 pub(crate) use planning::run_due_launches;
@@ -132,6 +135,10 @@ pub fn routes() -> Router<AppState> {
         .merge(place_routes())
         .merge(visit::routes())
         .merge(logbook::routes())
+        .merge(documents::reading_routes())
+        .merge(private_notes::routes())
+        .merge(result::routes())
+        .merge(orphans::routes())
         .route(
             "/projects/{project}/tasks",
             get(tasks::list).post(tasks::create),

@@ -28,6 +28,35 @@ pub struct PublishDocumentRequest {
     /// Version you read before writing this one. Needed when the human wrote the last one.
     #[serde(default)]
     pub based_on: Option<u32>,
+    /// The decisions you leave to the human, 5 at most. They answer in the document and you get
+    /// the answer as a message. Omit it to keep those still open; an empty list takes them back.
+    #[serde(default)]
+    pub questions: Option<Vec<AskedQuestion>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AskedQuestion {
+    /// Short id, unique in the document (e.g. `q1`). A new question takes a new id.
+    pub id: String,
+    /// The question, in one sentence.
+    pub text: String,
+    /// What the answer changes, in one sentence.
+    #[serde(default)]
+    pub why: String,
+    /// The answers you propose, 6 at most. The human can always answer in their own words.
+    #[serde(default)]
+    pub options: Vec<AskedOption>,
+    /// The id of the option you would take. Omit it when you have no opinion.
+    #[serde(default)]
+    pub recommended: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AskedOption {
+    /// Short id, unique in the question (e.g. `keep`).
+    pub id: String,
+    /// The answer, in a few words.
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

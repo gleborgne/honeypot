@@ -156,7 +156,7 @@ pub async fn agents(
 // ---------------------------------------------------------------------------
 
 /// The agents a message can reach now, run by run.
-fn reachable(core: &Core, record: &TaskRecord) -> Vec<(bool, AgentRef, AgentInfo)> {
+pub(super) fn reachable(core: &Core, record: &TaskRecord) -> Vec<(bool, AgentRef, AgentInfo)> {
     record
         .executions
         .iter()

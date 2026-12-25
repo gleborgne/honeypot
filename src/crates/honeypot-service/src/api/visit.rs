@@ -22,14 +22,14 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// The apps are told when what is new changes, not at each sign of presence.
-fn change(core: &Core, change: impl FnOnce(&mut Visit)) -> ApiResult<Visit> {
+pub(super) fn change(core: &Core, change: impl FnOnce(&mut Visit)) -> ApiResult<Visit> {
     let (before, now) = {
         let mut store = lock(&core.visit);
         let before = store.visit().clone();
         let now = store.change(change).map_err(ApiError::internal)?.clone();
         (before, now)
     };
-    if before.mark != now.mark || before.opened != now.opened {
+    if before.mark != now.mark || before.opened != now.opened || before.read != now.read {
         core.publish(Frame::VisitChanged { mark: now.mark });
     }
     Ok(now)

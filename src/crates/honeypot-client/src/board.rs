@@ -368,6 +368,12 @@ pub struct DocumentSummary {
     pub updated_at: Timestamp,
     #[serde(default)]
     pub counts: ItemCounts,
+    /// The questions nobody answered yet.
+    #[serde(default)]
+    pub open_questions: usize,
+    /// The last version the human read.
+    #[serde(default)]
+    pub read_version: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -381,6 +387,9 @@ pub struct DocumentDetail {
     pub text: String,
     #[serde(default)]
     pub items: Vec<DocumentItem>,
+    /// Those asked up to the version shown, with their answer of today.
+    #[serde(default)]
+    pub questions: Vec<crate::results::AskedQuestion>,
     /// Only when a version was asked for: where the items stand today. The title, the counts
     /// and `items` are then those of the day this version was published.
     #[serde(default)]

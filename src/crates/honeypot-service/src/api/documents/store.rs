@@ -8,6 +8,8 @@ use honeypot_engine::NewDocument;
 use honeypot_engine::documents::MAX_DOCUMENT_BYTES;
 use std::path::Path as FsPath;
 
+use super::still_open;
+
 /// Replaces a file in one go.
 fn write_file(path: &FsPath, text: &str) -> ApiResult<()> {
     if let Some(dir) = path.parent() {
@@ -19,7 +21,7 @@ fn write_file(path: &FsPath, text: &str) -> ApiResult<()> {
 }
 
 /// An editor that only changed the line endings changed nothing.
-pub(super) fn same_text(a: &str, b: &str) -> bool {
+pub(crate) fn same_text(a: &str, b: &str) -> bool {
     a == b || a.lines().eq(b.lines())
 }
 
@@ -37,14 +39,28 @@ pub(super) fn store_version(
         &new.text,
     )?;
     write_file(&runtime.folder.document(&new.name), &new.text)?;
+    // Not said: the questions nobody answered yet are still asked.
+    let questions = new.questions.unwrap_or_else(|| {
+        runtime.read(|state| {
+            state
+                .documents
+                .get(&new.name)
+                .map(still_open)
+                .unwrap_or_default()
+        })
+    });
     let event = TaskEvent::DocumentPublished {
         document: new.name,
         kind: new.kind,
         title: new.title,
         summary: new.summary,
         version,
+        execution: by.agent().map(|a| a.execution.clone()),
         by,
         items: new.items,
+        step: new.step,
+        code: new.code,
+        questions,
     };
     core.append_task(task, event)?;
     Ok(())
@@ -106,7 +122,7 @@ pub(super) fn text_of(runtime: &TaskRuntime, name: &str, version: u32) -> ApiRes
     })
 }
 
-fn unknown_version(name: &str, version: u32) -> ApiError {
+pub(super) fn unknown_version(name: &str, version: u32) -> ApiError {
     ApiError::not_found(
         "unknown_document_version",
         format!("the document {name} has no version {version}"),

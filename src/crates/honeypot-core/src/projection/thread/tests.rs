@@ -252,6 +252,10 @@ fn a_document_shows_once_and_a_proposal_with_its_outcome() {
         version,
         by: Actor::Human,
         items: Vec::new(),
+        execution: None,
+        step: None,
+        code: None,
+        questions: Vec::new(),
     };
     let thread = task_thread(&envelopes(vec![
         published(1),

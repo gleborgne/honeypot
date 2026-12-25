@@ -2,6 +2,7 @@
 //! human sees and chooses beforehand what it will run with.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::projection::ExecutionState;
@@ -17,6 +18,7 @@ use crate::permissions;
 use crate::sync::lock;
 use crate::tools::Role;
 use crate::turns::{check_change, wanted};
+use crate::unread::Sent;
 
 use super::Engine;
 use super::agent::{definition_of, effort_name};
@@ -130,5 +132,60 @@ impl Engine {
             }
         }
         Ok(settings)
+    }
+
+    /// [`Engine::remove_message`] for an agent that may not work any more, or not yet again: a
+    /// message left in the journal of its run waits for it there. `false`: it was read, or taken
+    /// back before.
+    pub fn take_back_message(
+        &self,
+        execution: &ExecutionId,
+        folder: &TaskLayout,
+        agent: &str,
+        message: &str,
+    ) -> Result<bool, EngineError> {
+        let taken = |removed: Result<(), EngineError>| match removed {
+            Ok(()) => Ok(true),
+            Err(EngineError::MessageDelivered(_)) => Ok(false),
+            Err(e) => Err(e),
+        };
+        match self.remove_message(execution, agent, message) {
+            Err(
+                EngineError::UnknownExecution(_)
+                | EngineError::UnknownAgent(_)
+                | EngineError::AgentNotRunning(_),
+            ) => {}
+            removed => return taken(removed),
+        }
+        let _guard = lock(&self.services.reopening);
+        let path = folder.run_events(execution);
+        if !path.exists() {
+            return Err(EngineError::UnknownExecution(execution.clone()));
+        }
+        let events = journal_events(&path)?;
+        if !Sent::of(&events, agent).waits(message) {
+            return Ok(false);
+        }
+        let saved = restart::fold(&events)
+            .into_iter()
+            .find(|s| s.id.as_str() == agent)
+            .ok_or_else(|| EngineError::UnknownAgent(agent.to_owned()))?;
+        let event = ExecutionEvent::HumanMessageRemoved {
+            step: saved.step.clone(),
+            agent: agent.to_owned(),
+            message: message.to_owned(),
+        };
+        let Some(ctx) = self.services.execution(execution) else {
+            Journal::open(&path, execution.clone(), self.services.events.clone())?.append(event)?;
+            return Ok(true);
+        };
+        // Between two sessions, its mailbox is in memory.
+        let inbox = ctx.with_agent(&saved.id, |e| {
+            (e.info.status.is_live()).then(|| Arc::clone(&e.inbox))
+        });
+        match inbox.flatten() {
+            Some(inbox) => taken(inbox.remove(message, || ctx.append(event))),
+            None => ctx.append(event).map(|()| true),
+        }
     }
 }

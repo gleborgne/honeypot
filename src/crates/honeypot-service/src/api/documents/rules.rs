@@ -8,7 +8,7 @@ use honeypot_engine::documents::{MAX_DOCUMENT_BYTES, document_name};
 use honeypot_engine::{DocumentCaller, ItemKey, NewDocument};
 use std::collections::BTreeSet;
 
-use super::same_text;
+use super::{same_text, still_open};
 
 /// The agent that created `agent`; for the first ones of a run, the agent that started it.
 fn parent_of(core: &Core, task: &TaskId, agent: &AgentRef) -> Option<AgentRef> {
@@ -168,6 +168,7 @@ pub(super) fn is_same(record: &DocumentRecord, new: &NewDocument, text: &str) ->
                 i.title == spec.title && (spec.severity.is_none() || i.severity == spec.severity)
             })
         })
+        && (new.questions.as_ref()).is_none_or(|asked| *asked == still_open(record))
         && same_text(text, &new.text)
 }
 

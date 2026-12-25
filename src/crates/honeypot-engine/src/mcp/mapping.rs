@@ -1,9 +1,11 @@
 //! Conversions between the types of the engine and those of the MCP server.
 
-use honeypot_core::{ExecutionId, HumanAnswer, Progress, TaskUpdateKind};
+use honeypot_core::{
+    DocumentQuestion, ExecutionId, HumanAnswer, Progress, QuestionOption, TaskUpdateKind,
+};
 use honeypot_mcp::{
-    CallerIdentity, NoteAudience, NoteKind, NoteScope as McpNoteScope, PublishedDocument,
-    Role as McpRole, ToolError as McpToolError,
+    AskedQuestion, CallerIdentity, NoteAudience, NoteKind, NoteScope as McpNoteScope,
+    PublishedDocument, Role as McpRole, ToolError as McpToolError,
 };
 
 use crate::documents::Published;
@@ -87,6 +89,22 @@ pub(super) fn published(document: Published) -> PublishedDocument {
         name: document.name,
         version: document.version,
     }
+}
+
+pub(super) fn questions(asked: Vec<AskedQuestion>) -> Vec<DocumentQuestion> {
+    let one = |question: AskedQuestion| DocumentQuestion {
+        id: question.id,
+        text: question.text,
+        why: question.why,
+        options: (question.options.into_iter())
+            .map(|o| QuestionOption {
+                id: o.id,
+                label: o.label,
+            })
+            .collect(),
+        recommended: question.recommended,
+    };
+    asked.into_iter().map(one).collect()
 }
 
 pub(super) fn note_scope(scope: McpNoteScope) -> NoteScope {

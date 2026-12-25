@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{BatchEntry, OpenSending, Projection, Standing, TASK_POINTS, TaskPoint};
 use crate::code::CodeStart;
+use crate::document::Publication;
 use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
 use crate::{
     DocumentRecord, ExecutionId, ExecutionStatus, GroupId, ItemRecord, LaunchEnd, ProjectId,
@@ -264,7 +265,7 @@ impl TaskState {
 
 impl Projection for TaskState {
     type Event = TaskEvent;
-    /// Version 8: the logbook.
+    /// Version 8: the logbook, the versions and the questions of a document.
     const STATE_VERSION: u32 = 8;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
@@ -307,6 +308,7 @@ impl Projection for TaskState {
                     record.write_point(envelope.seq, ts, text, *review, *replaces);
                 }
             }
+            TaskEvent::PointRemoved { id } => self.remove_point(ts, *id),
             TaskEvent::PointsSubmitted {
                 ids,
                 execution,
@@ -465,18 +467,40 @@ impl Projection for TaskState {
                 version,
                 by,
                 items,
+                execution,
+                step,
+                code,
+                questions,
             } => {
                 let record = self
                     .documents
                     .entry(document.clone())
                     .or_insert_with(|| DocumentRecord::new(ts, by));
-                record.kind = *kind;
-                record.title.clone_from(title);
-                record.summary.clone_from(summary);
-                record.version = *version;
-                record.updated_by = by.clone();
-                record.updated_at = ts;
-                record.declare(ts, items);
+                record.publish(
+                    ts,
+                    &Publication {
+                        kind: *kind,
+                        title,
+                        summary,
+                        version: *version,
+                        by,
+                        items,
+                        execution: execution.as_ref(),
+                        step: step.as_ref(),
+                        code: code.as_deref(),
+                        questions,
+                    },
+                );
+            }
+            TaskEvent::DocumentQuestionAnswered(answered) => {
+                if let Some(record) = self.documents.get_mut(&answered.document) {
+                    record.answer(ts, answered);
+                }
+            }
+            TaskEvent::DocumentAnswerDelivery(delivery) => {
+                if let Some(record) = self.documents.get_mut(&delivery.document) {
+                    record.answer_sent(ts, delivery);
+                }
             }
             TaskEvent::ItemUpdated {
                 document,
