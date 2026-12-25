@@ -104,6 +104,7 @@ pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
         "long_action" => StallRule::LongAction,
         "repeated_error" => StallRule::RepeatedError,
         "loop_near_max" => StallRule::LoopNearMax,
+        "goes_in_circles" => StallRule::GoesInCircles,
         _ => return None,
     };
     Some(Decision {
@@ -125,12 +126,20 @@ pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
                 error: item.details.error.clone(),
                 iteration: item.details.iteration,
                 max_iterations: item.details.max_iterations,
+                cause: item.details.cause.as_deref().and_then(circles_cause),
+                attempts: item.details.attempts.clone(),
+                subject: item.details.subject.clone(),
             },
         },
         overdue: false,
         concierge_until: None,
         agent_at_work: false,
     })
+}
+
+/// `None` for a cause a newer service invented: the alert still says that it goes in circles.
+fn circles_cause(name: &str) -> Option<CirclesCause> {
+    serde_json::from_value(Value::String(name.to_owned())).ok()
 }
 
 /// A task proposal as an inbox decision (its id is the proposal id).
@@ -307,5 +316,38 @@ mod tests {
         assert_eq!(told.matches("summary.md").count(), 1, "{told}");
         let silent = format!("{:?}", decision(&item(json!([])), now).body);
         assert!(!silent.contains("summary.md"), "{silent}");
+    }
+
+    #[test]
+    fn an_agent_that_goes_in_circles_brings_its_tries() {
+        let read = |details: serde_json::Value| {
+            let alert: ApiAlert = serde_json::from_value(json!({
+                "id": "a1", "rule": "goes_in_circles", "execution": "e1", "project": "demo",
+                "task": "t1", "agent": "dev", "since": "2026-12-01T10:00:00Z", "details": details
+            }))
+            .unwrap();
+            let now: Timestamp = "2026-12-01T10:05:00Z".parse().unwrap();
+            match alert_decision(&alert, now).unwrap().body {
+                DecisionBody::StuckAlert { rule, details, .. } => {
+                    assert_eq!(rule, StallRule::GoesInCircles);
+                    details
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        let details = read(json!({
+            "count": 4, "cause": "same_check", "subject": "reads a ticket",
+            "attempts": [
+                {"at": "2026-12-01T09:50:00Z", "text": "expected a title"},
+                {"at": "2026-12-01T09:58:00Z", "text": "expected a title", "files": ["a.rs"]}
+            ]
+        }));
+        assert_eq!(details.cause, Some(CirclesCause::SameCheck));
+        assert_eq!(details.subject.as_deref(), Some("reads a ticket"));
+        assert_eq!(details.attempts.len(), 2);
+        assert_eq!(details.attempts[1].files, ["a.rs"]);
+        // A cause of a newer service: the alert stays, without it.
+        let newer = read(json!({ "count": 3, "cause": "from_the_future" }));
+        assert_eq!((newer.cause, newer.count), (None, Some(3)));
     }
 }

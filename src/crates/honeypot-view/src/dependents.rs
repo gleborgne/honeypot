@@ -44,6 +44,12 @@ pub fn held_by<'a>(task: &TaskId, tasks: &'a [BoardTask]) -> Vec<&'a BoardTask> 
         .collect()
 }
 
+/// "2 tasks wait for the end of this one"; `None` when no task does.
+pub fn held_text(task: &TaskId, tasks: &[BoardTask]) -> Option<String> {
+    let held = held_by(task, tasks).len();
+    (held > 0).then(|| honeypot_i18n::trn("ui.board.held", held))
+}
+
 /// Puts the tasks that hold the most others first, after the overdue ones. Tasks that hold as
 /// many keep their order.
 pub fn sort_by_held(rows: &mut [Row], tasks: &[BoardTask]) {

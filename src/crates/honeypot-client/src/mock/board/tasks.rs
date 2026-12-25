@@ -220,7 +220,7 @@ pub(super) fn board_task(
         },
         worktree_list: worktree_list(state, card),
         doing: doing(card),
-        glance: Default::default(),
+        glance: super::glance::glance(state, card),
         executions: Vec::new(),
     }
 }

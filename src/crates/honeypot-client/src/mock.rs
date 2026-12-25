@@ -36,6 +36,7 @@ mod machines;
 mod sample;
 mod service;
 mod sign_in;
+mod visit;
 
 use executions::{demo_reason, execution_view};
 use sample::{
@@ -98,6 +99,8 @@ struct State {
     places: places::Demo,
     /// The demo phone access.
     phones: phones::Demo,
+    /// Until when the human saw what the tasks did.
+    visit: honeypot_core::Visit,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -270,6 +273,7 @@ impl MockClient {
             tree: groups::sample_tree(),
             places: places::Demo::new(),
             phones: phones::Demo::new(),
+            visit: visit::sample_visit(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);

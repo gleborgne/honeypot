@@ -34,6 +34,7 @@ pub trait ServiceClient:
     + ReviewClient
     + ConversationClient
     + SignInClient
+    + VisitClient
     + Send
     + Sync
     + 'static
