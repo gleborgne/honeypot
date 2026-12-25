@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
 use honeypot_core::{
-    Attachment, ContextUse, EventEnvelope, ExecutionEvent, Progress, RunsOn, SessionSettings,
-    StepId, projection,
+    Attachment, ContextUse, EventEnvelope, ExecutionEvent, HandBack, Progress, RunsOn,
+    SessionSettings, StepId, TeamChoice, TeamEvent, projection,
 };
 use honeypot_harness::UserMessage;
 
@@ -45,6 +45,10 @@ pub(crate) struct Restart {
     pub unanswered: Option<Outgoing>,
     /// Human messages it never read.
     pub messages: Vec<InboxMessage>,
+    /// It had failed, for this reason, and what the human chose if they did (see `planned`).
+    pub down: Option<(String, Option<TeamChoice>)>,
+    /// The human puts it back to work: what it is told instead of the restart of the service.
+    pub again: Option<String>,
 }
 
 /// One agent as the journal left it.
@@ -78,6 +82,8 @@ pub(crate) struct Saved {
     pub context: ContextUse,
     unanswered: Option<(String, Vec<Attachment>)>,
     sent: Sent,
+    down: Option<(String, Option<TeamChoice>)>,
+    hand_back: Option<HandBack>,
 }
 
 /// The step that was cut, with its agents.
@@ -170,6 +176,8 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     context: projection::agent_context(events, agent),
                     unanswered: projection::unanswered(events, agent),
                     sent: Sent::of(events, agent),
+                    down: None,
+                    hand_back: None,
                 });
             }
             ExecutionEvent::AgentStatusChanged { agent, status, .. } => {
@@ -230,6 +238,23 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     s.last_error = Some(message.clone())
                 });
             }
+            ExecutionEvent::Team(TeamEvent::Down { agent, reason }) => {
+                find(&mut out, agent, &mut |s| {
+                    s.down = Some((reason.clone(), None))
+                });
+            }
+            ExecutionEvent::Team(TeamEvent::Chosen { agent, choice }) => {
+                find(&mut out, agent, &mut |s| match (choice, &mut s.down) {
+                    (TeamChoice::Restart, down) => *down = None,
+                    (choice, Some((_, chosen))) => *chosen = Some(*choice),
+                    _ => {}
+                });
+            }
+            ExecutionEvent::Team(TeamEvent::HandedBack { agent, hand_back }) => {
+                find(&mut out, agent, &mut |s| {
+                    s.hand_back = Some(hand_back.clone())
+                });
+            }
             _ => {}
         }
     }
@@ -252,7 +277,11 @@ pub(crate) fn find(
         .rev()
         .find(|s| s.step.as_str() == step.id() && s.parent.is_none())
         .filter(|s| {
-            s.status.is_live() && (s.session.is_some() || s.status == AgentStatus::WaitingMessage)
+            // Without a session but with agents: they were created for it before it began.
+            s.status.is_live()
+                && (s.session.is_some()
+                    || s.status == AgentStatus::WaitingMessage
+                    || agents.iter().any(|a| a.parent.as_ref() == Some(&s.id)))
         })?
         .clone();
     Some(Interrupted {
@@ -388,7 +417,7 @@ fn restart_of(ctx: &ExecutionCtx, saved: &Saved, agents: &str) -> Restart {
         facts,
         // The runs it waited for stopped: it has to start them again.
         asleep: saved.status == AgentStatus::Asleep && saved.session.is_some() && runs.is_none(),
-        waiting: saved.status == AgentStatus::WaitingMessage,
+        waiting: saved.status == AgentStatus::WaitingMessage && saved.down.is_none(),
         heard: saved.heard,
         unanswered: saved
             .unanswered
@@ -402,6 +431,8 @@ fn restart_of(ctx: &ExecutionCtx, saved: &Saved, agents: &str) -> Restart {
                 humans: Vec::new(),
             }),
         messages: saved.sent.unread(&dir),
+        down: saved.down.clone(),
+        again: None,
     }
 }
 
@@ -521,6 +552,7 @@ fn restore_child(
                 name: saved.name.clone(),
                 succeeded,
                 message: saved.last_message.clone().filter(|_| succeeded),
+                hand_back: saved.hand_back.clone().filter(|_| succeeded),
                 error: (!succeeded).then(|| {
                     saved
                         .last_error

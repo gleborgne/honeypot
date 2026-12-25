@@ -37,6 +37,7 @@ pub mod results;
 pub mod settings;
 pub mod sign_in;
 pub mod task_attachments;
+pub mod team;
 pub mod visit;
 pub mod ws;
 
@@ -81,6 +82,7 @@ pub use tasks::{
     Badge, ClosedTask, EngineChoice, LaunchOptions, ReleaseOutcome, ReleasedLine, TaskActivity,
     TaskCard, TaskFields, WorkMode,
 };
+pub use team::{PartModel, TeamAnswer, TeamClient, WhichVersions};
 
 pub use settings::{
     GlobalSettings, HarnessHealth, MachineSettings, NotificationSettings, RootSource,

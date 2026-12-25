@@ -38,6 +38,7 @@ pub trait ServiceClient:
     + ReviewClient
     + ConversationClient
     + SignInClient
+    + TeamClient
     + VisitClient
     + LogbookClient
     + Send

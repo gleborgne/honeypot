@@ -38,7 +38,7 @@ use super::team::Team;
 pub use afterword::Left;
 pub(crate) use outputs::adopt_bare;
 pub(crate) use setup::{TokenGuard, skill_sources};
-pub(crate) use steps::{agent_step, run_sub_agent, supervised_step};
+pub(crate) use steps::{PARENT_ENDED, agent_step, run_sub_agent, supervised_step};
 pub(crate) use turn::{STOP_TURN_LIMIT, until};
 
 use opening::Opening;
@@ -78,6 +78,12 @@ pub(crate) struct Trace {
     error: Mutex<Option<String>>,
     /// Its last message before a talk.
     report: Mutex<Option<String>>,
+}
+
+impl Trace {
+    pub fn last_session(&self) -> (Option<String>, Option<QuotaKey>) {
+        (lock(&self.session).clone(), lock(&self.account).clone())
+    }
 }
 
 /// The one reminder an agent gets when it stops before the end of its work.

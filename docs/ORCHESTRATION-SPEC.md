@@ -64,6 +64,29 @@ before the service stopped is handled again at the next start.
 - Messages between agents, requests, answers, late and lost ones and wake-ups counted per run:
   `honeypot task show`.
 
+**E. A team from a plan** (added after the phases).
+
+- The items of a plan may say `waits_for` (ids) and `files` (paths or globs). `honeypot-core/src/team_plan.rs`
+  groups them: items linked by `waits_for`, or that aim at the same file, are one part. From 2 parts that remain,
+  each with its files, HoneyPot offers a team, once per version of the plan. Nothing starts without the human's yes.
+- The run is the usual recipe of one agent, with its working step replaced by a supervised one whose **seats** are
+  known: the supervisor, then one agent per part with its items, its own worktree and its model. HoneyPot
+  creates these agents itself. Limits of number and depth, slots and merging are the usual ones.
+- `submit_result` of a child takes `done`, `left` and `risks`, 3 lines each at most. HoneyPot adds the files it
+  wrote and the tests it saw. The parent reads that; `read_result` still gives the full report.
+- **An agent of the plan fails**: the others go on and the human chooses: start it again, leave its work to the
+  supervisor, or go on without it (its items are dropped, with that reason). **The supervisor fails**: start it
+  again, with the facts so far, or go on without it. HoneyPot then merges the work itself.
+- **Same file in two copies**: each agent is told once, with its mail, and the journal keeps it.
+- **Merge that Git cannot do**: the supervisor is first asked to unite the file by hand. At its second failure, or
+  at once with `ask_human: true` in `integrate_worktree`, the human compares both versions file by
+  file and keeps one or says what to keep. Without a supervisor, they can also unite the file themselves.
+- **Mail without a tool call**: an agent that only uses the tools of its harness gets its mail as a message in
+  its running turn, like a reminder, when its harness allows it.
+
+Tests: honeypot-core `team_plan/tests.rs`, `team_view/tests.rs`; honeypot-engine `tests/it/planned_team.rs`;
+honeypot-service `tests/it/team.rs`; honeypot-git `tests/versions.rs`.
+
 ### Differences with the design
 
 - Every child is needed by default (6.1), whether or not it has a declared deliverable.
@@ -71,8 +94,8 @@ before the service stopped is handled again at the next start.
 - Human messages, results of children and agent mail keep their own queues (5.1). They share the idea
   of an outcome, not one module.
 - The daily limit of the concierge counts wake-ups, not tokens (8.2). The use of tokens is shown only.
-- Overlapping edits are not told to the agents themselves while they work. An agent is warned when it
-  is created in a worktree where others write.
+- Overlapping edits are told once to each agent, with its mail. An agent is also warned when it is created in
+  a worktree where others write.
 
 ### Known limits
 
@@ -82,7 +105,10 @@ before the service stopped is handled again at the next start.
 - The adapters of the known harnesses give their tools the same names. The generic ACP adapter does not:
   its unknown tools show as unclassified actions.
 - An agent in the middle of a turn receives mail when it calls a HoneyPot tool or when its turn ends. An
-  agent that only uses the tools of its harness gets it late.
+  agent that only uses the tools of its harness gets it a little later, as a message in its turn, and only at the
+  end of its turn when its harness takes no message meanwhile.
+- When a team starts, the planning run ends at its gate: the later steps of its recipe are not kept, nor is work
+  it left on its branch. The plan itself says nothing certain of independence: two parts can still meet in a file.
 - An answer is journaled as received when the tool returns it. If the connection of the agent breaks at
   that very moment, HoneyPot does not know that the agent never saw it. In the same way, a message
   written to the task can reach an agent twice after a crash of the service.

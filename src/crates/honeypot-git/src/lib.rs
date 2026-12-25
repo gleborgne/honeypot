@@ -21,6 +21,7 @@ mod error;
 mod files;
 mod online;
 mod snapshots;
+mod versions;
 mod work_state;
 
 use std::fs;
@@ -35,6 +36,7 @@ pub use changes::{CommitsSince, PathChange};
 use cmd::Git;
 pub use error::{GitError, Result};
 pub use online::{Asked, Branch, LocalCopy, Online, Tip};
+pub use versions::{Keep, has_marks};
 pub use work_state::{Change, ChangedPath, OwnCommit, WorkState};
 
 /// Namespace of every hidden ref created by HoneyPot.
@@ -563,39 +565,7 @@ impl Repo {
     /// conflict it is aborted, and the working tree is as before. The caller checks first
     /// that everything is committed.
     pub fn merge(&self, rev: &str) -> Result<Merge> {
-        if self.is_ancestor(rev, "HEAD")? {
-            return Ok(Merge::UpToDate);
-        }
-        let out = self
-            .git()
-            .args(["merge", "--no-edit", "--quiet"])
-            .arg(rev)
-            .output()?;
-        if out.status.success() {
-            let commit = self.head()?.unwrap_or_default();
-            return Ok(Merge::Merged { commit });
-        }
-        let raw = self
-            .git()
-            .args(["diff", "--name-only", "--diff-filter=U", "-z"])
-            .run()?
-            .stdout;
-        let files: Vec<String> = raw
-            .split(|b| *b == 0)
-            .filter(|f| !f.is_empty())
-            .map(|f| String::from_utf8_lossy(f).into_owned())
-            .collect();
-        // Fails when the merge never began, and there is nothing to undo then.
-        let aborted = self.git().args(["merge", "--abort"]).run();
-        if files.is_empty() {
-            return Err(GitError::CommandFailed {
-                args: format!("merge {rev}"),
-                code: out.status.code(),
-                stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            });
-        }
-        aborted?;
-        Ok(Merge::Conflict { files })
+        self.merge_keeping(rev, &std::collections::BTreeMap::new())
     }
 
     /// Commits of `rev` that the current branch does not have.

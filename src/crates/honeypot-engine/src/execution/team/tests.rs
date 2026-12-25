@@ -44,6 +44,7 @@ fn long_reports_are_shortened_in_the_wake_up() {
         succeeded: true,
         message: Some("é".repeat(MAX_REPORT_CHARS + 1)),
         error: None,
+        hand_back: None,
     };
     let text = wake_text(&[], &[result], &[]);
     assert!(text.contains("read_result"));

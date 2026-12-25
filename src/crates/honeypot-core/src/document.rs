@@ -104,6 +104,19 @@ pub struct ItemSpec {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub severity: Option<String>,
+    /// The items that must be done before this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits_for: Vec<String>,
+    /// The files it plans to change: paths from the root of the repository, or globs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+impl ItemSpec {
+    /// It says what it waits for or what it changes.
+    pub fn plans_something(&self) -> bool {
+        !(self.waits_for.is_empty() && self.files.is_empty())
+    }
 }
 
 /// Where an agent is in its own work. Says nothing about the task as a whole.
@@ -221,6 +234,12 @@ pub struct ItemRecord {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub severity: Option<String>,
+    /// See [`ItemSpec::waits_for`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits_for: Vec<String>,
+    /// See [`ItemSpec::files`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     pub status: ItemStatus,
     /// The agent in charge.
     pub agent: Option<AgentRef>,
@@ -250,6 +269,8 @@ impl ItemRecord {
             aliases: Vec::new(),
             title: spec.title.clone(),
             severity: spec.severity.clone(),
+            waits_for: spec.waits_for.clone(),
+            files: spec.files.clone(),
             status: ItemStatus::Todo,
             agent: None,
             done_by: None,
@@ -366,6 +387,11 @@ impl DocumentRecord {
                     item.title.clone_from(&spec.title);
                     if spec.severity.is_some() {
                         item.severity.clone_from(&spec.severity);
+                    }
+                    // A version that says nothing of them keeps what was said.
+                    if spec.plans_something() {
+                        item.waits_for.clone_from(&spec.waits_for);
+                        item.files.clone_from(&spec.files);
                     }
                 }
                 None => self.items.push(ItemRecord::new(spec, at)),

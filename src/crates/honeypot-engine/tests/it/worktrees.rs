@@ -261,7 +261,10 @@ async fn ended(f: &Fixture, id: &ExecutionId, agent: &AgentId) {
 }
 
 fn integrate(name: &str) -> ToolRequest {
-    ToolRequest::IntegrateWorktree { name: name.into() }
+    ToolRequest::IntegrateWorktree {
+        name: name.into(),
+        ask_human: false,
+    }
 }
 
 fn merged(response: ToolResponse) -> (bool, RepoMerge) {

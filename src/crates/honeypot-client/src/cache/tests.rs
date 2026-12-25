@@ -112,6 +112,7 @@ impl VisitClient for MockDown {}
 impl ResultsClient for MockDown {}
 impl crate::PointsClient for MockDown {}
 impl crate::GuideClient for MockDown {}
+impl crate::TeamClient for MockDown {}
 impl LogbookClient for MockDown {}
 impl crate::accounts::AccountsClient for MockDown {}
 impl ServiceClient for MockDown {

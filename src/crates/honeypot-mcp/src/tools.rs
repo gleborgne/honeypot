@@ -186,7 +186,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "integrate_worktree",
             "Merge the work of a worktree into your own files, once the agents working in it have \
              finished, then remove it. Commit your own changes first. On a conflict nothing \
-             changes in that repository, and the answer lists the files to resolve.",
+             changes in that repository, and the answer lists the files to resolve. With \
+             `ask_human`, the human chooses between the two versions of each file.",
         ),
         spec::<WaitAgentRequest>(
             "wait_agent",
@@ -209,6 +210,12 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "complete_step",
             "Supervisor only. Declare the supervised step finished, with a summary. Call it once, \
              after all sub-agents are done and the expected artifacts are written.",
+        ),
+        spec::<SubmitResultRequest>(
+            "submit_result",
+            "When another agent created you: hand your work back to it in a few lines, just before \
+             you finish. HoneyPot adds the files you changed and the last tests it saw. The agent \
+             that created you reads this first, and your last message only if it asks for it.",
         ),
         spec::<WriteArtifactRequest>(
             "write_artifact",
@@ -384,6 +391,7 @@ pub async fn dispatch(
         "stop_agent" => run(args, |r| backend.stop_agent(caller, r)).await,
         "start_run" => run(args, |r| backend.start_run(caller, r)).await,
         "complete_step" => run(args, |r| backend.complete_step(caller, r)).await,
+        "submit_result" => run(args, |r| backend.submit_result(caller, r)).await,
         "write_artifact" => run(args, |r| backend.write_artifact(caller, r)).await,
         "submit_verdict" => run(args, |r| backend.submit_verdict(caller, r)).await,
         "propose_task" => run(args, |r| backend.propose_task(caller, r)).await,

@@ -11,6 +11,20 @@ pub struct CompleteStepRequest {
     pub summary: String,
 }
 
+/// What an agent hands back to the one that created it: three lines at most in each list, one
+/// fact per line.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SubmitResultRequest {
+    /// What is done.
+    pub done: Vec<String>,
+    /// What is left. Empty: nothing.
+    #[serde(default)]
+    pub left: Vec<String>,
+    /// What to watch out for.
+    #[serde(default)]
+    pub risks: Vec<String>,
+}
+
 // ---- artifacts, verdicts, tasks -------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

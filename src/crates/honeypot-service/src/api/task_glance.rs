@@ -19,8 +19,11 @@ pub fn glance(
     let runs = runs.collect();
     let files = core.files.of(id);
     // Deleted meanwhile: nothing to tell.
-    core.task(id).map_or_else(
-        |_| TaskGlance::default(),
-        |task| task.read(|state| TaskGlance::of(record, &state.documents, runs, leading, files)),
-    )
+    let Ok(task) = core.task(id) else {
+        return TaskGlance::default();
+    };
+    let mut glance =
+        task.read(|state| TaskGlance::of(record, &state.documents, runs, leading, files));
+    glance.team_offered = super::team::offered(core, id, record);
+    glance
 }

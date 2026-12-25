@@ -64,6 +64,8 @@ impl TaskPoint {
             id: id.to_string(),
             title: title(text),
             severity: None,
+            waits_for: Vec::new(),
+            files: Vec::new(),
         };
         Self {
             id,

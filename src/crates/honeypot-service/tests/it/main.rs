@@ -49,5 +49,6 @@ mod stall_alerts;
 mod task_attachments;
 mod task_concierge;
 mod task_routes;
+mod team;
 mod thread;
 mod visit;

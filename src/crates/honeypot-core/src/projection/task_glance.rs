@@ -47,6 +47,9 @@ pub struct TaskGlance {
     /// Latest first.
     pub facts: Vec<GlanceFact>,
     pub questions: OpenQuestions,
+    /// How many agents the team offered for the plan has, while the human said neither yes nor no.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub team_offered: Option<u32>,
 }
 
 /// What the documents of the task ask in their last version and nobody answered. A question that

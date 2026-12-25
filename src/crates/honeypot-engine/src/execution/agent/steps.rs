@@ -11,7 +11,9 @@ use crate::artifacts::HUMAN_FEEDBACK_MD;
 use crate::tools::{AgentStatus, Role, SubAgentResult};
 
 use crate::execution::ctx::{ExecutionCtx, NewAgent, Registered, Scope, min_limit};
-use crate::execution::flow::{StepFail, StepOutcome, StepResult};
+use crate::execution::flow::{Halt, StepFail, StepOutcome, StepResult};
+use crate::execution::hand_back;
+use crate::execution::planned::{self, Led};
 use crate::execution::restart::{self, Restart};
 use crate::execution::team::{Crew, Ending, Needs, Team};
 
@@ -20,7 +22,7 @@ use super::prompt::build_prompt;
 use super::{AgentOutcome, AgentRun, Reminder, Trace, run_with_fallback};
 
 /// Why agents are stopped with the one that created them.
-pub(super) const PARENT_ENDED: &str = "stopped: the agent that created it is over";
+pub(crate) const PARENT_ENDED: &str = "stopped: the agent that created it is over";
 
 /// The inputs of a step for this attempt: those of the recipe, and what the human said when a
 /// rejection sent the run back to it.
@@ -49,6 +51,7 @@ pub(super) fn step_crew(ctx: &ExecutionCtx, scope: &Scope) -> Crew {
     Crew {
         allowed: ctx.resolved.agents.clone(),
         recipe: false,
+        planned: false,
         max_agents: scope.max_agents,
     }
 }
@@ -167,6 +170,7 @@ pub(super) fn supervised_crew(step: &ResolvedSupervisedStep, scope: &Scope) -> C
     Crew {
         allowed: step.allowed_agents.clone(),
         recipe: true,
+        planned: false,
         max_agents: min_limit(step.max_agents, scope.max_agents),
     }
 }
@@ -180,9 +184,14 @@ pub(crate) async fn supervised_step(
     let inputs = inputs_for_attempt(ctx, scope, id, step.input.iter());
     let outputs: Vec<String> = step.output.iter().map(str::to_owned).collect();
     ctx.materialize(scope, inputs.iter().map(String::as_str))?;
-    let mut instructions =
-        supervisor_instructions(step, min_limit(step.max_agents, scope.max_agents));
+    let limit = min_limit(step.max_agents, scope.max_agents);
     let interrupted = ctx.take_restart(id);
+    let planned = !step.seats.is_empty() && !planned::is_over(ctx, id, interrupted.is_some());
+    let mut instructions = if planned {
+        planned::instructions(limit)
+    } else {
+        supervisor_instructions(step, limit)
+    };
     if interrupted.is_none()
         && let Some(notice) = restart::runs_note(ctx.task.started_runs.iter())
     {
@@ -190,7 +199,10 @@ pub(crate) async fn supervised_step(
         instructions.push_str(notice.trim_end());
         instructions.push('\n');
     }
-    let crew = Arc::new(supervised_crew(step, scope));
+    let crew = Arc::new(Crew {
+        planned,
+        ..supervised_crew(step, scope)
+    });
     let prompt = build_prompt(
         ctx,
         scope,
@@ -242,6 +254,9 @@ pub(crate) async fn supervised_step(
     if let Some(interrupted) = &interrupted {
         restart::go_on(ctx, scope, &mut run, &crew, interrupted);
     }
+    if crew.planned {
+        return planned_step(ctx, scope, step, run).await;
+    }
     let outcome = run_with_fallback(ctx, &mut run, Some(id)).await;
     ctx.stop_descendants(&agent_id, PARENT_ENDED).await;
     ctx.release_all_claims(&agent_id);
@@ -273,6 +288,35 @@ pub(crate) async fn supervised_step(
     result
 }
 
+/// The rest of a supervised step whose agents come from a plan (see `planned`).
+async fn planned_step(
+    ctx: &Arc<ExecutionCtx>,
+    scope: &Scope,
+    step: &ResolvedSupervisedStep,
+    mut run: AgentRun,
+) -> StepResult {
+    let id = run.step.clone();
+    let agents = planned::open_seats(ctx, &run.id, step, &id).await?;
+    run.prompt.push_str(&agents);
+    let led = planned::lead(ctx, &mut run).await;
+    ctx.stop_descendants(&run.id, PARENT_ENDED).await;
+    ctx.release_all_claims(&run.id);
+    let (status, result) = match led {
+        Ok(Led::ByItself) => {
+            adopt_bare_outputs(ctx, scope, &id, &run.id, &run.outputs)?;
+            (AgentStatus::Succeeded, Ok(StepOutcome::Done))
+        }
+        Ok(Led::Alone) => (AgentStatus::Failed, Ok(StepOutcome::Done)),
+        Ok(Led::Aborted(reason)) => {
+            let halt = StepFail::Halt(Halt::Cancelled(reason));
+            (AgentStatus::Failed, Err(halt))
+        }
+        Err(e) => (AgentStatus::Failed, Err(e.into())),
+    };
+    ctx.set_agent_status(&run.id, status);
+    result
+}
+
 /// Runs an agent created by another agent (see `team::spawn`) on its own task.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_sub_agent(
@@ -289,6 +333,7 @@ pub(crate) fn run_sub_agent(
     let (crew, depth) = ctx
         .with_agent(&registered.id, |e| (Arc::clone(&e.crew), e.depth))
         .unwrap_or_default();
+    let prompt = format!("{}\n\n{}", prompt.trim_end(), hand_back::ASK);
     let mut run = AgentRun {
         workdir: registered.workdir,
         id: registered.id,
@@ -301,7 +346,7 @@ pub(crate) fn run_sub_agent(
             &[],
             &[],
             crew.open_at(depth),
-            Some(prompt),
+            Some(&prompt),
         ),
         agent,
         step,
@@ -314,7 +359,7 @@ pub(crate) fn run_sub_agent(
         trace: Trace::default(),
     };
     tokio::spawn(async move {
-        let outcome = run_with_fallback(&ctx, &mut run, None).await;
+        let outcome = planned::play_seat(&ctx, &mut run).await;
         if !ending.claim() {
             return; // Stopped meanwhile: who stopped it says so.
         }
@@ -327,6 +372,7 @@ pub(crate) fn run_sub_agent(
             Err(e) => (None, Some(e.to_string())),
         };
         let succeeded = error.is_none();
+        let hand_back = ctx.close_hand_back(&run.id).filter(|_| succeeded);
         let status = if succeeded {
             AgentStatus::Succeeded
         } else {
@@ -339,6 +385,7 @@ pub(crate) fn run_sub_agent(
             succeeded,
             message,
             error,
+            hand_back,
         });
         parent.has_news();
     })

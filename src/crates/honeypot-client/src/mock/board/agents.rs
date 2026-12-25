@@ -344,6 +344,7 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
     let agents = match card.id.as_str() {
         BIG_TASK => big_agents(),
         crate::mock::LIVE_TASK => lane_agents(status),
+        _ if state.team_agents(card).is_some() => state.team_agents(card).unwrap_or_default(),
         _ if status == ExecutionStatus::Queued => Vec::new(),
         _ => vec![TaskAgent {
             id: "dev-1".into(),

@@ -53,6 +53,8 @@ impl TaskGlance {
             files: files.or_else(|| written(runs.iter())),
             agents,
             more_agents,
+            // Only the service knows who could do the parts.
+            team_offered: None,
         }
     }
 }

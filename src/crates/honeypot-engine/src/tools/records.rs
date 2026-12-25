@@ -3,7 +3,7 @@
 use std::fmt;
 
 use honeypot_core::review_guide::PointVerdict;
-use honeypot_core::{AgentMailSent, ExecutionId, HarnessKind, Progress, StepId};
+use honeypot_core::{AgentMailSent, ExecutionId, HandBack, HarnessKind, Progress, StepId};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -165,6 +165,9 @@ pub struct SubAgentResult {
     pub message: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+    /// What it handed back in a few lines, with what HoneyPot saw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hand_back: Option<HandBack>,
 }
 
 impl SubAgentResult {
@@ -175,6 +178,7 @@ impl SubAgentResult {
             succeeded: false,
             message: None,
             error: Some(error),
+            hand_back: None,
         }
     }
 }

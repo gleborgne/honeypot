@@ -36,6 +36,7 @@ mod point_mark;
 mod points;
 mod repos;
 mod review_seen;
+pub mod team;
 mod update;
 
 pub use account::{AccountSwitched, AgentOutOfCredit, SwitchCause};
@@ -317,6 +318,14 @@ pub enum TaskEvent {
     },
     BatchClosed(Box<BatchClosed>),
     BatchNoted(BatchNoted),
+    /// The human answered the team offered for this version of a plan. The offer never returns
+    /// for it.
+    TeamAnswered {
+        document: String,
+        version: u32,
+        /// Several agents, or one.
+        start: bool,
+    },
 }
 
 /// Project journal: its free chats.
@@ -718,6 +727,8 @@ pub enum ExecutionEvent {
     GateAnswered(GateAnswered),
     /// The code when an agent started or finished a point.
     PointMarked(PointMark),
+    /// What happens to the agents of a team, beside their work.
+    Team(team::TeamEvent),
     /// Requests nobody will answer any more: their step was cancelled or rewound.
     RequestsWithdrawn {
         requests: Vec<RequestId>,

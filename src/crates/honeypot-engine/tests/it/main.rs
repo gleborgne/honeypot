@@ -27,6 +27,7 @@ mod messages;
 mod on_error;
 mod other_harness;
 mod permissions;
+mod planned_team;
 mod point_marks;
 mod quota;
 mod run_checks;

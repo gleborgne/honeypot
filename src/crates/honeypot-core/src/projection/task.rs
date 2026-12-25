@@ -51,6 +51,18 @@ pub struct TaskState {
     /// By run of the human: the end of its last batch. Nothing before enters the logbook again.
     #[serde(default)]
     pub batches_until: BTreeMap<ExecutionId, Timestamp>,
+    /// What the human answered to the team offered from a plan, by document.
+    #[serde(default)]
+    pub team_answers: BTreeMap<String, TeamAnswer>,
+}
+
+/// The last answer to an offer of several agents. A newer version of the plan is offered again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamAnswer {
+    pub version: u32,
+    /// Several agents, or one.
+    pub start: bool,
+    pub at: Timestamp,
 }
 
 /// A message of the human the concierge has not settled yet.
@@ -278,8 +290,8 @@ impl TaskState {
 
 impl Projection for TaskState {
     type Event = TaskEvent;
-    /// Version 9: the number, the rounds and the place of a point.
-    const STATE_VERSION: u32 = 9;
+    /// Version 10: the answers to the teams offered.
+    const STATE_VERSION: u32 = 10;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -573,6 +585,18 @@ impl Projection for TaskState {
             }
             TaskEvent::BatchClosed(closed) => self.batch_closed(closed),
             TaskEvent::BatchNoted(noted) => self.batch_noted(noted, ts),
+            TaskEvent::TeamAnswered {
+                document,
+                version,
+                start,
+            } => {
+                let answer = TeamAnswer {
+                    version: *version,
+                    start: *start,
+                    at: ts,
+                };
+                self.team_answers.insert(document.clone(), answer);
+            }
         }
     }
 }

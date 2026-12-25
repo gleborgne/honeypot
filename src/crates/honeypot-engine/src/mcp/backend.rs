@@ -13,9 +13,9 @@ use honeypot_mcp::{
     ReadResultResponse, RefusedChange, ReleaseFileRequest, ReportProgressRequest, Role as McpRole,
     RunCheckRequest, RunCheckResponse, SendMessageRequest, SendMessageResponse, SpawnAgentRequest,
     SpawnAgentResponse, StartRunRequest, StartRunResponse, StopAgentRequest, StopAgentResponse,
-    SubmitVerdictRequest, ToolBackend, ToolError as McpToolError, ToolResult, UpdateItemRequest,
-    UpdateItemsRequest, UpdateItemsResponse, VerdictKind, WaitAgentRequest, WaitAgentResponse,
-    WriteArtifactRequest, WriteArtifactResponse, WriteNoteRequest,
+    SubmitResultRequest, SubmitVerdictRequest, ToolBackend, ToolError as McpToolError, ToolResult,
+    UpdateItemRequest, UpdateItemsRequest, UpdateItemsResponse, VerdictKind, WaitAgentRequest,
+    WaitAgentResponse, WriteArtifactRequest, WriteArtifactResponse, WriteNoteRequest,
 };
 
 use crate::permissions::launches::started_agents;
@@ -155,6 +155,8 @@ impl ToolBackend for McpBackend {
                     id: i.id,
                     title: i.title,
                     severity: i.severity,
+                    waits_for: i.waits_for,
+                    files: i.files,
                 })
                 .collect(),
             based_on: req.based_on,
@@ -452,20 +454,19 @@ impl ToolBackend for McpBackend {
         caller: &CallerIdentity,
         req: IntegrateWorktreeRequest,
     ) -> ToolResult<IntegrateWorktreeResponse> {
-        let request = ToolRequest::IntegrateWorktree { name: req.name };
+        let request = ToolRequest::IntegrateWorktree {
+            name: req.name,
+            ask_human: req.ask_human,
+        };
         match self.call(caller, request).await? {
             ToolResponse::Integrated {
                 integrated,
-                branch,
+                branch: _,
                 repos,
+                advice,
             } => Ok(IntegrateWorktreeResponse {
                 integrated,
-                next: (!integrated).then(|| {
-                    format!(
-                        "In each repository in conflict, run `git merge {branch}`, resolve the \
-                         conflicts, commit, then call `integrate_worktree` again."
-                    )
-                }),
+                next: advice,
                 repos: repos
                     .into_iter()
                     .map(|(repo, merge)| {
@@ -527,7 +528,7 @@ impl ToolBackend for McpBackend {
                 let first = results.into_iter().next();
                 let agent_id = (first.as_ref().filter(|_| any)).map(|r| r.agent.to_string());
                 let (status, result) = match first {
-                    Some(r) if r.succeeded => ("done", r.message),
+                    Some(r) if r.succeeded => ("done", r.report()),
                     Some(r) => ("failed", r.error),
                     None if any && remaining.is_empty() => ("read", None),
                     None => ("running", None),
@@ -557,7 +558,7 @@ impl ToolBackend for McpBackend {
         match self.call(caller, request).await? {
             ToolResponse::AgentResult { status, result } => Ok(ReadResultResponse {
                 status: status_name(status).to_owned(),
-                result: result.and_then(|r| r.message.or(r.error)),
+                result: result.and_then(|r| r.whole()),
             }),
             other => Err(unexpected(&other)),
         }
@@ -586,6 +587,16 @@ impl ToolBackend for McpBackend {
     ) -> ToolResult<Ack> {
         let summary = Some(req.summary).filter(|s| !s.trim().is_empty());
         self.call_ack(caller, ToolRequest::CompleteStep { summary })
+            .await
+    }
+
+    async fn submit_result(
+        &self,
+        caller: &CallerIdentity,
+        req: SubmitResultRequest,
+    ) -> ToolResult<Ack> {
+        let SubmitResultRequest { done, left, risks } = req;
+        self.call_ack(caller, ToolRequest::SubmitResult { done, left, risks })
             .await
     }
 

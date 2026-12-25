@@ -87,13 +87,10 @@ pub(super) fn wake_text(
             });
         }
         for r in results {
-            let (outcome, text) = if r.succeeded {
-                ("succeeded", r.message.as_deref())
-            } else {
-                ("failed", r.error.as_deref())
-            };
+            let outcome = if r.succeeded { "succeeded" } else { "failed" };
             out.push_str(&format!("\n## {} ({outcome})\n\n", r.agent));
-            let text = text.unwrap_or("(no report)").trim();
+            let report = r.report();
+            let text = report.as_deref().unwrap_or("(no report)").trim();
             match text.char_indices().nth(MAX_REPORT_CHARS) {
                 Some((cut, _)) => {
                     out.push_str(&text[..cut]);

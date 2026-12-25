@@ -68,6 +68,14 @@ pub struct DocumentItem {
     /// For example `high`, `medium`, `low`.
     #[serde(default)]
     pub severity: Option<String>,
+    /// In a plan: the ids of the items that must be done before this one.
+    #[serde(default)]
+    pub waits_for: Vec<String>,
+    /// In a plan: the files this item will change, as paths from the root of the repository or
+    /// globs (`src/pages/**`). HoneyPot offers the human several agents when parts of the plan
+    /// share no file.
+    #[serde(default)]
+    pub files: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

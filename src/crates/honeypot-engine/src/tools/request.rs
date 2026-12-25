@@ -169,6 +169,9 @@ pub enum ToolRequest {
     /// Merges a worktree into the files of the caller, then removes it.
     IntegrateWorktree {
         name: String,
+        /// The human chooses the version of each file where the merge stops.
+        #[serde(default)]
+        ask_human: bool,
     },
     WaitAgent {
         /// Empty: every agent the caller created and every run it started.
@@ -189,6 +192,15 @@ pub enum ToolRequest {
     CompleteStep {
         #[serde(default)]
         summary: Option<String>,
+    },
+    /// The short hand-back of an agent another one created (see [`honeypot_core::HandBack`]).
+    SubmitResult {
+        #[serde(default)]
+        done: Vec<String>,
+        #[serde(default)]
+        left: Vec<String>,
+        #[serde(default)]
+        risks: Vec<String>,
     },
     WriteArtifact {
         name: String,
@@ -273,6 +285,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "read_result",
     "stop_agent",
     "complete_step",
+    "submit_result",
     "write_artifact",
     "submit_verdict",
     "propose_task",

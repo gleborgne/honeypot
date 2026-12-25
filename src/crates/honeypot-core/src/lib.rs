@@ -39,6 +39,8 @@ pub mod runs_on;
 pub mod session;
 pub mod stall;
 pub mod status;
+pub mod team_plan;
+pub mod team_view;
 pub mod tokens;
 pub mod visit;
 
@@ -55,6 +57,9 @@ pub use concierge::{
 pub use document::{
     Actor, AgentRef, AnswerRecord, DocumentKind, DocumentRecord, ItemCounts, ItemEntry, ItemRecord,
     ItemSpec, ItemStatus, Progress, QuestionRecord, SentAnswer, VersionRecord, same_question,
+};
+pub use event::team::{
+    FileVersion, HandBack, SameFile, TeamChoice, TeamEvent, VersionChoice, Versions,
 };
 pub use event::{
     AccountSwitched, AgentMailSent, AgentOutOfCredit, AnswerDelivery, AnswerSource, Attachment,
