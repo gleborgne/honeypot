@@ -725,6 +725,7 @@ dependencies = [
  "honeypot-config",
  "honeypot-core",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

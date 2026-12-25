@@ -5,13 +5,14 @@ use super::{TASK_POINTS, TaskPoint, TaskRecord};
 use crate::{Actor, AgentRef, ExecutionId, ItemStatus};
 
 impl TaskPoint {
-    /// The human found it good, dropped it or gave it to another task: only they open it again.
+    /// The human judged its last answer, dropped it or gave it to another task: no agent has it
+    /// until they send it again. A note "to do again" is theirs until then.
     fn is_settled(&self) -> bool {
         let dropped = || {
             let mut said = self.item.log.iter().rev().filter(|e| e.status.is_some());
             self.item.status == ItemStatus::Dropped && said.next().is_some_and(|e| e.by.is_human())
         };
-        self.moved_to.is_some() || self.opinion().is_some_and(|o| o.good) || dropped()
+        self.moved_to.is_some() || self.opinion().is_some() || dropped()
     }
 
     /// Its last round, or the agent it was given to since, is one of `family`.
@@ -40,7 +41,7 @@ impl TaskRecord {
     }
 
     /// The points `execution` has now: sent to it, or to a run above it, and read, or taken by
-    /// one of its agents. The others are not its business, nor those the human closed.
+    /// one of its agents. The others are not its business, nor those the human judged or closed.
     pub fn entrusted_to(&self, execution: &ExecutionId) -> Vec<&TaskPoint> {
         let family = self.family(execution);
         self.points

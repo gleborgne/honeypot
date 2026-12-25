@@ -238,7 +238,7 @@ impl ExecutionState {
     pub fn with_what_was_seen(&self, agent: &str, said: HandBack) -> HandBack {
         let files = self.files_of(agent);
         let more = files.len().saturating_sub(MAX_HANDED_FILES);
-        let tests = self.work.agents.get(agent).and_then(|w| w.tests.clone());
+        let tests = self.work.agents.get(agent).and_then(|w| w.tests_now());
         HandBack {
             files: files[more..].iter().map(|f| (*f).to_owned()).collect(),
             more_files: more as u32,
@@ -476,6 +476,48 @@ mod tests {
         assert_eq!(whole.done, ["All"]);
         let other = state.with_what_was_seen("dev-3", HandBack::default());
         assert_eq!(other, HandBack::default());
+    }
+
+    #[test]
+    fn a_hand_back_says_what_changed_after_the_tests() {
+        let changes = |script: &dyn Fn(&mut Agents)| {
+            let state = two_copies(|j| {
+                j.write("dev-2", "a.rs");
+                j.shell("dev-2", "cargo test", "test result: ok. 1 passed", false);
+                script(j);
+            });
+            let whole = state.with_what_was_seen("dev-2", HandBack::default());
+            whole.tests.unwrap().changes_since
+        };
+        assert_eq!(changes(&|_| {}), 0);
+        let edits = |j: &mut Agents| {
+            for path in ["a.rs", "b.rs", "a.rs"] {
+                j.write("dev-2", path);
+            }
+            // The file of another agent is not in its tests.
+            j.write("dev-3", "c.rs");
+        };
+        assert_eq!(changes(&edits), 2);
+        let tested = |j: &mut Agents| {
+            edits(j);
+            j.shell("dev-2", "cargo test", "test result: ok. 1 passed", false);
+        };
+        assert_eq!(changes(&tested), 0);
+    }
+
+    #[test]
+    fn long_paths_that_start_alike_are_not_one_file() {
+        let long = "deep/".repeat(50);
+        let state = two_copies(|j| {
+            j.write("dev-2", &format!("{long}a.rs"));
+            j.write("dev-3", &format!("{long}b.rs"));
+        });
+        assert_eq!(state.untold_files(), []);
+        assert_eq!(state.files_of("dev-2"), [format!("{long}a.rs")]);
+        let writer = state.last_writer("app", &format!("{long}b.rs"), |_| true);
+        assert_eq!(writer, Some("dev-3"));
+        assert_eq!(state.work.written.len(), 2);
+        assert_eq!(state.shared_files("dev-2"), []);
     }
 
     #[test]

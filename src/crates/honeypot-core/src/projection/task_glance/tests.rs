@@ -551,6 +551,23 @@ fn a_question_also_asked_in_the_conversation_is_only_a_request() {
 }
 
 #[test]
+fn the_question_of_a_step_is_not_the_one_of_a_document() {
+    let step = run(|j| {
+        j.events.push(ExecutionEvent::HumanRequested {
+            request: "r".into(),
+            step: "build".into(),
+            kind: HumanRequestKind::Question,
+            prompt: "Keep it?".into(),
+            agent: None,
+            options: Vec::new(),
+            missing: Vec::new(),
+        });
+    });
+    let ask = vec![asks("audit", &["Keep it?"])];
+    assert_eq!(glance(ask, &[("e1", step)]).questions.count, 1);
+}
+
+#[test]
 fn an_agent_that_talks_again_after_the_end_is_at_work() {
     let seen = of_run(|j| {
         j.agent("dev-1", None);

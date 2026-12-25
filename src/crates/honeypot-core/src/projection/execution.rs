@@ -493,8 +493,9 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
     /// Version 14: what happens to the team. Version 15: the points worked on in another folder,
-    /// and the checks without the arguments of their commands.
-    const STATE_VERSION: u32 = 15;
+    /// and the checks without the arguments of their commands. Version 16: the files written since
+    /// the last tests of an agent, their whole path, and the agents a call waits for.
+    const STATE_VERSION: u32 = 16;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;

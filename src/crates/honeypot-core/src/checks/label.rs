@@ -10,6 +10,40 @@ use crate::projection::{TestResult, TestSource};
 /// Programs that run the tests by themselves.
 const ALONE: &[&str] = &["vitest", "jest", "pytest", "py.test"];
 
+/// Options of the package managers that take the next word.
+pub(super) const TAKES_A_WORD: &[&str] = &[
+    "--prefix",
+    "-w",
+    "--workspace",
+    "-C",
+    "--dir",
+    "--filter",
+    "-F",
+    "--cwd",
+];
+
+/// The script a package manager runs, when its place in the command leaves no doubt. After an
+/// option nobody knows here, the next word may be its value.
+fn script(rest: &[String]) -> Option<&str> {
+    let mut words = rest.iter().map(String::as_str);
+    let mut runs = false;
+    loop {
+        match words.next()? {
+            "run" | "run-script" if !runs => runs = true,
+            "workspace" if !runs => {
+                words.next()?;
+            }
+            option if TAKES_A_WORD.contains(&option) => {
+                words.next()?;
+            }
+            "--silent" | "-s" | "--if-present" => {}
+            option if option.starts_with('-') && option.contains('=') => {}
+            option if option.starts_with('-') => return None,
+            script => return Some(script),
+        }
+    }
+}
+
 /// `None` when nothing in it runs tests.
 pub(super) fn label(words: &[String]) -> Option<String> {
     let (program, rest) = words.split_first()?;
@@ -36,16 +70,19 @@ pub(super) fn label(words: &[String]) -> Option<String> {
         "uv" | "poetry" => after(started(), " run"),
         "npx" | "bunx" => after(started(), ""),
         "npm" | "pnpm" | "yarn" => {
-            let script = rest.iter().find(|word| {
-                matches!(word.as_str(), "test" | "t" | "tst") || word.starts_with("test:")
-            });
-            match script {
-                _ if found(&["exec", "dlx", "x"]).is_some() => after(started(), " exec"),
+            let tests =
+                |word: &str| matches!(word, "test" | "t" | "tst") || word.starts_with("test:");
+            match script(rest) {
+                Some("exec" | "dlx" | "x") => after(started(), " exec"),
                 Some(script) if script.starts_with("test:") => {
                     Some(format!("{program} run {script}"))
                 }
-                Some(_) => Some(format!("{program} test")),
-                None => after(started(), ""),
+                Some(script) if tests(script) => Some(format!("{program} test")),
+                // Any other word may be an argument: it is never repeated.
+                _ if rest.iter().any(|word| tests(word)) && started().is_none() => {
+                    Some(format!("{program} test"))
+                }
+                _ => after(started(), ""),
             }
         }
         _ => None,
@@ -62,12 +99,31 @@ pub(super) fn labels<'a>(commands: impl Iterator<Item = &'a [String]>) -> String
     names.join(" && ")
 }
 
-/// A name of an older journal: the whole command, its words joined.
+/// A name of an older journal: the whole command, its words joined. Nothing says any more which
+/// words were one argument: a script is named only right after the program or `run`.
 fn cleaned(name: &str) -> String {
-    let commands: Vec<Vec<String>> = name
+    let mut commands: Vec<Vec<String>> = name
         .split(" && ")
         .map(|command| command.split_whitespace().map(str::to_owned).collect())
         .collect();
+    let is_label = |words: &Vec<String>| label(words).is_some_and(|l| l == words.join(" "));
+    if commands.iter().all(is_label) {
+        return name.to_owned();
+    }
+    let alone = commands.len() == 1;
+    for words in &mut commands {
+        let at = match words.get(1).map(String::as_str) {
+            Some("run" | "run-script") => 2,
+            _ => 1,
+        };
+        let is_script = |word: &String| word.starts_with("test:");
+        let sure = alone && words.get(at).is_some_and(is_script);
+        for (_, word) in (words.iter_mut().enumerate()).filter(|(n, _)| !(sure && *n == at)) {
+            if is_script(word) {
+                "test".clone_into(word);
+            }
+        }
+    }
     let known = commands.iter().map(Vec::as_slice);
     let known: Vec<&[String]> = known.filter(|words| label(words).is_some()).collect();
     if known.is_empty() {
@@ -133,6 +189,15 @@ mod tests {
             ("go test -run a && PRIVATE", "go test"),
             ("npm run test:unit -- PRIVATE", "npm run test:unit"),
             ("something PRIVATE", "something"),
+            // The name of a script is never taken from an argument.
+            ("pnpm jest --credentials test:PRIVATE", "pnpm jest"),
+            ("pnpm --filter a test:PRIVATE jest", "pnpm test"),
+            ("npm test -- --key test:PRIVATE", "npm test"),
+            ("npm test -- -t a && npm run test:PRIVATE", "npm test"),
+            (
+                "cargo test && npm run test:unit",
+                "cargo test && npm run test:unit",
+            ),
         ] {
             assert_eq!(read(name, "recognised"), expected);
             assert_eq!(read(expected, "recognised"), expected);

@@ -28,6 +28,16 @@ pub struct Refused {
 
 impl From<Refused> for ApiError {
     fn from(refused: Refused) -> Self {
+        if refused.reason == FallbackReason::ToolLimits {
+            return ApiError::conflict(
+                "reviewer_tools",
+                format!(
+                    "the tools of the reviewer are limited, and these limits do not exist in {}",
+                    refused.wanted.harness
+                ),
+            )
+            .with("harness", refused.wanted.harness.to_string());
+        }
         ApiError::conflict(
             "no_reviewer",
             format!("no account can review now ({})", refused.wanted.harness),
@@ -79,9 +89,18 @@ pub fn reviewer(
         }
     };
     if let Some(asked) = asked {
+        if loses_limits(file.as_ref(), asked.harness) {
+            return Err(Refused {
+                wanted: asked.clone(),
+                reason: FallbackReason::ToolLimits,
+            });
+        }
         return Ok(on(asked, None));
     }
-    let role = crate::roles::role_choice(core, TeamRole::Reviewer);
+    let mut role = crate::roles::role_choice(core, TeamRole::Reviewer);
+    if let Some(file) = &file {
+        role = role.for_agent(TeamRole::Reviewer, file);
+    }
     if let Some(choice) = &role.choice {
         return Ok(on(choice, None));
     }
@@ -89,6 +108,7 @@ pub fn reviewer(
     let same = worked_on.map(only);
     let others = models(core).into_iter().map(|m| only(m.harness));
     let candidates = own.clone().into_iter().chain(same).chain(others);
+    let candidates = candidates.filter(|c| !loses_limits(file.as_ref(), c.harness));
     let mut refused = None;
     for candidate in candidates.filter(|c| c.suits(TeamRole::Reviewer)) {
         let Some(reason) = core.unusable(candidate.harness) else {
@@ -110,6 +130,11 @@ pub fn reviewer(
         wanted: only(HarnessKind::Claude),
         reason: FallbackReason::NoAccount,
     }))
+}
+
+/// The limits the agent file puts on the tools mean nothing on `harness`.
+fn loses_limits(file: Option<&ResolvedAgent>, harness: HarnessKind) -> bool {
+    file.is_some_and(|f| f.harness != harness && !f.tools.is_empty())
 }
 
 fn only(harness: HarnessKind) -> RoleModel {
@@ -139,10 +164,16 @@ fn from_file(core: &Core, project: &ProjectId) -> Option<ResolvedAgent> {
         .flatten()
 }
 
-/// What the agents already set can review with. A harness on its default model is not repeated.
-pub fn offered(core: &Core) -> Vec<RoleModel> {
+/// What the agents already set can review with in `project`. A harness on its default model is
+/// not repeated.
+pub fn offered(core: &Core, project: Option<&ProjectId>) -> Vec<RoleModel> {
+    let file = project.and_then(|project| from_file(core, project));
     let mut models = models(core);
-    models.retain(|m| m.suits(TeamRole::Reviewer) && core.unusable(m.harness).is_none());
+    models.retain(|m| {
+        m.suits(TeamRole::Reviewer)
+            && core.unusable(m.harness).is_none()
+            && !loses_limits(file.as_ref(), m.harness)
+    });
     models
 }
 

@@ -273,7 +273,6 @@ const READ_ONLY: &[&str] = &[
     "pwd",
     "ls",
     "dir",
-    "tree",
     "stat",
     "realpath",
     "basename",
@@ -369,11 +368,22 @@ pub fn is_read_only(part: &[String]) -> bool {
                 || a.starts_with("-fprint")
                 || a == "-fls"
         }),
-        // `--pre` runs a program on every file.
-        "rg" => !args.iter().any(|a| a.starts_with("--pre")),
+        // `--pre` runs a program on every file, `--hostname-bin` once.
+        "rg" => !args
+            .iter()
+            .any(|a| a.starts_with("--pre") || a.starts_with("--hostname-bin")),
+        // `-o` writes a file, `-R` one in each folder.
+        "tree" => !args
+            .iter()
+            .any(|a| a.starts_with("--o") || has_short(a, &['o', 'R'])),
         "sed" => sed_prints(args),
         _ => READ_ONLY.contains(&lower.as_str()),
     }
+}
+
+/// Whether `arg` is a group of short options with one of `letters`.
+fn has_short(arg: &str, letters: &[char]) -> bool {
+    arg.starts_with('-') && !arg.starts_with("--") && arg.contains(letters)
 }
 
 /// True when `sed` only prints lines (`sed -n '10,60p' file`). Every other use may write a file
@@ -451,10 +461,14 @@ fn git_read_only(args: &[String]) -> bool {
         return false;
     };
     let rest = args.get(i + 1..).unwrap_or_default();
-    // `--output=FILE` writes; `-O`/`--open-files-in-pager` (grep) runs a program.
-    let writes = rest
-        .iter()
-        .any(|a| a.starts_with("--output") || a.starts_with("-O") || a.starts_with("--open-files"));
+    // `--output=FILE` writes; `-O`/`--open-files-in-pager` (grep) runs a program. Git takes the
+    // start of a long option, and `-nO` for `-n -O`.
+    let writes = rest.iter().any(|a| {
+        a.starts_with("--out")
+            || a.starts_with("--op")
+            || a.starts_with("-O")
+            || (sub == "grep" && has_short(a, &['O']))
+    });
     match sub.as_str() {
         "branch" => rest
             .iter()
@@ -642,6 +656,7 @@ mod tests {
         assert!(ro("git branch --list && git branch -a"));
         assert!(ro("git rev-parse HEAD && git grep -n foo"));
         assert!(ro("rg -n TODO src"));
+        assert!(ro("tree -a -L 2 --noreport src"));
         assert!(ro("echo done"));
         assert!(ro("TYPE file.txt"));
         assert!(
@@ -658,10 +673,17 @@ mod tests {
         assert!(!ro("find . -exec rm {} ;"));
         assert!(!ro("find . -execdir ls ;"));
         assert!(!ro("rg --pre ./evil foo"));
+        assert!(!ro("rg --hostname-bin=./evil foo"));
+        assert!(!ro("tree -o README.md"));
+        assert!(!ro("tree -ao README.md"));
+        assert!(!ro("tree -R -L 1 -H ."));
+        assert!(!ro("tree --output=README.md"));
         assert!(!ro("git branch new-feature"));
         assert!(!ro("git branch -D main"));
         assert!(!ro("git diff --output=patch.diff"));
         assert!(!ro("git grep -Ovim foo"));
+        assert!(!ro("git grep -nOvim foo"));
+        assert!(!ro("git grep --open=vim foo"));
         assert!(!ro("git -c core.pager=evil log"));
         assert!(!ro("git commit -m x"));
         assert!(!ro("git push"));

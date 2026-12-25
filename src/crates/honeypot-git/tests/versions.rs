@@ -110,6 +110,9 @@ fn a_file_the_kept_side_deleted_goes_away_and_a_united_one_is_written() {
 fn both_versions_stand_between_marks() {
     let (_tmp, _dir, repo) = lab();
     let work = tempfile::tempdir().unwrap();
+    // What the human united of a file of that name.
+    let saved = work.path().join("version-left.tmp");
+    fs::write(&saved, "united").unwrap();
     let base = repo.common_commit("main", "side").unwrap().unwrap();
     let read = |rev: &str| repo.file_in(rev, "a.txt").unwrap().unwrap();
     let (left, right) = (read("main"), read("side"));
@@ -126,7 +129,8 @@ fn both_versions_stand_between_marks() {
     assert_eq!(both, expected);
     assert!(has_marks(&both));
     assert!(!has_marks("Title\n=======\n"));
-    assert_eq!(fs::read_dir(work.path()).unwrap().count(), 0);
+    assert_eq!(fs::read_to_string(saved).unwrap(), "united");
+    assert_eq!(fs::read_dir(work.path()).unwrap().count(), 1);
     assert_eq!(repo.file_in("side", "gone.txt").unwrap(), None);
 }
 

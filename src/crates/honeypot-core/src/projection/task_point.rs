@@ -103,6 +103,13 @@ impl TaskPoint {
         self.item.updated_at = at;
         self.item.aliases.push(seq.to_string());
         text.clone_into(&mut self.text);
+        if review != self.review && self.is_waiting() {
+            // The promise a new point has from its mark. Any other one is of its own.
+            self.promised = match review {
+                true => Some(PointPromise::Review),
+                false => self.promised.filter(|p| *p != PointPromise::Review),
+            };
+        }
         self.review = review;
     }
 
@@ -433,6 +440,38 @@ mod tests {
         let points = TaskState::replay(&envelopes(events)).record.unwrap().points;
         assert_eq!(points.iter().map(|p| p.id).collect::<Vec<_>>(), [2, 3]);
         assert_eq!(points[0].item.status, ItemStatus::Todo);
+    }
+
+    #[test]
+    fn a_point_leaves_with_the_review_as_its_mark_says_after_an_edit() {
+        let written = |replaces, review| TaskEvent::PointAdded {
+            text: "The menu".into(),
+            review,
+            replaces,
+            place: None,
+            came_from: None,
+            remark: None,
+        };
+        let promise = |to| {
+            TaskEvent::PointsPromised(PointsPromised {
+                ids: vec![2],
+                to: Some(to),
+            })
+        };
+        let after = |events: Vec<TaskEvent>| {
+            let all: Vec<_> = std::iter::once(created()).chain(events).collect();
+            let record = TaskState::replay(&envelopes(all)).record.unwrap();
+            record.points[0].promised
+        };
+        let edit = |review| written(Some(2), review);
+        let (next, look) = (PointPromise::NextBatch, PointPromise::Review);
+        assert_eq!(after(vec![written(None, true), edit(false)]), None);
+        assert_eq!(after(vec![written(None, false), edit(true)]), Some(look));
+        // What was promised by hand stays when only the text changes, or for another moment.
+        let by_hand = vec![written(None, false), promise(look), edit(false)];
+        assert_eq!(after(by_hand), Some(look));
+        let other = vec![written(None, true), promise(next), edit(false)];
+        assert_eq!(after(other), Some(next));
     }
 
     /// The journal as every version of the app wrote it: an edit names the id it replaces.

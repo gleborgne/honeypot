@@ -113,12 +113,14 @@ impl DocumentRecord {
         asked: &[DocumentQuestion],
     ) {
         self.questions.retain_mut(|known| {
-            if !known.is_open() {
+            if !known.needs_answer() {
                 return true;
             }
             let again = asked.iter().find(|q| q.id == known.question.id);
-            if let Some(again) = again {
+            if let Some(again) = again.filter(|again| **again != known.question) {
                 known.question.clone_from(again);
+                // The answer taken back was to other words.
+                known.answer = None;
             }
             again.is_some()
         });

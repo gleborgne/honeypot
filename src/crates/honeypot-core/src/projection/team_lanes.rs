@@ -108,7 +108,7 @@ impl ExecutionState {
             return Some(LaneState::Working);
         };
         let mut on = wait.agents;
-        if wait.reason == WaitReason::Children {
+        if track.status == AgentRunStatus::Asleep {
             // Asleep, it waits as much for the answer to what it asked another agent.
             for asked in self.mail.iter().filter(|m| m.is_open()) {
                 let to = &asked.mail.to;
@@ -246,6 +246,43 @@ mod tests {
     }
 
     #[test]
+    fn a_wait_for_named_agents_is_not_for_the_others() {
+        let waits = |inputs: &[serde_json::Value]| {
+            let lanes = told(|j| {
+                j.agent("sup-1", None);
+                for id in ["dev-2", "dev-3", "dev-4"] {
+                    j.agent(id, Some("sup-1"));
+                }
+                j.events.push(ExecutionEvent::AgentMailSent(AgentMailSent {
+                    id: "m1".into(),
+                    to: "dev-4".into(),
+                    from: "sup-1".into(),
+                    from_name: "sup".into(),
+                    text: "Which port?".into(),
+                    needs_reply: true,
+                    reply_to: None,
+                    deadline: None,
+                }));
+                for (n, input) in inputs.iter().enumerate() {
+                    let tool = "mcp__honeypot__wait_agent";
+                    j.call("sup-1", &format!("w{n}"), tool, input.clone());
+                }
+            });
+            words(&lanes[0]).pop().unwrap()
+        };
+        let (two, three) = (
+            json!({ "agent_id": "dev-2" }),
+            json!({ "agent_id": "dev-3" }),
+        );
+        assert_eq!(waits(std::slice::from_ref(&two)), "Children dev-2");
+        assert_eq!(waits(&[two, three]), "Children dev-2+dev-3");
+        let any = json!({ "any": ["dev-3", "dev-2"] });
+        assert_eq!(waits(&[any]), "Children dev-2+dev-3");
+        // A run it started is no agent of this one.
+        assert_eq!(waits(&[json!({ "agent_id": "e-9" })]), "Children ");
+    }
+
+    #[test]
     fn a_failed_agent_is_failed_while_the_human_thinks() {
         let lanes = told(|j| {
             j.agent("dev-1", None);
@@ -273,7 +310,7 @@ mod tests {
             j.agent("dev-2", Some("sup-1"));
             for n in 0..400 {
                 let id = format!("w{n}");
-                j.call("sup-1", &id, "wait_agent", json!({ "agent": "dev-2" }));
+                j.call("sup-1", &id, "wait_agent", json!({ "agent_id": "dev-2" }));
                 j.result("sup-1", &id, json!("ok"), false);
             }
             j.status("sup-1", AgentRunStatus::Succeeded);

@@ -25,6 +25,14 @@ impl TeamRole {
     ];
 }
 
+/// One lowercase word: the levels belong to each harness and each model.
+pub fn is_effort_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
 /// What a role runs on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleModel {
@@ -48,19 +56,18 @@ impl RoleModel {
 
     /// Its names can be given to a program, and its harness can do the work of the role.
     pub fn suits(&self, role: TeamRole) -> bool {
-        let name = |text: &Option<String>| {
-            text.as_deref().is_none_or(|t| {
-                !t.is_empty()
-                    && !t.starts_with('-')
-                    && !t.chars().any(|c| c.is_control() || c.is_whitespace())
-            })
-        };
+        let model = self.model.as_deref().is_none_or(|t| {
+            !t.is_empty()
+                && !t.starts_with('-')
+                && !t.chars().any(|c| c.is_control() || c.is_whitespace())
+        });
+        let effort = self.effort.as_deref().is_none_or(is_effort_name);
         let works = match role {
             TeamRole::SmallJobs => self.harness.runs_concierge(),
             // It needs a command, which only an agent file gives.
             _ => self.harness != HarnessKind::Acp,
         };
-        works && name(&self.model) && name(&self.effort)
+        works && model && effort
     }
 }
 
@@ -160,6 +167,12 @@ mod tests {
         assert!(!choice(HarnessKind::Claude, "--yolo").suits(TeamRole::Reviewer));
         assert!(!choice(HarnessKind::Acp, "x").suits(TeamRole::Reviewer));
         assert!(!choice(HarnessKind::Antigravity, "x").suits(TeamRole::SmallJobs));
+        let effort = |effort: &str| RoleModel {
+            effort: Some(effort.to_owned()),
+            ..choice(HarnessKind::Claude, "opus")
+        };
+        assert!(effort("xhigh").suits(TeamRole::Reviewer));
+        assert!(!effort("High").suits(TeamRole::Reviewer));
         let read: RoleModels = serde_json::from_str("{}").unwrap();
         assert_eq!(read, RoleModels::default());
     }

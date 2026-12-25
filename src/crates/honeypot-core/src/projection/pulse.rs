@@ -19,6 +19,8 @@ const MAX_ACTIONS: usize = 32;
 const MAX_FILES: usize = 10;
 /// Longest target of an action, in characters.
 const TARGET_CHARS: usize = 200;
+/// Most agents one call waits for.
+const MAX_WAITED: usize = 64;
 
 /// The kind of work a tool call shows. Reading is no proof of understanding, and a command is
 /// `Unknown`: its text does not say what it is for.
@@ -90,9 +92,13 @@ pub struct OpenAction {
     pub call: String,
     pub tool: String,
     pub activity: Activity,
-    /// The file, the command, the check…: the first line of it, shortened.
+    /// The file, the command, the check…: the first line of it, shortened. Whole for a file it
+    /// writes: its path says which one it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// The agents the call waits for, when it names them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<String>,
     /// What the agent says its command is for, shortened. Only some harnesses ask for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<String>,
@@ -260,7 +266,10 @@ impl AgentPulse {
 
     fn called(&mut self, tool: &str, input: &Value, call: Option<&str>, seq: u64, ts: Timestamp) {
         let activity = Activity::of_tool(tool);
-        let target = target_of(input);
+        let target = match activity {
+            Activity::Editing => target_of(input).map(str::to_owned),
+            _ => target_of(input).map(shortened),
+        };
         if activity == Activity::Editing
             && let Some(path) = &target
         {
@@ -283,6 +292,7 @@ impl AgentPulse {
             tool: tool.to_owned(),
             activity,
             target,
+            agents: waited_for(tool, input),
             purpose: purpose_of(input),
             started_at: ts,
             seq,
@@ -374,8 +384,8 @@ impl AgentPulse {
     }
 }
 
-/// What a call acts on, from the usual names of its arguments.
-fn target_of(input: &Value) -> Option<String> {
+/// What a call acts on, from the usual names of its arguments: its first line.
+fn target_of(input: &Value) -> Option<&str> {
     let text = [
         "file_path",
         "notebook_path",
@@ -398,16 +408,34 @@ fn target_of(input: &Value) -> Option<String> {
 /// something else: what it creates, whom it calls.
 fn purpose_of(input: &Value) -> Option<String> {
     input.get("command")?;
-    first_line(input.get("description")?.as_str()?)
+    first_line(input.get("description")?.as_str()?).map(shortened)
 }
 
-fn first_line(text: &str) -> Option<String> {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+/// The agents a `wait_agent` names.
+fn waited_for(tool: &str, input: &Value) -> Vec<String> {
+    if bare(tool) != "wait_agent" {
+        return Vec::new();
+    }
+    let any = input.get("any").and_then(Value::as_array);
+    let named = input
+        .get("agent_id")
+        .into_iter()
+        .chain(any.into_iter().flatten());
+    let names = named.filter_map(Value::as_str).map(str::trim);
+    let names = names.filter(|name| !name.is_empty());
+    names.take(MAX_WAITED).map(str::to_owned).collect()
+}
+
+fn first_line(text: &str) -> Option<&str> {
+    text.lines().map(str::trim).find(|l| !l.is_empty())
+}
+
+fn shortened(line: &str) -> String {
     let mut out: String = line.chars().take(TARGET_CHARS).collect();
     if line.chars().count() > TARGET_CHARS {
         out.push('…');
     }
-    Some(out)
+    out
 }
 
 /// The `passed` of the answer of `run_check`: an object, its JSON text (whose end may have been
@@ -551,12 +579,18 @@ impl ExecutionState {
         if track.status == AgentRunStatus::Queued {
             return wait(WaitReason::Slot, since);
         }
-        let waiting = track
-            .pulse
-            .actions
-            .iter()
-            .rfind(|a| bare(&a.tool) == "wait_agent")?;
-        children(Some(waiting.started_at))
+        let waits = track.pulse.actions.iter();
+        let waits: Vec<&OpenAction> = waits.filter(|a| bare(&a.tool) == "wait_agent").collect();
+        let mut wait = children(Some(waits.last()?.started_at))?;
+        // It said for whom: its other agents do not hold it.
+        if waits.iter().all(|a| !a.agents.is_empty()) {
+            let live = |id: &&String| self.agents.get(*id).is_some_and(|a| a.status.is_live());
+            let named = waits.iter().flat_map(|a| &a.agents);
+            wait.agents = named.filter(live).cloned().collect();
+            wait.agents.sort();
+            wait.agents.dedup();
+        }
+        Some(wait)
     }
 }
 

@@ -22,13 +22,14 @@ impl Span {
 }
 
 /// `runs`: the runs of the batch as they are at its end. `agents`: those that acted. `task`: what
-/// the agents did in the task, with its time.
+/// the agents did in the task, with its time; `task_span`: which part of it is of this batch.
 pub(super) fn facts(
     runs: &BTreeMap<ExecutionId, ExecutionState>,
     agents: &[(ExecutionId, String)],
     record: &TaskRecord,
     task: &[(Timestamp, &EventEnvelope<TaskEvent>)],
     span: Span,
+    task_span: Span,
 ) -> BatchFacts {
     let mut seen: Vec<(&String, &Written)> = runs
         .values()
@@ -44,7 +45,7 @@ pub(super) fn facts(
         agents: names(runs, agents),
         ..BatchFacts::default()
     };
-    changes(&mut facts, runs, record, task, span);
+    changes(&mut facts, runs, record, task, task_span);
     facts
 }
 

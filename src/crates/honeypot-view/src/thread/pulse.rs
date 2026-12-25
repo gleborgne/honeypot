@@ -301,6 +301,7 @@ mod tests {
             tool: tool.into(),
             activity,
             target: Some(target.into()),
+            agents: Vec::new(),
             purpose: None,
             started_at: at(n),
             seq: n as u64,

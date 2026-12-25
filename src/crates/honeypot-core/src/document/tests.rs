@@ -215,6 +215,25 @@ fn an_answered_question_is_never_asked_again() {
 }
 
 #[test]
+fn a_question_whose_answer_was_taken_back_may_be_asked_otherwise() {
+    let me = || Actor::Agent(agent("dev-1"));
+    let after = |asked: Vec<DocumentQuestion>| {
+        audit(vec![
+            asking(me(), 1, vec![question("q1", "Delete?")]),
+            answered("q1", Some("no"), None),
+            sent("q1", AnswerDelivery::Removed),
+            asking(me(), 2, asked),
+        ])
+    };
+    assert_eq!(after(Vec::new()).questions, []);
+    let other = after(vec![question("q1", "Really?")]);
+    assert_eq!(other.questions[0].question.text, "Really?");
+    assert_eq!(other.questions[0].answer, None);
+    let same = after(vec![question("q1", "Delete?")]);
+    assert!(same.questions[0].answer.is_some() && same.questions[0].needs_answer());
+}
+
+#[test]
 fn an_answer_follows_its_message() {
     let me = Actor::Agent(agent("dev-1"));
     let mut events = vec![

@@ -12,6 +12,8 @@ use super::{same_text, still_open};
 
 /// Most files, and most other items, one item of a plan names.
 const MAX_PLANNED: usize = 200;
+/// Longest planned file, in characters.
+const MAX_PATH_CHARS: usize = 1000;
 
 /// The agent that created `agent`; for the first ones of a run, the agent that started it.
 fn parent_of(core: &Core, task: &TaskId, agent: &AgentRef) -> Option<AgentRef> {
@@ -141,6 +143,16 @@ pub(super) fn check_content(new: &NewDocument) -> ApiResult<()> {
             return Err(ApiError::invalid(
                 "invalid_document",
                 format!("the item {id} names more than {MAX_PLANNED} files or items it waits for"),
+            ));
+        }
+        if item
+            .files
+            .iter()
+            .any(|f| f.chars().count() > MAX_PATH_CHARS)
+        {
+            return Err(ApiError::invalid(
+                "invalid_document",
+                format!("a file of the item {id} is longer than {MAX_PATH_CHARS} characters"),
             ));
         }
         if !ids.insert(id.to_ascii_lowercase()) {

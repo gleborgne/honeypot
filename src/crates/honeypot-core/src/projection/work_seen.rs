@@ -4,7 +4,7 @@
 //! Beside the [`super::AgentPulse`] and not in it: the pulses go out with each reading of the
 //! agents, and these lists are for HoneyPot alone. All of them are bounded.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -99,6 +99,8 @@ pub struct AgentWork {
     pub compactions: Vec<Compaction>,
     /// The last tests it ran.
     pub tests: Option<TestResult>,
+    /// The files it wrote since they ended, by their key.
+    changed: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -244,6 +246,7 @@ impl WorkSeen {
                 changes_since: 0,
             };
             work.tests = Some(result.clone());
+            work.changed.clear();
             push_last(&mut self.tests, result, MAX_FACTS);
         }
         work.checked_at = Some(at);
@@ -284,6 +287,14 @@ fn covers(key: &str, other: &str) -> bool {
 }
 
 impl AgentWork {
+    /// The last tests it ran, and how many files it wrote after them.
+    pub(super) fn tests_now(&self) -> Option<TestResult> {
+        Some(TestResult {
+            changes_since: self.changed.len() as u32,
+            ..self.tests.clone()?
+        })
+    }
+
     fn passed(&mut self, check: &SeenCheck, at: Timestamp) {
         self.passed_at = Some(at);
         self.failing.retain(|f| !covers(&check.key, &f.key));
@@ -317,6 +328,9 @@ impl AgentWork {
     }
 
     fn rewrote(&mut self, key: String, path: &str, seq: u64, at: Timestamp) {
+        if self.tests.is_some() && self.changed.len() < MAX_WRITTEN {
+            self.changed.insert(key.clone());
+        }
         let known = self.rewritten.iter().position(|f| f.key == key);
         let mut file = match known {
             Some(at) => self.rewritten.remove(at),

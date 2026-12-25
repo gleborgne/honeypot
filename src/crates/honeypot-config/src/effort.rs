@@ -19,11 +19,7 @@ pub struct InvalidEffort(String);
 
 impl Effort {
     pub fn new(name: &str) -> Result<Self, InvalidEffort> {
-        let valid = name.starts_with(|c: char| c.is_ascii_lowercase())
-            && name
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
-        if valid {
+        if honeypot_core::roles::is_effort_name(name) {
             Ok(Self(name.to_owned()))
         } else {
             Err(InvalidEffort(name.to_owned()))

@@ -123,7 +123,9 @@ turns:
 }
 
 const WRONG: &str = r#"{ type: tool_call, id: v, name: submit_verdict, input: { verdict: approved, remarks: [{ severity: huge, title: "T" }] } }"#;
-const RIGHT: &str = r#"{ type: tool_call, id: v, name: submit_verdict, input: { verdict: approved, remarks: [] } }"#;
+const RIGHT: &str = r#"{ type: tool_call, id: v, name: submit_verdict, input: { verdict: approved, criteria: [{ id: 1, met: true }] } }"#;
+const SILENT: &str = r#"{ type: tool_call, id: v, name: submit_verdict, input: { verdict: approved, criteria: [] } }"#;
+const TWICE: &str = r#"{ type: tool_call, id: v, name: submit_verdict, input: { verdict: approved, criteria: [{ id: 1, met: true }, { id: 1, met: false }] } }"#;
 
 fn turns(events: &[&str]) -> String {
     let events: String = events.iter().map(|e| format!("      - {e}\n")).collect();
@@ -145,6 +147,22 @@ async fn a_wrong_answer_is_asked_again_once() {
     let (id, handle) = review(&f, &folder, &state);
     let end = finish(handle).await;
     assert_finished(&end, ExecutionStatus::Failed);
+    assert!(!f.artifacts_dir(&id).join("verdict").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_that_leaves_a_criterion_out_is_asked_again() {
+    let (f, folder, state) = worked().await;
+    f.router
+        .script("reviewer", &turns(&[SILENT, RIGHT]))
+        .script("reviewer", &turns(&[SILENT, TWICE]));
+    let (id, handle) = review(&f, &folder, &state);
+    assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+    let verdict = std::fs::read_to_string(f.artifacts_dir(&id).join("verdict")).unwrap();
+    assert!(verdict.contains("The greeting is printed"), "{verdict}");
+
+    let (id, handle) = review(&f, &folder, &state);
+    assert_finished(&finish(handle).await, ExecutionStatus::Failed);
     assert!(!f.artifacts_dir(&id).join("verdict").exists());
 }
 

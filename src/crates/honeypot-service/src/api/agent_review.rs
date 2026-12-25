@@ -163,7 +163,8 @@ fn offer_of(core: &Core, task: &TaskId, record: &TaskRecord) -> Offer {
         files.last_batch = count(ReviewScope::LastBatch).ok();
     }
     let project = target.as_ref().map(|t| t.exec.project.clone());
-    let who = match project.as_ref().or(record.main_project()) {
+    let project = project.as_ref().or(record.main_project());
+    let who = match project {
         Some(project) => Who::of(core, project, target.as_ref().and_then(Target::harness)),
         None => Who {
             reviewer: None,
@@ -174,12 +175,14 @@ fn offer_of(core: &Core, task: &TaskId, record: &TaskRecord) -> Offer {
     if who.reviewer.is_none() {
         refused = refused.or(Some("no_reviewer"));
     }
-    let models = choice::offered(core).into_iter().map(|model| OfferedModel {
-        recommended: recommended(TeamRole::Reviewer, model.harness)
-            .is_some_and(|name| model.model.as_deref() == Some(name)),
-        cost: choice::cost(core, &model),
-        model,
-    });
+    let models = choice::offered(core, project)
+        .into_iter()
+        .map(|model| OfferedModel {
+            recommended: recommended(TeamRole::Reviewer, model.harness)
+                .is_some_and(|name| model.model.as_deref() == Some(name)),
+            cost: choice::cost(core, &model),
+            model,
+        });
     Offer {
         refused,
         reviewed: target.map(|t| t.run),

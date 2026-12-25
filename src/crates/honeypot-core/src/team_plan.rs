@@ -1,6 +1,8 @@
 //! The parts of a plan that can go forward at the same time: groups of items that wait for each
 //! other or aim at the same files. A help, not a guarantee: a plan says what its author foresaw.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
 use crate::{DocumentRecord, ItemRecord};
@@ -9,10 +11,13 @@ mod globs;
 #[cfg(test)]
 mod tests;
 
-pub use globs::overlap;
+use globs::{Budget, Pattern};
 
 /// Longest title of a part, in characters.
 const MAX_TITLE: usize = 80;
+/// Most comparisons made to cut a plan: some tens of milliseconds. A plan of sixty items that
+/// name twenty files each takes a small part of it.
+const MAX_STEPS: usize = 20_000_000;
 
 /// Items one agent does, in the order of the plan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,58 +40,64 @@ pub struct PartItem {
 
 /// The parts of `items` that remain. What is handled links nothing any more: nobody waits for it
 /// and nobody writes for it. An id nobody knows is ignored, and items that wait for each other in
-/// a circle are one part.
-pub fn parts(items: &[ItemRecord]) -> Vec<TeamPart> {
+/// a circle are one part. `None` for a plan too large to be cut: nobody can tell its parts.
+fn parts(items: &[ItemRecord]) -> Option<Vec<TeamPart>> {
     let open: Vec<(u32, &ItemRecord)> = (1u32..)
         .zip(items)
         .filter(|(_, item)| !item.status.is_handled())
         .collect();
+    let budget = Budget::new(MAX_STEPS);
+    let files: Vec<Vec<Pattern>> = open
+        .iter()
+        .map(|(_, item)| item.files.iter().filter_map(|f| Pattern::new(f)).collect())
+        .collect();
     let mut groups = Groups::new(open.len());
     for (a, (_, item)) in open.iter().enumerate() {
         for id in &item.waits_for {
+            budget.spend(open.len())?;
             if let Some(b) = open.iter().position(|(_, other)| other.is(id.trim())) {
                 groups.join(a, b);
             }
         }
-        for (b, (_, other)) in open.iter().enumerate().skip(a + 1) {
-            if groups.root(a) != groups.root(b) && share_a_file(&item.files, &other.files) {
+        for b in a + 1..open.len() {
+            budget.spend(1)?;
+            if groups.root(a) != groups.root(b) && share_a_file(&files[a], &files[b], &budget)? {
                 groups.join(a, b);
             }
         }
     }
-    let mut out: Vec<(usize, TeamPart)> = Vec::new();
+    let mut out: Vec<TeamPart> = Vec::new();
+    // The place in `out` of a group, and the files it names already.
+    let mut known: BTreeMap<usize, (usize, BTreeSet<&str>)> = BTreeMap::new();
     for (at, (number, item)) in open.iter().enumerate() {
-        let root = groups.root(at);
-        let found = out.iter().position(|(r, _)| *r == root);
-        let found = found.unwrap_or_else(|| {
-            let part = TeamPart {
+        let (place, named) = known.entry(groups.root(at)).or_insert_with(|| {
+            out.push(TeamPart {
                 id: item.id.clone(),
                 title: shortened(&item.title),
                 items: Vec::new(),
                 files: Vec::new(),
-            };
-            out.push((root, part));
-            out.len() - 1
+            });
+            (out.len() - 1, BTreeSet::new())
         });
-        let part = &mut out[found].1;
+        let part = &mut out[*place];
         part.items.push(PartItem {
             id: item.id.clone(),
             number: *number,
             title: item.title.clone(),
         });
         for file in &item.files {
-            if !part.files.contains(file) {
+            if named.insert(file) {
                 part.files.push(file.clone());
             }
         }
     }
-    out.into_iter().map(|(_, part)| part).collect()
+    Some(out)
 }
 
 /// The parts worth a team, at most `max` of them; `None` when there is nothing to offer: fewer
-/// than two, or a part that names no file, whose independence nobody can tell.
+/// than two, a part that names no file, whose independence nobody can tell, or a plan too large.
 pub fn team_of(document: &DocumentRecord, max: usize) -> Option<Vec<TeamPart>> {
-    let parts = parts(&document.items);
+    let parts = parts(&document.items)?;
     if parts.len() < 2 || max < 2 || parts.iter().any(|p| p.files.is_empty()) {
         return None;
     }
@@ -109,11 +120,9 @@ fn at_most(mut parts: Vec<TeamPart>, max: usize) -> Vec<TeamPart> {
         let host = &mut parts[host];
         host.items.extend(taken.items);
         host.items.sort_by_key(|i| i.number);
-        for file in taken.files {
-            if !host.files.contains(&file) {
-                host.files.push(file);
-            }
-        }
+        let named: BTreeSet<String> = host.files.iter().cloned().collect();
+        let more = taken.files.into_iter().filter(|f| !named.contains(f));
+        host.files.extend(more);
         host.id = host.items[0].id.clone();
         host.title = shortened(&host.items[0].title);
     }
@@ -121,8 +130,15 @@ fn at_most(mut parts: Vec<TeamPart>, max: usize) -> Vec<TeamPart> {
     parts
 }
 
-fn share_a_file(a: &[String], b: &[String]) -> bool {
-    a.iter().any(|a| b.iter().any(|b| overlap(a, b)))
+fn share_a_file(a: &[Pattern], b: &[Pattern], budget: &Budget) -> Option<bool> {
+    for a in a {
+        for b in b {
+            if a.meets(b, budget)? {
+                return Some(true);
+            }
+        }
+    }
+    Some(false)
 }
 
 fn shortened(title: &str) -> String {

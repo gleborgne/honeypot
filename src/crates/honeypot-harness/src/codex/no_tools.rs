@@ -130,6 +130,11 @@ pub(super) fn take_away(config: &mut Map<String, Value>, user: &Value) {
     config.insert("sandbox_mode".into(), json!("read-only"));
     config.insert("approval_policy".into(), json!("on-request"));
     config.insert("approvals_reviewer".into(), json!("user"));
+    switch_off_servers(config, user);
+}
+
+/// Switches off the MCP servers of the user, in `config`.
+pub(super) fn switch_off_servers(config: &mut Map<String, Value>, user: &Value) {
     let servers: Map<String, Value> = user["mcp_servers"]
         .as_object()
         .into_iter()

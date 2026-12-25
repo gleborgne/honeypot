@@ -204,8 +204,8 @@ impl Repo {
     }
 
     /// The two versions in one text: what they agree on once, and both where they differ,
-    /// between marks that carry their `names`. `dir`: an existing folder for the time of the
-    /// work.
+    /// between marks that carry their `names`. `dir`: an existing folder to work in; nothing
+    /// that is in it is touched.
     pub fn both_versions(
         &self,
         dir: &Path,
@@ -214,7 +214,8 @@ impl Repo {
         names: (&str, &str),
     ) -> Result<Vec<u8>> {
         let files = [("left", left), ("base", base), ("right", right)];
-        let paths = files.map(|(name, _)| dir.join(format!("version-{name}.tmp")));
+        let work = tempfile::tempdir_in(dir)?;
+        let paths = files.map(|(name, _)| work.path().join(name));
         for ((_, bytes), path) in files.iter().zip(&paths) {
             std::fs::write(path, bytes)?;
         }
@@ -222,11 +223,7 @@ impl Repo {
             .git()
             .args(["merge-file", "-p", "-L", names.0, "-L", "", "-L", names.1])
             .args(&paths)
-            .output();
-        for path in &paths {
-            let _ = std::fs::remove_file(path);
-        }
-        let out = out?;
+            .output()?;
         // The code is the number of places where they differ; above 127, it failed.
         match out.status.code() {
             Some(0..=127) => Ok(out.stdout),

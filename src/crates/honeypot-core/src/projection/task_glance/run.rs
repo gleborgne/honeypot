@@ -106,12 +106,13 @@ impl RunGlance {
     }
 }
 
-/// The first line is the question, the rest explains it.
+/// The first line is the question, the rest explains it. The question of a step of the recipe is
+/// another one, even in the words of a document: the answer to one is not the answer to the other.
 fn asked(request: &PendingRequest) -> Option<String> {
     use HumanRequestKind as K;
     match &request.kind {
         PendingKind::Human {
-            kind: K::Question | K::AskHuman | K::AskParent,
+            kind: K::AskHuman | K::AskParent,
             prompt,
             ..
         } => prompt.trim().lines().next().map(str::to_owned),

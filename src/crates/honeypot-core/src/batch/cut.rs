@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::{SignedDuration, Timestamp};
 
-use super::clock::Counted;
+use super::clock::{Counted, just_after};
 use super::facts::{Span, facts};
 use super::{BatchId, BatchOutcome, LAST_WORDS_CHARS, MAX_ASKED, Quote, cut_text};
 use crate::event::BatchClosed;
@@ -46,6 +46,7 @@ pub fn cut(family: &Family, group: SignedDuration, after: Option<Timestamp>) -> 
         family,
         main,
         after,
+        behind: counted.is_behind(),
         task: counted.task(family.task),
         upto: BTreeMap::new(),
         runs: BTreeMap::new(),
@@ -58,14 +59,17 @@ pub fn cut(family: &Family, group: SignedDuration, after: Option<Timestamp>) -> 
         if let Some(last) = last {
             let counted = after.is_some_and(|after| last <= after && at > after);
             if counted || at.duration_since(last) >= group {
-                cutter.pause(last, counted);
+                cutter.pause(last, counted, last);
             }
         }
         cutter.apply(at, run, envelope);
         last = Some(at);
     }
     if let Some(last) = last {
-        cutter.pause(last, false);
+        // No run did anything since: what the agents did in the task is of this batch, even when
+        // a clock set back meanwhile tells the journals apart.
+        let task = cutter.task.last().map_or(last, |(at, _)| last.max(*at));
+        cutter.pause(last, false, task);
     }
     cutter.out
 }
@@ -119,6 +123,8 @@ struct Cutter<'a> {
     family: &'a Family<'a>,
     main: &'a ExecutionId,
     after: Option<Timestamp>,
+    /// The clock was set back since then.
+    behind: bool,
     /// What the agents did in the task.
     task: Vec<(Timestamp, &'a EventEnvelope<TaskEvent>)>,
     /// The last event read of each run.
@@ -300,8 +306,9 @@ impl Cutter<'_> {
     }
 
     /// Nothing happened for a while after `at`, or (`counted`) the batches up to `at` are
-    /// already in the logbook: whatever is still open there goes on as a new batch.
-    fn pause(&mut self, at: Timestamp, counted: bool) {
+    /// already in the logbook: whatever is still open there goes on as a new batch. `task`: until
+    /// when what the agents did in the task is of this batch.
+    fn pause(&mut self, at: Timestamp, counted: bool, task: Timestamp) {
         if !counted && self.work() != Work::Quiet {
             return;
         }
@@ -315,9 +322,23 @@ impl Cutter<'_> {
             from: open.from,
             to: at,
         };
+        // A clock set back does not say what came first in two journals: whatever the agents did
+        // in the task since the last batch is of this one.
+        let first = self.after.filter(|_| self.behind && self.out.is_empty());
+        let task = Span {
+            from: first.map_or(open.from, |after| open.from.min(just_after(after))),
+            to: task,
+        };
         let family = self.family;
         self.out.push(BatchClosed {
-            facts: facts(&self.runs, &open.agents, family.record, &self.task, span),
+            facts: facts(
+                &self.runs,
+                &open.agents,
+                family.record,
+                &self.task,
+                span,
+                task,
+            ),
             batch: open.id,
             number: 0,
             asked: self.asked(),

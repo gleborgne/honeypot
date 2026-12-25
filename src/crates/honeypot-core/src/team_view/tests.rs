@@ -2,7 +2,7 @@ use super::*;
 use crate::event::team::{HandBack, TeamEvent, Versions};
 use crate::projection::Projection;
 use crate::projection::test_util::{Agents, agent_journal};
-use crate::{Actor, AgentRef, FileVersion, ItemRecord, Progress};
+use crate::{Actor, AgentRef, FileVersion, ItemRecord, Progress, RunsOn};
 
 const RUN: &str = "run";
 
@@ -144,6 +144,34 @@ fn each_agent_has_its_items_and_what_it_does() {
     // What the agent says it does is closer than the title of its items.
     assert_eq!(three.current.as_deref(), Some("Runs the tests"));
     assert!(member(&view, "dev-1").leads && !two.leads);
+}
+
+#[test]
+fn the_default_model_of_a_harness_is_not_the_one_of_the_profile() {
+    let model = |runs_on: RunsOn, session: Option<HarnessKind>| {
+        let (view, _) = seen(Vec::new(), |j| {
+            team(j);
+            j.agent("dev-4", Some("dev-1"));
+            let at = j.events.len() - 2;
+            if let ExecutionEvent::AgentRegistered { runs_on: r, .. } = &mut j.events[at] {
+                *r = runs_on;
+            }
+            if let Some(harness) = session {
+                j.session("dev-4", harness);
+            }
+        });
+        member(&view.unwrap(), "dev-4").agent.model.clone()
+    };
+    let on = |harness| RunsOn {
+        harness: Some(harness),
+        ..RunsOn::default()
+    };
+    assert_eq!(model(on(HarnessKind::Codex), None), None);
+    assert_eq!(model(RunsOn::default(), Some(HarnessKind::Codex)), None);
+    // Nothing says it left its model.
+    let profile = Some("sonnet".to_owned());
+    assert_eq!(model(on(HarnessKind::Claude), None), profile);
+    assert_eq!(model(RunsOn::default(), None), profile);
 }
 
 #[test]

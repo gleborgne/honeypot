@@ -225,7 +225,8 @@ impl TeamView {
             return None;
         }
         let supervisor = leader(state);
-        let models = models(events);
+        let planned = is_planned(state);
+        let models = models(events, planned, profiles);
         let agents = team_lanes(events)
             .into_iter()
             .filter_map(|lane| {
@@ -237,10 +238,10 @@ impl TeamView {
                     harness: track
                         .harness
                         .or_else(|| known.as_ref().and_then(|k| k.harness)),
-                    model: models
-                        .get(&*lane.agent)
-                        .map(|m| (*m).to_owned())
-                        .or_else(|| known.and_then(|k| k.model)),
+                    model: match models.get(&*lane.agent) {
+                        Some(model) => model.map(str::to_owned),
+                        None => known.and_then(|k| k.model),
+                    },
                 };
                 Some(TeamMember {
                     label: track.label.clone(),
@@ -261,7 +262,7 @@ impl TeamView {
             .collect();
         Some(Self {
             execution: execution.clone(),
-            planned: is_planned(state),
+            planned,
             over: matches!(
                 state.status(),
                 ExecutionStatus::Succeeded
@@ -350,17 +351,35 @@ fn number(id: &str) -> u32 {
         .unwrap_or_default()
 }
 
-/// The model each agent runs on, or was created for.
-fn models(events: &[EventEnvelope<ExecutionEvent>]) -> BTreeMap<&str, &str> {
+/// The model each agent runs on, or was created for; `None`: the default one of its harness. Not
+/// there: nothing says it, its profile does.
+fn models<'e>(
+    events: &'e [EventEnvelope<ExecutionEvent>],
+    planned: bool,
+    profiles: &Profiles<'_>,
+) -> BTreeMap<&'e str, Option<&'e str>> {
     let mut out = BTreeMap::new();
     for env in events {
-        let (agent, model) = match &env.event {
-            ExecutionEvent::AgentRegistered { agent, runs_on, .. } => (agent, &runs_on.model),
-            ExecutionEvent::AgentSessionStarted { agent, model, .. } => (agent, model),
-            _ => continue,
-        };
-        if let Some(model) = model {
-            out.insert(&**agent, &**model);
+        match &env.event {
+            ExecutionEvent::AgentRegistered {
+                agent,
+                name,
+                runs_on,
+                ..
+            } => {
+                // The model of the profile stays with its harness, unless the human chose the
+                // whole of it for a seat.
+                let left = runs_on.harness.is_some_and(|harness| {
+                    planned || profiles(name).is_some_and(|p| p.harness != Some(harness))
+                });
+                if left || runs_on.model.is_some() {
+                    out.insert(&**agent, runs_on.model.as_deref());
+                }
+            }
+            ExecutionEvent::AgentSessionStarted { agent, model, .. } => {
+                out.insert(&**agent, model.as_deref());
+            }
+            _ => {}
         }
     }
     out

@@ -25,6 +25,17 @@ fn items(lines: &[&str]) -> Vec<ItemRecord> {
     lines.iter().map(item).collect()
 }
 
+fn parts(items: &[ItemRecord]) -> Vec<TeamPart> {
+    super::parts(items).unwrap()
+}
+
+fn overlap(a: &str, b: &str) -> bool {
+    let (Some(a), Some(b)) = (Pattern::new(a), Pattern::new(b)) else {
+        return false;
+    };
+    a.meets(&b, &Budget::new(MAX_STEPS)).unwrap()
+}
+
 fn ids(parts: &[TeamPart]) -> Vec<String> {
     let of = |p: &TeamPart| {
         let ids: Vec<&str> = p.items.iter().map(|i| &*i.id).collect();
@@ -148,6 +159,33 @@ fn a_long_title_is_cut() {
     let title = &parts(&list)[0].title;
     assert_eq!(title.chars().count(), 80);
     assert!(title.ends_with('…'));
+}
+
+#[test]
+fn a_plan_too_large_is_never_cut() {
+    let long = |start: &str| format!("{start}*{}", "a".repeat(100_000));
+    let paths = |start: &str| format!("{start}/{}", "a/".repeat(50_000));
+    for (a, b) in [(long(""), long("b")), (paths("**"), paths("**/b"))] {
+        let list = items(&[&format!("A||{a}"), &format!("B||{b}")]);
+        assert_eq!(super::parts(&list), None);
+        assert_eq!(team_of(&plan(list), 4), None);
+    }
+    // Many small ones.
+    let lines: Vec<String> = (0..7000).map(|n| format!("i{n}||f{n}")).collect();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    assert_eq!(team_of(&plan(items(&lines)), 4), None);
+}
+
+#[test]
+fn a_large_plan_still_has_its_parts() {
+    let lines: Vec<String> = (0..60)
+        .map(|n| {
+            let files = (0..20).map(|f| format!("src/crates/part-{n}/src/file_{f}.rs"));
+            format!("i{n}||{}", files.collect::<Vec<_>>().join(" "))
+        })
+        .collect();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    assert_eq!(parts(&items(&lines)).len(), 60);
 }
 
 #[test]

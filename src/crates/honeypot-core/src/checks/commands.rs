@@ -1,6 +1,6 @@
 //! Which commands are checks: those the project declares, then a short list of test runners.
 
-use super::label::labels;
+use super::label::{TAKES_A_WORD, labels};
 use super::shell::{Command, Link, Shell, split};
 use super::{Exit, Printed, Runner, SeenCheck};
 use crate::projection::TestSource;
@@ -406,16 +406,7 @@ fn runner(words: &[String]) -> Option<Runner> {
             }
         }
         "npm" | "pnpm" | "yarn" => {
-            let takes = &[
-                "--prefix",
-                "-w",
-                "--workspace",
-                "-C",
-                "--dir",
-                "--filter",
-                "-F",
-                "--cwd",
-            ];
+            let takes = TAKES_A_WORD;
             let mut rest = after_options(&rest, takes);
             if let ["workspace", _, others @ ..] = rest {
                 rest = others;

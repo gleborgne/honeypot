@@ -90,9 +90,10 @@ fn offer(core: &Core, task: &TaskId, record: &TaskRecord) -> Option<Offer> {
             .max_by_key(|(_, d)| d.updated_at)?;
         let answer = state.team_answers.get(name);
         let answered = answer.is_some_and(|a| a.version == plan.version);
-        // Most plans offer nothing: they are not copied.
-        (!answered && team_of(plan, MAX_PARTS).is_some()).then(|| (name.clone(), plan.clone()))
+        (!answered).then(|| (name.clone(), plan.clone()))
     })?;
+    // Out of the lock of the task: a large plan takes a while to cut.
+    team_of(&plan, MAX_PARTS)?;
     let mut planning = None;
     for run in &record.executions {
         match core.exec_status(&run.execution) {
