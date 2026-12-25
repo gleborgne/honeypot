@@ -40,6 +40,11 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/requests/{id}` | → `RequestView` |
 | `POST /api/requests/{id}/answer` | `AnswerBody` → 204 |
 | `GET /api/requests/{id}/diff` | → `DiffView`, the changes this review is about |
+| `GET /api/requests/{id}/review` | → `GuidedView`, the guided review, when `RequestView.guided` |
+| `GET /api/requests/{id}/review/diff/{what}` | → `DiffView`, what one request (its point) or one part (`core`, `tests`, `generated`) changed |
+| `POST /api/requests/{id}/review/draft` | `GuidedDraftBody` → `GuidedSaved`, keeps the message of the corrections in the draft of the review |
+| `POST /api/requests/{id}/review/approve` | `GuidedApproveBody` → `GuidedAnswer` (`done` or `refused` with its ways out) |
+| `POST /api/requests/{id}/review/corrections` | `GuidedCorrectionsBody` → `GuidedAnswer` |
 | `GET /api/tasks/{id}` | → `TaskView` |
 | `POST /api/tasks/{id}/opened` | → 204, what is new in this task was seen |
 | `GET /api/tasks/{id}/branches` | → `BranchesView`, what git says of the task; apart, because git is slow |
@@ -160,6 +165,18 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
 - `#/tasks/<id>`: where the task stands. `#/tasks/<id>/thread`: its thread.
   In order: what is urgent, where it stands (or what was done), what the last run gave, what is to decide, the
   answers already given, who works, then the logbook: the last batch whole, the others on one line.
+- `#/requests/<id>` of a guided review: the start. The report of the batch, the requests (those unchanged since the
+  approval folded), the rest of the code, the criteria, and "Corrections" and "Approve". Today, the Board, a task and a
+  notification lead there.
+  `…/review/<point>`: one request alone, with its two buttons. `…/review/code/<part>`: one part of the rest.
+  `…/review/diff/<what>`: a diff.
+  - The words, the order, the dark button and the ways out of a refusal are those of `honeypot_view::review`
+    (`narrow`). "It is good" and "To do again" use the routes of the points.
+  - The message of the corrections is saved in the draft of the review while it is typed, and before an answer
+    leaves. Another device wrote meanwhile: the person takes that version or keeps theirs, and nothing is sent before.
+  - A note of "to do again" stays when its sheet closes or the connection is cut.
+  - With points still open, "Approve" shows the three choices.
+  - A review with nothing to go through (no request, no batch, no rest) is shown as one request, as before.
 - `#/tasks/<id>/documents/<name>`: a document. `…/versions/<n>`: one of its versions. `…/compare/<n>`: what changed since.
   - What is on the screen does not move while it is read: a newer version is announced, and shown when asked.
   - A passage is selected with the selection of the phone itself, or picked in a list ("React to a passage"). Then come
@@ -275,7 +292,9 @@ npm test
 npm run dev       # page alone, talks to the gateway of `cargo run -p honeypot-mobile --example demo`
 ```
 
-The demo takes the name of a review case, to see the states that are rare: `… --example demo -- review-held`.
+The demo takes the name of a review case, to see the states that are rare: `… --example demo -- review-held`,
+or for the guided review `review-guide`, `-redo`, `-corrections`, `-approve`, `-mixed`, `-no-points`, `-again`,
+`-gone`. `HONEYPOT_DEMO_PORT` takes another port than 7431.
 
 `honeypot-mobile` embeds `src/mobile-web/dist/`. Without it, Cargo still builds and tests everything and the
 phone sees "page not built"; the release scripts build it first and stop if it is missing.

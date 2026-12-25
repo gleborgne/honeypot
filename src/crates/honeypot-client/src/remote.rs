@@ -110,7 +110,7 @@ pub trait RemoteClient: ServiceClient {
     }
 }
 
-fn signed(mut body: Value, device: &DeviceRef) -> Value {
+pub(crate) fn signed(mut body: Value, device: &DeviceRef) -> Value {
     body["device"] = json!(device);
     body
 }

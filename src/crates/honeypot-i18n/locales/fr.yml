@@ -3929,6 +3929,9 @@ mobile:
     as_cards: "Voir en cartes"
     as_list: "Voir en liste"
     filters: "Filtrer les tâches"
+  review:
+    title: "Relecture"
+    more: "Autres choix"
   request:
     title: "Demande"
     position: "Demande %{n} sur %{total}"

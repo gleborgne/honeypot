@@ -15,6 +15,8 @@ mod point_pictures;
 pub(crate) mod points;
 pub(crate) mod points_writes;
 pub(crate) mod request;
+pub(crate) mod review;
+pub(crate) mod review_writes;
 pub(crate) mod story;
 pub(crate) mod task;
 pub(crate) mod thread;

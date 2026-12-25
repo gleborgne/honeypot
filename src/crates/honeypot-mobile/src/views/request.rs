@@ -15,7 +15,7 @@ use jiff::Timestamp;
 use super::logbook::report_view;
 use super::task::result_of;
 use super::waiting_code::WaitingCode;
-use super::{accept, board, effects, labelled, permission, task};
+use super::{accept, board, effects, labelled, permission, review as guided, task};
 use crate::caller::Pc;
 use crate::dto::{
     AnswerBody, AnswerKind, Choice, Confirm, DiffView, PlanPart, QuestionPart, RequestView,
@@ -40,6 +40,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
         permission: None,
         question: None,
         review: None,
+        guided: false,
         result: None,
         plan: None,
         hand_edits: code.hand_edits(),
@@ -72,6 +73,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
         }
         DecisionBody::DiffReview { summary, .. } => {
             view.review = Some(review(pc, &decision, summary, &code)?);
+            view.guided = guided::has_guide(pc, &decision);
             let run = result_of(&decision.task, Some(decision.execution.clone()));
             view.result = report_view(pc, &run)?;
         }
@@ -153,7 +155,7 @@ pub(crate) fn diff(pc: &Pc<'_>, id: &RequestId) -> Answer<DiffView> {
 }
 
 /// The request, while it waits.
-fn find(pc: &Pc<'_>, id: &RequestId) -> Answer<Decision> {
+pub(super) fn find(pc: &Pc<'_>, id: &RequestId) -> Answer<Decision> {
     let waiting = (pc.inbox()?.into_iter())
         .find(|decision| &decision.id == id && board::kind_of(decision).is_some());
     waiting.ok_or_else(|| unknown_or_answered(pc, id))
@@ -230,7 +232,7 @@ pub(super) fn short_options(pc: &Pc<'_>, decision: &Decision) -> Answer<Vec<Stri
 }
 
 /// The buttons of a request, main one last.
-fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> {
+pub(super) fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> {
     let choice = |kind, key: &str, needs_text, confirm: Option<Confirm>| Choice {
         kind,
         label: tr(key),

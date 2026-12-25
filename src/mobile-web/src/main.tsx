@@ -11,6 +11,7 @@ import './styles/glance.css';
 import './styles/logbook.css';
 import './styles/document.css';
 import './styles/points.css';
+import './styles/review.css';
 
 language.set(detectLang());
 

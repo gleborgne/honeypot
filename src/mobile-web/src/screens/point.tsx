@@ -223,7 +223,7 @@ export function Point({ id, point }: { id: string; point: number }) {
   const read = useResource(`point:${id}:${point}`, () => api.point(id, point));
   const judge = async (good: boolean, note: Written | null, key: string) => {
     const text = note?.text.trim() ?? '';
-    const body = { key, good, note: text === '' ? null : text, keep: note?.keep ?? null, images: note?.images ?? [] };
+    const body = { key, good, note: text === '' ? null : text, keep: note?.keep ?? null, images: note?.images ?? [], seen: null };
     sayDone(id, await api.judgePoint(id, point, body));
   };
   return (

@@ -23,6 +23,7 @@ import { useConfirm } from '../ui/sheet';
 import { failure } from './failure';
 import { Report } from './logbook';
 import { HandEdits, Permission, Plan, Question, Review } from './request-parts';
+import { ReviewSummary } from './review';
 
 /** The order "Handle all" goes through, kept while the Board changes under it. */
 let queue: string[] = [];
@@ -276,6 +277,20 @@ export function Request({ id }: { id: string }) {
   useEffect(() => {
     document.querySelector('[data-scroll]')?.scrollTo?.(0, 0);
   }, [id]);
+
+  // A guided review has screens of its own, in the same queue.
+  if (request.data?.guided) {
+    return (
+      <ReviewSummary
+        key={id}
+        id={id}
+        request={request.data}
+        gone={gone}
+        next={next}
+        position={total > 1 && number > 0 ? t('request.position', { n: number, total }) : null}
+      />
+    );
+  }
 
   return (
     <Screen

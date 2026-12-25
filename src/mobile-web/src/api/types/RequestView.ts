@@ -17,6 +17,10 @@ export type RequestView = { card: RequestCard,
  */
 text: string, permission: PermissionPart | null, question: QuestionPart | null, review: ReviewPart | null, 
 /**
+ * This review is read request by request: `GET /api/requests/{id}/review`.
+ */
+guided: boolean, 
+/**
  * What the run under review gave.
  */
 result: ReportView | null, plan: PlanPart | null, 

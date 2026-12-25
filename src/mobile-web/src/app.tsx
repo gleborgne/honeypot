@@ -9,6 +9,7 @@ import { markPaired, markUnpaired, pairing, wasPaired } from './state/connection
 import { forgetDrafts } from './state/draft';
 import { forgetPointWords } from './state/points-done';
 import { forgetRequests } from './state/request-memory';
+import { forgetReviews } from './state/review-message';
 import { forgetData, invalidate, refresh } from './state/resource';
 import { useRoute, type Route } from './state/router';
 import { useStore } from './state/store';
@@ -22,6 +23,8 @@ import { Point, PrivatePoint } from './screens/point';
 import { Points } from './screens/points';
 import { Diff, RequestDiff } from './screens/reading';
 import { Request } from './screens/request';
+import { ReviewDiff, ReviewPartScreen } from './screens/review-code';
+import { ReviewPoint } from './screens/review-request';
 import { Settings } from './screens/settings';
 import { Task } from './screens/task';
 import { Button, Empty } from './ui/controls';
@@ -112,6 +115,12 @@ export function screenFor(route: Route) {
       return <Document key={`${route.id}/${route.document}/${route.version}`} id={route.id} name={route.document} version={route.version} />;
     case 'compare':
       return <Compare key={`${route.id}/${route.document}/${route.from}`} id={route.id} name={route.document} from={route.from} />;
+    case 'review-point':
+      return <ReviewPoint key={`${route.id}/${route.point}`} id={route.id} point={route.point} />;
+    case 'review-part':
+      return <ReviewPartScreen key={`${route.id}/${route.part}`} id={route.id} part={route.part} />;
+    case 'review-diff':
+      return <ReviewDiff key={`${route.id}/${route.what}`} id={route.id} what={route.what} />;
     case 'request-diff':
       return <RequestDiff key={route.id} id={route.id} />;
     case 'diff':
@@ -172,6 +181,7 @@ export function App() {
     if (state === 'revoked' || state === 'unpaired') {
       forgetData();
       forgetDrafts();
+      forgetReviews();
       forgetRequests();
       forgetPointWords();
     }
