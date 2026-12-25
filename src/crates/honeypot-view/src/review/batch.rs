@@ -55,7 +55,8 @@ pub(super) fn batch(review: &Review<'_>) -> Option<BatchBlock> {
         author,
         rows: rows.flatten().collect(),
         facts: facts(review, entry),
-        reviewer: review.verdict.map(reviewer),
+        reviewer: crate::agent_review::in_guided_review(review.task)
+            .or_else(|| review.verdict.map(reviewer)),
     })
 }
 

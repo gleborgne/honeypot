@@ -150,11 +150,16 @@ pub fn action_bar(
         }
         Some(PrimaryAction::OpenReview) => {
             let task = task.clone();
+            // In the head of the task, the word of its card.
+            let label = match compact {
+                true => "ui.board.act.review",
+                false => "ui.cockpit.open_review",
+            };
             bar = bar.child(
                 sized(button_with_icon(
                     "open-review",
                     AppIcon::Diff,
-                    tr("ui.cockpit.open_review"),
+                    tr(label),
                     main,
                 ))
                 .on_click(cx.listener(move |this, _, window, cx| {

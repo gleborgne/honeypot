@@ -89,6 +89,7 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
         project_name: item.project_name.clone().unwrap_or_default(),
         step: p.step.clone(),
         minutes_ago: minutes_between(p.requested_at, now),
+        asked_at: Some(p.requested_at),
         body,
         overdue: item.overdue,
         concierge_until: item.concierge_until,
@@ -116,6 +117,7 @@ pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
         project_name: item.project_name.clone().unwrap_or_default(),
         step: item.step.clone().unwrap_or_else(|| StepId::from("")),
         minutes_ago: minutes_between(item.since, now),
+        asked_at: Some(item.since),
         body: DecisionBody::StuckAlert {
             rule,
             agent: item.agent.clone().filter(|a| !a.is_empty()),
@@ -153,6 +155,7 @@ pub fn proposal_decision(item: &ApiProposalItem, now: Timestamp) -> Decision {
         project_name: item.project_name.clone().unwrap_or_default(),
         step: item.proposal.step.clone(),
         minutes_ago: minutes_between(item.proposed_at, now),
+        asked_at: Some(item.proposed_at),
         body: DecisionBody::TaskProposal {
             title: item.proposal.title.clone(),
             description: item.proposal.description.clone(),

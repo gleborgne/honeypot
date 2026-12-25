@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use honeypot_client::points::When;
+use honeypot_core::projection::TaskPoint;
 use honeypot_core::projection::WaitReason;
 use honeypot_core::{ExecutionStatus, PointPromise};
 
@@ -73,6 +74,7 @@ fn the_moment_follows_the_agent() {
 fn nobody_at_work_means_a_launch() {
     let mut task = every_state();
     task.glance.agents.clear();
+    task.status = Some(ExecutionStatus::Succeeded);
     let of = |task: &_, ids: &[u64]| both(|| band(task, &checked(ids), None).unwrap());
     let [fr, en] = of(&task, &[12, 17]);
     assert_eq!(
@@ -96,6 +98,46 @@ fn nobody_at_work_means_a_launch() {
             Way::NewTask
         ]
     );
+}
+
+#[test]
+fn a_message_that_gives_points_says_them_as_the_human_knows_them() {
+    let mut menu = TaskPoint::new(4, noon(), "The menu stays open\nOn a phone.", false);
+    menu.number = 1;
+    let mut picture = TaskPoint::new(5, noon(), "![capture](files/a.png)", false);
+    picture.number = 2;
+    let text = honeypot_core::projection::points_for_agent(&[&menu, &picture]);
+    let [fr, en] = both(|| human_words(&text));
+    assert_eq!(fr, "Point 1 : The menu stays open\nPoint 2");
+    assert_eq!(en, "Point 1: The menu stays open\nPoint 2");
+    let [with_words, _] = both(|| human_words(&format!("Hello\n\n{text}")));
+    assert_eq!(with_words, format!("Hello\n\n{fr}"));
+    assert_eq!(human_words(" Just words\n"), "Just words");
+}
+
+#[test]
+fn a_run_stopped_half_way_is_never_launched_again() {
+    let mut task = every_state();
+    task.glance.agents.clear();
+    for status in [
+        ExecutionStatus::Interrupted,
+        ExecutionStatus::Paused,
+        ExecutionStatus::PausedQuota,
+    ] {
+        task.status = Some(status);
+        let [fr, en] = both(|| band(&task, &checked(&[12, 17]), None).unwrap());
+        assert_eq!(
+            (&*fr.button, &*en.full_button),
+            ("Au prochain lot", "With the next batch")
+        );
+        assert_eq!(fr.detail, "12 et 17. Partent avec ta prochaine demande.");
+        assert_eq!(fr.way, Way::Promise(PointPromise::NextBatch));
+        assert!(fr.choices.iter().all(|choice| choice.way != Way::Launch));
+        assert_eq!(fr.choices.len(), 3);
+    }
+    task.status = Some(ExecutionStatus::Failed);
+    let over = band(&task, &checked(&[12]), None).unwrap();
+    assert_eq!(over.way, Way::Launch);
 }
 
 #[test]

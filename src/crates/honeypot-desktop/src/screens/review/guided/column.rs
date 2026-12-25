@@ -6,12 +6,13 @@ use gpui_kit::*;
 
 use super::super::comments::comment_list;
 use super::super::previous::previous_list;
+use super::super::remark_place::marked;
 use super::super::verdict_and_files::verdict_banner;
 use super::super::worktrees;
 use super::screen::{Shown, back, small_words, title_text};
 use super::{change, request, select, show_whole};
 use crate::app::Shell;
-use crate::screens::thread;
+use crate::screens::{agent_review, thread};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown::markdown;
@@ -62,7 +63,7 @@ pub(super) fn render(
     }));
     all.extend(
         (column.criteria.as_ref())
-            .map(|list| criteria(list, "guided-criterion", cx).into_any_element()),
+            .map(|list| criteria(shell, list, "guided-criterion", cx).into_any_element()),
     );
     if !shell.review.comments.list.is_empty() {
         let list = comment_list(&shell.review, shown.can_answer, split, cx);
@@ -144,14 +145,14 @@ pub(super) fn line(id: SharedString, edge: Edge, on: bool) -> Stateful<Div> {
         return line;
     }
     line.bg(c(theme::SURFACE_SOFT)).child(
-        // A border: a bar this thin could not follow the corners of the card.
+        // Straight: it stops where a round corner of the card begins.
         div()
             .absolute()
-            .inset_0()
-            .border_l(px(BAR))
-            .border_color(c(theme::TEXT))
-            .when(edge.first, |bar| bar.rounded_tl(inside))
-            .when(edge.last, |bar| bar.rounded_bl(inside)),
+            .left_0()
+            .w(px(BAR))
+            .top(if edge.first { inside } else { px(0.) })
+            .bottom(if edge.last { inside } else { px(0.) })
+            .bg(c(theme::TEXT)),
     )
 }
 
@@ -229,6 +230,8 @@ fn batch(shell: &Shell, batch: &BatchBlock, cx: &mut Context<Shell>) -> Div {
     });
     let old = shell.review.review.as_deref();
     let verdict = old.and_then(|old| old.verdict.as_ref());
+    let task = shell.review.guided.open.as_ref().map(|open| &open.task);
+    let said = task.and_then(|task| agent_review::in_review(shell, task, cx));
     let reviewer = batch.reviewer.as_ref().map(|said| {
         let (icon, color) = match said.good {
             true => (AppIcon::CircleCheck, theme::SUCCESS),
@@ -282,7 +285,7 @@ fn batch(shell: &Shell, batch: &BatchBlock, cx: &mut Context<Shell>) -> Div {
         .children(reviewer)
         .children(
             (shell.review.guided.verdict && batch.reviewer.is_some())
-                .then(|| verdict_banner(verdict)),
+                .then(|| said.unwrap_or_else(|| verdict_banner(verdict))),
         )
 }
 
@@ -291,7 +294,7 @@ fn fact(shell: &Shell, n: usize, fact: &BatchFact, cx: &mut Context<Shell>) -> A
         (_, Some(true)) => AppIcon::CircleCheck,
         (_, Some(false)) => AppIcon::CircleX,
         (Some(Opens::BatchFiles(_) | Opens::TaskFiles), _) => AppIcon::FileWrite,
-        (Some(Opens::Document { .. }), _) => AppIcon::FileRead,
+        (Some(Opens::Document { .. } | Opens::File(_)), _) => AppIcon::FileRead,
         _ => AppIcon::Points,
     };
     let color = match fact.passed {
@@ -314,7 +317,7 @@ fn fact(shell: &Shell, n: usize, fact: &BatchFact, cx: &mut Context<Shell>) -> A
             .hover(|s| s.underline()),
     )
     .on_click(cx.listener(move |shell, _, window, cx| match &opens {
-        Opens::BatchFiles(_) | Opens::TaskFiles => show_whole(shell, true, cx),
+        Opens::BatchFiles(_) | Opens::TaskFiles | Opens::File(_) => show_whole(shell, true, cx),
         Opens::Document { name, .. } | Opens::Items { document: name } => {
             shell.open_task(&task, window, cx);
             thread::open_tab(shell, Tab::Document(name.clone()), cx);
@@ -378,9 +381,13 @@ fn part(row: &RestRow, edge: Edge, on: bool, cx: &mut Context<Shell>) -> Statefu
 }
 
 /// What an agent said of each criterion.
-fn criteria(list: &CriteriaList, id: &str, cx: &mut Context<Shell>) -> Div {
-    let rows: Vec<_> = (list.rows.iter().enumerate())
-        .map(|(n, row)| request::criterion(row, format!("{id}-{n}"), cx))
+fn criteria(shell: &Shell, list: &CriteriaList, id: &str, cx: &mut Context<Shell>) -> Div {
+    let rows: Vec<_> = (1..)
+        .zip(&list.rows)
+        .map(|(n, row)| {
+            let row = request::criterion(row, format!("{id}-{n}"), cx);
+            marked(shell, n, div(), cx).child(row)
+        })
         .collect();
     let card = block().px_4().py_3().gap(px(10.)).children(rows);
     section(&list.title, &list.count).child(card)

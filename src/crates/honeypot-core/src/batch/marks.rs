@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::Family;
+use super::clock::Counted;
 use crate::ExecutionEvent;
 use crate::projection::Activity;
 
@@ -31,10 +32,11 @@ pub struct Move {
 /// The moves of the agents of these runs, by time: both the calls and their results.
 pub fn moves(family: &Family) -> Vec<Move> {
     let mut found = Vec::new();
-    for (_, events) in family.runs {
+    let counted = Counted::last(family);
+    for (run, events) in family.runs {
         // The calls that may write, those that are commands.
         let mut calls: [HashSet<&str>; 2] = Default::default();
-        for envelope in events {
+        for (at, envelope) in counted.run(run, events) {
             let command = match &envelope.event {
                 ExecutionEvent::ToolCall {
                     tool,
@@ -59,10 +61,7 @@ pub fn moves(family: &Family) -> Vec<Move> {
                 ExecutionEvent::WorktreeIntegrated { .. } => false,
                 _ => continue,
             };
-            found.push(Move {
-                at: envelope.ts,
-                command,
-            });
+            found.push(Move { at, command });
         }
     }
     found.sort_by_key(|m| m.at);

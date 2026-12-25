@@ -46,6 +46,17 @@ fn a_point_done_twice_tells_both_rounds() {
 }
 
 #[test]
+fn a_request_its_title_says_whole_is_known() {
+    let titled = |text: &str| {
+        let point = TaskPoint::new(1, noon(), text, false);
+        opened(&point)[0].titled
+    };
+    assert!(titled("The menu stays open.\n"));
+    assert!(!titled("The menu stays open.\nOn a phone."));
+    assert!(!titled("The menu stays open.\n![a](files/a.png)"));
+}
+
+#[test]
 fn a_round_without_an_answer_says_where_it_is() {
     let task = every_state();
     let waiting = both(|| {

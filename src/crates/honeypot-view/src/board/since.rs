@@ -2,10 +2,10 @@
 //! count knows its tasks, so that a click keeps them on the Board. The list of tasks has its
 //! filters here too: one rule for a count and for what the click shows.
 
-use honeypot_client::{Decision, DecisionBody};
+use honeypot_client::DecisionBody;
 use honeypot_core::{KanbanColumn, TaskId, Visit};
 use honeypot_i18n::{tr, trf, trn};
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::scene::{days_before, forgotten_points, is_circles};
@@ -79,10 +79,6 @@ pub fn is_new(row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> bool {
     Filter::New.count(row, scene, visit) > 0
 }
 
-fn asked_at(decision: &Decision, now: Timestamp) -> Timestamp {
-    now - SignedDuration::from_mins(i64::from(decision.minutes_ago))
-}
-
 impl Filter {
     /// The filters of the task list, after "All".
     pub const LIST: [Self; 4] = [Self::Yours, Self::Blocked, Self::PointsToCheck, Self::New];
@@ -96,7 +92,7 @@ impl Filter {
         let one = usize::from;
         match self {
             Self::Decisions => asked
-                .filter(|d| needs_you(d, scene.now) && new(asked_at(d, scene.now)))
+                .filter(|d| needs_you(d, scene.now) && new(d.asked(scene.now)))
                 .count(),
             Self::Finished => {
                 let over = matches!(row.group, Group::DoneToday | Group::DoneEarlier);
@@ -123,7 +119,7 @@ impl Filter {
             Self::New => {
                 let alerts = asked
                     .filter(|d| matches!(d.body, DecisionBody::StuckAlert { .. }))
-                    .any(|d| new(asked_at(d, scene.now)));
+                    .any(|d| new(d.asked(scene.now)));
                 let facts = [Self::Decisions, Self::Finished, Self::Documents];
                 let news = facts.iter().any(|f| f.count(row, scene, visit) > 0);
                 one(alerts || news)

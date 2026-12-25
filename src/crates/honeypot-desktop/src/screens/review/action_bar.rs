@@ -67,6 +67,53 @@ pub(super) fn rollback_confirmation(
     )
 }
 
+/// The A key on a work with a blocker: what blocks, then an explicit answer. `confirm`: what
+/// "Approve anyway" does.
+pub(super) fn override_confirmation(
+    shell: &Shell,
+    review: &ReviewView,
+    cx: &mut Context<Shell>,
+    confirm: fn(&mut Shell, &mut Window, &mut Context<Shell>),
+) -> Option<Div> {
+    let viewmodel::QuickReview::Blocked { sentence } = verdict_rule(review) else {
+        return None;
+    };
+    if !shell.review.confirm_override {
+        return None;
+    }
+    let keep = button(
+        "review-override-keep",
+        tr("ui.review.override.keep"),
+        BtnKind::Primary,
+    )
+    .on_click(cx.listener(|this, _, _, cx| {
+        this.review.confirm_override = false;
+        cx.notify();
+    }));
+    let go = button_with_icon(
+        "review-override-confirm",
+        AppIcon::Check,
+        tr("ui.review.approve_anyway"),
+        BtnKind::Secondary,
+    )
+    .on_click(cx.listener(move |this, _, window, cx| confirm(this, window, cx)));
+    let title = div()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(tr("ui.review.override.title"));
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(title)
+            .child(muted(trf(
+                "ui.review.override.body",
+                &[("point", sentence)],
+            )))
+            .child(div().flex().flex_wrap().gap_2().child(keep).child(go)),
+    )
+}
+
 /// The decisions, pinned under the left column so they never scroll away.
 pub(super) fn action_bar(
     shell: &Shell,
@@ -108,48 +155,11 @@ pub(super) fn action_bar(
         bar = bar.child(muted(sent_with_text(comments)));
     }
     let rule = verdict_rule(review);
-    // The A key on a work with a blocker: what blocks, then an explicit answer.
-    if let (viewmodel::QuickReview::Blocked { sentence }, true) =
-        (&rule, shell.review.confirm_override)
-    {
-        return bar
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("ui.review.override.title")),
-            )
-            .child(muted(trf(
-                "ui.review.override.body",
-                &[("point", sentence.clone())],
-            )))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        button(
-                            "review-override-keep",
-                            tr("ui.review.override.keep"),
-                            BtnKind::Primary,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.review.confirm_override = false;
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        button_with_icon(
-                            "review-override-confirm",
-                            AppIcon::Check,
-                            tr("ui.review.approve_anyway"),
-                            BtnKind::Secondary,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            decide(this, Answer::Approve, window, cx)
-                        })),
-                    ),
-            );
+    let anyway = |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+        decide(this, Answer::Approve, window, cx);
+    };
+    if let Some(asks) = override_confirmation(shell, review, cx, anyway) {
+        return bar.child(asks);
     }
     bar = bar.children(points::leaving(shell, &review.task));
     if shell.review.asking_changes {

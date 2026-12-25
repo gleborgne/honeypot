@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use honeypot_core::checks::ANSWER_LINES;
 use honeypot_core::models::HarnessModels;
 use honeypot_core::{
     ExecutionEvent, HandBack, HarnessKind, HumanRequestKind, Progress, TaskUpdate,
@@ -706,7 +707,7 @@ async fn run_check(
         command,
         exit_code: out.exit_code,
         success: out.success(),
-        output: out.tail(),
+        output: out.tail_lines(ANSWER_LINES),
     }))
 }
 

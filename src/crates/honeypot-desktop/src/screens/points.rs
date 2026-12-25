@@ -48,6 +48,7 @@ pub use pick::{picking, step};
 pub use places::message;
 pub use quick::{note_at, note_here, render as note};
 pub use review::{leaving, send as send_review, submit_seen};
+pub use row::state_sign;
 pub use tab::render as page;
 pub use to_task::render as to_task;
 pub use window::{demo as demo_window, open as open_window};

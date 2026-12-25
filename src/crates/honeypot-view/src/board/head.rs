@@ -6,6 +6,7 @@ use honeypot_i18n::{tr, trf};
 use super::scene::at_words;
 use super::sentence::{Mood, upper_first};
 use super::{Group, Measure, Row, Scene, at_work, is_held_by_you, measure, sentence};
+use crate::agent_review;
 
 /// The title of the card of a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +93,8 @@ pub struct TaskHead {
     pub beside: Option<String>,
     /// "+3 steps": the plan grew. Only for a task at work.
     pub added: Option<String>,
+    /// `beside` says that something went wrong.
+    pub alert: bool,
 }
 
 pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
@@ -110,6 +113,17 @@ pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
         row.group,
         Group::DoneToday | Group::DoneEarlier | Group::Closed
     );
+    let read = agent_review::head(&row.task, row.decision.as_ref(), scene.now);
+    if let Some(read) = read.filter(|_| !over) {
+        let (title, beside, added) = state(read.title, read.beside);
+        return TaskHead {
+            title,
+            measure,
+            beside,
+            added,
+            alert: read.mood == Mood::Alert,
+        };
+    }
     let (title, beside, added) = match (&measure, stands) {
         (_, Some(asks)) if is_held_by_you(row) => state(asks, stopped(row, scene)),
         (_, Some(stands)) if over || ended => state(upper_first(&stands), None),
@@ -135,6 +149,7 @@ pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
         measure,
         beside,
         added,
+        alert: false,
     }
 }
 
@@ -144,9 +159,7 @@ fn stopped(row: &Row, scene: &Scene<'_>) -> Option<String> {
         return None;
     }
     let agents = row.task.glance.agents.iter();
-    let asked = row.decision.as_ref().map(|decision| {
-        scene.now - jiff::SignedDuration::from_mins(i64::from(decision.minutes_ago))
-    });
+    let asked = row.decision.as_ref().map(|d| d.asked(scene.now));
     let since = agents.filter_map(|agent| agent.since).max().or(asked)?;
     let when = at_words(since, scene.now);
     Some(trf("ui.glance.head.stopped", &[("when", when)]))

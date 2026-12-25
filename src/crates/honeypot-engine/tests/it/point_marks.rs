@@ -1,6 +1,6 @@
 //! The code of the points: what is kept when an agent starts one and when it finishes it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::common::*;
 use honeypot_core::projection::{MarkedAt, PointSpan};
@@ -80,6 +80,46 @@ impl Lab {
             _ => None,
         })
         .await
+    }
+
+    /// An agent of `dev-1` in a worktree of its own: its id, the name of the worktree, its folder.
+    async fn helper_apart(&mut self) -> (AgentId, String, PathBuf) {
+        let me = Caller {
+            execution: self.id.clone(),
+            agent: AgentId::from("dev-1"),
+        };
+        let spawned = self
+            .f
+            .engine
+            .tools()
+            .call(
+                &me,
+                ToolRequest::SpawnAgent {
+                    agent: "helper".into(),
+                    prompt: "help".into(),
+                    repo: None,
+                    key: Some("menu".into()),
+                    label: None,
+                    worktree: Some("new".into()),
+                    items: Vec::new(),
+                    optional: false,
+                    early_result: false,
+                    runs_on: Default::default(),
+                },
+            )
+            .await
+            .unwrap();
+        let ToolResponse::Spawned {
+            agent,
+            worktree: Some(name),
+            ..
+        } = spawned
+        else {
+            panic!("unexpected {spawned:?}");
+        };
+        asks(&mut self.rx, &self.id.clone()).await;
+        let copy = self.f.folder_of(&self.id).worktree(&name).join("app");
+        (agent, name, copy)
     }
 
     fn span(&self, point: u64, round: u32) -> PointSpan {
@@ -173,41 +213,7 @@ async fn the_code_of_a_point_is_kept_for_three_rounds() {
 async fn a_point_done_in_another_worktree_shows_the_code_of_that_worktree() {
     let mut lab = lab().await;
     let main = lab.f.worktree(&lab.id);
-    let me = Caller {
-        execution: lab.id.clone(),
-        agent: AgentId::from("dev-1"),
-    };
-    let spawned = lab
-        .f
-        .engine
-        .tools()
-        .call(
-            &me,
-            ToolRequest::SpawnAgent {
-                agent: "helper".into(),
-                prompt: "help".into(),
-                repo: None,
-                key: Some("menu".into()),
-                label: None,
-                worktree: Some("new".into()),
-                items: Vec::new(),
-                optional: false,
-                early_result: false,
-                runs_on: Default::default(),
-            },
-        )
-        .await
-        .unwrap();
-    let ToolResponse::Spawned {
-        agent,
-        worktree: Some(name),
-        ..
-    } = spawned
-    else {
-        panic!("unexpected {spawned:?}");
-    };
-    asks(&mut lab.rx, &lab.id.clone()).await;
-    let copy = lab.f.folder_of(&lab.id).worktree(&name).join("app");
+    let (agent, name, copy) = lab.helper_apart().await;
 
     // One point in each folder at the same time: they are not mixed. The second one was never
     // started: it goes from the commit the worktree was made from.
@@ -220,6 +226,30 @@ async fn a_point_done_in_another_worktree_shows_the_code_of_that_worktree() {
     assert!(five.mixed_with.is_empty() && four.mixed_with.is_empty());
     assert_eq!(lab.files(&copy, 5, 1).unwrap(), ["copy.txt"]);
     assert_eq!(lab.files(&main, 4, 1).unwrap(), ["main.txt"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_point_handed_to_another_worktree_shows_no_code_rather_than_a_wrong_one() {
+    let mut lab = lab().await;
+    let main = lab.f.worktree(&lab.id);
+    let (agent, name, copy) = lab.helper_apart().await;
+
+    // Started here, then given to an agent that works there.
+    lab.mark("dev-1", 4, 1, PointEdge::Start).await;
+    let there = lab.mark(agent.as_str(), 4, 1, PointEdge::Start).await;
+    assert_eq!(there.worktree.as_deref(), Some(name.as_str()));
+    write(&main, "of-something-else.txt");
+    write(&copy, "copy.txt");
+    lab.mark(agent.as_str(), 4, 1, PointEdge::End).await;
+    assert_eq!(lab.files(&main, 4, 1), None);
+    // Whoever says it.
+    lab.mark("dev-1", 4, 1, PointEdge::End).await;
+    assert_eq!(lab.files(&main, 4, 1), None);
+
+    // The start there was never said.
+    lab.mark("dev-1", 5, 1, PointEdge::Start).await;
+    lab.mark(agent.as_str(), 5, 1, PointEdge::End).await;
+    assert_eq!(lab.files(&main, 5, 1), None);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

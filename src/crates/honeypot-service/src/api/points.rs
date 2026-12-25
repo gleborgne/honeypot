@@ -258,7 +258,10 @@ pub(super) fn restore(record: &TaskRecord, execution: &ExecutionId, text: &mut S
         let ids: Vec<String> = handled.iter().map(|p| format!("#{}", p.id)).collect();
         write_after(
             text,
-            &format!("Points already handled: {}.", ids.join(", ")),
+            &format!(
+                "Points already handled when this run started again: {}.",
+                ids.join(", ")
+            ),
         );
     }
     if !open.is_empty() {
@@ -334,7 +337,8 @@ mod tests {
         assert_eq!(
             text,
             format!(
-                "Request.\n\nPoints already handled: #2, #5.\n\n{}",
+                "Request.\n\nPoints already handled when this run started again: \
+                 #2, #5.\n\n{}",
                 points_for_agent(&open)
             )
         );

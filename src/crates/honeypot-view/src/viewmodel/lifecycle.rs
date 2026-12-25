@@ -56,6 +56,11 @@ pub fn can_cancel_execution(status: ExecutionStatus) -> bool {
     is_live(status) || status == ExecutionStatus::Interrupted
 }
 
+/// A new run may start. One that was stopped half-way is resumed, never doubled.
+pub fn can_start(status: Option<ExecutionStatus>) -> bool {
+    status.is_none_or(|s| !can_cancel_execution(s))
+}
+
 /// The edit form makes sense: before the start, or when a new run would read the task again.
 pub fn can_edit_task(status: Option<ExecutionStatus>) -> bool {
     status.is_none_or(|s| !is_live(s))

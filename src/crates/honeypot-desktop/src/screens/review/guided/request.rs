@@ -90,14 +90,13 @@ fn row(
 ) -> Stateful<Div> {
     // Under the three choices, the row they are about; under the corrections, none.
     let on = match (&shown.panel, &shown.open_points) {
-        (Some(Panel::OpenPoints), Some(panel)) => panel.ids.contains(&row.point),
+        (Some(Panel::OpenPoints { .. }), Some(panel)) => panel.ids.contains(&row.point),
         (Some(Panel::Corrections), _) => false,
         _ => row.selected,
     };
-    let open = shown
-        .request
-        .as_ref()
-        .filter(|request| request.point == row.point && shown.panel != Some(Panel::OpenPoints));
+    let open = shown.request.as_ref().filter(|request| {
+        request.point == row.point && !matches!(shown.panel, Some(Panel::OpenPoints { .. }))
+    });
     let point = row.point;
     let good = matches!(row.icon, AppIcon::Check);
     let color = if good { theme::SUCCESS } else { theme::TEXT };
@@ -374,6 +373,9 @@ fn one(point: u64, gesture: &RequestGesture, cut: bool, cx: &mut Context<Shell>)
     let go = move |shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
         judge::act(shell, point, kind, window, cx);
     };
+    if !gesture.enabled {
+        return disabled(button);
+    }
     match gesture.look {
         BtnKind::Primary => cut_notice::writing_main(button, cut, cx, go),
         _ => cut_notice::writing(button, cut, cx, go),
@@ -399,13 +401,16 @@ fn menu(shell: &Shell, point: u64, menu: &[RequestGesture], cx: &mut Context<She
             .map(|gesture| {
                 let kind = gesture.kind;
                 let id = format!("guided-menu-{kind:?}").to_lowercase();
-                pickers::choice_row(
+                let row = pickers::choice_row(
                     SharedString::from(id),
                     gesture.icon,
                     gesture.label.clone(),
                     None,
-                )
-                .on_click(cx.listener(move |shell, _, window, cx| {
+                );
+                if !gesture.enabled {
+                    return disabled(row);
+                }
+                row.on_click(cx.listener(move |shell, _, window, cx| {
                     judge::act(shell, point, kind, window, cx);
                 }))
             })

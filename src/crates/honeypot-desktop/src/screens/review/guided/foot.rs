@@ -3,11 +3,11 @@
 
 use gpui_kit::*;
 
-use super::super::action_bar::{button_tip, rollback_confirmation};
+use super::super::action_bar::{button_tip, override_confirmation, rollback_confirmation};
 use super::super::answers::pending_request;
-use super::change;
 use super::decide::{self, Asked, press_approve, press_corrections};
 use super::screen::Shown;
+use super::{change, close};
 use crate::app::Shell;
 use crate::screens::decisions::sending;
 use crate::screens::pickers::{self, Menu};
@@ -45,6 +45,12 @@ pub(super) fn render(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) -> D
         return frame.child(asks);
     }
 
+    if let Some(review) = shell.review.review.as_deref()
+        && let Some(asks) = override_confirmation(shell, review, cx, decide::approve_anyway)
+    {
+        return frame.child(asks);
+    }
+
     let foot = &shown.foot;
     let dark = foot.corrections.look == BtnKind::Primary;
     let redo = dark.then(|| state_icon(RequestState::Redo));
@@ -72,13 +78,19 @@ pub(super) fn render(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) -> D
         true => (corrections, approve),
         false => (approve, corrections),
     };
+    let quiet = |text: String| {
+        div()
+            .text_size(theme::text_secondary())
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(text)
+    };
+    let opinion = foot.notice.clone().map(|text| {
+        let whole = text.clone().into();
+        with_tooltip(quiet(text).id("review-opinion").line_clamp(3), whole)
+    });
     frame
-        .children(foot.text.clone().map(|text| {
-            div()
-                .text_size(theme::text_secondary())
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(text)
-        }))
+        .children(opinion)
+        .children(foot.text.clone().map(quiet))
         .child(
             div()
                 .flex()
@@ -125,9 +137,16 @@ fn press(
     }
 }
 
-fn is_sending(shell: &Shell) -> bool {
+/// The answer is given: on its way, or waiting for what is written to be saved.
+pub(super) fn is_sending(shell: &Shell) -> bool {
     let open = shell.review.guided.open.as_ref();
     open.is_some_and(|open| open.sending || open.held.is_some())
+}
+
+/// The answer left: it cannot be taken back.
+pub(super) fn left(shell: &Shell) -> bool {
+    let open = shell.review.guided.open.as_ref();
+    open.is_some_and(|open| open.sending)
 }
 
 /// The answer on its way, what the service refused, and what another device changed.
@@ -152,7 +171,19 @@ pub(super) fn settling(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) ->
                 .child(spinner("review-held"))
                 .child(trf("ui.sent.sending", &[("answer", answer.to_string())]))
         });
-        all.push(line.into_any_element());
+        // The panel of the corrections has its own.
+        let cancel = (!open.sending && shown.panel.is_none()).then(|| {
+            low(button(
+                "review-held-cancel",
+                tr("ui.review.cancel_changes"),
+                BtnKind::Ghost,
+            ))
+            .on_click(cx.listener(|shell, _, window, cx| {
+                close(shell, window, cx);
+            }))
+        });
+        let line = div().flex().items_center().gap_2().child(line);
+        all.push(line.children(cancel).into_any_element());
         return all;
     }
     if let Some((of, refusal)) = &shown.refusal {
@@ -172,11 +203,11 @@ pub(super) fn settling(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) ->
     } else if let Some(conflict) = open.writing.conflict() {
         let take = low(button("review-take", conflict.take, BtnKind::Secondary)).on_click(
             cx.listener(|shell, _, window, cx| {
+                // The notes of "do again" are not in the draft: they stay.
                 shell
                     .review
                     .rewrite(window, cx, |writing| writing.take_other());
-                // The notes of the other device take the place of these.
-                change(shell, cx, |open| open.notes.clear());
+                cx.notify();
             }),
         );
         let keep = low(button("review-keep", conflict.keep, BtnKind::Secondary)).on_click(
@@ -188,6 +219,17 @@ pub(super) fn settling(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) ->
             }),
         );
         all.push(notice(conflict.text, vec![take, keep]).into_any_element());
+    } else if let Some(failure) = open.writing.failure() {
+        let again = low(button(
+            "review-save-again",
+            failure.again,
+            BtnKind::Secondary,
+        ))
+        .on_click(cx.listener(|shell, _, _, cx| {
+            // Saved a moment after the next draw.
+            change(shell, cx, |open| open.writing.save_again());
+        }));
+        all.push(notice(failure.text, vec![again]).into_any_element());
     }
     all
 }

@@ -4,12 +4,13 @@
 use gpui_kit::*;
 use honeypot_core::{OpenChoice, RequestId, TaskId};
 
-use super::super::answers::pending_request;
+use super::super::answers::verdict_rule;
 use super::{Next, change, reads, show_whole};
 use crate::app::{Route, Shell};
 use crate::screens::decision_queue;
 use crate::screens::decisions::sending;
 use crate::screens::points;
+use crate::screens::{close_task, thread};
 use honeypot_client::*;
 use honeypot_ui::i18n::tr;
 use honeypot_view::review::{
@@ -20,8 +21,11 @@ use honeypot_view::review::{
 /// A decision of the human.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Asked {
-    /// With what becomes of the points it leaves open.
-    Approve(Option<OpenChoice>),
+    /// With what becomes of the points it leaves open. `closes`: the task is closed after.
+    Approve {
+        choice: Option<OpenChoice>,
+        closes: bool,
+    },
     Corrections,
 }
 
@@ -39,18 +43,57 @@ pub(in crate::screens::review) fn press_approve(
     match asks {
         Some(Approval::Ask(_)) => change(shell, cx, |open| {
             open.refused = None;
-            open.writing.panel = Some(Panel::OpenPoints);
+            // Pressed over the choices: they stay what they are.
+            if !matches!(open.writing.panel, Some(Panel::OpenPoints { .. })) {
+                open.writing.panel = Some(Panel::OpenPoints { closes: false });
+            }
         }),
-        Some(Approval::Send(_)) => ask(shell, Asked::Approve(None), window, cx),
+        Some(Approval::Send(_)) => {
+            let asked = Asked::Approve {
+                choice: None,
+                closes: false,
+            };
+            ask(shell, asked, window, cx)
+        }
         None => {}
     }
 }
 
+/// The key of "Approve". One key never skips a blocker: it opens the explanation, and only the
+/// button "Approve anyway" goes on.
+pub(in crate::screens::review) fn key_approve(
+    shell: &mut Shell,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let Some(open) = ready(shell) else {
+        return;
+    };
+    let choosing = matches!(open.writing.panel, Some(Panel::OpenPoints { .. }));
+    let rule = shell.review.review.as_deref().map(verdict_rule);
+    if choosing || !rule.is_some_and(|rule| rule.is_blocked()) {
+        press_approve(shell, window, cx);
+        return;
+    }
+    shell.review.confirm_override = true;
+    change(shell, cx, |open| {
+        (open.writing.panel, open.refused) = (None, None);
+    });
+}
+
+/// "Approve anyway".
+pub(super) fn approve_anyway(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.review.confirm_override = false;
+    press_approve(shell, window, cx);
+}
+
 /// An approval given on the Board or in the list leaves points open: the human chooses what they
-/// become in the review. `false`: this request is not a review.
+/// become in the review. `closes`: the task was to be closed too. `false`: this request is not a
+/// review.
 pub fn choose(
     shell: &mut Shell,
     request: &str,
+    closes: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> bool {
@@ -61,7 +104,7 @@ pub fn choose(
     // Not a failure to say: the review says what is missing.
     shell.decisions.forget_sent(request);
     shell.go(Route::Review(task), window, cx);
-    shell.review.guided.choose = true;
+    shell.review.guided.choose = Some(Panel::OpenPoints { closes });
     reads::again(shell, None, window, cx);
     true
 }
@@ -72,6 +115,7 @@ pub(in crate::screens::review) fn press_corrections(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
+    shell.review.confirm_override = false;
     let Some(open) = ready(shell) else {
         return;
     };
@@ -136,6 +180,8 @@ pub(super) fn resume(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
 /// What the service answered.
 enum Taken {
     Approved(Decided),
+    /// Approved, then closed when nothing was sent back.
+    Closed(ApprovedTask),
     Corrections,
 }
 
@@ -144,12 +190,20 @@ fn send(shell: &mut Shell, asked: Asked, window: &mut Window, cx: &mut Context<S
         return;
     };
     let task = open.task.clone();
-    let (Some(review), Some(request)) = (open.review(shell, false), pending_request(shell, &task))
-    else {
+    // The request that was looked at: another one may wait by now.
+    let request = open.guide.request.clone();
+    let request = request.filter(|_| super::can_answer(shell, open));
+    let (Some(review), Some(request)) = (open.review(shell, false), request) else {
         return;
     };
     let (decision, words) = match asked {
-        Asked::Approve(choice) => (review.decision(choice), tr("ui.review.quick.approve")),
+        Asked::Approve { choice, closes } => {
+            let words = match closes {
+                true => "ui.review.quick.approve_close",
+                false => "ui.review.quick.approve",
+            };
+            (review.decision(choice), tr(words))
+        }
         Asked::Corrections => {
             let panel = corrections_panel(&review);
             if !panel.can_send {
@@ -169,16 +223,30 @@ fn send(shell: &mut Shell, asked: Asked, window: &mut Window, cx: &mut Context<S
     }
     change(shell, cx, |open| open.sending = true);
     let (of, id) = (task.clone(), request.clone());
+    let frees = match asked {
+        Asked::Approve { choice, closes } => closes && choice != Some(OpenChoice::SendBack),
+        Asked::Corrections => false,
+    };
+    // The folders of the task can go only when no shell stands in them.
+    let stopped = frees.then(|| thread::stop_all(shell, &task, cx));
     reads::run(
         shell,
         &task.clone(),
         window,
         cx,
-        move |client| match asked {
-            Asked::Approve(_) => client.approve_review(&id, &decision).map(Taken::Approved),
-            Asked::Corrections => client
-                .ask_corrections(&of, &id, None, &decision)
-                .map(|()| Taken::Corrections),
+        move |client| {
+            if let Some(stopped) = stopped {
+                stopped();
+            }
+            match asked {
+                Asked::Approve { closes: true, .. } => {
+                    client.approve_task(&of, &id, &decision).map(Taken::Closed)
+                }
+                Asked::Approve { .. } => client.approve_review(&id, &decision).map(Taken::Approved),
+                Asked::Corrections => client
+                    .ask_corrections(&of, &id, None, &decision)
+                    .map(|()| Taken::Corrections),
+            }
         },
         move |shell, result, window, cx| {
             answered(shell, &task, &request, asked, result, window, cx)
@@ -210,9 +278,15 @@ fn answered(
         }
     };
     // Said from what was decided, before anything is read again.
-
     let after = after(shell, task, &taken);
     let ours = decision_queue::holds(shell, request.as_str());
+    let closed = match taken {
+        Taken::Closed(done) if !done.decided.goes_on() => {
+            close_task::done(shell, task, done.resources);
+            true
+        }
+        _ => false,
+    };
     sending::finish(shell, request.as_str(), None, window, cx);
     if let Some(guided) = shell.review.guided.of(task) {
         guided.writing.sent();
@@ -222,6 +296,9 @@ fn answered(
         if ours {
             shell.review.from = None;
             shell.go(Route::Decisions, window, cx);
+        } else if closed {
+            shell.review.from = None;
+            shell.go(Route::Board, window, cx);
         } else {
             shell.open_task(task, window, cx);
         }
@@ -239,6 +316,7 @@ fn after(shell: &Shell, task: &TaskId, taken: &Taken) -> Option<After> {
         .review(shell, false)?;
     Some(match taken {
         Taken::Approved(decided) => after_approval(&review, decided),
+        Taken::Closed(done) => after_approval(&review, &done.decided),
         Taken::Corrections => after_corrections(&review),
     })
 }
@@ -258,7 +336,10 @@ pub(super) fn go(
         _ => None,
     };
     match way {
-        Way::Choose => reads::again(shell, Some(Next::Choose), window, cx),
+        Way::Choose => {
+            let closes = matches!(refused, Some((Asked::Approve { closes: true, .. }, _)));
+            reads::again(shell, Some(Next::Choose { closes }), window, cx)
+        }
         Way::TakeOther => reads::again(shell, Some(Next::TakeOther), window, cx),
         Way::KeepMine => reads::again(shell, Some(Next::KeepMine), window, cx),
         Way::Look => reads::again(shell, Some(Next::Look), window, cx),

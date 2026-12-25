@@ -30,7 +30,7 @@ use crate::error::{ApiError, ApiResult};
 
 mod code;
 
-use code::{Agreed, Codes};
+use code::{Agreed, Codes, PointCode};
 
 #[derive(Deserialize)]
 pub struct GuideQuery {
@@ -88,9 +88,10 @@ fn guide(core: &Core, id: &ExecutionId, asked: Option<&RequestId>) -> ApiResult<
 
     let mut linked = Linked::default();
     let mut requests = Vec::new();
-    for point in points_of(record, id) {
+    let points: Vec<&TaskPoint> = points_of(record, id).into_iter().collect();
+    for (point, code) in points.iter().zip(codes.of_points(&points)) {
         let state = state_of(core, point);
-        let request = request(&codes, &trees, last, point, state, &mut linked);
+        let request = request(code, &trees, last, point, state, &mut linked);
         requests.push(ReviewRequest {
             criteria: criteria
                 .iter()
@@ -116,7 +117,7 @@ fn guide(core: &Core, id: &ExecutionId, asked: Option<&RequestId>) -> ApiResult<
         _ => (false, Reverse(refused_before(request))),
     });
     let by_hand_now = gate.map(|gate| gate.edits.repos).unwrap_or_default();
-    let (rest, rest_gone) = rest(&codes.run, &state, last, &by_hand_now, &linked)?;
+    let (rest, rest_gone) = rest(&codes.run, &trees, &state, last, &by_hand_now, &linked)?;
     let guide = ReviewGuide {
         open_points: match &waits {
             Some(_) => super::decision::left_behind(core, record, id, &state),
@@ -169,17 +170,24 @@ impl Trees {
         });
         Self { places, now }
     }
+
+    /// Asked again only when it is not known: it reads every file.
+    fn of(&self, place: &Place) -> Option<String> {
+        let known = { self.places.iter().zip(&self.now) }.find(|(p, _)| p.repo == place.repo);
+        known
+            .map(|(_, tree)| tree.clone())
+            .or_else(|| tree_now(&place.workdir).ok())
+    }
 }
 
 fn request(
-    codes: &Codes,
+    code: PointCode,
     trees: &Trees,
     last: Option<&LastReview>,
     point: &TaskPoint,
     state: PointState,
     linked: &mut Linked,
 ) -> ReviewRequest {
-    let code = codes.of_point(point);
     let agreed = match (state, point.opinion()) {
         (PointState::Good, Some(opinion)) => trees.since(opinion.seen.as_deref(), &code),
         _ => Agreed::same(),
@@ -276,6 +284,7 @@ fn batch(
 /// them cannot be read any more.
 fn rest(
     run: &Compared,
+    trees: &Trees,
     state: &ExecutionState,
     last: Option<&LastReview>,
     by_hand_now: &[RepoEdits],
@@ -288,7 +297,7 @@ fn rest(
             Some((base, seq)) => (Some(base), seq),
             None => (run.start(place)?.or_else(|| Some("HEAD".to_owned())), 0),
         };
-        let now = tree_now(&place.workdir).ok();
+        let now = trees.of(place);
         let code = code_between(&place.workdir, &place.repo, base.as_deref(), now.as_deref())
             .map_err(ApiError::internal)?;
         lost |= code.gone;

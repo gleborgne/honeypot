@@ -35,16 +35,16 @@ use jiff::tz::TimeZone;
 use crate::viewmodel;
 
 pub use agents::{
-    AgentGroup, AgentRow, AgentState, Place, agent_groups, agent_inbox, agent_places, agent_title,
-    find_agent, harness_title, tell_agents,
+    AgentGroup, AgentRow, AgentState, Place, add_reviewer, agent_groups, agent_inbox, agent_places,
+    agent_title, find_agent, harness_title, tell_agents,
 };
 pub use background::BackgroundLine;
 pub use blocks::{Block, blocks};
-pub use documents::{ItemFilter, author_name, handled_text, item_note, verified_text};
+pub use documents::{ItemFilter, author_name, counts_text, handled_text, item_note};
 pub use home::{HomeLayout, HomeTalk, changed_files, excerpt, home_layout, home_talk};
 pub use logbook::{
     BatchCard, BatchFact, CardRow, ConfirmRedo, CurrentBatch, Folded, IndexLine, LogbookView,
-    Opens, Part, RowLine, Tools, logbook,
+    Opens, Part, RowLine, Tools, file_in, logbook,
 };
 pub(crate) use logbook::{batch_facts, row as card_row};
 pub use logbook_edit::{Kept, NoteDraft, NoteFault, NotePart};

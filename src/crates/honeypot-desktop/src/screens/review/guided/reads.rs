@@ -13,20 +13,21 @@ use super::super::answers::pending_request;
 use super::{Guided, Next, decide, drafts};
 use crate::app::Shell;
 use honeypot_client::*;
-use honeypot_view::review::{Panel, Writing};
+use honeypot_view::review::{Panel, Writing, known_documents, same_code};
 
 /// The task changes at each step of an agent: the guide is not read more often than this.
 const SOON: Duration = Duration::from_secs(2);
 /// Read again anyway: the code may move without the task.
 const LATE: Duration = Duration::from_secs(10);
-/// The draft comes from the cache of the client, which answers "not yet" the first time.
+/// What comes from the cache of the client is "not yet" the first time.
 const LOOKS: usize = 60;
 const PAUSE: Duration = Duration::from_millis(50);
 
 struct Fresh {
     guide: ReviewGuide,
     draft: ReviewDraft,
-    code: Option<ReviewCode>,
+    /// The changes with the revision that is theirs, when those on the screen are older.
+    review: Option<ReviewView>,
     documents: BTreeMap<String, u32>,
 }
 
@@ -53,9 +54,9 @@ pub(super) fn run<T: Send + 'static>(
     .detach();
 }
 
-fn draft(client: &dyn ServiceClient, task: &TaskId) -> ClientResult<ReviewDraft> {
+fn wait<T>(read: impl Fn() -> ClientResult<T>) -> ClientResult<T> {
     for _ in 0..LOOKS {
-        match client.review_draft(task) {
+        match read() {
             Err(ClientError::Loading) => std::thread::sleep(PAUSE),
             read => return read,
         }
@@ -71,7 +72,9 @@ pub fn follow(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let (task, execution) = (old.task.clone(), old.execution.clone());
     let card = shell.store.board_task(&task).cloned();
     let request = pending_request(shell, &task);
+    let seen = old.code.clone();
     let state = &mut shell.review.guided;
+    let known = state.open.as_ref().map(|open| open.documents.clone());
     let age = state.read_at.map(|at| at.elapsed());
     let moved = state.read_for != card;
     let due = age.is_none_or(|age| age >= LATE || (moved && age >= SOON));
@@ -81,17 +84,20 @@ pub fn follow(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     (state.reading, state.stale) = (true, false);
     state.ticket += 1;
     state.read_for = card;
+    if let Some(open) = state.open.as_mut() {
+        open.writing.asks();
+    }
     let ticket = state.ticket;
     let of = task.clone();
     let job = move |client: &dyn ServiceClient| -> ClientResult<Fresh> {
         let guide = client.review_guide(&execution, request.as_ref())?;
-        let documents = client.documents(&of).unwrap_or_default();
+        let documents = wait(|| client.documents(&of));
+        let moved = client.review_code(&execution);
+        let moved = moved.is_ok_and(|code| !same_code(&code, &seen));
         Ok(Fresh {
-            draft: draft(client, &of)?,
-            code: client.review_code(&execution).ok(),
-            documents: (documents.into_iter())
-                .map(|document| (document.name, document.version))
-                .collect(),
+            draft: wait(|| client.review_draft(&of))?,
+            review: moved.then(|| client.review_now(&of).ok()).flatten(),
+            documents: known_documents(known.as_ref(), documents)?,
             guide,
         })
     };
@@ -113,7 +119,19 @@ pub fn follow(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                     open.over = !open.sending;
                 }
             }
-            _ => plain(shell, &task),
+            // Not known yet: asked for again soon.
+            Err(ClientError::Loading) => {
+                shell.review.guided.read_at = Instant::now().checked_sub(LATE - SOON);
+            }
+            Ok(_) | Err(ClientError::NotFound(_) | ClientError::Unavailable(_)) => {
+                plain(shell, &task);
+            }
+            Err(error) => {
+                if shell.review.guided.plain.as_ref() != Some(&task) {
+                    shell.store.error = Some(error.into());
+                }
+                plain(shell, &task);
+            }
         }
         if shell.review.guided.stale {
             follow(shell, w, cx);
@@ -156,12 +174,18 @@ fn take(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let code = fresh.code.unwrap_or_else(|| old.code.clone());
+    if fresh.review.is_some() {
+        shell.review.show(fresh.review, cx);
+    }
+    // The revision that goes with an answer is the one of the changes on the screen, never one
+    // that was read apart from them.
+    let code = shell.review.review.as_ref().map(|review| &review.code);
+    let code = code.unwrap_or(&old.code).clone();
     shell.review.guided.plain = None;
     let choose = std::mem::take(&mut shell.review.guided.choose);
     let Some(open) = shell.review.guided.open.as_mut() else {
         let mut writing = Writing::open(&fresh.guide, fresh.draft);
-        writing.panel = choose.then_some(Panel::OpenPoints);
+        writing.panel = choose;
         shell.review.guided.open = Some(Guided {
             task: old.task.clone(),
             execution: old.execution.clone(),
@@ -183,13 +207,14 @@ fn take(
         shell.review.push(window, cx);
         return;
     };
-    let next = open.next.take().or(choose.then_some(Next::Choose));
+    let next = open.next.take().or(choose.map(|panel| Next::Choose {
+        closes: panel.closes(),
+    }));
     if open.guide.request != fresh.guide.request {
         // Another review of the same task: nothing seen for the last one counts.
-        open.notes.clear();
         open.diffs.clear();
         open.shown = None;
-        open.refused = None;
+        (open.refused, open.held) = (None, None);
         open.code = code.clone();
     }
     (open.over, open.documents) = (false, fresh.documents);
@@ -203,7 +228,7 @@ fn take(
             writing.read(fresh.draft);
         }
         match next {
-            Some(Next::Choose) => writing.panel = Some(Panel::OpenPoints),
+            Some(Next::Choose { closes }) => writing.panel = Some(Panel::OpenPoints { closes }),
             Some(Next::TakeOther) => writing.take_other(),
             Some(Next::KeepMine) => writing.keep_mine(),
             _ => {}
@@ -212,6 +237,8 @@ fn take(
     let Some(open) = shell.review.guided.open.as_mut() else {
         return;
     };
+    let writing = &open.writing;
+    (open.notes).retain(|point, _| writing.note(*point).is_some() || writing.is_sending(*point));
     match next {
         Some(Next::Look) => {
             open.code = code;

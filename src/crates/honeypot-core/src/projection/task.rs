@@ -303,9 +303,11 @@ impl TaskState {
 impl Projection for TaskState {
     type Event = TaskEvent;
     /// Version 10: the review by an agent. Version 11: the answers to the teams offered.
-    /// Version 12: the answers on their way to another agent, where a point comes from, and the
+    /// Version 12: an agent that comes late changes nothing to a point, and a question knows its
+    /// run.
+    /// Version 13: the answers on their way to another agent, where a point comes from, and the
     /// promise of a point meant for the review.
-    const STATE_VERSION: u32 = 12;
+    const STATE_VERSION: u32 = 13;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -591,6 +593,10 @@ impl Projection for TaskState {
                 note,
                 agent,
             } => {
+                let record = self.record.as_ref();
+                if record.is_some_and(|r| r.is_too_late(document, item, by)) {
+                    return;
+                }
                 if let Some(point) = self.point_named(document, item) {
                     point.update(ts, by, *status, note.as_ref(), agent.as_ref());
                 } else if let Some(record) = self.item_mut(document, item) {

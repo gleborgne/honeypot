@@ -12,6 +12,7 @@ use tokio::task::JoinHandle;
 
 use super::approvals::{Answer, Approval};
 use super::incoming::{Limits, Typing, Usage};
+use super::no_tools::NoTools;
 use super::turns::{Sent, Turn};
 use crate::json_rpc::{self, Incoming};
 use crate::{
@@ -30,6 +31,8 @@ pub(super) struct CodexSession {
     pub(super) reader_task: JoinHandle<()>,
     pub(super) child: SupervisedChild,
     pub(super) workdir: PathBuf,
+    /// Set when the session must have no built-in tool.
+    pub(super) no_tools: Option<NoTools>,
     /// Empty until the conversation is open.
     pub(super) thread_id: String,
     pub(super) next_id: u64,
@@ -88,6 +91,21 @@ impl CodexSession {
             request_id,
             tool,
             input,
+        });
+    }
+
+    /// A built-in tool shows up where there must be none: the process ends now.
+    pub(super) async fn end_for_tool(&mut self, tool: &str) {
+        self.writer = None;
+        json_rpc::end(&mut self.child, None).await;
+        self.closed = true;
+        self.turn = Turn::Idle;
+        self.unread.clear();
+        self.approvals.clear();
+        self.events.push_back(HarnessEvent::Error {
+            message: format!(
+                "codex used a tool this session must not have ({tool}): session ended"
+            ),
         });
     }
 

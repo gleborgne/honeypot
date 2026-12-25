@@ -186,6 +186,12 @@ impl Engine {
     pub async fn run_concierge(&self, run: ConciergeRun) -> ConciergeEnd {
         let services = Arc::clone(&self.services);
         let kind = run.agent.harness;
+        // It reads what others wrote: no tool may be left to it, whoever chose the harness.
+        if !kind.runs_concierge() {
+            return ConciergeEnd::not_run(ConciergeOutcome::HarnessError(format!(
+                "{kind} cannot work without built-in tools"
+            )));
+        }
         let Some(harness) = services.harnesses.get(kind) else {
             return ConciergeEnd::not_run(ConciergeOutcome::HarnessError(format!(
                 "no harness registered for {kind}"
@@ -533,6 +539,26 @@ mod tests {
         // It ran: what it used is unknown, not zero.
         assert_eq!(end.session, Some(SessionUse { tokens: None }));
         assert!(!layout.concierge_sessions().join("w1").exists());
+    }
+
+    #[tokio::test]
+    async fn a_harness_that_keeps_its_tools_never_starts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut harnesses = HarnessRegistry::new();
+        harnesses.register(HarnessKind::Antigravity, Arc::new(Hang));
+        let layout = DataLayout::new(tmp.path());
+        let engine = Engine::try_new(EngineConfig::new(layout, harnesses)).unwrap();
+        for work in [
+            ConciergeWork::Digest,
+            ConciergeWork::Job { background: true },
+        ] {
+            let mut run = run(Duration::from_millis(200));
+            run.agent.harness = HarnessKind::Antigravity;
+            run.work = work;
+            let end = engine.run_concierge(run).await;
+            assert!(matches!(end.outcome, ConciergeOutcome::HarnessError(_)));
+            assert_eq!(end.session, None);
+        }
     }
 
     #[tokio::test]

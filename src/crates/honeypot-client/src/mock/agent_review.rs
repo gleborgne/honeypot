@@ -27,7 +27,7 @@ use crate::points::{NewPoint, PointsClient};
 use crate::roles::{RoleView, RolesClient, RolesView};
 use crate::*;
 
-const TASK: &str = "t-intervenants";
+pub(super) const TASK: &str = "t-intervenants";
 const TITLE: &str = "Page des intervenants";
 const REQUEST: &str = "req-intervenants";
 const REPO: &str = "inwink-front";
@@ -481,6 +481,8 @@ impl State {
         card.activity = activity(6, 9, 9 * 60, 72);
         card.activity.execution = Some(exec_id(TASK));
         self.tasks.insert(0, card);
+        let logbook = super::logbook::reviewed(TASK);
+        self.logbooks.insert(id.clone(), logbook);
         let description = "Ajoute une page qui montre les intervenants, avec une recherche.";
         let criteria = CRITERIA.map(str::to_owned).to_vec();
         self.details
@@ -494,6 +496,7 @@ impl State {
             project_name: "Inwink Front".into(),
             step: StepId::from("relecture-humaine"),
             minutes_ago: 9,
+            asked_at: None,
             body: DecisionBody::DiffReview {
                 summary:
                     "La page montre les intervenants. La recherche marche par nom et par société."
@@ -653,5 +656,6 @@ impl RolesClient for MockClient {
     }
 }
 
+pub(super) mod code;
 #[cfg(test)]
 mod tests;

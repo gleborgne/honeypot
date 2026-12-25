@@ -468,6 +468,7 @@ mod tests {
             outcome: BatchOutcome::Ended,
             facts: BatchFacts::default(),
             last_words: None,
+            upto: Default::default(),
         };
         let group = SignedDuration::from_secs(60);
         let mut found = vec![batch(1, 10), batch(9, 100)];

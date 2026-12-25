@@ -2,7 +2,6 @@
 
 use gpui_kit::*;
 
-pub(super) use super::document_items::item_sign;
 use crate::app::Shell;
 use crate::screens::link_picker;
 use crate::screens::pickers::Place;

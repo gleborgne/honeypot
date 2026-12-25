@@ -493,7 +493,7 @@ impl ExecutionState {
     /// still.
     pub fn agent_wait(&self, id: &str) -> Option<AgentWait> {
         let track = self.agents.get(id)?;
-        if !track.status.is_live() || self.is_finished() {
+        if !track.status.is_live() {
             return None;
         }
         let wait = |reason, since| {

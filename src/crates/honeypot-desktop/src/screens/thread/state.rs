@@ -17,6 +17,7 @@ use super::git_actions::GitWork;
 use super::home_state::HomeData;
 use super::page_parts::agent_state;
 use super::reading::Reading;
+use super::team_state::TeamData;
 use super::terminal::Leave;
 use super::terminal_screen::TerminalScreen;
 use crate::app::Shell;
@@ -66,6 +67,8 @@ pub struct Page {
     pub(super) details_scroll: ScrollHandle,
     /// Home tab: what waits for the human, above what scrolls.
     pub(super) waiting_scroll: ScrollHandle,
+    /// Home tab: the report and the review, in place of the conversation.
+    pub(super) review_scroll: ScrollHandle,
     /// Home tab: the blocks of the last draw, to notice the new ones.
     pub(super) seen: usize,
 }
@@ -78,6 +81,7 @@ struct Work {
     explorer: Explorer,
     git: GitWork,
     home: HomeData,
+    team: TeamData,
 }
 
 pub struct ThreadState {
@@ -171,6 +175,7 @@ impl ThreadState {
                 page.paper.leave();
                 page.source.forget();
             }
+            left.team.leave();
             self.kept.insert(last, left);
         }
         self.ready = false;
@@ -222,6 +227,7 @@ impl ThreadState {
             work.explorer.forget_search();
             work.git.forget_form();
             work.home.forget_fields();
+            work.team.forget_fields();
             for page in work.pages.values_mut() {
                 page.message = None;
                 page.editing = None;
@@ -240,6 +246,18 @@ impl ThreadState {
 
     pub(super) fn home_of(&mut self, task: &TaskId) -> Option<&mut HomeData> {
         Some(&mut self.work_of(task)?.home)
+    }
+
+    pub(super) fn team(&self) -> &TeamData {
+        &self.work.team
+    }
+
+    pub(super) fn team_mut(&mut self) -> &mut TeamData {
+        &mut self.work.team
+    }
+
+    pub(super) fn team_of(&mut self, task: &TaskId) -> Option<&mut TeamData> {
+        Some(&mut self.work_of(task)?.team)
     }
 
     pub(super) fn git(&self) -> &GitWork {

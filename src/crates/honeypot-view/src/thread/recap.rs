@@ -1,7 +1,7 @@
 //! What a task leaves once nobody works on it: its summary, or the last words of its agents.
 
 use honeypot_client::api;
-use honeypot_client::board::{DocumentSummary, RunAgents, TaskThread};
+use honeypot_client::board::{BoardTask, DocumentSummary, RunAgents, TaskThread};
 use honeypot_core::projection::ThreadItem;
 use honeypot_i18n::{trf, trn};
 use jiff::Timestamp;
@@ -55,11 +55,10 @@ pub fn recap(
         _ => None,
     });
     let count = agents().count();
-    let items = &row.task.documents.items;
     let facts: Vec<String> = ended
         .into_iter()
         .chain((count > 0).then(|| trn("ui.thread.recap.agents", count)))
-        .chain((items.total > 0).then(|| handled_text(items)))
+        .chain(handled_items(&row.task))
         .collect();
     Some(Recap {
         facts: facts.join(" · "),
@@ -69,6 +68,13 @@ pub fn recap(
             _ => None,
         }),
     })
+}
+
+/// What was handled of the items of the documents. Not beside points, which are counted under it:
+/// two counts of "handled" would contradict each other.
+fn handled_items(task: &BoardTask) -> Option<String> {
+    let items = &task.documents.items;
+    (items.total > 0 && task.points.is_empty()).then(|| handled_text(items))
 }
 
 /// The text without its first title, which only repeats the one of the section.
@@ -139,6 +145,17 @@ mod tests {
         let recap = of(row).unwrap();
         assert_eq!(recap.document.as_deref(), Some("summary"));
         assert!(!recap.facts.is_empty());
+    }
+
+    #[test]
+    fn the_items_of_the_documents_are_not_counted_beside_the_points() {
+        let mut tasks = MockClient::new().board().unwrap().into_iter();
+        let mut task = tasks
+            .find(|t| t.documents.items.total > 0 && !t.points.is_empty())
+            .unwrap();
+        assert_eq!(handled_items(&task), None);
+        task.points.clear();
+        assert!(handled_items(&task).is_some());
     }
 
     #[test]

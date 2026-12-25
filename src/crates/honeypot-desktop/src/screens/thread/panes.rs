@@ -4,7 +4,7 @@ use gpui_kit::*;
 
 use super::{
     agent, agent_search, document_page, file_editor, file_page, home, open_tab, reload, tab_bar,
-    terminal, terminal_screen,
+    team_page, terminal, terminal_screen,
 };
 use crate::app::{Shell, primary};
 use crate::screens::{machine_notice, points};
@@ -63,6 +63,7 @@ pub(super) fn tab_id(tab: &Tab) -> SharedString {
     match tab {
         Tab::Home => "page-home".into(),
         Tab::Points => "page-points".into(),
+        Tab::Team => "page-team".into(),
         Tab::Agent(agent) => format!("page-agent-{}-{}", agent.execution, agent.agent).into(),
         Tab::Document(name) => format!("page-document-{name}").into(),
         Tab::File { place, path } => format!("page-file-{place}-{path}").into(),
@@ -124,6 +125,7 @@ fn pane_view(
     let page = match &tab {
         Tab::Home => home::render(shell, row, width, window, cx),
         Tab::Points => points::page(shell, &row.task.id, width, window, cx),
+        Tab::Team => team_page::tab(shell, width, window, cx),
         Tab::Agent(agent) => agent::render(shell, row, agent, window, cx),
         Tab::Document(name) => document_page::document(shell, row, name, width, window, cx),
         Tab::File { place, path } => {

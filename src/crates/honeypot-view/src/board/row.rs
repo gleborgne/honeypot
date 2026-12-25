@@ -7,8 +7,11 @@ use super::groups::Turn;
 use super::progress::progress;
 use super::scene::{holds, somebody_works};
 use super::{Group, Row, Scene, Tone, decision_text};
+use crate::agent_review;
+use crate::agent_review::Standing;
 use crate::decision_queue::requests_of;
 use crate::request_summary::irreversible;
+use crate::team::team_sentence;
 use crate::viewmodel::{self, TaskState};
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody, api};
@@ -31,7 +34,11 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
         false => TaskState::of_status(task.status, waiting_slot.is_some()),
     };
     let asked: Vec<&Decision> = inbox.iter().filter(|d| d.task == task.id).collect();
-    let yours = requests_of(&task.id, inbox, now);
+    let mut yours = requests_of(&task.id, inbox, now);
+    // While an agent reviews the work, nobody waits for the human to read it.
+    if agent_review::is_reviewing(task) {
+        yours.retain(|d| !matches!(d.body, DecisionBody::DiffReview { .. }));
+    }
     let your_turn = yours
         .first()
         .filter(|first| turn == Turn::Asked || holds(task, first));
@@ -44,6 +51,7 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
         .and_then(|c| c.activity.reason.clone())
         .filter(|r| !r.trim().is_empty());
     let finished = matches!(task.column, KanbanColumn::Done | KanbanColumn::Cancelled);
+    let reviewed = agent_review::told(task, yours.first().copied());
 
     let (group, sentence, tone) = if task.closed_at.is_some() {
         (Group::Closed, tr("ui.board.say.closed"), Tone::Plain)
@@ -55,7 +63,15 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
             }
             _ => Tone::Plain,
         };
-        (Group::YourTurn, decision_text(first), tone)
+        let said = team_sentence(task, first).or(reviewed.map(|(_, phrase)| phrase));
+        let said = said.unwrap_or_else(|| decision_text(first));
+        (Group::YourTurn, said, tone)
+    } else if let Some((standing, phrase)) = reviewed.filter(|_| !finished) {
+        let group = match standing {
+            Standing::Running => Group::Moving,
+            _ => Group::YourTurn,
+        };
+        (group, phrase, Tone::Plain)
     } else if finished {
         let group = if task.updated_at >= day {
             Group::DoneToday
@@ -109,7 +125,7 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
             "ui.board.at",
             &[("time", viewmodel::local_clock(task.updated_at))],
         ),
-        Group::YourTurn if your_turn.is_some() => viewmodel::format_duration(yours[0].minutes_ago),
+        Group::YourTurn if your_turn.is_some() => span(yours[0].asked(now), now),
         Group::Closed => span(task.closed_at.unwrap_or(task.updated_at), now),
         Group::Moving => span(started.unwrap_or(task.created_at), now),
         // Nothing runs: a bare "24 s" would read as a stopwatch. Say when it was last written.

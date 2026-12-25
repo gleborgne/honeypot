@@ -42,8 +42,8 @@ pub use lanes::{
     lane_status_text,
 };
 pub use lifecycle::{
-    PrimaryAction, can_cancel_execution, can_cancel_step, can_edit_task, is_live, primary_action,
-    reason_keys, resumable,
+    PrimaryAction, can_cancel_execution, can_cancel_step, can_edit_task, can_start, is_live,
+    primary_action, reason_keys, resumable,
 };
 pub use log::{LogFilter, LogRow, filter_log, log_kind_color, log_kind_key, log_row, log_to_text};
 pub use permissions::{

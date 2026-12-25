@@ -125,7 +125,7 @@ pub fn open(
     let words = words(&subject, asks);
     let field = Field::new(&words.text, &words.placeholder, (1, 8), save, window, cx);
     field.focus(window, cx);
-    let before = field.written(cx).text;
+    let before = field.text(cx);
     shell.points.form = Some(Form {
         task: task.clone(),
         key,

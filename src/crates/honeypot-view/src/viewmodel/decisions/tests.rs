@@ -94,6 +94,7 @@ fn question(task: &str, minutes_ago: u32) -> Decision {
         project_name: "HoneyPot".into(),
         step: "s".into(),
         minutes_ago,
+        asked_at: None,
         body: DecisionBody::Question {
             text: String::new(),
             options: vec![],

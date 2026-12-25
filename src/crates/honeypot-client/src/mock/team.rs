@@ -21,7 +21,10 @@ use crate::board::TaskAgent;
 use crate::team::{TeamAnswer, TeamClient, WhichVersions};
 use crate::{ClientError, ClientResult, TaskCard};
 
-const TASK: &str = "t-intervenants";
+mod story;
+mod talk;
+
+pub(super) const TASK: &str = "t-intervenants";
 const LEAD: &str = "lead-1";
 const SCREEN: &str = "dev-2";
 const SERVICE: &str = "dev-3";
@@ -106,6 +109,8 @@ pub(super) struct Demo {
     /// The file to unite was opened, then found with its marks once.
     opened: bool,
     checked: bool,
+    /// Counts what the human did: what was to come next may not come any more.
+    turn: u32,
 }
 
 impl Demo {
@@ -116,6 +121,7 @@ impl Demo {
             view: team.then(|| view(case)),
             opened: false,
             checked: false,
+            turn: 0,
         }
     }
 
@@ -190,14 +196,24 @@ fn proposal() -> TeamProposal {
                 "Écran",
                 "sonnet",
                 &[
-                    (2, "Écran"),
+                    (2, "Liste"),
                     (3, "Recherche"),
                     (5, "Fiche d'un intervenant"),
                 ],
                 &[FILE, "src/Card.tsx"],
             ),
-            part("Service", "sonnet", &[(1, "Service")], &["api/speakers.cs"]),
-            part("Textes", "haiku", &[(4, "Textes")], &["fr.json", "en.json"]),
+            part(
+                "Service",
+                "sonnet",
+                &[(1, "Lecture et tri des intervenants")],
+                &["api/speakers.cs"],
+            ),
+            part(
+                "Textes",
+                "haiku",
+                &[(4, "Textes en français et en anglais")],
+                &["fr.json", "en.json"],
+            ),
         ],
         fallbacks: Vec::new(),
         cost: None,
@@ -466,6 +482,13 @@ fn side(agent: &str, label: &str, said: &str, text: &str, added: &[(u32, u32)]) 
 }
 
 impl State {
+    /// The agents of the run, when it is the one of the team.
+    pub(super) fn team_run(&self, run: &ExecutionId) -> Option<Vec<TaskAgent>> {
+        let view = self.team.as_ref()?.view.as_ref();
+        let view = view.filter(|view| view.execution == *run)?;
+        Some(view.agents.iter().map(task_agent).collect())
+    }
+
     /// The agents of the card, when it is the one of the team.
     pub(super) fn team_agents(&self, card: &TaskCard) -> Option<Vec<TaskAgent>> {
         self.team.as_ref()?.agents(card)
@@ -474,15 +497,6 @@ impl State {
     fn team_of(&mut self, task: &TaskId) -> ClientResult<&mut Demo> {
         let demo = self.team.as_mut().filter(|_| is_story(task));
         demo.ok_or_else(|| ClientError::NotFound("team".into()))
-    }
-
-    /// The task goes on, or waits for the human.
-    fn team_task_is(&mut self, status: ExecutionStatus) {
-        let cards = self.tasks.iter_mut();
-        cards
-            .filter(|card| is_story(&card.id))
-            .for_each(|card| card.status = Some(status));
-        self.changed();
     }
 }
 
@@ -497,6 +511,16 @@ impl MockClient {
         card.activity.execution = Some(exec_id(TASK));
         state.tasks.insert(0, card);
         state.team = Some(Demo::of(case));
+        if case != MockTeam::NoTeam {
+            state.board.add_document(TASK.into(), talk::plan_document());
+        }
+        let talks = talk::talks();
+        let theirs = |id: &String| talks.iter().any(|(agent, _)| agent == id);
+        state.agent_chats.retain(|(id, _)| !theirs(id));
+        state.agent_chats.extend(talks);
+        // Nothing but the team stops this task.
+        state.claude_paused = false;
+        state.team_task_is(case.status());
         drop(state);
         self
     }
@@ -532,6 +556,10 @@ impl TeamClient for MockClient {
             team.view = Some(view);
         }
         state.team_task_is(ExecutionStatus::Running);
+        drop(state);
+        if answer.start {
+            self.after_start();
+        }
         Ok(exec_id(TASK))
     }
 
@@ -559,20 +587,14 @@ impl TeamClient for MockClient {
             Timestamp::now(),
         );
         if choice == TeamChoice::Restart {
-            member.status = AgentRunStatus::Running;
-            if let Some(last) = member.spans.last_mut() {
-                last.to = Some(Timestamp::now());
-            }
-            member.spans.push(LaneSpan {
-                state: LaneState::Working,
-                from: Timestamp::now(),
-                to: None,
-            });
+            story::works_again(member);
         }
         if let Some(view) = &mut team.view {
             view.without_supervisor |= leads && choice == TeamChoice::WithoutIt;
         }
         state.team_task_is(ExecutionStatus::Running);
+        drop(state);
+        self.after_choice(leads, choice);
         Ok(())
     }
 
@@ -664,121 +686,21 @@ impl TeamClient for MockClient {
         let alone = found.alone;
         if let Some(view) = &mut team.view {
             view.over |= alone;
+            // It asked: with the answer, it unites the versions.
+            let leads = view.agents.iter_mut().filter(|m| m.leads && !alone);
+            leads.for_each(story::works_again);
         }
         state.team_task_is(match alone {
             true => ExecutionStatus::WaitingReview,
             false => ExecutionStatus::Running,
         });
+        drop(state);
+        if !alone {
+            self.after_versions();
+        }
         Ok(None)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ServiceClient;
-    use crate::board::BoardClient;
-    use crate::team::PartModel;
-
-    fn story() -> TaskId {
-        TASK.into()
-    }
-
-    #[test]
-    fn every_scene_has_its_task() {
-        let scenes = [
-            ("team-proposal", false),
-            ("team", true),
-            ("team-failed", true),
-            ("team-supervisor", true),
-            ("team-versions", true),
-            ("team-alone", true),
-            ("team-over", true),
-            ("team-none", false),
-        ];
-        for (name, team) in scenes {
-            let case = MockTeam::of_screen(name).expect(name);
-            let client = MockClient::new().with_team(case);
-            let view = client.team(&story(), None).unwrap();
-            assert_eq!(view.is_some(), team, "{name}");
-            let offered = client.team_proposal(&story()).unwrap();
-            let glance = client.board_task(&story()).unwrap().glance;
-            assert_eq!(
-                glance.team_offered,
-                offered.map(|o| o.parts.len() as u32),
-                "{name}"
-            );
-            let runs = client.task_agents(&story()).unwrap();
-            assert_eq!(runs[0].agents.len(), if team { 4 } else { 1 }, "{name}");
-        }
-        assert_eq!(MockTeam::of_screen("team-nope"), None);
-        // The other demos have no team.
-        let other = MockClient::new();
-        assert_eq!(other.team(&story(), None).unwrap(), None);
-    }
-
-    #[test]
-    fn a_team_starts_with_the_models_that_were_picked() {
-        let client = MockClient::new().with_team(MockTeam::Proposal);
-        let answer = TeamAnswer {
-            start: true,
-            version: Some(1),
-            parts: vec![PartModel {
-                id: "1".into(),
-                model: "opus".into(),
-            }],
-        };
-        client.answer_team(&story(), &answer).unwrap();
-        let view = client.team(&story(), None).unwrap().unwrap();
-        assert_eq!(view.agents[2].agent.model.as_deref(), Some("opus"));
-        assert_eq!(client.team_proposal(&story()).unwrap(), None);
-        let again = client.answer_team(&story(), &answer).unwrap_err();
-        assert_eq!(again, refused("no_team_proposal"));
-    }
-
-    #[test]
-    fn an_agent_that_failed_is_settled_once() {
-        let client = MockClient::new().with_team(MockTeam::Failed);
-        let run = exec_id(TASK);
-        let choose = |choice| client.choose_for_agent(&story(), &run, SERVICE, choice);
-        choose(TeamChoice::LetSupervisor).unwrap();
-        assert_eq!(
-            choose(TeamChoice::Restart).unwrap_err(),
-            refused("agent_not_down")
-        );
-        let stopped = MockClient::new().with_team(MockTeam::SupervisorStopped);
-        stopped.restart_supervisor(&story(), &run).unwrap();
-        let view = stopped.team(&story(), None).unwrap().unwrap();
-        assert_eq!(view.agents[0].status, AgentRunStatus::Running);
-        let cards = stopped.kanban().unwrap();
-        assert_eq!(cards[0].status, Some(ExecutionStatus::Running));
-    }
-
-    #[test]
-    fn the_human_unites_only_when_nobody_leads() {
-        let request = RequestId::from(VERSIONS);
-        let which = WhichVersions::Request(request.clone());
-        let client = MockClient::new().with_team(MockTeam::TwoVersions);
-        let settle = |action| client.settle_versions(&story(), &request, &action);
-        assert!(client.versions(&story(), &which).unwrap().can_say);
-        assert_eq!(
-            settle(VersionAction::Unite).unwrap_err(),
-            refused("supervisor_unites")
-        );
-        settle(VersionAction::Left).unwrap();
-        let view = client.versions(&story(), &which).unwrap();
-        assert!(!view.can_choose);
-        assert_eq!(view.choice, Some(VersionChoice::Left));
-
-        let client = MockClient::new().with_team(MockTeam::Alone);
-        let settle = |action| client.settle_versions(&story(), &request, &action);
-        assert!(client.versions(&story(), &which).unwrap().can_unite);
-        let early = settle(VersionAction::United).unwrap_err();
-        assert_eq!(early, refused("nothing_to_unite"));
-        assert!(settle(VersionAction::Unite).unwrap().is_some());
-        let marks = settle(VersionAction::United).unwrap_err();
-        assert_eq!(marks, refused("versions_not_united"));
-        assert_eq!(settle(VersionAction::United).unwrap(), None);
-        assert!(client.team(&story(), None).unwrap().unwrap().over);
-    }
-}
+mod tests;

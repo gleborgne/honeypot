@@ -38,6 +38,26 @@ fn each_mockup_has_its_scene() {
     assert_eq!(MockAgentReview::of_screen("home"), None);
 }
 
+/// A click on a remark opens its place: the changes of the task hold every one of them.
+#[test]
+fn the_changes_hold_the_place_of_each_remark() {
+    let client = scene("agent-review-done");
+    let view = client.review(&TASK.into()).unwrap();
+    assert_eq!(view.diff.files.len(), 12);
+    assert_eq!(view.criteria.len(), CRITERIA.len());
+    for remark in task_of(&client).agent_review.unwrap().remarks {
+        let place = remark.place.unwrap();
+        let line = place.lines.unwrap().start;
+        let file = view.diff.files.iter().find(|f| f.path == place.path);
+        let added = |l: &DiffLine| l.new_no == Some(line) && l.kind == DiffKind::Added;
+        assert!(
+            file.unwrap().lines.iter().any(added),
+            "{}:{line}",
+            place.path
+        );
+    }
+}
+
 #[test]
 fn the_task_advances_while_the_reviewer_reads() {
     let client = scene("agent-review-running");

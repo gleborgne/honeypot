@@ -58,6 +58,27 @@ fn one_open_point_asks_for_one_of_three_choices() {
 }
 
 #[test]
+fn approve_and_close_says_which_choices_close_the_task() {
+    let mut shown = Shown::new(MockGuide::Approve);
+    shown.writing.panel = Some(Panel::OpenPoints { closes: true });
+    let [fr, en] = ask(&shown);
+    let details = |panel: &OpenPointsPanel| -> Vec<String> {
+        panel.choices.iter().map(|c| c.detail.clone()).collect()
+    };
+    assert_eq!(
+        details(&fr),
+        [
+            "La tâche continue, avec ce seul point",
+            "Approuve celle-ci et garde le point à part, puis la tâche est fermée",
+            "Le point est écarté, avec ce choix écrit, puis la tâche est fermée",
+        ]
+    );
+    assert!(details(&en)[2].ends_with(", then the task is closed"));
+    shown.writing.panel = Some(Panel::OpenPoints { closes: false });
+    assert!(!details(&ask(&shown)[0])[1].contains("fermée"));
+}
+
+#[test]
 fn several_open_points_take_one_choice_together() {
     let mut shown = Shown::new(MockGuide::First);
     shown.narrow = true;

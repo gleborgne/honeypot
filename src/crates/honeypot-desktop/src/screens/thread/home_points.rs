@@ -6,7 +6,6 @@ use honeypot_core::projection::PointView;
 use honeypot_core::{AgentRef, ItemStatus};
 use jiff::Timestamp;
 
-use super::documents::item_sign;
 use super::side_rows::{self, Said};
 use crate::app::Shell;
 use crate::screens::points;
@@ -81,7 +80,7 @@ pub(super) fn show(
 }
 
 fn row(shell: &Shell, task: &BoardTask, point: &PointView, cx: &mut Context<Shell>) -> Div {
-    let (sign, color) = item_sign(point.item.status);
+    let sign = points::state_sign(("home-point-doing", point.id), point.state);
     let said = Said {
         title: format!("{}. {}", point.number, excerpt(&point.item.title)).into(),
         when: model::state_word(point.state).into(),
@@ -90,7 +89,7 @@ fn row(shell: &Shell, task: &BoardTask, point: &PointView, cx: &mut Context<Shel
     let (id, key) = (task.id.clone(), PointKey::Shared(point.id));
     let head = side_rows::opening(
         SharedString::from(format!("point-{}", point.id)),
-        icon_colored(sign, ICON, color),
+        sign,
         said,
         cx,
         move |shell, window, cx| points::show(shell, &id, Some(key.clone()), window, cx),

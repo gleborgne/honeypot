@@ -15,6 +15,9 @@ pub enum Tab {
     Home,
     /// The points the human noted on it.
     Points,
+    /// What the team did. There as long as the team is over ([`Tabs::with_team`]): the human
+    /// does not open nor close it.
+    Team,
     Agent(AgentRef),
     /// A document of the task, by name.
     Document(String),
@@ -156,8 +159,28 @@ impl Tabs {
         pane.on = Some(pane.tabs.len() - 1);
     }
 
+    /// Puts the tab of the team first, or takes it away. It does not come to the front by
+    /// itself.
+    pub fn with_team(&mut self, there: bool) {
+        match (self.find(&Tab::Team), there) {
+            (None, true) => {
+                let first = &mut self.panes[0];
+                first.tabs.insert(0, Tab::Team);
+                first.on = first.on.map(|ix| ix + 1);
+            }
+            (Some(_), false) => self.remove(&Tab::Team),
+            _ => {}
+        }
+    }
+
     /// Closes `tab`; its left neighbour takes its place. A side pane left empty goes away.
     pub fn close(&mut self, tab: &Tab) {
+        if *tab != Tab::Team {
+            self.remove(tab);
+        }
+    }
+
+    fn remove(&mut self, tab: &Tab) {
         let Some((pane, ix)) = self.find(tab) else {
             return;
         };
@@ -199,7 +222,7 @@ impl Tabs {
             return;
         }
         let tab = self.panes[pane].active().clone();
-        self.close(&tab);
+        self.remove(&tab);
         self.panes.push(Pane {
             tabs: vec![tab],
             on: Some(0),
@@ -358,6 +381,23 @@ mod tests {
         tabs.close(&doc("c"));
         assert_eq!(names(&tabs), [["a"], ["d"], ["b"]]);
         assert_eq!(tabs.columns(), [vec![0], vec![1, 2]]);
+    }
+
+    #[test]
+    fn the_team_has_the_first_tab_and_no_cross() {
+        let mut tabs = Tabs::default();
+        tabs.show(doc("a"));
+        tabs.with_team(true);
+        tabs.with_team(true);
+        assert_eq!(names(&tabs), [["?", "a"]]);
+        assert_eq!(tabs.active(), &doc("a"), "it does not come to the front");
+        tabs.close(&Tab::Team);
+        assert_eq!(names(&tabs), [["?", "a"]]);
+        tabs.show(Tab::Team);
+        tabs.split(0);
+        assert_eq!(names(&tabs), [["a"], ["?"]]);
+        tabs.with_team(false);
+        assert_eq!(names(&tabs), [["a"]]);
     }
 
     #[test]

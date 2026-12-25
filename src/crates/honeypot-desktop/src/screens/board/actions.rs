@@ -11,6 +11,7 @@ use honeypot_client::{Decision, DecisionBody, TaskCard};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_view::board::Row;
+use honeypot_view::team::team_sentence;
 use honeypot_view::viewmodel::{Choice, TaskState, decision_choices};
 
 /// The longest option of a question that still fits a button of a card.
@@ -174,6 +175,10 @@ fn to_request(
     cut: bool,
     cx: &mut Context<Shell>,
 ) -> (Vec<AnyElement>, bool) {
+    // Its choices need more than a card says.
+    if team_sentence(&row.task, decision).is_some() {
+        return (vec![write_answer(row, cut, cx)], !cut);
+    }
     let mut answers = |choices: Vec<(SharedString, Choice)>| {
         let choices = choices.into_iter().enumerate();
         let buttons =

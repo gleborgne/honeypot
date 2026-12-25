@@ -1,6 +1,7 @@
 //! What two devices write in the same review.
 
 use super::*;
+use honeypot_client::ClientError;
 use honeypot_client::points::DraftSaved;
 use honeypot_core::ReviewDraft;
 
@@ -71,6 +72,69 @@ fn two_versions_wait_for_the_human() {
 }
 
 #[test]
+fn a_draft_the_service_refuses_is_said_and_not_sent_again_all_by_itself() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.writing.message = "trop long".into();
+    let draft = shown.writing.to_save().unwrap();
+    let refusal = ClientError::Api {
+        code: "invalid".into(),
+        message: "Too long.".into(),
+    };
+    shown.writing.not_saved(draft, refusal);
+    assert_eq!(shown.writing.to_save(), None);
+    assert!(shown.writing.is_unfinished());
+    let [fr, en] = shown.both(|review| review.writing.failure().unwrap());
+    assert!(
+        (fr.text).starts_with("Ta relecture n'est pas enregistrée."),
+        "{}",
+        fr.text
+    );
+    assert!(en.text.contains("invalid request"), "{}", en.text);
+    // Reading again does not help; the human does.
+    let known = shown.client.review_draft(&shown.task).unwrap();
+    shown.writing.read(known);
+    assert_eq!(shown.writing.to_save(), None);
+    shown.writing.save_again();
+    assert!(shown.writing.to_save().is_some());
+
+    let draft = shown.writing.to_save().unwrap();
+    let refusal = ClientError::Api {
+        code: "invalid".into(),
+        message: "Too long.".into(),
+    };
+    shown.writing.not_saved(draft, refusal);
+    shown.writing.message = "court".into();
+    assert_eq!(shown.writing.failure(), None);
+    save(&mut shown);
+    assert!(!shown.writing.is_unfinished());
+}
+
+#[test]
+fn a_draft_the_service_did_not_get_leaves_at_the_next_read() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.writing.message = "du PC".into();
+    let draft = shown.writing.to_save().unwrap();
+    let lost = ClientError::Unavailable("down".into());
+    shown.writing.not_saved(draft, lost);
+    assert!(shown.writing.failure().is_some());
+    assert_eq!(shown.writing.to_save(), None, "not in a loop");
+    let known = shown.client.review_draft(&shown.task).unwrap();
+    shown.writing.read(known);
+    assert_eq!(shown.writing.failure(), None);
+    save(&mut shown);
+    assert!(shown.writing.is_saved());
+}
+
+#[test]
+fn a_review_only_looked_at_is_not_begun() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.writing = Writing::open(&shown.guide, ReviewDraft::default());
+    assert!(!shown.writing.is_begun());
+    shown.writing.message = "Autre chose".into();
+    assert!(shown.writing.is_begun());
+}
+
+#[test]
 fn an_answer_refused_for_the_draft_still_lets_the_human_keep_theirs() {
     let mut shown = Shown::new(MockGuide::Corrections);
     let mine = shown.writing.message.clone();
@@ -110,6 +174,26 @@ fn an_opinion_on_its_way_survives_a_read_of_the_review() {
     let review = shown.review();
     let request = review.request(12).unwrap();
     assert_eq!(review.state(request), RequestState::Good);
+}
+
+#[test]
+fn a_read_that_was_on_its_way_does_not_take_an_opinion_back() {
+    let mut shown = Shown::new(MockGuide::First);
+    let before = shown.guide.clone();
+    shown.writing.asks();
+    let judgement = shown.writing.good(12, None);
+    { shown.client.judge_point(&shown.task, 12, &judgement) }.unwrap();
+    shown.writing.judgement_in(12);
+    shown.writing.settle(&before);
+    let state = |shown: &Shown| {
+        let review = shown.review();
+        review.state(review.request(12).unwrap())
+    };
+    assert_eq!(state(&shown), RequestState::Good);
+    // The next one was asked for after the answer: it is the one that is right.
+    shown.writing.asks();
+    shown.writing.settle(&before);
+    assert_eq!(state(&shown), RequestState::ToCheck);
 }
 
 #[test]

@@ -482,16 +482,7 @@ resumed:
     run.f.engine.shut_down().await;
     drop(handle);
 
-    // Another service opens the same folder.
-    let mut harnesses = honeypot_engine::HarnessRegistry::new();
-    harnesses.register_bridged(
-        honeypot_core::HarnessKind::Fake,
-        std::sync::Arc::new(run.f.router.clone()),
-    );
-    let engine = honeypot_engine::Engine::new(honeypot_engine::EngineConfig::new(
-        run.f.layout.clone(),
-        harnesses,
-    ));
+    let engine = run.f.engine_again();
     let folder = run.f.folder_of(&run.id);
     engine.recover_interrupted(&folder).unwrap();
     let left = engine
@@ -520,6 +511,61 @@ resumed:
         .filter(|e| matches!(e.event, ExecutionEvent::HumanMessage { .. }))
         .count();
     assert_eq!(written, 1);
+}
+
+/// On one thread: the agents of the run are not registered again when the human takes the
+/// message back.
+#[tokio::test]
+async fn a_message_taken_back_while_the_run_comes_back_is_never_read() {
+    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
+    f.router.script(
+        "dev",
+        "
+turns:
+  - { events: [{ type: message, text: First. }], hang: true }
+resumed:
+  - events: [{ type: message, text: Again. }]
+  - events: [{ type: message, text: Again. }]
+",
+    );
+    let handle = f.start("solo", WorkspaceMode::Worktree);
+    let id = handle.id().clone();
+    let run = Run { f, id };
+    run.said(AGENT, "First.", 1).await;
+    run.f.engine.shut_down().await;
+    drop(handle);
+
+    let engine = &run.f.engine_again();
+    let folder = run.f.folder_of(&run.id);
+    engine.recover_interrupted(&folder).unwrap();
+    let mut ids = Vec::new();
+    for text in ["Take me back.", "Keep me."] {
+        match engine.leave_message(&run.id, &folder, AGENT, &text.into()) {
+            Ok(Left::ForResume(sent)) => ids.push(sent.id),
+            other => panic!("{other:?}"),
+        }
+    }
+    let handle = engine
+        .resume_interrupted(
+            &run.f.project(),
+            &run.id,
+            &folder,
+            TaskSpec::new("Add a greeting"),
+        )
+        .unwrap();
+    assert!(engine.agents(&run.id).is_empty());
+    let take_back = || engine.take_back_message(&run.id, &folder, AGENT, &ids[0]);
+    assert!(take_back().unwrap());
+    assert!(!take_back().unwrap());
+    assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+    let sessions = run.f.router.sessions_of("dev");
+    let said = sessions[1..]
+        .iter()
+        .flat_map(|s| s.prompts.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(said.matches("Keep me.").count(), 1, "{said}");
+    assert!(!said.contains("Take me back."), "{said}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

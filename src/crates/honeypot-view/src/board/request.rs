@@ -4,6 +4,7 @@ use jiff::Timestamp;
 
 use super::row::first_line;
 use crate::request_summary::permission_sentence;
+use crate::team::team_ask;
 use crate::viewmodel;
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_i18n::{tr, trf, trn};
@@ -21,6 +22,9 @@ pub fn needs_you(decision: &Decision, now: Timestamp) -> bool {
 
 /// What the human reads on the card of a request.
 pub fn decision_text(decision: &Decision) -> String {
+    if let Some(ask) = team_ask(&decision.body) {
+        return ask.sentence();
+    }
     let text: String = match &decision.body {
         DecisionBody::Permission {
             agent,

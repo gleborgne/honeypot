@@ -1,5 +1,6 @@
 //! Which commands are checks: those the project declares, then a short list of test runners.
 
+use super::label::labels;
 use super::shell::{Command, Link, Shell, split};
 use super::{Exit, Printed, Runner, SeenCheck};
 use crate::projection::TestSource;
@@ -72,7 +73,7 @@ pub(super) fn recognise(line: &str, shell: Shell, declared: &[(&str, &str)]) -> 
         .collect();
     let at: Vec<usize> = found.iter().map(|(at, _)| *at).collect();
     let runners: Vec<Runner> = found.iter().map(|(_, runner)| *runner).collect();
-    let name = at
+    let whole = at
         .iter()
         .map(|at| steps[*at].join(" "))
         .collect::<Vec<_>>()
@@ -84,10 +85,10 @@ pub(super) fn recognise(line: &str, shell: Shell, declared: &[(&str, &str)]) -> 
         .find_map(|c| folder_of(&program_of(&c.words)));
     Some(SeenCheck {
         key: match folder {
-            Some(folder) => format!("{name} @{folder}"),
-            None => name.clone(),
+            Some(folder) => format!("{whole} @{folder}"),
+            None => whole,
         },
-        name,
+        name: labels(at.iter().map(|at| steps[*at].as_slice())),
         source: TestSource::Recognised,
         is_test: true,
         runner: single(&runners).unwrap_or(Runner::Any),
@@ -182,7 +183,7 @@ fn unwrapped(line: &str, shell: Shell) -> Option<Vec<Command>> {
 }
 
 /// A command from its program on: no variable before it, no launcher, no path or extension.
-fn program_of(words: &[String]) -> Vec<String> {
+pub(super) fn program_of(words: &[String]) -> Vec<String> {
     let mut rest = words;
     loop {
         let Some(first) = rest.first() else {
@@ -209,7 +210,7 @@ fn program_of(words: &[String]) -> Vec<String> {
     }
 }
 
-fn base_name(word: &str) -> String {
+pub(super) fn base_name(word: &str) -> String {
     if word.starts_with('$') || is_assignment(word) {
         return word.to_owned();
     }

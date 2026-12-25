@@ -16,6 +16,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::agent_review;
 use honeypot_view::viewmodel::{self, Always, Choice, DecisionKind};
 
 mod hiding;
@@ -407,12 +408,13 @@ pub fn decision_body(
             .flex()
             .flex_col()
             .gap_2()
-            .children(review_notice(decision))
+            .children(review_notice(shell, decision))
             .child(selectable(
                 format!("diff-summary-{}", decision.id),
                 summary.clone(),
             ))
-            .child(muted(trn("ui.inbox.diff.files", files)))
+            // The service does not count them for a decision: 0 is "not known".
+            .children((*files > 0).then(|| muted(trn("ui.inbox.diff.files", *files))))
             .child(choice_row(shell, decision, None, cx)),
         DecisionBody::StepFailure { agent, error } => {
             // No empty line above the error when the agent is unknown.
@@ -515,9 +517,9 @@ fn ends_run(decision: &Decision) -> bool {
 }
 
 /// What the reviewer agent found, or that no agent reviewed; nothing after an approval.
-pub fn review_notice(decision: &Decision) -> Option<Div> {
+pub fn review_notice(shell: &Shell, decision: &Decision) -> Option<Div> {
     let rule = viewmodel::quick_review_of(&decision.body)?;
-    let notice = rule.notice()?;
+    let notice = agent_review::notice(shell.store.board_task(&decision.task), decision)?;
     Some(if rule.is_blocked() {
         div()
             .flex()
@@ -690,6 +692,7 @@ mod tests {
             project_name: String::new(),
             step: "s1".into(),
             minutes_ago: 3,
+            asked_at: None,
             body,
             overdue: false,
             concierge_until: None,

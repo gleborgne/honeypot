@@ -22,6 +22,7 @@ mod deciding;
 mod moving;
 mod refusing;
 mod request;
+mod shown;
 mod writing;
 
 /// A review of the demo on the screen.
@@ -91,6 +92,7 @@ impl Shown {
 
     /// Reads all of it again, as after an event of the service.
     fn read_again(&mut self) {
+        self.writing.asks();
         self.guide = self.client.review_guide(&self.run, None).unwrap();
         self.card = self.client.board_task(&self.task).unwrap();
         self.writing.settle(&self.guide);

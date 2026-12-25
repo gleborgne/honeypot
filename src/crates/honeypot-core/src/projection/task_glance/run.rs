@@ -59,7 +59,8 @@ impl RunGlance {
 
     pub fn of(execution: &ExecutionId, state: &ExecutionState) -> Self {
         let label = |id: &str| state.agents.get(id).and_then(|a| a.label.clone());
-        let over = state.is_finished() || state.agents.values().all(|a| !a.status.is_live());
+        // One may talk again after the end of its run.
+        let over = state.agents.values().all(|a| !a.status.is_live());
         let agents = state
             .agents
             .iter()

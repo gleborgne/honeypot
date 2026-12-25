@@ -11,7 +11,7 @@ use super::home_state::{Part, Told};
 use super::page_parts::step_rows;
 use super::side_rows::{self, Said};
 use super::spoken::spoken;
-use super::{drawers, home_documents, home_points, logbook, open_tab};
+use super::{drawers, home_documents, home_points, logbook, open_tab, show_review};
 use crate::app::Shell;
 use crate::screens::{cut_notice, machine_notice};
 use honeypot_ui::components::*;
@@ -215,13 +215,16 @@ fn working(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
                 ..Said::default()
             };
             let id = &agent.agent;
-            let tab = Tab::Agent(agent.agent.clone());
+            let (tab, reviewer) = (Tab::Agent(agent.agent.clone()), agent.reviewer);
             side_rows::opening(
                 SharedString::from(format!("status-{}-{}", id.execution, id.agent)),
                 state_icon(agent, still, held),
                 said,
                 cx,
-                move |shell, _, cx| open_tab(shell, tab.clone(), cx),
+                move |shell, _, cx| match reviewer {
+                    true => show_review(shell, cx),
+                    false => open_tab(shell, tab.clone(), cx),
+                },
             )
         })
         .collect();

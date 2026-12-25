@@ -76,6 +76,7 @@ pub fn open_message(shell: &mut Shell, entry: &str, cx: &mut Context<Shell>) {
     let page = shell.thread.page_mut(&Tab::Home);
     page.show_all = true;
     page.paper.go_to(message_place(entry));
+    super::show_talk(shell, cx);
     cx.notify();
 }
 

@@ -115,11 +115,7 @@ pub(super) fn items(
             div()
                 .text_size(theme::text_secondary())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
-                .child(format!(
-                    "{}, {}",
-                    model::handled_text(counts),
-                    model::verified_text(counts)
-                )),
+                .child(model::counts_text(counts)),
         );
     let chosen = shell.thread.page(tab).filter;
     list = list.child(filters(tab, all, chosen, cx));

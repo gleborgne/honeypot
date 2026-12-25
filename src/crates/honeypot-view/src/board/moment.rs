@@ -19,7 +19,7 @@ pub fn moment(row: &Row, scene: &Scene<'_>) -> Option<String> {
         return Some(trf("ui.thread.list.finished", &[("when", when)]));
     }
     let decision = row.decision.as_ref().filter(|_| is_held_by_you(row))?;
-    let at = scene.now - jiff::SignedDuration::from_mins(i64::from(decision.minutes_ago));
+    let at = decision.asked(scene.now);
     let time = [("time", viewmodel::local_clock(at))];
     let when = match days_before(at, scene.now) {
         0 => return Some(trf("ui.since.from.today", &time)),

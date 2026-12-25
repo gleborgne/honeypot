@@ -194,7 +194,7 @@ fn big() -> Logbook {
                 count: 3,
             }],
             agents: lines(&["Lot 4", "Relecture du lot 4"]),
-            orphans: Vec::new(),
+            ..BatchFacts::default()
         },
         last_words: said(
             BIG_TASK,
@@ -262,6 +262,23 @@ fn bare(task: &str, asked: &str, agent: &str, words: &str, ended: i64) -> Logboo
         },
         last_words: said(task, ("dev-1", agent), words, ended),
         ..entry(task, 1, asked, (ended + 20, ended))
+    }])
+}
+
+/// The work an agent reviews: finished nine minutes ago, noted, its tests run after the last
+/// change.
+pub(super) fn reviewed(task: &str) -> Logbook {
+    let now = "La page montre les intervenants. La recherche marche par nom et par société.";
+    logbook(vec![BatchEntry {
+        facts: BatchFacts {
+            files: files(4, true, 9),
+            tests: tests(96, 0, 9),
+            agents: lines(&["Dev"]),
+            ..BatchFacts::default()
+        },
+        last_words: said(task, ("dev-1", "Dev"), now, 9),
+        note: note(Actor::Concierge, 9, [&[], &[], &[]], now),
+        ..entry(task, 2, "ajoute la recherche", (81, 9))
     }])
 }
 

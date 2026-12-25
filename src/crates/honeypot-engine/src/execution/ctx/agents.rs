@@ -170,7 +170,20 @@ impl ExecutionCtx {
                 status: saved.status,
             })?;
         }
-        lock(&self.agents).insert(
+        let unread = saved.map_or_else(Vec::new, |s| {
+            s.unread(&self.folder.run_attachments(&self.id))
+        });
+        let inbox = Arc::new(Mailbox::new(id.to_string()));
+        let mut agents = lock(&self.agents);
+        // What the journal said of them is older than what the human did since the run came back.
+        let taken_back = lock(&self.taken_back).clone();
+        inbox.put_back(
+            unread
+                .into_iter()
+                .filter(|m| !taken_back.contains(&m.id))
+                .collect(),
+        );
+        agents.insert(
             id.clone(),
             AgentEntry {
                 info: AgentInfo {
@@ -205,7 +218,7 @@ impl ExecutionCtx {
                 grant: None,
                 permissions: PermissionPolicy::default(),
                 live: None,
-                inbox: Arc::new(Mailbox::new(id.to_string())),
+                inbox,
                 controls: SessionControls::default(),
                 settings: saved.map(|s| s.settings.clone()).unwrap_or_default(),
                 defaults: LiveSettings::default(),
@@ -217,6 +230,7 @@ impl ExecutionCtx {
                 out_of_credit: false,
             },
         );
+        drop(agents);
         Ok(Registered {
             id,
             slot,
@@ -311,6 +325,26 @@ impl ExecutionCtx {
 
     pub fn with_agent<R>(&self, id: &AgentId, f: impl FnOnce(&mut AgentEntry) -> R) -> Option<R> {
         lock(&self.agents).get_mut(id).map(f)
+    }
+
+    /// The human takes back a message that waits for an agent without a mailbox. `event` says it.
+    /// The mailbox is given when there is one: the message is to be taken out of it.
+    pub fn take_back_early(
+        &self,
+        id: &AgentId,
+        message: &str,
+        event: ExecutionEvent,
+    ) -> Result<Option<Arc<Mailbox>>, EngineError> {
+        // The agent cannot be registered meanwhile, with the message in its mailbox.
+        let agents = lock(&self.agents);
+        if let Some(entry) = agents.get(id)
+            && entry.info.status.is_live()
+        {
+            return Ok(Some(Arc::clone(&entry.inbox)));
+        }
+        self.append(event)?;
+        lock(&self.taken_back).insert(message.to_owned());
+        Ok(None)
     }
 
     /// The mailbox of a registered agent (a closed one for an unknown agent).

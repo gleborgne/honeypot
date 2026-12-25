@@ -1,17 +1,22 @@
 //! The bar under the tabs: where the task stands, in words and in pieces, then what the human can
 //! do on the run.
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::open_tab;
 use super::page_parts::PAGE_SIDE;
+use super::team_page::{self, Fills};
 use crate::app::{Route, Shell};
 use crate::screens::board::measure;
 use crate::screens::lifecycle::{self, BarLook};
-use crate::screens::{close_task, cut_notice, delete_task, task_filter};
+use crate::screens::{agent_review, close_task, cut_notice, delete_task, task_filter};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::agent_review::ReviewPane;
 use honeypot_view::board::{Row, is_held_by_you, task_head};
+use honeypot_view::tabs::Tab;
 
 /// Room for the words and the pieces. With less, the buttons go on a line of their own.
 const STANDS_MIN: f32 = 300.;
@@ -19,7 +24,13 @@ const STANDS_MIN: f32 = 300.;
 const BAR: f32 = 260.;
 
 pub(super) fn head_bar(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
-    let head = task_head(row, &task_filter::scene(shell));
+    let mut head = task_head(row, &task_filter::scene(shell));
+    let team = team_page::fills(shell, row);
+    if let Some(told) = team_page::head(shell, row) {
+        head.title = told.title;
+        head.beside = told.beside;
+        (head.measure, head.added) = (None, None);
+    }
     let title = div()
         .flex_shrink_0()
         .max_w_full()
@@ -39,6 +50,7 @@ pub(super) fn head_bar(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div
             .line_clamp(2)
             .text_ellipsis()
             .text_size(theme::text_body())
+            .when(head.alert, |s| s.text_color(c(theme::DANGER)))
             .child(text)
     });
     let added = head.added.map(|text| {
@@ -60,7 +72,7 @@ pub(super) fn head_bar(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div
             div()
                 .flex()
                 .flex_1()
-                .min_w(px(130.))
+                .min_w(px(170.))
                 .items_center()
                 .gap_3()
                 .children(words)
@@ -79,12 +91,28 @@ pub(super) fn head_bar(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div
         .border_b_1()
         .border_color(c(theme::BORDER))
         .child(stands)
-        .children(actions(shell, row, cx))
+        .children(actions(shell, row, team, cx))
+}
+
+/// The dark button is not here: something on the page asks first.
+fn asks_elsewhere(shell: &Shell, row: &Row) -> bool {
+    let pane = agent_review::pane(shell, &row.task)
+        .filter(|_| !agent_review::shows_talk(shell, &row.task.id));
+    match pane {
+        // Nothing to press meanwhile.
+        Some(ReviewPane::Running(_)) => true,
+        Some(ReviewPane::Opinion(opinion)) => opinion.leads(),
+        // The page has no card for the work to review: its button is here.
+        Some(ReviewPane::Failed) => false,
+        None => is_held_by_you(row),
+    }
 }
 
 /// What the human can do on the run, then "the technical details".
-fn actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
+fn actions(shell: &Shell, row: &Row, team: Option<Fills>, cx: &mut Context<Shell>) -> Option<Div> {
     let mut bar = div().flex().flex_none().items_center().gap_2();
+    // In a narrow page, the buttons with words are more than one line.
+    bar = bar.flex_wrap().flex_shrink_1().min_w_0();
     if row.task.closed_at.is_some() {
         let (project, task) = (close_task::project_of(&row.task), row.task.id.clone());
         return Some(
@@ -108,11 +136,17 @@ fn actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
     }
     let card = shell.store.task(&row.task.id)?;
     if let Some(exec) = &shell.cockpit.exec {
+        bar = bar.children(agent_review::head_buttons(shell, &row.task, cx));
         let look = BarLook::Head {
-            asks: is_held_by_you(row),
+            asks: asks_elsewhere(shell, row),
         };
         let cut = shell.store.cut_for(&row.task.id).is_some();
-        let steer = lifecycle::action_bar(shell, card, exec, look, cx);
+        let steer = match team {
+            Some(Fills::Offer) => open_plan(shell, cx),
+            Some(Fills::Team) => lifecycle::team_bar(shell, card, exec, cx),
+            None => None,
+        };
+        let steer = steer.unwrap_or_else(|| lifecycle::action_bar(shell, card, exec, look, cx));
         bar = bar.child(cut_notice::still("steer-cut", steer, cut));
     }
     Some(
@@ -126,4 +160,17 @@ fn actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
             .on_click(cx.listener(|this, _, window, cx| this.go(Route::Cockpit, window, cx))),
         ),
     )
+}
+
+/// The plan a team is offered for, next to the offer.
+fn open_plan(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+    let plan = Tab::Document(shell.thread.team().proposal.as_ref()?.document.clone());
+    let open = lifecycle::square(
+        "open-plan",
+        AppIcon::FileRead,
+        tr("ui.team.head.open_plan"),
+        BtnKind::Secondary,
+    )
+    .on_click(cx.listener(move |this, _, _, cx| open_tab(this, plan.clone(), cx)));
+    Some(div().flex().child(open))
 }
