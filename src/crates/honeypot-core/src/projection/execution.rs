@@ -6,7 +6,9 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::pulse::doer;
-use super::{AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, Projection, Tokens};
+use super::{
+    AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, Projection, Tokens, WorkSeen,
+};
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
@@ -70,6 +72,9 @@ pub struct ExecutionState {
     /// What its agents used, turn by turn.
     #[serde(default)]
     pub tokens: Tokens,
+    /// The tests, the files and the tries of its agents.
+    #[serde(default)]
+    pub work: WorkSeen,
 }
 
 /// An agent of the execution: its step, definition name and scheduler status.
@@ -139,6 +144,9 @@ pub struct ErrorGroup {
     pub first_at: Timestamp,
     /// The first error text, shortened (not normalized).
     pub excerpt: String,
+    /// All of them are checks that failed: [`WorkSeen`] follows them closer.
+    #[serde(default)]
+    pub check: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -275,6 +283,7 @@ impl Default for ExecutionState {
             accounts: AccountsInUse::default(),
             gates: Gates::default(),
             tokens: Tokens::default(),
+            work: WorkSeen::default(),
         }
     }
 }
@@ -417,6 +426,7 @@ impl ExecutionState {
         at: (u64, Timestamp),
     ) {
         let (seq, ts) = at;
+        let check = self.work.awaits(agent, call_id);
         let Some(run) = self.step_runs.get_mut(step) else {
             return;
         };
@@ -432,6 +442,7 @@ impl ExecutionState {
         let signature = crate::stall::error_signature(&tool, output);
         if let Some(group) = run.errors.iter_mut().find(|g| g.signature == signature) {
             group.count += 1;
+            group.check &= check;
             return;
         }
         if run.errors.len() >= MAX_ERROR_GROUPS {
@@ -454,6 +465,7 @@ impl ExecutionState {
             first_seq: seq,
             first_at: ts,
             excerpt: crate::stall::error_excerpt(output),
+            check,
         });
     }
 }
@@ -471,8 +483,8 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    /// Version 11: the tokens of the turns, and the reports a gate could not show.
-    const STATE_VERSION: u32 = 11;
+    /// Version 12: what the agents did and tried (`work`), and what a command is for.
+    const STATE_VERSION: u32 = 12;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -565,6 +577,8 @@ impl Projection for ExecutionState {
                 ..
             } => {
                 if let Some(track) = self.agents.get_mut(agent) {
+                    let (chief, before) = (track.parent.is_none(), track.progress.as_ref());
+                    self.work.plan_changed(agent, chief, before, progress, ts);
                     track.progress = Some(progress.clone());
                     if label.is_some() {
                         track.label.clone_from(label);
@@ -630,6 +644,7 @@ impl Projection for ExecutionState {
                 }
                 if self.is_finished() || *status == ExecutionStatus::Interrupted {
                     // Its processes are gone, whatever they last said.
+                    self.work.ended();
                     for track in self.agents.values_mut().filter(|a| a.status.is_live()) {
                         track.status = AgentRunStatus::Failed;
                         track.pulse.ended(ts);
@@ -746,6 +761,7 @@ impl Projection for ExecutionState {
                 rewound_at: ts,
             }),
         }
+        self.see_work(&envelope.event, seq, ts);
         if let Some(track) = doer(&envelope.event).and_then(|id| self.agents.get_mut(id)) {
             track.pulse.apply(&envelope.event, seq, ts);
         }

@@ -17,6 +17,7 @@ mod lanes;
 mod mail;
 mod project;
 mod pulse;
+mod said;
 mod session;
 mod shared_files;
 mod task;
@@ -28,6 +29,7 @@ mod thread;
 mod tokens;
 mod tracking;
 mod transcript;
+mod work_seen;
 
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -56,8 +58,8 @@ pub use task::{
 };
 pub use task_glance::{
     FactKind, FileCount, GlanceAction, GlanceAgent, GlanceFact, LeadAgent, MAX_FACTS,
-    MAX_GLANCE_AGENTS, MAX_NEXT_POINTS, NextPoint, PlanCount, PlanKind, PointCount, SAID_CHARS,
-    Said, TaskGlance, TestResult, TestSource,
+    MAX_GLANCE_AGENTS, MAX_NEXT_POINTS, NextPoint, PlanCount, PlanKind, PointCount, RunGlance,
+    SAID_CHARS, Said, TaskGlance, TestResult, TestSource,
 };
 pub use task_point::{TASK_POINTS, TaskPoint};
 pub use task_sending::OpenSending;
@@ -67,6 +69,8 @@ pub use thread::{
 pub use tokens::{TokenTotal, Tokens};
 pub use tracking::{Tracking, tells_progress};
 pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
+pub use work_seen::WorkSeen;
+pub(crate) use work_seen::{AgentWork, FailingCheck, MAX_ATTEMPTS, RewrittenFile};
 
 /// State computed from a journal of `Self::Event`.
 pub trait Projection: Default + Serialize + DeserializeOwned {
@@ -94,22 +98,4 @@ pub trait Projection: Default + Serialize + DeserializeOwned {
 }
 
 #[cfg(test)]
-pub(crate) mod test_util {
-    use jiff::Timestamp;
-
-    use crate::event::{EventEnvelope, EventPayload};
-
-    /// Wraps events in envelopes with seq 1, 2, 3… and deterministic timestamps.
-    pub fn envelopes<E: EventPayload>(events: Vec<E>) -> Vec<EventEnvelope<E>> {
-        events
-            .into_iter()
-            .zip(1u64..)
-            .map(|(event, seq)| EventEnvelope {
-                v: E::SCHEMA_VERSION,
-                seq,
-                ts: Timestamp::from_second(1_800_000_000 + seq as i64).unwrap(),
-                event,
-            })
-            .collect()
-    }
-}
+pub(crate) mod test_util;

@@ -16,7 +16,7 @@ pub struct SharedFile {
 
 /// A file as the disk knows it. The full path of a file holds its worktree; a relative one is
 /// only comparable in the same worktree and repository.
-#[derive(PartialEq)]
+#[derive(PartialEq, Debug)]
 struct Place<'a> {
     path: String,
     folder: Option<(Option<&'a str>, Option<&'a str>)>,
@@ -61,6 +61,20 @@ fn written(track: &AgentTrack) -> impl Iterator<Item = (&str, Place<'_>)> {
     files
         .filter(|f| f.outcome != FileOutcome::Failed)
         .map(|f| (&*f.path, place(track, &f.path)))
+}
+
+/// The place of a file an agent names, in one word.
+pub(super) fn file_key(track: &AgentTrack, path: &str) -> String {
+    let place = place(track, path);
+    match place.folder {
+        None => place.path,
+        Some((worktree, repo)) => format!(
+            "{}|{}|{}",
+            worktree.unwrap_or_default(),
+            repo.unwrap_or_default(),
+            place.path
+        ),
+    }
 }
 
 fn place<'a>(track: &'a AgentTrack, path: &str) -> Place<'a> {

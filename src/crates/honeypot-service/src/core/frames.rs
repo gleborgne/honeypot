@@ -1,6 +1,7 @@
 //! The frames of the live event hub.
 
 use honeypot_core::{ChatId, ProjectId, TaskId};
+use jiff::Timestamp;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -69,6 +70,14 @@ pub enum Frame {
     },
     /// The human committed, pushed or merged in a place of the task: read its places again.
     PlacesChanged {
+        task: TaskId,
+    },
+    /// What the human has seen changed: read `GET /visit` again.
+    VisitChanged {
+        mark: Timestamp,
+    },
+    /// What the glance of the task shows changed without an event: its files were counted.
+    TaskGlanceChanged {
         task: TaskId,
     },
     /// The sign-in of a harness, or the agents that wait for it, changed: read

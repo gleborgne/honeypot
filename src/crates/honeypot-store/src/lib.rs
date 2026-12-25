@@ -10,6 +10,7 @@
 //! - [`MachineSettings`]: the machine settings file (root folder, language, notifications,
 //!   harness limits).
 //! - [`MachineIdentity`]: the id and the name of this machine.
+//! - [`VisitStore`]: until when the human saw what the tasks did.
 //! - [`AccountBook`]: the accounts added to a harness, without their sign-in.
 //!
 //! No database: a single process writes (the service).
@@ -22,6 +23,7 @@ mod machine;
 mod migrate;
 mod settings;
 mod snapshot;
+mod visit;
 
 pub use accounts::{AccountBook, AccountsError, HarnessBook, KnownAccount};
 pub use event_log::{EventLog, StoreError, read_from};
@@ -36,3 +38,4 @@ pub use settings::{
     NotificationSettings, SETTINGS_VERSION, SettingsError, StallAlertSettings, parse_quota_key,
 };
 pub use snapshot::{Restored, SNAPSHOT_FORMAT_VERSION, SnapshotStore};
+pub use visit::VisitStore;

@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use honeypot_core::answered::DeviceRef;
 use honeypot_core::projection::{ExecutionState, PendingKind, PendingRequest};
-use honeypot_core::stall::{StallDetails, StallRule, is_overdue, stall_alerts};
+use honeypot_core::stall::{StallDetails, StallRule, dismissal, is_overdue, standing_alerts};
 use honeypot_core::{
     ExecutionId, HumanAnswer, HumanRequestKind, PermissionDecision, ProjectId, RequestId, StepId,
     TaskEvent, TaskId,
@@ -189,22 +189,17 @@ pub fn alert_items(core: &Core) -> Vec<AlertItem> {
         let (Some(exec), Some(st)) = (core.exec_ref(&id), core.engine.state(&id)) else {
             continue;
         };
-        let alerts = stall_alerts(&id, &st, now, &thresholds);
+        let project = core.project_board(&exec.project).ok();
+        let dismissed = project.as_ref().and_then(|p| p.dismissed_alerts.get(&id));
+        let alerts = standing_alerts(&id, &st, now, &thresholds, dismissed);
         if alerts.is_empty() {
             continue;
         }
-        let project = core.project_board(&exec.project).ok();
         let task_title = project
             .as_ref()
             .and_then(|p| p.tasks.get(&exec.task).map(|t| t.title.clone()));
         let origin = origin_of(core, &exec.task, &id);
         for alert in alerts {
-            if project
-                .as_ref()
-                .is_some_and(|p| p.alert_dismissed(&id, &alert.id))
-            {
-                continue;
-            }
             out.push(AlertItem {
                 id: alert.id,
                 rule: alert.rule,
@@ -327,11 +322,19 @@ pub async fn dismiss_alert(
         .into_iter()
         .find(|a| a.id == alert)
         .ok_or_else(|| ApiError::not_found("unknown_alert", format!("no alert {alert}")))?;
+    let alert = match core.stall_settings().thresholds() {
+        Some(thresholds) => core
+            .read_exec(&found.execution, |state| {
+                dismissal(&found.execution, state, &thresholds, &found.id)
+            })
+            .unwrap_or(found.id),
+        None => found.id,
+    };
     core.append_task(
         &found.task,
         TaskEvent::StallAlertDismissed {
             execution: found.execution,
-            alert: found.id,
+            alert,
         },
     )?;
     Ok(StatusCode::NO_CONTENT)

@@ -97,8 +97,9 @@ async fn items_go_from_the_audit_to_the_verification() {
     let published = lead.ok("publish_document", audit()).await;
     assert_eq!(published["version"], 1, "{published}");
     let task = s.service.get(&format!("/tasks/{}", s.task)).await;
-    let names = json!([{ "name": "audit", "title": "Audit of the site" }]);
-    assert_eq!(task["document_names"], names);
+    let name = &task["document_names"][0];
+    assert_eq!(name["name"], "audit");
+    assert_eq!(name["title"], "Audit of the site");
     // Publishing the same thing again changes nothing.
     assert_eq!(lead.ok("publish_document", audit()).await["version"], 1);
 

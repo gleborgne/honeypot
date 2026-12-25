@@ -59,6 +59,11 @@ impl DataLayout {
         &self.root
     }
 
+    /// Until when the human saw what the tasks did.
+    pub fn visit_file(&self) -> PathBuf {
+        self.root.join("visit.json")
+    }
+
     pub fn global_dir(&self) -> PathBuf {
         self.root.join("global")
     }

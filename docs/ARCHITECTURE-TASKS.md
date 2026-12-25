@@ -261,6 +261,9 @@ Items say what is handled **in the task**. Progress says where **one agent** is 
 - It wakes nobody. The concierge sees it in the state card.
 - A step that has not moved for a long time is one more sign of a stuck agent, never a proof.
 - The percentage of the task does not use it: ten agents at "3 of 5" do not mean 60 %.
+- What a card says of the whole task (`TaskGlance`, `honeypot-core/src/projection/task_glance.rs`):
+  the last tests, the files, the points, each plan on its own. Computed from memory; the files are
+  counted with Git in the background (`honeypot-service/src/file_count.rs`).
 
 **To check** for each connector: ACP defines `plan` updates, but no trial has shown yet that Codex
 and Antigravity send them. HoneyPot reads the ACP updates and Claude's to-do tools.

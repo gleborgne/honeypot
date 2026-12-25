@@ -142,9 +142,10 @@ the project of the path, else of the main project: without any (an empty group t
 Task view: `id, project` (the main one, `null` without project), `projects` (all those it covers, main one first),
 `own_projects` (linked one by one), `groups` and `group_names` (linked groups), `title, description, success_criteria, ticket_url, external_content,
 depends_on, blocked, column, latest_execution, status, created_at, updated_at, todo_rank,
-scheduled, closed_at, documents, document_names, branches, progress, agents, worktrees, doing`. `agents`: how many work now (those
+scheduled, closed_at, documents, document_names, branches, progress, agents, worktrees, doing, glance`. `agents`: how many work now (those
 waiting for an answer count); `worktrees`: how many the task still holds; `doing`: `{execution, agent,
-text}`, the current step told by an agent, the one in charge first, else `null`. `document_names`: `[{name, title}]`; `branches`: every branch its
+text}`, the current step told by an agent, the one in charge first, else `null`. `glance`: see "The glance of a task"; `document_names`: `[{name, title, published_at}]` (last
+publication); `branches`: every branch its
 runs worked on, also once it is closed (what the app searches a task by). In each column, tasks with a `todo_rank` come first (in that order), then the others by
 creation date. A paused execution (`status: paused`) stays in `in_progress`.
 
@@ -174,6 +175,43 @@ is paused or queued, else the latest; the most recent wins between equals. `stat
 the one of a run below it that waits for the human while it works. A finished run keeps its `status`
 while one of its agents answers the human, but `column` is then `in_progress`. In `executions`, a run that an agent
 started carries `origin: {execution, agent, key, title}` (§8 "Runs started by agents").
+
+### The glance of a task
+
+`glance`, in the lists and in the detail: facts and dates, no sentence of HoneyPot. What nobody knows
+is `null` or absent.
+
+- `lead`: `{execution, id, label}`, the agent that stands for the task; `action`: `{tool, activity,
+  target?, purpose?, started_at}`, what it does now.
+- `said`: `{text, execution, agent, label, at}`, the last full sentence of an agent, 200 characters
+  at most.
+- `tests`: `{passed, count, failed, name, at, source: declared|recognised, changes_since}`, the last
+  tests that ended. `changes_since`: files written after them; above 0, the result is old. A command
+  that hides its exit status (`|| true`, `; echo`, a pipe) gives a result only when its output says it.
+- `plans`: `[{kind: plan|audit|report|agent|recipe, owner, owner_label, done, doing, total, added,
+  current}]`, the measure of the task first; never added up. `owner`: the document, the agent or the
+  recipe.
+- `points`: `{todo, doing, to_check, closed, next: [{id, number, text}]}`. `number` is the place of the
+  point among all those of the task, from 1; three at most in `next`.
+- `files`: `{count, exact, at}`. `exact: true`: counted with Git, in the background, 2 s after the last
+  action. `false`: what the agents said they wrote, so "at least".
+- `agents`: `[{execution, id, label, status, wait, wait_for, action, since}]`, 8 at most;
+  `more_agents` counts the others.
+- `facts`: `[{at, kind, ...}]`, 5 at most, latest first: `tests_passed {count}`, `tests_failed
+  {failed}`, `point_done {number, text}`, `document_published {name, title}`, `step_done {text}`.
+
+### The visit mark
+
+What happened after `mark` is new, in the app and on the phone alike; in a task of `opened`, only what
+happened after it was opened. Kept in `visit.json`; at the first start the mark is now.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/visit` | `{mark, present_at, opened: {task: at}}` |
+| POST | `/visit/present` | an app or a phone is in view: to send every minute. After 30 minutes without it, the mark first moves to the old `present_at`. Same view |
+| POST | `/visit/seen` | the human saw everything: the mark is now. Same view plus `old_mark` |
+| PUT | `/visit` | `{mark}`: takes an older mark back (undo). One ahead of now becomes now. Same view |
+| POST | `/tasks/{t}/opened` | 204; 404 `unknown_task` |
 
 ### Human points
 
@@ -297,7 +335,7 @@ by the execution's own task: the answer can come before their events.
 ### Machine settings and service control
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes, limits_warn_from, mobile: {tailscale, lan}}` (`limits_warn_from`: percent, 1 to 100). `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
+| GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes, limits_warn_from, mobile: {tailscale, lan}, stall_alerts: {enabled, no_progress_minutes, repeated_error_count, loop_near_max, goes_in_circles, human_wait_hours}}` (`limits_warn_from`: percent, 1 to 100). `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
 | PUT | `/settings` | the whole `settings` object, except `mobile`, which is ignored (only `PUT /mobile` changes it); limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
 | POST | `/shutdown` | stops the service cleanly (snapshots written); `{stopping: true}`. The desktop app uses it to restart on another root folder |
 
@@ -395,6 +433,7 @@ step and agent `chat`). `live.out_of_credit`: nothing was left of its account at
 | POST | `/executions/{e}/requests/{request}/answer` | same, execution known |
 | GET | `/requests/{request}/answer` | who answered: `{outcome: allowed\|denied\|approved\|changes_requested\|answered, by: pc\|phone\|concierge\|honey_pot, device: {id, name}?, at}`; 404 `unknown_request` when nobody did (it waits, was withdrawn, or is not in the 100 journals written last) |
 | GET | `/executions/{e}/requests/{request}/effects` | what an answer sets off outside the PC before the human is asked again: `{again, next, reject_ends, rejected}`; lists of `push`, `pull_request`, `run_command`, `unknown`. `next`: after an approval, a reply or a skip; `again`: after a retry; `rejected`: after a rejection; `reject_ends`: a rejection ends the run. 404 `unknown_request` when it does not wait |
+| POST | `/alerts/{id}/dismiss` | 204; hides the alert until its situation starts again; 404 `unknown_alert`. `alerts` holds `{id, rule, execution, project, task, task_title, project_name, origin?, step, agent, since, details}`; rules: `no_progress, long_action, repeated_error, loop_near_max, goes_in_circles`. For the last one, `details` is `{cause, count, attempts: [{at, text, files}], subject?}`: `same_check` (`subject`: the check, `count`: its failures in a row), `same_file` (`subject`: the file, `count`: how often it was written), `compactions` (`count`). Dismissed, it comes back under another id after 3 new failures |
 | POST | `/proposals/{id}/accept` / `dismiss` | tasks proposed by agents (kept in memory only) |
 
 Answer bodies: human requests take `{"kind": "approve", "comment"?}`, `{"kind": "reject", "feedback"}`,
@@ -439,7 +478,9 @@ Text frames, tagged by `type`:
   `concierge_changed` (`GET /concierge` changed), `questions_released` (`task`: its concierge leaves
   its questions to the human, read `/inbox` again), `places_changed` (`task`: the human committed,
   pushed or merged in one of its places, read `/tasks/{t}/places` again), `sign_in_changed`
-  (`GET /harnesses/claude/sign-in` changed), `accounts_changed` (`GET /accounts` changed).
+  (`GET /harnesses/claude/sign-in` changed), `accounts_changed` (`GET /accounts` changed),
+  `visit_changed` (`mark`: the mark or an opened task changed, read `/visit` again; not sent for a
+  presence), `task_glance_changed` (`task`: its files were counted again, read the task again).
 
 ## Journals
 

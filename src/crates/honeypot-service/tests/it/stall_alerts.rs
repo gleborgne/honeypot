@@ -243,6 +243,68 @@ turns:
     service.shutdown();
 }
 
+async fn allow_the_command(service: &Running) {
+    let item = service.wait_for_inbox().await;
+    let request = item["request"].as_str().unwrap();
+    let answer = json!({ "decision": "allow_once" });
+    service
+        .post(&format!("/inbox/{request}/answer"), answer)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_that_goes_in_circles() {
+    let mut script = String::from("turns:\n  - events:\n");
+    let mut failures = 0..;
+    // It stops for the human after three failures, three more, and a success.
+    for request in ["p1", "p2"] {
+        for n in failures.by_ref().take(3) {
+            script.push_str(&format!(
+                "      - {{ type: tool_call, id: t{n}, name: Bash, input: {{ command: cargo test }} }}\n      \
+                 - {{ type: tool_result, id: t{n}, output: \"test result: FAILED. 3 passed; 2 failed\", is_error: true }}\n"
+            ));
+        }
+        script.push_str(&format!(
+            "      - {{ type: permission_requested, request_id: {request}, tool: Bash, input: {{ command: make }} }}\n"
+        ));
+    }
+    script.push_str(
+        "      - { type: tool_call, id: ok, name: Bash, input: { command: cargo test } }\n      \
+         - { type: tool_result, id: ok, output: \"test result: ok. 5 passed; 0 failed\", is_error: false }\n      \
+         - { type: permission_requested, request_id: p3, tool: Bash, input: { command: make } }\n",
+    );
+    let env = Env::new();
+    let service = Running::start(env.config_with_script(&script));
+    let task = service.new_task("Greeting").await;
+    let execution = service.run(&task).await;
+
+    let alert = wait_for_alert(&service, "goes_in_circles", None).await;
+    assert_eq!(alert["execution"], execution.as_str());
+    let details = &alert["details"];
+    assert_eq!(details["cause"], "same_check");
+    assert_eq!(details["subject"], "cargo test");
+    assert_eq!(details["count"], 3);
+    assert_eq!(details["attempts"].as_array().unwrap().len(), 3);
+    // Not twice, as a repeated error too.
+    assert_eq!(alerts(&service).await.len(), 1);
+
+    let id = alert["id"].as_str().unwrap();
+    let dismiss = format!("/alerts/{id}/dismiss");
+    let (status, _) = service.call(Method::POST, &dismiss, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(alerts(&service).await.is_empty());
+
+    // Back after three new failures, under another id; a check that passes ends it.
+    allow_the_command(&service).await;
+    let again = wait_for_alert(&service, "goes_in_circles", Some(id)).await;
+    assert_eq!(again["details"]["count"], 6);
+    allow_the_command(&service).await;
+    wait_for_no_alert(&service).await;
+    service.wait_for_inbox().await;
+    assert!(alerts(&service).await.is_empty());
+    service.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn loop_near_max_alert_on_the_last_iteration() {
     let env = env_with_slow_check();
@@ -296,11 +358,12 @@ async fn stall_settings_round_trip_and_validation() {
     assert_eq!(
         settings["stall_alerts"],
         json!({ "enabled": true, "no_progress_minutes": 20, "repeated_error_count": 3,
-                "loop_near_max": true, "human_wait_hours": 4 })
+                "loop_near_max": true, "goes_in_circles": true, "human_wait_hours": 4 })
     );
 
     let custom = json!({ "enabled": false, "no_progress_minutes": 45,
                          "repeated_error_count": 5, "loop_near_max": false,
+                         "goes_in_circles": false,
                          "human_wait_hours": 8 });
     let (status, _) = put_stall_settings(&service, custom.clone()).await;
     assert!(status.is_success());

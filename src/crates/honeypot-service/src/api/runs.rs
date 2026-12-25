@@ -442,6 +442,7 @@ pub(crate) fn on_execution_event(
     event: &ExecutionEvent,
 ) {
     crate::task_concierge::on_execution_event(core, execution, event);
+    crate::file_count::on_execution_event(core, execution, event);
     let over = matches!(
         event,
         ExecutionEvent::StatusChanged {

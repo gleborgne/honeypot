@@ -191,6 +191,10 @@ pub struct DocumentRecord {
     pub updated_at: Timestamp,
     /// In the order the document declared them.
     pub items: Vec<ItemRecord>,
+    /// How many of them came after its first version. A version that keeps none of the items
+    /// before it is another plan: it starts at 0 again.
+    #[serde(default)]
+    pub added: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,11 +330,19 @@ impl DocumentRecord {
             created_at: at,
             updated_at: at,
             items: Vec::new(),
+            added: 0,
         }
     }
 
     /// Adds and renames items. An item the new version leaves out stays: it was promised.
     pub(crate) fn declare(&mut self, at: Timestamp, items: &[ItemSpec]) {
+        let known = |spec: &&ItemSpec| self.items.iter().any(|i| i.id == spec.id);
+        let kept = items.iter().filter(known).count();
+        if kept > 0 {
+            self.added += (items.len() - kept) as u32;
+        } else if !items.is_empty() {
+            self.added = 0;
+        }
         for spec in items {
             match self.items.iter_mut().find(|i| i.id == spec.id) {
                 Some(item) => {

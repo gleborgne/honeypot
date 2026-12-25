@@ -11,12 +11,13 @@ use honeypot_core::{
     ChatId, ExecutionId, ExecutionState, GlobalState, ProjectId, TaskBoard, TaskId,
 };
 use honeypot_engine::{Engine, GitHost};
-use honeypot_store::{DataLayout, StallAlertSettings};
+use honeypot_store::{DataLayout, StallAlertSettings, VisitStore};
 use tokio::sync::{broadcast, watch};
 
 use crate::accounts::Accounts;
 use crate::api::ChatDigest;
 use crate::config::{Clock, SnapshotPolicy};
+use crate::file_count::FileCounts;
 use crate::task_concierge::Desks;
 
 mod executions;
@@ -82,6 +83,8 @@ pub struct Core {
     pub(crate) accounts: Accounts,
     /// What the concierge of each task looks at.
     pub(crate) desks: Desks,
+    pub(crate) visit: Mutex<VisitStore>,
+    pub(crate) files: FileCounts,
 }
 
 fn load_catalog(root: &Path) -> Catalog {

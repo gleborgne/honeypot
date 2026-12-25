@@ -10,13 +10,16 @@
 //! - **repeated error**: the same tool error `repeated_error_count` times in the current run
 //!   of a step, whatever succeeded in between;
 //! - **loop near max**: a loop with exit conditions and `max_iterations >= 2` runs its last
-//!   allowed iteration and no `approved` verdict came during it.
+//!   allowed iteration and no `approved` verdict came during it;
+//! - **goes in circles**: an agent works and gets nowhere (see [`circles`]).
 //!
 //! An alert id stays the same while the situation lasts and changes when it starts again
 //! (it holds the sequence number of the event that began the situation), so a dismissed
 //! alert comes back only for a new occurrence.
 
-use std::collections::BTreeMap;
+mod circles;
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -36,6 +39,15 @@ pub struct StallThresholds {
     pub no_progress_minutes: u32,
     pub repeated_error_count: u32,
     pub loop_near_max: bool,
+    /// Turns on the rule; its other thresholds follow. To be set on real tasks.
+    pub goes_in_circles: bool,
+    /// Failures in a row of the same check.
+    pub same_check_failures: u32,
+    /// Writes of the same file, and the failed checks between them.
+    pub same_file_writes: u32,
+    pub same_file_failures: u32,
+    /// Compactions of the same agent without a result in between.
+    pub compactions: u32,
 }
 
 impl Default for StallThresholds {
@@ -44,6 +56,11 @@ impl Default for StallThresholds {
             no_progress_minutes: 20,
             repeated_error_count: 3,
             loop_near_max: true,
+            goes_in_circles: true,
+            same_check_failures: 3,
+            same_file_writes: 5,
+            same_file_failures: 2,
+            compactions: 2,
         }
     }
 }
@@ -210,6 +227,17 @@ pub fn stall_alerts(
     now: Timestamp,
     thresholds: &StallThresholds,
 ) -> Vec<StallAlert> {
+    standing_alerts(execution, state, now, thresholds, None)
+}
+
+/// The same without those the human dismissed: `dismissed` holds what [`dismissal`] gave.
+pub fn standing_alerts(
+    execution: &ExecutionId,
+    state: &ExecutionState,
+    now: Timestamp,
+    thresholds: &StallThresholds,
+    dismissed: Option<&BTreeSet<String>>,
+) -> Vec<StallAlert> {
     if state.is_finished() {
         return Vec::new();
     }
@@ -226,7 +254,30 @@ pub fn stall_alerts(
     if thresholds.loop_near_max {
         out.extend(loops_near_max(execution, state, &running));
     }
+    let none = BTreeSet::new();
+    let dismissed = dismissed.unwrap_or(&none);
+    out.retain(|alert| !dismissed.contains(&alert.id));
+    out.extend(circles::circles(execution, state, thresholds, dismissed));
     out
+}
+
+/// What the journal of the task keeps when the human dismisses the alert `id` of `execution`.
+pub fn dismissal(
+    execution: &ExecutionId,
+    state: &ExecutionState,
+    thresholds: &StallThresholds,
+    id: &str,
+) -> String {
+    circles::dismissal(execution, state, thresholds, id).unwrap_or_else(|| id.to_owned())
+}
+
+/// Queued, paused (quota or human), interrupted: not stuck. A run that waits for the human still
+/// has agents at work beside the one that asks.
+fn may_stall(state: &ExecutionState) -> bool {
+    matches!(
+        state.lifecycle,
+        ExecutionStatus::Running | ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
+    )
 }
 
 /// One alert per silent agent: what the others do changes nothing to its silence.
@@ -237,12 +288,7 @@ fn silences(
     now: Timestamp,
     thresholds: &StallThresholds,
 ) -> Vec<StallAlert> {
-    // Queued, paused (quota or human), interrupted: not stuck. A run that waits for the human
-    // still has agents at work beside the one that asks.
-    if !matches!(
-        state.lifecycle,
-        ExecutionStatus::Running | ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
-    ) {
+    if !may_stall(state) {
         return Vec::new();
     }
     let limit = i64::from(thresholds.no_progress_minutes) * 60;
@@ -333,7 +379,9 @@ fn repeated_errors(
             continue;
         };
         for group in &run.errors {
-            if group.count < thresholds.repeated_error_count {
+            if group.count < thresholds.repeated_error_count
+                || circles::judges(state, thresholds, group)
+            {
                 continue;
             }
             let agent = group.agent.clone();

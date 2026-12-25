@@ -7,7 +7,9 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use honeypot_config::model::RepoConfig;
-use honeypot_core::projection::{Coordination, ExecutionRef, ScheduledLaunch, TaskRecord};
+use honeypot_core::projection::{
+    Coordination, ExecutionRef, ScheduledLaunch, TaskGlance, TaskRecord,
+};
 use honeypot_core::{
     ExecutionId, ExecutionStatus, GroupId, ItemCounts, KanbanColumn, PlanStatus, PlanStep,
     ProjectId, TaskBoard, TaskEvent, TaskId,
@@ -19,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use super::afterword::check_quiet;
 use super::runs::{OriginView, StepsBrief, lone_agent_brief, steps_brief};
 use super::task_activity::{Doing, WorktreeView, activity};
+use super::task_glance::glance;
 use super::task_search::{DocumentName, branches, document_names};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
@@ -110,6 +113,8 @@ pub struct TaskView {
     worktree_list: Vec<WorktreeView>,
     /// What an agent says it does now, the one in charge first; `null` when none says it.
     doing: Option<Doing>,
+    /// The same and more, in facts: tests, files, points, last sentence.
+    glance: TaskGlance,
     #[serde(skip_serializing_if = "Option::is_none")]
     executions: Option<Vec<ExecutionSummary>>,
 }
@@ -215,6 +220,7 @@ pub fn task_view(
         worktrees: now.worktrees,
         worktree_list: now.worktree_list,
         doing: now.doing,
+        glance: glance(core, id, record, leading),
         executions: detail.then(|| {
             record
                 .executions

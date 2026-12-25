@@ -238,7 +238,8 @@ impl TaskState {
 
 impl Projection for TaskState {
     type Event = TaskEvent;
-    const STATE_VERSION: u32 = 6;
+    /// Version 7: the items added to a document after its first version.
+    const STATE_VERSION: u32 = 7;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;

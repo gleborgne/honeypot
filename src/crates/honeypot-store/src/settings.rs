@@ -75,6 +75,8 @@ pub struct StallAlertSettings {
     pub repeated_error_count: u32,
     /// Alert when a loop starts its last allowed iteration.
     pub loop_near_max: bool,
+    /// Alert when an agent works and gets nowhere.
+    pub goes_in_circles: bool,
     /// A decision waiting for longer than this is overdue.
     pub human_wait_hours: u32,
 }
@@ -86,6 +88,7 @@ impl Default for StallAlertSettings {
             no_progress_minutes: 20,
             repeated_error_count: 3,
             loop_near_max: true,
+            goes_in_circles: true,
             human_wait_hours: 4,
         }
     }
@@ -98,6 +101,8 @@ impl StallAlertSettings {
             no_progress_minutes: self.no_progress_minutes,
             repeated_error_count: self.repeated_error_count,
             loop_near_max: self.loop_near_max,
+            goes_in_circles: self.goes_in_circles,
+            ..StallThresholds::default()
         })
     }
 

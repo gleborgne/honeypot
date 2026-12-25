@@ -90,8 +90,20 @@ impl Core {
         Some(state)
     }
 
+    /// Reads the state of an execution without a copy. `read` must not call the core: its locks
+    /// are held meanwhile.
+    pub fn read_exec<T>(&self, id: &ExecutionId, read: impl Fn(&ExecutionState) -> T) -> Option<T> {
+        if let Some(found) = self.engine.read_state(id, &read) {
+            return Some(found);
+        }
+        if let Some(state) = lock(&self.exec_cache).get(id) {
+            return Some(read(state));
+        }
+        self.exec_state(id).as_ref().map(read)
+    }
+
     pub fn exec_status(&self, id: &ExecutionId) -> Option<ExecutionStatus> {
-        self.exec_state(id).map(|s| s.status())
+        self.read_exec(id, |s| s.status())
     }
 
     // -- proposals ----------------------------------------------------------

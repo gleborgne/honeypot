@@ -32,10 +32,12 @@ mod settings;
 mod sign_in;
 mod task_activity;
 mod task_attachments;
+mod task_glance;
 mod task_search;
 mod tasks;
 mod thread;
 mod verdict;
+mod visit;
 mod ws;
 
 pub(crate) use chats::{ChatDigest, resume_signed_out as resume_signed_out_chats};
@@ -124,6 +126,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/tasks/{task}/notes", get(documents::notes))
         .merge(place_routes())
+        .merge(visit::routes())
         .route(
             "/projects/{project}/tasks",
             get(tasks::list).post(tasks::create),

@@ -76,6 +76,9 @@ pub struct OpenAction {
     /// The file, the command, the check…: the first line of it, shortened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// What the agent says its command is for, shortened. Only some harnesses ask for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
     pub started_at: Timestamp,
     pub seq: u64,
 }
@@ -263,6 +266,7 @@ impl AgentPulse {
             tool: tool.to_owned(),
             activity,
             target,
+            purpose: purpose_of(input),
             started_at: ts,
             seq,
         });
@@ -370,6 +374,17 @@ fn target_of(input: &Value) -> Option<String> {
     ]
     .iter()
     .find_map(|key| input.get(*key).and_then(Value::as_str))?;
+    first_line(text)
+}
+
+/// Why a command runs, in the words of its agent. The `description` of another tool is about
+/// something else: what it creates, whom it calls.
+fn purpose_of(input: &Value) -> Option<String> {
+    input.get("command")?;
+    first_line(input.get("description")?.as_str()?)
+}
+
+fn first_line(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let mut out: String = line.chars().take(TARGET_CHARS).collect();
     if line.chars().count() > TARGET_CHARS {
@@ -380,7 +395,7 @@ fn target_of(input: &Value) -> Option<String> {
 
 /// The `passed` of the answer of `run_check`: an object, its JSON text (whose end may have been
 /// cut), or a list of contents holding that text.
-fn passed(output: &Value) -> Option<bool> {
+pub(super) fn passed(output: &Value) -> Option<bool> {
     match output {
         Value::Object(map) => map
             .get("passed")

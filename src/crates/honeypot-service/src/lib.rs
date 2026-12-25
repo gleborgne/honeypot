@@ -14,6 +14,7 @@ pub mod concierge;
 pub mod config;
 pub mod core;
 pub mod error;
+mod file_count;
 pub mod mobile;
 pub mod platform;
 mod private_data;
@@ -211,6 +212,7 @@ impl Service {
         api::reopen_gates(&core).await;
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));
+        tokio::spawn(file_count::count_open_tasks(Arc::clone(&core)));
         tokio::spawn(concierge::run_schedule(Arc::clone(&core)));
         tokio::spawn(accounts::keep_fresh(Arc::clone(&core), limits_every));
         let sign_in = SignInDesk::new(Arc::clone(&core), sign_in);

@@ -223,6 +223,17 @@ impl Engine {
             .map(|ctx| ctx.journal.state())
     }
 
+    /// Reads the state of a live execution without a copy. `read` must not call the engine: the
+    /// journal is locked meanwhile.
+    pub fn read_state<T>(
+        &self,
+        execution: &ExecutionId,
+        read: impl FnOnce(&ExecutionState) -> T,
+    ) -> Option<T> {
+        let ctx = self.services.execution(execution)?;
+        Some(ctx.journal.with_state(read))
+    }
+
     /// Agents of a live execution (what `list_agents` shows).
     pub fn agents(&self, execution: &ExecutionId) -> Vec<AgentInfo> {
         self.services

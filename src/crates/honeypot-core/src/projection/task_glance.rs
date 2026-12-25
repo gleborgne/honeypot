@@ -10,6 +10,11 @@ use serde::{Deserialize, Serialize};
 use super::{Activity, WaitReason};
 use crate::{AgentRunStatus, ExecutionId};
 
+mod compute;
+mod run;
+
+pub use run::RunGlance;
+
 /// Longest sentence of an agent kept, in characters.
 pub const SAID_CHARS: usize = 200;
 /// Most agents listed; the others are only counted.
@@ -158,7 +163,9 @@ impl PointCount {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NextPoint {
     pub id: u64,
-    /// Its place among the points of the task, from 1: the number the screens show.
+    /// Its place among all the points of the task, from 1, whatever their state: a point keeps it
+    /// when others are done. This is the one rule for the number of a point; `id` is the number
+    /// of an event, for the API only.
     pub number: u32,
     pub text: String,
 }
@@ -223,3 +230,6 @@ pub enum FactKind {
     #[serde(other)]
     Unknown,
 }
+
+#[cfg(test)]
+mod tests;

@@ -1036,13 +1036,14 @@ The service itself detects signs of blockage, with simple rules and adjustable t
 - **no progress**: a running agent has given no sign for N minutes (default 20). Each agent has its own clock: a busy agent does not hide a silent one. An agent known to wait (for the human, other agents, a slot, a quota…) is not stuck;
 - **long action**: a tool of an agent has run for N minutes (same threshold). It may be fine: nothing is stopped;
 - **repeated error**: the same tool or command error N times in the same step (default 3), even if other actions succeed in between (typical case: the agent fixes, reruns the tests, and the same test fails again);
+- **going in circles**: an agent works and gets nowhere. The same check fails 3 times in a row, or it writes the same file 5 times with 2 failed checks in between, or its context is compacted twice without a result. A check that passes ends it. The alert gives the last tries; nothing is stopped. Dismissed, it comes back only after 3 new failures;
 - **loop almost at maximum**: a loop (`max_iterations` ≥ 2) starts its **last allowed turn** without an `approved` verdict;
 - **abnormal consumption**: a step exceeds N times the average consumption of that step in this project (default 3). *Waits for tokens consumed to be recorded in the journal (§14): not in the first version.*;
 - **long human wait**: a decision has been waiting for more than N hours (default 4). It does not create a second card: the inbox item becomes "overdue" and a reminder notification goes out **once**.
 
 A rule that triggers creates an **alert**: a "Stuck task" card in the inbox, with a notification. The alerts of one task share one card, each with its cause, its agent and its actions. The human can **dismiss** it: it disappears until the situation changes (e.g. the run progresses, then blocks again). The dismissal is journaled in the task journal. An alert disappears by itself when its cause disappears (the agent resumes, the run ends).
 
-Thresholds are set in `settings.json`, `stall_alerts` block (`enabled`, `no_progress_minutes`, `repeated_error_count`, `loop_near_max`, `human_wait_hours`), **independent of the concierge**: the rules work without it. If the concierge is active, it reads the alert with the card and adds an explanation; it can also dismiss it as "no worry" (e.g. a normal long compilation): the alert stays visible, but without notification.
+Thresholds are set in `settings.json`, `stall_alerts` block (`enabled`, `no_progress_minutes`, `repeated_error_count`, `loop_near_max`, `goes_in_circles`, `human_wait_hours`), **independent of the concierge**: the rules work without it. If the concierge is active, it reads the alert with the card and adds an explanation; it can also dismiss it as "no worry" (e.g. a normal long compilation): the alert stays visible, but without notification.
 
 ### What it produces
 1. **The daily digest**: a short text at the top of Home, every day at the chosen time (default 9 am) and on the "Take stock" button. Example: "Since last night: 3 tasks finished (2 PRs ready). 2 decisions are waiting for you, one for 6 h. *PDF export* is going in circles: same test error 4 times. Codex is paused until 2 pm." Each sentence links to the task concerned.
@@ -1085,7 +1086,7 @@ Rules of the `act` mode:
 
 ### Interface
 - **Home**: the daily digest at the top, collapsible, with the date it was produced and the "Take stock" button.
-- **Since your last visit [Later]**. From the journal, show completed tasks, ready PRs, new blockers and quota changes since the previous visit, grouped by task across projects. Keep the time of that visit fixed while the user reads. Each event opens the relevant Thread, agent or decision. Keep this view usable with the concierge disabled.
+- **Since your last visit [Later]**. From the journal, show completed tasks, ready PRs, new blockers and quota changes since the previous visit, grouped by task across projects. Keep the time of that visit fixed while the user reads. Each event opens the relevant Thread, agent or decision. Keep this view usable with the concierge disabled. The service keeps the time (`visit.json` in the data folder), so the app and the phone share it; it moves when the human says they saw everything, or when they come back after 30 minutes away.
 - **Current decisions [Later]**. Show live counts from the filtered Board (§8) separately from the dated digest. A decision answered after publication disappears from the queue even if the earlier digest mentions it. Offer direct access to the queue and completed results.
 - **Inbox**: the concierge's note above each decision, with "Take this answer"; the "Stuck task" alerts.
 - **"Ask the concierge" panel**: a question field and the answers, modeled on the free chat (§9).

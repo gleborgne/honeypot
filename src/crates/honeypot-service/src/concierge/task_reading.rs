@@ -2,7 +2,7 @@
 
 use crate::core::Core;
 use honeypot_core::projection::{ExecutionState, PendingKind, TaskRecord};
-use honeypot_core::stall::{is_overdue, stall_alerts};
+use honeypot_core::stall::{is_overdue, standing_alerts};
 use honeypot_core::{ExecutionId, ExecutionStatus, ProjectId, StateFamily, TaskId};
 use honeypot_engine::ConciergeToolError;
 use jiff::Timestamp;
@@ -106,10 +106,8 @@ fn task_card(core: &Core, task: &TaskId, now: Timestamp, detail: Detail) -> Valu
     let mut alerts: Vec<Value> = Vec::new();
     if let Some(thresholds) = stall.thresholds() {
         for (id, st) in active.iter().filter(|(_, st)| !st.is_finished()) {
-            for a in stall_alerts(id, st, now, &thresholds) {
-                if board.alert_dismissed(id, &a.id) {
-                    continue;
-                }
+            let dismissed = board.dismissed_alerts.get(id);
+            for a in standing_alerts(id, st, now, &thresholds, dismissed) {
                 alerts.push(json!({
                     "rule": a.rule,
                     "step": a.step,

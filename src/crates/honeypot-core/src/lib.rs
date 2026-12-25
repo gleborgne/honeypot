@@ -11,6 +11,7 @@ pub const API_VERSION: u32 = 1;
 pub mod accounts;
 pub mod answered;
 pub mod capabilities;
+pub mod checks;
 pub mod command_line;
 pub mod commands;
 pub mod concierge;
