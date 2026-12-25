@@ -101,6 +101,27 @@ pub fn low(button: Stateful<Div>) -> Stateful<Div> {
     button.h(px(28.)).px(px(10.))
 }
 
+/// Height of the buttons of a card.
+pub const CARD_BUTTON: f32 = 36.;
+
+/// Makes a button one of a card: the title above it stays the strongest thing there.
+pub fn card_button(button: Stateful<Div>) -> Stateful<Div> {
+    button
+        .h(px(CARD_BUTTON))
+        .px(px(14.))
+        .rounded(theme::radius())
+        .text_size(theme::text_body())
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// A [`square_button`] as high as a [`card_button`].
+pub fn card_square(button: Stateful<Div>) -> Stateful<Div> {
+    button
+        .size(px(CARD_BUTTON))
+        .flex_none()
+        .rounded(theme::radius())
+}
+
 /// A turning loader, 16 px, in the color of its parent.
 pub fn spinner(id: impl Into<ElementId>) -> impl IntoElement {
     icon(AppIcon::Spinner, ICON).with_animation(
@@ -126,10 +147,22 @@ pub fn progress_bar(done: f32, color: theme::Color) -> Div {
         )
 }
 
+/// How much something fades when it cannot be used, or when nobody knows whether it still holds.
+pub const FADED: f32 = 0.45;
+
 /// A button shown but not usable now (an action in progress, or not possible yet). It leaves
 /// the keyboard tab order.
 pub fn disabled(button: Stateful<Div>) -> Stateful<Div> {
-    button.opacity(0.45).cursor_default().tab_stop(false)
+    button.opacity(FADED).cursor_default().tab_stop(false)
+}
+
+/// The same for a dark button: only its ground fades, so that its words stay readable.
+pub fn disabled_primary(button: Stateful<Div>) -> Stateful<Div> {
+    button
+        .bg(c(theme::TEXT).opacity(FADED))
+        .border_color(transparent_black())
+        .cursor_default()
+        .tab_stop(false)
 }
 
 /// Makes a clickable element reachable with Tab, activated with Enter or Space (GPUI turns

@@ -143,7 +143,16 @@ app_icons! {
     Verified => BadgeCheck,
     Doing => CircleDashed,
     // What a task shows from outside.
+    SinceVisit => RotateCcwClock,
     InCircles => RefreshCwOff,
+    Points => ListChecks,
+    AllSeen => CheckCheck,
+    Offline => CloudOff,
+    Pin => Pin,
+    Unpin => PinOff,
+    Order => ArrowUpDown,
+    Reading => FileSearch,
+    Command => Terminal,
     // Configuration sub-navigation.
     Folder => Folder,
     Machine => Monitor,

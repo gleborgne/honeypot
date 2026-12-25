@@ -39,6 +39,10 @@ impl<K> Default for HoverCard<K> {
 }
 
 impl<K: PartialEq> HoverCard<K> {
+    pub fn shown(&self) -> Option<&K> {
+        self.shown.as_ref()
+    }
+
     pub fn shows(&self, key: &K) -> bool {
         self.shown.as_ref() == Some(key)
     }

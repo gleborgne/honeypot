@@ -92,13 +92,24 @@ pub(super) fn tests_text(tests: &TestResult) -> String {
     }
 }
 
-/// The same, and whether it still holds: "212 tests passed, 3 changes since".
+/// Whether it still holds: "3 changes since".
+pub(super) fn tests_note(tests: &TestResult) -> Option<String> {
+    match (tests.changes_since, tests.passed) {
+        (0, true) => Some(tr("ui.glance.tests.fresh")),
+        (0, false) => None,
+        (n, _) => Some(trn("ui.glance.tests.changes", n)),
+    }
+}
+
+/// The same in one text: "212 tests passed, 3 changes since".
 pub(super) fn tests_standing(tests: &TestResult) -> String {
     let words = tests_text(tests);
-    match (tests.changes_since, tests.passed) {
-        (0, true) => trf("ui.glance.tests.after_last_change", &[("tests", words)]),
-        (0, false) => words,
-        (n, _) => format!("{words}, {}", trn("ui.glance.tests.changes", n)),
+    if tests.passed && tests.changes_since == 0 {
+        return trf("ui.glance.tests.after_last_change", &[("tests", words)]);
+    }
+    match tests_note(tests) {
+        Some(note) => format!("{words}, {note}"),
+        None => words,
     }
 }
 

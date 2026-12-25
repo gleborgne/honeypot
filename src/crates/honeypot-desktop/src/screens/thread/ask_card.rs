@@ -9,7 +9,7 @@ use honeypot_core::{AgentRef, RequestId};
 use super::{open_tab, page_parts::column, spoken::spoken};
 use crate::app::{CloseDialog, Shell};
 use crate::screens::decisions::{self, sending};
-use crate::screens::machine_notice;
+use crate::screens::{cut_notice, machine_notice};
 use honeypot_client::{Answer, Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -198,19 +198,32 @@ fn answers(shell: &Shell, ask: &Ask, cx: &mut Context<Shell>) -> Div {
             .px_2()
             .border_color(gpui_kit::transparent_black())
     };
-    row.child(
-        other
-            .aria_expanded(open)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                decisions::toggle_reply(this, &request, window, cx);
-            })),
-    )
+    let row = row.child(other.aria_expanded(open).on_click(cx.listener(
+        move |this, _, window, cx| {
+            decisions::toggle_reply(this, &request, window, cx);
+        },
+    )));
+    still(shell, &key, row, ask.held)
+}
+
+/// The buttons of a card, and why they do nothing while HoneyPot does not answer.
+fn still(shell: &Shell, key: &str, buttons: Div, held: bool) -> Div {
+    let cut = cut_notice::open_cut(shell).is_some();
+    let why = cut.then(|| small(held).child(cut_notice::refused()));
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .gap_1p5()
+        .child(cut_notice::still(format!("cut-{key}"), buttons, cut))
+        .children(why)
 }
 
 /// The field of "Answer otherwise", once it is asked for. Escape folds it, its words are kept.
 fn reply_field(shell: &Shell, request: &RequestId, cx: &mut Context<Shell>) -> Option<Div> {
     let key = request.to_string();
-    if !shell.decisions.is_replying(&key) || sending::is_busy(shell, &key) {
+    let quiet = cut_notice::open_cut(shell).is_some();
+    if quiet || !shell.decisions.is_replying(&key) || sending::is_busy(shell, &key) {
         return None;
     }
     let input = shell.decisions.reply(&key)?;
@@ -310,7 +323,7 @@ fn review_buttons(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>) -
             })),
         );
     }
-    row
+    still(shell, decision.id.as_str(), row, true)
 }
 
 /// In the conversation of an agent, no card is wider than what is said.

@@ -57,9 +57,10 @@ fn the_bar_has_one_part_for_each_step() {
 #[test]
 fn a_long_plan_joins_the_steps_that_look_the_same() {
     use Segment::{Doing, Done, Todo};
-    let measure = of(&with(vec![plan(PlanKind::Plan, 2, 6)]));
-    assert_eq!(measure.pieces(6).len(), 6);
-    assert_eq!(measure.pieces(5), [(Done, 2), (Doing, 1), (Todo, 3)]);
+    let short = of(&with(vec![plan(PlanKind::Plan, 2, 24)]));
+    assert_eq!(short.pieces().len(), 24);
+    let long = of(&with(vec![plan(PlanKind::Plan, 2, 25)]));
+    assert_eq!(long.pieces(), [(Done, 2), (Doing, 1), (Todo, 22)]);
 }
 
 #[test]
@@ -115,6 +116,20 @@ fn without_plan_nor_point_there_is_no_bar() {
         chips.into_iter().map(|c| c.text).collect::<Vec<_>>()
     });
     assert_eq!(chips, [["Aucun plan annoncé"], ["No plan announced"]]);
+}
+
+#[test]
+fn files_show_the_work_goes_on_without_a_plan() {
+    let kinds = |count| {
+        let mut one = with(vec![]);
+        one.glance().files = Some(files(count, true));
+        one.on(|row, scene| {
+            let chips = chips(row, scene, SayKind::State);
+            chips.into_iter().map(|c| c.kind).collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(kinds(0), [ChipKind::NoPlan, ChipKind::Files]);
+    assert_eq!(kinds(4), [ChipKind::Files]);
 }
 
 #[test]

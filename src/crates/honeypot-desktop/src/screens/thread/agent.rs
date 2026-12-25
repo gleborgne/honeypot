@@ -5,7 +5,6 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use honeypot_core::{AgentRef, AgentRunStatus, Progress};
-use jiff::Timestamp;
 
 use super::agent_talk::{self, Reader};
 use super::page_parts::{PAGE_SIDE, agent_state, column, follow, older, segment_line, step_rows};
@@ -15,7 +14,7 @@ use super::{agent_controls, agent_map, agent_search, agent_waiting, agent_width,
 use crate::app::Shell;
 use crate::screens::account_choice;
 use crate::screens::background_row::background_row;
-use crate::screens::{conversation, machine_notice};
+use crate::screens::{conversation, cut_notice, machine_notice};
 use honeypot_client::board::TaskAgent;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -70,8 +69,9 @@ pub fn render(
         shell,
         tab: &tab,
         agent: id,
-        working,
-        now: Timestamp::now(),
+        // While nothing is known any more, nothing turns.
+        working: working && !cut_notice::open_is_quiet(shell),
+        now: shell.store.scene().now,
     };
     let scroll = reader.page().scroll.clone();
     let mut shown = Shown::default();
@@ -89,7 +89,7 @@ pub fn render(
             shown.push(None, ask);
         }
         // Nobody knows what the agent does while its machine is silent.
-        let known = working && !machine_notice::open_is_silent(reader.shell);
+        let known = working && !cut_notice::open_is_quiet(reader.shell);
         let last = talk.as_ref().filter(|_| known);
         if let Some(talk) = last {
             shown.push(None, running(&reader, talk).into_any_element());
@@ -512,7 +512,7 @@ fn foot(
         (Some(message), Some(task)) => {
             let to = conversation::WriteTo::Task(task.clone(), reader.tab.clone());
             let mut extras = agent_controls::extras(reader, message, cx);
-            extras.held = machine_notice::open_is_silent(reader.shell);
+            extras.kept = cut_notice::kept(reader.shell);
             // What writing does is said when the human is about to write.
             let hints = !message.folded();
             let over = agent.filter(|_| hints && !live && !closed);

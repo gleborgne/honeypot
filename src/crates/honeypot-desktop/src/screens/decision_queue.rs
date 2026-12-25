@@ -19,7 +19,7 @@ use crate::screens::{board, task_filter};
 use honeypot_client::{ControlAction, Decision};
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layers;
-use honeypot_view::board::Group;
+use honeypot_view::board::{self as shown_board, Group};
 use honeypot_view::decision_queue::{Counts, Item, Key, Queue, State, pending};
 
 mod page;
@@ -29,11 +29,13 @@ pub use page::{bar, render, summary};
 /// The second half of a double click must not answer the request that just came.
 const SETTLE: Duration = Duration::from_millis(400);
 
-/// What limits the tasks of the Board: a project or a group, and the words typed.
+/// What limits the tasks of the Board: a project or a group, the words typed, and what was chosen
+/// in the band of the news.
 struct Filter {
     project: Option<ProjectId>,
     group: Option<GroupId>,
     words: String,
+    news: Option<shown_board::Filter>,
 }
 
 impl Filter {
@@ -42,6 +44,7 @@ impl Filter {
             project: shell.project.clone(),
             group: shell.group.clone(),
             words: shell.filter.query.clone(),
+            news: shell.board.filter(),
         }
     }
 
@@ -50,6 +53,7 @@ impl Filter {
         std::mem::swap(&mut self.project, &mut shell.project);
         std::mem::swap(&mut self.group, &mut shell.group);
         std::mem::swap(&mut self.words, &mut shell.filter.query);
+        shell.board.swap_filter(&mut self.news);
     }
 }
 
@@ -211,6 +215,7 @@ pub fn leaving(shell: &mut Shell, to: &Route, window: &mut Window, cx: &mut Cont
         shell.filter.write(&visit.filter.words, window, cx);
     }
     (shell.project, shell.group) = (visit.filter.project, visit.filter.group);
+    shell.board.set_filter(visit.filter.news);
     let counts = visit.queue.counts();
     if counts != Counts::default() {
         shell.queue.last = Some(counts);
@@ -220,7 +225,7 @@ pub fn leaving(shell: &mut Shell, to: &Route, window: &mut Window, cx: &mut Cont
         shell.cockpit.select(&task, &mut shell.store, window, cx);
     }
     let board = board::visible(shell);
-    if *to != Route::Board || !task_filter::is_open(shell, &board, Group::YourTurn) {
+    if *to != Route::Board || !board::is_open(shell, &board, Group::YourTurn) {
         return;
     }
     let listed: Vec<TaskId> = board

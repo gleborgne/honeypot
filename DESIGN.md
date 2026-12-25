@@ -55,6 +55,10 @@ a task) but it is never the default path. When in doubt, remove what invites the
 | Folder of a project | dossier du projet | project folder |
 | Failed / interrupted / quota-paused tasks | à reprendre | to resume |
 | Waiting for a free harness slot | en attente d'une place | waiting for a slot |
+| A point an agent handled, not yet checked by the human | à vérifier | to review |
+| A point left to do in a task where nobody works | point oublié | forgotten point |
+| The same failure again and again | tourne en rond | going in circles |
+| What came since the last look at the Board | Nouveau | New |
 | All the tasks at a glance | Tableau | Board |
 | The conversation of one task | Fil | Thread |
 | Page of the run of a task | détails techniques | technical details |
@@ -116,13 +120,20 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
 
 ## Board
 
-- One list of all tasks. The title says it in words: "4 tasks in progress, 2 wait for you". The
-  concierge digest, when there is one, comes above the groups.
+- One list of all tasks. The title says it in words: "4 tasks in progress, 2 wait for you".
+- **"Since your last visit"** is one band above the groups. First what is new (decisions, finished
+  tasks, documents), then, after a rule, what stays there until it is dealt with (going in circles,
+  points to review, forgotten points). A count at zero is left out; with nothing at all, one
+  sentence says so. A click on a count filters the Board: the title says the filter, and "Show
+  everything" removes it. The double check marks the news as seen, with "Undo" for a few seconds.
+  "What happened?" unfolds the text of the concierge in the band; without a concierge the button is
+  not there. The mark of the visit does not move while the Board is being read.
 - The groups fold: a click on their title. The folds are remembered, and shared with the task list of
   the Thread. **For later**, **Finished earlier** and **Closed** start folded. Folded, **Your turn** shows its
   count on amber, so that it is not forgotten.
-- Every group takes the whole width, one under the other. The wider the window, the more columns: one
-  to five for the cards, one to four for the small ones. A row that is not full gives its room to its
+- Every group takes the whole width, one under the other. The wider the window, the more columns. At
+  1000, 1440 and 1920px: two, three, three for **Your turn**; one, two, four for **Moving without
+  you**; two, three, four for the small cards. A row that is not full gives its room to its
   cards. The widths where it changes are in `honeypot_view::board_layout`.
 - The search field and the project filter are right beside the title, not at the other end of the
   window. When work goes on and nothing waits for the human, a green check says so after them, unless
@@ -130,11 +141,20 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
 - **Your turn** comes first, as cards that take the answer on the spot: title (two lines at most), the request (two lines), at most two answers (and an "open" icon), project,
   progress, agent and worktree counts. Cards have an `accent` border. Failed, interrupted and
   to-review tasks are here too.
-- Then **Moving without you**, as quieter cards: title, since when, one sentence on where it stands
-  (red when something is wrong), project, progress, agent and worktree counts. When only a few tasks
-  move (two on a laptop, three on a very wide screen), their cards are large and tell more: the steps
-  as one bar in pieces, what happens now and who says it, the step before and the one after, what the
-  human asked, the documents.
+- Then **Moving without you**, as quieter cards: title, since when, one sentence, the measure, the
+  chips. All have the same form, whatever their number.
+  - **The sentence** is what matters most now: an alert, a failure, the last result, else the last
+    words of an agent in quotes, with who said them and when. Red when something is wrong.
+  - **The measure** is a bar in pieces, one per step or point: done, in progress (lighter), to do.
+    Steps added on the way are hatched. The words beside it name what is counted ("Plan: 4 of 7
+    done"). Without a plan there is no bar: "no plan announced".
+  - **The chips**: what needs a look first, in `text` (to decide, points to do), then in
+    `text-muted` the points to review, what an agent does now, the files, the agents, the other plans.
+  - **An alert** (going in circles, no progress…) has three icons at the end of its sentence: see
+    the tries, write to the agent, hide. Hiding answers with "Undo" for a few seconds. A task that
+    goes in circles comes first in its group.
+- **"New"** is a grey pill beside the time, on what changed since the last visit. It goes away when
+  the task is opened.
 - **Waiting**, **Finished today** and **Finished earlier** are small cards: the icon of the state, title,
   since when, project, documents, worktrees kept. Only a task that waits or was cancelled has a
   sentence: "finished" is already the name of the group. **Closed** (the last closed first) has the
@@ -145,9 +165,16 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   with a tooltip, never text buttons. Only what the task allows now is there: launch, pause, resume,
   relaunch, close, reopen, delete. Close and delete still ask first. Deleting keeps the human on the
   same screen: when the open task goes, its neighbour in the list opens in its place.
-- Resting the pointer on any task (card, row or draft) opens the same light card as in the task
-  list of the Thread, under the task, or above it at the bottom of the window. It has no buttons,
-  which are on the Board already, and the pointer goes through it to the next task.
+- **The preview.** Resting the pointer 500 ms on any task, or Space on the card that has the
+  keyboard, shows more of it: the step in progress, the last words of an agent, what is to decide
+  and to do, who works on what, the last facts. It never repeats the sentence of the card.
+  - It opens under its card, else beside it, else above, and never over a card of **Your turn**. A
+    card of **Your turn** with no free place around it shows its preview with Space only.
+  - The pointer can go onto it. It closes 200 ms after the pointer left the card and the preview, on
+    a click or on Esc; one opened by Space stays. Tab goes from the card into it.
+  - **The pin** keeps it on the right, 380px wide, up to date, one at a time; the columns are counted
+    on what is left. Esc or the pin closes it. A window under 1100px has no pin.
+  - The rules are in `honeypot_view::{board_preview, preview_place}`.
 - **For later** is a drawer at the bottom, outside the scroll: one line when folded, half of the page
   at most when open. It holds the tasks not started (the last line written in them, how long ago,
   a launch icon), then the tasks the agents propose. The age reads "just now" or "5 min ago", never
@@ -390,6 +417,16 @@ A red line under the header: one plain sentence and a cross. When the service ga
 a chevron comes first and a click anywhere on the line unfolds it: the exact words of the service, and
 an icon that opens its log.
 
+## When the service no longer answers
+
+- The last known state stays on the screen, with its hour. **Nothing is hidden and no answer is kept
+  to be sent later.** A grey band says it: since when, that the agents may go on, when the next try is.
+- What may no longer be true fades to `FADED` (0.45): dots, bars, and the buttons that write. Texts
+  keep their color, to stay readable. No loader turns: a grey crossed cloud takes its place.
+- What only opens or reads still works.
+- A screen asks `store.known()` (is there a cut, since when), then `store.is_here(task)`: the tasks of
+  another machine still answer, they do not fade.
+
 ## Technical details
 
 The page behind a task (`Cockpit`), with a back button to the thread: decision cards on top, step
@@ -507,6 +544,8 @@ at once and this machine remembers it.
   every text reads on what is behind it, with a contrast of 4.5 at least.
 - **Dark is warm, like light.** Near-black browns, never a blue grey. A surface above another is
   lighter. The primary button is light on dark, and honey still means "your turn" and nothing else.
+- **Fading is not a role.** What is off or no longer sure takes `components::FADED`, never a lighter
+  color picked by hand. A text to be read is never faded, the label of an unavailable button is.
 - **Check a new screen in both**: `--mock --screen <name> --theme dark`, then `light`.
 
 A theme can be exported to a YAML file, changed, and imported:
@@ -675,6 +714,9 @@ The values of HoneyPot's own themes; an imported one may change them.
 - **Icon or text.** A view keeps text on its main action (an icon may lead the label: Send,
   Approve, Launch). Secondary and repeated row actions are icon buttons on the right of their
   row. Destructive actions keep their confirmation dialog.
+- **Same icon, same meaning.** Clock with an arrow: since the last visit. Crossed turning arrows: goes
+  in circles. Checked list: points. Dashed circle: forgotten points. Double check: all seen. Crossed
+  cloud: no answer. Pin and crossed pin: keep and release a preview.
 - **Leading icons.** Only where they help scanning: decision and step kinds, tool chips, file
   rows, section headings of side panels, criteria states. Not on every label.
 

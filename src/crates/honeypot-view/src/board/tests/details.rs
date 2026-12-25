@@ -178,14 +178,24 @@ fn the_preview_tells_each_agent_the_points_and_the_facts() {
     assert_eq!(fr.agents[1].since.as_deref(), Some("2 min"));
     assert!(fr.more_agents.is_some());
 
-    assert_eq!(fr.current.as_deref(), Some("En cours : Lecteur d'écran"));
+    let led = |led: &Option<Led>| {
+        let led = led.clone().unwrap();
+        (led.lead, led.text)
+    };
     assert_eq!(
-        fr.to_decide.as_deref(),
-        Some("À décider : Garder l'ancien raccourci ?")
+        led(&fr.current),
+        ("En cours :".to_owned(), "Lecteur d'écran".to_owned())
     );
     assert_eq!(
-        fr.points.as_deref(),
-        Some("Points à faire : 13. Le contraste. 15. Les pages. et 2 autres")
+        led(&fr.to_decide),
+        ("À décider :".into(), "Garder l'ancien raccourci ?".into())
+    );
+    assert_eq!(
+        led(&fr.points),
+        (
+            "Points à faire :".into(),
+            "13. Le contraste. 15. Les pages. et 2 autres".into()
+        )
     );
     assert_eq!(
         fr.quote, None,
@@ -193,17 +203,14 @@ fn the_preview_tells_each_agent_the_points_and_the_facts() {
     );
 
     let facts = |p: &Preview| p.facts.iter().map(|f| f.text.clone()).collect::<Vec<_>>();
+    assert_eq!(facts(&fr), ["212 tests réussis", "Résumé", "Lire"]);
+    assert_eq!(facts(&en), ["212 tests passed", "Résumé", "Lire"]);
+    assert_eq!(fr.facts[0].note.as_deref(), Some("3 modifications depuis"));
+    assert_eq!(en.facts[0].note.as_deref(), Some("3 changes since"));
+    let signs: Vec<_> = fr.facts.iter().map(|f| f.sign).collect();
     assert_eq!(
-        facts(&fr),
-        [
-            "212 tests réussis, 3 modifications depuis",
-            "Résumé",
-            "Lire"
-        ]
-    );
-    assert_eq!(
-        facts(&en),
-        ["212 tests passed, 3 changes since", "Résumé", "Lire"]
+        signs,
+        [FactSign::TestsPassed, FactSign::Document, FactSign::Done]
     );
     assert_eq!(
         (fr.facts[0].when.as_str(), en.facts[0].when.as_str()),
@@ -218,10 +225,14 @@ fn the_words_of_an_agent_for_its_command_stay_its_own() {
     let mut one = busy();
     let action = one.glance().agents[0].action.as_mut().unwrap();
     action.purpose = Some("Compter les écrans".into());
-    let [fr, en] = one.both(|row, scene| preview(row, scene).agents[0].text.clone());
+    let lines = one.both(|row, scene| preview(row, scene).agents[0].clone());
     assert_eq!(
-        [fr, en],
+        lines.each_ref().map(|line| line.text.as_str()),
         ["Dev : Compter les écrans", "Dev: Compter les écrans"]
+    );
+    assert_eq!(
+        lines.each_ref().map(AgentLine::after_name),
+        [" : Compter les écrans", ": Compter les écrans"]
     );
 }
 

@@ -2,7 +2,6 @@
 //! time and takes all the height. Folded, the column leaves one icon per section.
 
 use gpui_kit::*;
-use jiff::Timestamp;
 
 use super::{agent_list, files_drawer, git_actions, git_drawer, reload};
 use crate::app::Shell;
@@ -73,8 +72,11 @@ struct Note {
 }
 
 fn agent_groups(shell: &Shell, row: &Row) -> Vec<AgentGroup> {
-    let mut groups =
-        model::agent_groups(&shell.thread.runs, &shell.thread.thread, Timestamp::now());
+    let mut groups = model::agent_groups(
+        &shell.thread.runs,
+        &shell.thread.thread,
+        task_filter::scene(shell).now,
+    );
     model::tell_agents(&mut groups, &agent_words(row, &task_filter::scene(shell)));
     groups
 }

@@ -17,22 +17,22 @@ use crate::mock::State;
 
 /// The facts of one demo task that its card does not hold. Times in minutes ago.
 #[derive(Default)]
-struct Facts {
+pub(super) struct Facts {
     /// `(agent, text, minutes)`
-    said: Option<(&'static str, &'static str, i64)>,
+    pub said: Option<(&'static str, &'static str, i64)>,
     /// `(agent, action)`: what each agent does.
-    actions: Vec<(&'static str, GlanceAction)>,
-    tests: Option<TestResult>,
-    plans: Vec<PlanCount>,
-    files: Option<u32>,
-    facts: Vec<GlanceFact>,
+    pub actions: Vec<(&'static str, GlanceAction)>,
+    pub tests: Option<TestResult>,
+    pub plans: Vec<PlanCount>,
+    pub files: Option<u32>,
+    pub facts: Vec<GlanceFact>,
 }
 
 fn ago(minutes: i64) -> Timestamp {
     mock_ago(minutes * 60)
 }
 
-fn action(tool: &str, activity: Activity, target: &str, minutes: i64) -> GlanceAction {
+pub(super) fn action(tool: &str, activity: Activity, target: &str, minutes: i64) -> GlanceAction {
     GlanceAction {
         tool: tool.into(),
         activity,
@@ -43,7 +43,7 @@ fn action(tool: &str, activity: Activity, target: &str, minutes: i64) -> GlanceA
 }
 
 /// `changes`: files written since.
-fn passed(count: u32, minutes: i64, changes: u32) -> Option<TestResult> {
+pub(super) fn passed(count: u32, minutes: i64, changes: u32) -> Option<TestResult> {
     Some(TestResult {
         passed: true,
         count: Some(count),
@@ -64,7 +64,7 @@ fn failed(failed: u32, count: u32, minutes: i64) -> Option<TestResult> {
 }
 
 /// The to-do list of the only agent, or of the chief.
-fn plan(done: u32, total: u32, current: &str) -> PlanCount {
+pub(super) fn plan(done: u32, total: u32, current: &str) -> PlanCount {
     PlanCount {
         kind: PlanKind::Agent,
         owner: None,
@@ -77,7 +77,7 @@ fn plan(done: u32, total: u32, current: &str) -> PlanCount {
     }
 }
 
-fn fact(minutes: i64, kind: FactKind) -> GlanceFact {
+pub(super) fn fact(minutes: i64, kind: FactKind) -> GlanceFact {
     GlanceFact {
         at: ago(minutes),
         kind,
@@ -346,7 +346,7 @@ fn facts_of(state: &State, card: &TaskCard) -> Facts {
             ],
             ..Facts::default()
         },
-        _ => Facts::default(),
+        id => cases::facts_of(id),
     }
 }
 

@@ -3,7 +3,8 @@
 //! Reads answer from a snapshot. A missing entry answers [`ClientError::Loading`] and is fetched
 //! by a small pool of worker threads; a stale entry (older than [`TTL`], or older than the last
 //! service event) answers its old value and is fetched again. When a fetch brings a different
-//! value, subscribers receive [`ServiceEvent::Changed`] and the screens read again.
+//! value, subscribers receive [`ServiceEvent::Changed`] and the screens read again. While the
+//! service cannot be reached, what was read last stays: the screens say from when it is.
 //!
 //! Writes go straight to the wrapped client (they block: the shell runs them off the UI thread),
 //! then invalidate the snapshot.
@@ -190,7 +191,7 @@ struct Shared {
     state: Mutex<State>,
     work: Condvar,
     subscribers: Mutex<Vec<Sender<ServiceEvent>>>,
-    /// A service that cannot be reached leaves what was read ([`CachedClient::keeping`]).
+    /// What was never read is still on its way, not an error ([`CachedClient::keeping`]).
     keeps: bool,
 }
 
@@ -469,13 +470,12 @@ fn work(shared: &Shared, client: &dyn ServiceClient) {
         let changed = {
             let mut state = shared.state();
             state.queued.remove(&key);
-            let silent = matches!(
-                value,
-                Err(ClientError::Unavailable(_) | ClientError::Unauthorized)
-            );
+            let away = matches!(value, Err(ClientError::Unavailable(_)));
+            let silent = away || matches!(value, Err(ClientError::Unauthorized));
             // The last visit known says what is new, with or without the service.
             let keeps = shared.keeps || key == Key::Visit;
-            if keeps && silent {
+            let was_read = state.entries.get(&key).is_some_and(|e| e.value.is_ok());
+            if keeps && silent || away && was_read {
                 if let Some(old) = state.entries.get_mut(&key) {
                     old.fetched = Instant::now();
                     old.generation = generation;

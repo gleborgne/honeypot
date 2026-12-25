@@ -11,7 +11,7 @@ use super::home_recap;
 use super::open_tab;
 use super::page_parts::step_rows;
 use crate::app::Shell;
-use crate::screens::machine_notice;
+use crate::screens::{cut_notice, machine_notice};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
@@ -60,6 +60,7 @@ pub(super) fn live(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<
     if let Some(recap) = home_recap::of(shell, row).filter(|r| r.document.is_some()) {
         return Some(home_recap::recap(shell, recap, cx));
     }
+    let still = cut_notice::open_cut(shell).is_some();
     let mut rows = at_work(shell);
     if rows.is_empty() {
         return None;
@@ -73,7 +74,7 @@ pub(super) fn live(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<
         // Its words are in the conversation just above.
         row.last = None;
         row.facts.shorten();
-        cards = cards.child(agent_card(row, cx));
+        cards = cards.child(agent_card(row, still, cx));
     }
     Some(cards)
 }
@@ -145,6 +146,7 @@ fn steps(row: &Row) -> Option<Div> {
 }
 
 fn working(shell: &Shell, cx: &mut Context<Shell>) -> Div {
+    let still = cut_notice::open_cut(shell).is_some();
     let live = at_work(shell);
     let mut working = div()
         .flex()
@@ -155,13 +157,13 @@ fn working(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         working = working.child(muted(tr("ui.thread.status.quiet")));
     }
     for row in &live {
-        working = working.child(agent_card(row, cx));
+        working = working.child(agent_card(row, still, cx));
     }
     working
 }
 
 /// An agent at work: its name, its step, its last words. A click opens its work.
-fn agent_card(row: &AgentRow, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn agent_card(row: &AgentRow, still: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let agent = row.agent.clone();
     focusable(
         div()
@@ -186,7 +188,7 @@ fn agent_card(row: &AgentRow, cx: &mut Context<Shell>) -> Stateful<Div> {
                 open_tab(this, Tab::Agent(agent.clone()), cx);
             })),
     )
-    .child(div().flex_none().mt(px(2.)).child(state_icon(row)))
+    .child(div().flex_none().mt(px(2.)).child(state_icon(row, still)))
     .child(
         div()
             .flex()

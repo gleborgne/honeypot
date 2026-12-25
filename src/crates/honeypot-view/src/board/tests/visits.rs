@@ -286,3 +286,46 @@ fn the_demo_answers_the_questions_of_the_human() {
     let finished = since.news.iter().find(|i| i.filter == Filter::Finished);
     assert_eq!(finished.unwrap().count, 2);
 }
+
+#[test]
+fn a_filter_keeps_its_tasks_and_leaves_the_drawer_whole() {
+    let (mut tasks, inbox) = twenty();
+    // Two tasks set aside, one of them with something to look at.
+    for (ix, points) in [(4, 0), (9, 2)] {
+        tasks[ix].closed_at = None;
+        tasks[ix].column = honeypot_core::KanbanColumn::Todo;
+        tasks[ix].status = None;
+        tasks[ix].glance.points.to_check = points;
+        tasks[ix].glance.points.todo = 0;
+    }
+    let scene = Scene {
+        tasks: &tasks,
+        cards: &[],
+        inbox: &inbox,
+        now: noon(),
+    };
+    let visit = visit(30);
+    let board = scene.board(None);
+    assert_eq!(board.later.len(), 2);
+
+    let finished = Filter::Finished.only(board.clone(), &scene, Some(&visit));
+    assert_eq!(finished.done_today.len(), 2);
+    assert!(finished.your_turn.is_empty() && finished.moving.is_empty());
+    assert_eq!(finished.later.len(), 2);
+
+    let to_check = Filter::PointsToCheck.only(board.clone(), &scene, Some(&visit));
+    let count: usize = [
+        Group::YourTurn,
+        Group::Moving,
+        Group::Waiting,
+        Group::DoneToday,
+    ]
+    .map(|group| to_check.rows(group).len())
+    .iter()
+    .sum();
+    let item = Filter::PointsToCheck
+        .item(&board, &scene, Some(&visit))
+        .unwrap();
+    assert_eq!(count, item.tasks.len());
+    assert_eq!(to_check.waiting[0].task.id, tasks[9].id);
+}

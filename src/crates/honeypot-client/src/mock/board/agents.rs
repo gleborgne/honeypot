@@ -53,7 +53,7 @@ pub(super) fn big_agents() -> Vec<TaskAgent> {
         (
             "chantier",
             "superviseur",
-            "Chef de chantier",
+            "Superviseur",
             None,
             None,
             Asleep,

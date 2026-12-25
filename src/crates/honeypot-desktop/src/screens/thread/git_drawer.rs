@@ -8,7 +8,7 @@ use super::git_actions::{self, Conflict, Form, Solver};
 use super::open_tab;
 use crate::app::Shell;
 use crate::screens::board::mono_label;
-use crate::screens::machine_notice;
+use crate::screens::{cut_notice, machine_notice};
 use honeypot_client::{ChangedFile, PlaceCommit, PlaceFileChange};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -357,7 +357,7 @@ fn step_button(
     let button = button(id(&format!("{step:?}"), branch), label, kind)
         .h(px(28.))
         .px(px(10.));
-    if machine_notice::open_is_silent(shell) {
+    if cut_notice::open_is_quiet(shell) {
         return disabled(button);
     }
     button.on_click(cx.listener(move |this, _, window, cx| {
@@ -564,7 +564,7 @@ fn conflict_panel(
         .w_full()
         .px_2()
         .justify_center();
-        let ask = if machine_notice::open_is_silent(shell) {
+        let ask = if cut_notice::open_is_quiet(shell) {
             disabled(ask)
         } else {
             ask.on_click(cx.listener(move |this, _, window, cx| {

@@ -13,7 +13,7 @@ use super::{ask_card, circles_card, home_request, home_status, talk};
 use crate::app::Shell;
 use crate::screens::account_choice;
 use crate::screens::decisions::alerts_card;
-use crate::screens::{cockpit, conversation, lifecycle, machine_notice, prepare};
+use crate::screens::{cockpit, conversation, cut_notice, lifecycle, machine_notice, prepare};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -344,7 +344,7 @@ fn foot(shell: &mut Shell, row: &Row, window: &mut Window, cx: &mut Context<Shel
                 "thread-message",
                 &to,
                 conversation::Extras {
-                    held: machine_notice::open_is_silent(shell),
+                    kept: cut_notice::kept(shell),
                     ..Default::default()
                 },
                 cx,

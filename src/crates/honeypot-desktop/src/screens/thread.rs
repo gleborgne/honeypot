@@ -48,7 +48,6 @@ mod home_points;
 mod home_recap;
 mod home_request;
 mod home_status;
-mod measure_bar;
 mod page_parts;
 mod panes;
 mod reading;

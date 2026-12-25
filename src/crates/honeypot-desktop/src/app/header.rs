@@ -92,6 +92,10 @@ impl Shell {
     /// The service chip, only when the service has a problem (DESIGN.md "Navigation"): its state
     /// in words, the details in the tooltip. A service that works says nothing.
     fn service_chip(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        // The grey band says it, with the hour of what is shown.
+        if self.store.outage.is_some() {
+            return None;
+        }
         let (color, label, long): (theme::Color, SharedString, SharedString) =
             match self.service.state() {
                 ServiceState::Running { .. } if self.store.connection.is_none() => return None,

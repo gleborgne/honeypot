@@ -8,6 +8,9 @@ use super::scene::agent_name;
 use super::sentence::Mood;
 use super::{Group, Row, is_held_by_you};
 
+/// More steps than this do not each get a piece that can be seen.
+const MOST_PIECES: usize = 24;
+
 /// One part of the bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Segment {
@@ -44,9 +47,9 @@ impl Measure {
     }
 
     /// What the bar draws: a piece and how many steps it stands for. Each step has its own
-    /// piece, up to `most`; past that, neighbours that look the same are one long piece.
-    pub fn pieces(&self, most: usize) -> Vec<(Segment, usize)> {
-        if self.segments.len() <= most {
+    /// piece, up to [`MOST_PIECES`]; past that, neighbours that look the same are one long piece.
+    pub fn pieces(&self) -> Vec<(Segment, usize)> {
+        if self.segments.len() <= MOST_PIECES {
             return self.segments.iter().map(|segment| (*segment, 1)).collect();
         }
         let runs = self.segments.chunk_by(|a, b| a == b);

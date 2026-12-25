@@ -8,7 +8,7 @@ use honeypot_core::{MachineId, RequestId, TaskId};
 use super::{Route, Shell};
 use crate::screens::decisions::sending;
 use crate::screens::{
-    agents, concierge, decision_queue, global_settings, orchestrations, settings,
+    agents, board, concierge, decision_queue, global_settings, orchestrations, settings,
 };
 use crate::service_process::ServiceState;
 use crate::store::Side;
@@ -46,6 +46,10 @@ impl Shell {
             }
             changed = true;
         }
+        self.tick += 1;
+        dirty |= self.follow_outage();
+        self.follow_visit(window, cx);
+        board::follow(self, window, cx);
         // The other machines, and the images that arrived.
         let news = self.store.hear();
         for (execution, entry) in news.logs {
@@ -53,7 +57,6 @@ impl Shell {
         }
         changed |= news.changed;
         dirty |= news.dirty;
-        self.tick += 1;
         // The time before a silent machine is looked at again.
         let silent = self.store.away.iter().any(|away| !away.is_ready());
         dirty |= silent && self.tick.is_multiple_of(4);

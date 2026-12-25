@@ -21,8 +21,8 @@ pub struct Extras {
     pub left: Vec<AnyElement>,
     /// Before "send".
     pub right: Vec<AnyElement>,
-    /// The machine of the task does not answer: the text is kept, nothing is sent.
-    pub held: bool,
+    /// Nobody would take the message: the text is kept, nothing is sent, and this says why.
+    pub kept: Option<SharedString>,
 }
 
 impl Composer {
@@ -59,8 +59,8 @@ pub fn write_box(
         SquareKind::Primary,
     )
     .size(side);
-    let held = extras.held;
-    let send_button = if held {
+    let kept = extras.kept;
+    let send_button = if kept.is_some() {
         disabled(send_button)
     } else {
         send_button.on_click(cx.listener(move |shell, _, window, cx| send.send(shell, window, cx)))
@@ -134,13 +134,13 @@ pub fn write_box(
             )
     };
     let view = composer.boxed(card, cx);
-    if !held || folded {
+    let Some(kept) = kept.filter(|_| !folded) else {
         return view;
-    }
+    };
     div()
         .flex()
         .flex_col()
         .gap_1p5()
         .child(view)
-        .child(muted(tr("ui.machines.thread.kept")).px(px(10.)))
+        .child(muted(kept).px(px(10.)))
 }

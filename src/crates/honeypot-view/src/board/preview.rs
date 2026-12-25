@@ -2,21 +2,50 @@
 //! agent, the points, and the last facts.
 
 use honeypot_core::projection::FactKind;
-use honeypot_i18n::{trf, trn};
+use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
 use super::agent_words::{AgentLine, agent_line};
-use super::results::{fact_text, tests_standing};
+use super::results::{fact_text, tests_note, tests_text};
 use super::scene::{at_words, days_before};
 use super::{Measure, Row, Say, SayKind, Scene, is_held_by_you, linked_text, measure, sentence};
 use crate::viewmodel;
 
+/// What a line of the timeline is about: its icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FactSign {
+    TestsPassed,
+    TestsFailed,
+    /// A point handled, or a step done.
+    Done,
+    Document,
+}
+
+/// A few words after the ones that name their subject, drawn stronger: "To decide:".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Led {
+    pub lead: String,
+    pub text: String,
+}
+
+impl Led {
+    fn new(key: &str, text: String) -> Self {
+        Self {
+            lead: tr(key),
+            text,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FactLine {
+    pub sign: FactSign,
     /// "10:24", with the day when it is not today.
     pub when: String,
-    /// "212 tests passed, 3 changes since", "Point 14 handled", the title of a document.
+    /// "212 tests passed", "Point 14 handled", the title of a document.
     pub text: String,
+    /// Whether the last tests still hold: "3 changes since", "after the last change".
+    pub note: Option<String>,
     /// The name of the document, to open it.
     pub document: Option<String>,
 }
@@ -32,11 +61,11 @@ pub struct Preview {
     /// The last words of the agent, when the sentence is something else.
     pub quote: Option<Say>,
     /// "In progress: screen reader".
-    pub current: Option<String>,
+    pub current: Option<Led>,
     /// "To decide: keep the old shortcut?", when the work goes on meanwhile.
-    pub to_decide: Option<String>,
+    pub to_decide: Option<Led>,
     /// "Points to do: 13. … 15. …".
-    pub points: Option<String>,
+    pub points: Option<Led>,
     pub agents: Vec<AgentLine>,
     /// "and 3 others".
     pub more_agents: Option<String>,
@@ -59,16 +88,19 @@ pub fn preview(row: &Row, scene: &Scene<'_>) -> Preview {
         measure: measure(row),
         quote: quote.filter(|_| say.kind != SayKind::Said),
         say,
-        current: current.map(|what| trf("ui.glance.current", &[("what", what.to_owned())])),
-        to_decide: asked.map(|decision| {
-            let what = super::decision_text(decision);
-            trf("ui.glance.to_decide_what", &[("what", what)])
+        current: current.map(|what| Led {
+            lead: trf("ui.glance.current", &[("what", String::new())])
+                .trim_end()
+                .to_owned(),
+            text: what.to_owned(),
         }),
+        to_decide: asked
+            .map(|decision| Led::new("ui.glance.to_decide_lead", super::decision_text(decision))),
         points: points_text(row),
         agents: glance
             .agents
             .iter()
-            .map(|agent| agent_line(agent, &glance.agents, scene.now))
+            .map(|agent| agent_line(agent, row, scene))
             .collect(),
         more_agents: (glance.more_agents > 0)
             .then(|| trn("ui.board.ask.others", glance.more_agents)),
@@ -77,7 +109,7 @@ pub fn preview(row: &Row, scene: &Scene<'_>) -> Preview {
 }
 
 /// The first points to do, by their number.
-fn points_text(row: &Row) -> Option<String> {
+fn points_text(row: &Row) -> Option<Led> {
     let points = &row.task.glance.points;
     if points.next.is_empty() {
         return None;
@@ -95,8 +127,7 @@ fn points_text(row: &Row) -> Option<String> {
     if left > 0 {
         named.push(trn("ui.board.ask.others", left));
     }
-    let list = [("list", named.join(" "))];
-    Some(trf("ui.glance.points.list", &list))
+    Some(Led::new("ui.glance.points.lead", named.join(" ")))
 }
 
 // ---------------------------------------------------------------- the last facts
@@ -115,14 +146,21 @@ fn facts(row: &Row, now: Timestamp) -> Vec<FactLine> {
         let tests = glance.tests.as_ref();
         let tests = tests.filter(|t| Some(ix) == last_test && t.at == fact.at);
         Some(FactLine {
+            sign: match &fact.kind {
+                FactKind::TestsPassed { .. } => FactSign::TestsPassed,
+                FactKind::TestsFailed { .. } => FactSign::TestsFailed,
+                FactKind::DocumentPublished { .. } => FactSign::Document,
+                _ => FactSign::Done,
+            },
             when: match days_before(fact.at, now) {
                 0 => viewmodel::local_clock(fact.at),
                 _ => at_words(fact.at, now),
             },
             text: match tests {
-                Some(tests) => tests_standing(tests),
+                Some(tests) => tests_text(tests),
                 None => fact_text(&fact.kind)?,
             },
+            note: tests.and_then(tests_note),
             document: match &fact.kind {
                 FactKind::DocumentPublished { name, .. } => Some(name.clone()),
                 _ => None,

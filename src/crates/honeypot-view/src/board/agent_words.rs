@@ -15,12 +15,23 @@ use honeypot_client::DecisionBody;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentLine {
-    /// "Dev runs the tests", "Supervisor waits for Dev".
+    /// "Dev", drawn stronger.
+    pub name: String,
+    /// "Dev runs the tests", "Supervisor waits for Dev": `name`, then the rest.
     pub text: String,
     /// "2 min"; `None` under one minute, or when it is not known.
     pub since: Option<String>,
     /// It works now: the sign beside it may turn.
     pub working: bool,
+    /// It works and gets nowhere.
+    pub circles: bool,
+}
+
+impl AgentLine {
+    /// What comes after the name: " runs the tests", ": Count the screens".
+    pub fn after_name(&self) -> &str {
+        self.text.strip_prefix(&self.name).unwrap_or(&self.text)
+    }
 }
 
 /// What an agent does, for a place that shows its name already.
@@ -44,15 +55,6 @@ pub struct AgentWords {
 /// The agents of the task HoneyPot tells about, in the order of the service.
 pub fn agent_words(row: &Row, scene: &Scene<'_>) -> Vec<AgentWords> {
     let agents = &row.task.glance.agents;
-    let alerts = scene.alerts(&row.task);
-    let circles = |agent: &GlanceAgent| {
-        alerts.iter().any(|alert| match &alert.body {
-            DecisionBody::StuckAlert {
-                agent: Some(id), ..
-            } => is_circles(alert) && *id == agent.id && alert.execution == agent.execution,
-            _ => false,
-        })
-    };
     let tell = |agent: &GlanceAgent| {
         let does = does(agent, agents, scene.now);
         AgentWords {
@@ -63,15 +65,26 @@ pub fn agent_words(row: &Row, scene: &Scene<'_>) -> Vec<AgentWords> {
             working: does.working,
             asks: !does.working
                 && matches!(agent.wait, Some(WaitReason::Human | WaitReason::Permission)),
-            circles: circles(agent),
+            circles: goes_in_circles(agent, row, scene),
         }
     };
     agents.iter().map(tell).collect()
 }
 
-pub(super) fn agent_line(agent: &GlanceAgent, all: &[GlanceAgent], now: Timestamp) -> AgentLine {
+/// The alert of the task is about this agent.
+fn goes_in_circles(agent: &GlanceAgent, row: &Row, scene: &Scene<'_>) -> bool {
+    let mut alerts = scene.alerts(&row.task).into_iter();
+    alerts.any(|alert| match &alert.body {
+        DecisionBody::StuckAlert {
+            agent: Some(id), ..
+        } => is_circles(alert) && *id == agent.id && alert.execution == agent.execution,
+        _ => false,
+    })
+}
+
+pub(super) fn agent_line(agent: &GlanceAgent, row: &Row, scene: &Scene<'_>) -> AgentLine {
     let who = agent_name(agent.label.as_deref(), &agent.id);
-    let does = does(agent, all, now);
+    let does = does(agent, &row.task.glance.agents, scene.now);
     let say = |key: &str, what: String| trf(key, &[("who", who.clone()), ("what", what)]);
     AgentLine {
         text: match does.words {
@@ -81,6 +94,8 @@ pub(super) fn agent_line(agent: &GlanceAgent, all: &[GlanceAgent], now: Timestam
         },
         since: does.since,
         working: does.working,
+        circles: goes_in_circles(agent, row, scene),
+        name: who,
     }
 }
 

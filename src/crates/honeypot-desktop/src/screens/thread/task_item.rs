@@ -6,10 +6,10 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::measure_bar::measure_bar;
 use crate::app::Shell;
+use crate::screens::board::measure as measure_look;
 use crate::screens::task_tip::with_task_tip;
-use crate::screens::{decisions, machine_notice, row_actions};
+use crate::screens::{cut_notice, decisions, machine_notice, row_actions};
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -89,6 +89,8 @@ fn card(
         Group::DoneToday | Group::DoneEarlier | Group::Closed
     );
     let stale = is_stale(shell, row);
+    // This computer does not answer: the last state stays, paler.
+    let cut = shell.store.cut_for(&row.task.id).is_some();
     let say = sentence(row, scene);
     let to_decide = chips(row, scene, say.kind)
         .into_iter()
@@ -112,7 +114,7 @@ fn card(
         .flex()
         .items_center()
         .gap_2()
-        .child(card_sign(row, scene, stale))
+        .child(card_sign(row, scene, stale, cut))
         .child(
             div()
                 .flex_1()
@@ -146,11 +148,15 @@ fn card(
         )
         .children(moment.map(|text| meta_text(text.into())))
         // What waits for the human stays short: its page counts.
-        .children((!yours && !over).then(|| count(row, stale)).flatten())
+        .children(
+            (!yours && !over)
+                .then(|| count(row, stale || cut))
+                .flatten(),
+        )
         .children(to_decide)
         .children(
             (yours && !stale)
-                .then(|| permission_actions(row, cx))
+                .then(|| permission_actions(row, cut, cx))
                 .flatten(),
         )
         .children(
@@ -175,19 +181,25 @@ fn card(
 }
 
 /// A dot, or an icon when the state is worth a shape.
-fn card_sign(row: &Row, scene: &Scene<'_>, stale: bool) -> Div {
+fn card_sign(row: &Row, scene: &Scene<'_>, stale: bool, cut: bool) -> Div {
     let place = div().flex().flex_none().items_center();
     if stale {
         return place.child(silent_sign());
     }
     match card_mark(row, scene) {
-        CardMark::Dot(color) => place.child(div().size(px(DOT)).rounded_full().bg(c(color))),
+        CardMark::Dot(color) => place.child(
+            div()
+                .size(px(DOT))
+                .rounded_full()
+                .bg(c(color))
+                .when(cut, |dot| dot.opacity(FADED)),
+        ),
         CardMark::Icon(name, color) => place.child(icon_colored(name, ICON, color)),
     }
 }
 
 /// The bar, then "3 of 6 done".
-fn count(row: &Row, stale: bool) -> Option<Div> {
+fn count(row: &Row, faded: bool) -> Option<Div> {
     let measure = measure(row)?;
     let words = meta_text(measure.short.clone().into())
         .flex_none()
@@ -198,8 +210,7 @@ fn count(row: &Row, stale: bool) -> Option<Div> {
             .flex()
             .items_center()
             .gap_2()
-            .when(stale, |line| line.opacity(0.45))
-            .child(measure_bar(&measure).min_w(px(48.)))
+            .child(measure_look::bar(&measure, faded))
             .child(words),
     )
 }
@@ -229,7 +240,7 @@ const TIP_WIDTH: usize = 110;
 
 /// "Allow" and "Deny" under a permission request: the agent goes on without opening the task. The
 /// tooltip of "Allow" holds the exact command.
-fn permission_actions(row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
+fn permission_actions(row: &Row, cut: bool, cx: &mut Context<Shell>) -> Option<Div> {
     let decision = row.decision.as_ref()?;
     let DecisionBody::Permission { command, .. } = &decision.body else {
         return None;
@@ -247,10 +258,29 @@ fn permission_actions(row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
                cx: &mut Context<Shell>| {
         let decision: Decision = decision.clone();
         let id = format!("list-{name}-{}", row.task.id);
-        low(button(id, label, kind)).on_click(cx.listener(move |this, _, window, cx| {
-            cx.stop_propagation();
+        let main = kind == BtnKind::Primary;
+        let button = low(button(id, label, kind));
+        let answer = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
             decisions::run_choice(this, &decision, choice, window, cx);
-        }))
+        };
+        if main {
+            cut_notice::writing_main(button, cut, cx, answer)
+        } else {
+            cut_notice::writing(button, cut, cx, answer)
+        }
+    };
+    let allow = act(
+        "allow",
+        tr("ui.board.act.allow"),
+        BtnKind::Primary,
+        Choice::AllowOnce,
+        cx,
+    );
+    // Without the service, its tooltip says why it does nothing.
+    let allow = if cut {
+        allow
+    } else {
+        with_tooltip_lines(allow, tip)
     };
     Some(
         div()
@@ -258,16 +288,7 @@ fn permission_actions(row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(with_tooltip_lines(
-                act(
-                    "allow",
-                    tr("ui.board.act.allow"),
-                    BtnKind::Primary,
-                    Choice::AllowOnce,
-                    cx,
-                ),
-                tip,
-            ))
+            .child(allow)
             .child(act(
                 "deny",
                 tr("ui.board.act.deny"),

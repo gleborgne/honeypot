@@ -23,7 +23,7 @@ use gpui_kit::*;
 
 use crate::app::Shell;
 use crate::screens::background_row::background_row;
-use crate::screens::{chats, cockpit, machine_notice, thread};
+use crate::screens::{chats, cockpit, cut_notice, thread};
 use crate::store::Side;
 use honeypot_client::{AttachmentSource, ConversationRef, ImageAttachment, OutgoingMessage};
 use honeypot_core::{RequestId, TaskId};
@@ -87,8 +87,8 @@ impl WriteTo {
     fn is_held(&self, shell: &Shell) -> bool {
         match self {
             Self::Chat => false,
-            Self::Run => machine_notice::open_is_silent(shell),
-            Self::Task(task, _) => shell.store.silent_place(task).is_some(),
+            Self::Run => cut_notice::open_is_quiet(shell),
+            Self::Task(task, _) => shell.store.is_quiet(task),
         }
     }
 

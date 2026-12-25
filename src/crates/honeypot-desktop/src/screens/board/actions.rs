@@ -1,0 +1,234 @@
+//! The buttons of a card that waits for the human: the answers it takes on the spot, and the one
+//! that opens the task. The card of the task list shows them too.
+
+use gpui_kit::*;
+
+use crate::app::{Route, Shell};
+use crate::screens::cut_notice::{writing, writing_main};
+use crate::screens::decisions::sending;
+use crate::screens::{cut_notice, decision_queue, decisions, lifecycle, machine_notice};
+use honeypot_client::{Decision, DecisionBody, TaskCard};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
+use honeypot_view::board::Row;
+use honeypot_view::viewmodel::{Choice, TaskState, decision_choices};
+
+/// The longest option of a question that still fits a button of a card.
+const SHORT_OPTION: usize = 28;
+
+pub(super) struct Actions {
+    /// The answer that moves the work on, then the other one; or what became of the last one.
+    pub answers: Vec<AnyElement>,
+    /// Last on every card. `None` when an answer already opens the task.
+    pub open: Option<AnyElement>,
+}
+
+/// Tasks stopped together (the computer restarted): one button takes them all up again.
+pub(super) fn resume_all(
+    shell: &Shell,
+    rows: &[Row],
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let stopped: Vec<&TaskCard> = rows
+        .iter()
+        .filter(|row| row.decision.is_none())
+        .filter(|row| shell.store.silent_place(&row.task.id).is_none())
+        .filter_map(|row| shell.store.task(&row.task.id))
+        .collect();
+    let button = lifecycle::resume_all_button(shell, "board-resume-all", &stopped, cx)?;
+    if shell.store.last_known().is_none() {
+        return Some(button.into_any_element());
+    }
+    let same = button_with_icon(
+        "board-resume-all",
+        AppIcon::Play,
+        tr("ui.calm.resume_all"),
+        BtnKind::Ghost,
+    );
+    let same = with_tooltip(disabled(same), cut_notice::refused());
+    Some(same.into_any_element())
+}
+
+pub fn card_actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+    let actions = of(shell, row, cx);
+    actions.answers.into_iter().chain(actions.open).collect()
+}
+
+pub(super) fn of(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Actions {
+    let id = &row.task.id;
+    // No answer would reach its machine.
+    if let Some(away) = shell.store.silent_place(id) {
+        let news = machine_notice::last_news(away).map(IntoElement::into_any_element);
+        return Actions {
+            answers: news.into_iter().collect(),
+            open: Some(open_task(row, cx)),
+        };
+    }
+    let sent = match &row.decision {
+        Some(decision) => decision.id.as_str(),
+        None => id.as_str(),
+    };
+    if let Some(line) = sending::busy_line(shell, sent) {
+        return Actions {
+            answers: vec![line.into_any_element()],
+            open: None,
+        };
+    }
+    let cut = shell.store.cut_for(id).is_some();
+    let (mut answers, opens) = match &row.decision {
+        Some(decision) => to_request(row, decision, cut, cx),
+        None => (without_request(row, cut, cx), false),
+    };
+    if let Some(line) = sending::failed_line(shell, sent) {
+        answers.insert(0, line.w_full().into_any_element());
+    }
+    Actions {
+        answers,
+        open: (!opens).then(|| open_task(row, cx)),
+    }
+}
+
+fn open_task(row: &Row, cx: &mut Context<Shell>) -> AnyElement {
+    let task = row.task.id.clone();
+    card_square(square_button(
+        format!("open-{task}"),
+        AppIcon::OpenTask,
+        vec![tr("ui.board.act.open")],
+        SquareKind::Outline,
+    ))
+    .on_click(cx.listener(move |this, _, window, cx| {
+        cx.stop_propagation();
+        this.open_task(&task, window, cx);
+    }))
+    .into_any_element()
+}
+
+fn answer(
+    row: &Row,
+    decision: &Decision,
+    slot: usize,
+    (label, choice): (SharedString, Choice),
+    cut: bool,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    // Nothing says which answer of a question is right: none of them stands out.
+    let main = slot == 0 && !matches!(decision.body, DecisionBody::Question { .. });
+    let kind = if main {
+        BtnKind::Primary
+    } else {
+        BtnKind::Secondary
+    };
+    let button = card_button(button(format!("act-{slot}-{}", row.task.id), label, kind));
+    // To read stays possible while nobody answers.
+    let cut = cut && choice != Choice::OpenReview;
+    let decision = decision.clone();
+    let act = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+        decisions::run_choice(this, &decision, choice, window, cx);
+    };
+    if main {
+        writing_main(button, cut, cx, act).into_any_element()
+    } else {
+        writing(button, cut, cx, act).into_any_element()
+    }
+}
+
+/// The answers of a request, and whether they already open the task.
+fn to_request(
+    row: &Row,
+    decision: &Decision,
+    cut: bool,
+    cx: &mut Context<Shell>,
+) -> (Vec<AnyElement>, bool) {
+    let mut answers = |choices: Vec<(SharedString, Choice)>| {
+        let choices = choices.into_iter().enumerate();
+        let buttons = choices.map(|(slot, choice)| answer(row, decision, slot, choice, cut, cx));
+        (buttons.collect(), false)
+    };
+    match &decision.body {
+        DecisionBody::Question { options, .. } if are_short(options) => {
+            let options = options.iter().take(2).enumerate();
+            answers(
+                options
+                    .map(|(ix, option)| (option.clone().into(), Choice::Option(ix)))
+                    .collect(),
+            )
+        }
+        DecisionBody::Permission { .. } => answers(vec![
+            (tr("ui.board.act.allow"), Choice::AllowOnce),
+            (tr("ui.board.act.deny"), Choice::Deny),
+        ]),
+        DecisionBody::PlanReview { .. } => {
+            answers(vec![(tr("ui.board.act.run_plan"), Choice::ApprovePlan)])
+        }
+        DecisionBody::DiffReview { .. } => {
+            let choices = decision_choices(&decision.body).into_iter();
+            answers(
+                choices
+                    .map(|choice| (decisions::review_label(decision, choice), choice))
+                    .collect(),
+            )
+        }
+        DecisionBody::StepFailure { .. } => {
+            answers(vec![(tr("ui.board.act.retry"), Choice::Retry)])
+        }
+        DecisionBody::Question { .. }
+        | DecisionBody::TaskProposal { .. }
+        | DecisionBody::StuckAlert { .. } => (vec![write_answer(row, cut, cx)], !cut),
+    }
+}
+
+fn are_short(options: &[String]) -> bool {
+    let short = |o: &String| o.chars().count() <= SHORT_OPTION && !o.contains('\n');
+    !options.is_empty() && options.iter().all(short)
+}
+
+/// The answer is written in the task.
+fn write_answer(row: &Row, cut: bool, cx: &mut Context<Shell>) -> AnyElement {
+    let task = row.task.id.clone();
+    let button = card_button(button(
+        format!("answer-{task}"),
+        tr("ui.board.act.answer"),
+        BtnKind::Primary,
+    ));
+    writing_main(button, cut, cx, move |this, window, cx| {
+        this.open_task(&task, window, cx);
+    })
+    .into_any_element()
+}
+
+/// A stopped or finished run that asks nothing by itself: review it, or take it up again.
+fn without_request(row: &Row, cut: bool, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+    let task = row.task.id.clone();
+    let act = |key: &str| {
+        card_button(button(
+            format!("act-0-{}", row.task.id),
+            tr(key),
+            BtnKind::Primary,
+        ))
+    };
+    match (
+        TaskState::of_status(row.task.status, false),
+        row.task.latest_execution.clone(),
+    ) {
+        (TaskState::Review, _) => vec![
+            act("ui.board.act.review")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.go(Route::Review(task.clone()), window, cx);
+                }))
+                .into_any_element(),
+        ],
+        (TaskState::Failed | TaskState::Interrupted, Some(execution)) => vec![
+            writing_main(
+                act("ui.board.act.resume"),
+                cut,
+                cx,
+                move |this, window, cx| {
+                    decision_queue::resume(this, &task, &execution, window, cx);
+                },
+            )
+            .into_any_element(),
+        ],
+        _ => Vec::new(),
+    }
+}

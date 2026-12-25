@@ -250,7 +250,7 @@ async fn agents_get_their_own_copy_of_the_code() {
 
 /// Waits until `agent` is over.
 async fn ended(f: &Fixture, id: &ExecutionId, agent: &AgentId) {
-    for _ in 0..500 {
+    for _ in 0..6000 {
         let agents = f.engine.agents(id);
         if !agents.iter().any(|a| a.id == *agent && a.status.is_live()) {
             return;

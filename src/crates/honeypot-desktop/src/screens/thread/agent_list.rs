@@ -1,11 +1,13 @@
 //! The agents of the open task, as a tree of worktrees or as an inbox.
 
 use gpui_kit::*;
+use jiff::Timestamp;
 
 use super::{drawers, open_tab};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::mono_label;
+use crate::screens::cut_notice;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -125,7 +127,8 @@ fn agent_heading(group: &AgentGroup, open: bool, cx: &mut Context<Shell>) -> Sta
 }
 
 /// The state of an agent, as a small sign.
-pub(super) fn state_icon(row: &AgentRow) -> AnyElement {
+/// `still`: nobody knows whether it goes on, nothing turns.
+pub(super) fn state_icon(row: &AgentRow, still: bool) -> AnyElement {
     if row.circles {
         return icon_colored(AppIcon::InCircles, ICON, theme::DANGER).into_any_element();
     }
@@ -135,6 +138,7 @@ pub(super) fn state_icon(row: &AgentRow) -> AnyElement {
         AgentState::Asks => sign(AppIcon::Asking, theme::ACCENT_TEXT_ON_SOFT),
         // Nothing runs: it does not turn.
         AgentState::Asleep => sign(AppIcon::Waiting, theme::TEXT_SUBTLE),
+        AgentState::Working if still => sign(AppIcon::Doing, theme::TEXT_SUBTLE),
         AgentState::Working => div()
             .text_color(c(theme::RUNNING))
             .child(spinner(SharedString::from(format!(
@@ -159,16 +163,20 @@ fn agent_item(
 ) -> Stateful<Div> {
     let selected = *shell.thread.tabs().active() == Tab::Agent(row.agent.clone());
     let asks = row.state == AgentState::Asks;
+    let cut = cut_notice::open_cut(shell);
     let amber = asks && held;
     let sign = if asks && !held {
         icon_colored(AppIcon::Asking, ICON, theme::TEXT_STRONG_MUTED).into_any_element()
     } else {
-        state_icon(row)
+        state_icon(row, cut.is_some())
     };
     let agent = row.agent.clone();
     let worktree = row.worktree.clone().filter(|_| place);
     // The mailbox shows the last words of an agent; the tree, what it does.
     let line = match &row.last {
+        _ if cut.is_some() && row.state == AgentState::Working => cut
+            .map(|known| known.working(Timestamp::now()))
+            .unwrap_or_default(),
         Some(last) if prefs::agents_inbox() && !asks => last.clone(),
         _ => row.line.clone(),
     };

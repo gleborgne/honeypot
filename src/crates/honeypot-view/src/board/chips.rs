@@ -79,21 +79,19 @@ pub fn chips(row: &Row, scene: &Scene<'_>, said: SayKind) -> Vec<Chip> {
             action.and_then(|action| action_chip(action, scene.now)),
         );
     }
-    add(ChipKind::Files, files_text(glance.files.as_ref()));
     let working = at_work(task);
+    let measure = measure(row);
+    // Why there is no bar, as long as no file shows that the work goes on. An older service does
+    // not tell the plans apart: it is no proof that there is none.
+    let told = *glance != TaskGlance::default() && working > 0;
+    if measure.is_none() && told && glance.files.as_ref().is_none_or(|files| files.count == 0) {
+        add(ChipKind::NoPlan, Some(tr("ui.glance.no_plan")));
+    }
+    add(ChipKind::Files, files_text(glance.files.as_ref()));
     let several = (working >= 2).then(|| trn("ui.glance.at_work", working));
     add(ChipKind::AtWork, several);
-    match measure(row) {
-        Some(measure) => {
-            for other in measure.others.into_iter().take(OTHER_PLANS) {
-                add(ChipKind::Plan, Some(other));
-            }
-        }
-        // An older service does not tell the plans apart: it is no proof that there is none.
-        None if *glance != TaskGlance::default() && working > 0 => {
-            add(ChipKind::NoPlan, Some(tr("ui.glance.no_plan")));
-        }
-        None => {}
+    for other in measure.into_iter().flat_map(|m| m.others).take(OTHER_PLANS) {
+        add(ChipKind::Plan, Some(other));
     }
     chips
 }

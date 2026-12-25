@@ -1,0 +1,84 @@
+//! How far a task is: one piece of bar for each step, and the count in words.
+
+use gpui_kit::*;
+
+use super::meta;
+use honeypot_ui::components::FADED;
+use honeypot_ui::theme::{self, c};
+use honeypot_view::board::{Measure, Mood, Segment};
+
+const HEIGHT: f32 = 6.;
+const GAP: f32 = 3.;
+
+/// The bar does not shrink under this.
+const MIN_WIDTH: f32 = 48.;
+
+/// The dots of a step added on the way.
+const DASH: f32 = 4.;
+const HOLE: f32 = 3.;
+
+/// `faded`: nobody knows whether it is still true.
+pub(in crate::screens) fn bar(measure: &Measure, faded: bool) -> Div {
+    let color = match measure.mood {
+        Mood::Yours => theme::ACCENT,
+        Mood::Good => theme::SUCCESS,
+        _ => theme::RUNNING,
+    };
+    let bar = div()
+        .flex()
+        .flex_1()
+        .items_center()
+        .gap(px(GAP))
+        .h(px(HEIGHT))
+        .min_w(px(MIN_WIDTH))
+        .opacity(if faded { FADED } else { 1. });
+    measure
+        .pieces()
+        .into_iter()
+        .fold(bar, |bar, (segment, count)| {
+            bar.child(piece(segment, color).flex_grow(count as f32))
+        })
+}
+
+fn piece(segment: Segment, color: theme::Color) -> Div {
+    let shape = div()
+        .flex_basis(px(0.))
+        .h_full()
+        .min_w(px(2.))
+        .overflow_hidden()
+        .rounded_full();
+    match segment {
+        Segment::Done => shape.bg(c(color)),
+        Segment::Doing => shape.bg(c(color).alpha(0.4)),
+        Segment::Todo => shape.bg(c(theme::BORDER)),
+        Segment::Added => shape.child(dots()),
+    }
+}
+
+fn dots() -> impl IntoElement {
+    let color = c(theme::BORDER_STRONG);
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let mut x = bounds.left();
+            while x < bounds.right() {
+                let width = px(DASH).min(bounds.right() - x);
+                let dash = Bounds::new(point(x, bounds.top()), size(width, bounds.size.height));
+                window.paint_quad(fill(dash, color));
+                x += px(DASH + HOLE);
+            }
+        },
+    )
+    .size_full()
+}
+
+/// "3 of 9 done", then "+3 steps" when the plan grew.
+pub(super) fn words(measure: &Measure) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .gap_2()
+        .whitespace_nowrap()
+        .child(meta(measure.words.clone()))
+        .children(measure.added.clone().map(meta))
+}

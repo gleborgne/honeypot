@@ -22,6 +22,7 @@ mod results;
 mod row;
 mod scene;
 mod sentence;
+mod signs;
 mod since;
 
 pub use crate::dependents::{Sort as Order, held_text};
@@ -33,12 +34,15 @@ pub use known_state::KnownState;
 pub use measure::{Measure, Segment, measure};
 pub use moment::moment;
 pub use names::{initials, launcher_name, linked_text};
-pub use preview::{FactLine, Preview, preview};
+pub use preview::{FactLine, FactSign, Led, Preview, preview};
 pub use progress::progress_text;
 pub use request::{decision_text, needs_you};
-pub use scene::{Scene, agent_label, at_work, forgotten_points, holds, is_circles, is_held_by_you};
+pub use scene::{
+    Scene, agent_label, at_words, at_work, forgotten_points, holds, is_circles, is_held_by_you,
+};
 pub(crate) use sentence::upper_first;
 pub use sentence::{Mood, Quoted, Say, SayKind, sentence};
+pub use signs::{Sign, chip_icon, sign};
 pub use since::{Filter, Since, SinceItem, is_new, since};
 
 #[cfg(test)]

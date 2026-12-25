@@ -3,11 +3,11 @@
 
 use gpui_kit::*;
 
-use super::measure_bar::measure_bar;
 use super::page_parts::PAGE_SIDE;
 use crate::app::{Route, Shell};
+use crate::screens::board::measure;
 use crate::screens::lifecycle::{self, BarLook};
-use crate::screens::{close_task, delete_task, task_filter};
+use crate::screens::{close_task, cut_notice, delete_task, task_filter};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -27,8 +27,9 @@ pub(super) fn head_bar(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div
         .font_weight(FontWeight::SEMIBOLD)
         .child(head.title);
     // The pieces get narrower before the words are cut.
+    let cut = shell.store.cut_for(&row.task.id).is_some();
     let bar = head.measure.as_ref().map(|measure| {
-        let mut bar = measure_bar(measure).min_w(px(60.)).max_w(px(BAR));
+        let mut bar = measure::bar(measure, cut).min_w(px(60.)).max_w(px(BAR));
         bar.style().flex_basis = Some(px(BAR).into());
         bar
     });
@@ -110,7 +111,9 @@ fn actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
         let look = BarLook::Head {
             asks: is_held_by_you(row),
         };
-        bar = bar.child(lifecycle::action_bar(shell, card, exec, look, cx));
+        let cut = shell.store.cut_for(&row.task.id).is_some();
+        let steer = lifecycle::action_bar(shell, card, exec, look, cx);
+        bar = bar.child(cut_notice::still("steer-cut", steer, cut));
     }
     Some(
         bar.child(

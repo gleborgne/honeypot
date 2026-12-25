@@ -24,6 +24,11 @@ impl KnownState {
         at_words(self.at, now)
     }
 
+    /// In place of what an agent does: "At work at 10:41".
+    pub fn working(&self, now: Timestamp) -> String {
+        trf("ui.glance.cut.working", &[("when", at_words(self.at, now))])
+    }
+
     /// What it means, under the band.
     pub fn hint() -> String {
         tr("ui.glance.cut.hint")
