@@ -159,6 +159,25 @@ impl Filter {
         })
     }
 
+    /// The Board with only what this filter keeps. The drawer "For later" is not part of the
+    /// answer and stays whole; a task in it that the filter keeps shows with those that wait.
+    pub fn only(self, mut board: Board, scene: &Scene<'_>, visit: Option<&Visit>) -> Board {
+        let kept = |row: &Row| self.keeps(row, scene, visit);
+        for rows in [
+            &mut board.your_turn,
+            &mut board.moving,
+            &mut board.waiting,
+            &mut board.done_today,
+            &mut board.done_earlier,
+            &mut board.closed,
+        ] {
+            rows.retain(kept);
+        }
+        let set_aside = board.later.iter().filter(|row| kept(row));
+        board.waiting.extend(set_aside.cloned());
+        board
+    }
+
     fn key(self) -> &'static str {
         match self {
             Self::Decisions => "ui.since.decisions",

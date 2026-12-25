@@ -75,6 +75,7 @@ impl One {
     pub fn asks(mut self, body: DecisionBody) -> Self {
         let Data { inbox, .. } = data();
         let mut decision = inbox.into_iter().next().unwrap();
+        decision.id = format!("ask-{}", self.inbox.len()).into();
         decision.task = self.task.id.clone();
         decision.body = body;
         decision.minutes_ago = 3;

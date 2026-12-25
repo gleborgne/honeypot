@@ -10,9 +10,13 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 
 pub(crate) fn render(store: &Store, cx: &mut Context<Shell>) -> Option<Div> {
-    // A lost connection explains the other errors: it is shown alone, until it comes back.
-    let lost = store.connection.is_some();
-    let problem = match (&store.connection, &store.error, &store.read_error) {
+    // A lost connection explains the other errors: it is shown alone, until it comes back. When
+    // the last state is known, a grey band says it: only a refused action is left to tell.
+    let cut = store.outage.is_some();
+    let connection = store.connection.as_ref().filter(|_| !cut);
+    let lost = connection.is_some();
+    let read_error = store.read_error.as_ref().filter(|_| !cut);
+    let problem = match (connection, &store.error, read_error) {
         (Some(reason), _, _) => Problem::from(format!("{} {reason}", tr("ui.app.connection_lost"))),
         (None, Some(error), _) => Problem {
             text: sentence(&error.text),

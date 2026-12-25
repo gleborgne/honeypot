@@ -4,38 +4,38 @@
 use gpui_kit::*;
 use honeypot_core::ProjectId;
 
-use super::{divided, group_heading, mono_label};
+use super::groups::group_heading;
+use super::preview::previewed;
+use super::{Drawn, divided, is_open, mono_label};
 use crate::app::Shell;
+use crate::screens::cut_notice::{named, writing, writing_icon};
 use crate::screens::decisions;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::machine_notice;
-use crate::screens::task_filter::is_open;
-use crate::screens::task_tip::with_task_tip_under;
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Board, Group, Row};
-use honeypot_view::board_layout::small_columns;
+use honeypot_view::board_layout::{PAGE_SIDE, small_columns};
 use honeypot_view::viewmodel::Choice;
 
 pub(super) fn drawer(
-    shell: &Shell,
+    drawn: &Drawn,
     board: &Board,
-    side: f32,
-    content: f32,
+    width: f32,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
+    let shell = drawn.shell;
     let (rows, proposals) = (&board.later, &board.proposals);
     if rows.is_empty() && proposals.is_empty() {
         return None;
     }
     let open = is_open(shell, board, Group::Later);
     let body = open.then(|| {
-        let mut grid = div().grid().grid_cols(small_columns(content)).gap_2();
+        let mut grid = div().grid().grid_cols(small_columns(width)).gap_2();
         for row in rows {
-            let view = draft(shell, row, cx);
-            grid = grid.child(with_task_tip_under(view, row, shell, cx));
+            grid = grid.child(previewed(draft(drawn, row, cx), drawn, row, cx));
         }
         let mut proposed = div()
             .flex()
@@ -52,7 +52,7 @@ pub(super) fn drawer(
             .flex_col()
             .min_h_0()
             .gap_3()
-            .px(px(side - 12.))
+            .px(px(PAGE_SIDE - 12.))
             .pb_4()
             .overflow_y_scroll()
             .track_scroll(&shell.board.later_scroll)
@@ -74,28 +74,29 @@ pub(super) fn drawer(
                     .flex_none()
                     .items_center()
                     .gap_3()
-                    .px(px(side))
-                    .py_1()
+                    .h(px(48.))
+                    .px(px(PAGE_SIDE))
                     .child(
                         group_heading(Group::Later, rows.len(), open, None, cx)
-                            .text_size(theme::text_heading()),
+                            .text_size(theme::text_lead()),
                     )
-                    .children(
-                        (!proposals.is_empty())
-                            .then(|| muted(trn("ui.board.proposed", proposals.len()))),
-                    ),
+                    .children((!proposals.is_empty()).then(|| {
+                        muted(trn("ui.board.proposed", proposals.len()))
+                            .text_size(theme::text_secondary())
+                    })),
             )
             .children(body),
     )
 }
 
 /// A task kept for later: the last thing written in it, and a button to launch it.
-fn draft(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
-    let task = &row.task;
+fn draft(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let (shell, task) = (drawn.shell, &row.task);
+    let cut = drawn.cut_for(&task.id).is_some();
     let start = square_button(
         format!("launch-{}", task.id),
         AppIcon::Play,
-        vec![tr("ui.board.act.launch")],
+        named(tr("ui.board.act.launch"), cut),
         SquareKind::Outline,
     )
     .flex_none();
@@ -103,13 +104,11 @@ fn draft(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         disabled(start)
     } else {
         let launch = task.id.clone();
-        start.on_click(cx.listener(move |this, _, _, cx| {
-            cx.stop_propagation();
+        writing_icon(start, cut, cx, move |this, _, cx| {
             this.launch = Some(LaunchDialog::for_task(&launch, &this.store));
             cx.notify();
-        }))
+        })
     };
-    let open = task.id.clone();
     focusable(
         div()
             .id(format!("later-{}", task.id))
@@ -123,8 +122,9 @@ fn draft(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(task.title.clone())
-            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_task(&open, window, cx))),
+            .border_1()
+            .border_color(transparent_black())
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED))),
     )
     .child(
         div()
@@ -186,14 +186,15 @@ pub fn proposal_view(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>
         )
     };
     let id = decision.id.clone();
+    let cut = shell.store.known().is_some() && shell.store.asker(&id).is_none();
     let create = {
         let id = id.clone();
-        tall(button(
+        let button = tall(button(
             format!("create-{id}"),
             tr("ui.board.proposal.create"),
             BtnKind::Secondary,
-        ))
-        .on_click(cx.listener(move |this, _, window, cx| {
+        ));
+        writing(button, cut, cx, move |this, window, cx| {
             let id = id.clone();
             this.call_to(
                 this.machine_asking(&id),
@@ -202,18 +203,18 @@ pub fn proposal_view(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>
                 move |client| client.accept_proposal(&id),
                 |_, _, _, _| {},
             );
-        }))
+        })
     };
     let run = {
         let (id, title) = (id.clone(), title.clone());
         let project = decision.project.clone();
-        tall(button_with_icon(
+        let button = tall(button_with_icon(
             format!("create-run-{id}"),
             AppIcon::Play,
             tr("ui.board.proposal.create_run"),
             BtnKind::Secondary,
-        ))
-        .on_click(cx.listener(move |this, _, window, cx| {
+        ));
+        writing(button, cut, cx, move |this, window, cx| {
             let (id, title) = (id.clone(), title.clone());
             let projects = linked(&project);
             let at = this.machine_asking(&id);
@@ -234,19 +235,19 @@ pub fn proposal_view(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>
                     cx.notify();
                 },
             );
-        }))
+        })
     };
     let dismiss = {
         let decision = decision.clone();
-        square_button(
+        let button = square_button(
             format!("dismiss-{id}"),
             AppIcon::Close,
-            vec![tr("ui.board.proposal.dismiss")],
+            named(tr("ui.board.proposal.dismiss"), cut),
             SquareKind::Ghost,
-        )
-        .on_click(cx.listener(move |this, _, window, cx| {
+        );
+        writing_icon(button, cut, cx, move |this, window, cx| {
             decisions::run_choice(this, &decision, Choice::DismissProposal, window, cx);
-        }))
+        })
     };
     let project = linked(&decision.project)
         .first()

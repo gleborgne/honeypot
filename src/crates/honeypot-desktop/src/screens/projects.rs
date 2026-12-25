@@ -9,7 +9,6 @@ use std::time::Duration;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_core::{GroupId, RemovedGroup};
-use jiff::Timestamp;
 
 use crate::app::Shell;
 use crate::prefs;
@@ -174,13 +173,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         shell.tree.over = None;
     }
     let store = &shell.store;
-    let board = honeypot_view::board::board(
-        &store.board,
-        &store.tasks,
-        &store.inbox,
-        None,
-        Timestamp::now(),
-    );
+    let board = store.scene().board(None);
     let query = shell.tree.search.read(cx).value();
     let open = prefs::tree_open();
     let look = Look {

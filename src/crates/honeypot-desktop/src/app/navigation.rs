@@ -8,7 +8,6 @@ use crate::screens::{
     agents, cockpit, concierge, decision_queue, global_settings, new_task, orchestrations,
     settings, thread,
 };
-use crate::service_process::ServiceState;
 use honeypot_ui::layers;
 use honeypot_view::tabs::Tab;
 
@@ -46,6 +45,7 @@ impl Shell {
             self.review.from = Some(self.route.clone());
         }
         self.thread.tip.hide();
+        self.board.leave();
         self.shortcuts.cancel();
         self.route = route;
         self.settings.dialog = false;
@@ -105,15 +105,14 @@ impl Shell {
         thread::reload(self);
     }
 
-    /// Opens a header section from the keyboard. Not while the service is down: the start-up
-    /// screens have no sections.
+    /// Opens a header section from the keyboard. The start-up screens have no sections.
     pub(crate) fn go_nav(
         &mut self,
         target: NavTarget,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.service.state(), ServiceState::Running { .. }) {
+        if self.shows_screens() {
             self.go_section(target, window, cx);
         }
     }

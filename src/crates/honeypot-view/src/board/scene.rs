@@ -3,7 +3,7 @@
 use honeypot_client::board::{BoardTask, spoken};
 use honeypot_client::{Decision, DecisionBody, Links, TaskCard};
 use honeypot_core::projection::{GlanceAgent, TaskGlance, WaitReason};
-use honeypot_core::{AgentRunStatus, ExecutionStatus, KanbanColumn};
+use honeypot_core::{AgentRunStatus, ExecutionStatus, KanbanColumn, RequestId};
 use honeypot_i18n::trf;
 use jiff::Timestamp;
 
@@ -35,6 +35,11 @@ impl<'a> Scene<'a> {
         asked.any(|d| d.concierge_until.is_some_and(|until| until > self.now))
     }
 
+    /// The alert to show first on a task: the one the card can hide.
+    pub fn alert(&self, task: &BoardTask) -> Option<&'a Decision> {
+        self.alerts(task).into_iter().next()
+    }
+
     /// The stall alerts of a task, the one that says it goes in circles first.
     pub(super) fn alerts(&self, task: &BoardTask) -> Vec<&'a Decision> {
         let mut alerts: Vec<&Decision> = self
@@ -45,9 +50,36 @@ impl<'a> Scene<'a> {
         alerts.sort_by_key(|d| !is_circles(d));
         alerts
     }
+
+    /// What goes away with an alert: "it goes in circles" and the error its agent repeats tell
+    /// the same trouble.
+    pub fn same_trouble(&self, alert: &Decision) -> Vec<RequestId> {
+        let agent = stuck_agent(alert);
+        let mut ids = vec![alert.id.clone()];
+        if is_circles(alert) {
+            let others = self.inbox.iter().filter(|d| d.task == alert.task);
+            let repeated = others.filter(|d| is_repeated(d) && stuck_agent(d) == agent);
+            ids.extend(repeated.map(|d| d.id.clone()));
+        }
+        ids
+    }
 }
 
-pub(super) fn is_circles(decision: &Decision) -> bool {
+fn stuck_agent(decision: &Decision) -> Option<&str> {
+    match &decision.body {
+        DecisionBody::StuckAlert { agent, .. } => agent.as_deref(),
+        _ => None,
+    }
+}
+
+fn is_repeated(decision: &Decision) -> bool {
+    let DecisionBody::StuckAlert { rule, .. } = &decision.body else {
+        return false;
+    };
+    *rule == honeypot_client::StallRule::RepeatedError
+}
+
+pub fn is_circles(decision: &Decision) -> bool {
     matches!(
         decision.body,
         DecisionBody::StuckAlert {
@@ -133,7 +165,7 @@ pub(super) fn agent_name(label: Option<&str>, id: &str) -> String {
 }
 
 /// "at 10:24", "yesterday at 18:12", then the date.
-pub(super) fn at_words(at: Timestamp, now: Timestamp) -> String {
+pub fn at_words(at: Timestamp, now: Timestamp) -> String {
     let time = || vec![("time", viewmodel::local_clock(at))];
     match days_before(at, now) {
         0 => trf("ui.board.at", &time()),

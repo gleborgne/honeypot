@@ -33,6 +33,10 @@
 //!   `dialog-revoke-permission`, `dialog-unsaved-guard`, `dialog-unsaved-guard-agent`,
 //!   `dialog-unsaved-guard-orch`, `dialog-catalog-new`, `dialog-catalog-new-agent`,
 //!   `dialog-catalog-delete`, `dialog-catalog-delete-agent`.
+//! - Board, each state: `board-cases` (one card of each kind), `board-story` (what the concierge
+//!   tells), `board-quiet` (nothing new), `board-finished` (filtered on what finished),
+//!   `board-preview` (its card must be in view: scroll to it in a low window), `board-pinned`,
+//!   `board-cut` (the service no longer answers, for a few seconds).
 //! - Board: `board` (the sample tasks; `home` and `kanban` are accepted too), `home-empty`
 //!   (nothing waits for the user).
 //! - Concierge (§17): `home-digest` (the digest on the Board), `home-digest-running`,
@@ -333,6 +337,7 @@ fn main() {
         prefs::keep_in_memory();
         let mock = match args.screen.as_deref() {
             Some("home-empty") => mock.without_waiting(),
+            Some("board-cases") => mock.with_cases(),
             Some(name) if MockPhones::of_screen(name).is_some() => {
                 mock.with_phones(MockPhones::of_screen(name).expect("just read"))
             }

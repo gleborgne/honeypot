@@ -1,5 +1,6 @@
-//! Small per-machine choices of the window, kept between runs: the folded digest, the last recipe
-//! launched, the view of the agents. A JSON file in the data folder (live state never goes in the root folder, spec §14).
+//! Small per-machine choices of the window, kept between runs: the last recipe launched, the view
+//! of the agents, the folded groups. A JSON file in the data folder (live state never goes in the
+//! root folder, spec §14).
 //!
 //! Never an error for the user: when the file cannot be read or written the choice only lasts
 //! until the app closes. In `--mock` mode nothing is written ([`keep_in_memory`]).
@@ -22,10 +23,6 @@ struct Prefs {
     shortcuts: BTreeMap<String, String>,
     /// The look of the app.
     appearance: Appearance,
-    /// The `published_at` (RFC 3339) of the digest the user folded: a newer digest opens again.
-    folded_digest: Option<String>,
-    /// The same for the one the user opened, whatever room it takes.
-    opened_digest: Option<String>,
     /// The orchestration launched last: the first choice of the next launch.
     last_recipe: Option<String>,
     /// The Agents column shows its inbox view, not the tree.
@@ -62,8 +59,6 @@ impl Default for Prefs {
             point_pin: None,
             shortcuts: BTreeMap::new(),
             appearance: Appearance::default(),
-            folded_digest: None,
-            opened_digest: None,
             last_recipe: None,
             agents_inbox: false,
             tasks_folded: None,
@@ -122,33 +117,6 @@ pub fn keep_in_memory() {
     let mut st = state();
     st.path = None;
     st.loaded = true;
-}
-
-/// Did the user fold (`true`) or open (`false`) the digest published at `published_at` (RFC
-/// 3339)? `None`: neither, the room of the page decides.
-pub fn digest_choice(published_at: &str) -> Option<bool> {
-    let mut st = state();
-    load(&mut st);
-    if st.prefs.folded_digest.as_deref() == Some(published_at) {
-        Some(true)
-    } else if st.prefs.opened_digest.as_deref() == Some(published_at) {
-        Some(false)
-    } else {
-        None
-    }
-}
-
-/// Folds (or opens again) the digest published at `published_at`.
-pub fn set_digest_folded(published_at: &str, folded: bool) {
-    let mut st = state();
-    load(&mut st);
-    let (now, before) = (published_at.to_owned(), None);
-    (st.prefs.folded_digest, st.prefs.opened_digest) = if folded {
-        (Some(now), before)
-    } else {
-        (before, Some(now))
-    };
-    save(&st);
 }
 
 fn save(st: &State) {
@@ -440,17 +408,5 @@ mod tests {
         assert_eq!(open(), [false, false, true]);
         set_drawer_open(2, false);
         assert_eq!(open(), [false, false, false]);
-    }
-
-    #[test]
-    fn the_choice_made_for_a_digest_lasts_until_a_newer_one_comes() {
-        keep_in_memory();
-        assert_eq!(digest_choice("2026-12-03T08:00:00Z"), None);
-        set_digest_folded("2026-12-03T08:00:00Z", true);
-        assert_eq!(digest_choice("2026-12-03T08:00:00Z"), Some(true));
-        set_digest_folded("2026-12-03T08:00:00Z", false);
-        assert_eq!(digest_choice("2026-12-03T08:00:00Z"), Some(false));
-        // Nothing was chosen for a newer digest.
-        assert_eq!(digest_choice("2026-12-04T08:00:00Z"), None);
     }
 }

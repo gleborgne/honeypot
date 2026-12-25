@@ -110,6 +110,35 @@ fn without_plan_nor_point_there_is_no_bar() {
 }
 
 #[test]
+fn a_long_plan_is_drawn_by_its_runs() {
+    let short = [Segment::Done, Segment::Done, Segment::Todo];
+    assert_eq!(pieces(&short).len(), 3);
+    let mut long = vec![Segment::Done; 20];
+    long.push(Segment::Doing);
+    long.extend([Segment::Todo; 19]);
+    let expected = [
+        (Segment::Done, 20),
+        (Segment::Doing, 1),
+        (Segment::Todo, 19),
+    ];
+    assert_eq!(pieces(&long), expected);
+}
+
+#[test]
+fn files_show_the_work_goes_on_without_a_plan() {
+    let kinds = |count| {
+        let mut one = with(vec![]);
+        one.glance().files = Some(files(count, true));
+        one.on(|row, scene| {
+            let chips = chips(row, scene, SayKind::State);
+            chips.into_iter().map(|c| c.kind).collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(kinds(0), [ChipKind::NoPlan, ChipKind::Files]);
+    assert_eq!(kinds(4), [ChipKind::Files]);
+}
+
+#[test]
 fn an_older_service_still_gives_its_steps() {
     let mut one = One::running();
     one.task.glance = TaskGlance::default();

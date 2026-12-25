@@ -2,6 +2,7 @@ mod details;
 mod measures;
 mod sample;
 mod sentences;
+mod signs;
 mod visits;
 
 use super::row::last_words;
@@ -116,6 +117,25 @@ fn a_request_puts_the_task_on_your_side_the_overdue_first() {
         big.decision.as_ref().unwrap().body,
         DecisionBody::Question { .. }
     ));
+}
+
+#[test]
+fn a_stopped_task_takes_its_place_among_the_requests() {
+    let mut data = data();
+    // Nobody asks anything for it: what counts is how long it has not moved.
+    let mut tasks = data.tasks.iter_mut();
+    let stopped = tasks.find(|t| t.id.as_str() == "t-perf").unwrap();
+    stopped.updated_at = Timestamp::now() - jiff::SignedDuration::from_mins(7);
+    let board = view(&data, None);
+    let waits: Vec<_> = (board.your_turn.iter())
+        .filter_map(|row| row.decision.as_ref())
+        .filter(|decision| !decision.overdue)
+        .map(|decision| decision.minutes_ago)
+        .collect();
+    assert!(waits.is_sorted_by(|a, b| a >= b));
+    let ids = ids(&board.your_turn);
+    let place = |id: &str| ids.iter().position(|it| *it == id).unwrap();
+    assert!(place("t-schema") < place("t-perf") && place("t-perf") < place("t-csv"));
 }
 
 #[test]

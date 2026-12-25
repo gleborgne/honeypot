@@ -19,6 +19,7 @@ mod results;
 mod row;
 mod scene;
 mod sentence;
+mod signs;
 mod since;
 
 pub use crate::dependents::{Sort as Order, held_text};
@@ -26,13 +27,14 @@ pub use chips::{Chip, ChipKind, chips};
 pub use groups::{Board, Group, Row, Tone, board};
 pub use head::{RequestHead, request_head, standing};
 pub use known_state::KnownState;
-pub use measure::{Measure, Segment, measure};
+pub use measure::{Measure, Segment, measure, pieces};
 pub use names::{initials, launcher_name, linked_text};
-pub use preview::{AgentLine, FactLine, Preview, preview};
+pub use preview::{AgentLine, FactLine, FactSign, Led, Preview, preview};
 pub use progress::progress_text;
 pub use request::{decision_text, needs_you};
-pub use scene::{Scene, at_work, forgotten_points, is_held_by_you};
+pub use scene::{Scene, at_words, at_work, forgotten_points, is_circles, is_held_by_you};
 pub use sentence::{Mood, Quoted, Say, SayKind, sentence};
+pub use signs::{Sign, chip_icon, sign};
 pub use since::{Filter, Since, SinceItem, is_new, since};
 
 #[cfg(test)]

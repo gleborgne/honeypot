@@ -9,16 +9,20 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
 use honeypot_core::accounts::AccountsView;
-use honeypot_core::{MachineId, ProjectId, ProjectTree, RequestId, TaskId};
+use honeypot_core::{MachineId, ProjectId, ProjectTree, RequestId, TaskId, Visit};
+use jiff::Timestamp;
 
 use honeypot_client::board::BoardTask;
 use honeypot_client::link::LinkView;
 use honeypot_client::*;
 use honeypot_ui::i18n::trf;
 use honeypot_ui::images::Thumbs;
+use honeypot_view::board::{KnownState, Scene};
 use honeypot_view::namesakes;
+use honeypot_view::outage::Outage;
 
 use crate::machines::{self, Machine};
 
@@ -210,8 +214,19 @@ pub struct Store {
     pub detail_open: Option<Problem>,
     /// The live event stream is down (translated reason); cleared when it comes back.
     pub connection: Option<String>,
+    /// This computer's service fell silent after it answered: the lists are what it last said.
+    /// Read it through [`Store::known`].
+    pub outage: Option<Outage>,
+    /// When it last answered.
+    heard: Timestamp,
     /// The concierge (spec §17); `None` when this service has none.
     pub concierge: Option<honeypot_client::concierge::ConciergeView>,
+    /// Since when things are new; `None` when this service keeps no mark.
+    pub visit: Option<Visit>,
+    /// The pages opened since the app started: a task of another machine is not in `visit`.
+    opened: HashMap<TaskId, Timestamp>,
+    /// The alerts the human just hid, before the service is told.
+    pub leaving: Vec<RequestId>,
 }
 
 /// This computer.
@@ -244,13 +259,18 @@ impl Store {
             read_error: None,
             detail_open: None,
             connection: None,
+            outage: None,
+            heard: Timestamp::now(),
             concierge: None,
+            visit: None,
+            opened: HashMap::new(),
+            leaving: Vec::new(),
         };
         store.refresh();
         store
     }
 
-    /// Reloads everything the shell shows. Errors are kept for the banner, the old data stays.
+    /// Reads everything the shell shows again. Errors are for the banner, the old data stays.
     pub fn refresh(&mut self) {
         let mut failed = self.home.refresh();
         take(
@@ -258,6 +278,8 @@ impl Store {
             self.home.client.concierge(),
             &mut failed,
         );
+        take(&mut self.visit, self.home.client.visit(), &mut failed);
+        self.keep_opened();
         self.follow_the_list();
         for away in &mut self.away {
             // A silent machine keeps what it last said; its band says so.
@@ -269,7 +291,8 @@ impl Store {
                 Some(error) => failed = failed.or(Some(error)),
             }
         }
-        self.read_error = failed.map(Problem::from);
+        // The band of the silence says it once for all.
+        self.read_error = failed.filter(|_| self.outage.is_none()).map(Problem::from);
         self.put_together();
     }
 
@@ -388,8 +411,57 @@ impl Store {
         self.hide_deleted();
     }
 
+    /// The page of this task is on screen: nothing older is new in it.
+    pub fn opened(&mut self, task: &TaskId) {
+        self.opened.insert(task.clone(), Timestamp::now());
+        self.keep_opened();
+    }
+
+    fn keep_opened(&mut self) {
+        let Some(visit) = &mut self.visit else { return };
+        for (task, at) in &self.opened {
+            let known = visit.opened.entry(task.clone()).or_insert(*at);
+            *known = (*known).max(*at);
+        }
+    }
+
+    /// The service of this computer answers.
+    pub fn heard(&mut self) {
+        self.heard = Timestamp::now();
+    }
+
+    pub fn last_heard(&self) -> Timestamp {
+        self.heard
+    }
+
+    /// There is something to show without the service.
+    pub fn knows_tasks(&self) -> bool {
+        self.home.projects_known && !self.board.is_empty()
+    }
+
+    /// The service of this computer no longer answers: from when what is shown is. Nothing can
+    /// be written then, and nothing turns.
+    pub fn known(&self) -> Option<KnownState> {
+        self.outage.as_ref()?.known(Instant::now())
+    }
+
+    /// The tasks as the screens tell them. Without the service, the ages stop with what is known.
+    pub fn scene(&self) -> Scene<'_> {
+        Scene {
+            tasks: &self.board,
+            cards: &self.tasks,
+            inbox: &self.inbox,
+            now: self.known().map_or_else(Timestamp::now, |known| known.at),
+        }
+    }
+
     fn hide_deleted(&mut self) {
         let deleted = &self.deleted;
+        // Gone from the service too: nothing to hide any more.
+        let inbox = &self.inbox;
+        self.leaving.retain(|id| inbox.iter().any(|d| d.id == *id));
+        let leaving = &self.leaving;
+        self.inbox.retain(|d| !leaving.contains(&d.id));
         self.tasks.retain(|t| !deleted.contains(&t.id));
         self.board.retain(|t| !deleted.contains(&t.id));
         self.inbox.retain(|d| !deleted.contains(&d.task));

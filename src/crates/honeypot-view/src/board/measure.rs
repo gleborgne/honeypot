@@ -8,6 +8,9 @@ use super::scene::agent_name;
 use super::sentence::Mood;
 use super::{Group, Row, is_held_by_you};
 
+/// More steps than this do not each get a piece that can be seen.
+const MOST_PIECES: usize = 24;
+
 /// One part of the bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Segment {
@@ -178,4 +181,19 @@ fn added_words(plan: &PlanCount) -> Option<String> {
         _ => "ui.glance.measure.added",
     };
     (plan.added > 0).then(|| trn(key, plan.added))
+}
+
+/// Each step, or the runs of the same kind when there are too many.
+pub fn pieces(segments: &[Segment]) -> Vec<(Segment, usize)> {
+    if segments.len() <= MOST_PIECES {
+        return segments.iter().map(|segment| (*segment, 1)).collect();
+    }
+    let mut runs: Vec<(Segment, usize)> = Vec::new();
+    for segment in segments {
+        match runs.last_mut() {
+            Some((last, count)) if last == segment => *count += 1,
+            _ => runs.push((*segment, 1)),
+        }
+    }
+    runs
 }

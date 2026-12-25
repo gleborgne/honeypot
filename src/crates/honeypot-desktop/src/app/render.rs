@@ -4,11 +4,10 @@ use gpui_kit::*;
 
 use super::{CloseDialog, KEY_CONTEXT, Route, Shell};
 use crate::screens::{
-    accounts, add_folder, agents, board, chats, close_task, cockpit, concierge, config,
+    accounts, add_folder, agents, board, chats, close_task, cockpit, concierge, config, cut_notice,
     decision_queue, delete_task, global_settings, launch, lifecycle, new_task, onboarding,
     orchestrations, projects, remove_project, review, settings, sign_in, thread,
 };
-use crate::service_process::ServiceState;
 use crate::window_bar;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layers::{self, Shade};
@@ -48,8 +47,8 @@ impl Render for Shell {
         if onboarding::shows_guide(self) {
             return self.guide(root, window, cx);
         }
-        // Until the service runs: its state (connecting, failed) and nothing else.
-        if !matches!(self.service.state(), ServiceState::Running { .. }) {
+        // Until the service answered once: its state (connecting, failed) and nothing else.
+        if !self.shows_screens() {
             let startup = onboarding::render_startup(self, cx);
             return root
                 .child(onboarding::minimal_header(self))
@@ -114,6 +113,10 @@ impl Render for Shell {
         };
         root = root.child(self.header(window.viewport_size().width, cx));
         root = root.children(super::banner::render(&self.store, cx));
+        // The Board has it under its title.
+        if self.route != Route::Board {
+            root = root.children(cut_notice::strip(self, cx));
+        }
         root = root.children(sign_in::render(self, window, cx));
         root = root.children(decision_queue::bar(self, cx));
         root = root.child(

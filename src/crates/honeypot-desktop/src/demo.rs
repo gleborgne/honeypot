@@ -57,6 +57,9 @@ pub const STARTUP: &[&str] = &[
 /// goes on although the service runs.
 pub fn startup_service(screen: Option<&str>) -> (ServiceState, bool) {
     let failed = |f| (ServiceState::Failed(f), false);
+    if screen == Some("board-cut") {
+        return failed(Failure::Lost);
+    }
     let screen = screen.filter(|s| STARTUP.contains(s));
     match screen.unwrap_or_default() {
         "onboarding-again" => (ServiceState::Running { managed: true }, true),
@@ -150,6 +153,14 @@ pub fn mock_setups(screen: Option<&str>) -> BTreeMap<String, Stage> {
 const OWN: &[(&str, &str)] = &[
     ("dialog-close-task", "cockpit"),
     ("gauge", "board"),
+    // The states of the Board.
+    ("board-cases", "board"),
+    ("board-story", "board"),
+    ("board-quiet", "board"),
+    ("board-finished", "board"),
+    ("board-preview", "board"),
+    ("board-pinned", "board"),
+    ("board-cut", "board"),
     // A task whose account has nothing left, and the accounts that can take over.
     ("task-out-of-credit", "cockpit"),
     ("dialog-close-task-report", "cockpit"),
@@ -351,6 +362,9 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             crate::screens::machines::demo(shell, name, window, cx);
         }
         "gauge" => crate::app::status_bar::demo(shell),
+        "board-story" | "board-quiet" | "board-finished" | "board-preview" | "board-pinned" => {
+            crate::screens::board::demo(shell, name, window, cx);
+        }
         "dialog-launch" => {
             shell.launch = Some(LaunchDialog::for_task(&TaskId::from(TO_DO), &shell.store));
         }

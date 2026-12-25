@@ -135,6 +135,17 @@ app_icons! {
     Asking,
     Verified,
     Doing,
+    // What a task shows from outside.
+    SinceVisit,
+    InCircles,
+    Points,
+    AllSeen,
+    Offline,
+    Pin,
+    Unpin,
+    Order,
+    Reading,
+    Command,
     // Configuration sub-navigation.
     Folder,
     Machine,

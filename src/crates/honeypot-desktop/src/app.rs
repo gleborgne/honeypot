@@ -24,10 +24,12 @@ use honeypot_ui::layers;
 pub(crate) mod banner;
 mod header;
 mod navigation;
+mod outage;
 mod projects;
 mod render;
 mod service_events;
 pub mod status_bar;
+mod visit;
 
 // App-wide keyboard shortcuts (DESIGN.md "Keyboard"). Bound in `bind_keys`, handled on the
 // shell root, so they work from every screen.
@@ -65,6 +67,7 @@ pub(crate) use primary;
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some(KEY_CONTEXT);
     cx.bind_keys([KeyBinding::new("escape", CloseDialog, ctx)]);
+    cx.bind_keys(crate::screens::board::key_bindings());
     cx.bind_keys(crate::screens::thread::key_bindings());
     cx.bind_keys(crate::screens::review::key_bindings());
     cx.bind_keys(crate::screens::description::key_bindings());
@@ -268,6 +271,8 @@ pub struct Shell {
     pub lightbox: Option<Arc<Image>>,
     /// The Description tab of the task screen: its drafts and uploads.
     pub description: crate::screens::description::DescriptionState,
+    /// What the service was told of the human's visit.
+    visit: visit::VisitWatch,
     events: Receiver<ServiceEvent>,
     tick: u32,
 }
@@ -312,7 +317,7 @@ impl Shell {
             accounts: None,
             cockpit: cockpit::CockpitState::new(window, cx),
             thread: thread::ThreadState::new(cx),
-            board: board::BoardState::default(),
+            board: board::BoardState::new(cx),
             tree: tree::TreeState::new(window, cx),
             last_config: Route::Settings,
             tooltip_gallery: false,
@@ -340,6 +345,7 @@ impl Shell {
             appearance: appearance::AppearanceState::default(),
             lightbox: None,
             description: crate::screens::description::DescriptionState::new(window, cx),
+            visit: visit::VisitWatch::default(),
             events,
             tick: 0,
             store,
@@ -470,6 +476,9 @@ impl Shell {
         }
         // What a page opens in itself.
         if matches!(self.route, Route::Chats) && self.chats.close_drawer() {
+            return true;
+        }
+        if matches!(self.route, Route::Board) && self.board.close_preview() {
             return true;
         }
         std::mem::take(&mut self.review.confirm_rollback) || tree::close(self)

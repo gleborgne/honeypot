@@ -1,0 +1,124 @@
+//! The cards that only tell how a task goes: the ones that go on without the human, and the
+//! finished ones when the band asks for them.
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::card_head::{frame, place, sentence, title_row};
+use super::preview::previewed;
+use super::{Drawn, chips, measure, notice};
+use crate::app::Shell;
+use crate::screens::cut_notice::{named, writing_icon};
+use crate::screens::machine_notice;
+use honeypot_client::Decision;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
+use honeypot_ui::theme::{self, c};
+use honeypot_view::board::{self, Group, Row, SayKind};
+use honeypot_view::board_layout::{filled, moving_columns};
+
+pub(super) fn grid(drawn: &Drawn, rows: &[Row], cx: &mut Context<Shell>) -> Div {
+    let columns = filled(moving_columns(drawn.page), rows.len());
+    let cards = rows
+        .iter()
+        .map(|row| previewed(card(drawn, row, cx), drawn, row, cx));
+    div()
+        .grid()
+        .grid_cols(columns)
+        .gap(px(14.))
+        .children(cards.collect::<Vec<_>>())
+}
+
+fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let (shell, task) = (drawn.shell, &row.task);
+    let say = board::sentence(row, &drawn.scene);
+    let faded = drawn.cut_for(&task.id).is_some();
+    // How far it went is of no use once it is over.
+    let moving = row.group == Group::Moving;
+    let measure = board::measure(row).filter(|_| moving);
+    let silent = shell.store.silent_place(&task.id);
+    let alert = drawn.scene.alert(task);
+    let alert = alert.filter(|_| say.kind == SayKind::Alert && silent.is_none());
+    let buttons = alert.map(|alert| alert_buttons(row, alert, faded, cx));
+    // Cards of one row are as high as the tallest: their bars stay on one line.
+    let words = div()
+        .flex()
+        .flex_grow(1.)
+        .items_start()
+        .gap_3()
+        .child(sentence(&say).flex_1())
+        .children(buttons);
+    let place = place(shell, row);
+    // Without a bar, the project starts the line of the small facts.
+    let (bar, facts) = match &measure {
+        Some(measure) => {
+            let line = div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .min_h(px(18.))
+                .children(place)
+                .child(measure::bar(measure, faded))
+                .child(measure::words(measure));
+            (Some(line), Vec::new())
+        }
+        None => (None, place),
+    };
+    frame(drawn, row)
+        .gap(px(11.))
+        .px_5()
+        .py_4()
+        .when(silent.is_none(), |card| {
+            card.hover(|s| s.bg(c(theme::SURFACE_SOFT)))
+        })
+        .child(title_row(drawn, row, &say))
+        .child(words)
+        .children(silent.and_then(machine_notice::last_news))
+        .children(bar)
+        .children(chips::line(drawn, row, &say, facts))
+}
+
+/// What can be done about an alert without leaving the Board: see the tries, write to the agent,
+/// or hide it.
+fn alert_buttons(row: &Row, alert: &Decision, cut: bool, cx: &mut Context<Shell>) -> Div {
+    let task = &row.task.id;
+    let opens = |what: &str, name: AppIcon, lines: Vec<SharedString>| {
+        icon_button_lines(
+            SharedString::from(format!("{what}-{task}")),
+            name,
+            lines,
+            IconBtnKind::Ghost,
+        )
+    };
+    let see = opens("tries", AppIcon::OpenTask, vec![tr("ui.board.alert.tries")]);
+    let id = task.clone();
+    let see = writing_icon(see, false, cx, move |this, window, cx| {
+        this.open_task(&id, window, cx);
+    });
+    let lines = named(tr("ui.board.alert.write"), cut);
+    let id = task.clone();
+    let write = writing_icon(
+        opens("write", AppIcon::NavThread, lines),
+        cut,
+        cx,
+        move |this, window, cx| this.open_task(&id, window, cx),
+    );
+    let lines = named(tr("ui.board.alert.hide"), cut);
+    let alert = alert.clone();
+    let hide = writing_icon(
+        opens("hide", AppIcon::DismissAlert, lines),
+        cut,
+        cx,
+        move |this, window, cx| notice::hide_alert(this, &alert, window, cx),
+    );
+    div()
+        .flex()
+        .flex_none()
+        .gap_1()
+        .mt(px(-4.))
+        .mr(px(-6.))
+        .mb(px(-4.))
+        .child(see)
+        .child(write)
+        .child(hide)
+}

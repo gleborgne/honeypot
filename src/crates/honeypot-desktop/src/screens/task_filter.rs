@@ -7,7 +7,6 @@ use std::collections::HashMap;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
-use jiff::Timestamp;
 
 use crate::app::Shell;
 use crate::prefs;
@@ -80,13 +79,7 @@ impl TaskFilter {
 
 /// The tasks linked to `only`, in their groups; `None`: every task.
 pub fn board_of(shell: &Shell, only: Option<&Links>) -> Board {
-    honeypot_view::board::board(
-        &shell.store.board,
-        &shell.store.tasks,
-        &shell.store.inbox,
-        only,
-        Timestamp::now(),
-    )
+    shell.store.scene().board(only)
 }
 
 /// The tasks of the chosen project or group and of the chosen machine, whatever is typed.

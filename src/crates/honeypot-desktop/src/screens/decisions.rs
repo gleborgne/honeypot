@@ -122,6 +122,13 @@ pub fn run_choice(
     cx: &mut Context<Shell>,
 ) {
     let id = &decision.id;
+    let opens = matches!(choice, Choice::OpenReview);
+    if !opens && shell.store.known().is_some() && shell.store.asker(id).is_none() {
+        // Nobody would take the answer, and none is kept for later.
+        shell.store.error = Some(super::cut_notice::refused().to_string().into());
+        cx.notify();
+        return;
+    }
     let reply = match choice {
         Choice::AllowOnce => Answer::Allow(PermissionScope::Once),
         Choice::AllowProject => allow_always(shell, id, PermissionScope::Project),

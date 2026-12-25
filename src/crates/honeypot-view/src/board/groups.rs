@@ -186,12 +186,12 @@ pub(super) fn board_by(scene: &Scene<'_>, turn: Turn, only: Option<&Links>) -> B
             Group::Closed => board.closed.push(row),
         }
     }
-    // Overdue first, then the oldest request.
+    // Overdue first, then the longest wait, as the card says it.
     board.your_turn.sort_by_key(|row| {
-        let (overdue, minutes) = row
-            .decision
-            .as_ref()
-            .map_or((false, 0), |d| (d.overdue, d.minutes_ago));
+        let since_change = viewmodel::seconds_since(row.task.updated_at, scene.now) / 60;
+        let (overdue, minutes) = row.decision.as_ref().map_or((false, since_change), |d| {
+            (d.overdue, u64::from(d.minutes_ago))
+        });
         (!overdue, std::cmp::Reverse(minutes))
     });
     // The rows keep their place while the agents work: only a stuck task moves up.

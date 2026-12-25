@@ -9,7 +9,7 @@ use super::documents::items;
 use super::*;
 
 /// `(text, status, who works on it, last word)`
-type PointRow = (&'static str, &'static str, &'static str, &'static str);
+pub(super) type PointRow = (&'static str, &'static str, &'static str, &'static str);
 
 const POINTS: &[PointRow] = &[
     (
@@ -101,7 +101,7 @@ pub(in crate::mock) fn sample_points() -> HashMap<TaskId, Vec<TaskPoint>> {
     .collect()
 }
 
-fn points(rows: &[PointRow]) -> Vec<TaskPoint> {
+pub(super) fn points(rows: &[PointRow]) -> Vec<TaskPoint> {
     let points = (1..).zip(rows).map(|(id, &(text, status, doer, note))| {
         let mut point = TaskPoint::new(id, mock_ago(5400), text, false);
         let row = ("", "", status, doer, "", note);

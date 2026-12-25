@@ -13,6 +13,7 @@ use crate::board::*;
 use crate::*;
 
 mod agents;
+mod cases;
 mod client;
 mod conversations;
 mod documents;
@@ -132,7 +133,6 @@ fn big_exec() -> ExecutionId {
 /// Minutes of the mockup's yesterday.
 const YESTERDAY: i64 = 22 * 60;
 
-#[cfg(test)]
 use super::MockClient;
 #[cfg(test)]
 use honeypot_core::ItemStatus;

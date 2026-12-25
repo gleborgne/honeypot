@@ -16,4 +16,4 @@ pub(super) use diff::{sample_diff, theme_diff, tokens_since};
 pub(super) use execution::{azure_lanes, azure_steps, derived_steps};
 pub(super) use log::{clock, sample_log, synth_log_entry};
 pub(super) use orchestrations::sample_orchestrations;
-pub(super) use tasks::{sample_tasks, task};
+pub(super) use tasks::{activity, sample_tasks, task};
