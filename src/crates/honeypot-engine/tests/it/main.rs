@@ -34,5 +34,6 @@ mod sign_in;
 mod supervised;
 mod task_attachments;
 mod team;
+mod tokens;
 mod workspace;
 mod worktrees;

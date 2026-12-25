@@ -22,6 +22,7 @@ mod shared_files;
 mod task;
 mod task_point;
 mod thread;
+mod tokens;
 mod tracking;
 mod transcript;
 
@@ -54,6 +55,7 @@ pub use task_point::{TASK_POINTS, TaskPoint};
 pub use thread::{
     ProposalResolution, QuestionAnswer, ThreadEntry, ThreadItem, run_thread, task_thread,
 };
+pub use tokens::{TokenTotal, Tokens};
 pub use tracking::{Tracking, tells_progress};
 pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
 

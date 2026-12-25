@@ -572,10 +572,14 @@ impl ToolBackend for McpBackend {
         };
         match self.call(caller, request).await? {
             ToolResponse::ArtifactWritten {
-                document, warning, ..
+                document,
+                note,
+                warning,
+                ..
             } => Ok(WriteArtifactResponse {
                 ok: true,
                 document: document.map(published),
+                note,
                 warning,
             }),
             other => Err(unexpected(&other)),

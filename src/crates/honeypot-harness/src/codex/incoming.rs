@@ -238,9 +238,10 @@ impl Usage {
 
     /// The tokens of the turn that ends.
     pub(super) fn end_turn(&mut self) -> Option<TokenUsage> {
-        let before = self.before.replace(self.total);
-        let turn = difference(self.total, before.unwrap_or(self.total));
-        (turn != TokenUsage::default()).then_some(turn)
+        // No report yet: what a resumed conversation has used is still unknown.
+        let before = self.before.as_mut()?;
+        let turn = difference(self.total, std::mem::replace(before, self.total));
+        turn.counted()
     }
 }
 
@@ -340,6 +341,11 @@ mod tests {
         usage.update(&report(500, 40), false);
         usage.update(&report(560, 60), true);
         assert_eq!(usage.end_turn(), spent(60, 0));
+        // A turn that ended before any report hides nothing of what a resumed one had used.
+        let mut usage = Usage::default();
+        assert_eq!(usage.end_turn(), None);
+        usage.update(&report(500, 40), true);
+        assert_eq!(usage.end_turn(), spent(40, 1));
     }
 
     #[test]

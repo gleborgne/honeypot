@@ -175,6 +175,7 @@ mod tests {
         events.push(ExecutionEvent::AgentTurnCompleted {
             step: StepId::from("s"),
             agent: "dev-1".into(),
+            usage: None,
         });
         assert!(unanswered(&envelopes(events), "dev-1").is_none());
     }

@@ -103,6 +103,7 @@ impl Demo {
                 ask: HumanRequestKind::AskHuman,
                 prompt: text.clone(),
                 options: options.clone(),
+                missing: Vec::new(),
                 answer: Some(QuestionAnswer {
                     answer: HumanAnswer::Reply { text: reply },
                     by: Actor::Human,

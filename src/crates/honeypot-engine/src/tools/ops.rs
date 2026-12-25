@@ -87,6 +87,7 @@ async fn run(
                         kind: HumanRequestKind::AskHuman,
                         prompt: question,
                         options,
+                        missing: Vec::new(),
                     },
                     Some(&caller.slot),
                 )
@@ -141,8 +142,8 @@ async fn run(
                 });
             };
             let name = document_name(&name)?;
-            let (record, text) = host.read(&ctx.task.id, &name)?;
-            documents::excerpt(name, &record, &text, section.as_deref(), item.as_deref())
+            let document = host.read(&ctx.task.id, &name)?;
+            documents::excerpt(name, &document, section.as_deref(), item.as_deref())
                 .map(ToolResponse::Document)
         }
         ToolRequest::UpdateItem { item, status, note } => {
@@ -668,10 +669,16 @@ fn write_artifact(
             Some(format!("not published as a document: {}", e.message)),
         ),
     };
+    // The agent gave no extension: it must know how the others will find its text.
+    let note = document
+        .as_ref()
+        .filter(|_| !name.ends_with(".md"))
+        .map(|d| format!("published in the documents of the task as `{}.md`", d.name));
     Ok(ToolResponse::ArtifactWritten {
         name: caller.scope.artifacts.journal_name(name),
         path: written.display().to_string(),
         document,
+        note,
         warning,
     })
 }

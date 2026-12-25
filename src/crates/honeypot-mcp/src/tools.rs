@@ -207,8 +207,9 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<WriteArtifactRequest>(
             "write_artifact",
             "Write one of the artifacts the current step must produce (for example a plan or a \
-             report). Replaces any previous content of the same artifact. A Markdown artifact is \
-             also published in the documents of the task: do not publish it again.",
+             report). Replaces any previous content of the same artifact. Markdown, and \
+             prose without extension, is also published in the documents of the task: do not \
+             publish it again. The answer says under which name, or why it is not one.",
         ),
         spec::<SubmitVerdictRequest>(
             "submit_verdict",

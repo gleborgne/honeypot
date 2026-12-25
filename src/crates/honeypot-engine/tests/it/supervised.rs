@@ -4,7 +4,7 @@ use crate::common::*;
 use honeypot_core::{ExecutionEvent, ExecutionStatus, HumanAnswer, HumanRequestKind};
 use honeypot_engine::WorkspaceMode;
 
-use crate::engine::DEV_OK;
+use crate::engine::{DEV_OK, approve};
 
 const TEAM: &str = r#"
 name: team
@@ -103,4 +103,56 @@ turns:
     let state = finish(handle).await;
     assert_finished(&state, ExecutionStatus::Cancelled);
     assert!(state.pending.is_empty());
+}
+
+/// A supervisor works again on what the human refused: it must know what they said, like the
+/// agent of an `agent` step.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rejection_reaches_the_supervisor_it_goes_back_to() {
+    let orchestration = r#"
+name: rework
+steps:
+  - id: build
+    type: supervised
+    supervisor: lead
+    allowed_agents: [dev]
+  - id: review
+    type: human_gate
+    kind: review
+    show: report.md
+    on_reject: { goto: build }
+"#;
+    let f = Fixture::new(
+        &[("lead", ""), ("dev", "")],
+        &[("rework", orchestration)],
+        None,
+    );
+    f.router.script(
+        "lead",
+        r#"
+turns:
+  - events:
+      - { type: tool_call, id: r1, name: write_artifact, input: { name: report.md, content: "Done" } }
+      - { type: tool_call, id: c1, name: complete_step, input: {} }
+"#,
+    );
+    let mut rx = f.engine.subscribe();
+    let handle = f.start("rework", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    let remarks = "The button must stay blue";
+    let (request, _, _) = next_human(&mut rx, &id).await;
+    let answer = HumanAnswer::Reject {
+        feedback: remarks.into(),
+    };
+    f.engine.answer_human(&id, &request, answer).unwrap();
+    let (request, _, _) = next_human(&mut rx, &id).await;
+    f.engine.answer_human(&id, &request, approve()).unwrap();
+    assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+
+    let lead = f.router.sessions_of("lead");
+    assert_eq!(lead.len(), 2);
+    assert!(!lead[0].prompts[0].contains("human_feedback.md"));
+    let prompt = &lead[1].prompts[0];
+    assert!(prompt.contains("A human reviewed the previous attempt"));
+    assert_eq!(prompt.matches(remarks).count(), 1, "{prompt}");
 }

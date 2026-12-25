@@ -22,6 +22,24 @@ use super::{AgentOutcome, AgentRun, Reminder, Trace, run_with_fallback};
 /// Why agents are stopped with the one that created them.
 pub(super) const PARENT_ENDED: &str = "stopped: the agent that created it is over";
 
+/// The inputs of a step for this attempt: those of the recipe, and what the human said when a
+/// rejection sent the run back to it.
+fn inputs_for_attempt<'a>(
+    ctx: &ExecutionCtx,
+    scope: &Scope,
+    id: &StepId,
+    declared: impl Iterator<Item = &'a str>,
+) -> Vec<String> {
+    let mut inputs: Vec<String> = declared.map(str::to_owned).collect();
+    if ctx.take_feedback_target(id)
+        && scope.artifacts.exists(HUMAN_FEEDBACK_MD)
+        && !inputs.iter().any(|i| i == HUMAN_FEEDBACK_MD)
+    {
+        inputs.push(HUMAN_FEEDBACK_MD.to_owned());
+    }
+    inputs
+}
+
 // ---------------------------------------------------------------------------
 // agent step
 // ---------------------------------------------------------------------------
@@ -41,13 +59,7 @@ pub(crate) async fn agent_step(
     step: &ResolvedAgentStep,
     id: &StepId,
 ) -> StepResult {
-    let mut inputs: Vec<String> = step.input.iter().map(str::to_owned).collect();
-    if ctx.take_feedback_target(id)
-        && scope.artifacts.exists(HUMAN_FEEDBACK_MD)
-        && !inputs.iter().any(|i| i == HUMAN_FEEDBACK_MD)
-    {
-        inputs.push(HUMAN_FEEDBACK_MD.to_owned());
-    }
+    let inputs = inputs_for_attempt(ctx, scope, id, step.input.iter());
     let outputs: Vec<String> = step.output.iter().map(str::to_owned).collect();
     ctx.materialize(scope, inputs.iter().map(String::as_str))?;
     let crew = Arc::new(step_crew(ctx, scope));
@@ -165,7 +177,7 @@ pub(crate) async fn supervised_step(
     step: &ResolvedSupervisedStep,
     id: &StepId,
 ) -> StepResult {
-    let inputs: Vec<String> = step.input.iter().map(str::to_owned).collect();
+    let inputs = inputs_for_attempt(ctx, scope, id, step.input.iter());
     let outputs: Vec<String> = step.output.iter().map(str::to_owned).collect();
     ctx.materialize(scope, inputs.iter().map(String::as_str))?;
     let mut instructions =

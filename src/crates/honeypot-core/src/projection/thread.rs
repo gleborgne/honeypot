@@ -87,6 +87,9 @@ pub enum ThreadItem {
         prompt: String,
         #[serde(default)]
         options: Vec<String>,
+        /// The files a gate shows that nobody wrote.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        missing: Vec<String>,
         /// Absent while nobody answered.
         #[serde(default)]
         answer: Option<QuestionAnswer>,
@@ -380,6 +383,7 @@ pub fn run_thread(
                 prompt,
                 agent,
                 options,
+                missing,
             } => out.push(entry(ThreadItem::Question {
                 execution: execution.clone(),
                 request: request.clone(),
@@ -388,6 +392,7 @@ pub fn run_thread(
                 ask: *kind,
                 prompt: prompt.clone(),
                 options: options.clone(),
+                missing: missing.clone(),
                 answer: None,
                 withdrawn: false,
             })),

@@ -287,11 +287,13 @@ impl ServiceClient for HttpClient {
                 .clone()
         });
         let step_index = view.steps.iter().position(|s| s.id == step).unwrap_or(0);
-        let summary_md = self
-            .artifact(&id, "summary.md")
-            .ok()
-            .or_else(|| pending.and_then(|p| p.prompt.clone()))
-            .unwrap_or_default();
+        let written = self.artifact(&id, "summary.md").ok();
+        let summary_md = api::with_missing(
+            written
+                .or_else(|| pending.and_then(|p| p.prompt.clone()))
+                .unwrap_or_default(),
+            pending.map_or(&[], |p| p.missing.as_slice()),
+        );
         // The reviewer's verdict, when an agent submitted one.
         let verdict = api::verdict_artifact(&exec.artifacts)
             .and_then(|name| self.artifact(&id, &name).ok())

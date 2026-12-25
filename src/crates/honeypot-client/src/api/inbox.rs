@@ -2,6 +2,7 @@
 
 use super::*;
 use honeypot_core::{RequestId, StepId, TaskId};
+use honeypot_i18n::trf;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
@@ -22,9 +23,25 @@ pub fn input_summary(input: Option<&Value>) -> String {
     }
 }
 
+/// "Report not provided: summary.md", when a gate shows files nobody wrote.
+fn missing_note(names: &[String]) -> Option<String> {
+    let count = ("n", names.len().to_string());
+    let names_list = ("names", names.join(", "));
+    (!names.is_empty()).then(|| trf("ui.review.missing", &[count, names_list]))
+}
+
+/// What a gate asks, then what it cannot show.
+pub fn with_missing(prompt: String, names: &[String]) -> String {
+    match missing_note(names) {
+        Some(note) if prompt.trim().is_empty() => note,
+        Some(note) => format!("{}\n\n{note}", prompt.trim_end()),
+        None => prompt,
+    }
+}
+
 pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
     let p = &item.pending;
-    let prompt = p.prompt.clone().unwrap_or_default();
+    let prompt = with_missing(p.prompt.clone().unwrap_or_default(), &p.missing);
     let body = match p.kind.as_str() {
         "permission" => DecisionBody::Permission {
             agent: p.agent.clone().unwrap_or_default(),
@@ -266,4 +283,29 @@ pub fn answer_body(answer: &AnswerRequest) -> Option<Value> {
         // Pausing and answering a proposal do not go through this route.
         Answer::PauseTask | Answer::AcceptProposal(_) | Answer::DismissProposal => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_decision_names_the_reports_nobody_wrote() {
+        let item = |missing: serde_json::Value| -> ApiInboxItem {
+            serde_json::from_value(json!({
+                "request": "r1", "step": "gate", "kind": "review", "prompt": "Read this", "seq": 3,
+                "requested_at": "2026-12-01T10:00:00Z", "execution": "e1", "project": "demo",
+                "task": "t1", "missing": missing
+            }))
+            .unwrap()
+        };
+        let now: Timestamp = "2026-12-01T10:05:00Z".parse().unwrap();
+        let told = format!("{:?}", decision(&item(json!(["summary.md"])), now).body);
+        assert!(told.contains("Read this"), "{told}");
+        assert_eq!(told.matches("summary.md").count(), 1, "{told}");
+        let silent = format!("{:?}", decision(&item(json!([])), now).body);
+        assert!(!silent.contains("summary.md"), "{silent}");
+    }
 }

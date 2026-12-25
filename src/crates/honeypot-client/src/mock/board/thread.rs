@@ -119,6 +119,7 @@ fn pending(decision: &Decision) -> Option<ThreadItem> {
         ask,
         prompt: prompt.to_owned(),
         options: options.to_vec(),
+        missing: Vec::new(),
         answer: None,
         withdrawn: false,
     };

@@ -136,6 +136,7 @@ fn thread_line(record: &TaskRecord, item: &ThreadItem) -> Option<String> {
             execution,
             agent,
             prompt,
+            missing,
             answer,
             ..
         } => {
@@ -161,7 +162,12 @@ fn thread_line(record: &TaskRecord, item: &ThreadItem) -> Option<String> {
                     )
                 },
             );
-            format!("{from} asked: {} — {answer}", excerpt(prompt, SHORT))
+            let prompt = excerpt(prompt, SHORT);
+            let missing = match missing.as_slice() {
+                [] => String::new(),
+                names => format!(" (nobody wrote {})", names.join(", ")),
+            };
+            format!("{from} asked: {prompt}{missing} — {answer}")
         }
         ThreadItem::Document {
             name, version, by, ..

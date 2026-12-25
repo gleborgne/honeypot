@@ -403,6 +403,7 @@ fn the_reason_of_a_wait_is_known_or_absent() {
             prompt: "?".into(),
             agent: Some("dev-1".into()),
             options: Vec::new(),
+            missing: Vec::new(),
         },
     ];
     assert_eq!(reason(asks), alone(WaitReason::Human));

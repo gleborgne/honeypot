@@ -35,6 +35,7 @@ use super::restart::Restart;
 use super::team::Team;
 
 pub use afterword::Left;
+pub(crate) use outputs::adopt_bare;
 pub(crate) use setup::{TokenGuard, skill_sources};
 pub(crate) use steps::{agent_step, run_sub_agent, supervised_step};
 pub(crate) use turn::{STOP_TURN_LIMIT, until};

@@ -1,7 +1,8 @@
 //! `human_gate` rejections and `loop` exits.
 
 use crate::common::*;
-use honeypot_core::{ExecutionStatus, HumanAnswer, HumanRequestKind, StepState};
+use honeypot_core::projection::PendingKind;
+use honeypot_core::{ExecutionEvent, ExecutionStatus, HumanAnswer, HumanRequestKind, StepState};
 use honeypot_engine::WorkspaceMode;
 
 use crate::engine::{DEV_OK, DEV_SUMMARY, approve};
@@ -254,4 +255,54 @@ async fn the_agents_of_a_recipe_that_publishes_are_told_to_commit() {
         .map(|s| s.prompts[0].contains("commit your work"))
         .collect();
     assert_eq!(told, [true, false]);
+}
+
+/// Nothing is worse than a review that shows nothing without saying it: what the gate shows
+/// and nobody wrote is named in the request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_gate_names_the_reports_nobody_wrote() {
+    let orchestration = r#"
+name: gated
+steps:
+  - id: implement
+    type: agent
+    agent: dev
+  - id: review
+    type: human_gate
+    kind: review
+    show: [summary.md, checks.txt, notes.md]
+"#;
+    let f = Fixture::new(&[("dev", "")], &[("gated", orchestration)], None);
+    // `summary` is the report the gate shows, with its extension forgotten.
+    f.router.script(
+        "dev",
+        r#"
+turns:
+  - events:
+      - { type: tool_call, id: t1, name: write_artifact, input: { name: summary, content: "All done." } }
+"#,
+    );
+    let mut rx = f.engine.subscribe();
+    let handle = f.start("gated", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    let (request, prompt, missing) = next_journal(&mut rx, &id, |event| match event {
+        ExecutionEvent::HumanRequested {
+            request,
+            prompt,
+            missing,
+            ..
+        } => Some((request.clone(), prompt.clone(), missing.clone())),
+        _ => None,
+    })
+    .await;
+    assert_eq!(missing, ["checks.txt", "notes.md"]);
+    assert!(prompt.contains("summary.md"), "{prompt}");
+    assert!(!prompt.contains("checks.txt"), "{prompt}");
+    let state = f.engine.state(&id).unwrap();
+    assert!(matches!(
+        &state.pending[&request].kind,
+        PendingKind::Human { missing: m, .. } if *m == missing
+    ));
+    f.engine.answer_human(&id, &request, approve()).unwrap();
+    assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
 }

@@ -234,6 +234,7 @@ impl ToolBackend for Fake {
         Ok(WriteArtifactResponse {
             ok: true,
             document: None,
+            note: None,
             warning: None,
         })
     }

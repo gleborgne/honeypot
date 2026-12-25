@@ -132,9 +132,12 @@ pub enum ToolResponse {
     ArtifactWritten {
         name: String,
         path: String,
-        /// The document of the task it became (Markdown artifacts).
+        /// The document of the task it became (Markdown and prose).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         document: Option<Published>,
+        /// Under which name, when it is not the one the agent gave.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
         /// Why it did not become one. The artifact itself is written.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warning: Option<String>,

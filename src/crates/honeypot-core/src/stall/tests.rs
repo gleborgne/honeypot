@@ -194,6 +194,7 @@ fn no_progress_skips_waits_queues_pauses_and_actions() {
             prompt: "?".into(),
             agent: None,
             options: Vec::new(),
+            missing: Vec::new(),
         },
     );
     assert!(j.rules(60 * 60).is_empty());
@@ -257,6 +258,7 @@ fn asks(agent: &str) -> ExecutionEvent {
         prompt: "?".into(),
         agent: Some(agent.into()),
         options: Vec::new(),
+        missing: Vec::new(),
     }
 }
 
