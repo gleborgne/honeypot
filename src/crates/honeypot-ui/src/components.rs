@@ -520,6 +520,22 @@ pub fn said_card(
     text: impl Into<SharedString>,
     actions: impl IntoIterator<Item = Stateful<Div>>,
 ) -> Stateful<Div> {
+    said_card_signed(id, None, text, actions)
+}
+
+/// A [`said_card`] with a sign before its words: done, at work, failed.
+pub fn said_card_signed(
+    id: impl Into<ElementId>,
+    sign: Option<AnyElement>,
+    text: impl Into<SharedString>,
+    actions: impl IntoIterator<Item = Stateful<Div>>,
+) -> Stateful<Div> {
+    let sign = sign.map(|sign| {
+        div()
+            .flex_none()
+            .text_color(c(theme::ON_INVERSE))
+            .child(sign)
+    });
     div()
         .id(id)
         .occlude()
@@ -534,6 +550,7 @@ pub fn said_card(
         .bg(c(theme::INVERSE))
         .text_color(c(theme::ON_INVERSE))
         .shadow(theme::shadow_floating())
+        .children(sign)
         .child(div().min_w_0().truncate().child(text.into()))
         .children(actions)
 }

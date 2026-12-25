@@ -4,6 +4,7 @@ use honeypot_core::{TaskId, Visit};
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
 
+use super::board::BIG_TASK;
 use super::{MockClient, mock_ago, mock_epoch};
 use crate::{ClientResult, VisitClient};
 
@@ -19,13 +20,16 @@ fn yesterday_evening() -> Timestamp {
 }
 
 pub(super) fn sample_visit() -> Visit {
-    Visit {
+    let mut visit = Visit {
         opened: [("t-csv", 5), ("t-schema", 7)]
             .into_iter()
             .map(|(task, minutes)| (TaskId::from(task), mock_ago(minutes * 60)))
             .collect(),
         ..Visit::starting(yesterday_evening())
-    }
+    };
+    // The audit got a second version since.
+    visit.read_document(&TaskId::from(BIG_TASK), "audit-performance", 1);
+    visit
 }
 
 impl VisitClient for MockClient {

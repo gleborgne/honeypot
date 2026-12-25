@@ -43,6 +43,8 @@ pub enum Menu {
     ChatAccount,
     /// How wide the conversations are, from the page of this agent.
     Width(u64),
+    /// The versions of a document and what can be done with it, from its tab.
+    Document(u64, DocumentMenu),
     /// Where to open a terminal, from the tabs of this pane.
     Terminal(usize),
     /// The models of a harness.
@@ -60,6 +62,14 @@ pub enum Menu {
     Machines,
     /// The choices of the first-launch guide.
     Guide(GuideMenu),
+}
+
+/// The menus of the page of a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentMenu {
+    Versions,
+    Compare,
+    More,
 }
 
 /// The lists of the first-launch guide that are not lists of models.

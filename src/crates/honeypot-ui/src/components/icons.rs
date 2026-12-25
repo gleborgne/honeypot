@@ -199,6 +199,10 @@ app_icons! {
     // Accounts of the harnesses.
     Accounts => CircleUserRound,
     Gauge => Gauge,
+    // Reading a document.
+    Compare => GitCompare,
+    KeepNote => BookmarkPlus,
+    Unfold => UnfoldVertical,
 }
 
 /// The app's asset source: the logos of the harnesses, the selected Lucide icons, then the default component icons.

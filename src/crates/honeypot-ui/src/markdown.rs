@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use gpui_kit::component::text::{
     FrontmatterPlugin, MarkdownExtensions, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
-    TextView, markdown_ast as ast,
+    TextView, TextViewState, markdown_ast as ast,
 };
 use gpui_kit::*;
 use honeypot_mermaid::Paper;
@@ -25,6 +25,12 @@ const KEPT: usize = 200;
 /// A Markdown text, its Mermaid diagrams drawn.
 pub fn markdown(id: impl Into<ElementId>, text: impl Into<SharedString>) -> TextView {
     TextView::markdown(id, text).plugin(Mermaid)
+}
+
+/// A Markdown text whose state the screen keeps: it reads what is selected in it, and marks a part
+/// of it.
+pub fn markdown_state(state: &Entity<TextViewState>) -> TextView {
+    TextView::new(state).plugin(Mermaid)
 }
 
 /// The text of a Markdown file: the YAML header it may start with shows as a list.

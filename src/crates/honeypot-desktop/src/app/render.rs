@@ -181,7 +181,8 @@ impl Render for Shell {
             root = root.child(dialog);
         }
         if matches!(self.route, Route::Thread)
-            && let Some(dialog) = thread::leave_dialog(self, cx)
+            && let Some(dialog) =
+                thread::leave_dialog(self, cx).or_else(|| thread::notes_dialog(self, cx))
         {
             root = root.child(dialog);
         }
