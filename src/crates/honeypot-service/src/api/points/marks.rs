@@ -78,7 +78,7 @@ pub(super) fn seen(
     };
     let said = said.filter(|said| !trees_of(said, places.len()).is_empty());
     match said {
-        Some(said) if knows_revision(core, task, record, &said) => Seen::Known(Some(said)),
+        Some(said) if knows_revision(core, task, &said) => Seen::Known(Some(said)),
         said => Seen::Read(CodeNow { places, said }),
     }
 }

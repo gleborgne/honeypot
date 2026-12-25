@@ -70,21 +70,29 @@ fn approve(
     body: ApproveAndClose,
 ) -> ApiResult<Option<(ExecutionId, Decided)>> {
     let request = &body.request;
-    {
-        let runtime = core.task(&path.task)?;
-        // No launch between the checks and the answer.
-        let _gate = runtime.gate.blocking_lock();
-        settle(core, &path.task)?;
+    let asking = || -> ApiResult<_> {
         let board = path.board(core)?;
-        let record = path.find(&board)?;
-        let asking = record.executions.iter().find_map(|e| {
+        let mut runs = path.find(&board)?.executions.iter();
+        Ok(runs.find_map(|e| {
             let run = core.engine.state(&e.execution)?;
             let pending = run.pending.get(request)?;
             Some((e.execution.clone(), is_final_review(&run, pending)))
-        });
-        let Some((execution, last)) = asking else {
+        }))
+    };
+    let Some((run, _)) = asking()? else {
+        // Before the task closes: what a stop left on its way.
+        let runtime = core.task(&path.task)?;
+        let _gate = runtime.gate.blocking_lock();
+        settle(core, &path.task)?;
+        return Ok(None);
+    };
+    // No launch between the checks and the answer.
+    decision::with_accepted(core, &path.task, &run, |accepted| {
+        let Some((execution, last)) = asking()? else {
             return Ok(None);
         };
+        let board = path.board(core)?;
+        let record = path.find(&board)?;
         if !last {
             return Err(ApiError::conflict(
                 "steps_left",
@@ -107,9 +115,9 @@ fn approve(
             run: &execution,
             request,
         };
-        let decided = decision::approve(core, review, None, body.words, body.device)?;
+        let decided = decision::approve(core, review, accepted, None, body.words, body.device)?;
         Ok(Some((execution, decided)))
-    }
+    })
 }
 
 async fn finished(core: &Core, execution: &ExecutionId) -> ApiResult<()> {

@@ -11,7 +11,7 @@ use honeypot_core::answered::DeviceRef;
 use honeypot_core::projection::ExecutionState;
 use honeypot_core::team_view::{TeamAgent, TeamView, choices, leader};
 use honeypot_core::{
-    AgentRef, ExecutionEvent, ExecutionId, HumanAnswer, TaskId, TeamChoice, TeamEvent,
+    AgentRef, ExecutionEvent, ExecutionId, HumanAnswer, RequestId, TaskId, TeamChoice, TeamEvent,
 };
 use honeypot_engine::ReviewWords;
 use honeypot_i18n::translate;
@@ -125,6 +125,9 @@ struct ChoiceBody {
 struct Asked {
     #[serde(default)]
     execution: Option<ExecutionId>,
+    /// The `request` of the failure the human had before them: refused once it is another one.
+    #[serde(default)]
+    request: Option<RequestId>,
     /// The paired phone it comes from.
     #[serde(default)]
     device: Option<DeviceRef>,
@@ -156,6 +159,8 @@ async fn choose(
     choice: TeamChoice,
     asked: Asked,
 ) -> ApiResult<StatusCode> {
+    let runtime = core.task(task)?;
+    let _gate = runtime.gate.lock().await;
     let run = run_of(core, task, asked.execution)?.ok_or_else(no_team)?;
     let state = live_state(core, &run)?;
     let agent = match agent {
@@ -168,7 +173,11 @@ async fn choose(
             format!("no agent {agent} in this run"),
         ));
     }
-    let Some((request, _)) = choices(&state, agent).filter(|(_, all)| all.contains(&choice)) else {
+    let waits = choices(&state, agent).filter(|(request, all)| {
+        let shown = asked.request.as_ref().is_none_or(|shown| shown == request);
+        shown && all.contains(&choice)
+    });
+    let Some((request, _)) = waits else {
         return Err(ApiError::conflict(
             "agent_not_down",
             format!("{agent} does not wait for this choice"),
@@ -205,27 +214,59 @@ pub(crate) fn on_execution_event(
     execution: &ExecutionId,
     event: &ExecutionEvent,
 ) {
-    let ExecutionEvent::Team(TeamEvent::Chosen {
+    if let ExecutionEvent::Team(TeamEvent::Chosen {
         agent,
         choice: TeamChoice::WithoutIt,
     }) = event
-    else {
-        return;
-    };
-    // The work of the others goes on without the supervisor.
-    let created = core.read_exec(execution, |state| {
-        let track = state.agents.get(agent);
-        track.is_some_and(|a| a.parent.is_some())
+        && let Some(exec) = core.exec_ref(execution)
+    {
+        let gone = AgentRef {
+            execution: execution.clone(),
+            agent: agent.clone(),
+        };
+        drop_left_by(core, &exec.task, &gone);
+    }
+}
+
+/// What a stop, or events lost on the way, left to the agents the human goes on without.
+pub(crate) fn settle_teams(core: &Core) {
+    let board = core.board();
+    let open = board.tasks.iter().filter(|(_, record)| !record.is_closed());
+    for (task, _) in open {
+        let Ok(runtime) = core.task(task) else {
+            continue;
+        };
+        let in_charge: Vec<AgentRef> = runtime.read(|state| {
+            let items = state.documents.values().flat_map(|d| &d.items);
+            let left = items.filter(|item| !item.status.is_handled());
+            let mut agents: Vec<AgentRef> = Vec::new();
+            for agent in left.filter_map(|item| item.agent.as_ref()) {
+                if !agents.contains(agent) {
+                    agents.push(agent.clone());
+                }
+            }
+            agents
+        });
+        for agent in &in_charge {
+            drop_left_by(core, task, agent);
+        }
+    }
+}
+
+/// Drops the items of an agent the human goes on without. Nothing for any other.
+fn drop_left_by(core: &Core, task: &TaskId, agent: &AgentRef) {
+    let chosen = core.read_exec(&agent.execution, |state| {
+        // The work of the others goes on without the supervisor.
+        state.agents.get(&agent.agent)?.parent.as_ref()?;
+        let down = state.team.down.get(&agent.agent)?;
+        let gone = down.choice == Some(TeamChoice::WithoutIt);
+        down.chosen_at.filter(|_| gone)
     });
-    let (Some(exec), Some(true)) = (core.exec_ref(execution), created) else {
+    let Some(at) = chosen.flatten() else {
         return;
-    };
-    let gone = AgentRef {
-        execution: execution.clone(),
-        agent: agent.clone(),
     };
     let note = translate("team.item_left", &[]);
-    if let Err(e) = documents::drop_items_of(core, &exec.task, &gone, &note) {
-        tracing::warn!(task = %exec.task, error = %e.message, "cannot drop the items of an agent");
+    if let Err(e) = documents::drop_items_of(core, task, agent, at, &note) {
+        tracing::warn!(task = %task, error = %e.message, "cannot drop the items of an agent");
     }
 }

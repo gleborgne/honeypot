@@ -9,14 +9,20 @@ use honeypot_core::{
     ExecutionId, HumanAnswer, OpenChoice, OpenPoints, PointChange, PointChanged, PointsTo,
     RequestId, TaskEvent, TaskId,
 };
+use honeypot_engine::EngineError;
 use serde::Serialize;
 
-use super::{Words, guide};
+use super::{Words, guide, issued};
 use crate::api::inbox::is_final_review;
-use crate::api::points::{announce, closed, corrections, follow_up, settle, state_of, stopped};
+use crate::api::points::{
+    announce, closed, corrections, follow_up, settle, stale, state_of, stopped,
+};
 use crate::api::tasks::unknown_task;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
+
+/// How many times an approval reads the code again when the points move meanwhile.
+const LOOKS: usize = 3;
 
 /// What an answer did of the points of the task.
 #[derive(Debug, Default, Serialize)]
@@ -72,17 +78,19 @@ pub(in crate::api) fn answer(
         .exec_ref(run)
         .map(|run| run.task)
         .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {run}")))?;
-    let runtime = core.task(&task)?;
-    let _gate = runtime.gate.blocking_lock();
-    settle(core, &task)?;
     let review = Review {
         task: &task,
         run,
         request,
     };
     if let HumanAnswer::Approve { comment } = answer {
-        return approve(core, review, comment, words, device);
+        return with_accepted(core, &task, run, |accepted| {
+            approve(core, review, accepted, comment, words, device)
+        });
     }
+    let runtime = core.task(&task)?;
+    let _gate = runtime.gate.blocking_lock();
+    settle(core, &task)?;
     let draft = words.draft(core, &task)?;
     let words = words.into_review(judged(core, review)?, None);
     core.engine
@@ -91,10 +99,58 @@ pub(in crate::api) fn answer(
     Ok(Decided::default())
 }
 
-/// The caller holds the gate of the task, and settled what was on its way.
+/// Reads which points an approval of `run` finds good, then does `approve` with the gate of the
+/// task, once what was on its way is settled. Git may take its time: nobody waits for it but the
+/// approval. Points that move meanwhile are read again.
+pub(in crate::api) fn with_accepted<T>(
+    core: &Core,
+    task: &TaskId,
+    run: &ExecutionId,
+    approve: impl FnOnce(Vec<u64>) -> ApiResult<T>,
+) -> ApiResult<T> {
+    let runtime = core.task(task)?;
+    for _ in 0..LOOKS {
+        let looked = guide::to_check(core, run)?;
+        let _gate = runtime.gate.blocking_lock();
+        settle(core, task)?;
+        let board = core.board();
+        let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+        if looked.holds(core, record, run) {
+            return approve(looked.ids);
+        }
+    }
+    Err(stale())
+}
+
+/// What a plain approval of the review that waits in `run` would be refused for: points still
+/// open, or files changed by hand that nobody saw. Reads Git.
+pub(in crate::api) fn check_plain(core: &Core, task: &TaskId, run: &ExecutionId) -> ApiResult<()> {
+    let board = core.board();
+    let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+    if let Some(state) = core.engine.state(run) {
+        let left = left_behind(core, record, run, &state);
+        if !left.is_empty() {
+            return Err(still_open(left));
+        }
+    }
+    let gate = core.engine.gate_edits(run)?;
+    match gate.is_some_and(|gate| !gate.edits.repos.is_empty()) {
+        true => Err(EngineError::HandEdits.into()),
+        false => Ok(()),
+    }
+}
+
+fn still_open(left: Vec<u64>) -> ApiError {
+    let text = "some points are still open: say what becomes of them";
+    ApiError::conflict("open_points", text).with("open_points", left)
+}
+
+/// The caller holds the gate of the task, and settled what was on its way. `accepted`: the
+/// points the human did not look at, or whose files changed since they agreed.
 pub(in crate::api) fn approve(
     core: &Core,
     review: Review<'_>,
+    accepted: Vec<u64>,
     comment: Option<String>,
     words: Words,
     device: Option<DeviceRef>,
@@ -113,10 +169,7 @@ pub(in crate::api) fn approve(
         }
         _ if left.is_empty() => None,
         Some(choice) => Some(choice),
-        None => {
-            let text = "some points are still open: say what becomes of them";
-            return Err(ApiError::conflict("open_points", text).with("open_points", left));
-        }
+        None => return Err(still_open(left)),
     };
     if choice == Some(OpenChoice::SendBack) {
         corrections::send_back(core, review, left, words, device)?;
@@ -125,8 +178,6 @@ pub(in crate::api) fn approve(
             ..Decided::default()
         });
     }
-    // The ones that were good and whose files changed since are asked again in the guide.
-    let accepted = guide::to_check(core, run)?;
     let draft = words.draft(core, task)?;
     let open = choice.map(|choice| OpenPoints {
         choice,
@@ -187,7 +238,7 @@ pub(in crate::api) fn apply(
     let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
     let review = core.exec_state(run).and_then(|st| st.gates.last_review);
     let answered = review.as_ref().map(|review| review.at);
-    let seen = review.and_then(|review| review.saw.code);
+    let seen = review.and_then(|review| issued::seen_at(core, task, run, &review));
     // Good before this approval: found good again, for the code of now.
     let renewed = |point: &TaskPoint| {
         let opinion = point

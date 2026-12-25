@@ -155,6 +155,7 @@ async fn start(core: &Arc<Core>, task: &TaskId, ready: Ready, reviewer: Reviewer
     let request = request(core, task, &ready, &id, reviewer.agent)?;
     let exec = ExecRef {
         orchestration: REVIEW_RUN.to_owned(),
+        reviews: true,
         ..ready.target.exec.clone()
     };
     // First, so that no event of the run is taken for work, and that a stop in between is seen.

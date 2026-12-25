@@ -5,11 +5,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use honeypot_core::projection::TaskRecord;
+use honeypot_core::projection::LastReview;
 use honeypot_core::review_guide::{RequestCode, ReviewGuide};
 use honeypot_core::{ExecutionId, TaskId};
-use honeypot_workspace::point_marks::trees_of;
+use honeypot_workspace::point_marks::{code_between, trees_of};
 
+use super::places_in_order;
 use crate::core::{Core, lock};
 
 /// By task, the trees and commits shown since the service started.
@@ -45,36 +46,43 @@ impl Issued {
     }
 }
 
-/// Whether every tree of `revision` was shown for this task: since the start, or before it when
-/// the journals say so.
-pub(in crate::api) fn knows_revision(
-    core: &Core,
-    task: &TaskId,
-    record: &TaskRecord,
-    revision: &str,
-) -> bool {
+/// Whether every tree of `revision` was shown for this task since the service started. The
+/// journals prove nothing: they hold what the clients said. After a restart, the review is read
+/// again first.
+pub(in crate::api) fn knows_revision(core: &Core, task: &TaskId, revision: &str) -> bool {
     let trees = trees(revision);
-    !trees.is_empty() && trees.iter().all(|tree| knows(core, task, record, tree))
+    !trees.is_empty() && trees.iter().all(|tree| knows(core, task, tree))
 }
 
 /// The same for one tree or commit.
-pub(super) fn knows(core: &Core, task: &TaskId, record: &TaskRecord, id: &str) -> bool {
-    let now = lock(&core.issued.0);
-    if now.get(task).is_some_and(|ids| ids.contains(id)) {
-        return true;
+pub(super) fn knows(core: &Core, task: &TaskId, id: &str) -> bool {
+    let shown = lock(&core.issued.0);
+    shown.get(task).is_some_and(|ids| ids.contains(id))
+}
+
+/// The code the human had before them at a review of `run`: one this service showed, or the one
+/// the engine kept when they answered. Beside another run in the same folder, the engine takes
+/// the word of the client, and nothing is said of any other code. May read Git.
+pub(super) fn seen_at(
+    core: &Core,
+    task: &TaskId,
+    run: &ExecutionId,
+    review: &LastReview,
+) -> Option<String> {
+    let said = review.saw.code.clone()?;
+    if knows_revision(core, task, &said) {
+        return Some(said);
     }
-    drop(now);
-    let holds = |revision: &str| trees(revision).iter().any(|tree| tree == id);
-    let rounds = record.points.iter().flat_map(|p| &p.rounds);
-    let mut opinions = rounds.filter_map(|round| round.opinion.as_ref()?.seen.as_deref());
-    if opinions.any(holds) {
-        return true;
-    }
-    let reviewed = |run: &ExecutionId| {
-        let saw = core.read_exec(run, |state| state.gates.last_review.clone()?.saw.code);
-        saw.flatten().is_some_and(|code| holds(&code))
-    };
-    record.executions.iter().any(|e| reviewed(&e.execution))
+    let places = places_in_order(core, run)?;
+    let trees = trees_of(&said, places.len());
+    let kept = places.iter().zip(&trees).all(|(place, tree)| {
+        let mark = review.repos.iter().find(|mark| mark.repo == place.repo);
+        let from = mark.map(|mark| mark.git_ref.as_str());
+        let since =
+            from.map(|from| code_between(&place.workdir, &place.repo, Some(from), Some(tree)));
+        matches!(since, Some(Ok(code)) if !code.gone && code.files.is_empty())
+    });
+    (kept && !trees.is_empty()).then_some(said)
 }
 
 #[cfg(test)]

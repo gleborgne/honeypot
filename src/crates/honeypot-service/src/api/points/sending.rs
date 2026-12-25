@@ -202,6 +202,7 @@ fn adopt(
             task: task.clone(),
             folder: folder.clone(),
             orchestration: orchestration.to_owned(),
+            reviews: false,
         },
     );
     core.append_task(

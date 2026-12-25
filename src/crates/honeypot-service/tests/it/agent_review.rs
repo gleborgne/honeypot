@@ -1,6 +1,7 @@
 //! The review of a work by another agent (spec §8): what the reviewer is told, how a review ends,
 //! what becomes of each remark, and the one the human asks for at the launch.
 
+use crate::code::git_out;
 use crate::common::puppet::Puppet;
 use crate::common::*;
 use crate::document_answers::again;
@@ -456,4 +457,92 @@ async fn the_review_asked_at_the_launch_starts_once_the_work_is_ready() {
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     assert_eq!(r.s.puppets.count("reviewer"), 1);
     assert_eq!(r.task().await["column"], "to_review");
+}
+
+/// Remarks are numbered from 1 in each review: the numbers of an older one name other remarks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_screen_that_shows_an_older_review_decides_nothing() {
+    let r = reviewed(&[]).await;
+    r.is_ready().await;
+    let (first, reviewer) = r.asks(json!({})).await;
+    answers(&reviewer, 10_000).await;
+    r.ends("done").await;
+    let (second, reviewer) = r.asks(json!({})).await;
+    let old = first["execution"].as_str().unwrap();
+    let new = second["execution"].as_str().unwrap();
+    let stop = |run: &str| format!("?review={run}");
+    let (status, error) = r.review(Method::DELETE, &stop(old), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["error"]["code"], "review_changed");
+
+    answers(&reviewer, 10_000).await;
+    r.ends("done").await;
+    for action in ["fix", "keep_as_points", "dismiss"] {
+        let body = json!({ "ids": [1], "action": action, "review": old });
+        let (status, error) = r.decides(body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["error"]["code"], "review_changed");
+    }
+    assert_eq!(r.task().await["agent_review"]["handled"], json!([]));
+    assert_eq!(points(&r.s.service, &r.s.task).await.len(), 0);
+    let body = json!({ "ids": [1], "action": "dismiss", "review": new });
+    let (status, error) = r.decides(body).await;
+    assert_eq!(status, StatusCode::OK, "{error}");
+    let (status, error) = r.review(Method::DELETE, &stop(new), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["error"]["code"], "no_review_running");
+    let (third, _) = r.asks(json!({})).await;
+    let third = third["execution"].as_str().unwrap();
+    let (status, review) = r.review(Method::DELETE, &stop(third), None).await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    assert_eq!(review["state"]["kind"], "stopped");
+}
+
+/// Neither the button of a run that was cut nor a message starts the reviewer again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_review_cut_by_a_stop_never_goes_on() {
+    let r = reviewed(&[]).await;
+    r.is_ready().await;
+    let (review, _) = r.asks(json!({})).await;
+    let run = review["execution"].as_str().unwrap().to_owned();
+    let Reviewed { env, mut s, .. } = r;
+    s.service.crash();
+    s.service = again(&env, &s.puppets);
+    let before = s.puppets.count("reviewer");
+    let agents = s.service.get(&format!("/executions/{run}/agents")).await;
+    let agent = agents["agents"][0]["id"].as_str().unwrap();
+    let message = format!("/executions/{run}/sessions/{agent}/messages");
+    for (path, body) in [
+        (message, Some(json!({ "text": "Go on" }))),
+        (format!("/executions/{run}/resume"), None),
+    ] {
+        let (status, error) = s.service.call(Method::POST, &path, body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path}: {error}");
+        assert_eq!(error["error"]["code"], "review_over");
+    }
+    assert_eq!(s.puppets.count("reviewer"), before);
+    s.service.shutdown();
+}
+
+/// The corrections start from what was not committed: the snapshot of it goes with its run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_snapshot_the_corrections_start_from_goes_with_the_task() {
+    let r = reviewed(&[]).await;
+    r.is_ready().await;
+    let (_, reviewer) = r.asks(json!({})).await;
+    answers(&reviewer, 10_000).await;
+    r.ends("done").await;
+    r.approves().await;
+    let (status, decided) = r.decides(json!({ "ids": [1], "action": "fix" })).await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    assert_eq!(decided["sent"], "launch");
+    let refs = || git_out(&r.env.repo, &["for-each-ref", "refs/honeypot/"]);
+    assert!(refs().contains("agent-review"), "{}", refs());
+    r.s.puppets.wait("lead", 1).await;
+    let task = format!("/tasks/{}", r.s.task);
+    let preview = r.s.service.get(&format!("{task}/deletion")).await;
+    let path = format!("{task}?confirm={}", preview["token"].as_str().unwrap());
+    let (status, error) = r.s.service.call(Method::DELETE, &path, None).await;
+    assert!(status.is_success(), "{error}");
+    assert_eq!(refs(), "");
 }

@@ -35,6 +35,7 @@ impl Core {
                         }
                         Err(broadcast::error::RecvError::Lagged(_)) => {
                             crate::batches::on_lost_events(&core);
+                            crate::api::settle_teams(&core);
                         }
                         Ok(_) => {}
                         Err(broadcast::error::RecvError::Closed) => break,

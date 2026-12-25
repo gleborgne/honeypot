@@ -137,6 +137,38 @@ async fn a_move_cut_by_a_stop_loses_no_point() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answered_point_ends_its_move_after_a_stop() {
+    let env = Env::new();
+    let mut s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    add(&s.service, &s.task, "Blue button", None).await;
+    let one = id(&points(&s.service, &s.task).await[0]);
+    send(&s, &[one]).await;
+    wait_state(&s, one, "doing").await;
+    let done = update(&format!("task-points#{one}"), "done", "Done.");
+    lead.ok("update_item", done).await;
+    wait_state(&s, one, "to_check").await;
+    let body = json!({ "ids": [one] });
+    let (status, made) = at(&s, Method::POST, "/to-task", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let new = made["task"].as_str().unwrap().to_owned();
+    s.service.crash();
+    cut(&env.task_folder(&s.task).events(), |event| {
+        event["type"] == "point_changed" && event.to_string().contains("moved_to")
+    });
+    // Written there, without its promise.
+    cut(&env.task_folder(&new).events(), |event| {
+        event["type"] == "points_promised"
+    });
+    s.service = again(&env, &s.puppets);
+    assert_eq!(point(&s, one).await["moved_to"], new.as_str());
+    let there = points(&s.service, &new).await;
+    assert_eq!(there.len(), 1, "{there:?}");
+    assert_eq!(there[0]["promised"], "next_batch", "{there:?}");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_pictures_of_a_note_go_with_its_point() {
     let env = Env::new();
     let s = start(&env).await;

@@ -11,7 +11,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use honeypot_config::review_run::REVIEW_RUN;
 use honeypot_core::agent_review::{AgentReview, ReviewCost, ReviewScope};
 use honeypot_core::event::{AgentReviewChange, AgentReviewEvent};
 use honeypot_core::projection::TaskRecord;
@@ -85,7 +84,7 @@ pub(super) fn on_execution_event(
     let Some(exec) = core.exec_ref(execution) else {
         return false;
     };
-    let is_review = exec.orchestration == REVIEW_RUN;
+    let is_review = exec.reviews;
     if follow::moves(event) {
         follow::spawn(core, exec.task, is_review.then(|| execution.clone()));
     }
@@ -311,10 +310,29 @@ async fn start(
     Ok((StatusCode::CREATED, Json(review)))
 }
 
+/// `asked`: the review the screen of the human shows, absent from an older app. Another one took
+/// its place: they decide of nothing they did not see.
+fn check_shown(review: &AgentReview, asked: Option<&ExecutionId>) -> ApiResult<()> {
+    if asked.is_some_and(|run| *run != review.execution) {
+        return Err(ApiError::conflict(
+            "review_changed",
+            "another review took the place of this one",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct StopQuery {
+    #[serde(default)]
+    review: Option<ExecutionId>,
+}
+
 /// `DELETE …/agent-review`.
 async fn stop(
     State(state): State<AppState>,
     Path(path): Path<TaskPath>,
+    Query(query): Query<StopQuery>,
 ) -> ApiResult<Json<AgentReview>> {
     let core = Arc::clone(&state.core);
     path.find(&*path.board(&core)?)?;
@@ -322,6 +340,9 @@ async fn stop(
     let stopped = tokio::spawn(async move {
         let runtime = core.task(&task)?;
         let _gate = runtime.gate.lock().await;
+        if end::running(&core, &task).is_some() {
+            check_shown(&current(&core, &task)?, query.review.as_ref())?;
+        }
         if !stop_running(&core, &task).await? {
             return Err(ApiError::conflict(
                 "no_review_running",

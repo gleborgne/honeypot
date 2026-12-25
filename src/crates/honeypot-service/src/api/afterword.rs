@@ -10,7 +10,7 @@ use honeypot_engine::messages::SentMessage;
 use honeypot_engine::{EngineError, Left};
 use honeypot_harness::UserMessage;
 
-use super::control::resume_locked;
+use super::control::{check_not_review, resume_locked};
 use super::runs::{started_runs, task_spec};
 use super::tasks::unknown_task;
 use crate::core::{Core, ExecRef};
@@ -65,6 +65,7 @@ async fn write_to_quiet(
     hold: bool,
 ) -> ApiResult<SentMessage> {
     if core.exec_status(execution) == Some(ExecutionStatus::Interrupted) {
+        check_not_review(exec)?;
         let engine = core.engine.clone();
         let (id, folder) = (execution.clone(), exec.folder.clone());
         let (to, text) = (agent.to_owned(), message.clone());
