@@ -13,6 +13,8 @@ pub enum Answering {
     Corrections,
     /// The diff of a request.
     Diff,
+    /// Closing the task, once its review is approved.
+    Close,
 }
 
 /// What a button of a refusal does.
@@ -26,7 +28,7 @@ pub enum Way {
     KeepMine,
     /// Reads the guide and the code again, and shows them.
     Look,
-    /// Reads the revision of the code again and sends the same answer.
+    /// Sends the same answer, about the code that is on the screen: [`super::can_send_anyway`].
     SendAnyway,
     /// All the code of the task: [`super::Writing::whole`].
     WholeCode,
@@ -62,6 +64,18 @@ pub(super) fn code(error: &ClientError) -> Option<&str> {
     }
 }
 
+/// Whether this refusal of "approve and close" came once the review was approved: the run was
+/// still ending. Only closing the task is left to do again.
+pub fn is_approved(error: &ClientError) -> bool {
+    code(error) == Some("still_finishing")
+}
+
+/// Whether the code is no longer the one of the answer: the one of now is shown before anything
+/// is sent again.
+pub fn is_other_code(error: &ClientError) -> bool {
+    matches!(code(error), Some("code_changed" | "hand_edits"))
+}
+
 pub fn refusal(review: &Review<'_>, asked: Answering, error: &ClientError) -> Refusal {
     let say = |key: &str, ways: &[(Way, &str)]| Refusal {
         text: tr(key),
@@ -91,7 +105,7 @@ pub fn refusal(review: &Review<'_>, asked: Answering, error: &ClientError) -> Re
                 (Way::KeepMine, "ui.guided.conflict.keep"),
             ],
         ),
-        Some("code_changed" | "hand_edits") => {
+        _ if is_other_code(error) => {
             let anyway = match asked {
                 Answering::Approve => "ui.review.fresh.approve",
                 _ => "ui.review.fresh.send",

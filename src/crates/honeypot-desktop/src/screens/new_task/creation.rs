@@ -91,6 +91,7 @@ pub(super) fn submit(
     let subject = options::subject(shell, &scope, launcher.as_deref());
     let start = launch_checks::may_start(shell, subject.as_ref());
     let repos = launch::repos_of(Place::NewTask.side(shell), &scope);
+    let review = options::review_answer(shell, &scope);
     let st = &mut shell.new_task;
     let launch = match (launch, launcher) {
         (false, _) => None,
@@ -99,7 +100,10 @@ pub(super) fn submit(
             let Some(start) = start else {
                 return;
             };
-            let options = st.options.of_launch(orchestration, &repos, &start, cx);
+            let options = LaunchOptions {
+                agent_review: review,
+                ..st.options.of_launch(orchestration, &repos, &start, cx)
+            };
             Some((options, start))
         }
         (true, None) => {

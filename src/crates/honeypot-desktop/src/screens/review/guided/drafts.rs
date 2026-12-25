@@ -18,6 +18,10 @@ impl GuidedState {
         }
     }
 
+    pub(super) fn is_open(&self, task: &TaskId) -> bool {
+        self.open.as_ref().is_some_and(|open| &open.task == task)
+    }
+
     /// The reviews with something the service does not have.
     fn to_save(&self) -> Vec<TaskId> {
         let all = self.open.iter().chain(self.left.values());

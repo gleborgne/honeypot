@@ -104,7 +104,8 @@ impl Options {
             engine: agent.and_then(|a| engine_of_launch(&a.engine, &model, self.effort.as_deref())),
             end: start.end.clone(),
             code: start.code(),
-            agent_review: self.agent_review,
+            // What the box shows: read from its project by the caller.
+            agent_review: None,
         }
     }
 }
@@ -272,6 +273,12 @@ fn engine(shell: &Shell, agent: &Agent, cx: &mut Context<Shell>) -> Div {
                 .child(field("ui.agents.effort", efforts)),
         )
         .child(muted(tr("ui.new.options.engine_hint")))
+}
+
+/// What "Create and launch" says of the review: what the box shows.
+pub(super) fn review_answer(shell: &Shell, scope: &[ProjectId]) -> Option<bool> {
+    let chosen = shell.new_task.options.agent_review;
+    agent_review::launch_answer(shell, Place::NewTask, scope.first(), chosen)
 }
 
 /// "Ask for a review at the end".

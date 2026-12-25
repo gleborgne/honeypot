@@ -193,10 +193,36 @@ fn the_corrections_leave_with_what_the_panel_showed() {
         en,
         "Your changes are sent, with 4 points. The task goes on."
     );
-    shown.writing.sent();
+    shown.writing.sent(None);
     assert!(shown.writing.message.is_empty() && shown.writing.comments.is_empty());
     // The empty draft of the service is the one it expects.
     assert_eq!(shown.writing.to_save(), None);
     let draft = shown.client.review_draft(&shown.task).unwrap();
     assert_eq!(draft.revision, shown.writing.revision());
+}
+
+#[test]
+fn points_sent_back_leave_without_the_words_nobody_sees() {
+    let mut shown = Shown::new(MockGuide::Corrections);
+    shown.writing.message = "Entre nous".into();
+    let (message, comments) = ("Entre nous".to_owned(), shown.writing.comments.clone());
+    assert!(!comments.is_empty());
+
+    let alone = shown.review().decision(Some(OpenChoice::SendBack));
+    assert_eq!(alone.words.message, None);
+    assert_eq!(alone.words.comments, []);
+    assert_eq!(alone.draft, None, "the service would empty it");
+    shown.writing.panel = Some(Panel::OpenPoints { closes: false });
+    shown.writing.sent(alone.open);
+    assert_eq!(shown.writing.panel, None);
+    assert_eq!(shown.writing.message, message);
+    assert_eq!(shown.writing.comments, comments);
+
+    // The corrections show them before they leave.
+    let all = shown.review().decision(None);
+    assert_eq!(all.words.message, Some(message));
+    assert_eq!(all.words.comments, comments.notes());
+    assert!(all.draft.is_some());
+    shown.writing.sent(all.open);
+    assert_eq!(shown.writing.message, "");
 }

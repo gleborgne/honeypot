@@ -16,7 +16,9 @@ use crate::board::{Group, Row, Scene, phone as board_phone, sentence, task_head}
 use crate::thread::{AgentState, add_reviewer, agent_groups};
 
 mod gestures;
+mod no_gate;
 mod phone;
+mod refusing;
 mod starting;
 
 struct Shown {
@@ -258,7 +260,9 @@ fn a_running_review_says_what_it_reads() {
 #[test]
 fn a_stopped_review_leaves_nothing() {
     let shown = Shown::new("agent-review-running");
-    shown.client.stop_agent_review(&shown.task.id).unwrap();
+    let review = &shown.review().execution;
+    let stopped = shown.client.stop_agent_review(&shown.task.id, review);
+    stopped.unwrap();
     let shown = Shown::of(shown.client);
     assert_eq!(shown.pane(None), None);
     assert_eq!(shown.group(), Group::YourTurn);
@@ -321,7 +325,7 @@ fn a_correction_makes_the_review_old() {
 fn the_guided_review_says_the_same_opinion() {
     let line = |screen: &str| {
         let shown = Shown::new(screen);
-        both(|| in_guided_review(&shown.task).map(|words| (words.text, words.good)))
+        both(|| in_guided_review(&shown.task, shown.gate()).map(|words| (words.text, words.good)))
     };
     let [fr, en] = line("agent-review-done");
     assert_eq!(

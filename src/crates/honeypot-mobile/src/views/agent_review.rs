@@ -12,6 +12,7 @@ use honeypot_i18n::tr;
 use honeypot_view::agent_review::{
     self as model, Ask, AskForm, Opinion, RemarkRow, RemarkTarget, ReviewPane, Ticks,
 };
+use honeypot_view::review_places::{Lost, file_path, named_file};
 
 use super::effects;
 use super::logbook::or_nothing;
@@ -266,10 +267,27 @@ fn opinion(
         time: model::review_time(review, pc.now),
         before: said.before,
         fallback: said.fallback,
-        summary: said.summary.map(|text| without_folders(&text)),
+        summary: summary(said.summary, &said.failed).map(|text| without_folders(&text)),
         remarks: said.remarks.into_iter().map(remark_view).collect(),
         decide,
     })
+}
+
+/// The summary, then a line for each criterion that is not met: the screen writes it as Markdown.
+fn summary(said: Option<String>, failed: &[model::FailedCriterion]) -> Option<String> {
+    let line = |one: &model::FailedCriterion| {
+        let why = one.note.as_ref().map(|note| format!(" {}", note.trim()));
+        let why = why.unwrap_or_default().replace('\n', " ");
+        format!(
+            "- {}. {}.{why}",
+            one.text.trim().trim_end_matches('.'),
+            one.said
+        )
+    };
+    let lines: Vec<String> = failed.iter().map(line).collect();
+    let lines = (!lines.is_empty()).then(|| lines.join("\n"));
+    let parts: Vec<String> = said.into_iter().chain(lines).collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 fn remark_view(row: RemarkRow) -> RemarkView {
@@ -308,13 +326,14 @@ pub(crate) fn code(pc: &Pc<'_>, id: &TaskId, remark: &str) -> Answer<RemarkCodeV
     let (review, remark) = known.ok_or_else(Refusal::not_found)?;
     let place = remark.place.as_ref().ok_or_else(Refusal::not_found)?;
     let row = remark_row(&task, review, remark.id);
-    let gone = || {
-        let text = model::place_gone(&place.path);
+    let lost = |why| {
+        let text = model::place_lost(why, &without_folders(&place.path));
         Refusal::said(StatusCode::CONFLICT, "place_gone", text)
     };
-    let file = (pc.diff(&review.reviewed)?.files.into_iter())
-        .find(|file| is_of(file, place))
-        .ok_or_else(gone)?;
+    let changes = pc.diff(&review.reviewed)?;
+    let name = named_file(&changes, place.repo.as_deref(), &place.path).map_err(lost)?;
+    let file = (changes.files.into_iter()).find(|file| file_path(file) == name);
+    let file = file.ok_or_else(|| lost(Lost::Gone))?;
     let (file, at, cut) = around(file, place);
     let mut diff = cut_diff(DiffData { files: vec![file] }, DIFF_LINES);
     diff.cut |= cut;
@@ -331,11 +350,6 @@ fn remark_row(task: &BoardTask, review: &AgentReview, remark: u32) -> Option<Str
     let opinion = model::opinion(task, review, None, &Ticks::of(review, None));
     let row = opinion.remarks.into_iter().find(|row| row.id == remark)?;
     row.link.map(|link| without_folders(&link.text))
-}
-
-fn is_of(file: &DiffFile, place: &RemarkPlace) -> bool {
-    let repo = place.repo.as_deref();
-    file.path == place.path && (file.repo.is_empty() || repo.is_none_or(|repo| repo == file.repo))
 }
 
 /// The file, where the place starts in it, and whether its beginning was left out: a file too
@@ -404,8 +418,9 @@ pub(crate) fn stop(pc: &Pc<'_>, id: &TaskId, body: StopReviewBody) -> Answer<()>
     if !review.is_running() {
         return Err(read.already(pc));
     }
-    match pc.stop_agent_review(id) {
+    match pc.stop_agent_review(id, &body.review.as_str().into()) {
         Ok(_) => Ok(()),
+        Err(error) if is_code(&error, "review_changed") => Err(Refusal::conflict("state_changed")),
         // It ended in between.
         Err(error) if is_code(&error, "no_review_running") => {
             Err(Read::of(pc, id).map_or_else(|why| why, |now| now.already(pc)))
@@ -449,13 +464,19 @@ pub(crate) fn decide(pc: &Pc<'_>, id: &TaskId, body: DecideRemarksBody) -> Answe
             reason: reason.map(str::to_owned),
         },
     };
-    let decided = pc.decide_remarks(id, &remarks, &action).map_err(handled)?;
+    let shown = body.review.as_str().into();
+    let decided = pc.decide_remarks(id, &shown, &remarks, &action);
+    let decided = decided.map_err(handled)?;
     Ok(Said {
         text: model::decided_words(&decided, count, &action),
     })
 }
 
 fn handled(error: ClientError) -> Refusal {
+    if is_code(&error, "review_changed") {
+        // Another review took its place after it was read here.
+        return Refusal::conflict("state_changed");
+    }
     match is_code(&error, "remarks_handled") {
         true => Refusal::already_answered(already_done()),
         false => error.into(),
@@ -480,4 +501,26 @@ pub(super) fn at_launch(pc: &Pc<'_>, project: &ProjectId) -> Option<ReviewAtLaun
         fallback: usual.fallback,
         problem: usual.problem,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_criterion_that_is_not_met_is_said_on_the_phone_too() {
+        let failed = [model::FailedCriterion {
+            text: "Criterion 1: The page shows them all.".into(),
+            said: "Not met, according to Reviewer".into(),
+            note: Some("The second page\nis empty.".into()),
+        }];
+        assert_eq!(
+            summary(Some("Reviewer asks for changes.".into()), &failed).as_deref(),
+            Some(
+                "Reviewer asks for changes.\n\n- Criterion 1: The page shows them all. \
+                 Not met, according to Reviewer. The second page is empty."
+            )
+        );
+        assert_eq!(summary(None, &[]), None);
+    }
 }

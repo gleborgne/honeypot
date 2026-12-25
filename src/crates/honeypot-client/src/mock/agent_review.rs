@@ -121,6 +121,14 @@ impl Demo {
         self.reviews.get(task)
     }
 
+    /// Refuses what was said of another review than the one of the task.
+    fn is_still(&self, task: &TaskId, shown: &ExecutionId) -> ClientResult<()> {
+        match self.of(task) {
+            Some(review) if review.execution != *shown => Err(refused("review_changed")),
+            _ => Ok(()),
+        }
+    }
+
     /// The launch window said yes or no.
     pub(super) fn at_launch(&mut self, project: &ProjectId, on: Option<bool>) {
         match on {
@@ -383,7 +391,8 @@ impl MockClient {
             points.answered(&sent, &exec_id(task.as_str()));
         }
         let reason = Some("Traduit avec le lot des textes.".into());
-        self.decide_remarks(task, &[3], &RemarkAction::Dismiss { reason })?;
+        let review = self.review_now(task)?.execution;
+        self.decide_remarks(task, &review, &[3], &RemarkAction::Dismiss { reason })?;
         Ok(())
     }
 
@@ -593,10 +602,11 @@ impl AgentReviewClient for MockClient {
         Ok(review)
     }
 
-    fn stop_agent_review(&self, task: &TaskId) -> ClientResult<AgentReview> {
+    fn stop_agent_review(&self, task: &TaskId, review: &ExecutionId) -> ClientResult<AgentReview> {
         {
             let mut state = self.lock();
             state.card(task)?;
+            state.agent_review.is_still(task, review)?;
             let review = state.agent_review.of(task);
             if !review.is_some_and(AgentReview::is_running) {
                 return Err(refused("no_review_running"));
@@ -610,10 +620,15 @@ impl AgentReviewClient for MockClient {
     fn decide_remarks(
         &self,
         task: &TaskId,
+        review: &ExecutionId,
         remarks: &[u32],
         action: &RemarkAction,
     ) -> ClientResult<RemarksDecided> {
-        self.lock().card(task)?;
+        {
+            let state = self.lock();
+            state.card(task)?;
+            state.agent_review.is_still(task, review)?;
+        }
         let (mut points, mut sent, mut execution) = (Vec::new(), None, None);
         if let RemarkAction::Dismiss { reason } = action {
             self.open_remarks(task, remarks)?;

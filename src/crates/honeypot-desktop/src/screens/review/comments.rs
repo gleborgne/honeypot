@@ -124,12 +124,12 @@ impl ReviewState {
     }
 
     /// Goes to a comment, in the changes that have its line. `code`: the one it was written on;
-    /// empty, the line is enough.
-    pub(super) fn go_to(&mut self, anchor: &Anchor, code: &str, split: bool, cx: &App) {
-        if self.changes.shown().line_of(anchor, code).is_none() {
+    /// `None`: the line is enough.
+    pub(super) fn go_to(&mut self, anchor: &Anchor, code: Option<&str>, split: bool, cx: &App) {
+        if self.changes.shown().find(anchor, code).is_none() {
             self.show_since(!self.changes.shows_since(), cx);
         }
-        let flat = self.changes.shown().line_of(anchor, code);
+        let flat = self.changes.shown().find(anchor, code);
         if let Some(row) = flat.and_then(|flat| self.changes.row_of(flat, split)) {
             self.changes.show_row(row, split);
         }
@@ -396,7 +396,7 @@ pub(super) fn comment_list(
                         Some(_) => split,
                         None => guided::whole(this, split, window),
                     };
-                    this.review.go_to(&anchor, &code, split, cx);
+                    this.review.go_to(&anchor, Some(&code), split, cx);
                     cx.notify();
                 }));
         }

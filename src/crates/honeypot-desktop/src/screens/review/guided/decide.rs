@@ -15,7 +15,7 @@ use honeypot_client::*;
 use honeypot_ui::i18n::tr;
 use honeypot_view::review::{
     After, Answering, Approval, Panel, Way, after_approval, after_corrections, approve,
-    corrections_panel,
+    can_send_anyway, corrections_panel, is_approved, is_other_code, keeps_draft,
 };
 
 /// A decision of the human.
@@ -27,6 +27,8 @@ pub(super) enum Asked {
         closes: bool,
     },
     Corrections,
+    /// The review is approved, and the task is still to close.
+    Close,
 }
 
 /// "Approve", or its key.
@@ -217,6 +219,7 @@ fn send(shell: &mut Shell, asked: Asked, window: &mut Window, cx: &mut Context<S
             };
             (review.decision(None), words.into())
         }
+        Asked::Close => return,
     };
     if !sending::start(shell, request.as_str(), words) {
         return;
@@ -225,7 +228,7 @@ fn send(shell: &mut Shell, asked: Asked, window: &mut Window, cx: &mut Context<S
     let (of, id) = (task.clone(), request.clone());
     let frees = match asked {
         Asked::Approve { choice, closes } => closes && choice != Some(OpenChoice::SendBack),
-        Asked::Corrections => false,
+        Asked::Corrections | Asked::Close => false,
     };
     // The folders of the task can go only when no shell stands in them.
     let stopped = frees.then(|| thread::stop_all(shell, &task, cx));
@@ -243,7 +246,7 @@ fn send(shell: &mut Shell, asked: Asked, window: &mut Window, cx: &mut Context<S
                     client.approve_task(&of, &id, &decision).map(Taken::Closed)
                 }
                 Asked::Approve { .. } => client.approve_review(&id, &decision).map(Taken::Approved),
-                Asked::Corrections => client
+                _ => client
                     .ask_corrections(&of, &id, None, &decision)
                     .map(|()| Taken::Corrections),
             }
@@ -268,11 +271,28 @@ fn answered(
     }
     let taken = match result {
         Ok(taken) => taken,
+        // Approved: only the task is still open.
+        Err(error) if is_approved(&error) => {
+            sending::finish(shell, request.as_str(), None, window, cx);
+            if let Some(guided) = shell.review.guided.of(task) {
+                guided.writing.sent(None);
+                (guided.over, guided.refused) = (true, Some((Asked::Close, error)));
+            }
+            if shell.review.guided.is_open(task) {
+                shell.review.push(window, cx);
+            }
+            return;
+        }
         Err(error) => {
             sending::finish(shell, request.as_str(), Some(&error), window, cx);
+            let moved = is_other_code(&error);
             if let Some(guided) = shell.review.guided.of(task) {
                 guided.writing.refused(&error);
-                guided.refused = Some((asked, error));
+                (guided.since, guided.refused) = (None, Some((asked, error)));
+            }
+            // The human says yes to changes they can see.
+            if moved && shell.review.guided.is_open(task) {
+                reads::again(shell, Some(Next::Fresh), window, cx);
             }
             return;
         }
@@ -288,10 +308,18 @@ fn answered(
         _ => false,
     };
     sending::finish(shell, request.as_str(), None, window, cx);
+    let choice = match asked {
+        Asked::Approve { choice, .. } => choice,
+        _ => None,
+    };
     if let Some(guided) = shell.review.guided.of(task) {
-        guided.writing.sent();
+        guided.writing.sent(choice);
     }
-    shell.review.forget(task, window, cx);
+    if keeps_draft(choice) {
+        shell.review.guided.stale = true;
+    } else {
+        shell.review.forget(task, window, cx);
+    }
     if shell.route == Route::Review(task.clone()) {
         if ours {
             shell.review.from = None;
@@ -321,6 +349,49 @@ fn after(shell: &Shell, task: &TaskId, taken: &Taken) -> Option<After> {
     })
 }
 
+/// Closes the task of a review already approved: its run was still ending.
+fn close_task_now(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(task) = shell.review.guided.open.as_ref().map(|o| o.task.clone()) else {
+        return;
+    };
+    let Some(project) = shell.store.board_task(&task).map(close_task::project_of) else {
+        return;
+    };
+    change(shell, cx, |open| open.sending = true);
+    // The folders of the task can go only when no shell stands in them.
+    let stopped = thread::stop_all(shell, &task, cx);
+    let of = task.clone();
+    let close = move |client: &dyn ServiceClient| {
+        stopped();
+        client.close_task(&project, &of)
+    };
+    let at = task.clone();
+    reads::run(
+        shell,
+        &at,
+        window,
+        cx,
+        close,
+        move |shell, result, w, cx| {
+            let guided = shell.review.guided.of(&task);
+            if let Some(guided) = guided {
+                guided.sending = false;
+                guided.refused = result.as_ref().err().map(|e| (Asked::Close, e.clone()));
+            }
+            let Ok(freed) = result else {
+                return;
+            };
+            close_task::done(shell, &task, freed);
+            shell.store.refresh();
+            shell.review.forget(&task, w, cx);
+            if shell.route == Route::Review(task.clone()) {
+                shell.review.from = None;
+                shell.go(Route::Board, w, cx);
+            }
+        },
+    );
+}
+
 /// A button of a refusal. `of`: what was refused.
 pub(super) fn go(
     shell: &mut Shell,
@@ -343,7 +414,17 @@ pub(super) fn go(
         Way::TakeOther => reads::again(shell, Some(Next::TakeOther), window, cx),
         Way::KeepMine => reads::again(shell, Some(Next::KeepMine), window, cx),
         Way::Look => reads::again(shell, Some(Next::Look), window, cx),
-        Way::SendAnyway => reads::again(shell, Some(Next::SendAnyway), window, cx),
+        Way::SendAnyway => {
+            let open = shell.review.guided.open.as_mut();
+            let Some(open) = open.filter(|open| open.refused.is_some()) else {
+                return;
+            };
+            if !can_send_anyway(open.since.as_ref(), &open.code) {
+                reads::again(shell, Some(Next::Fresh), window, cx);
+            } else if let Some((asked, _)) = open.refused.take() {
+                ask(shell, asked, window, cx);
+            }
+        }
         Way::WholeCode => show_whole(shell, true, cx),
         Way::Leave => {
             if let Some(task) = shell.review.task.clone() {
@@ -355,11 +436,11 @@ pub(super) fn go(
             open.diffs.retain(|(_, read)| !matches!(read, Some(Err(_))));
             open.shown = None;
         }),
-        Way::Retry => {
-            if let Some((asked, _)) = refused {
-                ask(shell, asked, window, cx);
-            }
-        }
+        Way::Retry => match refused {
+            Some((Asked::Close, _)) => close_task_now(shell, window, cx),
+            Some((asked, _)) => ask(shell, asked, window, cx),
+            None => {}
+        },
         Way::Close => {}
     }
 }

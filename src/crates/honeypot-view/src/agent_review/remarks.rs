@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use honeypot_client::ClientError;
 use honeypot_client::board::BoardTask;
 use honeypot_core::agent_review::{
     AgentReview, HandledRemark, Remark, RemarkOutcome, RemarkSeverity,
@@ -11,6 +12,7 @@ use honeypot_i18n::{tr, trf, trn};
 
 use crate::points::{point_name, state_icon, state_word, worded};
 use crate::review_comments::line_text;
+use crate::review_places::Lost;
 use crate::style::AppIcon;
 use crate::thread::listed;
 
@@ -36,6 +38,14 @@ impl Ticks {
         }
     }
 
+    /// What is ticked on `shown`, the review that was on the screen when the human pressed. `None`:
+    /// another one took its place, and its remarks have the same numbers. Nothing leaves, and the
+    /// screen says [`replaced`].
+    pub fn on_screen(task: &BoardTask, shown: &ExecutionId, kept: Option<&Self>) -> Option<Self> {
+        let review = task.agent_review.as_deref()?;
+        (review.execution == *shown).then(|| Self::of(review, kept))
+    }
+
     pub fn toggle(&mut self, remark: u32) {
         if !self.ids.remove(&remark) {
             self.ids.insert(remark);
@@ -55,6 +65,15 @@ impl Ticks {
     }
 }
 
+/// Another review took the place of the one on the screen: the words of the service for it.
+pub fn replaced() -> String {
+    let error = ClientError::Api {
+        code: "review_changed".into(),
+        message: "another review took its place".into(),
+    };
+    error.to_string()
+}
+
 /// What a click on the place of a remark opens, in the changes of the task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemarkTarget {
@@ -69,8 +88,12 @@ pub enum RemarkTarget {
 }
 
 /// The file of the remark is no longer in the changes.
-pub fn place_gone(path: &str) -> String {
-    trf("ui.agent_review.place.gone", &[("path", path.to_owned())])
+pub fn place_lost(why: Lost, path: &str) -> String {
+    let key = match why {
+        Lost::Gone => "ui.agent_review.place.gone",
+        Lost::Several => "ui.agent_review.place.several",
+    };
+    trf(key, &[("path", path.to_owned())])
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,19 +200,25 @@ fn link(task: &BoardTask, remark: &Remark) -> Option<RemarkLink> {
             },
         });
     }
-    let criterion = remark.criterion?;
-    let at = (criterion as usize).checked_sub(1)?;
-    let n = ("n", criterion.to_string());
-    let text = match worded(task.success_criteria.get(at).map(String::as_str)) {
-        Some(text) => trf("ui.agent_review.criterion", &[n, ("text", text.to_owned())]),
-        None => trf("ui.agent_review.criterion_only", &[n]),
-    };
+    let criterion = remark.criterion.filter(|n| *n > 0)?;
     Some(RemarkLink {
         icon: AppIcon::Verified,
-        text,
+        text: criterion_text(task, criterion),
         hint: tr("ui.agent_review.open_criterion"),
         opens: RemarkTarget::Criterion(criterion),
     })
+}
+
+/// "Criterion 2: The search works by name". `criterion`: from 1.
+pub(super) fn criterion_text(task: &BoardTask, criterion: u32) -> String {
+    let n = ("n", criterion.to_string());
+    let text = (criterion as usize)
+        .checked_sub(1)
+        .and_then(|at| task.success_criteria.get(at));
+    match worded(text.map(String::as_str)) {
+        Some(text) => trf("ui.agent_review.criterion", &[n, ("text", text.to_owned())]),
+        None => trf("ui.agent_review.criterion_only", &[n]),
+    }
 }
 
 /// The point says the rest: sent, answered, found good. Nothing of it is copied in the review.
@@ -229,6 +258,8 @@ fn became(task: &BoardTask, handled: &HandledRemark) -> BecameOf {
 /// The three gestures, under the remarks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemarkActions {
+    /// The review they are about, given back with the gesture.
+    pub review: ExecutionId,
     /// "Have 2 remarks fixed".
     pub fix: String,
     pub keep: String,
@@ -265,6 +296,7 @@ pub(super) fn actions(review: &AgentReview, ticks: &Ticks) -> Option<RemarkActio
         }
     };
     Some(RemarkActions {
+        review: review.execution.clone(),
         fix: match ticks.ids.len() {
             0 => tr("ui.agent_review.fix"),
             n => trn("ui.agent_review.fix_n", n),

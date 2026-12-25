@@ -10,7 +10,7 @@ use honeypot_core::review_guide::ReviewGuide;
 use honeypot_core::{ReviewDraft, TaskId};
 
 use super::super::answers::pending_request;
-use super::{Guided, Next, decide, drafts};
+use super::{Guided, Next, drafts};
 use crate::app::Shell;
 use honeypot_client::*;
 use honeypot_view::review::{Panel, Writing, known_documents, same_code};
@@ -74,6 +74,9 @@ pub fn follow(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let request = pending_request(shell, &task);
     let seen = old.code.clone();
     let state = &mut shell.review.guided;
+    let next = state.open.as_ref().and_then(|open| open.next);
+    // The human waits for the code of now: without it, nothing is said to be it.
+    let needs_code = matches!(next, Some(Next::Look | Next::Fresh));
     let known = state.open.as_ref().map(|open| open.documents.clone());
     let age = state.read_at.map(|at| at.elapsed());
     let moved = state.read_for != card;
@@ -92,11 +95,18 @@ pub fn follow(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let job = move |client: &dyn ServiceClient| -> ClientResult<Fresh> {
         let guide = client.review_guide(&execution, request.as_ref())?;
         let documents = wait(|| client.documents(&of));
-        let moved = client.review_code(&execution);
-        let moved = moved.is_ok_and(|code| !same_code(&code, &seen));
+        let review = match client.review_code(&execution) {
+            Ok(code) if same_code(&code, &seen) => Ok(None),
+            Ok(_) => client.review_now(&of).map(Some),
+            Err(error) => Err(error),
+        };
         Ok(Fresh {
             draft: wait(|| client.review_draft(&of))?,
-            review: moved.then(|| client.review_now(&of).ok()).flatten(),
+            review: match needs_code {
+                true => review?,
+                // What is on the screen stays, with the revision that is its own.
+                false => review.unwrap_or_default(),
+            },
             documents: known_documents(known.as_ref(), documents)?,
             guide,
         })
@@ -112,11 +122,15 @@ pub fn follow(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         match fresh {
             Ok(fresh) if fresh.guide.request.is_some() => take(shell, old, fresh, w, cx),
             // Nothing waits any more: what is on screen stays, and says it.
-            _ if shell.review.guided.open.is_some() => {
-                if fresh.is_ok()
-                    && let Some(open) = shell.review.guided.open.as_mut()
-                {
+            Ok(_) if shell.review.guided.open.is_some() => {
+                if let Some(open) = shell.review.guided.open.as_mut() {
                     open.over = !open.sending;
+                }
+            }
+            // What the human asked for is still to do: tried again with the next read.
+            Err(error) if shell.review.guided.open.is_some() => {
+                if next.is_some() && error != ClientError::Loading {
+                    shell.store.error = Some(error.into());
                 }
             }
             // Not known yet: asked for again soon.
@@ -186,6 +200,13 @@ fn take(
     let Some(open) = shell.review.guided.open.as_mut() else {
         let mut writing = Writing::open(&fresh.guide, fresh.draft);
         writing.panel = choose;
+        // Until now the review was shown without its guide: what was written there comes along.
+        shell.review.keep_comment(cx);
+        let typed = shell.review.comment.clone();
+        let message = typed.read(cx).value().to_string();
+        writing.join(&message, &shell.review.comments.list);
+        typed.update(cx, |input, cx| input.set_value("", window, cx));
+        shell.review.asking_changes = false;
         shell.review.guided.open = Some(Guided {
             task: old.task.clone(),
             execution: old.execution.clone(),
@@ -200,6 +221,7 @@ fn take(
             held: None,
             sending: false,
             refused: None,
+            since: None,
             over: false,
             next: None,
         });
@@ -214,7 +236,7 @@ fn take(
         // Another review of the same task: nothing seen for the last one counts.
         open.diffs.clear();
         open.shown = None;
-        (open.refused, open.held) = (None, None);
+        (open.refused, open.since, open.held) = (None, None, None);
         open.code = code.clone();
     }
     (open.over, open.documents) = (false, fresh.documents);
@@ -239,19 +261,12 @@ fn take(
     };
     let writing = &open.writing;
     (open.notes).retain(|point, _| writing.note(*point).is_some() || writing.is_sending(*point));
-    match next {
-        Some(Next::Look) => {
-            open.code = code;
-            open.diffs.clear();
-            open.shown = None;
-        }
-        Some(Next::SendAnyway) => {
-            open.code = code;
-            if let Some((asked, _)) = open.refused.take() {
-                decide::ask(shell, asked, window, cx);
-            }
-        }
-        _ => {}
+    // The refusal stays with its buttons: they are about this code from now on.
+    if let Some(Next::Look | Next::Fresh) = next {
+        open.since = Some(code.clone());
+        open.code = code;
+        open.diffs.clear();
+        open.shown = None;
     }
     drafts::keep(shell, window, cx);
 }

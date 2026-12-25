@@ -115,7 +115,8 @@ impl Given {
         let mut decision = review.decision(open);
         decision.words.seen.clone_from(&self.shown.seen);
         decision.documents.clone_from(&self.shown.documents);
-        decision.draft = Some(self.shown.draft.into());
+        // Points that leave alone name no draft: it stays.
+        decision.draft = decision.draft.map(|_| self.shown.draft.into());
         decision
     }
 

@@ -134,15 +134,19 @@ fn stop(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Stateful<Di
     if busy {
         return disabled(button);
     }
-    let id = task.id.clone();
+    let Some(review) = task.agent_review.as_ref() else {
+        return disabled(button);
+    };
+    let (id, shown) = (task.id.clone(), review.execution.clone());
     button.on_click(cx.listener(move |shell, _, window, cx| {
+        let shown = shown.clone();
         call(
             shell,
             &id,
             Act::Stop,
             window,
             cx,
-            |client, task| client.stop_agent_review(task),
+            move |client, task| client.stop_agent_review(task, &shown),
             |_, _, _, _, _| {},
         );
     }))
@@ -246,7 +250,7 @@ fn window(
     let go = if busy || ask.problem.is_some() {
         disabled_primary(go)
     } else {
-        let (id, form) = (task.id.clone(), form.clone());
+        let (id, form) = (task.id.clone(), ask.form.clone());
         go.on_click(cx.listener(move |shell, _, window, cx| {
             start(shell, &id, form.clone(), window, cx);
         }))

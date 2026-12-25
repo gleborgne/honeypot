@@ -8,7 +8,8 @@ use honeypot_core::{KanbanColumn, RequestId};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
-use super::{current, is_fresh, reviewer};
+use super::opinion::asks_changes;
+use super::{current, is_fresh, is_of_now, reviewer};
 use crate::board::{Mood, agent_name, at_words, is_working, span_words};
 use crate::viewmodel::{QuickReview, quick_review_of};
 
@@ -21,6 +22,8 @@ pub enum Standing {
     Remarks(usize),
     /// It read the work that waits now and has nothing to say.
     Clean,
+    /// It read that work and says no, without any remark.
+    Changes,
     Failed,
 }
 
@@ -28,12 +31,15 @@ pub enum Standing {
 /// nothing to what the task says.
 pub fn standing(task: &BoardTask, gate: Option<&RequestId>) -> Option<Standing> {
     let review = current(task)?;
-    let fresh = gate.is_some() && is_fresh(review, gate);
+    let fresh = is_of_now(task, review, gate);
     match review.state {
         AgentReviewState::Running => Some(Standing::Running),
         AgentReviewState::Failed { .. } => fresh.then_some(Standing::Failed),
         AgentReviewState::Done => match review.open_remarks().count() {
-            0 => (fresh && review.remarks.is_empty()).then_some(Standing::Clean),
+            0 => (fresh && review.remarks.is_empty()).then(|| match asks_changes(review) {
+                true => Standing::Changes,
+                false => Standing::Clean,
+            }),
             open => Some(Standing::Remarks(open)),
         },
         AgentReviewState::Stopped => None,
@@ -46,6 +52,7 @@ pub fn phrase(standing: Standing) -> String {
         Standing::Running => trf("ui.agent_review.say.running", &[("who", reviewer())]),
         Standing::Remarks(open) => trn("ui.agent_review.say.remarks", open),
         Standing::Clean => tr("ui.agent_review.say.clean"),
+        Standing::Changes => tr("ui.agent_review.say.changes"),
         Standing::Failed => tr("ui.agent_review.say.failed"),
     }
 }
@@ -143,6 +150,13 @@ pub(crate) fn head(task: &BoardTask, decision: Option<&Decision>, now: Timestamp
         }),
     };
     Some(head(title, beside, Mood::Yours))
+}
+
+/// Why the review of a run that ended without a gate failed. The task is over and waits for
+/// nothing: its head is the only place that says it.
+pub(crate) fn failed_after(task: &BoardTask) -> Option<String> {
+    let review = current(task).filter(|_| standing(task, None) == Some(Standing::Failed))?;
+    failure(review)
 }
 
 /// "The review failed: the reviewer stopped before it gave its opinion."

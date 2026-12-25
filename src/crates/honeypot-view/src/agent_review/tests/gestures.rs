@@ -52,6 +52,24 @@ fn the_count_follows_the_ticks() {
     assert_eq!(Ticks::of(&review, Some(&ticks)).ids(), [1, 2]);
 }
 
+/// The remark 2 of the review on the screen is not the remark 2 of the next one.
+#[test]
+fn a_gesture_is_about_the_review_on_the_screen() {
+    let mut shown = Shown::new("agent-review-done");
+    let mut ticks = Ticks::of(shown.review(), None);
+    ticks.toggle(1);
+    let on_screen = shown.opinion(Some(&ticks)).actions.unwrap().review;
+    let same = Ticks::on_screen(&shown.task, &on_screen, Some(&ticks));
+    assert_eq!(same.unwrap().ids(), [2]);
+
+    shown.task.agent_review.as_mut().unwrap().execution = "exec-next".into();
+    let other = Ticks::on_screen(&shown.task, &on_screen, Some(&ticks));
+    assert_eq!(other, None);
+    shown.task.agent_review = None;
+    let gone = Ticks::on_screen(&shown.task, &on_screen, Some(&ticks));
+    assert_eq!(gone, None);
+}
+
 #[test]
 fn a_remark_leads_to_its_place_or_to_its_criterion() {
     let mut shown = Shown::new("agent-review-done");
@@ -121,7 +139,10 @@ fn a_decided_remark_says_what_became_of_it() {
 fn each_decision_is_said_with_its_count() {
     let decide = |ids: &[u32], action: RemarkAction| {
         let shown = Shown::new("agent-review-done");
-        let done = shown.client.decide_remarks(&shown.task.id, ids, &action);
+        let review = &shown.review().execution;
+        let done = shown
+            .client
+            .decide_remarks(&shown.task.id, review, ids, &action);
         let done = done.unwrap();
         both(|| decided_words(&done, ids.len(), &action))
     };

@@ -40,10 +40,14 @@ pub use corrections::{CorrectionsPanel, HandEdits, Leaving, LeavingKind, correct
 pub use criteria::{CriteriaList, CriterionRow};
 pub use foot::{Button, Foot, FootGesture, MenuLine, foot};
 pub use moving::{Progress, after_good, beside, opening, progress};
-pub use open_points::{Approval, OpenLine, OpenPointsPanel, approve, open_points_panel};
-pub use refusals::{Answering, Refusal, RefusalButton, Way, refusal};
+pub use open_points::{
+    Approval, OpenLine, OpenPointsPanel, approve, keeps_draft, open_points_panel,
+};
+pub use refusals::{Answering, Refusal, RefusalButton, Way, is_approved, is_other_code, refusal};
 pub use request::{AgentOpinion, OpenRequest, RequestGesture, Said, open_request};
-pub use shown::{answers, code_of_files, is_of, known_documents, same_code};
+pub use shown::{
+    answers, can_send_anyway, code_of_files, is_of, known_documents, pending, same_code,
+};
 pub use writing::{Conflict, FileKey, NotSaved, Panel, Selected, Writing};
 
 /// What the texts of a review are made from.

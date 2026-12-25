@@ -10,7 +10,7 @@ use honeypot_client::ClientError;
 use honeypot_client::points::{DraftSaved, Judgement};
 use honeypot_core::projection::PointView;
 use honeypot_core::review_guide::{RequestState, ReviewGuide};
-use honeypot_core::{FileClass, RequestId, ReviewDraft};
+use honeypot_core::{FileClass, OpenChoice, RequestId, ReviewDraft};
 use honeypot_i18n::{tr, trf};
 
 use crate::board::{full_stop, upper_first};
@@ -297,8 +297,30 @@ impl Writing {
         self.kept.revision
     }
 
-    /// The answer is in: the service emptied the draft it came with.
-    pub fn sent(&mut self) {
+    /// What was written on this device while the review was shown without its guide joins the
+    /// draft. Where both have words, the human chooses ([`Writing::conflict`]).
+    pub fn join(&mut self, message: &str, comments: &ReviewComments) {
+        let mut both = false;
+        if !message.trim().is_empty() && message != self.message {
+            both |= !self.message.trim().is_empty();
+            self.message = message.to_owned();
+        }
+        if !comments.is_empty() && *comments != self.comments {
+            both |= !self.comments.is_empty();
+            self.comments = comments.clone();
+        }
+        if both {
+            self.other = Some(self.kept.clone());
+        }
+    }
+
+    /// The answer is in: the service emptied the draft it came with. Where the open points left
+    /// alone ([`super::keeps_draft`]), what is written is still here.
+    pub fn sent(&mut self, open: Option<OpenChoice>) {
+        if super::keeps_draft(open) {
+            self.panel = None;
+            return;
+        }
         *self = Self {
             request: self.request.clone(),
             kept: ReviewDraft {

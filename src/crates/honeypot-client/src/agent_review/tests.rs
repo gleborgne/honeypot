@@ -71,20 +71,21 @@ fn a_review_starts_stops_and_its_remarks_are_decided() {
     assert!(asked.contains(r#""scope":"last_batch""#), "{asked}");
 
     let (client, server) = serve("200 OK", REVIEW);
-    client.stop_agent_review(&task()).unwrap();
+    client.stop_agent_review(&task(), &"r 9".into()).unwrap();
     let asked = server.join().unwrap();
-    assert!(asked.starts_with("DELETE /api/v1/tasks/t%201/agent-review "));
+    assert!(asked.starts_with("DELETE /api/v1/tasks/t%201/agent-review?review=r%209 "));
 
     let body = format!(r#"{{"review":{REVIEW},"points":[7],"sent":"launch","execution":"r2"}}"#);
     let (client, server) = serve("200 OK", &body);
-    let done = client.decide_remarks(&task(), &[1], &RemarkAction::Fix);
+    let done = client.decide_remarks(&task(), &"r9".into(), &[1], &RemarkAction::Fix);
     let done = done.unwrap();
     assert_eq!((done.sent, done.points), (Some(FixSent::Launch), vec![7]));
     let outcome = &done.review.handled[0].outcome;
     assert_eq!(*outcome, RemarkOutcome::Point { point: 7 });
     let asked = server.join().unwrap();
     assert!(asked.starts_with("POST /api/v1/tasks/t%201/agent-review/remarks "));
-    assert!(asked.ends_with(r#"{"action":"fix","ids":[1]}"#), "{asked}");
+    let body = r#"{"action":"fix","ids":[1],"review":"r9"}"#;
+    assert!(asked.ends_with(body), "{asked}");
 
     let dismissed = json!(RemarkAction::Dismiss { reason: None });
     assert_eq!(dismissed, json!({ "action": "dismiss" }));

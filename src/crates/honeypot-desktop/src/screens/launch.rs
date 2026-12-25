@@ -189,11 +189,17 @@ fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Co
     let Some(start) = launch_checks::may_start(shell, subject.as_ref()) else {
         return;
     };
+    // Read while the window still says which machine it is about.
+    let review = shell.launch.as_ref().and_then(|dialog| {
+        let (project, chosen) = (dialog.projects.first(), dialog.options.agent_review);
+        agent_review::launch_answer(shell, Place::Launch, project, chosen)
+    });
     let Some(mut dialog) = shell.launch.take() else {
         return;
     };
     shell.store.error = None;
     let mut options = dialog.final_options(&start);
+    options.agent_review = review;
     options.points = points::included(shell, &dialog.task);
     crate::prefs::set_last_recipe(&options.orchestration);
     let link = dialog.ask_projects.then(|| dialog.links.clone());

@@ -272,74 +272,18 @@ impl ServiceClient for HttpClient {
     }
 
     fn review(&self, task: &TaskId) -> ClientResult<ReviewView> {
-        let detail = self.task_detail(task)?;
-        let id = detail
-            .latest_execution
-            .clone()
-            .ok_or_else(|| ClientError::NotFound(task.to_string()))?;
-        let exec = self.api_execution(&id)?;
-        let defs = self.definitions(&detail.project);
-        let view = api::execution_view(&exec, defs.get(&exec.orchestration), Timestamp::now());
-        let pending = exec.pending.iter().find(|p| p.kind == "review");
-        let step = pending.map(|p| p.step.clone()).unwrap_or_else(|| {
-            view.steps[view.current_step.min(view.steps.len().saturating_sub(1))]
-                .id
-                .clone()
-        });
-        let step_index = view.steps.iter().position(|s| s.id == step).unwrap_or(0);
-        let written = self.artifact(&id, "summary.md").ok();
-        let summary_md = api::with_missing(
-            written
-                .or_else(|| pending.and_then(|p| p.prompt.clone()))
-                .unwrap_or_default(),
-            pending.map_or(&[], |p| p.missing.as_slice()),
-        );
-        // The reviewer's verdict, when an agent submitted one.
-        let verdict = api::verdict_artifact(&exec.artifacts)
-            .and_then(|name| self.artifact(&id, &name).ok())
-            .and_then(|json| api::parse_verdict(&json));
-        let verdict = api::current_verdict(verdict, pending);
-        let criteria = match &verdict {
-            Some(v) if !v.criteria.is_empty() => v.criteria.clone(),
-            _ => detail
-                .success_criteria
-                .iter()
-                .map(|text| CriterionView {
-                    text: text.clone(),
-                    proof: Proof::ToVerify,
-                    checked: false,
-                    comment: None,
-                })
-                .collect(),
-        };
-        let worktrees = exec
-            .workspace
-            .iter()
-            .flat_map(|w| &w.repos)
-            .filter(|r| !r.workdir.is_empty())
-            .map(|r| Worktree {
-                repo: r.name.clone(),
-                branch: r.branch.clone(),
-                path: r.workdir.clone(),
-            })
-            .collect();
+        let review = self.review_apart_from_its_code(task)?;
         // Without it the service refuses the answer when somebody changed the code.
-        let code = self.review_code(&id).unwrap_or_default();
+        let mut code = self.review_code(&review.execution).unwrap_or_default();
+        let diff = self.diff(&review.execution).unwrap_or_else(|_| {
+            // Nothing is shown: an answer cannot say that these changes were.
+            code.revision = None;
+            DiffData::default()
+        });
         Ok(ReviewView {
             code,
-            task: task.clone(),
-            execution: id.clone(),
-            project: detail.project.clone(),
-            title: detail.title.clone(),
-            step,
-            step_index,
-            steps_total: view.steps.len(),
-            summary_md,
-            verdict,
-            criteria,
-            worktrees,
-            rollback: view.checkpoints.last().cloned(),
-            diff: self.diff(&id).unwrap_or_default(),
+            diff,
+            ..review
         })
     }
 

@@ -62,7 +62,7 @@ pub fn foot(review: &Review<'_>) -> Foot {
         false => BtnKind::Secondary,
     };
     let stops = review.writing.stops();
-    let opinion = quick_review(review.verdict);
+    let opinion = opinion(review);
     let blocked = opinion.is_blocked();
     let mut menu = vec![MenuLine {
         kind: FootGesture::CopyAsText,
@@ -103,10 +103,25 @@ pub fn foot(review: &Review<'_>) -> Foot {
     }
 }
 
+/// What the reviewing agents say of an approval: the one of the recipe, then the one the human
+/// asked for. One that says no is enough.
+fn opinion(review: &Review<'_>) -> QuickReview {
+    let verdict = quick_review(review.verdict);
+    if verdict.is_blocked() {
+        return verdict;
+    }
+    let request = review.guide.request.as_ref();
+    match crate::agent_review::stands_against(review.task, request) {
+        Some(sentence) => QuickReview::Blocked { sentence },
+        None => verdict,
+    }
+}
+
 fn notice(review: &Review<'_>, opinion: &QuickReview) -> Option<String> {
     let absent = matches!(opinion, QuickReview::NoVerdict);
     // The review the human asked an agent for is an opinion too.
-    let given = absent && crate::agent_review::in_guided_review(review.task).is_some();
+    let request = review.guide.request.as_ref();
+    let given = absent && crate::agent_review::in_guided_review(review.task, request).is_some();
     opinion.notice().filter(|_| !given)
 }
 

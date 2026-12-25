@@ -157,6 +157,24 @@ async fn open_points_get_one_of_the_three_choices() {
     assert!(done["done"]["task"]["id"].is_string(), "{done}");
 }
 
+/// The sheet of the three choices does not show the message: it does not leave with the points.
+#[tokio::test]
+async fn points_sent_back_leave_the_message_in_the_draft() {
+    let (site, pass) = site(MockGuide::Approve).await;
+    let before = view(&site, &pass).await;
+    let revision = before["draft"]["revision"].as_u64().expect("a revision");
+    let draft = json!({ "message": "Between us", "revision": revision });
+    let saved = send_to(&site, &pass, "draft", draft).await;
+    let mut body = answer(&before, "a", "Between us");
+    body["revision"] = saved["revision"].clone();
+    body["open"] = json!("send_back");
+    let done = send_to(&site, &pass, "approve", body).await;
+    assert_eq!(done["done"]["task"]["id"], "t-menu", "{done}");
+    let task = "t-menu".into();
+    let kept = site.client.review_draft(&task).expect("the draft");
+    assert_eq!(kept.message, "Between us");
+}
+
 /// Everything was settled on the PC while the three choices were on the phone.
 #[tokio::test]
 async fn sending_back_points_already_settled_approves_nothing() {

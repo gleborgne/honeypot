@@ -19,6 +19,10 @@ fn code<T: std::fmt::Debug>(result: ClientResult<T>) -> String {
     }
 }
 
+fn review_on(client: &MockClient) -> ExecutionId {
+    task_of(client).agent_review.unwrap().execution
+}
+
 /// Each mockup and the state its scene gives.
 #[test]
 fn each_mockup_has_its_scene() {
@@ -65,11 +69,12 @@ fn the_task_advances_while_the_reviewer_reads() {
     let offer = client.review_offer(&TASK.into()).unwrap().unwrap();
     assert_eq!(offer.refused.as_deref(), Some("review_running"));
     assert_eq!(offer.files.all, 12);
-    let stopped = client.stop_agent_review(&TASK.into()).unwrap();
+    let review = review_on(&client);
+    let stopped = client.stop_agent_review(&TASK.into(), &review).unwrap();
     assert_eq!(stopped.state, AgentReviewState::Stopped);
     assert_eq!(task_of(&client).column, KanbanColumn::ToReview);
     assert_eq!(
-        code(client.stop_agent_review(&TASK.into())),
+        code(client.stop_agent_review(&TASK.into(), &review)),
         "no_review_running"
     );
 }
@@ -94,7 +99,8 @@ fn the_popup_offers_two_scopes_and_a_price() {
 fn remarks_become_points_or_are_set_aside() {
     let client = scene("agent-review-done");
     let task = TaskId::from(TASK);
-    let kept = client.decide_remarks(&task, &[3], &RemarkAction::KeepAsPoints);
+    let review = review_on(&client);
+    let kept = client.decide_remarks(&task, &review, &[3], &RemarkAction::KeepAsPoints);
     let kept = kept.unwrap();
     assert_eq!(kept.sent, None);
     let point = |id: u64| {
@@ -103,7 +109,7 @@ fn remarks_become_points_or_are_set_aside() {
     };
     assert_eq!(point(kept.points[0]).state, PointState::Available);
 
-    let fixed = client.decide_remarks(&task, &[1, 2], &RemarkAction::Fix);
+    let fixed = client.decide_remarks(&task, &review, &[1, 2], &RemarkAction::Fix);
     let fixed = fixed.unwrap();
     assert_eq!(fixed.sent, Some(FixSent::Review));
     assert_eq!(fixed.review.open_remarks().count(), 0);
@@ -111,10 +117,32 @@ fn remarks_become_points_or_are_set_aside() {
     assert!(sent.was_received(), "{:?}", sent.state);
     assert!(sent.place.is_some());
 
-    let twice = client.decide_remarks(&task, &[1], &RemarkAction::Fix);
+    let twice = client.decide_remarks(&task, &review, &[1], &RemarkAction::Fix);
     assert_eq!(code(twice), "remarks_handled");
-    let unknown = client.decide_remarks(&task, &[9], &RemarkAction::Fix);
+    let unknown = client.decide_remarks(&task, &review, &[9], &RemarkAction::Fix);
     assert_eq!(code(unknown), "invalid_remarks");
+}
+
+/// The person looked at a review while somebody asked for another one.
+#[test]
+fn a_gesture_on_an_older_review_reaches_nothing() {
+    let client = scene("agent-review-done");
+    let task = TaskId::from(TASK);
+    let shown = review_on(&client);
+    let next = client.start_agent_review(&task, None, ReviewScope::All);
+    let next = next.unwrap().execution;
+    assert_ne!(next, shown);
+    assert_eq!(
+        code(client.stop_agent_review(&task, &shown)),
+        "review_changed"
+    );
+    assert!(task_of(&client).agent_review.unwrap().is_running());
+    for action in [RemarkAction::Fix, RemarkAction::KeepAsPoints] {
+        let decided = client.decide_remarks(&task, &shown, &[1], &action);
+        assert_eq!(code(decided), "review_changed");
+    }
+    assert!(task_of(&client).points.is_empty());
+    client.stop_agent_review(&task, &next).unwrap();
 }
 
 #[test]

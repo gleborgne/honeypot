@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::api;
 use crate::cache::CachedClient;
 use crate::http::{HttpClient, segment};
-use crate::{ClientError, ClientResult, DiffData, ReviewView, ServiceClient};
+use crate::{ClientError, ClientResult, DiffData, ReviewView};
 
 /// `GET /executions/{e}/review`.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -30,6 +30,13 @@ pub struct ReviewCode {
     /// A service that does not send it: what [`Self::puts_aside`] says of `hand_edits`.
     pub leaves_code: Vec<RepoEdits>,
     pub last_review: Option<LastReview>,
+}
+
+impl ReviewCode {
+    /// Whether the two were read on the same state of the code, for the same request.
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.revision == other.revision && self.request == other.request
+    }
 }
 
 /// The last time the human answered a review of this run.
@@ -117,6 +124,8 @@ pub trait ReviewClient {
     }
 
     /// The review with its code and its changes read together, now: never what was read before.
+    /// Fails when one of them cannot be read, or when the code moves all the while: the revision
+    /// it gives is always the one of the changes it gives.
     fn review_now(&self, task: &TaskId) -> ClientResult<ReviewView> {
         let _ = task;
         Err(ClientError::NotFound("review".into()))
@@ -131,7 +140,7 @@ impl ReviewClient for HttpClient {
     }
 
     fn review_now(&self, task: &TaskId) -> ClientResult<ReviewView> {
-        self.review(task)
+        self.review_as_one(task)
     }
 }
 

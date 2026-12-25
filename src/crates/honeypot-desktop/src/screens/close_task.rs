@@ -18,6 +18,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::review::is_approved;
 
 /// The dialog: a confirmation, then the report once the service answered.
 pub struct CloseTaskDialog {
@@ -149,8 +150,13 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             })
         },
         move |shell, result, window, cx| {
+            // The review is approved, its run was still ending: only closing is left to do again.
+            let approved = result.as_ref().is_err_and(is_approved);
+            if approved && let Some(dialog) = shell.close_task.as_mut() {
+                dialog.approve = None;
+            }
             if let Some(review) = &answered {
-                let error = result.as_ref().err();
+                let error = result.as_ref().err().filter(|_| !approved);
                 sending::finish(shell, review.as_str(), error, window, cx);
             }
             shell.store.refresh();
@@ -177,7 +183,7 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                         dialog.busy = false;
                         dialog.error = Some(error.to_string());
                     }
-                    if let Some(review) = &answered {
+                    if let Some(review) = answered.as_ref().filter(|_| !approved) {
                         let words = tr("ui.review.quick.approve_close");
                         let (id, resend) = (review.as_str(), Resend::CloseTask);
                         code_changed::ask(shell, id, &error, resend, words, window, cx);

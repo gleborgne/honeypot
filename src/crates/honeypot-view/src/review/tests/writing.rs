@@ -5,6 +5,8 @@ use honeypot_client::ClientError;
 use honeypot_client::points::DraftSaved;
 use honeypot_core::ReviewDraft;
 
+use crate::review_comments::ReviewComments;
+
 fn save(shown: &mut Shown) {
     let draft = shown.writing.to_save().expect("something to save");
     let saved = shown.client.save_review_draft(&shown.task, &draft);
@@ -211,4 +213,43 @@ fn another_review_starts_from_its_own_requests() {
     assert_eq!(shown.writing.selected, Some(Selected::Request(14)));
     assert_eq!(shown.writing.panel, None);
     assert_eq!(shown.writing.message, "gardé");
+}
+
+#[test]
+fn what_was_written_without_the_guide_joins_the_draft() {
+    let written = Shown::new(MockGuide::Corrections).writing.comments;
+    let empty = ReviewComments::default();
+    let of = |message: &str| {
+        let shown = Shown::new(MockGuide::First);
+        let mut draft = shown.client.review_draft(&shown.task).unwrap();
+        draft.message = message.into();
+        Writing::open(&shown.guide, draft)
+    };
+    let mut writing = of("");
+    writing.join("ici", &written);
+    assert_eq!(writing.message, "ici");
+    assert_eq!(writing.comments, written);
+    assert_eq!(writing.conflict(), None);
+    assert!(writing.to_save().is_some(), "the service gets them");
+
+    let mut writing = of("du téléphone");
+    writing.join(" ", &empty);
+    assert_eq!(writing.message, "du téléphone");
+    assert!(writing.is_saved());
+    writing.join("", &written);
+    assert_eq!(writing.message, "du téléphone");
+    assert_eq!(writing.comments, written);
+    assert_eq!(writing.conflict(), None);
+
+    // Two messages: none is thrown away before the human chose.
+    let mut writing = of("du téléphone");
+    writing.join("ici", &empty);
+    assert_eq!(writing.message, "ici");
+    assert!(writing.conflict().is_some());
+    assert_eq!(writing.to_save(), None);
+    let mut other = writing.clone();
+    other.take_other();
+    assert_eq!(other.message, "du téléphone");
+    writing.keep_mine();
+    assert_eq!(writing.to_save().unwrap().message, "ici");
 }

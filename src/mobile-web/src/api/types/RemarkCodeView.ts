@@ -3,7 +3,7 @@ import type { DiffView } from "./DiffView";
 
 /**
  * `GET /api/tasks/{id}/review/code/{remark}`: the changes of the file a remark is about. 409
- * `place_gone`: they no longer hold it.
+ * `place_gone`: they no longer hold it, or several repositories do.
  */
 export type RemarkCodeView = { title: string, place: string, diff: DiffView, 
 /**

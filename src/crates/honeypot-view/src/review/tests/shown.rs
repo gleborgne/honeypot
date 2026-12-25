@@ -107,3 +107,59 @@ fn the_rest_of_the_code_is_compared_with_the_last_review() {
     let all = code_of_files(&first, &[("web".to_owned(), "seen.rs".to_owned())]);
     assert_eq!(all.diff().files.len(), 1);
 }
+
+#[test]
+fn the_request_answered_is_the_one_of_the_run_on_the_screen() {
+    let shown = Shown::new(MockGuide::First);
+    let mut inbox = shown.client.inbox().unwrap();
+    inbox.retain(|d| d.id == shown.request);
+    // The older run of the same task waits too, and comes first.
+    let mut older = inbox[0].clone();
+    (older.id, older.execution) = ("older".into(), "run-older".into());
+    inbox.insert(0, older);
+    let mut review = shown.client.review(&shown.task).unwrap();
+    review.execution = shown.run.clone();
+    review.code.request = None;
+    assert_eq!(pending(&inbox, &review), Some(shown.request.clone()));
+    review.code.request = Some(shown.request.clone());
+    assert_eq!(pending(&inbox, &review), Some(shown.request.clone()));
+    review.execution = "run-older".into();
+    assert_eq!(pending(&inbox, &review), None, "the code is of another run");
+    review.execution = "run-gone".into();
+    review.code.request = None;
+    assert_eq!(pending(&inbox, &review), None);
+
+    // The review on the screen was answered, and the same run waits for the next one.
+    review.execution = shown.run.clone();
+    review.code.request = Some("answered".into());
+    assert_eq!(pending(&inbox, &review), None);
+    // A question of the run says nothing of its review.
+    let mut question = inbox[0].clone();
+    question.id = "question".into();
+    question.body = DecisionBody::Question {
+        text: String::new(),
+        options: Vec::new(),
+    };
+    inbox.push(question);
+    review.code.request = Some("question".into());
+    assert_eq!(pending(&inbox, &review), Some(shown.request));
+}
+
+#[test]
+fn saying_yes_to_other_changes_is_about_those_on_the_screen() {
+    let of = |revision: &str| ReviewCode {
+        revision: Some(revision.into()),
+        ..ReviewCode::default()
+    };
+    // Refused, and not read again yet: nobody saw what "these changes" are.
+    assert!(!can_send_anyway(None, &of("a")));
+    assert!(can_send_anyway(Some(&of("b")), &of("b")));
+    assert!(!can_send_anyway(Some(&of("b")), &of("a")));
+    let refused = |code: &str| ClientError::Api {
+        code: code.into(),
+        message: String::new(),
+    };
+    assert!(is_other_code(&refused("code_changed")));
+    assert!(is_other_code(&refused("hand_edits")));
+    assert!(!is_other_code(&refused("draft_changed")));
+}
