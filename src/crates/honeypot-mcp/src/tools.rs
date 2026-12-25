@@ -103,6 +103,11 @@ pub fn catalogue() -> Vec<ToolSpec> {
              have handled it, `dropped` with the reason, `verified` after checking the work of \
              another agent, `todo` with the reason to reopen it.",
         ),
+        spec::<UpdateItemsRequest>(
+            "update_items",
+            "`update_item` for several items in one call. The answer says which ones were \
+             refused and why; the others are done.",
+        ),
         spec::<WriteNoteRequest>(
             "write_note",
             "Leave a short fact for the other agents (a decision, an interface, a trap), signed \
@@ -360,6 +365,7 @@ pub async fn dispatch(
         "publish_document" => run(args, |r| backend.publish_document(caller, r)).await,
         "read_document" => run(args, |r| backend.read_document(caller, r)).await,
         "update_item" => run(args, |r| backend.update_item(caller, r)).await,
+        "update_items" => run(args, |r| backend.update_items(caller, r)).await,
         "write_note" => run(args, |r| backend.write_note(caller, r)).await,
         "read_notes" => run(args, |r| backend.read_notes(caller, r)).await,
         "report_progress" => run(args, |r| backend.report_progress(caller, r)).await,

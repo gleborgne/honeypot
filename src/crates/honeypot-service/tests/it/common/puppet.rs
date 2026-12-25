@@ -36,8 +36,16 @@ pub struct Puppet {
 impl Puppet {
     /// `tools/call`; returns `(is_error, text)`.
     pub async fn tool(&self, name: &str, arguments: Value) -> (bool, String) {
-        let response: Value = self
-            .http
+        let response = self.answer(name, arguments).await;
+        let text = response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name}: no text in {response}"))
+            .to_owned();
+        (response["result"]["isError"] == json!(true), text)
+    }
+
+    async fn answer(&self, name: &str, arguments: Value) -> Value {
+        self.http
             .post(&self.url)
             .bearer_auth(&self.token)
             .json(&json!({
@@ -49,12 +57,18 @@ impl Puppet {
             .unwrap()
             .json()
             .await
-            .unwrap();
-        let text = response["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{name}: no text in {response}"))
-            .to_owned();
-        (response["result"]["isError"] == json!(true), text)
+            .unwrap()
+    }
+
+    /// The texts of the answer: the result, then what HoneyPot joined to it.
+    #[allow(dead_code)] // not every test binary reads them
+    pub async fn blocks(&self, name: &str, arguments: Value) -> Vec<String> {
+        let response = self.answer(name, arguments).await;
+        let content = response["result"]["content"].as_array();
+        let texts = content.into_iter().flatten();
+        texts
+            .filter_map(|block| block["text"].as_str().map(str::to_owned))
+            .collect()
     }
 
     /// A call that must succeed; its JSON result.

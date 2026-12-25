@@ -33,6 +33,7 @@ pub mod remote;
 pub mod settings;
 pub mod sign_in;
 pub mod task_attachments;
+pub mod visit;
 pub mod ws;
 
 mod catalog;
@@ -57,8 +58,8 @@ pub use chats::{
     ImageAttachment, LiveSession, NewChat, OutgoingMessage,
 };
 pub use decisions::{
-    Answer, AnswerRequest, Decision, DecisionBody, PermissionScope, ProposalEdits, StallDetails,
-    StallRule,
+    Answer, AnswerRequest, CirclesCause, Decision, DecisionBody, PermissionScope, ProposalEdits,
+    StallAttempt, StallDetails, StallRule,
 };
 pub use error::{ClientError, ClientResult};
 pub use executions::{
@@ -104,3 +105,4 @@ pub use places::{
 pub use remote::{ChatActivity, RemoteClient};
 pub use sign_in::{ExternalAuth, SignInClient, SignInFlow, SignInState, SignInStatus};
 pub use task_attachments::{TaskAttachment, TaskAttachmentClient, UploadedAttachment};
+pub use visit::VisitClient;

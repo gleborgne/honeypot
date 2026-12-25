@@ -10,16 +10,16 @@ use honeypot_mcp::{
     PermissionDecision as McpDecision, PermissionRequest, ProposeTaskRequest, ProposeTaskResponse,
     PublishDocumentRequest, PublishedDocument, ReadDocumentRequest, ReadMessagesRequest,
     ReadMessagesResponse, ReadNotesRequest, ReadNotesResponse, ReadResultRequest,
-    ReadResultResponse, ReleaseFileRequest, ReportProgressRequest, Role as McpRole,
+    ReadResultResponse, RefusedChange, ReleaseFileRequest, ReportProgressRequest, Role as McpRole,
     RunCheckRequest, RunCheckResponse, SendMessageRequest, SendMessageResponse, SpawnAgentRequest,
     SpawnAgentResponse, StartRunRequest, StartRunResponse, StopAgentRequest, StopAgentResponse,
     SubmitVerdictRequest, ToolBackend, ToolError as McpToolError, ToolResult, UpdateItemRequest,
-    VerdictKind, WaitAgentRequest, WaitAgentResponse, WriteArtifactRequest, WriteArtifactResponse,
-    WriteNoteRequest,
+    UpdateItemsRequest, UpdateItemsResponse, VerdictKind, WaitAgentRequest, WaitAgentResponse,
+    WriteArtifactRequest, WriteArtifactResponse, WriteNoteRequest,
 };
 
 use crate::permissions::launches::started_agents;
-use crate::tools::{AgentId, AgentMail, RepoMerge, ToolRequest, ToolResponse, Verdict};
+use crate::tools::{AgentId, AgentMail, ItemChange, RepoMerge, ToolRequest, ToolResponse, Verdict};
 
 use super::mapping::{
     answer_text, note_for_human, note_scope, progress_line, published, role_name, status_name,
@@ -30,7 +30,7 @@ use super::{LAUNCH_DENIED_MESSAGE, McpBackend, PERMISSION_DENIED_MESSAGE, caller
 #[async_trait]
 impl ToolBackend for McpBackend {
     fn mail_for(&self, caller: &CallerIdentity) -> Option<String> {
-        self.tools().ok()?.mail_to_attach(&caller_of(caller))
+        self.tools().ok()?.to_attach(&caller_of(caller))
     }
 
     async fn ask_human(
@@ -196,6 +196,34 @@ impl ToolBackend for McpBackend {
             note: req.note,
         };
         self.call_ack(caller, request).await
+    }
+
+    async fn update_items(
+        &self,
+        caller: &CallerIdentity,
+        req: UpdateItemsRequest,
+    ) -> ToolResult<UpdateItemsResponse> {
+        let items = req.items.into_iter().map(|i| ItemChange {
+            id: i.id,
+            status: i.status,
+            note: i.note,
+        });
+        let request = ToolRequest::UpdateItems {
+            items: items.collect(),
+        };
+        match self.call(caller, request).await? {
+            ToolResponse::ItemsUpdated { updated, refused } => Ok(UpdateItemsResponse {
+                updated,
+                refused: refused
+                    .into_iter()
+                    .map(|r| RefusedChange {
+                        id: r.id,
+                        reason: r.reason,
+                    })
+                    .collect(),
+            }),
+            other => Err(unexpected(&other)),
+        }
     }
 
     async fn write_note(&self, caller: &CallerIdentity, req: WriteNoteRequest) -> ToolResult<Ack> {

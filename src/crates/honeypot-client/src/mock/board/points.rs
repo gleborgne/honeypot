@@ -1,4 +1,5 @@
-//! The points the human added to the task of the mockups: two handled, one in progress, one new.
+//! The points the human added to the demo tasks. The one of the mockups has two handled, one in
+//! progress, one new; the others are to check, still to do, or forgotten by a stopped task.
 
 use std::collections::HashMap;
 
@@ -8,7 +9,9 @@ use super::documents::items;
 use super::*;
 
 /// `(text, status, who works on it, last word)`
-const POINTS: [(&str, &str, &str, &str); 4] = [
+type PointRow = (&'static str, &'static str, &'static str, &'static str);
+
+const POINTS: &[PointRow] = &[
     (
         "Le menu met trop de temps à s'ouvrir sur mobile.\n\nÇa se voit surtout au premier clic.",
         "done",
@@ -35,8 +38,71 @@ const POINTS: [(&str, &str, &str, &str); 4] = [
     ),
 ];
 
+/// Handled by the agent, not checked yet.
+const THEME: &[PointRow] = &[
+    (
+        "Le texte gris est trop pâle sur fond sombre",
+        "done",
+        "dev-1",
+        "Le contraste passe de 3,1 à 5,2.",
+    ),
+    (
+        "Les cases à cocher disparaissent",
+        "done",
+        "dev-1",
+        "Elles ont un bord clair.",
+    ),
+    (
+        "Le menu garde un fond blanc",
+        "done",
+        "dev-1",
+        "Il suit le thème.",
+    ),
+    (
+        "Les erreurs se lisent mal",
+        "done",
+        "dev-1",
+        "Le rouge est plus clair en thème sombre.",
+    ),
+    (
+        "Le lien actif se voit mal",
+        "done",
+        "dev-1",
+        "Il est souligné et plus clair.",
+    ),
+];
+
+const MAILS: &[PointRow] = &[
+    (
+        "Le nom de l'inscrit manque dans l'objet",
+        "verified",
+        "dev-1",
+        "L'objet reprend le prénom et le nom.",
+    ),
+    ("Traduire aussi le pied de page", "todo", "", ""),
+    ("Vérifier les dates en anglais", "todo", "", ""),
+];
+
+/// The run stopped before anybody took them.
+const SYNC: &[PointRow] = &[
+    ("Garder les commentaires des tickets", "todo", "", ""),
+    ("Ne pas recréer un ticket déjà fermé", "todo", "", ""),
+];
+
 pub(in crate::mock) fn sample_points() -> HashMap<TaskId, Vec<TaskPoint>> {
-    let points = (1..).zip(POINTS).map(|(id, (text, status, doer, note))| {
+    [
+        (BIG_TASK, POINTS),
+        ("t-theme", THEME),
+        ("t-mails", MAILS),
+        ("t-sync", SYNC),
+    ]
+    .into_iter()
+    .map(|(task, rows)| (task.into(), points(rows)))
+    .collect()
+}
+
+fn points(rows: &[PointRow]) -> Vec<TaskPoint> {
+    let points = (1..).zip(rows).map(|(id, &(text, status, doer, note))| {
         let mut point = TaskPoint::new(id, mock_ago(5400), text, false);
         let row = ("", "", status, doer, "", note);
         let mut item = items(&[row], 60).remove(0);
@@ -45,5 +111,5 @@ pub(in crate::mock) fn sample_points() -> HashMap<TaskId, Vec<TaskPoint>> {
         point.item = read(item);
         point
     });
-    HashMap::from([(BIG_TASK.into(), points.collect())])
+    points.collect()
 }

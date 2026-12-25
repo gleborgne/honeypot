@@ -4,6 +4,7 @@
 mod activity;
 mod chats;
 mod checkpoints;
+mod circles;
 mod composer;
 mod decisions;
 mod diff;
@@ -24,6 +25,8 @@ pub use chats::{
     new_chat, task_draft, tool_chip_text, tool_use_text,
 };
 pub use checkpoints::{checkpoint_label, rewind_cost, rewind_text, rewind_undoes};
+pub(crate) use circles::first_names;
+pub use circles::{Attempt, attempts, circles_reason, circles_reason_with};
 pub use composer::{
     MAX_IMAGE_BYTES, MAX_IMAGES, attach_image, can_send, message_hint, pasted_image_name,
 };

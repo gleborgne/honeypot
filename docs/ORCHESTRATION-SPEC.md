@@ -145,7 +145,8 @@ An extra supervisor turn that prevents three agents following an invalid plan is
 A concierge explanation that saves the person a transcript investigation is useful.
 Repeated reminders that produce no new information are waste. The one reminder during the work, to an
 agent that does not say where it is (SPEC, "No silent work"), stays in its turn and waits twice as
-long each time it is ignored.
+long each time it is ignored. Nobody gets it whose work advanced through the agents below it, and it
+first waits a moment to end the answer of a HoneyPot tool instead of being a message.
 
 ### Six principles
 

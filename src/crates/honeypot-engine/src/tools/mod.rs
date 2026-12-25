@@ -28,7 +28,7 @@ pub use records::{
     AgentId, AgentInfo, AgentMail, Caller, CheckResult, CriterionVerdict, ProfileInfo,
     SubAgentResult, TaskProposal, Verdict, VerdictRecord,
 };
-pub use request::{TOOL_NAMES, ToolRequest, engine_tool_name};
-pub use response::{RepoMerge, ToolResponse};
+pub use request::{ItemChange, TOOL_NAMES, ToolRequest, engine_tool_name};
+pub use response::{RefusedItem, RepoMerge, ToolResponse};
 
 pub use honeypot_core::{AgentRole as Role, AgentRunStatus as AgentStatus};

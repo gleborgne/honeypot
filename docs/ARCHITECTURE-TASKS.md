@@ -109,7 +109,7 @@ task, agent, run?, step?, role
 | `message_agent` | Message to an agent of the task, also shown in the task thread. |
 | `stop_agent` | Own descendants only. |
 | `ask` | One door for questions; routing is the service's job (section 8). |
-| `publish_document`, `read_document`, `update_item`, `write_note`, `read_notes` | Documents and notes (section 7). |
+| `publish_document`, `read_document`, `update_item`, `update_items`, `write_note`, `read_notes` | Documents and notes (section 7). |
 | `report_progress` | `current`, `step?`, `total?`, `steps?`, `name?`: where the caller is in its own work, and the name the human sees (section 7). |
 
 `key` makes creation repeatable: a retried call, or an agent resumed after a crash, gets the
@@ -275,7 +275,7 @@ and Antigravity send them. HoneyPot reads the ACP updates and Claude's to-do too
   whole text a second time. The path must be inside the agent's own folders.
 - `summary` is one or two sentences. It feeds the task page, the other agents and the concierge.
 - `read_document(name, section? | item?)` returns only the part needed.
-- `update_item(item: "audit#F1", status, note?)`.
+- `update_item(item: "audit#F1", status, note?)`, or `update_items(items: [{id, status, note?}])`.
 - Each agent starts with an **index** of the task's documents (name, summary, item counts), never
   with their full text.
 

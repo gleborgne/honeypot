@@ -1,0 +1,146 @@
+//! The count and the bar: singular, plural, added steps, several plans, none, finished.
+
+use honeypot_core::ExecutionStatus;
+use honeypot_core::projection::{PlanCount, PlanKind, TaskGlance};
+
+use super::sample::*;
+use super::*;
+
+fn with(plans: Vec<PlanCount>) -> One {
+    let mut one = One::running();
+    one.glance().plans = plans;
+    one
+}
+
+fn of(one: &One) -> Measure {
+    one.on(|row, _| measure(row)).expect("a measure")
+}
+
+fn lines(one: &One) -> [String; 2] {
+    one.both(|row, _| measure(row).expect("a measure").line())
+}
+
+#[test]
+fn one_step_done_is_singular_and_none_too_in_french() {
+    let line = |done, total| lines(&with(vec![plan(PlanKind::Plan, done, total)]));
+    assert_eq!(line(0, 6), ["0 fait sur 6", "0 of 6 done"]);
+    assert_eq!(line(1, 6), ["1 fait sur 6", "1 of 6 done"]);
+    assert_eq!(line(2, 6), ["2 faits sur 6", "2 of 6 done"]);
+    assert_eq!(line(1, 1), ["1 fait sur 1", "1 of 1 done"]);
+}
+
+#[test]
+fn the_bar_has_one_part_for_each_step() {
+    use Segment::{Added, Doing, Done, Todo};
+    let mut grown = plan(PlanKind::Plan, 2, 6);
+    grown.added = 2;
+    let measure = of(&with(vec![grown.clone()]));
+    assert_eq!(measure.segments, [Done, Done, Doing, Todo, Added, Added]);
+    assert_eq!(
+        measure.words,
+        of(&with(vec![plan(PlanKind::Plan, 2, 6)])).words
+    );
+    assert_eq!(
+        lines(&with(vec![grown.clone()])),
+        ["2 faits sur 6, +2 étapes", "2 of 6 done, +2 steps"]
+    );
+    grown.added = 1;
+    assert_eq!(
+        lines(&with(vec![grown.clone()])),
+        ["2 faits sur 6, +1 étape", "2 of 6 done, +1 step"]
+    );
+    // An added step that is done is not dotted any more, and a wrong count draws no more parts.
+    (grown.done, grown.doing, grown.added) = (6, 1, 9);
+    assert_eq!(of(&with(vec![grown])).segments, [Done; 6]);
+}
+
+#[test]
+fn several_plans_are_named_and_never_added_up() {
+    let mut service = plan(PlanKind::Agent, 2, 6);
+    service.owner_label = Some("Service".into());
+    let mut screen = plan(PlanKind::Agent, 1, 5);
+    screen.owner = Some("ecran-2".into());
+    let audit = plan(PlanKind::Audit, 4, 9);
+    let one = with(vec![service.clone(), screen, audit.clone()]);
+    let told = one.both(|row, _| {
+        let measure = measure(row).unwrap();
+        assert_eq!(measure.segments.len(), 6);
+        (measure.words, measure.others)
+    });
+    assert_eq!(told[0].0, "Service : 2 faits sur 6");
+    assert_eq!(told[1].0, "Service: 2 of 6 done");
+    assert!(told[0].1[0].ends_with(" : 1 fait sur 5"), "{:?}", told[0].1);
+    assert_eq!(told[0].1[1], "Audit : 4 traités sur 9");
+    assert_eq!(told[1].1[1], "Audit: 4 of 9 handled");
+    // Alone, a plan needs no name; an audit always says it is one.
+    assert_eq!(
+        lines(&with(vec![service])),
+        ["2 faits sur 6", "2 of 6 done"]
+    );
+    let shorts = with(vec![audit]).both(|row, _| measure(row).unwrap().short);
+    assert_eq!(shorts, ["Audit : 4 sur 9", "Audit: 4 of 9"]);
+}
+
+#[test]
+fn without_a_plan_the_points_are_counted() {
+    let mut one = One::running();
+    let points = &mut one.glance().points;
+    (points.todo, points.doing, points.to_check, points.closed) = (1, 1, 1, 2);
+    assert_eq!(
+        lines(&one),
+        ["3 points traités sur 5", "3 of 5 points handled"]
+    );
+    let points = &mut one.glance().points;
+    (points.to_check, points.closed) = (1, 0);
+    assert_eq!(
+        lines(&one),
+        ["1 point traité sur 3", "1 of 3 points handled"]
+    );
+}
+
+#[test]
+fn without_plan_nor_point_there_is_no_bar() {
+    let one = with(vec![plan(PlanKind::Agent, 0, 0)]);
+    assert_eq!(one.on(|row, _| measure(row)), None);
+    let chips = one.both(|row, scene| {
+        let chips = chips(row, scene, SayKind::State);
+        chips.into_iter().map(|c| c.text).collect::<Vec<_>>()
+    });
+    assert_eq!(chips, [["Aucun plan annoncé"], ["No plan announced"]]);
+}
+
+#[test]
+fn an_older_service_still_gives_its_steps() {
+    let mut one = One::running();
+    one.task.glance = TaskGlance::default();
+    one.task.progress = Some(TaskProgress {
+        done: 1,
+        total: 3,
+        current: Some("tests".into()),
+        steps: Vec::new(),
+    });
+    let measure = of(&one);
+    assert_eq!(
+        measure.segments,
+        [Segment::Done, Segment::Doing, Segment::Todo]
+    );
+}
+
+#[test]
+fn the_colour_says_who_must_move() {
+    let one = with(vec![plan(PlanKind::Plan, 2, 6)]);
+    assert_eq!(of(&one).mood, Mood::Plain);
+    let asked = one.asks(question("Oui ?"));
+    assert_eq!(of(&asked).mood, Mood::Plain);
+    let mut held = asked;
+    held.glance().agents.clear();
+    held.task.agents = 0;
+    assert_eq!(of(&held).mood, Mood::Yours);
+
+    let over = with(vec![plan(PlanKind::Plan, 6, 6)]).idle(ExecutionStatus::Succeeded);
+    let measure = of(&over);
+    assert_eq!(measure.mood, Mood::Good);
+    assert_eq!(measure.segments, [Segment::Done; 6]);
+    let given_up = with(vec![plan(PlanKind::Plan, 2, 6)]).idle(ExecutionStatus::Cancelled);
+    assert_eq!(of(&given_up).mood, Mood::Plain);
+}

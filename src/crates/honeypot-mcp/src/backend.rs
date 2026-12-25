@@ -100,6 +100,11 @@ pub trait ToolBackend: Send + Sync + 'static {
     ) -> ToolResult<Value>;
     async fn update_item(&self, caller: &CallerIdentity, req: UpdateItemRequest)
     -> ToolResult<Ack>;
+    async fn update_items(
+        &self,
+        caller: &CallerIdentity,
+        req: UpdateItemsRequest,
+    ) -> ToolResult<UpdateItemsResponse>;
     async fn write_note(&self, caller: &CallerIdentity, req: WriteNoteRequest) -> ToolResult<Ack>;
     async fn read_notes(
         &self,
