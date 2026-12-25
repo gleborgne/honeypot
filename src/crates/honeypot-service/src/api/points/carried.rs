@@ -11,7 +11,7 @@ use honeypot_core::{
     PointChanged, PointPromise, PointsPromised, PointsReceived, TaskEvent, TaskId,
 };
 use honeypot_engine::EngineError;
-use honeypot_store::TaskLayout;
+use honeypot_store::{StoreError, TaskLayout};
 
 use super::send::{self, words};
 use super::sending::{run_events, settle};
@@ -51,9 +51,9 @@ fn on_their_way(record: &TaskRecord) -> BTreeMap<Carrier, Vec<u64>> {
     messages
 }
 
-fn fate(folder: &TaskLayout, (to, id): &Carrier) -> Fate {
+fn fate(folder: &TaskLayout, (to, id): &Carrier) -> Result<Fate, StoreError> {
     let mut fate = Fate::Gone;
-    for e in run_events(folder, &to.execution) {
+    for e in run_events(folder, &to.execution)? {
         match e.event {
             ExecutionEvent::HumanMessage {
                 id: sent,
@@ -71,15 +71,15 @@ fn fate(folder: &TaskLayout, (to, id): &Carrier) -> Fate {
             }
             // A stopped turn may give it back: the agent had it before its eyes all the same.
             ExecutionEvent::HumanMessageDelivered { message, .. } if message == *id => {
-                return Fate::Read;
+                return Ok(Fate::Read);
             }
             ExecutionEvent::HumanMessageRemoved { message, .. } if message == *id => {
-                return Fate::Gone;
+                return Ok(Fate::Gone);
             }
             _ => {}
         }
     }
-    fate
+    Ok(fate)
 }
 
 /// Journals the points an agent has read since. Agents ask for it before they answer: the news
@@ -92,7 +92,8 @@ pub(in crate::api) fn note_received(
     let messages = runtime.read(|state| state.record.as_ref().map(on_their_way));
     let mut news = false;
     for (message, ids) in messages.unwrap_or_default() {
-        if fate(&runtime.folder, &message) == Fate::Read {
+        // Not known now: the next occasion says it.
+        if fate(&runtime.folder, &message).is_ok_and(|fate| fate == Fate::Read) {
             let AgentRef { execution, agent } = message.0;
             let received = PointsReceived {
                 ids,
@@ -128,7 +129,11 @@ fn follow(core: &Core, task: &TaskId, interrupted_too: bool) -> ApiResult<()> {
         note_received(core, task, &runtime)?;
     }
     for (message, ids) in messages().unwrap_or_default() {
-        match fate(&runtime.folder, &message) {
+        // The agent may have it: these points stay on their way until the journal can be read.
+        let Ok(fate) = fate(&runtime.folder, &message) else {
+            continue;
+        };
+        match fate {
             Fate::Read => {}
             Fate::Gone => taken_back(core, task, &ids)?,
             Fate::Waits(text) => {
@@ -319,7 +324,7 @@ pub(crate) fn on_execution_event(
                 return Ok(());
             };
             let to = AgentRef { execution, agent };
-            match is_of_human(&run.folder, &to.execution, &message) {
+            match is_of_human(&run.folder, &to.execution, &message)? {
                 true => send::send_promised(&core, &run.task, &to),
                 false => Ok(()),
             }
@@ -333,9 +338,9 @@ pub(crate) fn on_execution_event(
 }
 
 /// The human wrote it, and it is not one that carries points.
-fn is_of_human(folder: &TaskLayout, run: &ExecutionId, message: &str) -> bool {
-    run_events(folder, run).iter().any(|e| {
+fn is_of_human(folder: &TaskLayout, run: &ExecutionId, message: &str) -> Result<bool, StoreError> {
+    Ok(run_events(folder, run)?.iter().any(|e| {
         matches!(&e.event, ExecutionEvent::HumanMessage { id, by: Actor::Human, text, .. }
             if id == message && honeypot_core::projection::before_points(text).is_none())
-    })
+    }))
 }

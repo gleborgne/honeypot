@@ -311,13 +311,17 @@ fn answer(
     };
     let also = card.request.clone().zip(words);
     let (document, id) = place(card);
+    let mark = card.mark.clone();
     let done = place(card);
     home_state::ask(
         shell,
         key(card),
         window,
         cx,
-        move |client, task| both(client, task, (&document, &id), &reply, also),
+        move |client, task| {
+            let asked = (id.as_str(), mark.as_deref());
+            both(client, task, &document, asked, &reply, also)
+        },
         move |shell, task, _, _, _| {
             if let Some(home) = shell.thread.home_of(task) {
                 home.changing.remove(&done);
@@ -332,11 +336,12 @@ fn answer(
 fn both(
     client: &dyn ServiceClient,
     task: &TaskId,
-    (document, id): (&str, &str),
+    document: &str,
+    asked: (&str, Option<&str>),
     reply: &QuestionReply,
     also: Option<(RequestId, String)>,
 ) -> ClientResult<DocumentDetail> {
-    let read = client.answer_question(task, document, id, reply)?;
+    let read = client.answer_question_seen(task, document, asked, reply)?;
     if let Some((request, words)) = also {
         match client.answer(&request, Answer::Reply(words).into()) {
             // It no longer waits: the agent already reads the answer of the document.

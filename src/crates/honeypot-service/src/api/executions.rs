@@ -405,10 +405,15 @@ pub(crate) async fn launch(
         .ok_or_else(|| super::unknown_task(&task))?;
     let next = PointPromise::NextBatch;
     let points = super::points::with_promised(&core, record, &body.points, next);
-    let intent = if points.is_empty() {
+    let planned = pstate.scheduled.contains_key(&task);
+    // A plan too leaves once, whatever stops the service: with or without points.
+    let intent = if points.is_empty() && !planned {
         None
     } else {
-        let points = super::points::append(&core, record, &points, &mut spec.description)?;
+        let points = match points.is_empty() {
+            true => points,
+            false => super::points::append(&core, record, &points, &mut spec.description)?,
+        };
         let to = PointsTo::Launch {
             project: project.clone(),
             orchestration: body.orchestration.clone(),
@@ -428,7 +433,12 @@ pub(crate) async fn launch(
         origin: None,
     };
     let started = start_locked(&core, run).await;
-    if let Some(intent) = &intent {
+    // The plan first: once the intention is closed, nothing says any more that it was launched.
+    let unplanned = match &started {
+        Ok((run, _, _)) if planned => super::points::unplanned(&core, &task, run),
+        _ => true,
+    };
+    if let Some(intent) = intent.as_ref().filter(|_| unplanned) {
         let run = started.as_ref().ok().map(|(id, _, _)| id);
         super::points::closed(&core, &task, intent, run);
     }
@@ -441,17 +451,6 @@ pub(crate) async fn launch(
     }
     if let Some(team) = &body.team {
         team.note(&core, &task);
-    }
-    if pstate.scheduled.contains_key(&task) {
-        let unscheduled = core.append_task(
-            &task,
-            TaskEvent::LaunchUnscheduled {
-                reason: Some(format!("started as {}", started.0)),
-            },
-        );
-        if let Err(e) = unscheduled {
-            tracing::error!(task = %task, error = %e, "cannot journal the end of a planned launch");
-        }
     }
     Ok(started)
 }

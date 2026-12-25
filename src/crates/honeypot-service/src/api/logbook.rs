@@ -141,7 +141,11 @@ async fn redo(
     // On its own: a client that leaves does not cut a session half way.
     let core = Arc::clone(&state.core);
     let work = tokio::spawn(async move {
-        note::write(&core, &task, &batch, false).await?;
+        let by_hand = match body.force {
+            true => note::ByHand::Replaced,
+            false => note::ByHand::Kept,
+        };
+        note::write(&core, &task, &batch, by_hand, false).await?;
         entry(&core, &task, &batch)
     });
     Ok(Json(work.await.map_err(ApiError::internal)??))

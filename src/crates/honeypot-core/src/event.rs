@@ -143,6 +143,9 @@ pub enum TaskEvent {
         replaces: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         place: Option<Box<PointPlace>>,
+        /// The point of the task this one follows that it takes over: see `TaskFollows`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        came_from: Option<u64>,
     },
     /// The human takes back a point nobody took yet. Now `PointChange::Withdrawn`.
     PointRemoved {

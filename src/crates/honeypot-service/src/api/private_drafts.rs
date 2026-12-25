@@ -146,7 +146,11 @@ async fn edit(
     ApiJson(body): ApiJson<Written>,
 ) -> ApiResult<Json<PrivatePoint>> {
     let (text, place) = body.checked()?;
-    let edited = change(&state.core, &task_id(task), |points| {
+    let task = task_id(task);
+    // Not while it is being shared: the point of the task would keep the old words.
+    let runtime = state.core.task(&task)?;
+    let _gate = runtime.gate.lock().await;
+    let edited = change(&state.core, &task, |points| {
         let index = position(points, &id)?;
         let point = &mut points[index];
         point.text = text;
@@ -163,7 +167,11 @@ async fn remove(
     State(state): State<AppState>,
     Path((task, id)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
-    change(&state.core, &task_id(task), |points| {
+    let task = task_id(task);
+    // The same as for a change: what was deleted is not shared at the same time.
+    let runtime = state.core.task(&task)?;
+    let _gate = runtime.gate.lock().await;
+    change(&state.core, &task, |points| {
         let index = position(points, &id)?;
         points.remove(index);
         Ok(())

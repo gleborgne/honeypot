@@ -11,7 +11,7 @@ use honeypot_core::{
 };
 use serde::Serialize;
 
-use super::Words;
+use super::{Words, guide};
 use crate::api::inbox::is_final_review;
 use crate::api::points::{announce, closed, corrections, follow_up, settle, state_of, stopped};
 use crate::api::tasks::unknown_task;
@@ -105,6 +105,12 @@ pub(in crate::api) fn approve(
     let state = core.engine.state(run).ok_or_else(|| review.is_gone())?;
     let left = left_behind(core, record, run, &state);
     let choice = match words.open {
+        // Chosen while a point was open, and none is any more: they did not mean a plain
+        // approval, so nothing is decided for them.
+        Some(OpenChoice::SendBack | OpenChoice::NewTask) if left.is_empty() => {
+            let text = "no point is open any more: look at the review again";
+            return Err(ApiError::conflict("nothing_open", text));
+        }
         _ if left.is_empty() => None,
         Some(choice) => Some(choice),
         None => {
@@ -119,11 +125,8 @@ pub(in crate::api) fn approve(
             ..Decided::default()
         });
     }
-    let accepted: Vec<u64> = points_of(record, run)
-        .into_iter()
-        .filter(|point| state_of(core, point) == PointState::ToCheck)
-        .map(|point| point.id)
-        .collect();
+    // The ones that were good and whose files changed since are asked again in the guide.
+    let accepted = guide::to_check(core, run)?;
     let draft = words.draft(core, task)?;
     let open = choice.map(|choice| OpenPoints {
         choice,
@@ -183,16 +186,24 @@ pub(in crate::api) fn apply(
     let board = core.board();
     let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
     let review = core.exec_state(run).and_then(|st| st.gates.last_review);
+    let answered = review.as_ref().map(|review| review.at);
     let seen = review.and_then(|review| review.saw.code);
+    // Good before this approval: found good again, for the code of now.
+    let renewed = |point: &TaskPoint| {
+        let opinion = point
+            .opinion()
+            .filter(|_| state_of(core, point) == PointState::Good);
+        opinion.is_some_and(|opinion| answered.is_some_and(|at| opinion.at <= at))
+    };
     let change = |point: &TaskPoint, change| {
         let id = point.id;
         core.append_task(task, TaskEvent::PointChanged(PointChanged { id, change }))
     };
     for point in accepted.iter().filter_map(|id| record.point(*id)) {
-        if state_of(core, point) == PointState::ToCheck {
+        if state_of(core, point) == PointState::ToCheck || renewed(point) {
             let good = PointChange::Judged {
                 good: true,
-                note: None,
+                note: point.opinion().and_then(|opinion| opinion.note.clone()),
                 seen: seen.clone(),
             };
             change(point, good)?;

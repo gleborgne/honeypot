@@ -6,7 +6,7 @@ use std::path::Path as FsPath;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use honeypot_core::projection::TaskPoint;
+use honeypot_core::projection::{TaskPoint, TaskRecord};
 use honeypot_core::{PointChange, PointChanged, PointPromise, TaskEvent, TaskFollows, TaskId};
 use serde::{Deserialize, Serialize};
 
@@ -118,37 +118,55 @@ fn carry(
 ) -> ApiResult<()> {
     let from = &follows.task;
     let (old, new) = (core.task(from)?, core.task(to)?);
-    let there = new.read(|state| {
-        let record = state.record.as_ref();
-        record.map_or(0, |r| r.points.len() + r.withdrawn.len())
-    });
-    for (index, &id) in follows.points.iter().enumerate() {
+    for &id in &follows.points {
         let point = old.read(|state| state.record.as_ref()?.point(id).cloned());
         let Some(point) = point.filter(|p| p.moved_to.is_none() && takes(p)) else {
             continue;
         };
-        // They were written in that order, before anybody could add another one.
-        if index >= there {
-            copy_pictures(&old.folder.files(), &new.folder.files(), &point.text)
-                .map_err(ApiError::internal)?;
-            let note = point.opinion().and_then(|o| o.note.as_deref());
-            let text = match note {
-                Some(note) => format!("{}\n\n{}", point.text.trim_end(), note.trim()),
-                None => point.text.clone(),
-            };
-            let added = TaskEvent::PointAdded {
-                text,
-                review: point.review,
-                replaces: None,
-                place: point.place.clone().map(Box::new),
-            };
-            let added = core.append_task(to, added)?.seq;
-            promise(core, to, vec![added], Some(PointPromise::NextBatch))?;
+        let note = point.opinion().and_then(|o| o.note.as_deref());
+        let text = match note {
+            Some(note) => format!("{}\n\n{}", point.text.trim_end(), note.trim()),
+            None => point.text.clone(),
+        };
+        let next = Some(PointPromise::NextBatch);
+        match new.read(|state| arrived(state.record.as_ref()?, id, &text)) {
+            None => {
+                // The note of the human may show pictures too.
+                copy_pictures(&old.folder.files(), &new.folder.files(), &text)
+                    .map_err(ApiError::internal)?;
+                let added = TaskEvent::PointAdded {
+                    text,
+                    review: point.review,
+                    replaces: None,
+                    place: point.place.clone().map(Box::new),
+                    came_from: Some(id),
+                };
+                let added = core.append_task(to, added)?.seq;
+                promise(core, to, vec![added], next)?;
+            }
+            // Written, and stopped before its promise.
+            Some((copy, true)) => promise(core, to, vec![copy], next)?,
+            Some((_, false)) => {}
         }
         let change = PointChange::MovedTo { task: to.clone() };
         core.append_task(from, TaskEvent::PointChanged(PointChanged { id, change }))?;
     }
     Ok(())
+}
+
+/// The point that took over the point `id`, and whether it still waits for its promise. A journal
+/// of before says only its words.
+fn arrived(record: &TaskRecord, id: u64, text: &str) -> Option<(u64, bool)> {
+    let is = |p: &TaskPoint| match p.came_from {
+        Some(from) => from == id,
+        None => p.text == text,
+    };
+    if record.withdrawn.iter().any(|w| is(&w.point)) {
+        return Some((id, false));
+    }
+    let copy = record.points.iter().find(|p| is(p))?;
+    let waits = copy.is_waiting() && copy.promised != Some(PointPromise::NextBatch);
+    Some((copy.id, waits))
 }
 
 /// The pictures the text shows, `attachments/<file>`.

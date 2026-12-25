@@ -15,7 +15,7 @@ use honeypot_store::{DataLayout, StallAlertSettings, VisitStore};
 use tokio::sync::{broadcast, watch};
 
 use crate::accounts::Accounts;
-use crate::api::ChatDigest;
+use crate::api::{ChatDigest, Issued};
 use crate::batches::Batches;
 use crate::config::{Clock, SnapshotPolicy};
 use crate::file_count::FileCounts;
@@ -93,6 +93,8 @@ pub struct Core {
     /// The texts the small jobs wrote for a screen.
     pub(crate) kept: Kept,
     pub(crate) online: OnlineDesk,
+    /// The versions of the code the reviews showed.
+    pub(crate) issued: Issued,
 }
 
 fn load_catalog(root: &Path) -> Catalog {

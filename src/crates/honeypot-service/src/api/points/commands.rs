@@ -4,7 +4,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use honeypot_core::projection::{PointState, PointView, TaskPoint, TaskRecord};
+use honeypot_core::projection::{PointAnswer, PointState, PointView, TaskPoint, TaskRecord};
 use honeypot_core::{
     ItemStatus, PointChange, PointChanged, PointPlace, PointPromise, PointsOrdered, TaskEvent,
     TaskId,
@@ -12,9 +12,11 @@ use honeypot_core::{
 use serde::Deserialize;
 
 use super::carried::{promise, rewrite};
+use super::marks::Seen;
 use super::{can_leave, locked, marks, placed, state_of, view};
 use crate::AppState;
 use crate::api::ApiJson;
+use crate::api::review::issued::knows_revision;
 use crate::api::tasks::TaskPath;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
@@ -126,6 +128,7 @@ pub(super) fn edit(
         review: review.unwrap_or(point.review),
         replaces: Some(point.id),
         place,
+        came_from: None,
     };
     core.append_task(task, edited)?;
     Ok(point.id)
@@ -312,28 +315,53 @@ pub async fn judge(
     ApiJson(body): ApiJson<JudgeBody>,
 ) -> ApiResult<Json<PointView>> {
     let (path, id) = path.split()?;
-    let judged = locked(&state, path, move |core, task, record| {
-        let point = find(record, id)?;
-        let answered = state_of(core, point) == PointState::ToCheck
-            || (point.opinion().is_some() && state_of(core, point) != PointState::Dropped);
-        if !answered {
-            return Err(ApiError::conflict(
-                "nothing_to_judge",
-                "no agent answered this point yet",
-            ));
-        }
-        let change = PointChange::Judged {
-            good: body.good,
-            note: body.note.filter(|n| !n.trim().is_empty()),
-            seen: match body.good {
-                true => marks::seen(core, record, point, body.seen),
-                false => body.seen,
-            },
+    let JudgeBody { good, note, seen } = body;
+    let looked = locked(&state, path.clone(), move |core, task, record| {
+        let point = answered(core, record, id)?;
+        let seen = match good {
+            true => marks::seen(core, task, record, point, seen),
+            false => Seen::Known(seen.filter(|seen| knows_revision(core, task, record, seen))),
         };
+        Ok((round_of(point), seen))
+    });
+    let (round, seen) = looked.await?;
+    let seen = match seen {
+        Seen::Known(seen) => seen,
+        Seen::Read(code) => tokio::task::spawn_blocking(move || code.read())
+            .await
+            .map_err(ApiError::internal)?,
+    };
+    let judged = locked(&state, path, move |core, task, record| {
+        let point = answered(core, record, id)?;
+        // Sent again, or answered again, while Git read the code.
+        if round_of(point) != round {
+            return Err(stale());
+        }
+        let note = note.filter(|n| !n.trim().is_empty());
+        let change = PointChange::Judged { good, note, seen };
         append(core, task, point.id, change)?;
         view(core, task, id)
     });
     judged.await.map(Json)
+}
+
+/// A point with an answer, or that the human judged before.
+fn answered<'a>(core: &Core, record: &'a TaskRecord, id: u64) -> ApiResult<&'a TaskPoint> {
+    let point = find(record, id)?;
+    let state = state_of(core, point);
+    if state == PointState::ToCheck || (point.opinion().is_some() && state != PointState::Dropped) {
+        return Ok(point);
+    }
+    Err(ApiError::conflict(
+        "nothing_to_judge",
+        "no agent answered this point yet",
+    ))
+}
+
+/// What the human judges: how many times the point went out, and the last answer.
+fn round_of(point: &TaskPoint) -> (usize, Option<PointAnswer>) {
+    let answer = point.rounds.last().and_then(|round| round.answer.clone());
+    (point.rounds.len(), answer)
 }
 
 /// `ids` with the first id of each point: known, and once each.

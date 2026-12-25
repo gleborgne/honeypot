@@ -341,6 +341,25 @@ async fn a_review_cut_by_a_stop_of_the_service_says_so() {
     service.shutdown();
 }
 
+/// Git waits for a program of the project: the other commands of the task do not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_changes_to_review_are_read_without_holding_the_task() {
+    let r = reviewed(&[]).await;
+    r.is_ready().await;
+    git(&r.dir(), &["config", "filter.slow.clean", "sleep 20; cat"]);
+    r.write(".gitattributes", "slow.txt filter=slow\n");
+    r.write("slow.txt", "slow\n");
+    let review = r.asks(json!({}));
+    let other = async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let asked = std::time::Instant::now();
+        add(&r.s.service, &r.s.task, "Bigger logo", None).await;
+        asked.elapsed()
+    };
+    let (_, waited) = tokio::join!(review, other);
+    assert!(waited < std::time::Duration::from_secs(10), "{waited:?}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_price_is_said_from_three_known_reviews() {
     let r = reviewed(&[]).await;

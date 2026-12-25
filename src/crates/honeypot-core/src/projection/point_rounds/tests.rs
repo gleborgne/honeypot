@@ -31,6 +31,7 @@ fn added(text: &str) -> TaskEvent {
         review: false,
         replaces: None,
         place: None,
+        came_from: None,
     }
 }
 
@@ -362,6 +363,7 @@ fn a_number_is_for_life() {
         review: false,
         replaces: Some(4),
         place: None,
+        came_from: None,
     });
     assert_eq!(numbers(&events), [2, 3, 1, 4]);
 }
@@ -447,6 +449,7 @@ fn a_point_keeps_the_place_it_was_written_at() {
         review: false,
         replaces,
         place: at.map(Box::new),
+        came_from: None,
     };
     let mut events = journal(&[]);
     events.push(write(None, Some(place("error"))));

@@ -301,8 +301,6 @@ async fn start(
     let task = path.task;
     // To its end, even when whoever asked hangs up: nobody would know the run.
     let started = tokio::spawn(async move {
-        let runtime = core.task(&task)?;
-        let _gate = runtime.gate.lock().await;
         launch::start_now(&core, &task, body.scope, body.model).await?;
         current(&core, &task)
     });
