@@ -135,8 +135,7 @@ fn see(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     };
     match dialog.resend {
         Resend::CloseTask => shell.close_task = None,
-        Resend::Points => _ = shell.points.close(),
-        Resend::Answer { .. } => {}
+        Resend::Points | Resend::Answer { .. } => {}
     }
     shell.go(Route::Review(dialog.decision.task), window, cx);
 }

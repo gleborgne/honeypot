@@ -111,6 +111,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .layer(DefaultBodyLimit::max(SMALL))
         .merge(with_images)
         .merge(crate::point_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
+        .merge(crate::review_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .route_layer(from_fn_with_state(phone.clone(), paired));
     let routes = Router::new()
         .route("/theme.css", get(theme))

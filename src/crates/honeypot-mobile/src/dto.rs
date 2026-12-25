@@ -8,11 +8,13 @@ mod document;
 mod glance;
 mod logbook;
 mod points;
+mod review;
 
 pub use document::*;
 pub use glance::*;
 pub use logbook::*;
 pub use points::*;
+pub use review::*;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -185,6 +187,8 @@ pub struct RequestView {
     pub permission: Option<PermissionPart>,
     pub question: Option<QuestionPart>,
     pub review: Option<ReviewPart>,
+    /// This review is read request by request: `GET /api/requests/{id}/review`.
+    pub guided: bool,
     /// What the run under review gave.
     pub result: Option<ReportView>,
     pub plan: Option<PlanPart>,

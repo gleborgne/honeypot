@@ -54,6 +54,11 @@ app_icons! {
     Quiet,
     Bell,
     Private,
+    Longer,
+    CodePlace,
+    Tests,
+    NextBatch,
+    InReview,
     // Row actions.
     OpenTask,
     Ide,

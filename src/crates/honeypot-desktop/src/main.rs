@@ -40,7 +40,7 @@
 //! - Board, each state: `board-cases` (one card of each kind), `board-told` (what the concierge
 //!   tells; `board-story` is accepted too), `board-told-refused` (it has nothing left for today), `board-quiet` (nothing new), `board-finished` (filtered on what finished),
 //!   `board-preview` (its card must be in view: scroll to it in a low window), `board-pinned`,
-//!   `board-cut`, `thread-cut` (the service no longer answers, for a few seconds).
+//!   `board-points` (the points to check of every task), `board-cut`, `thread-cut` (the service no longer answers, for a few seconds).
 //! - The Board as a list: `board-list`, `board-list-blocked` (filtered), `board-list-empty` (a filter
 //!   that keeps nothing), `board-list-machines`.
 //! - Board: `board` (the sample tasks; `home` and `kanban` are accepted too), `home-empty`
@@ -72,6 +72,15 @@
 //! - A document of a task: `document`, `document-passage` (the four gestures), `document-write` (a
 //!   question about the passage), `document-compare`, `document-old`, `document-edit`,
 //!   `document-edit-conflict`, `document-notes`.
+//! - Points of a task: `thread-points`, `thread-points-open` (one unfolded), `thread-points-redo`,
+//!   `thread-points-drop`, `thread-points-send` (two ticked), `thread-points-ways` (its menu),
+//!   `thread-points-handled`, `thread-points-private`, `thread-points-empty`; the quick note:
+//!   `points-note` (on lines of code), `points-note-quick` (no place, no task).
+//! - The window of the shortcut that works outside the app (`--mock` only): `quick-note`,
+//!   `quick-note-mine` (kept for oneself), `quick-note-empty`, `quick-note-pick`,
+//!   `quick-note-failed`, `quick-note-done`. That shortcut in the settings: `keys-off`,
+//!   `keys-recording`, `keys-on`, `keys-refused`, `keys-taken`, `keys-inactive`,
+//!   `keys-unavailable`.
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the
@@ -84,7 +93,11 @@
 //!   `review-shared-edits` (the same in the folder of the human), `review-moving` (they change 3 s
 //!   after it opens), `review-again` (a second review), `review-again-gone` (its branch was
 //!   rebased), `dialog-hand-edits` (an answer held back, because the edits were not seen).
-//! - One request at a time: `queue` (the first one), `queue-permission`, `queue-question`,
+//! - The review one request at a time: `review-guide`, `review-guide-redo` (a note written),
+//!   `review-guide-corrections` (what leaves with them), `review-guide-approve` (a point is
+//!   open), `review-guide-mixed` (code of two points), `review-guide-no-points`,
+//!   `review-guide-again` (the second time), `review-guide-gone` (code lost, hand edits).
+//! - One decision at a time: `queue` (the first one), `queue-permission`, `queue-question`,
 //!   `queue-failure`, `queue-stopped` (what is on screen), `queue-sending`, `queue-failed`,
 //!   `queue-elsewhere` (what became of the answer), `queue-new`, `queue-end`.
 //! - Appearance: `appearance`, `appearance-themes` (two imported themes and a broken file).
@@ -113,6 +126,9 @@ mod demo;
 mod dictation;
 mod editor;
 mod focus;
+mod foreground;
+mod frames;
+mod global_keys;
 mod harness_check;
 mod harness_models;
 mod identity;
@@ -163,7 +179,7 @@ struct Config {
 impl Global for Config {}
 
 /// The shell of the main window, asked before the app quits.
-struct MainShell(WeakEntity<Shell>);
+struct MainShell(WeakEntity<Shell>, AnyWindowHandle);
 
 impl Global for MainShell {}
 
@@ -216,6 +232,11 @@ fn parse_args() -> Args {
             "--screen" => args.screen = it.next(),
             "--task" => args.task = it.next(),
             "--execution" => args.execution = it.next(),
+            "--frames" => {
+                if let Some(file) = it.next() {
+                    frames::measure_into(file);
+                }
+            }
             "--window" => match it.next().as_deref().and_then(parse_window_size) {
                 Some(window) => args.window = Some(window),
                 None => eprintln!("honeypot-desktop: `--window` expects <W>x<H>, e.g. 1280x760"),
@@ -228,9 +249,12 @@ fn parse_args() -> Args {
 
 /// Opens the main window, or brings it to the front if it already exists.
 fn show_window(cx: &mut App) {
-    if let Some(handle) = cx.windows().into_iter().next() {
-        let _ = handle.update(cx, |_, window, _| window.activate_window());
-        return;
+    // Not the note window, which may be the only one open.
+    if let Some(handle) = cx.try_global::<MainShell>().map(|main| main.1) {
+        let shown = handle.update(cx, |_, window, _| window.activate_window());
+        if shown.is_ok() {
+            return;
+        }
     }
     let config = cx.global::<Config>().clone();
     let bounds = Bounds::centered(None, config.window, cx);
@@ -272,7 +296,7 @@ fn show_window(cx: &mut App) {
     });
     match opened {
         Ok((handle, shell)) => {
-            cx.set_global(MainShell(shell.downgrade()));
+            cx.set_global(MainShell(shell.downgrade(), handle));
             let _ = handle.update(cx, |_, window, cx| {
                 appearance::follow(window, cx);
                 window.on_window_should_close(cx, |_, cx| may_close_window(cx));
@@ -281,6 +305,30 @@ fn show_window(cx: &mut App) {
         Err(error) => eprintln!("honeypot-desktop: cannot open the window: {error}"),
     }
     cx.activate(true);
+}
+
+/// The keys of the whole computer were pressed.
+fn note_from_outside(cx: &mut App) {
+    // They are being recorded in the settings: that is where they go.
+    let main = cx.try_global::<MainShell>().and_then(|s| s.0.upgrade());
+    let recorded = main.is_some_and(|shell| {
+        shell.update(cx, |shell, cx| {
+            screens::shortcuts::pressed_outside(shell, cx)
+        })
+    });
+    let running = matches!(
+        cx.global::<Config>().service.state(),
+        service_process::ServiceState::Running { .. }
+    );
+    if recorded {
+        return;
+    }
+    if running {
+        screens::points::open_window(cx.global::<Config>().client.clone(), cx);
+    } else {
+        // Nothing to note on yet, or no more: the app says why.
+        show_window(cx);
+    }
 }
 
 /// Whether the window can close now. When a command runs in a terminal, the app asks first.
@@ -353,6 +401,8 @@ fn main() {
         let mock = match args.screen.as_deref() {
             Some("home-empty") => mock.without_waiting(),
             Some("board-cases") => mock.with_cases(),
+            Some("board-40" | "board-list-40") => mock.with_many_tasks(40),
+            Some("board-120" | "board-list-120") => mock.with_many_tasks(120),
             Some(name) if MockPhones::of_screen(name).is_some() => {
                 mock.with_phones(MockPhones::of_screen(name).expect("just read"))
             }
@@ -366,10 +416,12 @@ fn main() {
             Some(name) => match (
                 honeypot_client::concierge::MockCase::of_screen(name),
                 honeypot_client::mock::MockReview::of_screen(name),
+                honeypot_client::mock::MockGuide::of_screen(name),
             ) {
-                (Some(case), _) => mock.with_concierge(case),
-                (None, Some(case)) => mock.with_review(case),
-                (None, None) => mock,
+                (Some(case), ..) => mock.with_concierge(case),
+                (_, Some(case), _) => mock.with_review(case),
+                (.., Some(case)) => mock.with_guide(case),
+                _ => mock,
             },
             _ => mock,
         };
@@ -419,6 +471,10 @@ fn main() {
     let mock = args.mock;
     let on_quit = service.clone();
     let screen = args.screen.clone();
+    // `--screen quick-note…` opens the note window over the app, with the mock only.
+    let demo_note = screen
+        .clone()
+        .filter(|name| mock && name.starts_with("quick-note"));
     let (width, height) = args.window.unwrap_or((1360., 860.));
     let window = size(px(width), px(height));
 
@@ -477,8 +533,13 @@ fn main() {
             } else {
                 tray::start(show_window, move |cx| quit(&on_quit, cx), cx);
             }
+            global_keys::start(mock, note_from_outside, cx);
             if !hidden {
                 show_window(cx);
+            }
+            if let Some(screen) = demo_note.as_deref() {
+                let client = cx.global::<Config>().client.clone();
+                screens::points::demo_window(client, screen, cx);
             }
         });
 }

@@ -316,7 +316,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                             .w_full()
                             .overflow_hidden()
                             .on_click(cx.listener(move |this, _, w, cx| {
-                                crate::screens::points::open(this, Some(id.clone()), w, cx)
+                                crate::screens::points::note_at(this, Some(id.clone()), None, w, cx)
                             })),
                     )
                 }),

@@ -10,11 +10,14 @@ use super::head_bar::head_bar;
 use super::home_state::{self, Told};
 use super::home_status::{self, Place};
 use super::page_parts::{PAGE_SIDE, SIDE, column, older};
+use super::points_places::message_place;
 use super::state::message_box;
-use super::{home_request, logbook, standing_band, talk, waits};
+use super::{document_state, home_request, logbook, standing_band, talk, waits};
 use crate::app::Shell;
 use crate::screens::account_choice;
-use crate::screens::{cockpit, conversation, cut_notice, lifecycle, machine_notice, prepare};
+use crate::screens::{
+    cockpit, conversation, cut_notice, lifecycle, machine_notice, points, prepare,
+};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -218,6 +221,7 @@ fn talk_column(
     let scroll = shell.thread.page_mut(&Tab::Home).scroll.clone();
     if shell.thread.ready {
         place(shell, &scroll, lines.len());
+        document_state::go(shell, &Tab::Home, window, cx);
     }
 
     let mut column = div()
@@ -249,7 +253,15 @@ fn talk_column(
     column = column.children(more);
     for line in lines.into_iter().skip(skip) {
         column = column.child(match line {
-            Line::Block(block) => talk::block_view(shell, row, block, window, cx),
+            Line::Block(block) => {
+                let id = block.id().to_owned();
+                let spot = document_state::marked(shell, &Tab::Home, message_place(&id));
+                let block = talk::block_view(shell, row, block, window, cx).into_any_element();
+                points::message(&id, block, cx)
+                    .relative()
+                    .child(spot)
+                    .into_any_element()
+            }
             Line::Batch(at) => logbook::card(shell, &told.logbook, at, cx),
         });
     }

@@ -11,6 +11,7 @@ use honeypot_core::{ExecutionStatus, ProjectId, RequestId, TaskId};
 use crate::app::Shell;
 use crate::screens::code_changed::{self, Resend};
 use crate::screens::decisions::sending;
+use crate::screens::review;
 use crate::screens::thread;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
@@ -149,6 +150,14 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                     }
                 }
                 Err(ClientError::Loading) => shell.close_task = None,
+                // What becomes of the open points is chosen in the review.
+                Err(error)
+                    if sending::opens_points(&error)
+                        && (answered.as_ref())
+                            .is_some_and(|id| review::choose(shell, id.as_str(), window, cx)) =>
+                {
+                    shell.close_task = None;
+                }
                 Err(error) => {
                     // The refusal stays in the dialog: the banner is cleared by the reload.
                     if let Some(dialog) = shell.close_task.as_mut() {

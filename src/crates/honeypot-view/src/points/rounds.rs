@@ -98,7 +98,7 @@ pub fn open_point(sight: &Sight<'_>, point: &PointView) -> OpenPoint {
         pictures: pictures(&point.text),
         place: (point.place.as_ref()).map(|place| place_words(task, place, found)),
         rounds: rounds.iter().enumerate().map(of).collect(),
-        ended: ended(point),
+        ended: ended(sight, point),
         moved_to: point.moved_to.clone(),
         leaves: leaves(point),
         gestures: gestures(task, point),
@@ -136,12 +136,12 @@ fn signed(who: String, at: Timestamp, now: Timestamp) -> String {
     )
 }
 
-fn ended(point: &PointView) -> Option<String> {
+fn ended(sight: &Sight<'_>, point: &PointView) -> Option<String> {
     if point.state != PointState::Dropped {
         return None;
     }
-    if point.moved_to.is_some() {
-        return Some(tr("ui.points.moved"));
+    if let Some(moved) = sight.moved(point) {
+        return Some(moved);
     }
     Some(match drop_reason(point) {
         Some(why) => trf("ui.points.dropped.said", &[("text", excerpt(why))]),

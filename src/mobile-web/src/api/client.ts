@@ -1,6 +1,12 @@
 // The routes of the gateway (docs/MOBILE-BUILD.md), typed.
 
 import { get, post, setDeviceKey, tell } from './http';
+import type { GuidedAnswer } from './types/GuidedAnswer';
+import type { GuidedApproveBody } from './types/GuidedApproveBody';
+import type { GuidedCorrectionsBody } from './types/GuidedCorrectionsBody';
+import type { GuidedDraftBody } from './types/GuidedDraftBody';
+import type { GuidedSaved } from './types/GuidedSaved';
+import type { GuidedView } from './types/GuidedView';
 import type { EditPointBody } from './types/EditPointBody';
 import type { ActPointBody } from './types/ActPointBody';
 import type { AnswerBody } from './types/AnswerBody';
@@ -48,6 +54,7 @@ import type { UndoSeenBody } from './types/UndoSeenBody';
 const enc = encodeURIComponent;
 const pointsPath = (id: string) => `/api/tasks/${enc(id)}/points`;
 const privatePath = (id: string, point: string) => `/api/tasks/${enc(id)}/private-points/${enc(point)}`;
+const reviewPath = (id: string) => `/api/requests/${enc(id)}/review`;
 const documentPath = (id: string, name: string) => `/api/tasks/${enc(id)}/documents/${enc(name)}`;
 
 export const api = {
@@ -70,6 +77,12 @@ export const api = {
   hideAlert: (id: string) => post(`/api/alerts/${enc(id)}/hide`),
   request: (id: string) => get<RequestView>(`/api/requests/${enc(id)}`),
   requestDiff: (id: string) => get<DiffView>(`/api/requests/${enc(id)}/diff`),
+  review: (id: string) => get<GuidedView>(reviewPath(id)),
+  /** The changes of one request (its point) or of one part of the rest. */
+  reviewDiff: (id: string, what: string) => get<DiffView>(`${reviewPath(id)}/diff/${enc(what)}`),
+  reviewDraft: (id: string, body: GuidedDraftBody) => post<GuidedSaved>(`${reviewPath(id)}/draft`, body),
+  reviewApprove: (id: string, body: GuidedApproveBody) => post<GuidedAnswer>(`${reviewPath(id)}/approve`, body),
+  reviewCorrections: (id: string, body: GuidedCorrectionsBody) => post<GuidedAnswer>(`${reviewPath(id)}/corrections`, body),
   answer: (id: string, body: AnswerBody) => post(`/api/requests/${enc(id)}/answer`, body),
   task: (id: string) => get<TaskView>(`/api/tasks/${enc(id)}`),
   taskOpened: (id: string) => tell(`/api/tasks/${enc(id)}/opened`),

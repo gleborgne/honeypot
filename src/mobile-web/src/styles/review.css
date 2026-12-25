@@ -1,0 +1,224 @@
+/* The guided review: its summary, one request per screen, the sheets of its answers. */
+
+.rv-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.5rem 0.5rem;
+  background: var(--hp-surface);
+  border-bottom: 1px solid var(--hp-border);
+}
+.rv-bar h1 {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.0625rem;
+}
+.rv-bar > .meta:last-child {
+  padding-right: 0.5rem;
+}
+
+.rv-progress {
+  display: flex;
+  gap: 0.375rem;
+  padding-top: 0.75rem;
+}
+.rv-progress span {
+  flex: 1;
+  height: 0.375rem;
+  border-radius: 1rem;
+  background: var(--hp-border-strong);
+}
+.rv-progress .done {
+  background: var(--hp-running);
+}
+.rv-progress .on {
+  background: color-mix(in srgb, var(--hp-running) 40%, var(--hp-surface));
+}
+
+.rv-top {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.rv-name {
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+.rv-said {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.rv-said h3 {
+  font-weight: 400;
+}
+.rv-proof > .icon {
+  margin-top: 0.125rem;
+}
+.rv-proof {
+  font-size: inherit;
+}
+.rv-line {
+  display: block;
+}
+
+.rv-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.625rem;
+}
+.rv-head h2,
+.rv-head h3 {
+  font-size: 0.9375rem;
+}
+.rv-title {
+  font-size: 1rem;
+}
+.rv-title span {
+  margin-left: 0.25rem;
+  font-weight: 400;
+  color: var(--hp-text-subtle);
+}
+
+.rv-batch {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.rv-batch h3 {
+  font-weight: 400;
+}
+.rv-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--hp-border);
+  font-size: 0.8125rem;
+}
+.rv-facts li {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.card.rv-card {
+  padding: 0 1rem;
+}
+.rv-card li + li {
+  border-top: 1px solid var(--hp-border);
+}
+.rv-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.75rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.rv-row > .icon {
+  margin-top: 0.125rem;
+  color: var(--hp-text-subtle);
+}
+.rv-good > .icon:first-child,
+.rv-unchanged > .icon:first-child {
+  color: var(--hp-success-text);
+}
+.rv-row-title {
+  display: block;
+}
+.rv-sub {
+  padding-left: 1.875rem;
+}
+.rv-criterion-open {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--hp-link);
+  text-decoration: underline;
+}
+
+.rv-code > .btn {
+  width: 100%;
+}
+.rv-code h3 {
+  font-size: 1rem;
+}
+.rv-path {
+  color: var(--hp-text-subtle);
+  overflow-wrap: anywhere;
+}
+.rv-preview {
+  overflow-x: auto;
+  padding: 0.25rem 0;
+  border: 1px solid var(--hp-border);
+  border-radius: 0.625rem;
+  background: var(--hp-surface);
+  font-size: 0.75rem;
+}
+.rv-preview span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 0.625rem;
+  height: 1.7em;
+  line-height: 1.7;
+}
+.rv-files li {
+  padding: 0.375rem 0;
+  overflow-wrap: anywhere;
+}
+
+.rv-foot > * {
+  flex: 1 1 7.5rem;
+}
+.request .body > .foot > .meta {
+  font-size: 0.8125rem;
+}
+
+.rv-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.rv-leaving {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+}
+.rv-leaving li {
+  display: flex;
+  gap: 0.625rem;
+}
+.rv-leaving .icon {
+  margin-top: 0.125rem;
+  color: var(--hp-text-subtle);
+}
+.rv-send {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.rv-choices {
+  display: flex;
+  flex-direction: column;
+}
+.rv-choices button {
+  display: flex;
+  gap: 0.875rem;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0.625rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.rv-choices .icon {
+  margin-top: 0.125rem;
+}

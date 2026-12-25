@@ -7,6 +7,7 @@ use honeypot_core::{RequestId, TaskId};
 use crate::app::Shell;
 use crate::screens::code_changed::{self, Resend};
 use crate::screens::decision_queue;
+use crate::screens::review;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -43,6 +44,11 @@ fn is_gone(error: &ClientError) -> bool {
         }
         _ => false,
     }
+}
+
+/// An approval that would leave points open without a word about them.
+pub fn opens_points(error: &ClientError) -> bool {
+    matches!(error, ClientError::Api { code, .. } if code == "open_points")
 }
 
 /// `true` while an answer is on its way, or taken: no other can leave.
@@ -151,6 +157,10 @@ pub fn send_request(
                 return;
             };
             let resend = Resend::Answer { request, draft };
+            // What becomes of the open points is chosen in the review.
+            if opens_points(&error) && review::choose(shell, &key, window, cx) {
+                return;
+            }
             // The queue says it on the spot.
             if !code_changed::ask(shell, &key, &error, resend, words, window, cx)
                 && !decision_queue::shows(shell, &key)

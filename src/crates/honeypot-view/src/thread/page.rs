@@ -56,7 +56,7 @@ impl Page<'_> {
 }
 
 /// "Written by the concierge", "Corrected by you, at 10:52".
-pub(super) fn written_by(actor: &Actor, at: Timestamp, now: Timestamp) -> String {
+pub(crate) fn written_by(actor: &Actor, at: Timestamp, now: Timestamp) -> String {
     match actor {
         Actor::Human => trf("ui.logbook.by_you", &[("when", at_words(at, now))]),
         Actor::Concierge => tr("ui.logbook.by_concierge"),

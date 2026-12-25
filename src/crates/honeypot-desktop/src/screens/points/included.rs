@@ -4,8 +4,9 @@
 use gpui_kit::*;
 use honeypot_core::{PointPromise, TaskId};
 
-use super::{Draft, model, open, project_of};
+use super::{edit, model};
 use crate::app::Shell;
+use crate::screens::close_task::project_of;
 use crate::screens::description;
 use honeypot_client::board::BoardTask;
 use honeypot_ui::checkbox::checkbox;
@@ -25,41 +26,11 @@ pub fn included(shell: &Shell, task: &TaskId) -> Vec<u64> {
 }
 
 /// Ticks or unticks a point.
-pub(super) fn toggle(shell: &mut Shell, task: &TaskId, point: u64) {
+fn toggle(shell: &mut Shell, task: &TaskId, point: u64) {
     let excluded = shell.points.excluded.entry(task.clone()).or_default();
     if !excluded.remove(&point) {
         excluded.insert(point);
     }
-}
-
-/// Opens the panel on one point, to change it. Words being written there stay.
-pub fn edit(
-    shell: &mut Shell,
-    task: &TaskId,
-    point: u64,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) {
-    open(shell, Some(task.clone()), window, cx);
-    let found = shell.store.board_task(task).and_then(|t| {
-        let point = t.points.iter().find(|p| p.id == point)?;
-        Some((point.text.clone(), point.review))
-    });
-    let st = &mut shell.points;
-    let (Some((text, review)), Some(draft)) = (found, st.drafts.get_mut(task)) else {
-        return;
-    };
-    if st.target.as_ref() != Some(task) || !draft.text.trim().is_empty() || draft.replaces.is_some()
-    {
-        return;
-    }
-    *draft = Draft {
-        review,
-        replaces: Some(point),
-        ..Default::default()
-    };
-    st.text.set_value(text, window, cx);
-    st.text.focus(window, cx);
 }
 
 /// The points still to send, each with its box; `None` when there is none.
@@ -132,10 +103,12 @@ pub fn list(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<
             row.border_t_1().border_color(c(theme::BORDER))
         });
     }
-    let hint = if ticked.is_empty() {
-        tr("ui.points.included_none")
-    } else {
-        trn("ui.points.included", ticked.len())
+    // The promised ones are said apart: only the boxes are counted.
+    let promised = also.as_ref().map_or(0, |also| also.ids.len());
+    let hint = match ticked.len() - promised {
+        0 if promised > 0 => None,
+        0 => Some(tr("ui.points.included_none")),
+        n => Some(trn("ui.points.included", n)),
     };
     Some(
         div()
@@ -144,6 +117,6 @@ pub fn list(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<
             .gap_2()
             .children((free > 0).then_some(rows))
             .children(also.map(|also| muted(format!("{}. {}", also.title, also.text))))
-            .child(muted(hint)),
+            .children(hint.map(muted)),
     )
 }

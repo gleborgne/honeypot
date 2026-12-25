@@ -5,7 +5,7 @@ use honeypot_core::TaskId;
 
 use super::{NavTarget, Route, Shell};
 use crate::screens::{
-    agents, cockpit, concierge, decision_queue, global_settings, new_task, orchestrations,
+    agents, cockpit, concierge, decision_queue, global_settings, new_task, orchestrations, review,
     settings, thread,
 };
 use honeypot_ui::layers;
@@ -71,7 +71,10 @@ impl Shell {
     pub(super) fn enter_route(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.route.clone() {
             Route::Thread | Route::Cockpit => self.open_first_task(window, cx),
-            Route::Review(task) => self.review.load(&task, &mut self.store, window, cx),
+            Route::Review(task) => {
+                self.review.load(&task, &mut self.store, window, cx);
+                review::follow_guided(self, window, cx);
+            }
             Route::Orchestrations => orchestrations::load(self, window, cx),
             Route::Agents => agents::load(self, window, cx),
             Route::Settings => {

@@ -1,0 +1,284 @@
+//! Approving the review or asking for corrections: once what is written is with the service, and
+//! with a way on for everything it can refuse.
+
+use gpui_kit::*;
+use honeypot_core::{OpenChoice, RequestId, TaskId};
+
+use super::super::answers::pending_request;
+use super::{Next, change, reads, show_whole};
+use crate::app::{Route, Shell};
+use crate::screens::decision_queue;
+use crate::screens::decisions::sending;
+use crate::screens::points;
+use honeypot_client::*;
+use honeypot_ui::i18n::tr;
+use honeypot_view::review::{
+    After, Answering, Approval, Panel, Way, after_approval, after_corrections, approve,
+    corrections_panel,
+};
+
+/// A decision of the human.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Asked {
+    /// With what becomes of the points it leaves open.
+    Approve(Option<OpenChoice>),
+    Corrections,
+}
+
+/// "Approve", or its key.
+pub(in crate::screens::review) fn press_approve(
+    shell: &mut Shell,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    shell.review.pull(cx);
+    let Some(open) = ready(shell) else {
+        return;
+    };
+    let asks = open.review(shell, false).map(|review| approve(&review));
+    match asks {
+        Some(Approval::Ask(_)) => change(shell, cx, |open| {
+            open.refused = None;
+            open.writing.panel = Some(Panel::OpenPoints);
+        }),
+        Some(Approval::Send(_)) => ask(shell, Asked::Approve(None), window, cx),
+        None => {}
+    }
+}
+
+/// An approval given on the Board or in the list leaves points open: the human chooses what they
+/// become in the review. `false`: this request is not a review.
+pub fn choose(
+    shell: &mut Shell,
+    request: &str,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> bool {
+    let asked = shell.store.inbox.iter().find(|d| d.id.as_str() == request);
+    let Some(task) = asked.map(|asked| asked.task.clone()) else {
+        return false;
+    };
+    // Not a failure to say: the review says what is missing.
+    shell.decisions.forget_sent(request);
+    shell.go(Route::Review(task), window, cx);
+    shell.review.guided.choose = true;
+    reads::again(shell, None, window, cx);
+    true
+}
+
+/// "Request changes", or its key: opens the panel; the key pressed again sends.
+pub(in crate::screens::review) fn press_corrections(
+    shell: &mut Shell,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let Some(open) = ready(shell) else {
+        return;
+    };
+    if open.writing.panel == Some(Panel::Corrections) {
+        ask(shell, Asked::Corrections, window, cx);
+        return;
+    }
+    write_message(shell, window, cx);
+}
+
+fn write_message(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    change(shell, cx, |open| {
+        open.refused = None;
+        open.writing.panel = Some(Panel::Corrections);
+    });
+    let message = shell.review.guided.message.clone();
+    message.update(cx, |input, cx| input.focus(window, cx));
+}
+
+/// The review, when it can be answered now.
+fn ready(shell: &Shell) -> Option<&super::Guided> {
+    let open = shell.review.guided.open.as_ref()?;
+    let cut = shell.store.cut_for(&open.task).is_some();
+    (!cut && !shell.review.confirm_rollback && super::can_answer(shell, open)).then_some(open)
+}
+
+/// Sends a decision, once what is written and said is with the service.
+pub(super) fn ask(shell: &mut Shell, asked: Asked, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.review.keep_comment(cx);
+    shell.review.pull(cx);
+    cx.notify();
+    if ready(shell).is_none() {
+        return;
+    }
+    let Some(open) = shell.review.guided.open.as_mut() else {
+        return;
+    };
+    open.refused = None;
+    if open.writing.conflict().is_some() {
+        return;
+    }
+    if open.saving || open.writing.is_judging() {
+        open.held = Some(asked);
+        return;
+    }
+    send(shell, asked, window, cx);
+}
+
+/// The draft or an opinion is in: the decision that waited for it goes.
+pub(super) fn resume(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(open) = shell.review.guided.open.as_mut() else {
+        return;
+    };
+    if open.saving || open.writing.is_judging() {
+        return;
+    }
+    if let Some(asked) = open.held.take() {
+        ask(shell, asked, window, cx);
+    }
+}
+
+/// What the service answered.
+enum Taken {
+    Approved(Decided),
+    Corrections,
+}
+
+fn send(shell: &mut Shell, asked: Asked, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(open) = shell.review.guided.open.as_ref() else {
+        return;
+    };
+    let task = open.task.clone();
+    let (Some(review), Some(request)) = (open.review(shell, false), pending_request(shell, &task))
+    else {
+        return;
+    };
+    let (decision, words) = match asked {
+        Asked::Approve(choice) => (review.decision(choice), tr("ui.review.quick.approve")),
+        Asked::Corrections => {
+            let panel = corrections_panel(&review);
+            if !panel.can_send {
+                write_message(shell, window, cx);
+                return;
+            }
+            let message = open.writing.message.trim();
+            let words = match message.is_empty() {
+                true => panel.title,
+                false => message.to_owned(),
+            };
+            (review.decision(None), words.into())
+        }
+    };
+    if !sending::start(shell, request.as_str(), words) {
+        return;
+    }
+    change(shell, cx, |open| open.sending = true);
+    let (of, id) = (task.clone(), request.clone());
+    reads::run(
+        shell,
+        &task.clone(),
+        window,
+        cx,
+        move |client| match asked {
+            Asked::Approve(_) => client.approve_review(&id, &decision).map(Taken::Approved),
+            Asked::Corrections => client
+                .ask_corrections(&of, &id, None, &decision)
+                .map(|()| Taken::Corrections),
+        },
+        move |shell, result, window, cx| {
+            answered(shell, &task, &request, asked, result, window, cx)
+        },
+    );
+}
+
+fn answered(
+    shell: &mut Shell,
+    task: &TaskId,
+    request: &RequestId,
+    asked: Asked,
+    result: ClientResult<Taken>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    if let Some(guided) = shell.review.guided.of(task) {
+        guided.sending = false;
+    }
+    let taken = match result {
+        Ok(taken) => taken,
+        Err(error) => {
+            sending::finish(shell, request.as_str(), Some(&error), window, cx);
+            if let Some(guided) = shell.review.guided.of(task) {
+                guided.writing.refused(&error);
+                guided.refused = Some((asked, error));
+            }
+            return;
+        }
+    };
+    // Said from what was decided, before anything is read again.
+
+    let after = after(shell, task, &taken);
+    let ours = decision_queue::holds(shell, request.as_str());
+    sending::finish(shell, request.as_str(), None, window, cx);
+    if let Some(guided) = shell.review.guided.of(task) {
+        guided.writing.sent();
+    }
+    shell.review.forget(task, window, cx);
+    if shell.route == Route::Review(task.clone()) {
+        if ours {
+            shell.review.from = None;
+            shell.go(Route::Decisions, window, cx);
+        } else {
+            shell.open_task(task, window, cx);
+        }
+    }
+    if let Some(After { text, opens, .. }) = after {
+        points::say(shell, task, text, opens, window, cx);
+    }
+}
+
+fn after(shell: &Shell, task: &TaskId, taken: &Taken) -> Option<After> {
+    let state = &shell.review.guided;
+    let open = state.open.as_ref().filter(|open| &open.task == task);
+    let review = open
+        .or_else(|| state.left.get(task))?
+        .review(shell, false)?;
+    Some(match taken {
+        Taken::Approved(decided) => after_approval(&review, decided),
+        Taken::Corrections => after_corrections(&review),
+    })
+}
+
+/// A button of a refusal. `of`: what was refused.
+pub(super) fn go(
+    shell: &mut Shell,
+    way: Way,
+    of: Answering,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    cx.notify();
+    let refused = match shell.review.guided.open.as_mut() {
+        // Kept to send again: it says which answer.
+        Some(open) if of != Answering::Diff && way != Way::SendAnyway => open.refused.take(),
+        _ => None,
+    };
+    match way {
+        Way::Choose => reads::again(shell, Some(Next::Choose), window, cx),
+        Way::TakeOther => reads::again(shell, Some(Next::TakeOther), window, cx),
+        Way::KeepMine => reads::again(shell, Some(Next::KeepMine), window, cx),
+        Way::Look => reads::again(shell, Some(Next::Look), window, cx),
+        Way::SendAnyway => reads::again(shell, Some(Next::SendAnyway), window, cx),
+        Way::WholeCode => show_whole(shell, true, cx),
+        Way::Leave => {
+            if let Some(task) = shell.review.task.clone() {
+                shell.open_task(&task, window, cx);
+            }
+        }
+        Way::Write => write_message(shell, window, cx),
+        Way::Retry if of == Answering::Diff => change(shell, cx, |open| {
+            open.diffs.retain(|(_, read)| !matches!(read, Some(Err(_))));
+            open.shown = None;
+        }),
+        Way::Retry => {
+            if let Some((asked, _)) = refused {
+                ask(shell, asked, window, cx);
+            }
+        }
+        Way::Close => {}
+    }
+}

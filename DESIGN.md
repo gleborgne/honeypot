@@ -103,24 +103,61 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
 - The keyboard stays in the field. Up and Down move the chosen line (`surface_muted`), Enter opens it.
 - `>` lists actions instead. The first line is never one that approves.
 
-## Adding points
+## Points
 
-- The list-plus icon opens a task search from anywhere. Include drafts and finished tasks across
-  project filters. Exclude closed tasks. Rank the last destination and the pinned task first.
-- The Board, Thread and hover card open the same editor directly. Keep the hover card open while
-  moving onto its action. Selecting a destination preserves the page and the current task.
-- Save Markdown and screenshots as an addition or review feedback. “Keep open” docks the editor
-  on the right, with a fixed destination until the person changes it. Saving starts no work.
-- Preview selected points before sending them. A launch includes them in its own instructions.
-  A review includes the general message and comments on the diff. Submitted points stay visible.
-- The request on the first page of a task lists its points, without a click: a sign and a word say
-  where each one is (to do, sent, in progress, done, left out), as the agents go. A handled point is
-  one line, with what the agent said about it; a click shows it whole. A point still to do shows its
-  text and its pictures, and can be changed.
+A point is a numbered remark the human leaves on a task. Its number never changes. "Handled" means
+checked or dropped by the human: an agent saying "done" only moves it to **To review**.
+
+- **The tab Points** of a task is the one place where they are listed. Title, "2 handled out of 9", "Add a
+  point". Then groups, always in this order, an empty one left out: to review, to resume, sent, in
+  progress, available, for me. Each has its count and one short line that says what it means. The
+  handled ones are one folded line at the end.
+- **A row**: sign or box, number, text on one line, then in `text-muted` what the agent said or the note
+  of the human, then the place. At the right, words for what is asked now ("It is good", "Do again", "Take back",
+  "Share"), a pencil, and "…" for the rest (move, drop, delete). Only what can be sent has a box.
+- **A place** (lines of a file, passage of a document, message, terminal, picture) is a link that opens it there.
+- **An open point** shows its rounds, oldest first: what was asked, what the agent answered, the proof, the
+  verdict. From 1700 px the open point stays in a column at the right of the list; under that, it unfolds
+  under its row.
+- **The band** at the bottom exists only while something is ticked: the count, the numbers, what will happen,
+  and one dark button whose words follow the route ("Send to Dev", "Launch with 2 points"). The arrow beside
+  it gives the other ways: next batch, with my review, new task. A promised point says when it leaves, with
+  "Cancel"; the launch panel and the review say it again under **Also leaving**.
+- **Redo** and **drop** open under the row, never in a dialog. Redo asks for a note and takes pictures; the
+  reason of a drop is optional.
+- **A notice** at the bottom says what was done, with **Undo** for a few seconds. One at a time. A deleted
+  private point only leaves the disk when that time is over.
+- **Private points** have a lock and no number. No agent sees them until "Share".
+
+### Quick note
+
+- Alt+N, or the list-plus icon, from anywhere. It opens near the pointer when there is a place, else in the
+  middle, with the keyboard in the field. Enter saves, Shift+Enter breaks the line, Esc closes. A
+  click beside it closes it only while it is empty. Saving starts no agent, and the note says so.
+- The place is filled from what is selected: lines in the changes, passage of a document, text of a message,
+  text of a terminal. "Remove the place" takes it off. A pasted picture is added to the point.
+- The task is the one on screen, and can be changed: this drops the place. With no task on screen, the
+  search of tasks comes first, drafts and finished ones included, closed ones not.
+
+### From anywhere
+
+- One shortcut works outside HoneyPot, hidden in the tray included. It is off until the human records keys
+  in Keyboard shortcuts, under the shortcuts of the app: at least two modifiers or a function key, never
+  Alt+N. Keys that another program has, or that type a character (AltGr), are refused and the old ones stay.
+  `--quiet` and `--mock` ask no key of the computer. Linux says that it cannot.
+- It opens a small window of its own (540px, a fifth down the screen in front, above the rest): the task
+  opened last, changeable with the search of tasks, the text, who reads it, Enter. No pictures and no
+  dictation there.
+- It takes the keyboard because the keys were pressed, and gives it back to the program that had it.
+  Enter notes, says so, and closes; Escape closes and keeps the text for next time. When the service
+  refuses or is away, the text stays and the reason is under it.
 
 ## Board
 
 - One list of all tasks. The title says it in words: "4 tasks in progress, 2 wait for you".
+- **"7 points to review"** is a filter above the groups, there only when a point waits. It turns the Board into
+  the points themselves, by task, with "It is good" and "Do again" on each. At the last one the Board comes back and
+  the notice says "Everything is reviewed".
 - **"Since your last visit"** is one band above the groups. First what is new (decisions, finished
   tasks, documents), then, after a rule, what stays there until it is dealt with (going in circles,
   points to review, forgotten points). A count at zero is left out; with nothing at all, one
@@ -185,6 +222,8 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   - **Keyboard**: Up and Down go from line to line, Enter opens the task, Space its preview, Esc
     closes it. The line chosen by the keyboard or the pointer shows its two answers or its icons.
   - "Work through N tasks" stays a light button here: the lines lead, not the button.
+  - Only the lines in view are drawn, so that 120 tasks scroll as well as 40. All plain lines have the same
+    height. `--screen board-list-120 --frames <file>` measures the frames of a scroll.
   - The words, the counts and the filters are in `honeypot_view::board::list`; the phone and the task
     bar call the same functions.
 - **Several machines**: each has its own mark of the visit. The band names the machine only when there
@@ -493,7 +532,40 @@ the wheel moves the page.
   it is copied, in the language chosen for it: what changes, what is left, the checks.
 - Beside it, what the text holds, and what it never holds (the conversation, the private notes). When
   the small model does not answer, HoneyPot makes the text alone and says so.
+- Each language has its own text, kept while nothing new happens in the task: choosing one costs a call
+  only the first time. **Write again** always makes a new call. The text on screen stays until the new
+  one is there, and stays when the call fails; a line says so, with "Try again".
 - The rules are in `honeypot_view::pull_request`.
+
+## Guided review
+
+The review of the code of a run. It goes through the requests of the human, not through the files. Plan
+reviews, the other decisions, and a service too old to give the guide keep the screen of "Review", below.
+
+- **The left column** (a third of the window, 380 to 520 px), in this order: the summary of the batch (its text, who
+  wrote it, files, tests, the opinion of the reviewer with a link to read it whole), **Your requests** with "2 of 4
+  looked at", then **The rest of the code** by kind of file. The bottom never scrolls: one line that says what is left,
+  then the decisions.
+- **A request** is one row: state icon, number, words, state in `text-muted`. The open one has a black bar at
+  its left, its last round (what was asked, what the agent answered, the proof), and its two answers, "It is good"
+  and "Do again". Do again opens the note of the points under the row. A second review shows only what was sent
+  back last time, and what the agent did since.
+- **The code at the right** is the code of the open request: "Point 14, 2 files changed during this point".
+  **This point / All the code** switches to the whole changes, with the file list. A click on a line opens
+  a comment, in both. When the code also holds the work of other points, or was changed by hand, or is
+  gone, one line above it says so. Moving to another request keeps the code on screen until the new one is there.
+- **One dark button at a time.** "It is good" while requests are left, then the decision: "Request changes"
+  as soon as one correction would leave, else "Approve".
+- **Request changes** and **Approve** open a panel in place of the bottom, never a dialog. The first has the
+  message and the list of what leaves with it. The second shows only when requests are still open, and gives three choices:
+  approve and make a follow-up task, send them back, approve anyway.
+- **After a decision**, the human goes to the task, or back to the decision queue when they came from it, and a notice says what happened, with the
+  link to the follow-up task when there is one.
+- **"…"** has "Copy as PR description" and "Reject and go back to the checkpoint", which asks first.
+- **Keys**: Up and Down move, `V` it is good, `X` do again, `R` request changes, `A` approve. Escape closes the
+  note, then the panel, and only then leaves.
+- A quick approval from the Board or the decision queue that finds open requests opens this screen on the three choices.
+- The words and the rules are in `honeypot_view::review`; the drawing is in `screens/review/guided/`.
 
 ## Review
 
@@ -568,7 +640,8 @@ the wheel moves the page.
 | New task | One box, launch now or keep for later | `NouvelleTache.dc.html` (older form) |
 | Prepare | A task never launched | none |
 | Technical details | Steps, agent lanes, log, diff, checkpoints | `Main.dc.html` |
-| Human review | Diff + artifacts, approve or reject with comments | `Relecture.dc.html` |
+| Guided review | The requests one by one with their code, then approve or request changes | none |
+| Review of a plan, other decisions | Diff + artifacts, approve or reject with comments | `Relecture.dc.html` |
 | Configuration: chats | Free chats | `Chat.dc.html` |
 | Configuration: orchestrations | Browse and edit orchestrations | `Orchestrations.dc.html` |
 | Configuration: projects | List of the projects, then one project: only what is its own (name, limit, repos, instructions, its own agents, permissions learned for it), with a back arrow to the list | `Projet.dc.html` |
@@ -738,7 +811,7 @@ The values of HoneyPot's own themes; an imported one may change them.
 - **App shortcuts** live in Configuration → Keyboard shortcuts. Each can be reassigned or
   disabled. Defaults are Ctrl+N for a new task, Ctrl+1 … Ctrl+4 for navigation, Ctrl+K for the
   palette and Alt+D to dictate (a terminal that has the keyboard keeps both), Alt+N for point
-  capture and Ctrl+Enter to save in the point editor. Use Cmd for Ctrl on macOS. Esc closes
+  capture. One more, off by default, works from any program (Points → From anywhere). Use Cmd for Ctrl on macOS. Esc closes
   the top dialog. Text editing and screen-specific commands keep their local bindings.
 - **What covers the page** (dialog, confirmation, drawer with a scrim, picture enlarged) is a layer,
   made with `components::modal` or, for another place or shape, `layers::over`. Never a scrim by
@@ -784,7 +857,7 @@ The values of HoneyPot's own themes; an imported one may change them.
   row. Destructive actions keep their confirmation dialog.
 - **Same icon, same meaning.** Clock with an arrow: since the last visit. Crossed turning arrows: goes
   in circles. Checked list: points. Dashed circle: forgotten points. Double check: all seen. Crossed
-  cloud: no answer. Pin and crossed pin: keep and release a preview.
+  cloud: no answer. Pin and crossed pin: keep and release a preview. Flask: test files.
 - **Leading icons.** Only where they help scanning: decision and step kinds, tool chips, file
   rows, section headings of side panels, criteria states. Not on every label.
 

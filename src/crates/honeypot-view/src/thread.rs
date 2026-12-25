@@ -46,9 +46,10 @@ pub use logbook::{
     BatchCard, BatchFact, CardRow, ConfirmRedo, CurrentBatch, Folded, IndexLine, LogbookView,
     Opens, Part, RowLine, Tools, logbook,
 };
+pub(crate) use logbook::{batch_facts, row as card_row};
 pub use logbook_edit::{Kept, NoteDraft, NoteFault, NotePart};
 pub use page::Page;
-pub(crate) use page::listed;
+pub(crate) use page::{listed, written_by};
 pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments};
 pub use pulse::{Doing, Facts, at_work, tracking};

@@ -146,6 +146,7 @@ export const permission: RequestView = {
   result: null,
   plan: null,
   hand_edits: null,
+  guided: false,
   choices: [
     choice('deny', 'Deny'),
     choice('allow', 'Allow', {
@@ -164,6 +165,7 @@ export const question: RequestView = {
   result: null,
   plan: null,
   hand_edits: null,
+  guided: false,
   choices: [choice('reply', 'Send the answer', { primary: true, needs_text: true })],
 };
 
@@ -187,6 +189,7 @@ export const review: RequestView = {
   result: null,
   plan: null,
   hand_edits: null,
+  guided: false,
   choices: [choice('request_changes', 'Ask for changes', { needs_text: true }), choice('approve', 'Approve', { primary: true })],
 };
 
@@ -199,6 +202,7 @@ export const plan: RequestView = {
   result: null,
   plan: { title: 'Plan', steps: ['Write the page'], criteria: ['It loads fast'] },
   hand_edits: null,
+  guided: false,
   choices: [choice('approve', 'Approve', { primary: true })],
 };
 

@@ -1,0 +1,171 @@
+//! The guided review as a whole: what everything on it says, then its two columns.
+
+use std::time::Duration;
+
+use gpui_kit::*;
+
+use super::super::go_back;
+use super::{Guided, answering, can_answer, code_pane, column, drafts, foot, panels};
+use crate::app::{Route, Shell};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
+use honeypot_ui::layout;
+use honeypot_ui::theme::{self, c};
+use honeypot_view::review::{
+    self as view, CodeBlock, Column, CorrectionsPanel, Foot, OpenPointsPanel, OpenRequest, Panel,
+    Refusal,
+};
+
+/// Below this width the words are the short ones.
+const NARROW: f32 = 1100.;
+/// Below this one the code is under the requests.
+const ONE_COLUMN: f32 = 900.;
+
+/// Everything the screen says, worked out once for a draw.
+pub(super) struct Shown {
+    pub column: Column,
+    pub request: Option<OpenRequest>,
+    pub foot: Foot,
+    pub corrections: Option<CorrectionsPanel>,
+    pub open_points: Option<OpenPointsPanel>,
+    pub code: Option<CodeBlock>,
+    /// The service refused the last decision.
+    pub refusal: Option<(view::Answering, Refusal)>,
+    pub can_answer: bool,
+    /// A panel took the place of the buttons of the bottom.
+    pub panel: Option<Panel>,
+    pub cut: bool,
+}
+
+impl Shown {
+    fn of(shell: &Shell, open: &Guided, narrow: bool) -> Option<Self> {
+        let review = open.review(shell, narrow)?;
+        let panel = open.writing.panel;
+        let corrections =
+            (panel == Some(Panel::Corrections)).then(|| view::corrections_panel(&review));
+        let asks = panel == Some(Panel::OpenPoints);
+        let open_points = asks.then(|| view::open_points_panel(&review)).flatten();
+        let refusal = open.refused.as_ref().map(|(asked, error)| {
+            let of = answering(*asked);
+            (of, view::refusal(&review, of, error))
+        });
+        Some(Self {
+            column: view::column(&review),
+            request: view::open_request(&review),
+            foot: view::foot(&review),
+            panel: panel.filter(|_| corrections.is_some() || open_points.is_some()),
+            corrections,
+            open_points,
+            code: view::code(&review),
+            refusal,
+            can_answer: can_answer(shell, open),
+            cut: shell.store.cut_for(&open.task).is_some(),
+        })
+    }
+}
+
+/// The two columns. `None`: the task is no longer known.
+pub(in crate::screens::review) fn render(
+    shell: &mut Shell,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
+    drafts::keep(shell, window, cx);
+    let width = layout::viewport_width(window);
+    let narrow = width < NARROW;
+    let open = shell.review.guided.open.as_ref()?;
+    let shown = Shown::of(shell, open, narrow)?;
+    let single = width < ONE_COLUMN;
+    let left = match single {
+        true => width,
+        false => layout::clamp_width(width, 380., 32., 520.),
+    };
+    let requests = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w(px(left))
+        .min_h_0()
+        .border_color(c(theme::BORDER))
+        .bg(c(theme::BG))
+        .child(column::render(shell, &shown, window, cx))
+        .child(match &shown.panel {
+            Some(_) => panels::render(shell, &shown, cx),
+            None => foot::render(shell, &shown, cx),
+        });
+    let room = if single { width } else { width - left };
+    let code = code_pane::render(shell, &shown, room, window, cx);
+    Some(if single {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(requests.h(relative(0.6)).border_b_1())
+            .child(code)
+    } else {
+        div()
+            .size_full()
+            .flex()
+            .child(requests.h_full().border_r_1())
+            .child(code)
+    })
+}
+
+/// The box that goes back to where the human came from.
+pub(super) fn back(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let label = match shell.review.from {
+        Some(Route::Decisions) => "ui.queue.back",
+        _ => "ui.review.back",
+    };
+    let back = square_button(
+        "review-back",
+        AppIcon::Back,
+        vec![tr(label)],
+        SquareKind::Outline,
+    );
+    card_square(back).on_click(cx.listener(|this, _, window, cx| go_back(this, window, cx)))
+}
+
+/// Before the first reading: the title that is known, and a loader when it lasts.
+pub(in crate::screens::review) fn waiting(
+    shell: &Shell,
+    title: &str,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let loader = div().child(spinner("review-wait")).with_animation(
+        "review-wait-late",
+        Animation::new(Duration::from_millis(600)),
+        |loader, done| loader.opacity(if done < 0.7 { 0. } else { 1. }),
+    );
+    div()
+        .size_full()
+        .bg(c(theme::BG))
+        .p_5()
+        .flex()
+        .items_start()
+        .gap_3()
+        .child(back(shell, cx))
+        .child(div().pt(px(6.)).child(title_text(title)))
+        .child(
+            div()
+                .pt(px(10.))
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(loader),
+        )
+}
+
+pub(super) fn title_text(text: &str) -> Div {
+    div()
+        .text_size(theme::text_title())
+        .line_height(relative(1.35))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text.to_owned())
+}
+
+/// Words that say more, small and quiet.
+pub(super) fn small_words(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(theme::text_meta())
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(text.into())
+}

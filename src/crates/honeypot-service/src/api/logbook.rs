@@ -204,8 +204,9 @@ async fn split_points(
 async fn pull_request_text(
     State(state): State<AppState>,
     Path(task): Path<String>,
+    ApiJson(wanted): ApiJson<pull_request::Wanted>,
 ) -> ApiResult<Json<pull_request::PullRequestText>> {
     Ok(Json(
-        pull_request::write(&state.core, &task_id(task)).await?,
+        pull_request::write(&state.core, &task_id(task), wanted).await?,
     ))
 }

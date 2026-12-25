@@ -9,6 +9,8 @@ use honeypot_i18n::{tr, trf, trn};
 use super::phone::finished_yesterday;
 use super::{Board, Filter, Group, Row, Say, Scene, files_text, is_new, measure, sentence};
 
+pub mod in_view;
+
 /// The page is too narrow for the bar and the button that opens the task.
 const WIDE_FROM: f32 = 1100.;
 

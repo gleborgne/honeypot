@@ -460,6 +460,14 @@ pub(super) fn ui_edited(tree: &Tree) -> Tree {
     work
 }
 
+/// The e-mails of the task whose points are in every state: one is on lines 42 and 43.
+pub(super) fn mails() -> Tree {
+    let mut tree = small();
+    let layout = Body::Text(include_str!("layout.html"));
+    tree.insert("src/mails/layout.html", layout);
+    tree
+}
+
 /// The files of any other demo repository.
 pub(super) fn small() -> Tree {
     BTreeMap::from([

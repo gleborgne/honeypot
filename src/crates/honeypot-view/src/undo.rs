@@ -30,6 +30,11 @@ impl<T> Undo<T> {
         self.last.as_ref().map(|(what, _)| what)
     }
 
+    /// The same, to say more about it.
+    pub fn current_mut(&mut self) -> Option<&mut T> {
+        self.last.as_mut().map(|(what, _)| what)
+    }
+
     /// The gesture whose time is over: carry it out.
     #[must_use]
     pub fn due(&mut self, now: Instant) -> Option<T> {

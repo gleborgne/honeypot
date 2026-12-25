@@ -30,7 +30,7 @@ pub fn private_word() -> String {
 
 pub fn state_icon(state: PointState) -> AppIcon {
     match state {
-        PointState::ToCheck => AppIcon::CircleCheck,
+        PointState::ToCheck => AppIcon::Asking,
         PointState::ToResume => AppIcon::Relaunch,
         PointState::Sent => AppIcon::Send,
         PointState::Doing => AppIcon::Doing,
@@ -87,7 +87,7 @@ pub(super) fn said(head: String, what: String) -> String {
     trf("ui.points.said", &[("head", head), ("what", what)])
 }
 
-pub(super) fn who(task: &BoardTask, actor: &Actor) -> String {
+pub(crate) fn who(task: &BoardTask, actor: &Actor) -> String {
     match actor {
         Actor::Human => tr("ui.thread.you"),
         Actor::Concierge => tr("ui.thread.concierge"),
@@ -110,13 +110,13 @@ pub(super) fn some_agent(task: &BoardTask, round: Option<&PointRound>) -> String
 }
 
 /// The numbers the human knows, for the points of these ids: "13 and 15".
-pub(super) fn numbers(points: &[&PointView]) -> String {
+pub(crate) fn numbers(points: &[&PointView]) -> String {
     let numbers: Vec<String> = points.iter().map(|p| p.number.to_string()).collect();
     crate::thread::listed(&numbers)
 }
 
 /// A text with something to read in it.
-pub(super) fn worded(text: Option<&str>) -> Option<&str> {
+pub(crate) fn worded(text: Option<&str>) -> Option<&str> {
     text.map(str::trim).filter(|text| !text.is_empty())
 }
 

@@ -19,6 +19,7 @@ mod pc;
 mod point_routes;
 pub mod private_file;
 mod refusal;
+mod review_routes;
 mod routes;
 pub mod secret;
 mod theme_css;

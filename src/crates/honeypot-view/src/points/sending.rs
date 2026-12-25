@@ -11,7 +11,7 @@ use honeypot_i18n::{tr, trf, trn};
 
 use super::gestures::{Done, UndoWords, Undoing};
 use super::words::numbers;
-use crate::board::full_stop;
+use crate::board::{agent_name, full_stop};
 use crate::style::AppIcon;
 
 /// The points the human may give to an agent.
@@ -119,7 +119,7 @@ pub fn band(task: &BoardTask, checked: &HashSet<u64>, route: Option<&PointsRoute
         choices.remove(0);
         choices.swap(0, 1);
     }
-    let who = route.map(|route| route.to.label.clone());
+    let who = route.map(reader);
     Some(Band {
         ids: points.iter().map(|p| p.id).collect(),
         count: trn("ui.points.band.count", count),
@@ -142,6 +142,13 @@ pub fn band(task: &BoardTask, checked: &HashSet<u64>, route: Option<&PointsRoute
         other: tr("ui.points.band.other"),
         choices,
     })
+}
+
+/// "Dev". An agent without a label of its own comes under the name of its file: "dev", "dev-1".
+fn reader(route: &PointsRoute) -> String {
+    let label = route.to.label.trim();
+    let written = label.contains(' ') || label.starts_with(char::is_uppercase);
+    agent_name(written.then_some(label), &route.to.agent.agent)
 }
 
 fn now_way(route: Option<&PointsRoute>) -> Way {
@@ -173,7 +180,7 @@ fn gets(task: &BoardTask, count: usize, route: Option<&PointsRoute>) -> String {
         When::Now if idle => "ui.points.gets.at_once",
         When::Now => "ui.points.gets.action",
     };
-    let who = route.to.label.clone();
+    let who = reader(route);
     trf(key, &[("n", count.to_string()), ("who", who)])
 }
 
@@ -191,13 +198,13 @@ fn choices(count: usize, gets: &str, route: Option<&PointsRoute>) -> Vec<Choice>
         },
         Choice {
             way: Way::Promise(PointPromise::NextBatch),
-            icon: AppIcon::Later,
+            icon: AppIcon::NextBatch,
             label: tr("ui.points.choice.next"),
             detail: trn("ui.points.choice.next.detail", count),
         },
         Choice {
             way: Way::Promise(PointPromise::Review),
-            icon: AppIcon::Chat,
+            icon: AppIcon::InReview,
             label: tr("ui.points.choice.review"),
             detail: trn("ui.points.choice.review.detail", count),
         },
@@ -214,7 +221,7 @@ fn choices(count: usize, gets: &str, route: Option<&PointsRoute>) -> Vec<Choice>
 /// that gets them in the middle of its turn may read them at any moment.
 pub fn sent(ids: &[u64], route: &PointsRoute) -> Done {
     let n = ids.len();
-    let args = [("n", n.to_string()), ("who", route.to.label.clone())];
+    let args = [("n", n.to_string()), ("who", reader(route))];
     let undo = (route.when == When::EndOfTurn).then(|| {
         let undone = trn("ui.points.sent.undone", n);
         UndoWords::new(Undoing::TakeBack(ids.to_vec()), undone)

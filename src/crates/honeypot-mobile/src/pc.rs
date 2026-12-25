@@ -11,23 +11,24 @@ use honeypot_client::board::{
 };
 use honeypot_client::concierge::ConciergeView;
 use honeypot_client::logbook::{Logbook, WhatHappened};
-use honeypot_client::points::{Judgement, NewPoint, PointEdit, PointsRoute};
+use honeypot_client::points::{DraftSaved, Judgement, NewPoint, PointEdit, PointsRoute};
 use honeypot_client::results::{
     DocumentVersion, Made, QuestionReply, Reacted, Reaction, TaskQuestion, TaskResult,
 };
 use honeypot_client::{
     AgentDetail, AgentSession, AnswerRequest, AttachmentSource, ChatActivity, ChatDetail,
-    ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters, Decision,
-    DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion, MessageDelivery,
-    NewChat, OutgoingMessage, ProjectSummary, RemoteClient, ReviewCode, ReviewView, TaskCard,
-    TaskFields, TaskPlace, UploadedAttachment,
+    ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters, Decided,
+    Decision, DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion,
+    MessageDelivery, NewChat, OutgoingMessage, ProjectSummary, RemoteClient, ReviewCode,
+    ReviewDecision, ReviewView, TaskCard, TaskFields, TaskPlace, UploadedAttachment,
 };
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
 use honeypot_core::document::AgentRef;
 use honeypot_core::projection::{PointView, ResultTarget};
+use honeypot_core::review_guide::{RequestCode, ReviewGuide};
 use honeypot_core::{
-    ChatId, ExecutionId, PointPlace, PointPromise, PrivatePoint, ProjectId, RequestId, TaskId,
-    Visit,
+    ChatId, ExecutionId, PointPlace, PointPromise, PrivatePoint, ProjectId, RequestId, ReviewDraft,
+    TaskId, Visit,
 };
 use jiff::Timestamp;
 
@@ -135,6 +136,9 @@ reads! {
     fn result(target: &ResultTarget) -> TaskResult;
     fn review(task: &TaskId) -> ReviewView;
     fn review_code(execution: &ExecutionId) -> ReviewCode;
+    fn review_draft(task: &TaskId) -> ReviewDraft;
+    fn review_guide(execution: &ExecutionId, request: Option<&RequestId>) -> ReviewGuide;
+    fn request_diff(execution: &ExecutionId, code: &RequestCode) -> DiffData;
     fn run(task: &TaskId) -> Option<ExecutionView>;
     fn sessions(execution: &ExecutionId) -> Vec<AgentSession>;
     fn task_agents(task: &TaskId) -> Vec<RunAgents>;
@@ -154,6 +158,14 @@ writes! {
         task: &TaskId, document: &str, question: &str, reply: &QuestionReply
     ) -> DocumentDetail;
     fn answer_from(device: &DeviceRef, request: &RequestId, answer: AnswerRequest) -> ();
+    fn approve_review_from(
+        device: &DeviceRef, request: &RequestId, decision: &ReviewDecision
+    ) -> Decided;
+    fn ask_corrections_from(
+        device: &DeviceRef, task: &TaskId, request: &RequestId, points: Option<&[u64]>,
+        decision: &ReviewDecision
+    ) -> ();
+    fn save_review_draft(task: &TaskId, draft: &ReviewDraft) -> DraftSaved;
     fn cancel_execution(execution: &ExecutionId) -> ();
     fn control(execution: &ExecutionId, action: ControlAction) -> ();
     fn create_chat(project: &ProjectId, options: NewChat) -> ChatId;
@@ -331,6 +343,17 @@ mod tests {
             pc.add_task(new_task()).err(),
             pc.answer_chat_from(&pc.device, &chat, &request, true).err(),
             pc.answer_from(&pc.device, &request, allow()).err(),
+            pc.approve_review_from(&pc.device, &request, &ReviewDecision::default())
+                .err(),
+            pc.ask_corrections_from(
+                &pc.device,
+                &task,
+                &request,
+                None,
+                &ReviewDecision::default(),
+            )
+            .err(),
+            pc.save_review_draft(&task, &ReviewDraft::default()).err(),
             pc.answer_question(&task, "d", "q", &reply).err(),
             pc.explain_versions(&task, "d", 1, 2).err(),
             pc.mark_read(&task, "d", 1).err(),

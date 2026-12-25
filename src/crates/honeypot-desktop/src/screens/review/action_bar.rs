@@ -6,6 +6,7 @@ use gpui_kit::*;
 use super::answers::{ask_changes, decide, roll_back, verdict_rule};
 use super::hand_edits;
 use crate::app::Shell;
+use crate::screens::points;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -14,11 +15,56 @@ use honeypot_view::review_comments::sent_with_text;
 use honeypot_view::viewmodel;
 
 /// The tooltip of a decision button: what it does, then its key.
-fn button_tip(hint: &str, key: &str) -> Vec<SharedString> {
+pub(super) fn button_tip(hint: &str, key: &str) -> Vec<SharedString> {
     vec![
         SharedString::from(hint.to_owned()),
         trf("ui.shortcut.key", &[("key", key.to_owned())]),
     ]
+}
+
+/// Rolling back asks for a second click and says what is lost.
+pub(super) fn rollback_confirmation(
+    shell: &Shell,
+    review: &ReviewView,
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
+    let save = review.rollback.as_ref();
+    let save = save.filter(|_| shell.review.confirm_rollback)?;
+    let confirm = button(
+        "review-rollback-confirm",
+        tr("ui.review.rollback_confirm"),
+        BtnKind::Danger,
+    )
+    .on_click(cx.listener(|this, _, window, cx| roll_back(this, window, cx)));
+    let keep = button(
+        "review-rollback-keep",
+        tr("ui.review.rollback_keep"),
+        BtnKind::Ghost,
+    )
+    .on_click(cx.listener(|this, _, _, cx| {
+        this.review.confirm_rollback = false;
+        cx.notify();
+    }));
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr("ui.review.rollback_title")),
+            )
+            .child(muted(trf(
+                "ui.review.rollback_body",
+                &[
+                    ("label", viewmodel::checkpoint_label(&save.label)),
+                    ("age", viewmodel::format_age(save.minutes_ago)),
+                ],
+            )))
+            .children(hand_edits::set_aside(&review.code))
+            .child(div().flex().flex_wrap().gap_2().child(confirm).child(keep)),
+    )
 }
 
 /// The decisions, pinned under the left column so they never scroll away.
@@ -50,47 +96,8 @@ pub(super) fn action_bar(
     if !can_answer {
         return bar.child(muted(tr("ui.review.already_answered")));
     }
-    // Rolling back asks for a second click and says what is lost.
-    if let (Some(save), true) = (&review.rollback, shell.review.confirm_rollback) {
-        return bar
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("ui.review.rollback_title")),
-            )
-            .child(muted(trf(
-                "ui.review.rollback_body",
-                &[
-                    ("label", viewmodel::checkpoint_label(&save.label)),
-                    ("age", viewmodel::format_age(save.minutes_ago)),
-                ],
-            )))
-            .children(hand_edits::set_aside(&review.code))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        button(
-                            "review-rollback-confirm",
-                            tr("ui.review.rollback_confirm"),
-                            BtnKind::Danger,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| roll_back(this, window, cx))),
-                    )
-                    .child(
-                        button(
-                            "review-rollback-keep",
-                            tr("ui.review.rollback_keep"),
-                            BtnKind::Ghost,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.review.confirm_rollback = false;
-                            cx.notify();
-                        })),
-                    ),
-            );
+    if let Some(asks) = rollback_confirmation(shell, review, cx) {
+        return bar.child(asks);
     }
     if let Some(answer) = &shell.review.fresh {
         return hand_edits::fresh_look(&review.code, answer, bar, window, cx);
@@ -144,6 +151,7 @@ pub(super) fn action_bar(
                     ),
             );
     }
+    bar = bar.children(points::leaving(shell, &review.task));
     if shell.review.asking_changes {
         return bar
             .child(section_label(tr("ui.review.message")))

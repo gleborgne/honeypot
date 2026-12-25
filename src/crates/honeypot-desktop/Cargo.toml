@@ -65,6 +65,21 @@ qrcode = { version = "=0.15.0", default-features = false, features = ["std"] }
 # Also turns a pasted Windows screenshot (BMP) into a PNG before it is uploaded.
 image = { version = "=0.25.10", default-features = false, features = ["png", "bmp"] }
 
+# The shortcut that works outside the app (`global_keys.rs`). Not on Linux: under Wayland no
+# program gets the keys of the whole desktop.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+global-hotkey = "=0.11.0"
+
+# The program in front when the note window opens, to give it the keyboard back
+# (`foreground.rs`). Both are already in the lock through GPUI.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "NSRunningApplication",
+    "NSWorkspace",
+] }
+
 [target.'cfg(windows)'.dependencies]
 # The title bar of the window in the colors of the theme (`appearance.rs`), who the app is for
 # Windows (`identity.rs`), its start with the session (`autostart.rs`) and its single instance
@@ -73,10 +88,12 @@ raw-window-handle = "=0.6.2"
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_Security_Credentials",
     "Win32_System_Registry",
     "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

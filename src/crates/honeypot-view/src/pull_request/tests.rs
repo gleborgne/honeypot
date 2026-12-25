@@ -84,24 +84,56 @@ fn neither_the_conversation_nor_what_was_asked_is_in_the_text() {
 #[test]
 fn an_answer_after_the_copy_changes_nothing() {
     let mut draft = Draft::default();
-    let asked = draft.ask();
+    let asked = draft.ask("fr", false);
     draft.copy();
-    draft.answer(asked, Some(by_haiku()));
+    draft.answer(&asked, Some(by_haiku()));
     assert_eq!((draft.author, draft.written.clone()), (Author::Kept, None));
 
     // The person asks again: only the last question counts.
-    let first = draft.ask();
-    let second = draft.ask();
-    draft.answer(first, None);
+    let first = draft.ask("fr", false);
+    let second = draft.ask("fr", false);
+    draft.answer(&first, None);
     assert_eq!(draft.author, Author::Writing);
-    draft.answer(second, Some(by_haiku()));
+    draft.answer(&second, Some(by_haiku()));
     assert_eq!(draft.author, Author::Concierge);
     draft.copy();
     assert_eq!(draft.author, Author::Concierge);
+}
 
-    let third = draft.ask();
-    draft.answer(third, None);
-    assert_eq!((draft.author, draft.written), (Author::Failed, None));
+#[test]
+fn a_text_of_the_concierge_stays_until_it_wrote_another_one() {
+    let _here = use_locale_here("en");
+    let known = sample();
+    let mut draft = Draft::default();
+    let first = draft.ask("fr", false);
+    draft.answer(&first, None);
+    assert_eq!(draft.author_words(), tr("ui.pr.failed"));
+    let retried = draft.retry();
+    assert_eq!((retried.language.as_str(), retried.again), ("fr", false));
+    draft.answer(&retried, Some(by_haiku()));
+    let shown = draft.describe(&known, "fr");
+    assert_eq!(shown.title, "Menu : fermeture au clavier");
+
+    // Written again in the other language: the first text stays, whole in its own.
+    let second = draft.ask("en", true);
+    assert_eq!(draft.describe(&known, "en"), shown);
+    draft.answer(&second, None);
+    assert_eq!(draft.describe(&known, "en"), shown);
+    assert_eq!(draft.author_words(), tr("ui.pr.failed_again"));
+    let retried = draft.retry();
+    assert!(retried.again && retried.number > second.number);
+    // Copied meanwhile: it is still a text of the concierge.
+    draft.copy();
+    assert_eq!(draft.author, Author::Concierge);
+    draft.answer(&retried, None);
+    assert_eq!(draft.author, Author::Concierge);
+
+    let last = draft.ask("en", true);
+    draft.answer(&last, Some(by_haiku()));
+    assert_eq!(
+        draft.describe(&known, "en").parts[0].heading,
+        "What changes"
+    );
 }
 
 #[test]

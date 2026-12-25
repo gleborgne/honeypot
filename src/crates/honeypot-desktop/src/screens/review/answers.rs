@@ -4,10 +4,12 @@ use gpui_kit::*;
 use honeypot_core::{RequestId, TaskId};
 
 use super::comments::put_text;
+use super::guided;
 use crate::app::Shell;
 use crate::editor;
 use crate::screens::decision_queue;
 use crate::screens::decisions::sending;
+use crate::screens::points;
 use honeypot_client::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_view::hand_edits::asks_corrections;
@@ -49,13 +51,14 @@ pub(super) fn decide(
         cx.notify();
         return;
     }
+    let message = shell.review.comment.read(cx).value().to_string();
+    let comment = shell.review.comments.list.message(&message);
+    // The points kept for the review say enough without a message.
     if asks_corrections(&answer)
-        && crate::screens::points::preview_review(shell, &task, &request, window, cx)
+        && points::send_review(shell, &task, &request, comment.clone(), window, cx)
     {
         return;
     }
-    let message = shell.review.comment.read(cx).value().to_string();
-    let comment = shell.review.comments.list.message(&message);
     if asks_corrections(&answer) && comment.is_empty() {
         shell.review.message_error = Some(tr("ui.review.changes_need_message").to_string());
         cx.notify();
@@ -191,6 +194,12 @@ pub(super) fn on_key(
     };
     if pending_request(shell, &task).is_none() {
         return;
+    }
+    if shell.review.is_guided() {
+        return match answer {
+            Answer::RequestChanges => guided::press_corrections(shell, window, cx),
+            _ => guided::press_approve(shell, window, cx),
+        };
     }
     if matches!(answer, Answer::RequestChanges) {
         shell.review.confirm_override = false;

@@ -21,6 +21,12 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 struct Prefs {
     point_pin: Option<String>,
+    /// The last point written was kept for oneself.
+    note_private: bool,
+    /// The keys that open the note window from any program; empty: none.
+    quick_note: String,
+    /// The task whose page was opened last.
+    last_task: Option<String>,
     shortcuts: BTreeMap<String, String>,
     /// The look of the app.
     appearance: Appearance,
@@ -68,6 +74,9 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             point_pin: None,
+            note_private: false,
+            quick_note: String::new(),
+            last_task: None,
             shortcuts: BTreeMap::new(),
             appearance: Appearance::default(),
             last_recipe: None,
@@ -165,6 +174,43 @@ pub fn pin_point(task: Option<String>) {
     st.prefs.point_pin = task;
     save(&st);
 }
+pub fn note_private() -> bool {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.note_private
+}
+pub fn set_note_private(on: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.note_private = on;
+    save(&st);
+}
+pub fn quick_note() -> String {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.quick_note.clone()
+}
+
+pub fn set_quick_note(keys: String) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.quick_note = keys;
+    save(&st);
+}
+
+pub fn last_task() -> Option<String> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.last_task.clone()
+}
+
+pub fn set_last_task(task: &str) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.last_task = Some(task.to_owned());
+    save(&st);
+}
+
 pub fn shortcuts() -> BTreeMap<String, String> {
     let mut st = state();
     load(&mut st);

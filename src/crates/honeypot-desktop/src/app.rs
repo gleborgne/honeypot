@@ -168,6 +168,8 @@ impl Route {
             | "review-moving"
             | "review-again"
             | "review-again-gone" => Self::Review(TaskId::from("t-theme")),
+            // One request at a time (`t-menu`).
+            name if name.starts_with("review-guide") => Self::Review(TaskId::from("t-menu")),
             // Editor demos (batch F): the screen and a state of it.
             "orchestrations" | "orch-yaml" | "orch-invalid" | "orch-form-error" | "orch-new"
             | "orch-delete" | "orch-conflict" | "orch-long" | "orch-guard" => Self::Orchestrations,
@@ -178,6 +180,7 @@ impl Route {
             "settings" => Self::Settings,
             name if settings::DEMOS.contains(&name) => Self::Settings,
             "shortcuts" => Self::Shortcuts,
+            name if name.starts_with("keys-") => Self::Shortcuts,
             "global-settings" => Self::GlobalSettings,
             "machines"
             | "machines-add"
@@ -336,7 +339,7 @@ impl Shell {
             tooltip_gallery: false,
             decisions: decisions::DecisionsState::default(),
             queue: decision_queue::DecisionQueueState::new(cx),
-            points: crate::screens::points::Points::new(window, cx),
+            points: crate::screens::points::Points::default(),
             shortcuts: crate::screens::shortcuts::Shortcuts::new(window, cx),
             palette: crate::screens::command_palette::Palette::new(window, cx),
             filter: crate::screens::task_filter::TaskFilter::new(window, cx),
@@ -438,7 +441,7 @@ impl Shell {
         if self.code_changed.take().is_some() {
             return true;
         }
-        if !self.points.docked() && self.points.close() {
+        if self.points.close() {
             return true;
         }
         if new_task::close(self) {

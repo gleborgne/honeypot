@@ -646,18 +646,16 @@ pub(super) fn see(shell: &mut Shell, tab: &Tab, cx: &mut Context<Shell>) {
             let place = agent.cloned().map_or(Tab::Home, Tab::Agent);
             open_tab(shell, place, cx);
         }
-        See::Review | See::Points => open_tab(shell, Tab::Home, cx),
+        See::Review => open_tab(shell, Tab::Home, cx),
+        See::Points => open_tab(shell, Tab::Points, cx),
     }
 }
 
-/// A passage picked and its menu open (`--screen document-passage`), then a question being
-/// written (`--screen document-write`).
-pub(super) fn demo(
+/// Picks these words and brings them on screen, without the menu. `false`: they are not drawn yet.
+pub(super) fn pick(
     shell: &mut Shell,
     tab: &Tab,
     passage_with: &str,
-    words: Option<&str>,
-    window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> bool {
     let page = shell.thread.page_mut(tab);
@@ -689,7 +687,24 @@ pub(super) fn demo(
         left: px(0.),
         walk: Some((block, 0)),
     });
-    paper.passage.step = Some(Step::Menu);
+    cx.notify();
+    true
+}
+
+/// A passage picked and its menu open (`--screen document-passage`), then a question being
+/// written (`--screen document-write`).
+pub(super) fn demo(
+    shell: &mut Shell,
+    tab: &Tab,
+    passage_with: &str,
+    words: Option<&str>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> bool {
+    if !pick(shell, tab, passage_with, cx) {
+        return false;
+    }
+    passage(shell, tab).step = Some(Step::Menu);
     if let Some(words) = words {
         write(shell, tab, ReactionKind::Ask, window, cx);
         if let Some(field) = passage(shell, tab).words.clone() {

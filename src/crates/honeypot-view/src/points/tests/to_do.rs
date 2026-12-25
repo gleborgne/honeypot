@@ -198,3 +198,18 @@ fn a_point_has_one_name_for_its_state() {
     task.status = Some(ExecutionStatus::WaitingReview);
     assert!(review(&task));
 }
+
+#[test]
+fn a_reason_to_drop_is_short_and_not_required() {
+    let task = every_state();
+    let form = both(|| drop_form(&task, &task.points[4]));
+    assert_eq!(form[0].title, "Écarter le point 15");
+    assert_eq!(form[1].title, "Drop point 15");
+    assert_eq!(form[0].placeholder, "Pourquoi ? (facultatif)");
+    // It is in progress: the agent is told.
+    assert_eq!(form[1].foot, "Dev is told: this point is no longer to do.");
+    let quiet = both(|| drop_form(&task, &task.points[6]));
+    assert_eq!(quiet[1].foot, "The point stays under “Handled”.");
+    assert_eq!(reason("  "), None);
+    assert_eq!(reason(" Plus utile\n").as_deref(), Some("Plus utile"));
+}

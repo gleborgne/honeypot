@@ -22,6 +22,14 @@ fn sight(task: &BoardTask) -> Sight<'_> {
 }
 
 #[test]
+fn one_handled_point_is_said_in_the_singular() {
+    assert_eq!(
+        both(|| handled_words((1, 4))),
+        ["1 traité sur 4", "1 handled out of 4"]
+    );
+}
+
+#[test]
 fn the_groups_come_in_the_order_the_human_acts() {
     let task = every_state();
     let (mine, route) = (mine(), route(When::EndOfTurn));
