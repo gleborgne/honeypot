@@ -160,6 +160,7 @@ app_icons! {
     Command,
     // Configuration sub-navigation.
     Folder,
+    NoProject,
     Machine,
     // The machines: this one, another, one that does not answer.
     Laptop,

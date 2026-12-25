@@ -44,6 +44,25 @@ pub struct Written {
     files: Vec<(String, Incoming)>,
 }
 
+impl Written {
+    /// For a new task: its pictures are files of the task like any other, under the usual
+    /// names, not those of the pictures of a point.
+    pub fn of_task(self) -> (String, Vec<(String, Incoming)>) {
+        let mut text = self.text;
+        let mut taken: Vec<String> = Vec::new();
+        let mut files = Vec::new();
+        for (name, file) in self.files {
+            let after = name.strip_prefix(links::POINT_FILE);
+            let plain = after.and_then(|rest| rest.split_once('-'));
+            let new = links::free_name(plain.map_or(name.as_str(), |(_, plain)| plain), &taken);
+            text = links::rename_link(&text, &name, &new);
+            taken.push(new.clone());
+            files.push((new, file));
+        }
+        (text, files)
+    }
+}
+
 impl Field {
     /// Enter calls `save`; Shift+Enter goes to the next line.
     pub fn new<V: 'static>(
@@ -124,6 +143,15 @@ impl Field {
         }
     }
 
+    /// The pictures added here: kept with the words of a note left for later.
+    pub fn added(&self) -> Vec<(String, Incoming)> {
+        self.files.clone()
+    }
+
+    pub fn restore(&mut self, files: Vec<(String, Incoming)>) {
+        self.files = files;
+    }
+
     fn remove(&mut self, file: &str) {
         self.kept.retain(|kept| kept != file);
         self.files.retain(|(name, _)| name != file);
@@ -177,6 +205,47 @@ impl Field {
         })
     }
 
+    /// The pictures beside the words, each with its "Remove". `seen`: those already on the
+    /// task, drawn.
+    pub fn chips<V: 'static>(
+        &self,
+        seen: &HashMap<String, Arc<Image>>,
+        words: &PictureWords,
+        find: fn(&mut V) -> Option<&mut Field>,
+        cx: &mut Context<V>,
+    ) -> Option<Div> {
+        let chip = |file: &str, n: usize, image: Option<Arc<Image>>, cx: &mut Context<V>| {
+            let name = trf("ui.points.picture", &[("n", n.to_string())]);
+            let gone = file.to_owned();
+            let remove = format!("{} ({name})", words.remove);
+            description::file_chip(
+                SharedString::from(format!("point-picture-{n}")),
+                &name,
+                image,
+            )
+            .child(
+                icon_button(
+                    SharedString::from(format!("point-picture-remove-{n}")),
+                    AppIcon::Close,
+                    remove,
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if let Some(field) = find(view) {
+                        field.remove(&gone);
+                    }
+                    cx.notify();
+                })),
+            )
+        };
+        let kept = (self.kept.iter()).map(|file| (file.as_str(), seen.get(file).cloned()));
+        let added = (self.files.iter()).map(|(name, file)| (name.as_str(), file.preview_image()));
+        let chips: Vec<_> = (kept.chain(added).enumerate())
+            .map(|(ix, (file, image))| chip(file, ix + 1, image, cx))
+            .collect();
+        (!chips.is_empty()).then(|| div().flex().flex_wrap().gap_2().children(chips))
+    }
+
     /// The box to write in. `place`: whose pictures those already there are.
     pub fn view(
         &self,
@@ -193,35 +262,7 @@ impl Field {
             let text: Vec<String> = kept.collect();
             description::pictures(shell, project, task, &text.join("\n"))
         });
-        let chip = |file: &str, n: usize, image: Option<Arc<Image>>, cx: &mut Context<Shell>| {
-            let name = trf("ui.points.picture", &[("n", n.to_string())]);
-            let gone = file.to_owned();
-            let remove = format!("{} ({name})", words.remove);
-            description::file_chip(
-                SharedString::from(format!("point-picture-{n}")),
-                &name,
-                image,
-            )
-            .child(
-                icon_button(
-                    SharedString::from(format!("point-picture-remove-{n}")),
-                    AppIcon::Close,
-                    remove,
-                    IconBtnKind::Ghost,
-                )
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    if let Some(field) = find(shell) {
-                        field.remove(&gone);
-                    }
-                    cx.notify();
-                })),
-            )
-        };
-        let kept = (self.kept.iter()).map(|file| (file.as_str(), seen.get(file).cloned()));
-        let added = (self.files.iter()).map(|(name, file)| (name.as_str(), file.preview_image()));
-        let chips: Vec<_> = (kept.chain(added).enumerate())
-            .map(|(ix, (file, image))| chip(file, ix + 1, image, cx))
-            .collect();
+        let chips = self.chips(&seen, words, find, cx);
         let paste = description::on_paste(receive, cx);
         let editor = self
             .editor(label)
@@ -243,7 +284,7 @@ impl Field {
                     )
                     .child(editor),
             )
-            .children((!chips.is_empty()).then(|| div().flex().flex_wrap().gap_2().children(chips)))
+            .children(chips)
             .children(error)
     }
 }
@@ -297,4 +338,29 @@ pub fn store<T>(
         clean(&sent);
         error.to_string().into()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Incoming, Written, links};
+
+    #[test]
+    fn a_new_task_gets_its_pictures_under_the_usual_names() {
+        let names = ["hp-point-12-capture-1.png", "hp-point-13-capture-1.png"];
+        let text = format!(
+            "Menu\n{}\n{}",
+            links::image_link(names[0]),
+            links::image_link(names[1])
+        );
+        let file = || Incoming::File("x.png".into());
+        let written = Written {
+            text,
+            files: names.map(|name| (name.to_owned(), file())).to_vec(),
+        };
+        let (text, files) = written.of_task();
+        let new: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(new, ["capture-1.png", "capture-1-2.png"]);
+        assert_eq!(links::referenced_files(&text), new);
+        assert!(!text.contains("hp-point"));
+    }
 }
