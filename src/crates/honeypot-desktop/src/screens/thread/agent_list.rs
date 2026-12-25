@@ -127,15 +127,17 @@ fn agent_heading(group: &AgentGroup, open: bool, cx: &mut Context<Shell>) -> Sta
 }
 
 /// The state of an agent, as a small sign.
-/// `still`: nobody knows whether it goes on, nothing turns.
-pub(super) fn state_icon(row: &AgentRow, still: bool) -> AnyElement {
+/// `still`: nobody knows whether it goes on, nothing turns. `held`: nothing goes on in the task
+/// without the human; only then is the agent that asks amber.
+pub(super) fn state_icon(row: &AgentRow, still: bool, held: bool) -> AnyElement {
     if row.circles {
         return icon_colored(AppIcon::InCircles, ICON, theme::DANGER).into_any_element();
     }
     let sign =
         |name: AppIcon, color: theme::Color| icon_colored(name, ICON, color).into_any_element();
     match row.state {
-        AgentState::Asks => sign(AppIcon::Asking, theme::ACCENT_TEXT_ON_SOFT),
+        AgentState::Asks if held => sign(AppIcon::Asking, theme::ACCENT_TEXT_ON_SOFT),
+        AgentState::Asks => sign(AppIcon::Asking, theme::TEXT_STRONG_MUTED),
         // Nothing runs: it does not turn.
         AgentState::Asleep => sign(AppIcon::Waiting, theme::TEXT_SUBTLE),
         AgentState::Working if still => sign(AppIcon::Doing, theme::TEXT_SUBTLE),
@@ -165,11 +167,7 @@ fn agent_item(
     let asks = row.state == AgentState::Asks;
     let cut = cut_notice::open_cut(shell);
     let amber = asks && held;
-    let sign = if asks && !held {
-        icon_colored(AppIcon::Asking, ICON, theme::TEXT_STRONG_MUTED).into_any_element()
-    } else {
-        state_icon(row, cut.is_some())
-    };
+    let sign = state_icon(row, cut.is_some(), held);
     let agent = row.agent.clone();
     let worktree = row.worktree.clone().filter(|_| place);
     // The mailbox shows the last words of an agent; the tree, what it does.

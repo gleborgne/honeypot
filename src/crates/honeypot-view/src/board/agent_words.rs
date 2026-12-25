@@ -82,7 +82,7 @@ fn goes_in_circles(agent: &GlanceAgent, row: &Row, scene: &Scene<'_>) -> bool {
     })
 }
 
-pub(super) fn agent_line(agent: &GlanceAgent, row: &Row, scene: &Scene<'_>) -> AgentLine {
+pub(crate) fn agent_line(agent: &GlanceAgent, row: &Row, scene: &Scene<'_>) -> AgentLine {
     let who = agent_name(agent.label.as_deref(), &agent.id);
     let does = does(agent, &row.task.glance.agents, scene.now);
     let say = |key: &str, what: String| trf(key, &[("who", who.clone()), ("what", what)]);

@@ -5,13 +5,14 @@ use gpui_kit::*;
 use honeypot_core::{AgentRef, PlanStatus, PlanStep};
 use jiff::Timestamp;
 
-use super::open_tab;
+use super::{drawers, open_tab};
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::trn;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{self as model, AgentState, Segment};
+use honeypot_view::thread::{self as model, AgentRow, AgentState, Segment};
 
 /// Space on both sides of the first page.
 pub(super) const SIDE: f32 = 32.;
@@ -73,7 +74,16 @@ pub(super) fn step_rows(steps: &[PlanStep]) -> Div {
     div().flex().flex_col().gap_2().children(rows)
 }
 
-/// The state of an agent of the open task.
+/// An agent of the open task, in the words of the Board: it does not work while it waits.
+pub(super) fn told_agent(shell: &Shell, row: &Row, agent: &AgentRef) -> Option<AgentRow> {
+    drawers::agent_groups(shell, row)
+        .into_iter()
+        .flat_map(|group| group.rows)
+        .find(|row| row.agent == *agent)
+}
+
+/// The state of the run of an agent of the open task: at work until its turn is over, also
+/// while it waits. See [`told_agent`] for what the human reads.
 pub(super) fn agent_state(shell: &Shell, agent: &AgentRef) -> Option<AgentState> {
     model::agent_groups(&shell.thread.runs, &shell.thread.thread, Timestamp::now())
         .into_iter()

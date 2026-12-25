@@ -3,6 +3,7 @@
 //! compiles fast.
 
 pub mod accounts;
+mod alignment;
 pub mod appearance;
 pub mod board;
 pub mod board_layout;
@@ -15,6 +16,7 @@ pub mod concierge;
 pub mod decision_queue;
 pub mod dependents;
 pub mod document_links;
+pub mod documents;
 pub mod dropped_folder;
 pub mod engine_choice;
 pub mod explorer;

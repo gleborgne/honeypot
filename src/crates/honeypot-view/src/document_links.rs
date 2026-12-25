@@ -8,7 +8,17 @@ const SCHEME: &str = "hp-document:";
 /// `text` (Markdown) with a link on each document of `names` written as code: `plan`, `plan.md`,
 /// or one of its points, `plan#P2`. A name without the code marks stays text: "plan" is a word.
 pub fn link_documents<'a>(text: &'a str, names: &[&str]) -> Cow<'a, str> {
-    if names.is_empty() || !text.contains('`') {
+    if names.is_empty() {
+        return Cow::Borrowed(text);
+    }
+    link_code(text, &|written| {
+        named(written, names).map(|name| format!("{SCHEME}{name}"))
+    })
+}
+
+/// `text` (Markdown) with a link on each code `url` knows. Blocks of code and links stay as they are.
+pub(crate) fn link_code<'a>(text: &'a str, url: &dyn Fn(&str) -> Option<String>) -> Cow<'a, str> {
+    if !text.contains('`') {
         return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
@@ -20,7 +30,7 @@ pub fn link_documents<'a>(text: &'a str, names: &[&str]) -> Cow<'a, str> {
             (None, Some(mark)) => fence = Some(mark),
             (Some(open), Some(mark)) if open == mark => fence = None,
             (None, None) => {
-                link_line(line, names, &mut out);
+                link_line(line, url, &mut out);
                 continue;
             }
             _ => {}
@@ -51,7 +61,7 @@ fn named<'n>(written: &str, names: &[&'n str]) -> Option<&'n str> {
     names.iter().copied().find(|known| *known == name)
 }
 
-fn link_line(line: &str, names: &[&str], out: &mut String) {
+fn link_line(line: &str, url: &dyn Fn(&str) -> Option<String>, out: &mut String) {
     let mut rest = line;
     while let Some(at) = rest.find('`') {
         out.push_str(&rest[..at]);
@@ -66,8 +76,8 @@ fn link_line(line: &str, names: &[&str], out: &mut String) {
         };
         let after = &inside[end + ticks..];
         let code = &rest[..ticks + end + ticks];
-        match named(inside[..end].trim(), names).filter(|_| !in_a_link(after)) {
-            Some(name) => out.push_str(&format!("[{code}]({SCHEME}{name})")),
+        match url(inside[..end].trim()).filter(|_| !in_a_link(after)) {
+            Some(url) => out.push_str(&format!("[{code}]({url})")),
             None => out.push_str(code),
         }
         rest = after;

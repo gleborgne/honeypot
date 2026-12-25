@@ -97,7 +97,7 @@ pub fn chips(row: &Row, scene: &Scene<'_>, said: SayKind) -> Vec<Chip> {
 }
 
 /// "9 files"; "at least 6 files" when Git did not count them; "No file changed" only when it did.
-pub(super) fn files_text(files: Option<&FileCount>) -> Option<String> {
+pub(crate) fn files_text(files: Option<&FileCount>) -> Option<String> {
     let files = files?;
     match (files.count, files.exact) {
         (0, true) => Some(tr("ui.glance.files.none")),

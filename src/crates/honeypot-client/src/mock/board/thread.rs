@@ -16,7 +16,15 @@ pub(super) fn sample_thread() -> Vec<(TaskId, ThreadEntry)> {
         (TaskId::from(BIG_TASK), read::<ThreadEntry>(item))
     };
     let from = |agent: &str| json!({ "execution": exec, "agent": agent });
+    // It starts the batch in progress of a task whose first one is noted.
+    let next = json!({
+        "id": format!("{}:20", exec_id("t-azure")), "ts": at(22), "kind": "message",
+        "from": { "by": "human" }, "delivered": true,
+        "to": { "execution": exec_id("t-azure"), "agent": "dev-1" },
+        "text": "Lis aussi les champs de chaque ticket.",
+    });
     vec![
+        ("t-azure".into(), read(next)),
         entry(1, YESTERDAY + 90, json!({ "kind": "task_created" })),
         entry(
             2,

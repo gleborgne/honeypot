@@ -9,7 +9,7 @@ use super::{Say, SayKind};
 
 /// The last result worth a sentence, and when it came. A test older than the last change says
 /// nothing any more.
-pub(super) fn last_result(glance: &TaskGlance) -> Option<(Timestamp, Say)> {
+pub(crate) fn last_result(glance: &TaskGlance) -> Option<(Timestamp, Say)> {
     let tests = glance.tests.as_ref().filter(|t| t.changes_since == 0);
     let tests = tests.map(|t| (t.at, tests_say(t, pass_again(glance, t))));
     let point = glance.facts.iter().find_map(|fact| match &fact.kind {
@@ -62,7 +62,7 @@ fn tests_say(tests: &TestResult, again: bool) -> Say {
 }
 
 /// "212 tests passed", "1 test of 213 fails", or the check by its name when it counts nothing.
-pub(super) fn tests_text(tests: &TestResult) -> String {
+pub(crate) fn tests_text(tests: &TestResult) -> String {
     let named = |key: &str, plain: &str| match tests.name.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() => trf(key, &[("name", name.to_owned())]),
         _ => tr(plain),
@@ -102,7 +102,7 @@ pub(super) fn tests_note(tests: &TestResult) -> Option<String> {
 }
 
 /// The same in one text: "212 tests passed, 3 changes since".
-pub(super) fn tests_standing(tests: &TestResult) -> String {
+pub(crate) fn tests_standing(tests: &TestResult) -> String {
     let words = tests_text(tests);
     if tests.passed && tests.changes_since == 0 {
         return trf("ui.glance.tests.after_last_change", &[("tests", words)]);

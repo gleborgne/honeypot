@@ -3,14 +3,14 @@
 use gpui_kit::*;
 
 use super::file_editor::{close_tab, is_dirty};
-use super::page_parts::agent_state;
+use super::page_parts::told_agent;
 use super::panes::{change, shows, tab_id};
 use super::terminal;
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::Row;
+use honeypot_view::board::{Row, is_held_by_you};
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, AgentState};
 
@@ -53,7 +53,7 @@ pub(super) fn tab_bar(
         .overflow_x_scroll()
         .track_scroll(&shell.thread.bars[pane]);
     for tab in &shown.tabs {
-        list = list.child(open_tab_view(shell, tab, tab == active, mark, cx));
+        list = list.child(open_tab_view(shell, row, tab, tab == active, mark, cx));
     }
     // The line under the bar stops under the open tab only.
     list = list.child(
@@ -149,13 +149,14 @@ fn home_tab(
 }
 
 /// The icon, the name and the state of what a tab shows.
-fn face(shell: &Shell, tab: &Tab, cx: &App) -> (AppIcon, String, Option<theme::Color>) {
+fn face(shell: &Shell, row: &Row, tab: &Tab, cx: &App) -> (AppIcon, String, Option<theme::Color>) {
     match tab {
         Tab::Home => (AppIcon::Home, tr("ui.thread.tabs.home").into(), None),
         Tab::Agent(agent) => {
-            let dot = match agent_state(shell, agent) {
-                Some(AgentState::Asks) => Some(theme::ACCENT),
-                Some(AgentState::Working | AgentState::Asleep) => Some(theme::RUNNING),
+            let dot = match told_agent(shell, row, agent).map(|a| a.state) {
+                Some(AgentState::Asks) if is_held_by_you(row) => Some(theme::ACCENT),
+                Some(AgentState::Asks | AgentState::Asleep) => Some(theme::TEXT_SUBTLE),
+                Some(AgentState::Working) => Some(theme::RUNNING),
                 Some(AgentState::Failed) => Some(theme::DANGER),
                 Some(AgentState::Queued | AgentState::Done) | None => None,
             };
@@ -185,12 +186,13 @@ fn face(shell: &Shell, tab: &Tab, cx: &App) -> (AppIcon, String, Option<theme::C
 
 fn open_tab_view(
     shell: &Shell,
+    row: &Row,
     tab: &Tab,
     on: bool,
     mark: theme::Color,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let (name_icon, name, dot) = face(shell, tab, cx);
+    let (name_icon, name, dot) = face(shell, row, tab, cx);
     let (middle, cross) = (tab.clone(), tab.clone());
     let id = tab_id(tab);
     let label = div().min_w_0().truncate().child(name.clone());

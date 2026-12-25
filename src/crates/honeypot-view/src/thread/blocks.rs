@@ -327,7 +327,7 @@ fn request_text(ask: HumanRequestKind, prompt: &str) -> String {
     }
 }
 
-fn answer_text(answer: &HumanAnswer) -> String {
+pub(super) fn answer_text(answer: &HumanAnswer) -> String {
     let with = |key: &str, more: &str| {
         let head = tr(key);
         match more.trim() {

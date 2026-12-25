@@ -98,7 +98,7 @@ pub fn is_circles(decision: &Decision) -> bool {
 }
 
 /// The agent does something now: it neither sleeps nor waits.
-pub(super) fn is_working(agent: &GlanceAgent) -> bool {
+pub(crate) fn is_working(agent: &GlanceAgent) -> bool {
     agent.status == AgentRunStatus::Running && agent.wait.is_none()
 }
 
@@ -172,7 +172,7 @@ pub fn agent_label(task: &BoardTask, id: &str) -> String {
 }
 
 /// What the screens call an agent: its label, else words made from its id.
-pub(super) fn agent_name(label: Option<&str>, id: &str) -> String {
+pub(crate) fn agent_name(label: Option<&str>, id: &str) -> String {
     match label.map(str::trim).filter(|l| !l.is_empty()) {
         Some(label) => label.to_owned(),
         None => spoken(id),
@@ -196,7 +196,7 @@ pub(super) fn days_before(at: Timestamp, now: Timestamp) -> i32 {
 }
 
 /// Whole minutes since then; `None` under one minute, not worth a word.
-pub(super) fn span_words(since: Timestamp, now: Timestamp) -> Option<String> {
+pub(crate) fn span_words(since: Timestamp, now: Timestamp) -> Option<String> {
     let seconds = viewmodel::seconds_since(since, now);
     (seconds >= 60).then(|| viewmodel::format_span(seconds))
 }

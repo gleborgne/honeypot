@@ -1,0 +1,145 @@
+//! The text at the top of a task: where it stands, or what was done once it is over.
+
+use honeypot_i18n::{tr, trf, trn};
+
+use super::logbook::{BatchFact, Opens};
+use super::page::{Page, written_by};
+use super::{recap, summary_document};
+use crate::board::{at_words, full_stop, last_result, quoted, tests_standing};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Standing {
+    /// "Where it stands", or "What was done".
+    pub title: String,
+    /// Beside the title: "at 10:24"; "Ended: yesterday at 19:02 · 3 agents" once it is over.
+    pub when: Option<String>,
+    pub text: StandingText,
+    /// "Written by the concierge", "Last words of Dev, at 10:24".
+    pub author: Option<String>,
+    pub facts: Vec<BatchFact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StandingText {
+    Plain(String),
+    /// The words of an agent, with their quotation marks.
+    Quote(String),
+    /// The text of this document, without its title ([`super::without_title`]).
+    Document {
+        name: String,
+        /// "Open the summary".
+        open: String,
+    },
+}
+
+/// `None`: nothing is known, the band has no place on the screen.
+pub fn standing(page: &Page<'_>) -> Option<Standing> {
+    if page.is_over() {
+        return Some(what_was_done(page));
+    }
+    let now = page.now();
+    let glance = &page.row.task.glance;
+    let title = tr("ui.thread.status");
+    let base = |text, when, author| Standing {
+        title: title.clone(),
+        when: Some(when),
+        text,
+        author,
+        facts: facts(page, true),
+    };
+    if let Some((text, author, at)) = written(page) {
+        return Some(base(
+            StandingText::Plain(text),
+            at_words(at, now),
+            Some(author),
+        ));
+    }
+    if let Some((at, say)) = last_result(glance) {
+        let author = tr("ui.logbook.observed");
+        let of_tests = glance.tests.as_ref().is_some_and(|t| t.at == at);
+        return Some(Standing {
+            facts: facts(page, !of_tests),
+            ..base(
+                StandingText::Plain(say.whole()),
+                at_words(at, now),
+                Some(author),
+            )
+        });
+    }
+    if let Some((words, author, at)) = last_words(page) {
+        return Some(base(
+            StandingText::Quote(words),
+            at_words(at, now),
+            Some(author),
+        ));
+    }
+    None
+}
+
+fn written(page: &Page<'_>) -> Option<(String, String, jiff::Timestamp)> {
+    let known = page.logbook.standing.as_ref();
+    let known = known.filter(|s| !s.text.trim().is_empty())?;
+    let author = written_by(&known.by, known.at, page.now());
+    Some((full_stop(&known.text), author, known.at))
+}
+
+/// Those of the task, else those of its last batch.
+fn last_words(page: &Page<'_>) -> Option<(String, String, jiff::Timestamp)> {
+    let batches = page.logbook.entries.iter().rev();
+    let said = page.row.task.glance.said.as_ref();
+    let mut said = said
+        .into_iter()
+        .chain(batches.filter_map(|e| e.last_words.as_ref()));
+    let said = said.find(|said| !said.text.trim().is_empty())?;
+    let text = trf("ui.glance.quote", &[("text", said.text.trim().to_owned())]);
+    Some((text, quoted(said, false, page.now()).words, said.at))
+}
+
+/// The summary, else where the note says it stands, else the last words, else that there is none.
+fn what_was_done(page: &Page<'_>) -> Standing {
+    let recap = recap(page.row, page.runs, page.thread, page.documents, page.now());
+    let recap = recap.unwrap_or_default();
+    let (text, author) = if let Some(document) = summary_document(page.documents) {
+        let title = document.title.trim().to_owned();
+        (
+            StandingText::Document {
+                name: document.name.clone(),
+                open: tr("ui.thread.recap.open"),
+            },
+            (!title.is_empty()).then(|| trf("ui.standing.from_document", &[("title", title)])),
+        )
+    } else if let Some((text, author, _)) = written(page) {
+        (StandingText::Plain(text), Some(author))
+    } else if let Some((words, author, _)) = last_words(page) {
+        (StandingText::Quote(words), Some(author))
+    } else if let Some(words) = recap.words {
+        let text = trf("ui.glance.quote", &[("text", words.trim().to_owned())]);
+        (StandingText::Quote(text), None)
+    } else {
+        (StandingText::Plain(tr("ui.thread.recap.none")), None)
+    };
+    Standing {
+        title: tr("ui.thread.recap"),
+        when: Some(recap.facts).filter(|facts| !facts.is_empty()),
+        text,
+        author,
+        facts: facts(page, true),
+    }
+}
+
+fn facts(page: &Page<'_>, with_tests: bool) -> Vec<BatchFact> {
+    let glance = &page.row.task.glance;
+    let tests = glance.tests.as_ref().filter(|_| with_tests);
+    let files = glance.files.filter(|files| files.count > 0).map(|files| {
+        let key = match files.exact {
+            true => "ui.standing.files",
+            false => "ui.standing.files_least",
+        };
+        BatchFact::new(trn(key, files.count), Some(Opens::TaskFiles))
+    });
+    tests
+        .map(|tests| BatchFact::new(tests_standing(tests), None))
+        .into_iter()
+        .chain(files)
+        .collect()
+}

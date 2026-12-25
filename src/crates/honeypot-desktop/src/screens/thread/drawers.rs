@@ -71,7 +71,8 @@ struct Note {
     alert: bool,
 }
 
-fn agent_groups(shell: &Shell, row: &Row) -> Vec<AgentGroup> {
+/// The agents of the open task, in the words of the Board.
+pub(super) fn agent_groups(shell: &Shell, row: &Row) -> Vec<AgentGroup> {
     let mut groups = model::agent_groups(
         &shell.thread.runs,
         &shell.thread.thread,

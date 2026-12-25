@@ -2,11 +2,15 @@
 
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody};
+use honeypot_i18n::trn;
 
 use honeypot_core::RequestId;
 
-use super::Block;
-use crate::board::{at_work, holds, is_circles};
+use super::asked::same_question;
+use super::page::Page;
+use super::{Block, HomeTalk};
+use crate::board::{Mood, at_work, holds, is_circles};
+use crate::documents::{QuestionCard, question_card, standing_answer};
 use crate::viewmodel::decisions_by_card;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -85,6 +89,91 @@ pub fn question_parts(prompt: &str) -> (String, String) {
 pub fn fits_one_line(question: &str, rest: &str, options: &[String]) -> bool {
     let answers: usize = options.iter().map(|option| option.chars().count()).sum();
     rest.is_empty() && question.chars().count() <= 140 && (1..=44).contains(&answers)
+}
+
+/// Everything that waits for the human in a task, or was just answered: one list, one form.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Waits {
+    /// "3 to decide"; `None` when nothing is asked.
+    pub title: Option<String>,
+    /// "none of them holds the work".
+    pub note: Option<String>,
+    /// What holds the work, the alerts, what can wait, then what was answered and can change.
+    pub list: Vec<Wait>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Wait {
+    /// Asked in the conversation, or known from the inbox.
+    Card(WaitingCard),
+    /// Asked by a document, and perhaps in the conversation too.
+    Question(QuestionCard),
+}
+
+impl Wait {
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Card(card) => card.rank(),
+            Self::Question(card) if !card.is_open() => 4,
+            Self::Question(card) if card.head.mood == Mood::Yours => 0,
+            Self::Question(_) => 3,
+        }
+    }
+
+    fn asks(&self) -> bool {
+        match self {
+            Self::Card(card) => {
+                matches!(card, WaitingCard::Ask { .. } | WaitingCard::Request { .. })
+            }
+            Self::Question(card) => card.is_open(),
+        }
+    }
+}
+
+/// `talk`: what [`super::home_talk`] set apart. An answer stays in the list while it can change;
+/// after that it is in the document and in the logbook.
+pub fn waits(page: &Page<'_>, talk: &HomeTalk) -> Waits {
+    let task = &page.row.task;
+    let inbox = page.scene.inbox;
+    let mut asks = talk.asks.clone();
+    let mut list = Vec::new();
+    for question in page.questions {
+        let asked = &question.asked;
+        let answer = standing_answer(asked);
+        if answer.is_some_and(|answer| !answer.can_change) {
+            continue;
+        }
+        let place = (question.document.as_str(), question.title.as_str());
+        let by = page.author(&question.document);
+        let mut card = question_card(place, asked, by, page.cut.is_some(), page.now());
+        let twin = asks.iter().position(|block| match block {
+            Block::Ask { prompt, .. } => {
+                same_question(&question_parts(prompt).0, &asked.question.text)
+            }
+            _ => false,
+        });
+        if let Some(at) = twin {
+            if answer.is_some() {
+                // Answered in the document only: the conversation still waits, its card says it.
+                continue;
+            }
+            if let Block::Ask { request, .. } = asks.remove(at) {
+                let held = holds_ask(task, &request, inbox);
+                card = card.also_asked(request, held);
+            }
+        }
+        list.push(Wait::Question(card));
+    }
+    let cards = waiting_cards(task, asks, talk.elsewhere.clone(), inbox);
+    list.extend(cards.into_iter().map(Wait::Card));
+    list.sort_by_key(Wait::rank);
+    let count = list.iter().filter(|wait| wait.asks()).count();
+    let held = list.iter().any(|wait| wait.rank() == 0);
+    Waits {
+        title: (count > 0).then(|| trn("ui.glance.to_decide", count)),
+        note: (count > 0 && !held).then(|| trn("ui.waits.holds_nothing", count)),
+        list,
+    }
 }
 
 #[cfg(test)]

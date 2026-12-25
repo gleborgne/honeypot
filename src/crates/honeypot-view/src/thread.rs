@@ -3,17 +3,23 @@
 //! `screens/thread` only draws the result.
 
 mod agents;
+mod asked;
 mod background;
 mod blocks;
 mod documents;
 mod edit_diff;
 mod home;
+mod logbook;
+mod logbook_edit;
+mod page;
 mod pieces;
 mod progress;
 mod pulse;
 mod recap;
+mod result;
 pub mod session;
 mod side;
+mod standing;
 mod talk;
 mod tool_line;
 mod waits;
@@ -34,15 +40,25 @@ pub use background::BackgroundLine;
 pub use blocks::{Block, blocks};
 pub use documents::{ItemFilter, author_name, handled_text, item_note, verified_text};
 pub use home::{HomeLayout, HomeTalk, changed_files, excerpt, home_layout, home_talk};
+pub use logbook::{
+    BatchCard, BatchFact, CardRow, ConfirmRedo, CurrentBatch, Folded, IndexLine, LogbookView,
+    Opens, Part, RowLine, Tools, logbook,
+};
+pub use logbook_edit::{Kept, NoteDraft, NoteFault, NotePart};
+pub use page::Page;
 pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments};
 pub use pulse::{Doing, Facts, at_work, tracking};
 pub use recap::{Recap, recap, summary_document, without_title};
+pub use result::{Depth, Failed, Report, report};
 pub use session::Note;
 pub use side::{Side, fit, fit_files};
+pub use standing::{Standing, StandingText, standing};
 pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, neighbours, talk};
 pub use tool_line::{Detail, Outcome, Picture, ToolLine, Verb, failures, tools_title};
-pub use waits::{WaitingCard, fits_one_line, holds_ask, question_parts, waiting_cards};
+pub use waits::{
+    Wait, WaitingCard, Waits, fits_one_line, holds_ask, question_parts, waiting_cards, waits,
+};
 pub use width::ReadingWidth;
 pub use work::Work;
 
@@ -84,6 +100,16 @@ fn one_line(text: &str) -> String {
 }
 
 #[cfg(test)]
+mod demo_tests;
+#[cfg(test)]
+mod logbook_tests;
+#[cfg(test)]
+pub(crate) mod sample;
+#[cfg(test)]
+mod standing_tests;
+#[cfg(test)]
 mod talk_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod waits_tests;

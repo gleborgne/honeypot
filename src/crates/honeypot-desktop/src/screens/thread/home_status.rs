@@ -2,10 +2,10 @@
 //! changed files.
 
 use gpui_kit::*;
-use jiff::Timestamp;
 
 use super::agent_list::state_icon;
 use super::documents::{heading, notes, published};
+use super::drawers;
 use super::git_drawer::file_row;
 use super::home_recap;
 use super::open_tab;
@@ -15,9 +15,9 @@ use crate::screens::{cut_notice, machine_notice};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::Row;
+use honeypot_view::board::{Row, is_held_by_you};
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{self as model, AgentRow, Facts};
+use honeypot_view::thread::{self as model, AgentRow, AgentState, Facts};
 
 /// Files listed before "show the others".
 const SHORT: usize = 8;
@@ -45,12 +45,54 @@ fn counted(title: SharedString, count: usize) -> Div {
         .children((count > 0).then(|| muted(count.to_string())))
 }
 
-fn at_work(shell: &Shell) -> Vec<AgentRow> {
-    model::agent_groups(&shell.thread.runs, &shell.thread.thread, Timestamp::now())
+/// The agents that are not finished: those at work, then those that wait for something.
+fn alive(shell: &Shell, row: &Row) -> (Vec<AgentRow>, Vec<AgentRow>) {
+    drawers::agent_groups(shell, row)
         .into_iter()
         .flat_map(|group| group.rows)
         .filter(AgentRow::is_live)
-        .collect()
+        .partition(|agent| agent.state == AgentState::Working)
+}
+
+/// Agents under a heading; nothing without an agent.
+fn agent_cards(
+    shell: &Shell,
+    row: &Row,
+    title: &'static str,
+    agents: &[AgentRow],
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
+    if agents.is_empty() {
+        return None;
+    }
+    let still = cut_notice::open_cut(shell).is_some();
+    let held = is_held_by_you(row);
+    let mut cards = div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .child(counted(tr(title), agents.len()));
+    for agent in agents {
+        cards = cards.child(agent_card(agent, still, held, cx));
+    }
+    Some(cards)
+}
+
+/// "At work", then "Waiting": an agent that waits is never under the first.
+fn both(
+    shell: &Shell,
+    row: &Row,
+    (working, waiting): &(Vec<AgentRow>, Vec<AgentRow>),
+    cx: &mut Context<Shell>,
+) -> Div {
+    let working = agent_cards(shell, row, "ui.thread.status.working", working, cx);
+    let waiting = agent_cards(shell, row, "ui.board.group.waiting", waiting, cx);
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(20.))
+        .children(working)
+        .children(waiting)
 }
 
 /// The agents at work, in short, or what was done, under a conversation that has no column beside
@@ -60,23 +102,16 @@ pub(super) fn live(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<
     if let Some(recap) = home_recap::of(shell, row).filter(|r| r.document.is_some()) {
         return Some(home_recap::recap(shell, recap, cx));
     }
-    let still = cut_notice::open_cut(shell).is_some();
-    let mut rows = at_work(shell);
-    if rows.is_empty() {
+    let mut agents = alive(shell, row);
+    if agents.0.is_empty() && agents.1.is_empty() {
         return None;
     }
-    let mut cards = div()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .child(counted(tr("ui.thread.status.working"), rows.len()));
-    for row in &mut rows {
+    for agent in agents.0.iter_mut().chain(&mut agents.1) {
         // Its words are in the conversation just above.
-        row.last = None;
-        row.facts.shorten();
-        cards = cards.child(agent_card(row, still, cx));
+        agent.last = None;
+        agent.facts.shorten();
     }
-    Some(cards)
+    Some(both(shell, row, &agents, cx))
 }
 
 pub(super) fn status(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
@@ -84,7 +119,7 @@ pub(super) fn status(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     let shown = recap.as_ref().and_then(|r| r.document.clone());
     let now = match recap {
         Some(recap) => home_recap::recap(shell, recap, cx),
-        None => working(shell, cx),
+        None => working(shell, row, cx),
     };
     div()
         .flex()
@@ -145,25 +180,21 @@ fn steps(row: &Row) -> Option<Div> {
     )
 }
 
-fn working(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let still = cut_notice::open_cut(shell).is_some();
-    let live = at_work(shell);
-    let mut working = div()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .child(counted(tr("ui.thread.status.working"), live.len()));
-    if live.is_empty() {
-        working = working.child(muted(tr("ui.thread.status.quiet")));
+fn working(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
+    let agents = alive(shell, row);
+    if agents.0.is_empty() && agents.1.is_empty() {
+        return div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(heading(tr("ui.thread.status.working")))
+            .child(muted(tr("ui.thread.status.quiet")));
     }
-    for row in &live {
-        working = working.child(agent_card(row, still, cx));
-    }
-    working
+    both(shell, row, &agents, cx)
 }
 
-/// An agent at work: its name, its step, its last words. A click opens its work.
-fn agent_card(row: &AgentRow, still: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+/// An agent of the task: its name, its step, its last words. A click opens its work.
+fn agent_card(row: &AgentRow, still: bool, held: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let agent = row.agent.clone();
     focusable(
         div()
@@ -188,7 +219,12 @@ fn agent_card(row: &AgentRow, still: bool, cx: &mut Context<Shell>) -> Stateful<
                 open_tab(this, Tab::Agent(agent.clone()), cx);
             })),
     )
-    .child(div().flex_none().mt(px(2.)).child(state_icon(row, still)))
+    .child(
+        div()
+            .flex_none()
+            .mt(px(2.))
+            .child(state_icon(row, still, held)),
+    )
     .child(
         div()
             .flex()

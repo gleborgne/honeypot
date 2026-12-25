@@ -162,7 +162,7 @@ pub(crate) fn upper_first(text: &str) -> String {
 }
 
 /// The text ends like a sentence.
-pub(super) fn full_stop(text: &str) -> String {
+pub(crate) fn full_stop(text: &str) -> String {
     let text = text.trim();
     // What is inside the last quotes may end the sentence too: « … done. »
     let inside = text.trim_end_matches(['»', '”', ' ']);
@@ -352,7 +352,7 @@ pub(super) fn said(glance: &TaskGlance, works: bool, now: Timestamp) -> Option<S
     })
 }
 
-fn quoted(said: &Said, works: bool, now: Timestamp) -> Quoted {
+pub(crate) fn quoted(said: &Said, works: bool, now: Timestamp) -> Quoted {
     let who = agent_name(said.label.as_deref(), &said.agent);
     let minutes = viewmodel::seconds_since(said.at, now) / 60;
     let (key, when) = match works {

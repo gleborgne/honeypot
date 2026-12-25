@@ -1,9 +1,10 @@
 mod details;
 mod measures;
 mod phone;
-mod sample;
+pub(crate) mod sample;
 mod sentences;
 mod signs;
+mod told;
 mod visits;
 
 use super::row::last_words;

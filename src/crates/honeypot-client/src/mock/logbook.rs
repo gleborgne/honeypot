@@ -1,6 +1,7 @@
 //! The logbooks of the demo, one task per state the screens must tell apart: a note of the
-//! concierge, one of the human, interrupted work, a note being written, a note refused, no budget
-//! left, a text from outside, and more batches than what is given.
+//! concierge, one of the human, interrupted work, a batch in progress after a noted one, a finished
+//! task, a note being written, a note refused, no budget left, a text from outside, a concierge
+//! turned off, and more batches than what is given.
 
 use std::collections::HashMap;
 
@@ -308,6 +309,78 @@ fn long() -> Logbook {
     }
 }
 
+/// A batch is noted, the next one is in progress.
+fn going_on() -> Logbook {
+    let task = "t-azure";
+    let list = BatchEntry {
+        facts: BatchFacts {
+            files: files(4, true, 25),
+            tests: tests(209, 0, 26),
+            agents: lines(&["Dev"]),
+            ..BatchFacts::default()
+        },
+        last_words: said(
+            task,
+            ("dev-1", "Dev"),
+            "La liste des tickets se charge.",
+            24,
+        ),
+        note: note(
+            Actor::Concierge,
+            23,
+            [
+                &["La liste des tickets se charge."],
+                &["La lecture d'un ticket et ses champs."],
+                &[],
+            ],
+            "La liste des tickets se charge, la lecture d'un ticket reste à écrire.",
+        ),
+        ..entry(task, 1, "Importe la liste des tickets", (41, 24))
+    };
+    logbook(vec![list])
+}
+
+/// The task is over and nothing is left.
+fn finished() -> Logbook {
+    let task = "t-webhook";
+    let fix = BatchEntry {
+        facts: BatchFacts {
+            files: files(2, true, 26),
+            tests: tests(134, 0, 27),
+            documents: vec![document("summary", 1, DocumentKind::Report, "Résumé")],
+            agents: lines(&["Dev"]),
+            orphans: lines(&["notes/reprises.md", "notes/signature-du-webhook.md"]),
+            ..BatchFacts::default()
+        },
+        last_words: said(
+            task,
+            ("dev-1", "Dev"),
+            "Le webhook part à chaque inscription. Il réessaie 3 fois en cas d'erreur.",
+            26,
+        ),
+        note: note(
+            Actor::Concierge,
+            24,
+            [
+                &[
+                    "Le webhook part à chaque inscription.",
+                    "Il réessaie 3 fois en cas d'erreur.",
+                ],
+                &[],
+                &[],
+            ],
+            "Le webhook part à chaque inscription, rien ne reste à faire.",
+        ),
+        ..entry(
+            task,
+            1,
+            "Préviens le site du client à chaque inscription",
+            (75, 25),
+        )
+    };
+    logbook(vec![fix])
+}
+
 pub(super) fn sample_logbooks() -> Demo {
     let unavailable = |why: &str, logbook: Logbook| Logbook {
         note_unavailable: Some(why.into()),
@@ -342,8 +415,17 @@ pub(super) fn sample_logbooks() -> Demo {
         "La synchronisation reprend après une coupure.",
         95,
     );
+    let cache = bare(
+        "t-cache",
+        "Vide le cache des projections",
+        "Dev",
+        "Le cache se vide, mais deux tests ne passent plus.",
+        12,
+    );
     let all = [
         (BIG_TASK, big()),
+        ("t-azure", going_on()),
+        ("t-webhook", finished()),
         ("t-quota", interrupted()),
         ("t-journal", long()),
         ("t-csv", writing),
@@ -351,6 +433,7 @@ pub(super) fn sample_logbooks() -> Demo {
         ("t-sync", sync),
         ("t-theme", unavailable("budget", theme)),
         ("t-mails", unavailable("external_content", mails)),
+        ("t-cache", unavailable("off", cache)),
     ];
     all.into_iter()
         .map(|(task, logbook)| (TaskId::from(task), logbook))
@@ -494,6 +577,7 @@ impl LogbookClient for MockClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::board::BoardClient;
 
     #[test]
     fn the_demo_shows_every_state_of_a_logbook() {
@@ -512,6 +596,11 @@ mod tests {
         assert_eq!(by(&of("t-sync")), [None]);
         assert_eq!(of("t-journal").more, 3);
         assert_eq!(of("t-theme").note_unavailable.as_deref(), Some("budget"));
+        assert_eq!(of("t-cache").note_unavailable.as_deref(), Some("off"));
+        assert!(of("t-webhook").standing.is_some());
+        let noted = of("t-azure").entries;
+        let thread = client.thread(&TaskId::from("t-azure")).unwrap().entries;
+        assert!(thread.last().unwrap().ts > noted[0].ended_at);
         assert_eq!(of("t-docs"), Logbook::default());
     }
 

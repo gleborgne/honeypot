@@ -24,9 +24,12 @@ mod scene;
 mod sentence;
 mod signs;
 mod since;
+mod told;
 
 pub use crate::dependents::{Sort as Order, held_text};
+pub(crate) use agent_words::agent_line;
 pub use agent_words::{AgentLine, AgentWords, agent_words};
+pub(crate) use chips::files_text;
 pub use chips::{Chip, ChipKind, chips};
 pub use groups::{Board, Group, Row, Tone, board};
 pub use head::{RequestHead, TaskHead, request_head, standing, task_head};
@@ -37,13 +40,16 @@ pub use names::{initials, launcher_name, linked_text};
 pub use preview::{FactLine, FactSign, Led, Preview, preview};
 pub use progress::progress_text;
 pub use request::{decision_text, needs_you};
+pub(crate) use results::{last_result, tests_standing, tests_text};
 pub use scene::{
     Scene, agent_label, at_words, at_work, forgotten_points, holds, is_circles, is_held_by_you,
 };
-pub(crate) use sentence::upper_first;
+pub(crate) use scene::{agent_name, is_working, span_words};
 pub use sentence::{Mood, Quoted, Say, SayKind, sentence};
+pub(crate) use sentence::{full_stop, quoted, upper_first};
 pub use signs::{Sign, chip_icon, sign};
 pub use since::{Filter, Since, SinceItem, is_new, since};
+pub use told::{Asked, Told, ToldState, told};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
