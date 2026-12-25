@@ -545,7 +545,7 @@ mod tests {
     async fn a_harness_that_keeps_its_tools_never_starts() {
         let tmp = tempfile::tempdir().unwrap();
         let mut harnesses = HarnessRegistry::new();
-        harnesses.register(HarnessKind::Codex, Arc::new(Hang));
+        harnesses.register(HarnessKind::Antigravity, Arc::new(Hang));
         let layout = DataLayout::new(tmp.path());
         let engine = Engine::try_new(EngineConfig::new(layout, harnesses)).unwrap();
         for work in [
@@ -553,7 +553,7 @@ mod tests {
             ConciergeWork::Job { background: true },
         ] {
             let mut run = run(Duration::from_millis(200));
-            run.agent.harness = HarnessKind::Codex;
+            run.agent.harness = HarnessKind::Antigravity;
             run.work = work;
             let end = engine.run_concierge(run).await;
             assert!(matches!(end.outcome, ConciergeOutcome::HarnessError(_)));

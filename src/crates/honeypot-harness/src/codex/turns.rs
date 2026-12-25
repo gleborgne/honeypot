@@ -86,6 +86,10 @@ impl CodexSession {
                 if let Some(effort) = self.settings.effort.take() {
                     params["effort"] = json!(effort);
                 }
+                if self.no_tools.is_some() {
+                    // No place to work in: no tool can reach a file or run a command.
+                    params["environments"] = json!([]);
+                }
                 ("turn/start", params)
             }
         };

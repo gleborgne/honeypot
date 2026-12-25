@@ -1,7 +1,8 @@
 //! Fake `codex app-server` executable for tests (never talks to a real LLM).
 //!
 //! Environment: `FAKE_CODEX_RECORD`, a file receiving one JSON line per event: `{args, cwd}` at
-//! startup, then every message read on stdin.
+//! startup, then every message read on stdin. `FAKE_CODEX_OLD`: refuses the setting
+//! `agents.enabled`, as the versions that read it as an agent.
 //!
 //! The first text of a turn says what it does:
 //! - `command`, `patch`: asks for an approval, then says how the action ended;
@@ -170,6 +171,12 @@ impl Server {
             Some("account/rateLimits/read") => answer(json!({"rateLimits": {"limitId": "codex",
                 "primary": {"usedPercent": 11, "windowDurationMins": 300,
                     "resetsAt": 2_900_000_000_i64}}})),
+            Some("thread/start")
+                if std::env::var_os("FAKE_CODEX_OLD").is_some()
+                    && !params["config"]["agents.enabled"].is_null() =>
+            {
+                send(&json!({"id": id, "error": {"code": -32600, "message": "invalid type"}}));
+            }
             Some("thread/start") => answer(json!({"thread": {"id": THREAD}})),
             Some("thread/resume") => {
                 answer(json!({"thread": {"id": THREAD}}));

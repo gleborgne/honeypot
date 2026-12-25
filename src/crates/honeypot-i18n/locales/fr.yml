@@ -270,7 +270,7 @@ config:
   diag:
     root_missing: "le dossier racine n'existe pas"
     concierge_acp: "le concierge ne peut pas utiliser le harnais acp : HoneyPot ne peut pas limiter les outils d'un tel agent"
-    concierge_harness: "le concierge ne peut pas utiliser le harnais %{harness} : HoneyPot ne peut pas lui retirer tous ses outils intégrés, et le concierge ne doit pas en avoir"
+    concierge_harness: "le concierge ne peut pas utiliser le harnais %{harness} : il ne démarre pas sans outils intégrés, et le concierge ne doit pas en avoir"
     concierge_capabilities: "le concierge ne peut pas avoir d'outils intégrés (tools.allow) ni de serveurs MCP (mcp_servers) : il n'utilise que les outils de HoneyPot"
     project_file_missing: "pas de %{file} : dossier ignoré"
     name_taken: "le nom « %{name} » est déjà utilisé par %{other}"
