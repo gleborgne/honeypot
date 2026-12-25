@@ -368,6 +368,7 @@ fn an_answer_taken_back_leaves_its_question_open() {
             },
             message: "m".into(),
             status: AnswerDelivery::Removed,
+            moving: false,
         }),
     );
     let state = removed.state();
