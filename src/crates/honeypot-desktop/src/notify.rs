@@ -311,24 +311,34 @@ pub fn poll_once(
     }
 }
 
-/// Starts the notification thread. It ends when the client drops its event stream.
-pub fn spawn(client: Arc<dyn ServiceClient>, notifier: impl Notifier) {
+/// Starts the notification thread of a machine. It ends when nobody else holds its `client`.
+/// `here`: the service of this computer, which keeps what the person wants to be told.
+pub fn spawn(
+    client: &Arc<dyn ServiceClient>,
+    here: &Arc<dyn ServiceClient>,
+    notifier: impl Notifier,
+) {
     let events = client.subscribe();
+    let (client, here) = (Arc::downgrade(client), Arc::downgrade(here));
     let started = std::thread::Builder::new()
         .name("honeypot-notify".into())
         .spawn(move || {
             let mut tracker = Tracker::new();
             let mut prefs: Option<(Instant, NotifyPrefs)> = None;
             loop {
+                let (Some(client), Some(here)) = (client.upgrade(), here.upgrade()) else {
+                    return;
+                };
                 let current = match prefs {
                     Some((read, current)) if read.elapsed() < PREFS_EVERY => current,
                     _ => {
-                        let current = read_prefs(client.as_ref());
+                        let current = read_prefs(here.as_ref());
                         prefs = Some((Instant::now(), current));
                         current
                     }
                 };
                 poll_once(client.as_ref(), &mut tracker, &current, &notifier);
+                drop((client, here));
                 match events.recv_timeout(POLL_EVERY) {
                     Ok(_) => while events.try_recv().is_ok() {},
                     Err(RecvTimeoutError::Timeout) => {}

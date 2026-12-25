@@ -11,6 +11,7 @@ use super::file_editor;
 use super::page_parts::PAGE_SIDE;
 use crate::app::Shell;
 use crate::code_colors::CodeColors;
+use crate::screens::machine_notice;
 use honeypot_client::{DiffData, DiffKind, DiffLine, FileContent, PlaceKind, TaskPlace};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -88,7 +89,7 @@ impl Source {
 
 /// Reads the file and its changes.
 pub(super) fn read(shell: &mut Shell, task: &TaskId, tab: &Tab, place: &str, path: &str) {
-    let client = shell.store.client.clone();
+    let client = shell.store.at(task).client.clone();
     let content = shell.store.keep(client.file(task, place, path));
     let diff = shell.store.keep(client.file_diff(task, place, path));
     let source = &mut shell.thread.page_mut(tab).source;
@@ -267,7 +268,8 @@ fn head(
         }))
     });
     let gone = matches!(source.content, None | Some(FileContent::Missing));
-    let open = place.filter(|_| !gone).map(|place| {
+    let here = machine_notice::open_place(shell).is_none();
+    let open = place.filter(|_| here && !gone).map(|place| {
         let (dir, path) = (place.path.clone(), path.to_owned());
         square_button(
             "file-open",

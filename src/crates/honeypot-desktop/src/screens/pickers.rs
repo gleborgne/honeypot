@@ -8,7 +8,7 @@ use honeypot_core::ProjectId;
 
 use crate::app::Shell;
 use crate::screens::engine_fields::ModelPlace;
-use crate::store::Store;
+use crate::store::Side;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
@@ -51,6 +51,10 @@ pub enum Menu {
     Tree,
     /// What can be done on all the tasks of a group (`group_actions.rs`).
     Group(Group),
+    /// The machine of a new task (`new_task/place.rs`).
+    Where,
+    /// The machine whose tasks are shown (`machine_filter.rs`).
+    Machines,
     /// The choices of the first-launch guide.
     Guide(GuideMenu),
 }
@@ -66,6 +70,19 @@ pub enum GuideMenu {
     Project,
 }
 
+impl Place {
+    /// What the machine of this form said: its projects, its agents.
+    pub fn side(self, shell: &Shell) -> &Side {
+        let task = match self {
+            Self::NewTask => return shell.new_task.side(&shell.store),
+            Self::Prepare => shell.prepare.task.as_ref(),
+            Self::Launch => shell.launch.as_ref().map(|dialog| &dialog.task),
+            Self::Description => shell.cockpit.selected.as_ref(),
+        };
+        task.map_or(&shell.store, |task| shell.store.at(task))
+    }
+}
+
 type PickLauncher = fn(&mut Shell, String, &mut Window, &mut Context<Shell>);
 
 /// One line of the "who does the work" menu.
@@ -78,7 +95,7 @@ pub struct Launcher {
 }
 
 /// The agents, then the recipes a task of `project` can use.
-pub fn launchers(store: &Store, project: Option<&ProjectId>) -> (Vec<Launcher>, Vec<Launcher>) {
+pub fn launchers(store: &Side, project: Option<&ProjectId>) -> (Vec<Launcher>, Vec<Launcher>) {
     let agents = store
         .client
         .agents(project)
@@ -125,7 +142,7 @@ pub fn default_launcher(
 }
 
 /// The launcher of a form: the one picked when it exists for these projects, else the default.
-pub fn chosen(store: &Store, projects: &[ProjectId], picked: Option<&str>) -> Option<String> {
+pub fn chosen(store: &Side, projects: &[ProjectId], picked: Option<&str>) -> Option<String> {
     default_launcher(
         &launchers(store, projects.first()),
         picked,
@@ -288,7 +305,7 @@ pub fn launcher_picker(
         .child(div().min_w_0().truncate().child(label))
         .child(icon(AppIcon::ChevronDown, ICON_SMALL));
     let list = (shell.open_menu == Some(menu)).then(|| {
-        let (agents, recipes) = launchers(&shell.store, projects.first());
+        let (agents, recipes) = launchers(place.side(shell), projects.first());
         let mut view = menu_box("launcher-menu");
         if agents.is_empty() && recipes.is_empty() {
             view = view.child(menu_title(tr("ui.pick.empty")));

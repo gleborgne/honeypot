@@ -8,7 +8,7 @@ use gpui_kit::*;
 use crate::app::Shell;
 use crate::screens::board::{counts, group_color, mono_label};
 use crate::screens::task_tip::with_task_tip;
-use crate::screens::{decisions, row_actions};
+use crate::screens::{decisions, machine_notice, row_actions};
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -30,9 +30,9 @@ pub(super) fn task_item(
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let item = match row.group {
-        Group::YourTurn | Group::Moving | Group::Later => card(row, selected, cx),
+        Group::YourTurn | Group::Moving | Group::Later => card(shell, row, selected, cx),
         Group::Waiting | Group::DoneToday | Group::DoneEarlier | Group::Closed => {
-            line(row, selected, cx)
+            line(shell, row, selected, cx)
         }
     };
     with_task_tip(item, row, shell, cx)
@@ -57,7 +57,7 @@ fn base(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     )
 }
 
-fn mark_view(row: &Row) -> Div {
+fn mark_view(shell: &Shell, row: &Row) -> Div {
     let Mark {
         icon: name,
         color,
@@ -69,6 +69,14 @@ fn mark_view(row: &Row) -> Div {
         .items_center()
         .justify_center()
         .size(px(MARK));
+    // Its machine does not answer: nobody knows whether the agent still works.
+    if is_stale(shell, row) {
+        return place.child(icon_colored(
+            AppIcon::Unplug,
+            ICON_SMALL,
+            theme::TEXT_SUBTLE,
+        ));
+    }
     match look {
         MarkLook::Still => place.child(icon_colored(name, ICON, color)),
         MarkLook::Disc => {
@@ -90,8 +98,14 @@ fn mark_view(row: &Row) -> Div {
     }
 }
 
-fn card(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn is_stale(shell: &Shell, row: &Row) -> bool {
+    let moves = matches!(row.group, Group::YourTurn | Group::Moving | Group::Waiting);
+    moves && shell.store.silent_place(&row.task.id).is_some()
+}
+
+fn card(shell: &Shell, row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let yours = row.group == Group::YourTurn;
+    let stale = is_stale(shell, row);
     let moving = row.group == Group::Moving;
     // On the human's side, how long it waits says more than the progress.
     let meta: Option<SharedString> = match row.group {
@@ -119,18 +133,31 @@ fn card(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
                 .text_ellipsis()
                 .text_size(theme::text_secondary())
                 .text_color(c(match row.tone {
+                    _ if stale => theme::TEXT_SUBTLE,
                     Tone::Plain if yours => theme::TEXT,
                     Tone::Plain => theme::TEXT_STRONG_MUTED,
                     Tone::Alert => theme::DANGER,
                 }))
                 .child(row.sentence.clone()),
         )
-        .children(permission_actions(row, cx))
+        .children((!stale).then(|| permission_actions(row, cx)).flatten())
         .children((moving && has_progress(row)).then(|| {
-            progress_bar(row.done, group_color(row.group))
-                .h(px(3.))
-                .my_1()
+            progress_bar(
+                row.done,
+                if stale {
+                    theme::PLACEHOLDER
+                } else {
+                    group_color(row.group)
+                },
+            )
+            .h(px(3.))
+            .my_1()
         }))
+        // Its own line: beside the project, the time and the icons its name would not fit.
+        .children(
+            machine_notice::dated_badge(&shell.store, &row.task.id)
+                .map(|badge| div().flex().pt_1().pb_0p5().child(badge)),
+        )
         .child(
             div()
                 .flex()
@@ -147,13 +174,13 @@ fn card(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
                         .ml_auto()
                         .children(moving.then(|| counts(&row.task)))
                         // The icons reach into the padding: the line stays as low as its text.
-                        .child(row_actions::icons(row, cx).my(px(-6.)).mr(px(-6.))),
+                        .child(row_actions::icons(shell, row, cx).my(px(-6.)).mr(px(-6.))),
                 ),
         );
     let item = base(row, cx)
         .items_start()
         .py(px(10.))
-        .child(mark_view(row))
+        .child(mark_view(shell, row))
         .child(body);
     match (selected, row.group) {
         (true, _) => item.bg(c(theme::SURFACE)).border_color(c(theme::TEXT)),
@@ -170,7 +197,7 @@ fn card(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
 
 /// One line: the action icons take the place of the time while the pointer is on it. The card
 /// beside it says what the line leaves out.
-fn line(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn line(shell: &Shell, row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let waiting = row.group == Group::Waiting;
     let group = SharedString::from(format!("task-line-{}", row.task.id));
     let end: SharedString = if waiting {
@@ -178,7 +205,7 @@ fn line(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     } else {
         row.when.clone().into()
     };
-    let (icons, count) = row_actions::hover_icons(row, &group, cx);
+    let (icons, count) = row_actions::hover_icons(shell, row, &group, cx);
     let item = base(row, cx)
         .group(group.clone())
         .items_center()
@@ -189,7 +216,7 @@ fn line(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
         } else {
             theme::TEXT_SUBTLE
         }))
-        .child(mark_view(row))
+        .child(mark_view(shell, row))
         .child(
             div()
                 .flex_1()
@@ -197,6 +224,7 @@ fn line(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
                 .truncate()
                 .child(row.task.title.clone()),
         )
+        .children(machine_notice::sign(&shell.store, &row.task.id))
         .child(
             div()
                 .relative()

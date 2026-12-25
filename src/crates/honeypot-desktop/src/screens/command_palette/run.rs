@@ -8,8 +8,8 @@ use super::{Listed, close};
 use crate::app::{NavTarget, Route, Shell};
 use crate::screens::launch::LaunchDialog;
 use crate::screens::{
-    agents, close_task, decision_queue, decisions, delete_task, lifecycle, new_task, points,
-    task_filter, thread,
+    agents, close_task, decision_queue, decisions, delete_task, lifecycle, machine_filter,
+    new_task, points, task_filter, thread,
 };
 use honeypot_client::{ControlAction, Decision, TaskPlace};
 use honeypot_ui::i18n::tr;
@@ -51,6 +51,11 @@ pub(super) fn lines(shell: &Shell, cx: &App) -> (Option<(TaskId, Option<RequestI
         let decision = decision_of(shell, &task.id);
         let places = places(shell, &task.id);
         for command in of_task(task, decision.as_ref(), places) {
+            // Its folders are not on this computer.
+            let folder = matches!(command, Command::Ide(_) | Command::Terminal(_));
+            if folder && !shell.store.is_here(&task.id) {
+                continue;
+            }
             let label = match (&command, &decision) {
                 (Command::Answer(choice), Some(decision)) => {
                     decisions::choice_label(decision, *choice).to_string()
@@ -96,8 +101,9 @@ pub(super) fn lines(shell: &Shell, cx: &App) -> (Option<(TaskId, Option<RequestI
 /// keeps the filter it started with, and puts it back.
 fn is_filtered(shell: &Shell) -> bool {
     let by_project = shell.project.is_some() || shell.group.is_some();
+    let by_machine = machine_filter::is_on(shell);
     let free = NavTarget::of(&shell.route) != NavTarget::Config && !shell.queue.is_open();
-    free && (by_project || shell.filter.is_on())
+    free && (by_project || by_machine || shell.filter.is_on())
 }
 
 /// Runs the line at this place of the list.
@@ -201,7 +207,8 @@ fn run_on_task(shell: &mut Shell, command: Command, window: &mut Window, cx: &mu
                 RowAction::Pause => ControlAction::Pause,
                 _ => ControlAction::Resume,
             };
-            shell.call(
+            shell.call_to(
+                shell.machine_of(&id),
                 window,
                 cx,
                 move |client| client.control(&execution, action),

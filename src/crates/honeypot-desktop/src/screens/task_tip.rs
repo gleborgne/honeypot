@@ -137,7 +137,7 @@ fn watched(element: Stateful<Div>, row: &Row, cx: &mut Context<Shell>) -> Statef
 /// The card at the right of its task, kept inside the window.
 fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let id = row.task.id.clone();
-    let preview = task_preview(row, |id| shell.store.project_name(id));
+    let preview = task_preview(row, |id| shell.store.at(&row.task.id).project_name(id));
     let point = crate::screens::points::entry(&row.task, cx);
     let actions = (row.group == Group::YourTurn || point.is_some()).then(|| {
         div()
@@ -175,7 +175,7 @@ fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
 /// The card under its task, or above it when there is more room there. It has no listener and does
 /// not hide what is behind it from the pointer.
 fn under(row: &Row, shell: &Shell) -> impl IntoElement {
-    let preview = task_preview(row, |id| shell.store.project_name(id));
+    let preview = task_preview(row, |id| shell.store.at(&row.task.id).project_name(id));
     let pointer = shell.thread.tip.pointer;
     // Where the task is in the window is known only once the page is laid out.
     canvas(

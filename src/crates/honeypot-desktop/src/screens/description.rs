@@ -34,7 +34,7 @@ mod reading;
 mod uploads;
 
 pub use deletion::{close_dialog, delete_dialog};
-pub(crate) use editing::spawn;
+pub(crate) use editing::{spawn, spawn_on};
 pub use files::{chips, failures_box, file_chip, first_image, pictures};
 pub use incoming::{Incoming, attach_tool, on_paste, take_drop};
 pub use panel::{demo_write, panel, unsaved_dot};

@@ -80,7 +80,10 @@ pub fn ask(
 
 fn read(shell: &mut Shell, run: ExecutionId, window: &mut Window, cx: &mut Context<Shell>) {
     let asked = run.clone();
-    shell.call(
+    let from = shell.code_changed.as_ref();
+    let at = from.and_then(|dialog| shell.machine_asking(&dialog.decision.id));
+    shell.call_to(
+        at,
         window,
         cx,
         move |client| Ok(client.review_code(&asked)),

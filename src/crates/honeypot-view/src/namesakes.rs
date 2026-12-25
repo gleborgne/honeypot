@@ -62,6 +62,7 @@ mod tests {
             id: id.into(),
             name: name.into(),
             repos: Vec::new(),
+            folders: vec![],
             active_tasks: 0,
         }
     }

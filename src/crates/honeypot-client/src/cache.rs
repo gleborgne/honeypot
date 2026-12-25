@@ -178,6 +178,8 @@ struct Shared {
     state: Mutex<State>,
     work: Condvar,
     subscribers: Mutex<Vec<Sender<ServiceEvent>>>,
+    /// A service that cannot be reached leaves what was read ([`CachedClient::keeping`]).
+    keeps: bool,
 }
 
 impl Shared {
@@ -202,7 +204,26 @@ pub struct CachedClient {
 
 impl CachedClient {
     pub fn new(inner: Arc<dyn ServiceClient>) -> Self {
-        let shared = Arc::new(Shared::default());
+        Self::with(inner, false)
+    }
+
+    /// The cache of another machine: while it does not answer, what was read last stays, and what
+    /// was never read is still on its way. The screens say once that the machine is silent.
+    pub fn keeping(inner: Arc<dyn ServiceClient>) -> Self {
+        Self::with(inner, true)
+    }
+
+    /// Reads everything again: the service may have changed while nobody listened.
+    pub fn read_again(&self) {
+        self.shared.invalidate();
+        self.shared.broadcast(ServiceEvent::Changed);
+    }
+
+    fn with(inner: Arc<dyn ServiceClient>, keeps: bool) -> Self {
+        let shared = Arc::new(Shared {
+            keeps,
+            ..Shared::default()
+        });
         for index in 0..WORKERS {
             let shared = Arc::clone(&shared);
             let inner = Arc::clone(&inner);
@@ -424,6 +445,17 @@ fn work(shared: &Shared, client: &dyn ServiceClient) {
         let changed = {
             let mut state = shared.state();
             state.queued.remove(&key);
+            let silent = matches!(
+                value,
+                Err(ClientError::Unavailable(_) | ClientError::Unauthorized)
+            );
+            if shared.keeps && silent {
+                if let Some(old) = state.entries.get_mut(&key) {
+                    old.fetched = Instant::now();
+                    old.generation = generation;
+                }
+                continue;
+            }
             let changed = state.entries.get(&key).is_none_or(|old| old.value != value);
             state.entries.insert(
                 key,

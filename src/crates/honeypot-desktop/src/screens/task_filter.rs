@@ -1,6 +1,7 @@
 //! The words that filter the tasks, the same on the Board and in the list of the Thread: what was
-//! typed, the field, and the board they leave. Every screen asks [`filtered`], so that the groups,
-//! the counts and the list always agree. What the words keep is `honeypot_view::task_filter`.
+//! typed, the machine chosen (`machine_filter`), the field, and the board they leave. Every screen
+//! asks [`filtered`], so that the groups, the counts and the list always agree. What the words keep
+//! is `honeypot_view::task_filter`.
 
 use std::collections::HashMap;
 
@@ -10,6 +11,7 @@ use jiff::Timestamp;
 
 use crate::app::Shell;
 use crate::prefs;
+use crate::screens::machine_filter::{self, Shown};
 use honeypot_client::Links;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -20,6 +22,8 @@ use honeypot_view::task_filter::{count, narrow, only_later, words};
 pub struct TaskFilter {
     /// What is typed, as it is. Read it through [`filtered`].
     pub query: String,
+    /// Read it through [`machine_filter::shown`].
+    pub machine: Shown,
     input: Entity<InputState>,
     /// The groups folded (`false`) or opened since the words were typed.
     folds: HashMap<Group, bool>,
@@ -43,6 +47,7 @@ impl TaskFilter {
         .detach();
         Self {
             query: String::new(),
+            machine: Shown::All,
             input,
             folds: HashMap::new(),
         }
@@ -52,6 +57,7 @@ impl TaskFilter {
     pub fn rebuilt(&self, window: &mut Window, cx: &mut Context<Shell>) -> Self {
         let mut new = Self::new(window, cx);
         new.write(&self.query, window, cx);
+        new.machine = self.machine.clone();
         new
     }
 
@@ -83,10 +89,19 @@ pub fn board_of(shell: &Shell, only: Option<&Links>) -> Board {
     )
 }
 
-/// The tasks on screen: the ones of the chosen project or group, that match the words typed.
+/// The tasks of the chosen project or group and of the chosen machine, whatever is typed.
+pub fn scoped(shell: &Shell) -> Board {
+    machine_filter::keep(shell, board_of(shell, shell.only().as_ref()))
+}
+
+/// The tasks on screen: the ones of [`scoped`] that match the words typed.
 pub fn filtered(shell: &Shell) -> Board {
-    let board = board_of(shell, shell.only().as_ref());
-    narrow(board, &shell.filter.query)
+    narrow(scoped(shell), &shell.filter.query)
+}
+
+/// A project, a group or a machine is chosen: tasks are hidden before any word is typed.
+pub fn is_scoped(shell: &Shell) -> bool {
+    shell.only().is_some() || machine_filter::is_on(shell)
 }
 
 /// Does this group of `board`, the filtered one, show its tasks? While words filter, a group folded
@@ -112,9 +127,10 @@ pub fn set_open(shell: &mut Shell, group: Group, open: bool) {
     }
 }
 
-/// Takes the words, the project and the group off.
+/// Takes the words, the project, the group and the machine off.
 pub fn clear_all(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     shell.filter.write("", window, cx);
+    shell.filter.machine = Shown::All;
     shell.set_project(None, window, cx);
 }
 
@@ -155,9 +171,13 @@ pub fn field(shell: &Shell, board: &Board, cx: &mut Context<Shell>) -> Div {
 /// In place of the tasks when none matches the words: which filters, and how to take them off.
 pub fn none(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let query = shell.filter.query.trim().to_owned();
-    let text = match shell.filter_name() {
-        None => trf("ui.filter.none", &[("query", query)]),
-        Some(scope) => trf("ui.filter.none_in", &[("query", query), ("scope", scope)]),
+    let machine = machine_filter::name(shell).map(|name| name.to_string());
+    let scope: Vec<String> = shell.filter_name().into_iter().chain(machine).collect();
+    let text = if scope.is_empty() {
+        trf("ui.filter.none", &[("query", query)])
+    } else {
+        let scope = scope.join(", ");
+        trf("ui.filter.none_in", &[("query", query), ("scope", scope)])
     };
     div()
         .flex()

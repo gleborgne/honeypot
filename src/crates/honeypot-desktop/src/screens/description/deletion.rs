@@ -1,10 +1,12 @@
 //! Deleting a file of a task: the question and the call.
 
+use std::sync::Arc;
+
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use super::DeleteFile;
-use super::editing::{saved_text, spawn};
+use super::editing::{saved_text, spawn_on};
 use crate::app::Shell;
 use crate::screens::prepare;
 use honeypot_client::description as model;
@@ -26,8 +28,8 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         dialog.task.clone(),
         dialog.file.clone(),
     );
-    spawn(
-        shell,
+    spawn_on(
+        Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
         {

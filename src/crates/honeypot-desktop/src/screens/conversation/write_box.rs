@@ -21,6 +21,8 @@ pub struct Extras {
     pub left: Vec<AnyElement>,
     /// Before "send".
     pub right: Vec<AnyElement>,
+    /// The machine of the task does not answer: the text is kept, nothing is sent.
+    pub held: bool,
 }
 
 impl Composer {
@@ -50,14 +52,19 @@ pub fn write_box(
     )
     .size(side)
     .on_click(cx.listener(move |_, _, window, cx| pick_files(attach.clone(), window, cx)));
-    let send = square_button(
+    let send_button = square_button(
         SharedString::from(format!("{id}-send")),
         AppIcon::MoveUp,
         vec![tr("ui.chats.send")],
         SquareKind::Primary,
     )
-    .size(side)
-    .on_click(cx.listener(move |shell, _, window, cx| send.send(shell, window, cx)));
+    .size(side);
+    let held = extras.held;
+    let send_button = if held {
+        disabled(send_button)
+    } else {
+        send_button.on_click(cx.listener(move |shell, _, window, cx| send.send(shell, window, cx)))
+    };
     let input = slash_menu::around(
         text_input(composer, to, cx).appearance(false),
         composer,
@@ -95,7 +102,7 @@ pub fn write_box(
             .p(px(3.))
             .child(line)
             .children(extras.right)
-            .child(send)
+            .child(send_button)
     } else {
         let left = div()
             .flex()
@@ -110,7 +117,7 @@ pub fn write_box(
             .items_center()
             .gap_2()
             .children(extras.right)
-            .child(send);
+            .child(send_button);
         card.flex_col()
             .children(image_chips(composer, id, to, cx).map(|chips| chips.px_3().pt_3()))
             .child(div().min_w_0().px_1().pt_1p5().child(input))
@@ -126,5 +133,14 @@ pub fn write_box(
                     .child(right),
             )
     };
-    composer.boxed(card, cx)
+    let view = composer.boxed(card, cx);
+    if !held || folded {
+        return view;
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .child(view)
+        .child(muted(tr("ui.machines.thread.kept")).px(px(10.)))
 }

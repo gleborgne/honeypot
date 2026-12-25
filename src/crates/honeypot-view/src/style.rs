@@ -138,6 +138,10 @@ app_icons! {
     // Configuration sub-navigation.
     Folder,
     Machine,
+    // The machines: this one, another, one that does not answer.
+    Laptop,
+    Server,
+    Unplug,
     Appearance,
     // Settings › Phones.
     Phone,

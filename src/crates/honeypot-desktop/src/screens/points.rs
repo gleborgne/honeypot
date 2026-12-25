@@ -1,4 +1,6 @@
 //! Quick capture is independent of the current route, project filter and selected task.
+use std::sync::Arc;
+
 use super::{
     close_task::project_of,
     description::{self, Incoming},
@@ -146,7 +148,7 @@ fn matches<'a>(shell: &'a Shell, cx: &App) -> Vec<&'a BoardTask> {
         &shell.points.search.read(cx).value(),
         shell.points.last.as_ref(),
         prefs::point_pin().as_deref(),
-        |p| shell.store.project_name(p),
+        |task, p| shell.store.at(task).project_name(p),
     )
 }
 pub fn open(shell: &mut Shell, task: Option<TaskId>, window: &mut Window, cx: &mut Context<Shell>) {
@@ -236,7 +238,7 @@ fn picker(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         let mut labels: Vec<_> = t
             .projects
             .iter()
-            .map(|p| shell.store.project_name(p))
+            .map(|p| shell.store.at(&id).project_name(p))
             .collect();
         labels.extend(t.group_names.clone());
         labels.push(status.to_string());
@@ -401,8 +403,8 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             return;
         }
         shell.points.busy = true;
-        description::spawn(
-            shell,
+        description::spawn_on(
+            Arc::clone(&shell.store.at(&task).client),
             window,
             cx,
             move |client| client.review_points(&id, &request, &ids, &comment, with),

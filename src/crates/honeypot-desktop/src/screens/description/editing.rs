@@ -1,5 +1,7 @@
 //! The draft of a description: following the task, writing, discarding, saving.
 
+use std::sync::Arc;
+
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
@@ -13,6 +15,7 @@ pub(super) fn is_closed(shell: &Shell, task: &TaskId) -> bool {
     shell.description.closed.contains(task)
         || shell
             .store
+            .at(task)
             .client
             .closed_tasks()
             .is_ok_and(|closed| closed.iter().any(|t| &t.id == task))
@@ -103,7 +106,8 @@ pub(super) fn discard(shell: &mut Shell, window: &mut Window, cx: &mut Context<S
     cx.notify();
 }
 
-/// Runs `job` off the UI thread, then `done` on it with the result (errors included).
+/// Asks the service of this computer: runs `job` off the UI thread, then `done` on it with the
+/// result (errors included).
 pub(crate) fn spawn<T: Send + 'static>(
     shell: &Shell,
     window: &mut Window,
@@ -111,7 +115,18 @@ pub(crate) fn spawn<T: Send + 'static>(
     job: impl FnOnce(&dyn ServiceClient) -> T + Send + 'static,
     done: impl FnOnce(&mut Shell, T, &mut Window, &mut Context<Shell>) + 'static,
 ) {
-    let client = shell.store.client.clone();
+    let client = Arc::clone(&shell.store.client);
+    spawn_on(client, window, cx, job, done);
+}
+
+/// [`spawn`] on the machine of `client`: that of a task, `store.at(&task).client`.
+pub(crate) fn spawn_on<T: Send + 'static>(
+    client: Arc<dyn ServiceClient>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+    job: impl FnOnce(&dyn ServiceClient) -> T + Send + 'static,
+    done: impl FnOnce(&mut Shell, T, &mut Window, &mut Context<Shell>) + 'static,
+) {
     let running = cx
         .background_executor()
         .spawn(async move { job(client.as_ref()) });
@@ -141,8 +156,8 @@ pub(super) fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     shell.description.saving = true;
     cx.notify();
     let sent = text.clone();
-    spawn(
-        shell,
+    spawn_on(
+        Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
         move |client| client.set_task_description(&project, &task, &sent),

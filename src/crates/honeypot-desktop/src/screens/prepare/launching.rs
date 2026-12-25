@@ -1,5 +1,7 @@
 //! The actions of the page: files, projects, who does the work, launch and schedule.
 
+use std::sync::Arc;
+
 use gpui_kit::*;
 
 use crate::app::Shell;
@@ -34,7 +36,8 @@ pub(super) fn set_links(
 ) {
     shell.prepare.notice = None;
     if let Some(task) = shell.prepare.task.clone() {
-        shell.call(
+        shell.call_to(
+            shell.machine_of(&task),
             window,
             cx,
             move |client| client.link_task(&task, links),
@@ -55,11 +58,11 @@ pub(super) fn launcher(shell: &Shell, task: &BoardTask) -> Option<String> {
         .task(&task.id)
         .map(|card| card.orchestration.clone());
     let wanted = shell.prepare.launcher.clone().or(known);
-    pickers::chosen(&shell.store, &task.projects, wanted.as_deref())
+    pickers::chosen(shell.store.at(&task.id), &task.projects, wanted.as_deref())
 }
 
 pub(super) fn repos(shell: &Shell, task: &BoardTask) -> Vec<String> {
-    launch::repos_of(&shell.store, &task.projects)
+    launch::repos_of(shell.store.at(&task.id), &task.projects)
 }
 
 /// What the launch button would start.
@@ -68,6 +71,7 @@ pub(super) fn subject(shell: &Shell, task: &BoardTask) -> Option<Subject> {
     Subject::new(
         Place::Prepare,
         Some(&task.id),
+        shell.machine_of(&task.id),
         &task.projects,
         launcher(shell, task).as_deref(),
         st.mode,
@@ -136,8 +140,8 @@ pub(super) fn launch(
     let change = st.saved.change_to(&typed);
     shell.store.error = None;
     let (sent, id) = (task.id.clone(), task.id.clone());
-    description::spawn(
-        shell,
+    description::spawn_on(
+        Arc::clone(&shell.store.at(&id).client),
         window,
         cx,
         move |client| {
@@ -191,7 +195,8 @@ pub(super) fn plan_at(
         return;
     };
     let id = task.id.clone();
-    shell.call(
+    shell.call_to(
+        shell.machine_of(&id),
         window,
         cx,
         move |client| client.schedule_task(&id, &at, options),

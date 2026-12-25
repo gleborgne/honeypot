@@ -5,6 +5,8 @@
 //! The human stays on the screen they were on. When the open task goes, its neighbour in the list
 //! takes its place.
 
+use std::sync::Arc;
+
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
@@ -73,8 +75,8 @@ fn look(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     };
     let asked = task.clone();
-    description::spawn(
-        shell,
+    description::spawn_on(
+        Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
         move |client| client.deletion_preview(&asked),
@@ -106,8 +108,8 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let next = thread::next_to(shell, &task, window);
     // Its folders can go only when no shell stands in them.
     let stopped = thread::stop_all(shell, &task, cx);
-    description::spawn(
-        shell,
+    description::spawn_on(
+        Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
         move |client| {

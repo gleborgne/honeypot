@@ -13,12 +13,20 @@ use honeypot_ui::theme;
 use honeypot_view::board::Row;
 use honeypot_view::row_actions::{RowAction, row_actions};
 
-pub fn icons(row: &Row, cx: &mut Context<Shell>) -> Div {
+/// Nothing can be asked of a machine that does not answer.
+fn actions_of(shell: &Shell, row: &Row) -> Vec<RowAction> {
+    if shell.store.silent_place(&row.task.id).is_some() {
+        return Vec::new();
+    }
+    row_actions(&row.task)
+}
+
+pub fn icons(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     let mut bar = div().flex().flex_none().items_center();
     if row.task.closed_at.is_none() {
         bar = bar.child(point(row, cx));
     }
-    for action in row_actions(&row.task) {
+    for action in actions_of(shell, row) {
         bar = bar.child(action_icon(row, action, cx));
     }
     bar
@@ -26,8 +34,13 @@ pub fn icons(row: &Row, cx: &mut Context<Shell>) -> Div {
 
 /// The icons of a line that shows them only under the pointer (`group` is the hover group of the
 /// line), and how many there are. They stay in the tab order: the one that takes the focus shows.
-pub fn hover_icons(row: &Row, group: &SharedString, cx: &mut Context<Shell>) -> (Div, usize) {
-    let actions = row_actions(&row.task);
+pub fn hover_icons(
+    shell: &Shell,
+    row: &Row,
+    group: &SharedString,
+    cx: &mut Context<Shell>,
+) -> (Div, usize) {
+    let actions = actions_of(shell, row);
     let count = actions.len() + usize::from(row.task.closed_at.is_none());
     let mut bar = div().flex().flex_none().items_center();
     if row.task.closed_at.is_none() {
@@ -130,13 +143,14 @@ fn control(
     action: ControlAction,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let run = row.task.latest_execution.clone();
+    let (id, run) = (row.task.id.clone(), row.task.latest_execution.clone());
     small(row, name, icon, label).on_click(cx.listener(move |this, _, window, cx| {
         cx.stop_propagation();
         let (Some(run), action) = (run.clone(), action.clone()) else {
             return;
         };
-        this.call(
+        this.call_to(
+            this.machine_of(&id),
             window,
             cx,
             move |client| client.control(&run, action),

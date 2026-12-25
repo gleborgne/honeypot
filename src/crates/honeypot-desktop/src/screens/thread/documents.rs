@@ -209,7 +209,8 @@ pub(super) fn notes(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
 
 fn set_links(shell: &mut Shell, links: Links, window: &mut Window, cx: &mut Context<Shell>) {
     if let Some(task) = shell.cockpit.selected.clone() {
-        shell.call(
+        shell.call_to(
+            shell.machine_of(&task),
             window,
             cx,
             move |client| client.link_task(&task, links),
@@ -225,7 +226,7 @@ pub(super) fn projects(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div
     if row.task.closed_at.is_some() {
         let projects = linked.projects.iter();
         let mut names = row.task.group_names.clone();
-        names.extend(projects.map(|p| shell.store.project_name(p)));
+        names.extend(projects.map(|p| shell.store.at(&row.task.id).project_name(p)));
         return block.child(names.join(", "));
     }
     block
@@ -457,7 +458,8 @@ fn set_status(
 ) {
     // Dropping needs a reason; the human's own choice is one.
     let note = (status == ItemStatus::Dropped).then(|| tr("ui.thread.items.dropped_by_you").into());
-    shell.call(
+    shell.call_to(
+        shell.machine_of(&task),
         window,
         cx,
         move |client| client.set_item(&task, &document, &item, status, note),

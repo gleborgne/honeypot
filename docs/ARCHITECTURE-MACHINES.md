@@ -384,7 +384,7 @@ at once what breaks, and how slow the Board is. Keep the tunnel open first, beca
 | Step | Content | Size | Crates |
 |---|---|---|---|
 | **1. Safe attachment** (done on 2026-12-24) | `machine_id`, `name`, `os`, `api` in `/info`; the app checks `api`; an "attached" connection that never starts, restarts or stops a service; client ping; `SIGTERM` | **M** | `store`, `service`, `client`, `desktop`, `i18n` |
-| **2. First useful slice** | One extra machine declared by hand (name, address, token), tunnel opened by the person. Its tasks and decisions in the Board and the inbox, with a badge. Open the task, answer, stop. Create and start a task there. Local-only actions hidden | **L** | `client`, `view`, `desktop`, `i18n` |
+| **2. First useful slice** (done on 2026-12-25) | One extra machine declared by hand (name, address, token), tunnel opened by the person. Its tasks and decisions in the Board and the inbox, with a badge. Open the task, answer, stop. Create and start a task there. Local-only actions hidden | **L** | `client`, `view`, `desktop`, `i18n` |
 | **3. Right code** | Fetch and starting branch per repository; warning for work not pushed; projects matched by Git remote | **M** | `git`, `workspace`, `engine`, `service`, `client`, `view`, `desktop` |
 | **4. Tunnel by the app** | SSH profiles, supervised `ssh`, clear errors, reconnection; several machines | **M** | `client` or a new crate, `process`, `desktop` |
 | **5. Real network** | One route for the Board; finer invalidation; request key for create and start; unknown values accepted | **M** | `service`, `client`, `core` |
@@ -397,6 +397,24 @@ step 1 can start a wrong service or stop a remote one. If step 2 must be cut, ke
 decisions and the start; leave out projects, settings and the concierge of the remote machine.
 
 Until step 3, the start dialog must say which commit the run starts from.
+
+### What step 2 does
+
+- `honeypot-client/src/link.rs` follows a machine: it asks `GET /info` every 5 s (20 s while it is silent), refuses
+  another machine at the same address, and closes the door of its client meanwhile. The cache keeps what was read.
+- `honeypot-desktop/src/store.rs` keeps one `Side` per machine and merges only the tasks, the Board and the inbox. It
+  knows the machine of each task and request, so that an action goes to the right service.
+- The key of a machine goes to the Windows Credential Manager (`HoneyPot/machine/<id>`), elsewhere to a private file
+  of the data folder. It is never in `desktop-prefs.json`. With `--quiet` or `--mock` it stays in memory.
+- Projects are added on the other machine, in its HoneyPot or with `honeypot projects add`.
+
+Known limits, on purpose:
+
+- What a machine said is kept in memory only: when the app starts while the machine is silent, its tasks are not shown.
+- The project filter matches project ids. Two different projects with the same id on two machines show together until
+  step 3.
+- A chosen account named "Compte de cette machine" means the account of the machine that runs the task.
+- Tried from Windows to a Linux service on the same computer. Not tried: a real SSH tunnel to another computer, macOS.
 
 ## 11. Risks, by importance
 

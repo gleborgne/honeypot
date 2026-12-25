@@ -52,6 +52,9 @@
 //! - Settings › Phones: `phones`, `phones-off`, `phones-both`, `phones-confirm`, `phones-pairing`,
 //!   `phones-pairing-lan`, `phones-paired`, `phones-expired`, `phones-revoke`, `phones-https-off`,
 //!   `phones-missing`, `phones-stopped`, `phones-unavailable`.
+//! - Several machines: `machines`, `machines-add`, `machines-add-silent`, `machines-rename`,
+//!   `machines-remove` (the page), `board-machines` (one of them is silent), `new-task-machines`,
+//!   `new-task-machines-menu` (where a task goes), `thread-machine`, `thread-machine-silent`.
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the
@@ -95,6 +98,7 @@ mod harness_check;
 mod harness_models;
 mod identity;
 mod instance;
+mod machines;
 mod notify;
 mod opener;
 mod prefs;
@@ -349,6 +353,7 @@ fn main() {
             },
             _ => mock,
         };
+        let mock = machines::demo::home(mock, args.screen.as_deref());
         (Arc::new(mock), Supervisor::fixed(state, machine), ready)
     } else {
         // Same discovery as the CLI. The supervisor connects to a running service or starts one.
@@ -367,7 +372,12 @@ fn main() {
     };
     // OS toasts for new inbox items and ended executions; independent of the window.
     if !quiet::is_on() {
-        notify::spawn(client.clone(), notify::OsNotifier);
+        notify::spawn(&client, &client, notify::OsNotifier);
+    }
+    if args.mock {
+        machines::demo::start(args.screen.as_deref());
+    } else {
+        machines::start(&client);
     }
     let route = args
         .screen

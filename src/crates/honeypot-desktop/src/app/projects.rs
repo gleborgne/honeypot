@@ -194,7 +194,7 @@ impl Shell {
             let all = if chosen.is_empty() { picked(all) } else { all };
             let all =
                 all.on_click(cx.listener(|this, _, window, cx| this.set_project(None, window, cx)));
-            rows = rows.child(foldable(self, None, all, cx));
+            rows = rows.child(foldable(&self.store.tree, None, all, cx));
         }
         let lines = project_picker::lines(
             &store.tree,
@@ -235,7 +235,7 @@ impl Shell {
                 })),
                 _ => row,
             };
-            rows = rows.child(foldable(self, Some(&line), row, cx));
+            rows = rows.child(foldable(&self.store.tree, Some(&line), row, cx));
         }
         if nothing {
             rows = rows.child(menu_title(tr("ui.pick.none_found")));

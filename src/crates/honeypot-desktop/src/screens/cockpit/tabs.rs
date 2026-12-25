@@ -155,7 +155,7 @@ fn chat_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         busy,
         "agent-chat",
         &source,
-        &shell.store.thumbs,
+        &shell.open_side().thumbs,
         answer_permission,
         cx,
     )

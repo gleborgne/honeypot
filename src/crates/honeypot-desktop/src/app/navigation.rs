@@ -88,7 +88,7 @@ impl Shell {
                 self.chats
                     .load(self.project.clone(), &projects, &mut self.store)
             }
-            Route::Shortcuts => {}
+            Route::Shortcuts | Route::Machines => {}
             Route::Appearance => self.appearance.enter(cx),
             Route::Decisions => decision_queue::enter(self, window, cx),
             Route::Board | Route::Projects => {}

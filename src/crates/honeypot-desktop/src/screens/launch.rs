@@ -2,6 +2,7 @@
 //! execution. Opened by the "Launch" buttons of the board and of the task.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use gpui_kit::*;
 use honeypot_config::single_agent;
@@ -11,7 +12,7 @@ use crate::app::Shell;
 use crate::screens::launch_checks::{self, Subject};
 use crate::screens::pickers::{self, Place};
 use crate::screens::{catalog_kit::field_error, description, link_picker, points, repo_choice};
-use crate::store::Store;
+use crate::store::{Side, Store};
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -19,7 +20,7 @@ use honeypot_ui::i18n::{tr, trf};
 use honeypot_view::launch_checks::Gate;
 
 /// The repos a run on `projects` can work in.
-pub fn repos_of(store: &Store, projects: &[ProjectId]) -> Vec<String> {
+pub fn repos_of(store: &Side, projects: &[ProjectId]) -> Vec<String> {
     let covered = store.projects.iter().filter(|p| projects.contains(&p.id));
     covered.flat_map(|p| p.repos.iter().cloned()).collect()
 }
@@ -76,7 +77,7 @@ impl LaunchDialog {
     pub fn for_agent(task: &TaskId, store: &Store) -> Self {
         let mut dialog = Self::for_task(task, store);
         if single_agent(&dialog.options.orchestration).is_none() {
-            let (agents, _) = pickers::launchers(store, dialog.projects.first());
+            let (agents, _) = pickers::launchers(store.at(task), dialog.projects.first());
             if let Some(agent) = agents.into_iter().next() {
                 dialog.options.orchestration = agent.id;
             }
@@ -113,13 +114,13 @@ impl LaunchDialog {
     }
 
     fn set_links(&mut self, links: Links, store: &Store) {
-        let projects = links.scope(&store.tree);
-        self.repos = repos_of(store, &projects);
+        let side = store.at(&self.task);
+        let projects = links.scope(&side.tree);
+        self.repos = repos_of(side, &projects);
         self.without.clear();
         // What a project offers is its own: the choice stays when it exists there too.
         self.options.orchestration =
-            pickers::chosen(store, &projects, Some(&self.options.orchestration))
-                .unwrap_or_default();
+            pickers::chosen(side, &projects, Some(&self.options.orchestration)).unwrap_or_default();
         self.projects = projects;
         self.links = links;
     }
@@ -141,10 +142,11 @@ impl LaunchDialog {
         self
     }
 
-    fn subject(&self) -> Option<Subject> {
+    fn subject(&self, shell: &Shell) -> Option<Subject> {
         Subject::new(
             Place::Launch,
             Some(&self.task),
+            shell.machine_of(&self.task),
             &self.projects,
             Some(&self.options.orchestration),
             self.options.mode,
@@ -177,7 +179,10 @@ fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Co
     if !shell.launch.as_ref().is_some_and(LaunchDialog::ready) {
         return;
     }
-    let subject = shell.launch.as_ref().and_then(LaunchDialog::subject);
+    let subject = shell
+        .launch
+        .as_ref()
+        .and_then(|dialog| dialog.subject(shell));
     let Gate::Open(end) = launch_checks::gate(shell, subject.as_ref()) else {
         return;
     };
@@ -190,8 +195,8 @@ fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Co
     crate::prefs::set_last_recipe(&options.orchestration);
     let link = dialog.ask_projects.then(|| dialog.links.clone());
     let task = dialog.task.clone();
-    description::spawn(
-        shell,
+    description::spawn_on(
+        Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
         move |client| {
@@ -243,7 +248,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let has_repos = dialog.repos.len() > 1;
     let known = shell.store.board_task(&dialog.task);
     let notes = known.map_or_else(Vec::new, |task| launch_checks::start_notes(shell, task));
-    let subject = dialog.subject();
+    let subject = dialog.subject(shell);
     let checks = launch_checks::view(shell, subject.as_ref(), cx);
     let ready = dialog.ready()
         && !known.is_some_and(|task| task.blocked)

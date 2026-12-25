@@ -167,7 +167,8 @@ pub fn run_choice(
         Choice::DismissProposal => Answer::DismissProposal,
         Choice::DismissAlert => {
             let alert = id.clone();
-            shell.call(
+            shell.call_to(
+                shell.machine_asking(&alert),
                 window,
                 cx,
                 move |client| client.dismiss_alert(&alert),
@@ -241,7 +242,7 @@ pub fn decision_card(
     cx: &mut Context<Shell>,
 ) -> Div {
     if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
-        return card().child(proposal_view(decision, cx));
+        return card().child(proposal_view(shell, decision, cx));
     }
     let kind = viewmodel::decision_kind(decision);
     // Who, where, when: the agent, the project by name and the step, then the age.
@@ -466,7 +467,11 @@ fn workdir_of(shell: &mut Shell, decision: &Decision) -> Option<String> {
     if decision.task.as_str().is_empty() {
         return None;
     }
-    let result = shell.store.client.execution(&decision.task);
+    let result = shell
+        .store
+        .at(&decision.task)
+        .client
+        .execution(&decision.task);
     shell
         .store
         .keep(result)
@@ -614,6 +619,9 @@ fn choice_row(
     let key = decision.id.to_string();
     if let Some(line) = sending::busy_line(shell, &key) {
         return line;
+    }
+    if shell.store.silent_place(&decision.task).is_some() {
+        return muted(tr("ui.machines.thread.answer_later"));
     }
     let mut row = div().flex().flex_wrap().gap_2();
     for (ix, choice) in viewmodel::decision_choices(&decision.body)

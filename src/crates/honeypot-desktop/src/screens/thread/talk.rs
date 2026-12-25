@@ -328,7 +328,7 @@ pub(super) fn block_view(
                     .rounded(theme::radius_section())
                     .border_1()
                     .border_color(c(theme::BORDER))
-                    .child(proposal_view(&decision, cx))
+                    .child(proposal_view(shell, &decision, cx))
                     .into_any_element(),
                 (ProposalResolution::Dismissed, _) => {
                     muted(trf("ui.thread.proposal.dismissed", &[("title", title)]))
@@ -419,7 +419,7 @@ fn human(
                             media_type: file.media_type.clone(),
                         },
                         conversation::SENT,
-                        &shell.store.thumbs,
+                        &shell.open_side().thumbs,
                         cx,
                     )
                 }

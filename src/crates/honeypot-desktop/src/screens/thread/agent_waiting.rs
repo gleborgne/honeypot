@@ -100,7 +100,8 @@ fn row(
         with_tooltip(button, tr("ui.talk.waiting.now.hint")).on_click(cx.listener(
             move |shell, _, window, cx| {
                 let (agent, id) = (agent.clone(), id.clone());
-                shell.call(
+                shell.call_to(
+                    shell.open_machine(),
                     window,
                     cx,
                     move |client| client.send_message_now(&agent, &id),
@@ -131,7 +132,8 @@ fn row(
         )
         .on_click(cx.listener(move |shell, _, window, cx| {
             let (agent, id) = (agent.clone(), id.clone());
-            shell.call(
+            shell.call_to(
+                shell.open_machine(),
                 window,
                 cx,
                 move |client| client.remove_message(&agent, &id),
@@ -249,7 +251,8 @@ fn save(shell: &mut Shell, task: &TaskId, tab: &Tab, window: &mut Window, cx: &m
     }
     let (id, saved) = (editing.id.clone(), editing.id.clone());
     let (task, tab) = (task.clone(), tab.clone());
-    shell.call(
+    shell.call_to(
+        shell.machine_of(&task),
         window,
         cx,
         move |client| client.edit_message(&ConversationRef::Agent(agent), &id, &text),

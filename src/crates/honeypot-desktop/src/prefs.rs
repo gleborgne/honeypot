@@ -11,6 +11,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use honeypot_view::appearance::Appearance;
 use honeypot_view::board::Group;
 use honeypot_view::dependents::Sort;
+use honeypot_view::machines::Profile;
 use honeypot_view::thread::{ReadingWidth, Side};
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +52,8 @@ struct Prefs {
     tree_open: BTreeMap<String, bool>,
     /// The order of the tasks that wait for the human.
     your_turn_sort: Sort,
+    /// The other machines, without their keys (`machines/keys.rs`).
+    machines: Vec<Profile>,
 }
 
 impl Default for Prefs {
@@ -74,6 +77,7 @@ impl Default for Prefs {
             groups_folded: Vec::new(),
             tree_open: BTreeMap::new(),
             your_turn_sort: Sort::default(),
+            machines: Vec::new(),
         }
     }
 }
@@ -186,6 +190,19 @@ pub fn set_shortcuts(map: BTreeMap<String, String>) {
     let mut st = state();
     load(&mut st);
     st.prefs.shortcuts = map;
+    save(&st);
+}
+
+pub fn machines() -> Vec<Profile> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.machines.clone()
+}
+
+pub fn set_machines(machines: Vec<Profile>) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.machines = machines;
     save(&st);
 }
 

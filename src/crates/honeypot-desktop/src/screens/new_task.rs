@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::*;
-use honeypot_core::{ProjectId, TaskId};
+use honeypot_core::{MachineId, ProjectId, TaskId};
 
 use crate::app::Shell;
 use crate::screens::description::{self, Incoming};
@@ -18,7 +18,7 @@ use crate::screens::launch_checks;
 use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
 use crate::service_process::ServiceState;
-use crate::store::Store;
+use crate::store::{Side, Store};
 use honeypot_client::board::NewTask;
 use honeypot_client::description as model;
 use honeypot_client::*;
@@ -32,8 +32,10 @@ use honeypot_view::viewmodel;
 
 mod created;
 mod options;
+mod place;
 
 pub use created::render as said;
+pub use place::demo as demo_machine;
 
 /// Most of the window's height the launch options may take.
 const OPTIONS_SHARE: f32 = 0.5;
@@ -49,6 +51,9 @@ pub struct NewTaskState {
     open: bool,
     said: created::Said,
     text: MarkdownBox,
+    /// Where the task goes; `None`: this computer. Its links, its agents and its repos are of
+    /// that machine.
+    machine: Option<MachineId>,
     links: Links,
     /// The human chose the links: the default no longer changes them.
     links_chosen: bool,
@@ -96,6 +101,7 @@ impl NewTaskState {
             open: false,
             said: created::Said::default(),
             text,
+            machine: None,
             links: Links::default(),
             links_chosen: false,
             launcher: None,
@@ -118,6 +124,8 @@ impl NewTaskState {
         if written && (self.links_chosen || !self.links.is_empty()) {
             return;
         }
+        // The filter shows the projects of this computer.
+        self.machine = None;
         let scope = self.links.scope(&store.tree);
         let linked = filter.projects.iter().all(|p| scope.contains(p))
             && filter.groups.iter().all(|g| self.links.groups.contains(g));
@@ -129,12 +137,22 @@ impl NewTaskState {
 
     /// The only project there is needs no choice (the list may come after the dialog).
     pub fn fill(&mut self, store: &Store) {
-        if let [only] = store.projects.as_slice()
+        let gone = |id: &MachineId| store.machine(id).is_none();
+        if self.machine.as_ref().is_some_and(gone) {
+            self.machine = None;
+            self.links = Links::default();
+        }
+        if let [only] = self.side(store).projects.as_slice()
             && self.links.is_empty()
             && !self.links_chosen
         {
             self.links = vec![only.id.clone()].into();
         }
+    }
+
+    /// What the machine of the task said.
+    pub fn side<'a>(&self, store: &'a Store) -> &'a Side {
+        store.side(self.machine.as_ref())
     }
 
     /// Fills the box with a task drafted from a chat (§9): the human reads and corrects it.
@@ -145,6 +163,7 @@ impl NewTaskState {
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) {
+        self.machine = None;
         self.links = vec![project].into();
         let text = if draft.description.starts_with(&draft.title) {
             draft.description.clone()
@@ -156,6 +175,7 @@ impl NewTaskState {
 
     /// The human asked for a task there: the filter no longer says where.
     pub fn link_to(&mut self, links: Links) {
+        self.machine = None;
         self.links = links;
         self.links_chosen = true;
     }
@@ -339,15 +359,21 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
         cx.notify();
         return;
     }
-    let scope = st.links.scope(&shell.store.tree);
+    if place::blocked(shell) {
+        return;
+    }
+    let st = &mut shell.new_task;
+    let scope = st.links.scope(&st.side(&shell.store).tree);
     if launch && scope.is_empty() {
         st.notice = Some(tr("ui.new.need_project"));
         link_picker::open(shell, Place::NewTask, window, cx);
         return;
     }
-    let launcher = pickers::chosen(&shell.store, &scope, st.launcher.as_deref());
+    let side = st.side(&shell.store);
+    let launcher = pickers::chosen(side, &scope, st.launcher.as_deref());
     let subject = options::subject(shell, &scope, launcher.as_deref());
     let gate = launch_checks::gate(shell, subject.as_ref());
+    let repos = launch::repos_of(Place::NewTask.side(shell), &scope);
     let st = &mut shell.new_task;
     let launch = match (launch, launcher) {
         (false, _) => None,
@@ -356,7 +382,6 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
             let Gate::Open(end) = gate else {
                 return;
             };
-            let repos = launch::repos_of(&shell.store, &scope);
             Some(st.options.of_launch(orchestration, &repos, end, cx))
         }
         (true, None) => {
@@ -381,12 +406,19 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
         links: st.links.clone(),
     };
     let wanted = launch.clone();
-    description::spawn(
-        shell,
+    let machine = st.machine.clone();
+    description::spawn_on(
+        Arc::clone(&shell.store.side(machine.as_ref()).client),
         window,
         cx,
         move |client| create(client, new, project, files, launch),
-        move |shell, result, window, cx| finish(shell, title, wanted, result, window, cx),
+        move |shell, result, window, cx| {
+            // The dialog cannot change meanwhile.
+            if let Ok(outcome) = &result {
+                shell.store.settle(&outcome.task, machine.as_ref());
+            }
+            finish(shell, title, wanted, result, window, cx)
+        },
     );
     cx.notify();
 }
@@ -426,7 +458,10 @@ fn finish(
         Err(error) => {
             // Nothing exists: the form stays as it was, and says why. The red line of the
             // window, behind it, has the details.
-            let problem = crate::store::Problem::from(error);
+            let machine = shell.new_task.machine.as_ref();
+            let Some(problem) = shell.store.refusal(error, machine) else {
+                return;
+            };
             // Asked from the first-launch guide: the dialog was not there.
             open(shell, window, cx);
             shell.new_task.notice = Some(problem.text.clone().into());
@@ -437,6 +472,7 @@ fn finish(
     };
     let st = &mut shell.new_task;
     st.links_chosen = false;
+    st.machine = None;
     let links = std::mem::take(&mut st.links);
     st.options.reset();
     st.text.set_value("", window, cx);
@@ -539,17 +575,21 @@ fn files(shell: &Shell, cx: &mut Context<Shell>) -> Div {
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
-    let scope = shell.new_task.links.scope(&shell.store.tree);
+    let side = shell.new_task.side(&shell.store);
+    let scope = shell.new_task.links.scope(&side.tree);
     let picked = shell.new_task.launcher.as_deref();
-    let launcher = pickers::chosen(&shell.store, &scope, picked);
+    let launcher = pickers::chosen(side, &scope, picked);
     options::sync(shell, &scope, launcher.as_deref(), window, cx);
     let shell: &Shell = shell;
     let st = &shell.new_task;
     let subject = options::subject(shell, &scope, launcher.as_deref());
     let checks = launch_checks::view(shell, subject.as_ref(), cx);
+    let blocked = place::blocked(shell);
     let open = matches!(launch_checks::gate(shell, subject.as_ref()), Gate::Open(_));
+    let trouble = place::trouble(shell);
     let how = options::section(shell, &scope, cx);
     let links = link_picker::chips(shell, Place::NewTask, &st.links, set_links, cx).flex_1();
+    let links = links.children(place::no_project(shell));
     let picker =
         pickers::launcher_picker(shell, Place::NewTask, &scope, launcher.as_deref(), pick, cx);
     let later = tall(button(
@@ -563,7 +603,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         tr("ui.new.create_launch"),
         BtnKind::Primary,
     ));
-    let (later, now) = if st.busy {
+    let (later, now) = if st.busy || blocked {
         (disabled(later), disabled(now))
     } else {
         (
@@ -625,16 +665,36 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .gap_2()
         .max_h(window.viewport_size().height * OPTIONS_SHARE)
         .overflow_y_scroll()
+        .children(trouble.map(Div::flex_none))
         .children(checks.map(Div::flex_none))
         .child(how.flex_none());
-    let foot = div()
-        .flex()
-        .flex_none()
-        .flex_wrap()
-        .items_center()
-        .gap(px(10.))
-        .child(links)
-        .child(
+    let foot = div().flex().flex_none().flex_wrap().gap(px(10.));
+    let foot = match place::field(shell, &scope, cx) {
+        // Several machines: a row says what is worked on, where and by whom.
+        Some(field) => foot
+            .flex_col()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(18.))
+                    .child(
+                        place::labelled("ui.machines.where.project", links)
+                            .flex_1()
+                            .min_w(px(200.)),
+                    )
+                    .child(place::labelled("ui.machines.where", field))
+                    .child(place::labelled("ui.pick.tip", picker)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(10.))
+                    .child(later)
+                    .child(now),
+            ),
+        None => foot.items_center().child(links).child(
             div()
                 .flex()
                 .flex_none()
@@ -643,7 +703,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .child(picker)
                 .child(later)
                 .child(now),
-        );
+        ),
+    };
     let panel = modal_panel(WIDTH)
         .max_h(relative(0.94))
         .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(c(theme::SURFACE_SOFT)))

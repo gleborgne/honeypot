@@ -7,6 +7,7 @@ use super::{
     terminal, terminal_screen,
 };
 use crate::app::{Shell, primary};
+use crate::screens::machine_notice;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::{Tab, Tabs};
@@ -118,6 +119,7 @@ fn pane_view(
 ) -> Stateful<Div> {
     let tab = shell.thread.tabs().panes()[pane].active().clone();
     let bar = tab_bar::tab_bar(shell, row, pane, named, cx);
+    let band = machine_notice::thread_band(shell, &row.task.id, cx);
     let page = match &tab {
         Tab::Home => home::render(shell, row, width, window, cx),
         Tab::Agent(agent) => agent::render(shell, row, agent, window, cx),
@@ -144,6 +146,7 @@ fn pane_view(
             }
         }))
         .child(bar)
+        .children(band)
         .child(
             div()
                 .id(tab_id(&tab))

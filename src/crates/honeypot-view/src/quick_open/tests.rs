@@ -21,6 +21,7 @@ fn project(id: &str, name: &str) -> ProjectSummary {
         id: ProjectId::from(id),
         name: name.into(),
         repos: Vec::new(),
+        folders: vec![],
         active_tasks: 0,
     }
 }

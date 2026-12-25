@@ -4,7 +4,7 @@
 //!
 //! The address says nothing of the machine: `127.0.0.1` may be the mouth of an SSH tunnel.
 
-use honeypot_client::machine::{MachineInfo, Outdated, ServiceInfo};
+use honeypot_client::machine::{MachineInfo, ServiceInfo, Trouble, read_info};
 
 use super::{Failure, Live, ServiceState, Supervisor, lock};
 
@@ -17,6 +17,12 @@ impl Supervisor {
     /// The machine of an attached service, once it has answered.
     pub fn machine(&self) -> Option<MachineInfo> {
         lock(&self.inner.machine).clone()
+    }
+
+    /// Which machine the service of this app runs on. Asks it: call it off the UI thread.
+    pub fn ask_machine(&self) -> Option<MachineInfo> {
+        let live = self.inner.live.as_ref()?;
+        honeypot_client::link::look(&live.address.base_url, live.token()).ok()
     }
 
     /// Looks at the attached service once. Changes nothing there.
@@ -45,19 +51,15 @@ impl Supervisor {
 
 /// What the answer of `GET /info` (its status and its body) says of the service.
 fn read_answer(answer: Option<(u16, String)>, url: &str) -> Result<ServiceInfo, Failure> {
-    let unreachable = || Failure::Unreachable(url.to_owned());
-    let (status, body) = answer.ok_or_else(unreachable)?;
-    match status {
-        401 => return Err(Failure::KeyRefused),
-        200 => {}
-        _ => return Err(unreachable()),
-    }
-    let info: ServiceInfo = serde_json::from_str(&body).map_err(|_| unreachable())?;
-    match info.outdated() {
-        Some(Outdated::Service) => Err(Failure::ServiceTooOld(info.version)),
-        Some(Outdated::App) => Err(Failure::AppTooOld(info.version)),
-        None => Ok(info),
-    }
+    let answer = answer.ok_or(Trouble::Silent);
+    answer
+        .and_then(|(status, body)| read_info(status, &body))
+        .map_err(|trouble| match trouble {
+            Trouble::KeyRefused => Failure::KeyRefused,
+            Trouble::ServiceTooOld(version) => Failure::ServiceTooOld(version),
+            Trouble::AppTooOld(version) => Failure::AppTooOld(version),
+            Trouble::Silent | Trouble::OtherMachine(_) => Failure::Unreachable(url.to_owned()),
+        })
 }
 
 #[cfg(test)]
@@ -85,20 +87,10 @@ mod tests {
     fn each_answer_has_its_reason() {
         let url = "http://127.0.0.1:7421";
         let read = |status: u16, body: &str| read_answer(Some((status, body.to_owned())), url);
-        let unreachable = || Failure::Unreachable(url.to_owned());
-        assert_eq!(read_answer(None, url), Err(unreachable()));
-        // Something else than HoneyPot at the end of the tunnel.
-        assert_eq!(read(200, "<html>"), Err(unreachable()));
-        assert_eq!(read(404, ""), Err(unreachable()));
+        let unreachable = Failure::Unreachable(url.to_owned());
+        assert_eq!(read_answer(None, url), Err(unreachable.clone()));
+        assert_eq!(read(200, "<html>"), Err(unreachable));
         assert_eq!(read(401, ""), Err(Failure::KeyRefused));
-        assert_eq!(
-            read(200, r#"{"version":"0.1.0"}"#),
-            Err(Failure::ServiceTooOld("0.1.0".into()))
-        );
-        assert_eq!(
-            read(200, &info(API_VERSION + 1)),
-            Err(Failure::AppTooOld("9.9.9".into()))
-        );
         assert!(read(200, &info(API_VERSION)).is_ok());
     }
 

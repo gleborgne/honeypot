@@ -92,7 +92,8 @@ pub(super) fn facts(shell: &Shell, exec: &ExecutionView, cx: &mut Context<Shell>
                 ))),
         );
     }
-    panel = panel.children(workdirs_section(exec, cx));
+    let here = shell.open_machine().is_none();
+    panel = panel.children(workdirs_section(exec, here, cx));
     panel = panel.children(tracking_section(shell, exec));
     panel = panel.child(section_label(tr("ui.cockpit.checkpoints")));
     if exec.checkpoints.is_empty() {
@@ -153,8 +154,9 @@ pub(super) fn facts(shell: &Shell, exec: &ExecutionView, cx: &mut Context<Shell>
     panel
 }
 
-/// Where the agents work (worktree or repository), with a button to open the folder.
-fn workdirs_section(exec: &ExecutionView, cx: &mut Context<Shell>) -> Option<Div> {
+/// Where the agents work (worktree or repository), with a button to open the folder. `here`: the
+/// folders are on this computer.
+fn workdirs_section(exec: &ExecutionView, here: bool, cx: &mut Context<Shell>) -> Option<Div> {
     if exec.workdirs.is_empty() {
         return None;
     }
@@ -181,7 +183,7 @@ fn workdirs_section(exec: &ExecutionView, cx: &mut Context<Shell>) -> Option<Div
                         .child(dir.clone()),
                     dir.clone().into(),
                 ))
-                .child(
+                .children(here.then(|| {
                     icon_button(
                         ("open-workdir", ix),
                         AppIcon::FolderOpen,
@@ -191,8 +193,8 @@ fn workdirs_section(exec: &ExecutionView, cx: &mut Context<Shell>) -> Option<Div
                     .on_click(cx.listener(move |this, _, _, cx| {
                         lifecycle::open_result(this, crate::editor::open_folder(&open));
                         cx.notify();
-                    })),
-                ),
+                    }))
+                })),
         );
     }
     Some(section)

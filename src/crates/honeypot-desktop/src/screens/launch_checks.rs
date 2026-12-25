@@ -2,8 +2,10 @@
 //! that unfolds into the steps, then what cannot work, what makes the run wait, and the choice to
 //! end it at the last review. The words and the rules are in [`honeypot_view::launch_checks`].
 
+mod remote;
+
 use gpui_kit::*;
-use honeypot_core::{ExecutionStatus, LaunchEnd, ProjectId, TaskId};
+use honeypot_core::{ExecutionStatus, LaunchEnd, MachineId, ProjectId, TaskId};
 
 use crate::app::Shell;
 use crate::screens::pickers::Place;
@@ -24,6 +26,8 @@ const STEPS_HEIGHT: f32 = 220.;
 pub struct Subject {
     place: Place,
     task: Option<TaskId>,
+    /// `None`: this computer.
+    machine: Option<MachineId>,
     question: LaunchQuestion,
 }
 
@@ -32,6 +36,7 @@ impl Subject {
     pub fn new(
         place: Place,
         task: Option<&TaskId>,
+        machine: Option<MachineId>,
         projects: &[ProjectId],
         orchestration: Option<&str>,
         mode: WorkMode,
@@ -41,6 +46,7 @@ impl Subject {
         (!projects.is_empty()).then(|| Self {
             place,
             task: task.cloned(),
+            machine,
             question: LaunchQuestion {
                 projects: projects.to_vec(),
                 orchestration,
@@ -71,7 +77,8 @@ impl ChecksState {
 }
 
 fn preview(shell: &Shell, subject: &Subject) -> ClientResult<LaunchPreview> {
-    shell.store.client.launch_preview(&subject.question)
+    let side = shell.store.side(subject.machine.as_ref());
+    side.client.launch_preview(&subject.question)
 }
 
 /// Whether the launch may be asked for, and where its run ends. Not known yet counts as yes: the
@@ -126,16 +133,19 @@ pub fn view(shell: &Shell, subject: Option<&Subject>, cx: &mut Context<Shell>) -
             cx,
         ))
         .children(open.then(|| steps(subject, checks::step_rows(&preview, end))));
-    let paused = checks::paused(&preview, &shell.store.accounts);
+    let accounts = &shell.store.side(subject.machine.as_ref()).accounts;
+    let paused = checks::paused(&preview, accounts);
     // These two know the task to plan, and what is chosen for it.
     let later: Option<gauge::Later> = match (subject.place, &gate) {
         (Place::Launch, Gate::Open(_)) => Some(launch::later),
         (Place::Prepare, Gate::Open(_)) => Some(prepare::later),
         _ => None,
     };
-    let levels = gauge::launch_lines(shell, &preview, later, cx);
+    let levels = gauge::launch_lines(accounts, &preview, later, cx);
+    let before = remote::before(shell, subject, &preview);
     Some(
-        view.children(in_place(&preview, subject.question.mode))
+        view.children(before)
+            .children(in_place(&preview, subject.question.mode))
             .children(
                 paused.map(|text| line(AppIcon::StateWaitingSlot, theme::TEXT_SUBTLE, text.into())),
             )

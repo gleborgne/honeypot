@@ -109,8 +109,20 @@ pub(super) fn subject(
     launcher: Option<&str>,
 ) -> Option<Subject> {
     let st = &shell.new_task.options;
-    let repos = launch::repos_kept(&launch::repos_of(&shell.store, scope), &st.without);
-    Subject::new(Place::NewTask, None, scope, launcher, st.mode, repos)
+    let repos = launch::repos_kept(
+        &launch::repos_of(Place::NewTask.side(shell), scope),
+        &st.without,
+    );
+    let machine = shell.new_task.machine.clone();
+    Subject::new(
+        Place::NewTask,
+        None,
+        machine,
+        scope,
+        launcher,
+        st.mode,
+        repos,
+    )
 }
 
 /// Another agent, or its file changed: the fields show what it says.
@@ -122,7 +134,11 @@ pub(super) fn sync(
     cx: &mut Context<Shell>,
 ) {
     let agent = launcher.and_then(single_agent).and_then(|name| {
-        let agents = shell.store.client.agents(scope.first()).ok()?;
+        let agents = Place::NewTask
+            .side(shell)
+            .client
+            .agents(scope.first())
+            .ok()?;
         let agent = agents.into_iter().find(|a| a.name == name)?;
         Some(Agent {
             name: agent.name,
@@ -133,7 +149,7 @@ pub(super) fn sync(
             },
         })
     });
-    let repos = launch::repos_of(&shell.store, scope);
+    let repos = launch::repos_of(Place::NewTask.side(shell), scope);
     let st = &mut shell.new_task.options;
     // Another project: a repo left out must not leave the run without any.
     st.without.retain(|repo| repos.contains(repo));
@@ -254,7 +270,7 @@ fn engine(shell: &Shell, agent: &Agent, cx: &mut Context<Shell>) -> Div {
 /// The line that says how the task starts, and the choices under it once unfolded.
 pub(super) fn section(shell: &Shell, scope: &[ProjectId], cx: &mut Context<Shell>) -> Div {
     let st = &shell.new_task.options;
-    let repos = launch::repos_of(&shell.store, scope);
+    let repos = launch::repos_of(Place::NewTask.side(shell), scope);
     let sign = if st.open {
         AppIcon::ChevronDown
     } else {

@@ -8,6 +8,7 @@ use super::git_actions::{self, Conflict, Form, Solver};
 use super::open_tab;
 use crate::app::Shell;
 use crate::screens::board::mono_label;
+use crate::screens::machine_notice;
 use honeypot_client::{ChangedFile, PlaceCommit, PlaceFileChange};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -43,6 +44,9 @@ pub(super) fn git(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
                 .places_read
                 .then(|| muted(tr("ui.thread.git.none")).px(px(SIDE)).py_1()),
         );
+    }
+    if let Some(read) = machine_notice::read_at(shell) {
+        list = list.child(read.px(px(SIDE)).py_1());
     }
     let open: Vec<&Branch> = repos.iter().flat_map(|repo| &repo.open).collect();
     let alone = open.len() == 1;
@@ -273,7 +277,9 @@ fn pile_view(
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(pile.count.to_string()),
         )
-        .children((pile.ready && form.is_none()).then(|| step_button(branch, step, first, cx)));
+        .children(
+            (pile.ready && form.is_none()).then(|| step_button(shell, branch, step, first, cx)),
+        );
 
     let key = id(&format!("list-{step:?}"), branch);
     let whole = work.whole.contains(key.as_ref());
@@ -330,7 +336,13 @@ fn pile_view(
 }
 
 /// `first`: the button to notice.
-fn step_button(branch: &Branch, step: Step, first: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn step_button(
+    shell: &Shell,
+    branch: &Branch,
+    step: Step,
+    first: bool,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let label = tr(match step {
         Step::Commit => "ui.thread.git.step.commit",
         Step::Push => "ui.thread.git.step.push",
@@ -342,12 +354,15 @@ fn step_button(branch: &Branch, step: Step, first: bool, cx: &mut Context<Shell>
         BtnKind::Secondary
     };
     let place = branch.place.id.clone();
-    button(id(&format!("{step:?}"), branch), label, kind)
+    let button = button(id(&format!("{step:?}"), branch), label, kind)
         .h(px(28.))
-        .px(px(10.))
-        .on_click(cx.listener(move |this, _, window, cx| {
-            git_actions::ask(this, &place, step, window, cx);
-        }))
+        .px(px(10.));
+    if machine_notice::open_is_silent(shell) {
+        return disabled(button);
+    }
+    button.on_click(cx.listener(move |this, _, window, cx| {
+        git_actions::ask(this, &place, step, window, cx);
+    }))
 }
 
 fn form_view(branch: &Branch, form: &Form, cx: &mut Context<Shell>) -> Div {
@@ -541,18 +556,22 @@ fn conflict_panel(
         text("ui.thread.git.conflict.nobody")
     } else {
         let place = branch.place.id.clone();
-        tall(button(
+        let ask = tall(button(
             id("solve", branch),
             tr("ui.thread.git.conflict.ask"),
             BtnKind::Primary,
         ))
         .w_full()
         .px_2()
-        .justify_center()
-        .on_click(cx.listener(move |this, _, window, cx| {
-            git_actions::ask_to_solve(this, &place, window, cx);
-        }))
-        .into_any_element()
+        .justify_center();
+        let ask = if machine_notice::open_is_silent(shell) {
+            disabled(ask)
+        } else {
+            ask.on_click(cx.listener(move |this, _, window, cx| {
+                git_actions::ask_to_solve(this, &place, window, cx);
+            }))
+        };
+        ask.into_any_element()
     };
     div()
         .flex()

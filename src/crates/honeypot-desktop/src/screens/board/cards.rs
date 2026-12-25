@@ -7,7 +7,7 @@ use super::{Ruler, counts, group_color, held, mono_label};
 use crate::app::{Route, Shell};
 use crate::screens::decisions::sending;
 use crate::screens::task_tip::with_task_tip_under;
-use crate::screens::{decision_queue, decisions, lifecycle};
+use crate::screens::{decision_queue, decisions, lifecycle, machine_notice};
 use honeypot_client::{Decision, DecisionBody, TaskCard};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -29,9 +29,11 @@ pub(super) fn resume_all(
     let stopped: Vec<&TaskCard> = rows
         .iter()
         .filter(|row| row.decision.is_none())
+        .filter(|row| shell.store.silent_place(&row.task.id).is_none())
         .filter_map(|row| shell.store.task(&row.task.id))
         .collect();
-    lifecycle::resume_all_button("board-resume-all", &stopped, cx).map(|b| b.into_any_element())
+    lifecycle::resume_all_button(shell, "board-resume-all", &stopped, cx)
+        .map(|b| b.into_any_element())
 }
 
 pub(super) fn grid(
@@ -96,7 +98,10 @@ fn card(
     let task = &row.task;
     let id = task.id.clone();
     let yours = row.group == Group::YourTurn;
-    let alert = !yours && row.tone == Tone::Alert;
+    // Its machine does not answer: what is shown may be over.
+    let silent = shell.store.silent_place(&task.id);
+    let alert = !yours && silent.is_none() && row.tone == Tone::Alert;
+    let color = silent.is_none().then(|| group_color(row.group));
     let shape = match first.filter(|_| yours) {
         Some((ruler, ix)) => ruler.card(div(), ix, BUTTONS),
         None => div(),
@@ -127,6 +132,10 @@ fn card(
             .bg(c(theme::SURFACE))
             .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
     };
+    let shape = match silent {
+        Some(_) => machine_notice::stale(shape),
+        None => shape,
+    };
     // Two lines at most; the task shows the whole text.
     let sentence = div()
         .flex_1()
@@ -144,6 +153,13 @@ fn card(
             theme::TEXT_STRONG_MUTED
         }))
     };
+    let sentence = match silent {
+        Some(_) => sentence.text_color(c(theme::TEXT_SUBTLE)),
+        None => sentence,
+    };
+    let badge = machine_notice::badge(&shell.store, &task.id);
+    // Three cards side by side: a machine leaves no room for a bar that can be read.
+    let crowded = yours && badge.is_some();
     // After a pass through the requests, the keyboard comes back to its card.
     let back = yours && shell.queue.back_on.as_ref() == Some(&task.id);
     focusable(shape.when(back, |card| {
@@ -155,12 +171,7 @@ fn card(
         div()
             .flex()
             .gap_3()
-            .child(
-                div()
-                    .flex_none()
-                    .pt(px(8.))
-                    .child(status_dot(Some(group_color(row.group)))),
-            )
+            .child(div().flex_none().pt(px(8.)).child(status_dot(color)))
             .child(
                 div()
                     .flex_1()
@@ -194,6 +205,11 @@ fn card(
             .children(card_actions(shell, row, cx))
             .children((row.more > 0).then(|| muted(trn("ui.board.more", row.more))))
     }))
+    .children(
+        silent
+            .filter(|_| !yours)
+            .and_then(machine_notice::last_news),
+    )
     .children(yours.then(|| held::line(shell, &task.id, cx)).flatten())
     .child(
         div()
@@ -201,11 +217,12 @@ fn card(
             .items_center()
             .gap(px(10.))
             .child(mono_label(honeypot_view::board::linked_text(task)).max_w(relative(0.4)))
+            .children(badge)
             .child(
                 // Unknown: the room stays, the empty bar does not.
-                progress_bar(row.done, group_color(row.group))
+                progress_bar(row.done, color.unwrap_or(theme::PLACEHOLDER))
                     .flex_1()
-                    .when(!has_progress(row), |bar| bar.invisible()),
+                    .when(!has_progress(row) || crowded, |bar| bar.invisible()),
             )
             .child(muted(row.progress.clone()).flex_none())
             .children(task.status.is_some().then(|| counts(task))),
@@ -216,6 +233,14 @@ fn card(
 /// the task list shows them too.
 pub fn card_actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let id = &row.task.id;
+    // No answer would reach its machine.
+    if let Some(away) = shell.store.silent_place(id) {
+        let news = machine_notice::last_news(away);
+        return news
+            .map(IntoElement::into_any_element)
+            .into_iter()
+            .collect();
+    }
     let sent = match &row.decision {
         Some(decision) => decision.id.as_str(),
         None => id.as_str(),

@@ -13,7 +13,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use honeypot_core::ExecutionId;
@@ -23,6 +24,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::api::{self, ApiExecution};
+use super::machine::{ServiceInfo, Trouble, read_info};
 use super::*;
 
 mod lookups;
@@ -77,6 +79,9 @@ impl ServiceAddress {
 /// How long a call may take, unless it asks for more.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long a service may take to say who it is.
+const INFO_TIMEOUT: Duration = Duration::from_secs(10);
+
 pub struct HttpClient {
     base_url: String,
     fixed_token: Option<String>,
@@ -85,6 +90,8 @@ pub struct HttpClient {
     file_token: Mutex<String>,
     http: reqwest::Client,
     runtime: tokio::runtime::Runtime,
+    /// `false` while the service must not be talked to ([`Self::behind`]).
+    door: Option<Arc<AtomicBool>>,
     /// Ended executions do not change: fetched once.
     finished: Mutex<HashMap<ExecutionId, ApiExecution>>,
     /// Log of each execution, read incrementally from its journal.
@@ -122,8 +129,54 @@ impl HttpClient {
             file_token: Mutex::new(String::new()),
             http,
             runtime,
+            door: None,
             finished: Mutex::new(HashMap::new()),
             logs: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// A client that talks only while `door` is `true`; closed, its calls fail at once. The one
+    /// who opens it knows who is at the other end ([`super::link`]).
+    pub fn behind(address: ServiceAddress, door: Arc<AtomicBool>) -> Self {
+        Self {
+            door: Some(door),
+            ..Self::new(address)
+        }
+    }
+
+    /// Who answers there, whatever the door.
+    pub fn info(&self) -> Result<ServiceInfo, Trouble> {
+        let request = self
+            .http
+            .get(self.url("/info"))
+            .timeout(INFO_TIMEOUT)
+            .bearer_auth(self.token());
+        let answer = self.runtime.block_on(async {
+            let response = request.send().await?;
+            let status = response.status().as_u16();
+            Ok::<_, reqwest::Error>((status, response.text().await?))
+        });
+        let (status, body) = answer.map_err(|_| Trouble::Silent)?;
+        read_info(status, &body)
+    }
+
+    fn check_door(&self) -> ClientResult<()> {
+        match &self.door {
+            Some(door) if !door.load(Ordering::SeqCst) => Err(self.unavailable()),
+            _ => Ok(()),
+        }
+    }
+
+    fn unavailable(&self) -> ClientError {
+        ClientError::Unavailable(self.base_url.clone())
+    }
+
+    /// Why a request got no answer. A tunnel with nobody behind takes the call, then hangs up.
+    fn unsent(&self, error: &reqwest::Error) -> ClientError {
+        if error.is_connect() || error.is_timeout() || error.is_request() {
+            self.unavailable()
+        } else {
+            ClientError::BadResponse(error.to_string())
         }
     }
 
@@ -181,6 +234,7 @@ impl HttpClient {
         body: Option<&Value>,
         limit: Duration,
     ) -> ClientResult<String> {
+        self.check_door()?;
         let mut request = self
             .http
             .request(method, self.url(path))
@@ -190,13 +244,7 @@ impl HttpClient {
             request = request.json(body);
         }
         self.runtime.block_on(async {
-            let response = request.send().await.map_err(|e| {
-                if e.is_connect() || e.is_timeout() {
-                    ClientError::Unavailable(self.base_url.clone())
-                } else {
-                    ClientError::BadResponse(e.to_string())
-                }
-            })?;
+            let response = request.send().await.map_err(|e| self.unsent(&e))?;
             let status = response.status();
             let text = response
                 .text()
@@ -231,6 +279,7 @@ impl HttpClient {
         path: &str,
         body: Option<&Value>,
     ) -> ClientResult<(u16, String)> {
+        self.check_door()?;
         let mut request = self
             .http
             .request(method, self.url(path))
@@ -239,13 +288,7 @@ impl HttpClient {
             request = request.json(body);
         }
         self.runtime.block_on(async {
-            let response = request.send().await.map_err(|e| {
-                if e.is_connect() || e.is_timeout() {
-                    ClientError::Unavailable(self.base_url.clone())
-                } else {
-                    ClientError::BadResponse(e.to_string())
-                }
-            })?;
+            let response = request.send().await.map_err(|e| self.unsent(&e))?;
             let status = response.status().as_u16();
             let text = response
                 .text()
@@ -268,6 +311,7 @@ impl HttpClient {
         bytes: &[u8],
     ) -> ClientResult<(u16, String)> {
         let once = || {
+            self.check_door()?;
             let request = self
                 .http
                 .request(method.clone(), self.url(path))
@@ -275,13 +319,7 @@ impl HttpClient {
                 .header(reqwest::header::CONTENT_TYPE, content_type)
                 .body(bytes.to_vec());
             self.runtime.block_on(async {
-                let response = request.send().await.map_err(|e| {
-                    if e.is_connect() || e.is_timeout() {
-                        ClientError::Unavailable(self.base_url.clone())
-                    } else {
-                        ClientError::BadResponse(e.to_string())
-                    }
-                })?;
+                let response = request.send().await.map_err(|e| self.unsent(&e))?;
                 let status = response.status().as_u16();
                 let text = response
                     .text()

@@ -3,7 +3,7 @@
 //! [`honeypot_view::gauge`].
 
 use gpui_kit::*;
-use honeypot_core::accounts::AccountView;
+use honeypot_core::accounts::{AccountView, AccountsView};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -168,13 +168,13 @@ pub type Later = fn(&mut Shell, &str, &mut Window, &mut Context<Shell>);
 /// The accounts a launch is about to use, when little is left of them. `later` starts it once the
 /// limit is over, for a form that can.
 pub fn launch_lines(
-    shell: &Shell,
+    accounts: &AccountsView,
     preview: &LaunchPreview,
     later: Option<Later>,
     cx: &mut Context<Shell>,
 ) -> Vec<Div> {
     let (now, tz) = (Timestamp::now(), TimeZone::system());
-    let warnings = gauge::launch_warnings(&shell.store.accounts, &preview.quotas, now, &tz);
+    let warnings = gauge::launch_warnings(accounts, &preview.quotas, now, &tz);
     // One start for all of them: once the last limit is over.
     let over: Option<Vec<Timestamp>> = warnings.iter().map(|w| w.over_at).collect();
     let over = over.and_then(|all| all.into_iter().max());

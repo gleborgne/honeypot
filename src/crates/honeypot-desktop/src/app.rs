@@ -100,7 +100,8 @@ impl NavTarget {
             | Route::Orchestrations
             | Route::Chats
             | Route::Concierge
-            | Route::Phones => Self::Config,
+            | Route::Phones
+            | Route::Machines => Self::Config,
         }
     }
 }
@@ -135,6 +136,8 @@ pub enum Route {
     Appearance,
     /// Settings › Phones: which phones reach this PC, and how.
     Phones,
+    /// Settings › Machines: the computers the agents can work on.
+    Machines,
 }
 
 impl Route {
@@ -170,6 +173,11 @@ impl Route {
             name if settings::DEMOS.contains(&name) => Self::Settings,
             "shortcuts" => Self::Shortcuts,
             "global-settings" => Self::GlobalSettings,
+            "machines"
+            | "machines-add"
+            | "machines-add-silent"
+            | "machines-rename"
+            | "machines-remove" => Self::Machines,
             "phones" => Self::Phones,
             name if name.starts_with("phones-") => Self::Phones,
             "accounts" => Self::Accounts,
@@ -253,6 +261,7 @@ pub struct Shell {
     pub startup: onboarding::StartupState,
     pub global: global_settings::GlobalSettingsState,
     pub(crate) phones: global_settings::phones::PhonesState,
+    pub(crate) machines: crate::screens::machines::MachinesPage,
     pub status_bar: status_bar::StatusBar,
     pub appearance: appearance::AppearanceState,
     /// An image of a conversation shown large, over the screen.
@@ -326,6 +335,7 @@ impl Shell {
             startup: onboarding::StartupState::new(window, cx),
             global: global_settings::GlobalSettingsState::default(),
             phones: global_settings::phones::PhonesState::default(),
+            machines: Default::default(),
             status_bar: status_bar::StatusBar::new(),
             appearance: appearance::AppearanceState::default(),
             lightbox: None,
@@ -453,6 +463,7 @@ impl Shell {
             || matches!(self.route, Route::Orchestrations) && orchestrations::close_dialog(self)
             || settings::close_dialog(self, cx)
             || crate::screens::accounts::close_dialog(self)
+            || crate::screens::machines::close_dialog(self)
             || self.launch.take().is_some()
         {
             return true;

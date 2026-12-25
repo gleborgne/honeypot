@@ -1,16 +1,26 @@
 //! Data the shell shows on every screen: projects, counters, tasks and the inbox. It is a plain
-//! cache of what the service said; the screens never edit it, they call the client and refresh.
+//! cache of what the services said; the screens never edit it, they call a client and refresh.
+//!
+//! Each machine has its own [`Side`]. Only the lists of the tasks, of the board and of what waits
+//! for the human are put together; `store.client`, `store.projects`, `store.accounts`… are those
+//! of this computer. What concerns a task goes through [`Store::at`].
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 
 use honeypot_core::accounts::AccountsView;
-use honeypot_core::{ProjectId, ProjectTree, TaskId};
+use honeypot_core::{MachineId, ProjectId, ProjectTree, RequestId, TaskId};
 
 use honeypot_client::board::BoardTask;
+use honeypot_client::link::LinkView;
 use honeypot_client::*;
+use honeypot_ui::i18n::trf;
 use honeypot_ui::images::Thumbs;
 use honeypot_view::namesakes;
+
+use crate::machines::{self, Machine};
 
 /// What the banner says.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,14 +45,156 @@ impl From<ClientError> for Problem {
     }
 }
 
-pub struct Store {
+/// What one machine said.
+pub struct Side {
     pub client: Arc<dyn ServiceClient>,
     pub projects: Vec<ProjectSummary>,
+    /// Its projects were read once: an empty list means that it has none.
+    pub projects_known: bool,
     /// The groups the projects are arranged in.
     pub tree: ProjectTree,
     /// The name of each project, with its group when another has the same.
     names: BTreeMap<ProjectId, String>,
     pub counters: Counters,
+    /// The accounts of the harnesses and what is left of them (spec §14).
+    pub accounts: AccountsView,
+    /// Images of the conversations (thumbnails).
+    pub thumbs: Thumbs,
+    own_tasks: Vec<TaskCard>,
+    own_board: Vec<BoardTask>,
+    own_inbox: Vec<Decision>,
+}
+
+/// Puts what was read in its place. On an error the old value stays; `Loading` is not one: the
+/// value comes with the next `Changed` event.
+fn take<T>(place: &mut T, read: ClientResult<T>, failed: &mut Option<ClientError>) {
+    match read {
+        Ok(value) => *place = value,
+        Err(ClientError::Loading) => {}
+        Err(error) => *failed = Some(error),
+    }
+}
+
+impl Side {
+    fn new(client: Arc<dyn ServiceClient>) -> Self {
+        Self {
+            thumbs: Thumbs::new(Arc::clone(&client)),
+            client,
+            projects: vec![],
+            projects_known: false,
+            tree: ProjectTree::default(),
+            names: BTreeMap::new(),
+            counters: Counters::default(),
+            accounts: AccountsView::default(),
+            own_tasks: vec![],
+            own_board: vec![],
+            own_inbox: vec![],
+        }
+    }
+
+    /// Reads the lists again; says what went wrong last.
+    fn refresh(&mut self) -> Option<ClientError> {
+        let client = Arc::clone(&self.client);
+        let mut failed = None;
+        let projects = client.projects();
+        self.projects_known |= projects.is_ok();
+        take(&mut self.projects, projects, &mut failed);
+        take(&mut self.tree, client.project_tree(), &mut failed);
+        take(&mut self.counters, client.counters(), &mut failed);
+        take(&mut self.own_tasks, client.kanban(), &mut failed);
+        take(&mut self.own_board, client.board(), &mut failed);
+        take(&mut self.own_inbox, client.inbox(), &mut failed);
+        take(&mut self.accounts, client.accounts(), &mut failed);
+        self.tell_namesakes_apart();
+        failed
+    }
+
+    /// The service gives each task the bare name of its project: two "apis" would look the same.
+    fn tell_namesakes_apart(&mut self) {
+        self.names = namesakes::full_names(&self.projects, &self.tree);
+        for task in &mut self.own_tasks {
+            if let Some(name) = self.names.get(&task.project) {
+                task.project_name.clone_from(name);
+            }
+        }
+        for task in &mut self.own_board {
+            let first = task.own_projects.first();
+            if let Some(name) = first.and_then(|id| self.names.get(id)) {
+                task.project_name = Some(name.clone());
+            }
+        }
+        for decision in &mut self.own_inbox {
+            if let Some(name) = self.names.get(&decision.project) {
+                decision.project_name.clone_from(name);
+            }
+        }
+    }
+
+    /// Name of a project, with its group when another has the same; its id when it has none.
+    pub fn project_name(&self, id: &ProjectId) -> String {
+        let name = self.names.get(id).cloned();
+        name.unwrap_or_else(|| id.to_string())
+    }
+
+    /// How many of its tasks are not closed.
+    pub fn open_tasks(&self) -> usize {
+        self.own_tasks.len()
+    }
+}
+
+/// Another machine: its link and what it said.
+pub struct Away {
+    pub machine: Arc<Machine>,
+    /// Its link at the last pump.
+    pub view: LinkView,
+    pub side: Side,
+    events: Receiver<ServiceEvent>,
+}
+
+impl Away {
+    fn new(machine: Arc<Machine>) -> Self {
+        let mut side = Side::new(Arc::clone(&machine.link.client));
+        // The window opens again while the machine is silent: what it last said is still known.
+        side.refresh();
+        Self {
+            view: machine.link.view(),
+            side,
+            events: machine.link.events(),
+            machine,
+        }
+    }
+
+    pub fn id(&self) -> &MachineId {
+        &self.machine.profile.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.machine.profile.name
+    }
+
+    /// Whether what is shown of it is what it is now.
+    pub fn is_ready(&self) -> bool {
+        self.view.is_ready()
+    }
+}
+
+/// What the other machines sent since the last pump.
+#[derive(Default)]
+pub struct News {
+    pub logs: Vec<(honeypot_core::ExecutionId, LogEntry)>,
+    /// The lists must be read again.
+    pub changed: bool,
+    /// Something drawn is another one: an image that arrived.
+    pub dirty: bool,
+}
+
+pub struct Store {
+    home: Side,
+    pub away: Vec<Away>,
+    /// The machine of each task that is not on this computer. A task does not move.
+    homes: HashMap<TaskId, MachineId>,
+    /// The same for what waits for the human: not everything there belongs to a task.
+    askers: HashMap<RequestId, MachineId>,
     pub tasks: Vec<TaskCard>,
     /// The same tasks as the board sees them, the closed ones included.
     pub board: Vec<BoardTask>,
@@ -58,23 +210,32 @@ pub struct Store {
     pub detail_open: Option<Problem>,
     /// The live event stream is down (translated reason); cleared when it comes back.
     pub connection: Option<String>,
-    /// Images of the conversations (thumbnails).
-    pub thumbs: Thumbs,
     /// The concierge (spec §17); `None` when this service has none.
     pub concierge: Option<honeypot_client::concierge::ConciergeView>,
-    /// The accounts of the harnesses and what is left of them (spec §14).
-    pub accounts: AccountsView,
+}
+
+/// This computer.
+impl Deref for Store {
+    type Target = Side;
+
+    fn deref(&self) -> &Side {
+        &self.home
+    }
+}
+
+impl DerefMut for Store {
+    fn deref_mut(&mut self) -> &mut Side {
+        &mut self.home
+    }
 }
 
 impl Store {
     pub fn new(client: Arc<dyn ServiceClient>) -> Self {
         let mut store = Self {
-            thumbs: Thumbs::new(Arc::clone(&client)),
-            client,
-            projects: vec![],
-            tree: ProjectTree::default(),
-            names: BTreeMap::new(),
-            counters: Counters::default(),
+            home: Side::new(client),
+            away: vec![],
+            homes: HashMap::new(),
+            askers: HashMap::new(),
             tasks: vec![],
             board: vec![],
             inbox: vec![],
@@ -84,7 +245,6 @@ impl Store {
             detail_open: None,
             connection: None,
             concierge: None,
-            accounts: AccountsView::default(),
         };
         store.refresh();
         store
@@ -92,53 +252,133 @@ impl Store {
 
     /// Reloads everything the shell shows. Errors are kept for the banner, the old data stays.
     pub fn refresh(&mut self) {
-        self.read_error = None;
-        if let Some(v) = self.keep(self.client.projects()) {
-            self.projects = v;
+        let mut failed = self.home.refresh();
+        take(
+            &mut self.concierge,
+            self.home.client.concierge(),
+            &mut failed,
+        );
+        self.follow_the_list();
+        for away in &mut self.away {
+            // A silent machine keeps what it last said; its band says so.
+            if !away.view.is_ready() {
+                continue;
+            }
+            match away.side.refresh() {
+                None | Some(ClientError::Unavailable(_) | ClientError::Unauthorized) => {}
+                Some(error) => failed = failed.or(Some(error)),
+            }
         }
-        if let Some(v) = self.keep(self.client.project_tree()) {
-            self.tree = v;
-        }
-        if let Some(v) = self.keep(self.client.counters()) {
-            self.counters = v;
-        }
-        if let Some(v) = self.keep(self.client.kanban()) {
-            self.tasks = v;
-        }
-        if let Some(v) = self.keep(self.client.board()) {
-            self.board = v;
-        }
-        if let Some(v) = self.keep(self.client.inbox()) {
-            self.inbox = v;
-        }
-        if let Some(v) = self.keep(self.client.concierge()) {
-            self.concierge = v;
-        }
-        if let Some(v) = self.keep(self.client.accounts()) {
-            self.accounts = v;
-        }
-        self.hide_deleted();
-        self.tell_namesakes_apart();
+        self.read_error = failed.map(Problem::from);
+        self.put_together();
     }
 
-    /// The service gives each task the bare name of its project: two "apis" would look the same.
-    fn tell_namesakes_apart(&mut self) {
-        self.names = namesakes::full_names(&self.projects, &self.tree);
-        for task in &mut self.tasks {
-            if let Some(name) = self.names.get(&task.project) {
-                task.project_name.clone_from(name);
-            }
+    /// Machines come, go and take another name on their page.
+    fn follow_the_list(&mut self) {
+        let mut before = std::mem::take(&mut self.away);
+        for machine in machines::all() {
+            let known = before
+                .iter()
+                .position(|away| Arc::ptr_eq(&away.machine.link, &machine.link));
+            self.away.push(match known {
+                Some(at) => Away {
+                    machine,
+                    ..before.swap_remove(at)
+                },
+                None => Away::new(machine),
+            });
         }
-        for task in &mut self.board {
-            let first = task.own_projects.first();
-            if let Some(name) = first.and_then(|id| self.names.get(id)) {
-                task.project_name = Some(name.clone());
+    }
+
+    fn put_together(&mut self) {
+        self.tasks.clone_from(&self.home.own_tasks);
+        self.board.clone_from(&self.home.own_board);
+        self.inbox.clone_from(&self.home.own_inbox);
+        for away in &self.away {
+            let side = &away.side;
+            let ids = side.own_board.iter().map(|t| &t.id);
+            for id in ids.chain(side.own_tasks.iter().map(|t| &t.id)) {
+                self.homes.insert(id.clone(), away.id().clone());
             }
+            for asked in &side.own_inbox {
+                self.askers.insert(asked.id.clone(), away.id().clone());
+            }
+            self.tasks.extend_from_slice(&side.own_tasks);
+            self.board.extend_from_slice(&side.own_board);
+            self.inbox.extend_from_slice(&side.own_inbox);
         }
-        for decision in &mut self.inbox {
-            if let Some(name) = self.names.get(&decision.project) {
-                decision.project_name.clone_from(name);
+        self.hide_deleted();
+    }
+
+    /// Listens to the other machines.
+    pub fn hear(&mut self) -> News {
+        let mut news = News::default();
+        for away in &mut self.away {
+            while let Ok(event) = away.events.try_recv() {
+                match event {
+                    ServiceEvent::Log { execution, entry } => news.logs.push((execution, entry)),
+                    ServiceEvent::Changed => news.changed = true,
+                    // The link says whether the machine answers.
+                    ServiceEvent::Connected | ServiceEvent::Disconnected(_) => {}
+                }
             }
+            let view = away.machine.link.view();
+            news.changed |= view.state != away.view.state;
+            away.view = view;
+            news.dirty |= away.side.thumbs.take_arrived();
+        }
+        news.dirty |= self.home.thumbs.take_arrived();
+        news
+    }
+
+    /// The machine of this task; `None`: this computer.
+    pub fn place(&self, task: &TaskId) -> Option<&Away> {
+        let machine = self.homes.get(task)?;
+        self.machine(machine)
+    }
+
+    /// The machine that asks this; `None`: this computer.
+    pub fn asker(&self, request: &RequestId) -> Option<&Away> {
+        let machine = self.askers.get(request)?;
+        self.machine(machine)
+    }
+
+    pub fn machine(&self, id: &MachineId) -> Option<&Away> {
+        self.away.iter().find(|away| away.id() == id)
+    }
+
+    /// A machine left the app: its tasks belong to nobody here.
+    pub fn forget_machine(&mut self, id: &MachineId) {
+        self.homes.retain(|_, machine| machine != id);
+        self.askers.retain(|_, machine| machine != id);
+    }
+
+    /// The machine of this task, and what it said.
+    pub fn at(&self, task: &TaskId) -> &Side {
+        self.place(task).map_or(&self.home, |away| &away.side)
+    }
+
+    /// A machine and what it said; `None`: this computer.
+    pub fn side(&self, machine: Option<&MachineId>) -> &Side {
+        machine
+            .and_then(|id| self.machine(id))
+            .map_or(&self.home, |away| &away.side)
+    }
+
+    /// The machine of a task that does not answer now: nothing can be asked of it.
+    pub fn silent_place(&self, task: &TaskId) -> Option<&Away> {
+        self.place(task).filter(|away| !away.is_ready())
+    }
+
+    /// Whether the files of this task are on this computer.
+    pub fn is_here(&self, task: &TaskId) -> bool {
+        self.place(task).is_none()
+    }
+
+    /// A task was just made there: its machine is known before the lists are read again.
+    pub fn settle(&mut self, task: &TaskId, machine: Option<&MachineId>) {
+        if let Some(machine) = machine {
+            self.homes.insert(task.clone(), machine.clone());
         }
     }
 
@@ -153,6 +393,18 @@ impl Store {
         self.tasks.retain(|t| !deleted.contains(&t.id));
         self.board.retain(|t| !deleted.contains(&t.id));
         self.inbox.retain(|d| !deleted.contains(&d.task));
+    }
+
+    /// Why this machine did not do what it was asked. `None`: the answer never came.
+    pub fn refusal(&self, error: ClientError, machine: Option<&MachineId>) -> Option<Problem> {
+        match (error, machine.and_then(|id| self.machine(id))) {
+            (ClientError::Loading, _) => None,
+            (error @ ClientError::Unavailable(_), Some(away)) => Some(Problem {
+                text: trf("ui.machines.not_sent", &[("name", away.name().to_owned())]).into(),
+                detail: error.detail(),
+            }),
+            (error, _) => Some(error.into()),
+        }
     }
 
     /// Value of an action; a refusal stays in the banner. `Loading`: the answer never came.
@@ -180,17 +432,11 @@ impl Store {
         }
     }
 
-    pub fn task(&self, id: &honeypot_core::TaskId) -> Option<&TaskCard> {
+    pub fn task(&self, id: &TaskId) -> Option<&TaskCard> {
         self.tasks.iter().find(|t| &t.id == id)
     }
 
-    pub fn board_task(&self, id: &honeypot_core::TaskId) -> Option<&BoardTask> {
+    pub fn board_task(&self, id: &TaskId) -> Option<&BoardTask> {
         self.board.iter().find(|t| &t.id == id)
-    }
-
-    /// Name of a project, with its group when another has the same; its id when it has none.
-    pub fn project_name(&self, id: &ProjectId) -> String {
-        let name = self.names.get(id).cloned();
-        name.unwrap_or_else(|| id.to_string())
     }
 }

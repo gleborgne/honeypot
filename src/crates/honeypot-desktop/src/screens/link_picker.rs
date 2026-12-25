@@ -3,6 +3,7 @@
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::*;
+use honeypot_core::ProjectTree;
 
 use crate::app::Shell;
 use crate::screens::pickers::{Menu, Place, below, menu_title};
@@ -128,14 +129,14 @@ pub fn tree_row(
 /// A line of a tree that folds: the arrow of a group, then its `row` (made with a depth of 0).
 /// Nothing is added when there is no group.
 pub fn foldable(
-    shell: &Shell,
+    tree: &ProjectTree,
     line: Option<&PickLine>,
     row: Stateful<Div>,
     cx: &mut Context<Shell>,
 ) -> Div {
     let whole = div().flex().flex_none().items_center();
     let row = row.flex_1().min_w_0();
-    if shell.store.tree.groups.is_empty() {
+    if tree.groups.is_empty() {
         return whole.child(row);
     }
     let arrow = line.and_then(|line| match (&line.node, line.folded) {
@@ -192,7 +193,7 @@ pub fn chips(
     set: SetLinks,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let store = &shell.store;
+    let store = place.side(shell);
     let mut row = div().flex().flex_wrap().items_center().gap_2();
     let groups = links.groups.iter().map(|id| {
         let name = store.tree.name(id).unwrap_or_default().to_owned();
@@ -234,7 +235,7 @@ pub fn chips(
             open(this, place, window, cx);
         }
     }));
-    let list = open_now.then(|| links_menu(shell, links, set, cx));
+    let list = open_now.then(|| links_menu(shell, place, links, set, cx));
     // Without a link the button says what it is for.
     let empty = links
         .is_empty()
@@ -293,15 +294,21 @@ fn chip(
         )
         .flex_none()
         .on_click(cx.listener(move |this, _, window, cx| {
-            let rest = project_picker::toggle(&this.store.tree, &links, &node);
+            let rest = project_picker::toggle(&place.side(this).tree, &links, &node);
             set(this, rest, window, cx);
             cx.notify();
         })),
     )
 }
 
-fn links_menu(shell: &Shell, links: &Links, set: SetLinks, cx: &mut Context<Shell>) -> Div {
-    let store = &shell.store;
+fn links_menu(
+    shell: &Shell,
+    place: Place,
+    links: &Links,
+    set: SetLinks,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let store = place.side(shell);
     let query = shell.picker_search.read(cx).value();
     let unfolded = Unfolded::Only(&shell.picker_unfolded);
     let lines = project_picker::lines(&store.tree, &store.projects, links, &query, unfolded);
@@ -320,7 +327,7 @@ fn links_menu(shell: &Shell, links: &Links, set: SetLinks, cx: &mut Context<Shel
         let name = line.name.clone();
         let row = tree_row(id, 0, mark(&line.node), name, hint, !covered);
         if covered {
-            rows = rows.child(foldable(shell, Some(&line), row, cx));
+            rows = rows.child(foldable(&store.tree, Some(&line), row, cx));
             continue;
         }
         let row = if line.pick == Pick::Yes {
@@ -331,11 +338,11 @@ fn links_menu(shell: &Shell, links: &Links, set: SetLinks, cx: &mut Context<Shel
         let (links, node) = (links.clone(), line.node.clone());
         let row = row.on_click(cx.listener(move |this, _, window, cx| {
             this.open_menu = None;
-            let links = project_picker::toggle(&this.store.tree, &links, &node);
+            let links = project_picker::toggle(&place.side(this).tree, &links, &node);
             set(this, links, window, cx);
             cx.notify();
         }));
-        rows = rows.child(foldable(shell, Some(&line), row, cx));
+        rows = rows.child(foldable(&store.tree, Some(&line), row, cx));
     }
     below(tree_menu(shell, "projects-menu", rows), false)
 }

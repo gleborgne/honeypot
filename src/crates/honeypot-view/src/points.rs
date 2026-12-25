@@ -8,7 +8,7 @@ pub fn destinations<'a>(
     query: &str,
     last: Option<&TaskId>,
     pin: Option<&str>,
-    project: impl Fn(&honeypot_core::ProjectId) -> String,
+    project: impl Fn(&TaskId, &honeypot_core::ProjectId) -> String,
 ) -> Vec<&'a BoardTask> {
     let q = query.to_lowercase();
     let mut matches: Vec<_> = tasks
@@ -23,7 +23,7 @@ pub fn destinations<'a>(
                 t.title,
                 t.projects
                     .iter()
-                    .map(&project)
+                    .map(|p| project(&t.id, p))
                     .collect::<Vec<_>>()
                     .join(" "),
                 t.group_names.join(" "),
@@ -108,7 +108,7 @@ mod tests {
             "desktop UX",
             Some(&tasks[1].id),
             Some(tasks[0].id.as_str()),
-            |p| p.to_string(),
+            |_, p| p.to_string(),
         );
         assert_eq!(found, vec![&tasks[1], &tasks[0]]);
     }

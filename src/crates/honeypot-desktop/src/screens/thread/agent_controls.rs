@@ -64,7 +64,8 @@ fn change(
 ) {
     shell.open_menu = None;
     let agent = ConversationRef::Agent(agent.clone());
-    shell.call(
+    shell.call_to(
+        shell.open_machine(),
         window,
         cx,
         move |client| client.change_settings(&agent, &change),
@@ -83,7 +84,8 @@ fn stop(agent: AgentRef, side: Pixels, cx: &mut Context<Shell>) -> AnyElement {
     .size(side)
     .on_click(cx.listener(move |shell, _, window, cx| {
         let agent = ConversationRef::Agent(agent.clone());
-        shell.call(
+        shell.call_to(
+            shell.open_machine(),
             window,
             cx,
             move |client| client.stop_turn(&agent),
@@ -327,7 +329,7 @@ fn account(reader: &Reader, composer: EntityId, cx: &mut Context<Shell>) -> Opti
     let shell = reader.shell;
     let run = (shell.thread.runs.iter()).find(|run| run.execution == reader.agent.execution)?;
     let agent = run.agents.iter().find(|a| a.id == reader.agent.agent)?;
-    let quota = accounts::agent_quota(&shell.store.accounts, run, agent)?;
+    let quota = accounts::agent_quota(&shell.open_side().accounts, run, agent)?;
     let work = Work::Run(run.execution.clone());
     let button = account_choice::picker(shell, Menu::Account(composer), &quota, work, cx)?;
     Some(button.into_any_element())

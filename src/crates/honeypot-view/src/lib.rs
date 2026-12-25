@@ -24,6 +24,7 @@ pub mod hand_edits;
 pub mod honeycomb;
 pub mod hover_card;
 pub mod launch_checks;
+pub mod machines;
 pub mod markdown_edit;
 pub mod markdown_file;
 pub mod message_box;

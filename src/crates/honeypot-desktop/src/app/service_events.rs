@@ -1,6 +1,9 @@
 //! The shell and the service: the event pump, live reloads, calls off the UI thread.
 
+use std::sync::Arc;
+
 use gpui_kit::*;
+use honeypot_core::{MachineId, RequestId, TaskId};
 
 use super::{Route, Shell};
 use crate::screens::decisions::sending;
@@ -8,6 +11,7 @@ use crate::screens::{
     agents, concierge, decision_queue, global_settings, orchestrations, settings,
 };
 use crate::service_process::ServiceState;
+use crate::store::Side;
 use honeypot_client::*;
 
 impl Shell {
@@ -42,9 +46,17 @@ impl Shell {
             }
             changed = true;
         }
-        // Images that arrived since the last pump: draw them.
-        dirty |= self.store.thumbs.take_arrived();
+        // The other machines, and the images that arrived.
+        let news = self.store.hear();
+        for (execution, entry) in news.logs {
+            dirty |= self.cockpit.push_log(&execution, entry);
+        }
+        changed |= news.changed;
+        dirty |= news.dirty;
         self.tick += 1;
+        // The time before a silent machine is looked at again.
+        let silent = self.store.away.iter().any(|away| !away.is_ready());
+        dirty |= silent && self.tick.is_multiple_of(4);
         // The time left of a pairing code, drawn again every second.
         dirty |= self.route == Route::Phones
             && self.phones.pairing_open()
@@ -87,14 +99,16 @@ impl Shell {
             | Route::Projects
             | Route::GlobalSettings
             | Route::Accounts
+            | Route::Machines
             | Route::Shortcuts
             | Route::Appearance => {}
         }
         cx.notify();
     }
 
-    /// Runs a client call off the UI thread, then `done` with its value back on the UI thread.
-    /// An error goes to the banner. What is on screen is read again in both cases.
+    /// Runs a call to the service of this computer off the UI thread, then `done` with its value
+    /// back on the UI thread. An error goes to the banner. What is on screen is read again in
+    /// both cases. What concerns a task goes through [`Self::call_to`].
     pub fn call<T: Send + 'static>(
         &mut self,
         window: &mut Window,
@@ -102,7 +116,40 @@ impl Shell {
         job: impl FnOnce(&dyn ServiceClient) -> ClientResult<T> + Send + 'static,
         done: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let client = self.store.client.clone();
+        self.call_to(None, window, cx, job, done);
+    }
+
+    /// The machine this task is on, for [`Self::call_to`]; `None`: this computer.
+    pub fn machine_of(&self, task: &TaskId) -> Option<MachineId> {
+        self.store.place(task).map(|away| away.id().clone())
+    }
+
+    /// The machine that asks this.
+    pub fn machine_asking(&self, request: &RequestId) -> Option<MachineId> {
+        self.store.asker(request).map(|away| away.id().clone())
+    }
+
+    /// The machine of the task that is open.
+    pub fn open_machine(&self) -> Option<MachineId> {
+        let task = self.cockpit.selected.as_ref();
+        task.and_then(|task| self.machine_of(task))
+    }
+
+    /// What the machine of the open task said.
+    pub fn open_side(&self) -> &Side {
+        self.store.side(self.open_machine().as_ref())
+    }
+
+    /// [`Self::call`] to a machine; `None`: this computer.
+    pub fn call_to<T: Send + 'static>(
+        &mut self,
+        machine: Option<MachineId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        job: impl FnOnce(&dyn ServiceClient) -> ClientResult<T> + Send + 'static,
+        done: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let client = Arc::clone(&self.store.side(machine.as_ref()).client);
         self.store.error = None;
         let running = cx
             .background_executor()
@@ -110,8 +157,10 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let result = running.await;
             let _ = this.update_in(cx, |shell, window, cx| {
-                if let Some(value) = shell.store.acted(result) {
-                    done(shell, value, window, cx);
+                let result = result.map_err(|error| shell.store.refusal(error, machine.as_ref()));
+                match result {
+                    Ok(value) => done(shell, value, window, cx),
+                    Err(problem) => shell.store.error = problem.or(shell.store.error.take()),
                 }
                 shell.reload_live(window, cx);
             });

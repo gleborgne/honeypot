@@ -55,6 +55,9 @@ pub struct LaunchRepo {
     /// The branch checked out now.
     #[serde(default)]
     pub branch: Option<String>,
+    /// The commit the run starts from, shortened; a service older than this does not say.
+    #[serde(default)]
+    pub commit: Option<String>,
 }
 
 /// A step certain to fail: which one, where, and what is missing.

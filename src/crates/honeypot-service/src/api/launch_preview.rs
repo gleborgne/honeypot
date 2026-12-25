@@ -55,11 +55,16 @@ struct QuotaUse {
     agents: Vec<String>,
 }
 
+/// Enough characters of a commit id to tell it from the others.
+const SHORT_COMMIT: usize = 8;
+
 #[derive(Serialize)]
 struct RepoView {
     name: String,
     /// The branch checked out now; `null` when there is none.
     branch: Option<String>,
+    /// The commit checked out now, shortened: the one a run starts from.
+    commit: Option<String>,
 }
 
 /// `POST /launch-preview`. A POST for its body only: it changes nothing.
@@ -109,11 +114,15 @@ async fn branches(
     tokio::task::spawn_blocking(move || {
         repos
             .into_iter()
-            .map(|(name, path)| RepoView {
-                name,
-                branch: Repo::open(path)
-                    .ok()
-                    .and_then(|repo| repo.current_branch().ok().flatten()),
+            .map(|(name, path)| {
+                let repo = Repo::open(path).ok();
+                let repo = repo.as_ref();
+                let head = repo.and_then(|repo| repo.head().ok().flatten());
+                RepoView {
+                    name,
+                    branch: repo.and_then(|repo| repo.current_branch().ok().flatten()),
+                    commit: head.map(|id| id.chars().take(SHORT_COMMIT).collect()),
+                }
             })
             .collect()
     })

@@ -8,6 +8,7 @@ use super::{divided, group_heading, mono_label};
 use crate::app::Shell;
 use crate::screens::decisions;
 use crate::screens::launch::LaunchDialog;
+use crate::screens::machine_notice;
 use crate::screens::task_filter::is_open;
 use crate::screens::task_tip::with_task_tip_under;
 use honeypot_client::{Decision, DecisionBody};
@@ -33,7 +34,7 @@ pub(super) fn drawer(
     let body = open.then(|| {
         let mut grid = div().grid().grid_cols(small_columns(content)).gap_2();
         for row in rows {
-            let view = draft(row, cx);
+            let view = draft(shell, row, cx);
             grid = grid.child(with_task_tip_under(view, row, shell, cx));
         }
         let mut proposed = div()
@@ -43,7 +44,7 @@ pub(super) fn drawer(
             .border_color(c(theme::BORDER))
             .rounded(theme::radius_section());
         for (ix, proposal) in proposals.iter().enumerate() {
-            proposed = proposed.child(divided(proposal_view(proposal, cx), ix > 0));
+            proposed = proposed.child(divided(proposal_view(shell, proposal, cx), ix > 0));
         }
         div()
             .id("board-later")
@@ -89,9 +90,26 @@ pub(super) fn drawer(
 }
 
 /// A task kept for later: the last thing written in it, and a button to launch it.
-fn draft(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn draft(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     let task = &row.task;
-    let (open, launch) = (task.id.clone(), task.id.clone());
+    let start = square_button(
+        format!("launch-{}", task.id),
+        AppIcon::Play,
+        vec![tr("ui.board.act.launch")],
+        SquareKind::Outline,
+    )
+    .flex_none();
+    let start = if shell.store.silent_place(&task.id).is_some() {
+        disabled(start)
+    } else {
+        let launch = task.id.clone();
+        start.on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.launch = Some(LaunchDialog::for_task(&launch, &this.store));
+            cx.notify();
+        }))
+    };
+    let open = task.id.clone();
     focusable(
         div()
             .id(format!("later-{}", task.id))
@@ -133,31 +151,26 @@ fn draft(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(mono_label(honeypot_view::board::linked_text(task)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(mono_label(honeypot_view::board::linked_text(task)))
+                            .children(machine_notice::badge(&shell.store, &task.id)),
+                    )
                     .child(muted(row.when.clone()).flex_none()),
             ),
     )
-    .child(
-        square_button(
-            format!("launch-{}", task.id),
-            AppIcon::Play,
-            vec![tr("ui.board.act.launch")],
-            SquareKind::Outline,
-        )
-        .flex_none()
-        .on_click(cx.listener(move |this, _, _, cx| {
-            cx.stop_propagation();
-            this.launch = Some(LaunchDialog::for_task(&launch, &this.store));
-            cx.notify();
-        })),
-    )
+    .child(start)
 }
 
 /// Room for the words of a proposal. With less, its buttons go under them.
 const PROPOSAL_TEXT_MIN: f32 = 260.;
 
 /// A task an agent proposes: why, and "make it a task". The board and the thread share it.
-pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
+pub fn proposal_view(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>) -> Div {
     let DecisionBody::TaskProposal {
         title, description, ..
     } = &decision.body
@@ -182,7 +195,8 @@ pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
         ))
         .on_click(cx.listener(move |this, _, window, cx| {
             let id = id.clone();
-            this.call(
+            this.call_to(
+                this.machine_asking(&id),
                 window,
                 cx,
                 move |client| client.accept_proposal(&id),
@@ -202,11 +216,14 @@ pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
         .on_click(cx.listener(move |this, _, window, cx| {
             let (id, title) = (id.clone(), title.clone());
             let projects = linked(&project);
-            this.call(
+            let at = this.machine_asking(&id);
+            this.call_to(
+                at.clone(),
                 window,
                 cx,
                 move |client| client.accept_proposal(&id),
                 move |this, task, _, cx| {
+                    this.store.settle(&task, at.as_ref());
                     this.launch = Some(LaunchDialog::new(
                         task,
                         title,
@@ -234,6 +251,8 @@ pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
     let project = linked(&decision.project)
         .first()
         .map(|_| mono_label(decisions::project_label(decision)));
+    let machine = (shell.store.asker(&decision.id))
+        .map(|away| machine_notice::of(away, format!("machine-asks-{id}").into()));
     let words = div()
         .flex()
         .flex_1()
@@ -256,7 +275,7 @@ pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
                 .child(
                     div()
                         .flex()
-                        .items_baseline()
+                        .items_center()
                         .gap(px(10.))
                         .child(
                             div()
@@ -265,7 +284,8 @@ pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(title.clone()),
                         )
-                        .children(project),
+                        .children(project)
+                        .children(machine),
                 )
                 .children((!description.trim().is_empty()).then(|| {
                     div()
