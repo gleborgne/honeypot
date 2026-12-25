@@ -307,8 +307,8 @@ async fn act<T: Send + 'static>(
     blocking(state, move |core| {
         check_open(core, &task)?;
         let place = find_place(core, &task, &path.place)?;
-        let done =
-            open_repo(&place).and_then(|repo| action(&repo).map_err(|e| action_error(&place, e)));
+        let done = open_repo(&place)
+            .and_then(|repo| action(&repo).map_err(|e| action_error(&place.shown_dir(), e)));
         // Even after a failure: a refused commit may have staged files, a push stopped too
         // late may be there.
         core.publish(Frame::PlacesChanged { task });
@@ -364,7 +364,7 @@ pub(super) fn git_error(error: GitError) -> ApiError {
     ApiError::conflict("git_failed", error.to_string())
 }
 
-fn action_error(place: &Place, error: ActionError) -> ApiError {
+pub(super) fn action_error(dir: &str, error: ActionError) -> ApiError {
     let why = error.to_string();
     match error {
         ActionError::EmptyMessage => ApiError::invalid("empty_message", why),
@@ -378,9 +378,10 @@ fn action_error(place: &Place, error: ActionError) -> ApiError {
         ActionError::NoRemote => ApiError::conflict("no_remote", why),
         ActionError::PushRejected(_) => ApiError::conflict("push_rejected", why),
         ActionError::PushFailed(_) => ApiError::conflict("push_failed", why),
+        ActionError::FetchFailed(_) => ApiError::conflict("fetch_failed", why),
         ActionError::TimedOut(_) => ApiError::conflict("git_timeout", why),
         ActionError::UncommittedChanges => {
-            ApiError::conflict("uncommitted_changes", why).with("path", place.shown_dir())
+            ApiError::conflict("uncommitted_changes", why).with("path", dir)
         }
         ActionError::NoMain => ApiError::conflict("no_main", why),
         ActionError::OnMain => ApiError::conflict("on_main", why),

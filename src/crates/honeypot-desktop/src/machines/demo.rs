@@ -54,7 +54,20 @@ pub fn start(screen: Option<&str>) {
             machine: Some(info),
             next_try: silent.then(|| Instant::now() + Duration::from_secs(20)),
         };
-        let client = Arc::new(MockClient::new().holding(tasks));
+        let mock = MockClient::new().holding(tasks);
+        // Each machine has some of the projects.
+        let mock = match name {
+            "macbook" => mock.with_projects(&["honeypot", "site-web"]),
+            _ if screen == Some("projects-machines") => {
+                mock.with_projects(&["honeypot", "inwink-front", "site-web", "api"])
+            }
+            _ => mock,
+        };
+        let client = Arc::new(if screen == Some("new-task-machines-refused") {
+            mock.without_access()
+        } else {
+            mock
+        });
         (profile, MachineLink::fixed(client, view))
     };
     let old = LinkState::Broken(Trouble::ServiceTooOld("0.1.0".into()));

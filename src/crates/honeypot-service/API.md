@@ -212,19 +212,41 @@ fails otherwise.
 | GET | `/projects/{p}/todo-order` | `{project, tasks}`: the order set by the human (drag and drop) |
 | PUT | `/todo-order` | `{tasks: [ids]}` over every project -> 204 |
 | PUT | `/projects/{p}/todo-order` | `{tasks: [ids]}`, first = highest priority; tasks left out go after them; 404 `unknown_task` |
-| PUT | `/projects/{p}/tasks/{t}/schedule` | `{at: RFC 3339, orchestration, mode?, repos?}`: launch at that time (replaces a previous plan); 404 `unknown_orchestration`; task view |
+| PUT | `/projects/{p}/tasks/{t}/schedule` | `{at: RFC 3339, orchestration, mode?, repos?, code?}`: launch at that time (replaces a previous plan); 404 `unknown_orchestration`; `code` as for `executions`, brought now; task view |
 | DELETE | `/projects/{p}/tasks/{t}/schedule` | cancels the plan (no-op without one); task view |
 
-A planned launch is `scheduled: {at, orchestration, mode, repos, scheduled_at}` in the task view.
+A planned launch is `scheduled: {at, orchestration, mode, repos, code, scheduled_at}` in the task view.
 The service checks every 2 seconds: a due plan starts like `POST .../executions`, then disappears
 (`launch_unscheduled` in the project journal). A task blocked by a dependency keeps its plan
 and starts later; any other refusal drops the plan with its reason. Starting the
 task by hand also drops its plan.
 
+### Code between machines
+No code goes from one machine to another. Each service says what git knows of its own copies, the
+app compares, one side pushes to the online repository and the other fetches from it.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/origins` | `[{project, repos: [{name, origin}]}]` for the added projects. `origin`: `github.com/acme/app`, the same on every machine whatever the way to reach it, without user or token; `null` without an online repository, or for a folder. Compare without capitals |
+| POST | `/code` | `{projects: [ids], orchestration, repos?: [names], again?}`: the copies a launch would work in -> `{repos: [copy]}`. `again`: ask the online repositories even if they answered less than 45 s ago |
+| POST | `/code/here` | `{origins: [{origin, copy?}], projects?: [ids], again?}`: the copies this machine has of the same online repositories, one at most for each -> `{repos: [copy]}`. `projects`: where to look first. `copy`: the commit another machine is on, for `missing` |
+| POST | `/code/push` | `{project, repo, branch, commit}`: puts the branch online up to `commit`, nothing newer, whatever is checked out; never forced -> `{}`. 404 `unknown_repo`; 409 `code_not_found` (the branch no longer has it), and the refusals of `places/{place}/push` |
+
+A copy: `{project, name, origin, online: {state: reached} | {state: refused, why} | {state: none},
+main, branch, head: commit, branches: [{name, online: commit, here, local: commit, commits, ahead,
+behind}], changed_files, missing}`; a commit: `{id, title, at}`. `local` is told when it is not where
+`online` is; `commits` are those only this copy has, 20 at most, `ahead` counts them all.
+`changed_files` never leave the machine. `missing`: how many commits of the usual branch the other
+copy does not have, `null` when nobody can tell.
+
+`code` of a launch: the service fetches each commit that is not there yet, then the worktree starts
+from it. The repositories left out start from what their copy is on. 422 `code_needs_worktree`,
+`unknown_repo`; 409 `code_not_found`, `fetch_failed`, `git_timeout` (`error.repo`).
+
 ### Executions
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by a human review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names]}`; freezes the configuration; starts beside the runs already at work; 201 execution view |
+| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by a human review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names], code?: [{repo, branch, commit}]}`; `code`: the commit of an online branch to start from, see below; freezes the configuration; starts beside the runs already at work; 201 execution view |
 | GET | `/projects/{p}/tasks/{t}/executions` | executions of the task |
 | GET | `/executions/{e}` | execution view: `status, reason, live, steps, pending, artifacts, checkpoints, ...` (rebuilt from its journal when not live) |
 | POST | `/executions/{e}/cancel` | cancels the run and those its agents started; 409 `not_running` when it already ended |

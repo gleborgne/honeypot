@@ -25,6 +25,7 @@ pub trait ServiceClient:
     config::ConfigClient
     + AccountsClient
     + board::BoardClient
+    + CodeClient
     + GroupsClient
     + LaunchPreviewClient
     + LifecycleClient

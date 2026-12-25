@@ -25,6 +25,8 @@ pub enum ClientError {
     Loading,
     /// A date and time typed by the user could not be read (the text as typed).
     BadDate(String),
+    /// The commits of this computer could not be put online: nothing was started.
+    NotSent(Box<ClientError>),
 }
 
 impl ClientError {
@@ -32,6 +34,7 @@ impl ClientError {
     pub fn detail(&self) -> Option<String> {
         match self {
             Self::Api { code, message } => Some(format!("{code}: {message}")),
+            Self::NotSent(why) => why.detail(),
             _ => None,
         }
     }
@@ -61,6 +64,7 @@ impl fmt::Display for ClientError {
             Self::NotFound(what) => tr("ui.error.not_found", &[("what", what.clone())]),
             Self::Loading => tr("ui.error.loading", &[]),
             Self::BadDate(text) => tr("ui.error.bad_date", &[("value", text.clone())]),
+            Self::NotSent(why) => tr("ui.machines.code.not_sent", &[("why", why.to_string())]),
         };
         f.write_str(&text)
     }

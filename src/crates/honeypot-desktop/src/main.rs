@@ -56,7 +56,9 @@
 //!   `dictation-delete`, `dictation-own`, `dictation-refused`.
 //! - Several machines: `machines`, `machines-add`, `machines-add-silent`, `machines-rename`,
 //!   `machines-remove` (the page), `board-machines` (one of them is silent), `new-task-machines`,
-//!   `new-task-machines-menu` (where a task goes), `thread-machine`, `thread-machine-silent`.
+//!   `new-task-machines-menu` (where a task goes), `new-task-machines-code`, `new-task-machines-branch`,
+//!   `new-task-machines-refused`, `new-task-machines-repos` (the commit it starts from),
+//!   `projects-machines`, `thread-machine`, `thread-machine-silent`.
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the

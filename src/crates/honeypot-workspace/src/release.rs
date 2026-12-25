@@ -62,7 +62,7 @@ pub enum ReleaseOutcome {
 #[serde(rename_all = "snake_case")]
 pub enum KeepReason {
     /// The branch has commits that are in neither the repository's current branch nor
-    /// its `origin/HEAD`.
+    /// another online branch.
     Unmerged,
     /// The worktree has modified or untracked files.
     UncommittedChanges,
@@ -255,7 +255,8 @@ fn release_branch(
 
 /// Is every commit of `branch` already in the repository's base branch: the branch
 /// checked out in the repository (`HEAD`), or the remote default branch
-/// (`origin/HEAD`, a pull request merged upstream)? The local branch `into` counts too.
+/// (`origin/HEAD`, a pull request merged upstream), or another online branch? The local branch
+/// `into` counts too.
 fn is_merged(
     source: &Repo,
     branch: &str,
@@ -280,7 +281,8 @@ fn is_merged(
             return Ok(true);
         }
     }
-    Ok(false)
+    // A run may start from another online branch than the main one, and end there.
+    source.is_held_online(branch)
 }
 
 /// Why work would be lost with a task.

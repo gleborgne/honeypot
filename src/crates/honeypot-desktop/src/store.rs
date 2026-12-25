@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
 use honeypot_core::accounts::AccountsView;
+use honeypot_core::code::ProjectOrigins;
 use honeypot_core::{MachineId, ProjectId, ProjectTree, RequestId, TaskId};
 
 use honeypot_client::board::BoardTask;
@@ -18,6 +19,7 @@ use honeypot_client::link::LinkView;
 use honeypot_client::*;
 use honeypot_ui::i18n::trf;
 use honeypot_ui::images::Thumbs;
+use honeypot_view::machine_projects::Known;
 use honeypot_view::namesakes;
 
 use crate::machines::{self, Machine};
@@ -55,6 +57,8 @@ pub struct Side {
     pub tree: ProjectTree,
     /// The name of each project, with its group when another has the same.
     names: BTreeMap<ProjectId, String>,
+    /// Their online repositories, read once there are several machines.
+    origins: Vec<ProjectOrigins>,
     pub counters: Counters,
     /// The accounts of the harnesses and what is left of them (spec §14).
     pub accounts: AccountsView,
@@ -84,6 +88,7 @@ impl Side {
             projects_known: false,
             tree: ProjectTree::default(),
             names: BTreeMap::new(),
+            origins: vec![],
             counters: Counters::default(),
             accounts: AccountsView::default(),
             own_tasks: vec![],
@@ -107,6 +112,22 @@ impl Side {
         take(&mut self.accounts, client.accounts(), &mut failed);
         self.tell_namesakes_apart();
         failed
+    }
+
+    /// Not an error when it fails: an older service does not say it, and the names are left.
+    fn read_origins(&mut self) {
+        if let Ok(origins) = self.client.origins() {
+            self.origins = origins;
+        }
+    }
+
+    /// Its projects, to tell which ones another machine has too.
+    pub fn known(&self) -> Known<'_> {
+        Known {
+            projects: &self.projects,
+            origins: &self.origins,
+            names: &self.names,
+        }
     }
 
     /// The service gives each task the bare name of its project: two "apis" would look the same.
@@ -156,6 +177,7 @@ impl Away {
         let mut side = Side::new(Arc::clone(&machine.link.client));
         // The window opens again while the machine is silent: what it last said is still known.
         side.refresh();
+        side.read_origins();
         Self {
             view: machine.link.view(),
             side,
@@ -259,11 +281,15 @@ impl Store {
             &mut failed,
         );
         self.follow_the_list();
+        if !self.away.is_empty() {
+            self.home.read_origins();
+        }
         for away in &mut self.away {
             // A silent machine keeps what it last said; its band says so.
             if !away.view.is_ready() {
                 continue;
             }
+            away.side.read_origins();
             match away.side.refresh() {
                 None | Some(ClientError::Unavailable(_) | ClientError::Unauthorized) => {}
                 Some(error) => failed = failed.or(Some(error)),

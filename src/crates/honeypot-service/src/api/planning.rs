@@ -7,14 +7,16 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use honeypot_core::{GlobalEvent, LaunchEnd, ProjectId, TaskBoard, TaskEvent, TaskId, WorkMode};
+use honeypot_core::{
+    CodeStart, GlobalEvent, LaunchEnd, ProjectId, TaskBoard, TaskEvent, TaskId, WorkMode,
+};
 use honeypot_engine::WorkspaceMode;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::executions::{StartBody, add_linked_repos, launch, resolve};
 use super::tasks::{TaskPath, TaskView, find_task, unknown_task, view_of};
-use super::{ApiJson, preflight, project_id};
+use super::{ApiJson, code, preflight, project_id};
 use crate::AppState;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
@@ -122,6 +124,9 @@ pub struct ScheduleBody {
     /// The points to add to the request.
     #[serde(default)]
     points: Vec<u64>,
+    /// The commits to start from, as for a launch now.
+    #[serde(default)]
+    code: Vec<CodeStart>,
 }
 
 /// Plans the launch of a task (replaces a previous plan).
@@ -149,7 +154,7 @@ pub async fn schedule(
     let mut resolved = resolve(&catalog, &project, &body.orchestration)?;
     add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
     let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
-    preflight::confirmed(
+    let resolved = preflight::confirmed(
         core,
         resolved,
         mode,
@@ -157,6 +162,8 @@ pub async fn schedule(
         body.end.as_ref(),
     )
     .await?;
+    // Brought now: at the planned time the online repository may not answer.
+    code::bring(core, &resolved, mode, body.repos.as_deref(), &body.code).await?;
     let mode = match mode {
         WorkspaceMode::Worktree => WorkMode::Worktree,
         WorkspaceMode::CurrentBranch => WorkMode::CurrentBranch,
@@ -170,6 +177,7 @@ pub async fn schedule(
             repos: body.repos,
             end: body.end,
             points: body.points,
+            code: body.code,
         },
     )?;
     Ok(Json(view_of(core, &task)?))
@@ -239,6 +247,7 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
                 plan.repos.clone(),
                 plan.end.clone(),
                 plan.points.clone(),
+                plan.code.clone(),
             );
             match launch(Arc::clone(core), project.clone(), task.clone(), body).await {
                 Ok((id, _, _)) => {

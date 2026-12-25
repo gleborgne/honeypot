@@ -119,19 +119,10 @@ fn a_machine_is_added_once_and_never_this_one() {
 }
 
 #[test]
-fn a_project_goes_along_when_the_other_machine_has_it() {
-    let ids = |names: &[&str]| {
-        names
-            .iter()
-            .map(|n| ProjectId::from(*n))
-            .collect::<Vec<_>>()
-    };
-    let kept = same_project(&ids(&["web", "api"]), &ids(&["api", "docs"]));
-    assert_eq!(kept, ids(&["api"]));
-
+fn the_menu_says_whether_the_project_is_there() {
     honeypot_i18n::set_locale("en");
-    let line = |chosen: &[&str]| where_line("linux", &ids(chosen), &ids(&["api", "docs"]));
-    let (none, there, missing) = (line(&[]), line(&["api"]), line(&["api", "web"]));
+    let line = |chosen, there| where_line("linux", chosen, there);
+    let (none, there, missing) = (line(0, 0), line(1, 1), line(2, 1));
     assert!(none != there && there != missing && missing != none);
     assert!(there.starts_with("Linux"), "{there}");
 }

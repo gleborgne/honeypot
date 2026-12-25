@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::accounts::AccountRef;
 use crate::answered::DeviceRef;
+use crate::code::CodeStart;
 use crate::session::{ContextUse, SessionSettings};
 use crate::{
     Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DocumentKind, ExecutionId, ExecutionStatus,
@@ -166,6 +167,9 @@ pub enum TaskEvent {
         /// The points to add to the request.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         points: Vec<u64>,
+        /// The commits to start from; elsewhere, what the copy of this machine is on.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        code: Vec<CodeStart>,
     },
     /// The scheduled launch is withdrawn (started, or cancelled by the human).
     LaunchUnscheduled {

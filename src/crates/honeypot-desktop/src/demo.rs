@@ -188,6 +188,10 @@ const OWN: &[(&str, &str)] = &[
     ("board-machines", "board"),
     ("new-task-machines", "board"),
     ("new-task-machines-menu", "board"),
+    ("new-task-machines-code", "board"),
+    ("new-task-machines-branch", "board"),
+    ("new-task-machines-refused", "board"),
+    ("new-task-machines-repos", "board"),
     ("thread-machine", "thread"),
     ("thread-machine-silent", "thread"),
     ("tooltips", "cockpit"),
@@ -313,6 +317,10 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         "drop-task",
         "new-task-machines",
         "new-task-machines-menu",
+        "new-task-machines-code",
+        "new-task-machines-branch",
+        "new-task-machines-refused",
+        "new-task-machines-repos",
         "dialog-new-task-paste",
         "new-task-blocked",
     ]
@@ -342,6 +350,12 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         }
         "new-task-machines" | "new-task-machines-menu" => {
             crate::screens::new_task::demo_machine(shell, name.ends_with("-menu"));
+        }
+        name if name.starts_with("new-task-machines-") => {
+            crate::screens::new_task::demo_code(shell, name.ends_with("-repos"), window, cx);
+            if name.ends_with("-branch") {
+                crate::screens::launch_checks::demo_branches(shell, window, cx);
+            }
         }
         "thread-machine" => shell.open_task(&TaskId::from(BIG_TASK), window, cx),
         "thread-machine-silent" => {
