@@ -7,9 +7,11 @@ import type { LogbookPage } from "./LogbookPage";
 import type { PointsEntryView } from "./PointsEntryView";
 import type { QuestionView } from "./QuestionView";
 import type { ReportView } from "./ReportView";
+import type { ReviewEntryView } from "./ReviewEntryView";
 import type { StandingView } from "./StandingView";
 import type { StandsView } from "./StandsView";
 import type { StepRow } from "./StepRow";
+import type { TeamEntryView } from "./TeamEntryView";
 
 /**
  * `GET /api/tasks/{id}`: the header and the "Where it stands" tab.
@@ -35,6 +37,14 @@ standing: StandingView | null,
  * What the last run gave, once nobody works and unless `standing` says it.
  */
 result: ReportView | null, 
+/**
+ * The review by an agent: one that runs, what the last one says, or how to ask for one.
+ */
+agent_review: ReviewEntryView | null, 
+/**
+ * The line that opens the team.
+ */
+team: TeamEntryView | null, 
 /**
  * `None`: nothing was asked of an agent yet.
  */

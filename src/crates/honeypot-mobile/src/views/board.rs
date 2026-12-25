@@ -13,10 +13,11 @@ use honeypot_view::board::{
 };
 use honeypot_view::concierge::{panel, parse_task_link, published_text};
 use honeypot_view::decision_queue::{Key, pending};
+use honeypot_view::team::team_sentence;
 use honeypot_view::viewmodel::{local_clock, local_day_start, relative_when};
 use jiff::{SignedDuration, Timestamp};
 
-use super::{glance, permission};
+use super::{glance, permission, team};
 use crate::caller::{Pc, is_name};
 use crate::dto::{BoardGroup, BoardView, DigestCard, GroupKind, RequestCard, RequestKind, TaskRow};
 use crate::paths::without_folders;
@@ -170,6 +171,7 @@ pub(super) fn kind_of(decision: &Decision) -> Option<RequestKind> {
 pub(super) fn card(decision: &Decision, row: Option<&Row>, now: Timestamp) -> Option<RequestCard> {
     let kind = kind_of(decision)?;
     let asked = permission::of(decision, None);
+    let of_team = row.and_then(|row| team_sentence(&row.task, decision));
     let project = match row {
         Some(row) => project_of(&row.task),
         None => Some(decision.project_name.clone()).filter(|name| !name.is_empty()),
@@ -180,12 +182,13 @@ pub(super) fn card(decision: &Decision, row: Option<&Row>, now: Timestamp) -> Op
         task: decision.task.to_string(),
         task_title: decision.task_title.clone(),
         project,
-        sentence: without_folders(&decision_text(decision)),
+        sentence: without_folders(&of_team.unwrap_or_else(|| decision_text(decision))),
         quick: asked.as_ref().is_some_and(|asked| asked.quick),
         command: asked.map(|asked| asked.command),
         since: since(decision.minutes_ago, now),
         overdue: decision.overdue,
         held: (decision.agent_at_work).then(|| tr("mobile_gateway.held")),
+        team: team::place(decision, row.map(|row| &row.task)),
     })
 }
 

@@ -21,4 +21,8 @@ confirmed: boolean,
 /**
  * The points that leave with the launch.
  */
-points: number[], };
+points: number[], 
+/**
+ * Like [`NewTaskBody::agent_review`].
+ */
+agent_review: boolean | null, };

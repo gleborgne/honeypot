@@ -25,4 +25,8 @@ revision: string | null,
 /**
  * The human said yes to `RunnerChoice::confirm`.
  */
-confirmed: boolean, };
+confirmed: boolean, 
+/**
+ * With `start`: `ReviewAtLaunchView::ticked` as the human left it. `None`: not asked.
+ */
+agent_review: boolean | null, };

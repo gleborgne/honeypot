@@ -1,6 +1,6 @@
 // The changes of a task, or those a request is about.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import { ApiError } from '../api/http';
 import type { DiffFileView } from '../api/types/DiffFileView';
@@ -26,8 +26,10 @@ export function Head({ title, home, children }: { title: string; home: string; c
   );
 }
 
-function File({ file, open }: { file: DiffFileView; open: boolean }) {
+/** `at`: the line the reader comes for. */
+function File({ file, open, at = null }: { file: DiffFileView; open: boolean; at?: number | null }) {
   const [shown, setShown] = useState(open);
+  const reach = useCallback((line: HTMLElement | null) => line?.scrollIntoView?.({ block: 'center' }), []);
   return (
     <section className="diff-file">
       <h2>
@@ -41,7 +43,7 @@ function File({ file, open }: { file: DiffFileView; open: boolean }) {
       {shown ? (
         <pre tabIndex={0}>
           {file.lines.map((line, index) => (
-            <span key={index} className={`line-${line.kind}`}>
+            <span key={index} ref={index === at ? reach : undefined} className={`line-${line.kind}${index === at ? ' line-at' : ''}`}>
               {line.kind === 'added' ? '+' : line.kind === 'removed' ? '−' : line.kind === 'context' ? ' ' : ''}
               {line.text}
               {'\n'}
@@ -53,13 +55,13 @@ function File({ file, open }: { file: DiffFileView; open: boolean }) {
   );
 }
 
-export function Files({ view }: { view: DiffView }) {
+export function Files({ view, at = null }: { view: DiffView; at?: number | null }) {
   const { t } = useWords();
   if (view.files.length === 0) return <Empty title={t('diff.empty')} />;
   return (
     <>
-      {view.files.map((file) => (
-        <File key={file.path} file={file} open={view.files.length <= 5} />
+      {view.files.map((file, index) => (
+        <File key={file.path} file={file} open={view.files.length <= 5} at={index === 0 ? at : null} />
       ))}
       {view.cut ? <p className="note">{t('diff.cut')}</p> : null}
     </>

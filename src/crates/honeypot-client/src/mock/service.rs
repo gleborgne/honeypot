@@ -335,6 +335,9 @@ impl ServiceClient for MockClient {
         if let Some(diff) = self.guide_run_diff(execution) {
             return Ok(diff);
         }
+        if let Some(diff) = self.agent_review_diff(execution) {
+            return Ok(diff);
+        }
         Ok(DiffData {
             files: vec![
                 sample_diff("src/tickets/azure.rs", 42, 3),

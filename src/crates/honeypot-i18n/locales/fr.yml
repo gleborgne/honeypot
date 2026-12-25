@@ -4130,6 +4130,22 @@ mobile:
     explaining: "Le concierge résume les changements…"
   story:
     writing: "Le concierge raconte…"
+  # --- phone, lot 5: the review by an agent, the team ---
+  agent_review:
+    ask: "Demander une revue"
+    title: "Revue"
+    code: "Code de la remarque"
+    human: "Relire"
+    other: "Garder comme points, ou écarter"
+    none: "Aucune revue pour cette tâche."
+  team:
+    title: "L'équipe"
+    offer: "Lancer une équipe ?"
+    offered: "Choisir : une équipe ou un seul agent"
+    versions: "Deux versions"
+    about: " : %{what}"
+    open: "Voir l'équipe"
+    none: "Aucune équipe ne travaille sur cette tâche."
 
 # Ce que dit le serveur des téléphones (`honeypot-mobile`).
 mobile_gateway:
@@ -4178,6 +4194,7 @@ mobile_gateway:
     command: "une commande de la recette s'exécute sur ton PC"
     unknown: "le travail continue, et peut envoyer quelque chose hors de ton PC"
   answered:
+    already: "Quelqu'un a déjà répondu."
     sentence: "%{outcome} %{place}, %{when}."
     allowed: "Autorisé"
     denied: "Refusé"
@@ -4409,6 +4426,15 @@ mobile_gateway:
 "ui.agent_review.at_launch": "Demander une revue à la fin"
 "ui.agent_review.at_launch.model": "Le modèle du relecteur se choisit dans Configuration, page Équipe."
 "ui.agent_review.at_launch.detail": "Un second agent lit ta demande et le code changé. Il ne change aucun fichier. Tu choisis ensuite ce qui part en correction."
+"ui.agent_review.phone.bar": "%{what} · %{who}"
+"ui.agent_review.phone.the_agent": "L'agent"
+"ui.agent_review.phone.gets_one": "%{who} reçoit la remarque cochée."
+"ui.agent_review.phone.gets": "%{who} reçoit les remarques cochées."
+"ui.agent_review.phone.stay.one": "%{n} remarque reste ici."
+"ui.agent_review.phone.stay.other": "%{n} remarques restent ici."
+"ui.agent_review.phone.stays_first": "La première reste ici."
+"ui.agent_review.phone.stays_last": "La dernière reste ici."
+"ui.agent_review.phone.stays_one": "Une remarque reste ici."
 "ui.roles.title": "Équipe"
 "ui.roles.lead": "Le modèle de chaque rôle quand plusieurs agents travaillent sur une tâche, ou quand tu demandes une revue."
 "ui.roles.heading": "Modèles par rôle"
@@ -4603,6 +4629,12 @@ mobile_gateway:
 "ui.team.title": "L'équipe"
 "ui.team.tab": "Équipe"
 "ui.team.supervisor": "Superviseur"
+"ui.team.phone.works": "Au travail"
+"ui.team.phone.waits": "Attend"
+"ui.team.phone.done": "A fini"
+"ui.team.phone.failed": "A échoué"
+"ui.team.phone.left": "Reste : %{what}"
+"ui.team.phone.nothing_left": "Reste : rien."
 "ui.team.compare": "Comparer"
 "ui.team.compare.spoken": "Comparer les versions de %{path}"
 "ui.team.offer.title.one": "%{n} partie du plan peut avancer seule"
@@ -4663,7 +4695,7 @@ mobile_gateway:
 "ui.team.waited.message": "A attendu ton message"
 "ui.team.waited.paused": "En pause"
 "ui.team.shared.same_copy": "change dans une même copie, par plusieurs agents :"
-"ui.team.shared.copies_two": "change dans deux copies :"
+"ui.team.shared.copies_two": "change dans deux copies :"
 "ui.team.shared.copies": "change dans %{n} copies :"
 "ui.team.shared.told_two": "HoneyPot l'a dit aux deux agents %{at}."
 "ui.team.shared.told": "HoneyPot l'a dit aux %{n} agents %{at}."

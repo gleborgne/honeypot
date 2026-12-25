@@ -4,17 +4,22 @@
 //! Every sentence is ready to show, in the language of the phone: the page computes no wording,
 //! no order and no right.
 
+mod agent_review;
 mod document;
 mod glance;
 mod logbook;
 mod points;
 mod review;
+mod team;
 
+pub use agent_review::*;
 pub use document::*;
 pub use glance::*;
 pub use logbook::*;
 pub use points::*;
 pub use review::*;
+pub use team::*;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -173,6 +178,8 @@ pub struct RequestCard {
     pub held: Option<String>,
     /// The card may hold "Refuse" and "Allow": nothing to confirm, nothing more to read.
     pub quick: bool,
+    /// Answered there, where each choice says what it does. `None`: on its own page.
+    pub team: Option<TeamPlace>,
 }
 
 // ---------------------------------------------------------------- a request
@@ -194,7 +201,7 @@ pub struct RequestView {
     pub plan: Option<PlanPart>,
     /// What was changed by hand since a review or a question of the recipe opened.
     pub hand_edits: Option<HandEditsPart>,
-    /// The buttons, main one last. Always at least one.
+    /// The buttons, main one last. None for what a team asks ([`RequestCard::team`]).
     pub choices: Vec<Choice>,
 }
 
@@ -361,6 +368,10 @@ pub struct TaskView {
     pub standing: Option<StandingView>,
     /// What the last run gave, once nobody works and unless `standing` says it.
     pub result: Option<ReportView>,
+    /// The review by an agent: one that runs, what the last one says, or how to ask for one.
+    pub agent_review: Option<ReviewEntryView>,
+    /// The line that opens the team.
+    pub team: Option<TeamEntryView>,
     /// `None`: nothing was asked of an agent yet.
     pub logbook: Option<LogbookPage>,
     /// Empty when nobody works.
@@ -614,6 +625,8 @@ pub struct ProjectChoice {
     pub name: String,
     /// Who can do the task there, the default one first; empty when nothing can start.
     pub runners: Vec<RunnerChoice>,
+    /// The review a start may ask for. `None`: the PC does not know these reviews.
+    pub agent_review: Option<ReviewAtLaunchView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -653,6 +666,9 @@ pub struct NewTaskBody {
     /// The human said yes to `RunnerChoice::confirm`.
     #[serde(default)]
     pub confirmed: bool,
+    /// With `start`: `ReviewAtLaunchView::ticked` as the human left it. `None`: not asked.
+    #[serde(default)]
+    pub agent_review: Option<bool>,
 }
 
 /// `POST /api/tasks/{id}/start`.
@@ -677,6 +693,9 @@ pub struct StartBody {
     #[serde(default)]
     #[ts(type = "number[]")]
     pub points: Vec<u64>,
+    /// Like [`NewTaskBody::agent_review`].
+    #[serde(default)]
+    pub agent_review: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

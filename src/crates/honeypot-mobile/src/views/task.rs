@@ -63,6 +63,8 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         stands: glance::stands_view(row, scene),
         standing,
         result,
+        agent_review: super::agent_review::entry(pc, task, scene.inbox)?,
+        team: super::team::entry(pc, task)?,
         logbook: logbook::logbook_view(page),
         agents: glance::agent_lines(row, scene),
         steps: steps(task, run.as_ref()),

@@ -18,6 +18,7 @@ use crate::thread::session::thousands;
 mod asking;
 mod at_launch;
 mod opinion;
+mod phone;
 mod remarks;
 mod standing;
 #[cfg(test)]
@@ -29,6 +30,7 @@ pub(crate) use opinion::in_guided_review;
 pub use opinion::{
     Opinion, ReviewPane, Running, decided_words, failed, opinion, review_pane, running, stop_label,
 };
+pub use phone::{ReviewEntry, TickWords, review_entry, review_time, running_bar, tick_words};
 pub use remarks::{
     BecameOf, DismissRemarks, RemarkActions, RemarkLink, RemarkRow, RemarkTarget, Ticks,
     dismiss_form, place_gone,

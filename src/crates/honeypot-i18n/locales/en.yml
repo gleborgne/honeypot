@@ -4130,6 +4130,22 @@ mobile:
     explaining: "The concierge sums up the changes…"
   story:
     writing: "The concierge is telling it…"
+  # --- phone, lot 5: the review by an agent, the team ---
+  agent_review:
+    ask: "Ask for a review"
+    title: "Review"
+    code: "Code of the remark"
+    human: "Review it yourself"
+    other: "Keep as points, or dismiss"
+    none: "No review for this task."
+  team:
+    title: "The team"
+    offer: "Start a team?"
+    offered: "Choose: a team or a single agent"
+    versions: "Two versions"
+    about: ": %{what}"
+    open: "See the team"
+    none: "No team works on this task."
 
 # What the server of the phones says (`honeypot-mobile`).
 mobile_gateway:
@@ -4178,6 +4194,7 @@ mobile_gateway:
     command: "a command of the recipe runs on your PC"
     unknown: "the run goes on, and may send something outside your PC"
   answered:
+    already: "Somebody answered already."
     sentence: "%{outcome} %{place}, %{when}."
     allowed: "Allowed"
     denied: "Denied"
@@ -4409,6 +4426,15 @@ mobile_gateway:
 "ui.agent_review.at_launch": "Ask for a review at the end"
 "ui.agent_review.at_launch.model": "The model of the reviewer is chosen in Configuration, on the Team page."
 "ui.agent_review.at_launch.detail": "A second agent reads your request and the changed code. It changes no file. You then choose what gets fixed."
+"ui.agent_review.phone.bar": "%{what} · %{who}"
+"ui.agent_review.phone.the_agent": "The agent"
+"ui.agent_review.phone.gets_one": "%{who} gets the ticked remark."
+"ui.agent_review.phone.gets": "%{who} gets the ticked remarks."
+"ui.agent_review.phone.stay.one": "%{n} remark stays here."
+"ui.agent_review.phone.stay.other": "%{n} remarks stay here."
+"ui.agent_review.phone.stays_first": "The first one stays here."
+"ui.agent_review.phone.stays_last": "The last one stays here."
+"ui.agent_review.phone.stays_one": "One remark stays here."
 "ui.roles.title": "Team"
 "ui.roles.lead": "The model of each role when several agents work on a task, or when you ask for a review."
 "ui.roles.heading": "Models per role"
@@ -4603,6 +4629,12 @@ mobile_gateway:
 "ui.team.title": "The team"
 "ui.team.tab": "Team"
 "ui.team.supervisor": "Supervisor"
+"ui.team.phone.works": "At work"
+"ui.team.phone.waits": "Waiting"
+"ui.team.phone.done": "Finished"
+"ui.team.phone.failed": "Failed"
+"ui.team.phone.left": "Left: %{what}"
+"ui.team.phone.nothing_left": "Left: nothing."
 "ui.team.compare": "Compare"
 "ui.team.compare.spoken": "Compare the versions of %{path}"
 "ui.team.offer.title.one": "%{n} part of the plan can move on its own"

@@ -1,7 +1,9 @@
 //! The review of the human on the task a reviewer read: the changes hold every place its remarks
 //! name.
 
-use crate::mock::sample::sample_diff;
+use honeypot_core::TaskId;
+
+use crate::mock::{MockClient, sample::sample_diff};
 use crate::*;
 
 use super::{CRITERIA, REPO, TASK};
@@ -86,6 +88,15 @@ fn diff() -> DiffData {
     });
     DiffData {
         files: files.collect(),
+    }
+}
+
+impl MockClient {
+    /// The changes of the run the reviewer read. Any other run keeps its own.
+    pub(in crate::mock) fn agent_review_diff(&self, execution: &ExecutionId) -> Option<DiffData> {
+        let state = self.lock();
+        let review = state.agent_review.of(&TaskId::from(TASK))?;
+        (review.reviewed == *execution).then(diff)
     }
 }
 

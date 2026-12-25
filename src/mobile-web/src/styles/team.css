@@ -1,0 +1,247 @@
+/* The review by an agent, the team of agents, and two versions of a file. */
+
+/* The headers of these screens: the title beside the way back, on the colour of the cards. */
+.screen.team .page-head {
+  min-height: 3.5rem;
+  padding: max(0.375rem, env(safe-area-inset-top)) 1rem 0.375rem 0.5rem;
+  background: var(--hp-surface);
+  border-bottom: 1px solid var(--hp-border);
+}
+.screen.team .page-head h1 {
+  text-align: left;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.screen.team .page-head .spacer {
+  display: none;
+}
+.screen.team .body {
+  padding-top: 1rem;
+}
+.tm-meta {
+  display: block;
+  color: var(--hp-text-subtle);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.tm-meta.alert {
+  color: var(--hp-danger);
+}
+.tm-name {
+  min-width: 0;
+  font-size: inherit;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* Rows of a card: a mark, a name, what is said beside it, and the rest below. */
+.card.tm-rows {
+  padding: 0 1rem;
+}
+.tm-rows > li + li {
+  border-top: 1px solid var(--hp-border);
+}
+.tm-row {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  gap: 0.25rem 0.625rem;
+  align-items: start;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.75rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.tm-second {
+  grid-column: 2 / 4;
+}
+.tm-whole {
+  grid-column: 2 / 4;
+  overflow-wrap: anywhere;
+}
+.tm-chip {
+  padding: 0.0625rem 0.5rem;
+  border-radius: 1rem;
+  background: var(--hp-surface-muted);
+  color: var(--hp-text-strong-muted);
+  font-size: 0.75rem;
+}
+.tm-grave {
+  background: var(--hp-danger-bg);
+  color: var(--hp-danger);
+}
+.tm-row .pt-box,
+.tm-check .pt-box {
+  padding-top: 0;
+  min-height: 0;
+  height: 1.375rem;
+  align-items: center;
+}
+/* The room of a finger around the box of 20px. */
+.tm-row .pt-box input,
+.tm-check .pt-box input {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: 2.75rem;
+  height: 2.75rem;
+  transform: translate(-50%, -50%);
+}
+.tm-remark label {
+  cursor: pointer;
+}
+.tm-place {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  /* Taller for a finger than it looks. */
+  margin-block: -0.625rem -0.75rem;
+  color: var(--hp-text);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.tm-place span {
+  min-width: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--hp-border-strong);
+  text-underline-offset: 3px;
+}
+.tm-place .icon {
+  color: var(--hp-text-subtle);
+}
+.tm-became {
+  margin-top: 0.375rem;
+  font-size: 0.8125rem;
+  color: var(--hp-text-strong-muted);
+}
+.tm-option {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+.pt-choices .tm-option {
+  display: flex;
+  width: calc(100% + 1rem);
+  margin-inline: -0.5rem;
+  padding-inline: 0.5rem;
+}
+.tm-option > span {
+  flex: 1;
+  min-width: 0;
+}
+.pt-send .btn {
+  flex: 1;
+}
+
+/* On the page of the task */
+.gl-buttons.tm-beside {
+  display: flex;
+  flex-wrap: wrap;
+}
+.gl-buttons.tm-beside > .btn {
+  flex: 1 1 auto;
+  width: auto;
+  padding-inline: 0.625rem;
+  white-space: nowrap;
+}
+/* The name of a file does not end in dots. */
+.screen.team .gl-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.screen.team .gl-head {
+  align-items: baseline;
+}
+.card.tm-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.875rem;
+}
+.tm-bar a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.tm-line {
+  display: flex;
+  gap: 0.625rem;
+}
+
+/* On a new task */
+.tm-launch {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.tm-check {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  margin-block: -0.5rem 0;
+  cursor: pointer;
+}
+.tm-check .pt-box {
+  flex: none;
+  width: 1.5rem;
+}
+.tm-off {
+  opacity: 0.45;
+  cursor: default;
+}
+.tm-under {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-left: 2.125rem;
+}
+
+.tm-does {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* Two versions */
+.tm-about {
+  overflow-wrap: anywhere;
+}
+.tm-version {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.tm-version h2 {
+  font-size: inherit;
+  font-weight: 600;
+}
+.tm-code {
+  position: relative;
+  max-height: 60dvh;
+  overflow: auto;
+  padding: 0.375rem 0;
+  border: 1px solid var(--hp-border);
+  border-radius: 0.625rem;
+  background: var(--hp-surface);
+  font-size: 0.78125rem;
+  line-height: 1.3125rem;
+}
+.tm-code span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  min-height: 1.3125rem;
+  padding: 0 0.625rem;
+}
+.tm-added {
+  background: color-mix(in srgb, var(--hp-success) 11%, var(--hp-surface));
+}
+
+/* The line a remark is about */
+.diff-file pre .line-at {
+  box-shadow: inset 3px 0 0 var(--hp-link);
+}

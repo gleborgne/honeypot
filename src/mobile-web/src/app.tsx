@@ -8,11 +8,13 @@ import { Live, type SocketLike } from './live/socket';
 import { markPaired, markUnpaired, pairing, wasPaired } from './state/connection';
 import { forgetDrafts } from './state/draft';
 import { forgetPointWords } from './state/points-done';
+import { forgetTicks } from './state/remark-ticks';
 import { forgetRequests } from './state/request-memory';
 import { forgetReviews } from './state/review-message';
 import { forgetData, invalidate, refresh } from './state/resource';
 import { useRoute, type Route } from './state/router';
 import { useStore } from './state/store';
+import { AgentReview, AskReview, RemarkCode } from './screens/agent-review';
 import { Board } from './screens/board';
 import { Chat, Chats, NewChat } from './screens/chats';
 import { Compare } from './screens/compare';
@@ -27,6 +29,8 @@ import { ReviewDiff, ReviewPartScreen } from './screens/review-code';
 import { ReviewPoint } from './screens/review-request';
 import { Settings } from './screens/settings';
 import { Task } from './screens/task';
+import { Team } from './screens/team';
+import { Versions } from './screens/versions';
 import { Button, Empty } from './ui/controls';
 import { Icon } from './ui/icons';
 import { useOnline } from './ui/layout';
@@ -131,6 +135,16 @@ export function screenFor(route: Route) {
       return <Point key={`${route.id}/${route.point}`} id={route.id} point={route.point} />;
     case 'private-point':
       return <PrivatePoint key={`${route.id}/${route.point}`} id={route.id} point={route.point} />;
+    case 'agent-review':
+      return <AgentReview key={route.id} id={route.id} />;
+    case 'ask-review':
+      return <AskReview key={route.id} id={route.id} />;
+    case 'remark-code':
+      return <RemarkCode key={`${route.id}/${route.remark}`} id={route.id} remark={route.remark} />;
+    case 'team':
+      return <Team key={route.id} id={route.id} />;
+    case 'versions':
+      return <Versions key={`${route.id}/${route.which}`} id={route.id} which={route.which} />;
     case 'chats':
       return <Chats />;
     case 'chat':
@@ -184,6 +198,7 @@ export function App() {
       forgetReviews();
       forgetRequests();
       forgetPointWords();
+      forgetTicks();
     }
   }, [state]);
   useLive(state === 'paired');

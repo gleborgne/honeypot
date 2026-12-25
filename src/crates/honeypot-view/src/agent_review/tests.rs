@@ -12,10 +12,11 @@ use jiff::Timestamp;
 
 use super::*;
 use crate::board::tests::sample::both;
-use crate::board::{Group, Row, Scene, phone, sentence, task_head};
+use crate::board::{Group, Row, Scene, phone as board_phone, sentence, task_head};
 use crate::thread::{AgentState, add_reviewer, agent_groups};
 
 mod gestures;
+mod phone;
 mod starting;
 
 struct Shown {
@@ -142,7 +143,7 @@ fn the_task_is_yours_again_once_the_reviewer_is_done() {
     assert_eq!(Shown::new("agent-review-running").group(), Group::Moving);
     let running = Shown::new("agent-review-running");
     assert!(running.on(|row, _| row.decision.is_none()));
-    let at_work = both(|| running.on(phone::agents_at_work));
+    let at_work = both(|| running.on(board_phone::agents_at_work));
     let words = at_work.map(|rows| {
         assert_eq!(rows.len(), 1);
         (rows[0].name.clone(), rows[0].does.clone())

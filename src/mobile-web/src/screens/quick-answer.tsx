@@ -1,7 +1,7 @@
 // An answer given from a card, without opening the request: a harmless permission, or one of the
 // few short answers of a question.
 
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { answer } from '../api/answer';
 import { api } from '../api/client';
 import { ApiError, mayHaveArrived } from '../api/http';
@@ -10,7 +10,7 @@ import type { RequestCard } from '../api/types/RequestCard';
 import { useWords } from '../i18n/strings';
 import { answerLost } from '../state/request-memory';
 import { refresh } from '../state/resource';
-import { href } from '../state/router';
+import { requestHref } from '../state/router';
 import { confirmSpec } from '../ui/confirm-answer';
 import { Button, ButtonLink, Notice } from '../ui/controls';
 import { useOnline } from '../ui/layout';
@@ -44,13 +44,13 @@ export function answersHere(card: RequestCard, options: string[] = []): boolean 
 }
 
 /** To where the request is answered. Nothing can be answered while the PC is lost: it stops too. */
-export function SeeRequest({ id }: { id: string }) {
+export function SeeRequest({ card, children }: { card: RequestCard; children?: ReactNode }) {
   const { t } = useWords();
   const online = useOnline();
   return (
-    <div className="buttons gl-buttons">
+    <div className={`buttons gl-buttons${children ? ' tm-beside' : ''}`}>
       {online ? (
-        <ButtonLink tone="secondary" to={href('requests', id)}>
+        <ButtonLink tone="secondary" to={requestHref(card)}>
           {t('task.see_request')}
         </ButtonLink>
       ) : (
@@ -58,6 +58,7 @@ export function SeeRequest({ id }: { id: string }) {
           {t('task.see_request')}
         </Button>
       )}
+      {children}
     </div>
   );
 }

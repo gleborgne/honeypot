@@ -9,13 +9,14 @@ use honeypot_client::{
 use honeypot_core::RequestId;
 use honeypot_core::answered::{AnsweredBy, AnsweredOutcome, AnsweredRequest};
 use honeypot_i18n::{tr, trf};
+use honeypot_view::team::team_ask;
 use honeypot_view::viewmodel::{quick_review, relative_when};
 use jiff::Timestamp;
 
 use super::logbook::report_view;
 use super::task::result_of;
 use super::waiting_code::WaitingCode;
-use super::{accept, board, effects, labelled, permission, review as guided, task};
+use super::{accept, board, effects, labelled, permission, review as guided, task, team};
 use crate::caller::Pc;
 use crate::dto::{
     AnswerBody, AnswerKind, Choice, Confirm, DiffView, FactKind, PlanPart, QuestionPart,
@@ -235,6 +236,9 @@ pub(super) fn short_options(pc: &Pc<'_>, decision: &Decision) -> Answer<Vec<Stri
     let DecisionBody::Question { options, .. } = &decision.body else {
         return Ok(Vec::new());
     };
+    if team_ask(&decision.body).is_some() {
+        return Ok(Vec::new());
+    }
     let short = |option: &String| option.chars().count() <= CHARS;
     if options.is_empty() || options.len() > MOST || !options.iter().all(short) {
         return Ok(Vec::new());
@@ -246,7 +250,8 @@ pub(super) fn short_options(pc: &Pc<'_>, decision: &Decision) -> Answer<Vec<Stri
     Ok(if simple { options.clone() } else { Vec::new() })
 }
 
-/// The buttons of a request, main one last.
+/// The buttons of a request, main one last. None for what a team asks: its own screen says what
+/// each choice does.
 pub(super) fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> {
     let choice = |kind, key: &str, needs_text, confirm: Option<Confirm>| Choice {
         kind,
@@ -256,6 +261,9 @@ pub(super) fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> V
         confirm,
         blocked: code.forbids(kind).map(WaitingCode::why),
     };
+    if team_ask(&decision.body).is_some() {
+        return Vec::new();
+    }
     let mut choices = match &decision.body {
         DecisionBody::Permission { .. } => {
             return permission::of(decision, None).map_or_else(Vec::new, |asked| asked.choices());
@@ -301,7 +309,10 @@ pub(super) fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> V
                 }),
             );
             // Like on the PC, the main button follows the advice of the reviewer.
-            if blocked {
+            if team::is_offered(pc, decision) {
+                // Approved by the choice between a team and a single agent.
+                vec![changes]
+            } else if blocked {
                 vec![approve, changes]
             } else {
                 vec![changes, approve]

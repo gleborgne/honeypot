@@ -13,11 +13,13 @@ use tower::ServiceExt;
 
 use super::*;
 
+mod agent_review;
 mod credential;
 mod late;
 mod point_pictures;
 mod points;
 mod review;
+mod team;
 
 const LAN: &str = "192.168.1.20:7422";
 const TAILNET: &str = "pc.example.ts.net:7443";
@@ -127,7 +129,7 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
-const READS: [&str; 22] = [
+const READS: [&str; 26] = [
     "/api/session",
     "/api/board",
     "/api/requests/req-perm",
@@ -150,8 +152,12 @@ const READS: [&str; 22] = [
     "/api/tasks/t-mails/points",
     "/api/tasks/t-mails/points/1",
     "/api/tasks/t-vague/private-points/private-1",
+    "/api/tasks/t-vague/review",
+    "/api/tasks/t-vague/review/code/1",
+    "/api/tasks/t-vague/team",
+    "/api/tasks/t-vague/versions/shared-0",
 ];
-const WRITES: [&str; 34] = [
+const WRITES: [&str; 40] = [
     "/api/unpair",
     "/api/requests/req-perm/answer",
     "/api/requests/req-diff/review/draft",
@@ -186,6 +192,12 @@ const WRITES: [&str; 34] = [
     "/api/tasks/t-vague/private-points/private-1/share",
     "/api/tasks/t-vague/private-points/private-1/edit",
     "/api/tasks/t-vague/private-points/private-1/delete",
+    "/api/tasks/t-vague/review",
+    "/api/tasks/t-vague/review/stop",
+    "/api/tasks/t-vague/review/remarks",
+    "/api/tasks/t-vague/team",
+    "/api/tasks/t-vague/team/agents/dev-2",
+    "/api/tasks/t-vague/versions/req-perm",
 ];
 
 impl Site {

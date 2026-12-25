@@ -121,6 +121,11 @@ impl Refusal {
     }
 }
 
+/// The service refused with this code.
+pub(crate) fn is_code(error: &ClientError, code: &str) -> bool {
+    matches!(error, ClientError::Api { code: said, .. } if said == code)
+}
+
 /// What the local API refused. Worded on the thread of the call, which speaks the language of the
 /// phone.
 impl From<ClientError> for Refusal {
