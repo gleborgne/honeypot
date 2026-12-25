@@ -63,8 +63,8 @@ pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, neighbours, talk};
 pub use timeline::{Line, timeline};
 pub use tool_line::{Detail, Outcome, Picture, ToolLine, Verb, failures, tools_title};
 pub use waits::{
-    Wait, WaitingCard, Waits, fits_one_line, has_room_for_lines, holds_ask, question_parts,
-    waiting_cards, waits,
+    Wait, WaitingCard, Waits, asks_the_same, fits_one_line, has_room_for_lines, holds_ask,
+    question_parts, waiting_cards, waits,
 };
 pub use width::ReadingWidth;
 pub use work::Work;

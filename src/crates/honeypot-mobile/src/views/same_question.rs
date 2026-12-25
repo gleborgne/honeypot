@@ -4,25 +4,13 @@
 use honeypot_client::board::TaskThread;
 use honeypot_client::results::{AnswerState, QuestionReply, TaskQuestion};
 use honeypot_client::{ClientError, Decision};
-use honeypot_core::event::HumanRequestKind;
+use honeypot_core::RequestId;
 use honeypot_core::projection::ThreadItem;
-use honeypot_core::{RequestId, same_question};
-use honeypot_view::thread::question_parts;
+use honeypot_view::thread::asks_the_same;
 
 use super::logbook::or_nothing;
 use crate::caller::Pc;
 use crate::refusal::Answer;
-
-/// What is asked in the conversation is this question of a document. Only an agent asks a question
-/// twice: a review, a gate of the recipe, a failure and a permission are answered on their own
-/// screen, because any words given to them let the work go on.
-fn asks_the_same(ask: HumanRequestKind, prompt: &str, question: &str) -> bool {
-    let by_an_agent = matches!(
-        ask,
-        HumanRequestKind::AskHuman | HumanRequestKind::AskParent
-    );
-    by_an_agent && same_question(&question_parts(prompt).0, question)
-}
 
 /// The request of the conversation that waits for the answer to this question of a document.
 pub(super) fn in_conversation(thread: &TaskThread, question: &str) -> Option<RequestId> {
@@ -35,7 +23,7 @@ pub(super) fn in_conversation(thread: &TaskThread, question: &str) -> Option<Req
             answer: None,
             withdrawn: false,
             ..
-        } => asks_the_same(*ask, prompt, question).then(|| request.clone()),
+        } => asks_the_same(Some(*ask), prompt, question).then(|| request.clone()),
         _ => None,
     })
 }
@@ -92,6 +80,8 @@ mod tests {
     use honeypot_client::mock::MockClient;
     use honeypot_client::results::ResultsClient;
     use honeypot_client::{BoardClient, DecisionBody, ServiceClient};
+    use honeypot_core::event::HumanRequestKind;
+    use honeypot_view::thread::question_parts;
 
     #[test]
     fn only_the_question_of_an_agent_takes_the_answer_of_a_document() {
