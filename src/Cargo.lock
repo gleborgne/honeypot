@@ -593,6 +593,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "honeypot-dictation"
+version = "0.1.0"
+dependencies = [
+ "honeypot-process",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "honeypot-engine"
 version = "0.1.0"
 dependencies = [
