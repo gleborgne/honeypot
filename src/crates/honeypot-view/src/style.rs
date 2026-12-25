@@ -56,6 +56,7 @@ app_icons! {
     Private,
     Longer,
     CodePlace,
+    Tests,
     NextBatch,
     InReview,
     // Row actions.

@@ -8,7 +8,8 @@ use honeypot_core::{MachineId, RequestId, TaskId};
 use super::{Route, Shell};
 use crate::screens::decisions::sending;
 use crate::screens::{
-    agents, board, concierge, decision_queue, global_settings, orchestrations, points, settings,
+    agents, board, concierge, decision_queue, global_settings, orchestrations, points, review,
+    settings,
 };
 use crate::service_process::ServiceState;
 use crate::store::Side;
@@ -88,7 +89,10 @@ impl Shell {
         crate::screens::command_palette::reload(self, cx);
         match self.route.clone() {
             Route::Thread | Route::Cockpit => self.open_first_task(window, cx),
-            Route::Review(task) => self.review.reload(&task, &mut self.store, cx),
+            Route::Review(task) => {
+                self.review.reload(&task, &mut self.store, cx);
+                review::follow_guided(self, window, cx);
+            }
             Route::Orchestrations => orchestrations::load(self, window, cx),
             Route::Agents => agents::load(self, window, cx),
             Route::Settings => settings::refresh(self, window, cx),

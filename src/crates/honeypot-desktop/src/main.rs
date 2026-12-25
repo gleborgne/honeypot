@@ -88,7 +88,11 @@
 //!   `review-shared-edits` (the same in the folder of the human), `review-moving` (they change 3 s
 //!   after it opens), `review-again` (a second review), `review-again-gone` (its branch was
 //!   rebased), `dialog-hand-edits` (an answer held back, because the edits were not seen).
-//! - One request at a time: `queue` (the first one), `queue-permission`, `queue-question`,
+//! - The review one request at a time: `review-guide`, `review-guide-redo` (a note written),
+//!   `review-guide-corrections` (what leaves with them), `review-guide-approve` (a point is
+//!   open), `review-guide-mixed` (code of two points), `review-guide-no-points`,
+//!   `review-guide-again` (the second time), `review-guide-gone` (code lost, hand edits).
+//! - One decision at a time: `queue` (the first one), `queue-permission`, `queue-question`,
 //!   `queue-failure`, `queue-stopped` (what is on screen), `queue-sending`, `queue-failed`,
 //!   `queue-elsewhere` (what became of the answer), `queue-new`, `queue-end`.
 //! - Appearance: `appearance`, `appearance-themes` (two imported themes and a broken file).
@@ -378,10 +382,12 @@ fn main() {
             Some(name) => match (
                 honeypot_client::concierge::MockCase::of_screen(name),
                 honeypot_client::mock::MockReview::of_screen(name),
+                honeypot_client::mock::MockGuide::of_screen(name),
             ) {
-                (Some(case), _) => mock.with_concierge(case),
-                (None, Some(case)) => mock.with_review(case),
-                (None, None) => mock,
+                (Some(case), ..) => mock.with_concierge(case),
+                (_, Some(case), _) => mock.with_review(case),
+                (.., Some(case)) => mock.with_guide(case),
+                _ => mock,
             },
             _ => mock,
         };

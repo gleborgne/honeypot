@@ -4,6 +4,7 @@ use gpui_kit::*;
 use honeypot_core::{RequestId, TaskId};
 
 use super::comments::put_text;
+use super::guided;
 use crate::app::Shell;
 use crate::editor;
 use crate::screens::decision_queue;
@@ -193,6 +194,12 @@ pub(super) fn on_key(
     };
     if pending_request(shell, &task).is_none() {
         return;
+    }
+    if shell.review.is_guided() {
+        return match answer {
+            Answer::RequestChanges => guided::press_corrections(shell, window, cx),
+            _ => guided::press_approve(shell, window, cx),
+        };
     }
     if matches!(answer, Answer::RequestChanges) {
         shell.review.confirm_override = false;

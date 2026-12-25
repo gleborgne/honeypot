@@ -55,6 +55,23 @@ pub fn tell(shell: &mut Shell, told: Told, window: &mut Window, cx: &mut Context
     cx.notify();
 }
 
+/// Says what another screen did with the points of a task, with a task to open.
+pub fn say(
+    shell: &mut Shell,
+    task: &TaskId,
+    text: String,
+    opens: Option<(String, TaskId)>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let told = Told::new(task, Done { text, undo: None });
+    let told = match opens {
+        Some((label, other)) => told.opens(label, other),
+        None => told,
+    };
+    tell(shell, told, window, cx);
+}
+
 /// The point just handled was the last one to check. `false`: nothing is being said.
 pub fn was_last(shell: &mut Shell) -> bool {
     let told = shell.points.notice.current_mut();

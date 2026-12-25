@@ -29,6 +29,9 @@ fn a_request_shows_what_was_asked_the_answer_and_its_proof() {
         "{}",
         asked.whole
     );
+    // Its picture is listed apart, not drawn in the words.
+    assert!(!asked.whole.contains("!["), "{}", asked.whole);
+    assert!(!en.asked.unwrap().whole.contains("!["));
     assert_eq!(fr.pictures.len(), 1);
     assert_eq!(fr.place.unwrap().text, "menu.tsx, ligne 61");
     assert_eq!(en.place.unwrap().text, "menu.tsx, line 61");
@@ -69,6 +72,7 @@ fn a_second_review_begins_with_what_was_sent_back() {
     let shown = Shown::new(MockGuide::Again);
     let [fr, en] = open(&shown);
     assert_eq!(fr.number, 14);
+    assert_eq!((&fr.asked, &en.asked), (&None, &None));
     assert_eq!(
         fr.sent_back.unwrap().whole,
         "Toi : il reste ouvert si je choisis la langue."

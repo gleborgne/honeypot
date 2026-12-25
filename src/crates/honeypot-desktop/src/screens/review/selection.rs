@@ -8,6 +8,7 @@ use honeypot_core::PointPlace;
 use super::answers::pending_request;
 use super::comments::{open, under_row};
 use super::diff_view::DiffView;
+use super::guided::slim_line;
 use crate::app::Shell;
 use crate::screens::cockpit::diff_row_element;
 use crate::screens::diff_split::{SplitRow, split_row_element};
@@ -220,7 +221,7 @@ pub(super) fn diff_row(view: &Entity<Shell>, ix: usize, split: bool, cx: &App) -
                 .iter()
                 .any(|version| shell.review.comments.is_about(shown, flat, *version)),
         };
-        line_element(flat, side, anchor, line, marks, view)
+        line_element(flat, side, anchor, line, marks, state.one_column, view)
     };
     let mut flats = Vec::new();
     let line = if split {
@@ -248,7 +249,11 @@ pub(super) fn diff_row(view: &Entity<Shell>, ix: usize, split: bool, cx: &App) -
             return Empty.into_any_element();
         };
         flats.push(ix);
-        place(ix, false, diff_row_element(ix, line, &state.colors))
+        let line = match state.one_column {
+            true => slim_line(ix, line, state),
+            false => diff_row_element(ix, line, &state.colors),
+        };
+        place(ix, false, line)
     };
     let mut row = div().w_full().flex().flex_col().child(line);
     for flat in flats {
@@ -266,6 +271,7 @@ fn line_element(
     anchor: Anchor,
     line: Div,
     marks: Marks,
+    slim: bool,
     view: &Entity<Shell>,
 ) -> AnyElement {
     let id = flat * 2 + usize::from(side == Some(Version::New));
@@ -281,8 +287,12 @@ fn line_element(
         .when(marks.selected, |line| line.bg(c(theme::BUBBLE_YOU)));
     let mark = |size| icon_colored(AppIcon::Chat, size, theme::LINK);
     let line = if anchor.lines.is_none() {
-        // The icon always shows here: it says that the changes can be commented.
-        let line = line.child(div().flex_none().ml_2().child(mark(ICON_SMALL)));
+        // The icon always shows beside the whole diff: it says that it can be commented.
+        let sign = div().flex_none().ml_2().child(mark(ICON_SMALL));
+        let line = line.child(match slim {
+            true => sign.invisible().group_hover(group, |s| s.visible()),
+            false => sign,
+        });
         focusable(with_tooltip(line, label.into()))
     } else {
         let margin = div().absolute().left_0().top_0().h_full();

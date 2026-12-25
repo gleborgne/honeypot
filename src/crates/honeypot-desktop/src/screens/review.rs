@@ -32,10 +32,12 @@ mod action_bar;
 mod answers;
 mod comments;
 mod diff_view;
+mod guided;
 pub(super) mod hand_edits;
 mod previous;
 mod selection;
 mod verdict_and_files;
+mod worktrees;
 
 use action_bar::action_bar;
 use answers::{ApproveReview, RequestChanges};
@@ -43,6 +45,8 @@ pub use answers::{ask_changes, back_to_work, open_in};
 use answers::{on_key, pending_request};
 use comments::{CommentState, comment_list};
 use diff_view::DiffView;
+use guided::GuidedState;
+pub use guided::{choose, follow as follow_guided};
 use previous::previous_list;
 pub use selection::selected_place;
 use verdict_and_files::verdict_banner;
@@ -51,6 +55,7 @@ use verdict_and_files::verdict_banner;
 pub fn key_bindings() -> Vec<KeyBinding> {
     let mut keys = answers::key_bindings();
     keys.extend(selection::key_bindings());
+    keys.extend(guided::key_bindings());
     keys
 }
 
@@ -85,6 +90,8 @@ pub struct ReviewState {
     /// The files changed by hand are listed above the answers.
     edits_shown: bool,
     comment: Entity<TextareaState>,
+    /// The review one request at a time.
+    guided: GuidedState,
     /// "Reject and roll back" waits for a second click.
     pub confirm_rollback: bool,
     /// The A key met a blocker: the action bar explains it and waits for "Approve anyway".
@@ -116,6 +123,7 @@ impl ReviewState {
                     .auto_grow(2, 6)
                     .placeholder(tr("ui.review.comment_placeholder"))
             }),
+            guided: GuidedState::new(window, cx),
             confirm_rollback: false,
             confirm_override: false,
             message_error: None,
@@ -153,14 +161,23 @@ impl ReviewState {
         };
         self.comment
             .update(cx, |input, cx| input.set_value(message, window, cx));
+        self.restore_guided(task, window, cx);
     }
 
     /// Sets aside what is written on the review on screen.
     fn put_away(&mut self, cx: &App) {
         self.keep_comment(cx);
+        let guided = self.is_guided();
+        self.leave_guided(cx);
         let Some(task) = self.task.take() else {
             return;
         };
+        if guided {
+            // Kept with the rest of that review.
+            self.comments.clear();
+            self.round = None;
+            return;
+        }
         let draft = Draft {
             round: self.round.take(),
             comments: std::mem::take(&mut self.comments.list),
@@ -175,7 +192,9 @@ impl ReviewState {
     pub(super) fn words(&self, task: &TaskId, cx: &App) -> ReviewWords {
         let none = Draft::default();
         let here = self.task.as_ref() == Some(task);
-        let (comments, message) = if here {
+        let (comments, message) = if let Some((list, message)) = self.guided_words(task, cx) {
+            (list, message)
+        } else if here {
             let message = self.comment.read(cx).value().to_string();
             (&self.comments.list, message)
         } else {
@@ -192,6 +211,7 @@ impl ReviewState {
 
     pub(super) fn forget(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Shell>) {
         self.drafts.remove(task);
+        self.forget_guided(task, window, cx);
         if self.task.as_ref() == Some(task) {
             self.comments.clear();
             self.place_notes();
@@ -206,6 +226,7 @@ impl ReviewState {
         Self {
             drafts: std::mem::take(&mut self.drafts),
             from: self.from.take(),
+            guided: self.guided.rebuilt(window, cx),
             ..Self::new(window, cx)
         }
     }
@@ -230,7 +251,11 @@ impl ReviewState {
                 self.fresh = None;
             }
         }
-        self.changes.set(review.as_ref());
+        if self.guided.shows_run() {
+            self.changes.set(review.as_ref());
+        } else {
+            self.guided.code_moved();
+        }
         self.previous = review.as_ref().map(|r| self.follow(r)).unwrap_or_default();
         self.review = review.map(Rc::new);
         self.keep_lost_comment(cx);
@@ -243,8 +268,9 @@ impl ReviewState {
             return Vec::new();
         };
         let since = Changes::since(last.diff.clone(), &last.repos);
-        let mut previous = previous_comments(last, self.changes.all(), &since);
-        if self.changes.since().is_none() {
+        let all = Changes::all(review.diff.clone());
+        let mut previous = previous_comments(last, &all, &since);
+        if !last.repos.iter().any(|r| r.base == ReviewBase::LastReview) {
             // These changes are not offered: no comment is shown in them.
             previous.iter_mut().for_each(|c| c.in_since = None);
         }
@@ -299,6 +325,15 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .child(empty_state_icon(AppIcon::Diff, tr("ui.review.none")))
             .into_any_element();
     };
+    if shell.review.is_guided()
+        && let Some(guided) = guided::render(shell, window, cx)
+    {
+        return root(shell, cx).child(guided).into_any_element();
+    }
+    if shell.review.guided.is_waiting(&review.task) {
+        let waiting = guided::waiting(shell, &review.title, cx);
+        return root(shell, cx).child(waiting).into_any_element();
+    }
     let can_answer = pending_request(shell, &review.task).is_some();
     let split = shell.review.changes.is_split(window);
 
@@ -347,68 +382,6 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         );
     }
 
-    // Where the agents worked: open it in the IDE or a terminal.
-    let mut worktrees = div().flex().flex_col().gap_2();
-    // On another machine, its folders cannot be opened from here.
-    let here = shell.store.is_here(&review.task);
-    for (ix, tree) in review.worktrees.iter().enumerate() {
-        let (ide_path, term_path) = (tree.path.clone(), tree.path.clone());
-        let name = match &tree.branch {
-            Some(branch) => format!("{} · {}", tree.repo, branch),
-            None => tree.repo.clone(),
-        };
-        // Name and path on the left, "open in the IDE" and "open a terminal" on the right.
-        worktrees = worktrees.child(
-            card().p_3().child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(icon_colored(AppIcon::Worktree, ICON, theme::TEXT_SUBTLE))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().font_weight(FontWeight::MEDIUM).child(name))
-                            .child(with_tooltip(
-                                div()
-                                    .id(("review-worktree-path", ix))
-                                    .text_size(theme::text_meta())
-                                    .text_color(c(theme::TEXT_SUBTLE))
-                                    .font_family(theme::mono())
-                                    .truncate()
-                                    .child(tree.path.clone()),
-                                tree.path.clone().into(),
-                            )),
-                    )
-                    .children(here.then(|| {
-                        icon_button(
-                            format!("review-ide-{ix}"),
-                            AppIcon::Ide,
-                            tr("ui.review.open_ide"),
-                            IconBtnKind::Ghost,
-                        )
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| open_in(this, &ide_path, false, cx)),
-                        )
-                    }))
-                    .children(here.then(|| {
-                        icon_button(
-                            format!("review-terminal-{ix}"),
-                            AppIcon::Terminal,
-                            tr("ui.review.open_terminal"),
-                            IconBtnKind::Ghost,
-                        )
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| open_in(this, &term_path, true, cx)),
-                        )
-                    })),
-            ),
-        );
-    }
-
     let mut content = div()
         .id("review-left")
         .flex()
@@ -453,7 +426,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     if !review.worktrees.is_empty() {
         content = content
             .child(section_label(tr("ui.review.worktree")))
-            .child(worktrees);
+            .child(worktrees::cards(shell, &review, cx));
     }
     if let Some(t) = shell.store.board_task(&review.task) {
         content = content.children(crate::screens::points::entry(t, cx));
@@ -480,16 +453,30 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .child(action_bar(shell, &review, can_answer, window, cx));
 
     let right = diff_view::pane(shell, &review, window_width - width, window, cx);
+    root(shell, cx).child(left).child(right).into_any_element()
+}
 
-    div()
+/// The screen, with its keys.
+fn root(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let root = div()
         .id("review")
         .size_full()
         .flex()
         .key_context("Review")
         .track_focus(&shell.review.focus)
         .on_action(cx.listener(|this, _: &CloseDialog, window, cx| {
-            if !comments::cancel(this, window, cx) {
+            // A menu over the review closes first; the guided review is left when nothing is open.
+            let closed = this.open_menu.is_none()
+                && (comments::cancel(this, window, cx) || guided::close(this, window, cx));
+            if closed {
+                return;
+            }
+            if !this.review.is_guided() {
                 cx.propagate();
+            } else if this.close_top_dialog(cx) {
+                cx.notify();
+            } else {
+                go_back(this, window, cx);
             }
         }))
         .on_action(cx.listener(|this, _: &selection::ToChanges, window, cx| {
@@ -500,8 +487,6 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         }))
         .on_action(cx.listener(|this, _: &RequestChanges, window, cx| {
             on_key(this, Answer::RequestChanges, window, cx)
-        }))
-        .child(left)
-        .child(right)
-        .into_any_element()
+        }));
+    guided::on_keys(root, cx)
 }

@@ -191,8 +191,8 @@ pub fn class_name(class: FileClass) -> String {
 
 pub fn class_icon(class: FileClass) -> AppIcon {
     match class {
-        FileClass::Core => AppIcon::Diff,
-        FileClass::Tests => AppIcon::Verified,
+        FileClass::Core => AppIcon::CodePlace,
+        FileClass::Tests => AppIcon::Tests,
         FileClass::Generated => AppIcon::Action,
     }
 }

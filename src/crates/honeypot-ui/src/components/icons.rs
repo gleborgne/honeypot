@@ -63,6 +63,7 @@ app_icons! {
     Longer => Maximize2,
     // Points: the lines they are about, and when they leave.
     CodePlace => FileCode,
+    Tests => FlaskConical,
     NextBatch => ListEnd,
     InReview => MessageSquareReply,
     // Row actions.

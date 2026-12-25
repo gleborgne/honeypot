@@ -1,6 +1,7 @@
 //! One request opened: what the human asked, what the agent answers, its proof, what the
 //! reviewing agent says, what the human said of it, and what they can do.
 
+use honeypot_client::description::without_images;
 use honeypot_core::Actor;
 use honeypot_core::projection::PointView;
 use honeypot_core::review_guide::{RequestState, ReviewRequest};
@@ -32,7 +33,8 @@ pub struct OpenRequest {
     pub asked_title: String,
     /// What the human wrote when they sent it back: the first thing to read on a second pass.
     pub sent_back: Option<Said>,
-    /// The request, without the line that is its title. `None`: the title says it all.
+    /// The request, without the line that is its title. `None`: the title says it all, or
+    /// [`Self::sent_back`] took its place.
     pub asked: Option<Said>,
     pub place: Option<PlaceWords>,
     pub pictures: Vec<Picture>,
@@ -68,14 +70,16 @@ pub struct Said {
 }
 
 impl Said {
+    /// Without the pictures of the text: they are listed apart.
     fn new(who: String, text: &str) -> Self {
+        let text = without_images(text).trim().to_owned();
         Self {
             whole: trf(
                 "ui.points.said",
-                &[("head", who.clone()), ("what", text.to_owned())],
+                &[("head", who.clone()), ("what", text.clone())],
             ),
             who,
-            text: text.to_owned(),
+            text,
         }
     }
 }
@@ -130,6 +134,11 @@ pub fn open_request(review: &Review<'_>) -> Option<OpenRequest> {
     };
     let criteria = review.guide.criteria.iter();
     let criteria = criteria.filter(|c| request.criteria.contains(&c.id));
+    // Said in this review, it is the opinion under the answer.
+    let sent_back = worded(request.sent_back.as_deref())
+        .filter(|_| state != RequestState::Redo && review.writing.judged(id).is_none())
+        .filter(|_| request.round > 1 || answer.is_none())
+        .map(|text| Said::new(you(), text));
     Some(OpenRequest {
         point: id,
         number: request.number,
@@ -139,14 +148,12 @@ pub fn open_request(review: &Review<'_>) -> Option<OpenRequest> {
         icon: state_icon(state),
         word: state_word(state),
         asked_title: tr("ui.points.ask"),
-        // Said in this review, it is the opinion under the answer.
-        sent_back: worded(request.sent_back.as_deref())
-            .filter(|_| state != RequestState::Redo && review.writing.judged(id).is_none())
-            .filter(|_| request.round > 1 || answer.is_none())
-            .map(|text| Said::new(you(), text)),
+        // What was asked last is what the answer is about.
         asked: point
+            .filter(|_| sent_back.is_none())
             .and_then(|point| body(&point.text, &request.title))
             .map(|text| Said::new(you(), text)),
+        sent_back,
         place: point.and_then(|point| {
             let place = point.place.as_ref()?;
             Some(place_words(review.task, place, None))
@@ -261,7 +268,7 @@ fn gestures(
                 AppIcon::Rollback,
                 BtnKind::Secondary,
             ),
-            G::Complete => ("ui.points.gesture.edit", AppIcon::Edit, BtnKind::Ghost),
+            G::Complete => ("ui.points.gesture.edit", AppIcon::Edit, BtnKind::Secondary),
             // On a note, it takes the note back.
             _ if state == S::Redo => ("ui.points.undo", AppIcon::Close, BtnKind::Ghost),
             _ => ("ui.guided.look_again", AppIcon::Asking, BtnKind::Ghost),

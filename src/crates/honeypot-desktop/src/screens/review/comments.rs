@@ -6,6 +6,7 @@ use gpui_kit::*;
 
 use super::ReviewState;
 use super::diff_view::Under;
+use super::guided;
 use super::previous::previous_card;
 use crate::app::Shell;
 use honeypot_ui::components::*;
@@ -80,8 +81,11 @@ impl ReviewState {
         let changes = self.changes.shown();
         self.comments.list.sort(changes);
         let since = self.changes.shows_since();
+        // Their lines are those of the whole run.
+        let run = self.guided.shows_run();
         let previous = self.previous.iter().enumerate().filter_map(|(ix, old)| {
             let flat = if since { old.in_since } else { old.in_all };
+            let flat = flat.filter(|_| run);
             Some((flat?, Under::Previous(ix)))
         });
         let editing = self.comments.editing.as_ref().map(|(anchor, _)| anchor);
@@ -370,7 +374,11 @@ pub(super) fn comment_list(
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(place_text(&comment.anchor))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let split = match this.review.changes.shown().flat_line(&anchor) {
+                        Some(_) => split,
+                        None => guided::whole(this, split, window),
+                    };
                     this.review.go_to(&anchor, split, cx);
                     cx.notify();
                 }));

@@ -524,6 +524,36 @@ the wheel moves the page.
   one is there, and stays when the call fails; a line says so, with "Try again".
 - The rules are in `honeypot_view::pull_request`.
 
+## Guided review
+
+The review of the code of a run. It goes through the requests of the human, not through the files. Plan
+reviews, the other decisions, and a service too old to give the guide keep the screen of "Review", below.
+
+- **The left column** (a third of the window, 380 to 520 px), in this order: the summary of the batch (its text, who
+  wrote it, files, tests, the opinion of the reviewer with a link to read it whole), **Your requests** with "2 of 4
+  looked at", then **The rest of the code** by kind of file. The bottom never scrolls: one line that says what is left,
+  then the decisions.
+- **A request** is one row: state icon, number, words, state in `text-muted`. The open one has a black bar at
+  its left, its last round (what was asked, what the agent answered, the proof), and its two answers, "It is good"
+  and "Do again". Do again opens the note of the points under the row. A second review shows only what was sent
+  back last time, and what the agent did since.
+- **The code at the right** is the code of the open request: "Point 14, 2 files changed during this point".
+  **This point / All the code** switches to the whole changes, with the file list. A click on a line opens
+  a comment, in both. When the code also holds the work of other points, or was changed by hand, or is
+  gone, one line above it says so. Moving to another request keeps the code on screen until the new one is there.
+- **One dark button at a time.** "It is good" while requests are left, then the decision: "Request changes"
+  as soon as one correction would leave, else "Approve".
+- **Request changes** and **Approve** open a panel in place of the bottom, never a dialog. The first has the
+  message and the list of what leaves with it. The second shows only when requests are still open, and gives three choices:
+  approve and make a follow-up task, send them back, approve anyway.
+- **After a decision**, the human goes to the task, or back to the decision queue when they came from it, and a notice says what happened, with the
+  link to the follow-up task when there is one.
+- **"…"** has "Copy as PR description" and "Reject and go back to the checkpoint", which asks first.
+- **Keys**: Up and Down move, `V` it is good, `X` do again, `R` request changes, `A` approve. Escape closes the
+  note, then the panel, and only then leaves.
+- A quick approval from the Board or the decision queue that finds open requests opens this screen on the three choices.
+- The words and the rules are in `honeypot_view::review`; the drawing is in `screens/review/guided/`.
+
 ## Review
 
 - Left: the title, the verdict of the agent reviewer, the report, the human's comments, the message
@@ -597,7 +627,8 @@ the wheel moves the page.
 | New task | One box, launch now or keep for later | `NouvelleTache.dc.html` (older form) |
 | Prepare | A task never launched | none |
 | Technical details | Steps, agent lanes, log, diff, checkpoints | `Main.dc.html` |
-| Human review | Diff + artifacts, approve or reject with comments | `Relecture.dc.html` |
+| Guided review | The requests one by one with their code, then approve or request changes | none |
+| Review of a plan, other decisions | Diff + artifacts, approve or reject with comments | `Relecture.dc.html` |
 | Configuration: chats | Free chats | `Chat.dc.html` |
 | Configuration: orchestrations | Browse and edit orchestrations | `Orchestrations.dc.html` |
 | Configuration: projects | List of the projects, then one project: only what is its own (name, limit, repos, instructions, its own agents, permissions learned for it), with a back arrow to the list | `Projet.dc.html` |
@@ -813,7 +844,7 @@ The values of HoneyPot's own themes; an imported one may change them.
   row. Destructive actions keep their confirmation dialog.
 - **Same icon, same meaning.** Clock with an arrow: since the last visit. Crossed turning arrows: goes
   in circles. Checked list: points. Dashed circle: forgotten points. Double check: all seen. Crossed
-  cloud: no answer. Pin and crossed pin: keep and release a preview.
+  cloud: no answer. Pin and crossed pin: keep and release a preview. Flask: test files.
 - **Leading icons.** Only where they help scanning: decision and step kinds, tool chips, file
   rows, section headings of side panels, criteria states. Not on every label.
 

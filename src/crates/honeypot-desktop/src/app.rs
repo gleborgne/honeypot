@@ -168,6 +168,8 @@ impl Route {
             | "review-moving"
             | "review-again"
             | "review-again-gone" => Self::Review(TaskId::from("t-theme")),
+            // One request at a time (`t-menu`).
+            name if name.starts_with("review-guide") => Self::Review(TaskId::from("t-menu")),
             // Editor demos (batch F): the screen and a state of it.
             "orchestrations" | "orch-yaml" | "orch-invalid" | "orch-form-error" | "orch-new"
             | "orch-delete" | "orch-conflict" | "orch-long" | "orch-guard" => Self::Orchestrations,

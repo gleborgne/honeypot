@@ -18,14 +18,14 @@ use honeypot_client::points::PointsRoute;
 use honeypot_core::PrivatePoint;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
-use honeypot_view::points::{self as model, PointKey, Sight};
+use honeypot_view::points::{self as model, Picture, PlaceWords, PointKey, Sight};
 use honeypot_view::tabs::Tab;
 use honeypot_view::undo::Undo;
 
 mod across;
 mod band;
 mod demo;
-mod field;
+pub(in crate::screens) mod field;
 mod form;
 mod gestures;
 mod included;
@@ -42,7 +42,7 @@ mod to_task;
 pub use across::render as to_check;
 pub use demo::demo;
 pub use included::{included, list};
-pub use notice::{follow, render as notice, was_last};
+pub use notice::{follow, render as notice, say, was_last};
 pub use pick::{picking, step};
 pub use places::message;
 pub use quick::{note_at, note_here, render as note};
@@ -143,6 +143,26 @@ impl Eyes {
             ..Sight::new(&self.task, Timestamp::now())
         }
     }
+}
+
+/// Where a point is and its pictures, as the tab draws them, for another screen. `of`: which of
+/// the pictures of the point these are.
+pub fn signs(
+    shell: &Shell,
+    task: &TaskId,
+    point: u64,
+    of: &str,
+    place: Option<&PlaceWords>,
+    pictures: &[Picture],
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
+    let Some(eyes) = Eyes::of(shell, task) else {
+        return Vec::new();
+    };
+    let key = PointKey::Shared(point);
+    let place = place.map(|words| row::place(task, &key, words, cx));
+    let pictures = row::pictures(shell, &eyes.sight(shell), of, &key, pictures, cx);
+    place.into_iter().chain(pictures).collect()
 }
 
 /// Reads what the tab shows, from the cache of the client.

@@ -47,6 +47,9 @@ pub enum Menu {
     Point(u64),
     /// The other ways to hand over the ticked points.
     PointWays,
+    /// The other gestures of a review, and those of its open request.
+    ReviewMore,
+    ReviewRequest,
     /// The versions of a document and what can be done with it, from its tab.
     Document(u64, DocumentMenu),
     /// Where to open a terminal, from the tabs of this pane.
