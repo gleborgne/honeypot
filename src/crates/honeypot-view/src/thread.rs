@@ -46,6 +46,7 @@ pub use logbook::{
 };
 pub use logbook_edit::{Kept, NoteDraft, NoteFault, NotePart};
 pub use page::Page;
+pub(crate) use page::listed;
 pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments};
 pub use pulse::{Doing, Facts, at_work, tracking};

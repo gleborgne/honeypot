@@ -77,7 +77,7 @@ pub fn measure(row: &Row) -> Option<Measure> {
         }
     } else if glance.points.total() > 0 {
         let points = &glance.points;
-        let (done, total) = (points.handled(), points.total());
+        let (done, total) = crate::points::handled_in(points);
         let words = count_words("ui.glance.measure.points", done, total);
         plain(done, points.doing, total, words)
     } else {

@@ -1,7 +1,7 @@
 //! The points of the human in "The request": each one with where the agents are with it.
 
 use gpui_kit::*;
-use honeypot_core::projection::TaskPoint;
+use honeypot_core::projection::PointView;
 use honeypot_core::{AgentRef, ItemStatus};
 use jiff::Timestamp;
 
@@ -12,7 +12,7 @@ use crate::screens::close_task::project_of;
 use crate::screens::{description, points};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::points as model;
 
@@ -22,11 +22,7 @@ pub(super) fn section(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) 
         return points::entry(task, cx).map(|button| div().flex().flex_col().child(button));
     }
     let open = task.closed_at.is_none();
-    let (handled, total) = model::handled(task);
-    let count = trf(
-        "ui.thread.items.handled",
-        &[("done", handled.to_string()), ("total", total.to_string())],
-    );
+    let count = model::handled_words(model::handled(task));
     let id = task.id.clone();
     let add = open.then(|| {
         icon_button(
@@ -88,7 +84,7 @@ pub(super) fn section(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) 
 fn row(
     shell: &Shell,
     task: &BoardTask,
-    point: &TaskPoint,
+    point: &PointView,
     open: bool,
     cx: &mut Context<Shell>,
 ) -> Div {
@@ -96,8 +92,9 @@ fn row(
     let folds = point.item.status.is_handled();
     let whole = !folds || shell.thread.open_points.contains(&key);
     let (sign, color) = item_sign(point.item.status);
-    let state = tr(model::state_key(point));
-    let edit = (open && point.is_waiting()).then(|| {
+    let state = model::state_word(point.state);
+    let edits = model::gestures(task, point).offers(model::PointGesture::Edit);
+    let edit = (open && edits).then(|| {
         let (id, number) = key.clone();
         icon_button(
             SharedString::from(format!("edit-point-{number}")),
