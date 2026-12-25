@@ -55,6 +55,31 @@ pub enum StallRule {
     LongAction,
     RepeatedError,
     LoopNearMax,
+    /// It works, and gets nowhere.
+    GoesInCircles,
+}
+
+/// What shows that an agent goes in circles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CirclesCause {
+    /// The same check failed several times in a row.
+    SameCheck,
+    /// The same file is written again and again between checks that fail.
+    SameFile,
+    /// Its conversation was shortened twice without a result in between.
+    Compactions,
+}
+
+/// One try of an agent that goes in circles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StallAttempt {
+    pub at: Timestamp,
+    /// What failed: the first useful line.
+    pub text: String,
+    /// What it changed just before.
+    #[serde(default)]
+    pub files: Vec<String>,
 }
 
 impl StallRule {
@@ -64,6 +89,7 @@ impl StallRule {
             Self::LongAction => "long_action",
             Self::RepeatedError => "repeated_error",
             Self::LoopNearMax => "loop_near_max",
+            Self::GoesInCircles => "goes_in_circles",
         }
     }
 }
@@ -77,7 +103,7 @@ pub struct StallDetails {
     /// `long_action`: the tool that runs and what it acts on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
-    /// `repeated_error`: how many times the error came.
+    /// `repeated_error`, `goes_in_circles`: how many times it came.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
     /// `repeated_error`: the first error text, shortened.
@@ -88,6 +114,14 @@ pub struct StallDetails {
     pub iteration: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_iterations: Option<u32>,
+    /// `goes_in_circles`: what shows it, and the last tries, oldest first (5 at most).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<CirclesCause>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attempts: Vec<StallAttempt>,
+    /// `goes_in_circles`: the check or the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
 }
 
 /// A rule that fires on an execution.

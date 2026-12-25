@@ -31,6 +31,7 @@ pub mod session;
 pub mod stall;
 pub mod status;
 pub mod tokens;
+pub mod visit;
 
 pub use accounts::AccountRef;
 pub use capabilities::{
@@ -65,6 +66,9 @@ pub use plan::{PlanStatus, PlanStep};
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
 pub use runs_on::RunsOn;
 pub use session::{AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange};
-pub use stall::{StallAlert, StallDetails, StallRule, StallThresholds, stall_alerts};
+pub use stall::{
+    CirclesCause, StallAlert, StallAttempt, StallDetails, StallRule, StallThresholds, stall_alerts,
+};
 pub use status::{AgentRole, AgentRunStatus, ExecutionStatus, KanbanColumn, StepState};
 pub use tokens::TokenUsage;
+pub use visit::Visit;

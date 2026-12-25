@@ -20,6 +20,7 @@ mod pulse;
 mod session;
 mod shared_files;
 mod task;
+mod task_glance;
 mod task_point;
 mod task_sending;
 mod task_versions;
@@ -52,6 +53,11 @@ pub use session::{agent_context, agent_settings, unanswered};
 pub use shared_files::SharedFile;
 pub use task::{
     ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState, UnsortedMessage,
+};
+pub use task_glance::{
+    FactKind, FileCount, GlanceAction, GlanceAgent, GlanceFact, LeadAgent, MAX_FACTS,
+    MAX_GLANCE_AGENTS, MAX_NEXT_POINTS, NextPoint, PlanCount, PlanKind, PointCount, SAID_CHARS,
+    Said, TaskGlance, TestResult, TestSource,
 };
 pub use task_point::{TASK_POINTS, TaskPoint};
 pub use task_sending::OpenSending;

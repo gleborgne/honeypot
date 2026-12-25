@@ -79,6 +79,7 @@ fn every_kind_is_found_with_its_scope() {
     one.document_names = vec![DocumentName {
         name: "plan.md".into(),
         title: "Alpha plan".into(),
+        published_at: None,
     }];
     let group = |name: &str, parent: Option<&str>| ProjectGroup {
         name: name.into(),

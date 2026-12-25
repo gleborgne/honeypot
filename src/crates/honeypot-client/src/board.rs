@@ -89,6 +89,9 @@ pub struct BoardTask {
     /// What an agent says it does now.
     #[serde(default)]
     pub doing: Option<Doing>,
+    /// What the task shows from outside (older services: nothing).
+    #[serde(default)]
+    pub glance: honeypot_core::projection::TaskGlance,
     /// Only in the answer for one task.
     #[serde(default)]
     pub executions: Vec<TaskRun>,
@@ -149,6 +152,9 @@ pub struct Scheduled {
 pub struct DocumentName {
     pub name: String,
     pub title: String,
+    /// When its last version was published (older services: nothing).
+    #[serde(default)]
+    pub published_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]

@@ -207,6 +207,7 @@ pub(super) fn board_task(
             .map(|doc| DocumentName {
                 name: doc.summary.name.clone(),
                 title: doc.summary.title.clone(),
+                published_at: Some(doc.summary.updated_at),
             })
             .collect(),
         branches: branches(card),
@@ -219,6 +220,7 @@ pub(super) fn board_task(
         },
         worktree_list: worktree_list(state, card),
         doing: doing(card),
+        glance: Default::default(),
         executions: Vec::new(),
     }
 }
