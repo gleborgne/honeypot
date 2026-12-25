@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
-use super::{document, is_live, text_of};
+use super::{as_published, document, is_live, text_of};
 
 /// Who did something, with the names the human knows.
 #[derive(Debug, Clone, Serialize)]
@@ -160,6 +160,16 @@ pub struct DocumentDetail {
     shown_version: u32,
     text: String,
     items: Vec<ItemView>,
+    /// Where the items stand today, when a version was asked for: `items` and the counts are
+    /// then those of the day it was published.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tracking: Option<TrackingView>,
+}
+
+#[derive(Serialize)]
+struct TrackingView {
+    counts: ItemCounts,
+    items: Vec<ItemView>,
 }
 
 pub(super) fn detail(
@@ -170,17 +180,37 @@ pub(super) fn detail(
     version: Option<u32>,
 ) -> ApiResult<DocumentDetail> {
     let record = document(state, name)?;
-    let shown_version = version.unwrap_or(record.version);
-    let text = text_of(runtime, name, shown_version)?;
+    let latest = text_of(runtime, name, record.version);
     let mut names = Names::new(core);
+    let Some(version) = version else {
+        let text = latest?;
+        return Ok(DocumentDetail {
+            document: DocumentView::new(&mut names, name, record),
+            shown_version: record.version,
+            items: item_views(&mut names, record, &text),
+            tracking: None,
+            text,
+        });
+    };
+    let text = text_of(runtime, name, version)?;
+    let published = as_published(runtime, name, version)?;
+    let mut document = DocumentView::new(&mut names, name, &published);
+    document.version = record.version;
+    // The text of today only gives the sections of the items: without it, they have none.
+    let latest = latest.unwrap_or_default();
     Ok(DocumentDetail {
-        document: DocumentView::new(&mut names, name, record),
-        shown_version,
-        items: record
-            .items
-            .iter()
-            .map(|item| ItemView::new(&mut names, item, &text))
-            .collect(),
+        document,
+        shown_version: version,
+        items: item_views(&mut names, &published, &text),
+        tracking: Some(TrackingView {
+            counts: record.counts(),
+            items: item_views(&mut names, record, &latest),
+        }),
         text,
     })
+}
+
+fn item_views(names: &mut Names<'_>, record: &DocumentRecord, text: &str) -> Vec<ItemView> {
+    let view = |item| ItemView::new(names, item, text);
+    record.items.iter().map(view).collect()
 }

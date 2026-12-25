@@ -3,7 +3,7 @@
 use crate::core::{Core, TaskRuntime};
 use crate::error::{ApiError, ApiResult};
 use honeypot_core::projection::TaskState;
-use honeypot_core::{Actor, TaskEvent, TaskId};
+use honeypot_core::{Actor, DocumentRecord, TaskEvent, TaskId};
 use honeypot_engine::NewDocument;
 use honeypot_engine::documents::MAX_DOCUMENT_BYTES;
 use std::path::Path as FsPath;
@@ -100,11 +100,26 @@ pub(super) fn adopt_edits(
 pub(super) fn text_of(runtime: &TaskRuntime, name: &str, version: u32) -> ApiResult<String> {
     std::fs::read_to_string(runtime.folder.document_version(name, version)).map_err(|e| {
         match e.kind() {
-            std::io::ErrorKind::NotFound => ApiError::not_found(
-                "unknown_document_version",
-                format!("the document {name} has no version {version}"),
-            ),
+            std::io::ErrorKind::NotFound => unknown_version(name, version),
             _ => ApiError::internal(e),
         }
     })
+}
+
+fn unknown_version(name: &str, version: u32) -> ApiError {
+    ApiError::not_found(
+        "unknown_document_version",
+        format!("the document {name} has no version {version}"),
+    )
+}
+
+/// The document as its version `version` was published, read from the journal of the task.
+pub(super) fn as_published(
+    runtime: &TaskRuntime,
+    name: &str,
+    version: u32,
+) -> ApiResult<DocumentRecord> {
+    let events = honeypot_store::read_from::<TaskEvent>(runtime.folder.events(), 1)?;
+    TaskState::document_as_published(&events, name, version)
+        .ok_or_else(|| unknown_version(name, version))
 }

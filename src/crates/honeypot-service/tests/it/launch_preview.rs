@@ -299,8 +299,7 @@ async fn a_planned_launch_takes_the_chosen_points_with_it() {
     assert!(status.is_success(), "{body}");
     let view = service.get(&detail).await;
     let planned = view["scheduled"]["points"].as_array().unwrap().clone();
-    assert_eq!(planned.len(), 2, "{view}");
-    assert!(!planned.contains(&json!(ids[0])), "{view}");
+    assert_eq!(planned, [json!(ids[0]), json!(ids[2])], "{view}");
 
     let planned = planned.iter().map(|p| p.as_u64().unwrap()).collect();
     let (status, _) = service

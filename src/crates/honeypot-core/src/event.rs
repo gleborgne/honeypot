@@ -29,6 +29,7 @@ mod global;
 mod human;
 mod mail;
 mod permission;
+mod points;
 mod repos;
 mod update;
 
@@ -44,6 +45,7 @@ pub use global::GlobalEvent;
 pub use human::{AnswerSource, HumanAnswer, HumanRequestKind, SourceKind};
 pub use mail::{AgentMailSent, MailOutcome};
 pub use permission::{LearnScope, PermissionDecision};
+pub use points::{PointsSending, PointsTo};
 pub use repos::{WorkMode, WorkspaceRepo, WorktreeRepo};
 pub use update::{TaskUpdate, TaskUpdateKind};
 
@@ -111,15 +113,23 @@ pub enum TaskEvent {
         #[serde(default)]
         external_content: bool,
     },
-    /// A human note. Its sequence number identifies this revision.
+    /// A human note, or a new text for the one `replaces` names. The sequence number of the
+    /// first event is its id for ever; those of its edits are other names for it.
     PointAdded {
         text: String,
         review: bool,
         replaces: Option<u64>,
     },
+    /// `ids` went to `execution`. With `sending` nothing went out yet: `ids` is empty, and
+    /// `execution` too when no run exists. With `settles` and no `ids`, nothing went out at all.
     PointsSubmitted {
         ids: Vec<u64>,
         execution: ExecutionId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sending: Option<PointsSending>,
+        /// The key of the intention that ends here.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        settles: Option<String>,
     },
     TaskUpdated {
         title: Option<String>,

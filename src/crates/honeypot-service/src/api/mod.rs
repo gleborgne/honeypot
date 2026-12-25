@@ -45,6 +45,7 @@ pub(crate) use documents::{
 };
 pub(crate) use inbox::watch_stall_alerts;
 pub(crate) use planning::run_due_launches;
+pub(crate) use points::settle_all as settle_points;
 pub(crate) use runs::{install as install_run_host, on_execution_event, steps_brief, summary_path};
 pub(crate) use settings::apply_machine_settings;
 pub(crate) use tasks::{is_active, task_progress, unknown_task};

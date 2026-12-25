@@ -16,6 +16,8 @@ const TITLE_CHARS: usize = 90;
 /// A human addition, independent of the description and of any live run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoint {
+    /// The number of its first event. The numbers of its edits are in `item.aliases`: agents
+    /// and screens may still name it by one of them.
     pub id: u64,
     pub created_at: Timestamp,
     pub text: String,
@@ -42,6 +44,20 @@ impl TaskPoint {
         }
     }
 
+    /// A new text, written by the event `seq`. What was said about the point stays.
+    pub fn edit(&mut self, seq: u64, at: Timestamp, text: &str, review: bool) {
+        self.item.title = title(text);
+        self.item.updated_at = at;
+        self.item.aliases.push(seq.to_string());
+        text.clone_into(&mut self.text);
+        self.review = review;
+    }
+
+    /// Whether `id` names it: its own, or one an edit gave it.
+    pub fn is(&self, id: u64) -> bool {
+        self.id == id || self.item.is(&id.to_string())
+    }
+
     /// Nobody works on it and no launch took it.
     pub fn is_waiting(&self) -> bool {
         self.submitted.is_none() && self.item.status == ItemStatus::Todo
@@ -62,6 +78,42 @@ fn title(text: &str) -> String {
 }
 
 impl TaskRecord {
+    /// The point `id` names, by any of its ids.
+    pub fn point(&self, id: u64) -> Option<&TaskPoint> {
+        self.points.iter().find(|p| p.is(id))
+    }
+
+    pub(super) fn point_mut(&mut self, id: &str) -> Option<&mut TaskPoint> {
+        self.points.iter_mut().find(|p| p.item.is(id))
+    }
+
+    /// `ids` with the first id of each point, once each, in order.
+    pub fn point_ids(&self, ids: &[u64]) -> Vec<u64> {
+        let mut out = Vec::new();
+        for &id in ids {
+            let id = self.point(id).map_or(id, |p| p.id);
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        out
+    }
+
+    /// Adds a point, or gives a new text to the one `replaces` names.
+    pub(super) fn write_point(
+        &mut self,
+        seq: u64,
+        at: Timestamp,
+        text: &str,
+        review: bool,
+        replaces: Option<u64>,
+    ) {
+        match replaces.and_then(|id| self.point_mut(&id.to_string())) {
+            Some(point) => point.edit(seq, at, text, review),
+            None => self.points.push(TaskPoint::new(seq, at, text, review)),
+        }
+    }
+
     /// The points as a document, with its text. `None` without any point.
     pub fn points_document(&self) -> Option<(DocumentRecord, String)> {
         let first = self.points.first()?;
@@ -141,5 +193,99 @@ mod tests {
         let (document, text) = record.points_document().unwrap();
         assert_eq!((document.counts().done, document.counts().total), (1, 2));
         assert!(text.contains(&format!("# {}\n\nThe menu is slow", first.id)));
+    }
+
+    fn created() -> TaskEvent {
+        TaskEvent::TaskCreated {
+            task: "t".into(),
+            title: "Task".into(),
+            projects: vec![],
+            groups: vec![],
+            description: String::new(),
+            success_criteria: vec![],
+            ticket_url: None,
+            external_content: false,
+        }
+    }
+
+    fn edited(id: u64, text: &str) -> TaskEvent {
+        TaskEvent::PointAdded {
+            text: text.into(),
+            review: true,
+            replaces: Some(id),
+        }
+    }
+
+    fn planned(points: Vec<u64>) -> TaskEvent {
+        TaskEvent::LaunchScheduled {
+            at: "2030-01-01T08:00:00Z".parse().unwrap(),
+            orchestration: "default".into(),
+            mode: crate::WorkMode::Worktree,
+            repos: None,
+            end: None,
+            points,
+        }
+    }
+
+    fn commented(item: u64, text: &str) -> TaskEvent {
+        TaskEvent::ItemCommented {
+            document: TASK_POINTS.into(),
+            item: item.to_string(),
+            text: text.into(),
+            by: Actor::Human,
+        }
+    }
+
+    /// The journal as every version of the app wrote it: an edit names the id it replaces.
+    #[test]
+    fn a_point_keeps_its_first_id_however_often_it_is_edited() {
+        // Lines 1 to 9 of the journal.
+        let mut events = vec![
+            created(),
+            added("Blue button"),
+            added("Another one"),
+            commented(2, "before the edits"),
+            planned(vec![2]),
+            edited(2, "Green button"),
+            edited(6, "Red button"),
+            commented(6, "with the second id"),
+            commented(7, "with the last id"),
+        ];
+        let state = TaskState::replay(&envelopes(events.clone()));
+        assert_eq!(state.scheduled.unwrap().points, [2]);
+        let record = state.record.unwrap();
+        let ids: Vec<u64> = record.points.iter().map(|p| p.id).collect();
+        assert_eq!(ids, [2, 3], "it keeps its id and its place");
+        let point = &record.points[0];
+        assert_eq!((point.text.as_str(), point.review), ("Red button", true));
+        assert_eq!(
+            (point.item.id.as_str(), point.item.title.as_str()),
+            ("2", "Red button")
+        );
+        assert_eq!(point.item.log.len(), 3, "what was said stays");
+        assert!(point.is_waiting());
+
+        // A plan, a status and a launch may name any of its ids.
+        events.push(planned(vec![7, 3]));
+        events.push(TaskEvent::ItemUpdated {
+            document: TASK_POINTS.into(),
+            item: "7".into(),
+            status: ItemStatus::Doing,
+            by: Actor::Human,
+            note: None,
+            agent: None,
+        });
+        events.push(TaskEvent::PointsSubmitted {
+            ids: vec![6],
+            execution: "run".into(),
+            sending: None,
+            settles: None,
+        });
+        let state = TaskState::replay(&envelopes(events));
+        assert_eq!(state.scheduled.unwrap().points, [2, 3]);
+        let record = state.record.unwrap();
+        assert_eq!(record.points[0].item.status, ItemStatus::Doing);
+        assert_eq!(record.points[0].submitted, Some("run".into()));
+        assert_eq!(record.points[1].submitted, None);
     }
 }

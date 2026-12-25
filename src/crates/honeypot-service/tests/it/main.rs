@@ -23,6 +23,7 @@ mod machine;
 mod messages;
 mod mobile;
 mod places;
+mod points;
 mod proposals;
 mod publish;
 mod review;

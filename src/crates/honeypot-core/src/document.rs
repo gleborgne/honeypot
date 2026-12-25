@@ -196,6 +196,9 @@ pub struct DocumentRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemRecord {
     pub id: String,
+    /// Other ids that name it: those a point of the human got when it was edited.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub severity: Option<String>,
@@ -225,6 +228,7 @@ impl ItemRecord {
     pub(crate) fn new(spec: &ItemSpec, at: Timestamp) -> Self {
         Self {
             id: spec.id.clone(),
+            aliases: Vec::new(),
             title: spec.title.clone(),
             severity: spec.severity.clone(),
             status: ItemStatus::Todo,
@@ -233,6 +237,11 @@ impl ItemRecord {
             log: Vec::new(),
             updated_at: at,
         }
+    }
+
+    /// Whether `id` names it, whatever the case.
+    pub fn is(&self, id: &str) -> bool {
+        self.id.eq_ignore_ascii_case(id) || self.aliases.iter().any(|a| a.eq_ignore_ascii_case(id))
     }
 
     pub(crate) fn update(
@@ -337,6 +346,13 @@ impl DocumentRecord {
 
     pub fn item(&self, id: &str) -> Option<&ItemRecord> {
         self.items.iter().find(|i| i.id == id)
+    }
+
+    /// The id its document gives to the item `id` names; `id` itself when it names none.
+    pub fn item_id<'a>(&'a self, id: &'a str) -> &'a str {
+        let id = id.trim();
+        let found = self.items.iter().find(|i| i.is(id));
+        found.map_or(id, |i| i.id.as_str())
     }
 
     pub(crate) fn item_mut(&mut self, id: &str) -> Option<&mut ItemRecord> {

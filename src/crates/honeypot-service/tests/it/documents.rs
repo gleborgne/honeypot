@@ -25,16 +25,16 @@ steps:
 const AUDIT: &str = "# Audit\n\n## F1 - Slow query\n\nAn index is missing.\n\n\
                      ## F2 - Big images\n\nCompress them.\n";
 
-struct Setup {
-    service: Running,
-    puppets: Puppets,
+pub struct Setup {
+    pub service: Running,
+    pub puppets: Puppets,
     /// `/tasks/{task}/documents`.
     documents: String,
-    task: String,
+    pub task: String,
     run: String,
 }
 
-async fn start(env: &Env) -> Setup {
+pub async fn start(env: &Env) -> Setup {
     start_with(env, "team").await
 }
 
@@ -243,6 +243,72 @@ fn audit_v2(what: &str) -> Value {
     let mut new = audit();
     new["content"] = json!(format!("{AUDIT}\nMore: {what}.\n"));
     new
+}
+
+/// An old version is read as it was published, with what became of its items next to it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_old_version_keeps_the_items_it_was_published_with() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let path = format!("{}/audit", s.documents);
+    lead.ok("publish_document", audit()).await;
+    lead.ok("update_item", update("audit#F1", "done", "Index added."))
+        .await;
+    lead.ok("publish_document", audit_v2("second")).await;
+    let mut third = audit_v2("third");
+    third["title"] = json!("Audit, third pass");
+    third["items"] = json!([
+        { "id": "F1", "title": "Slow query of the list", "severity": "low" },
+        { "id": "F2", "title": "Big images" },
+        { "id": "F3", "title": "Late fonts" }
+    ]);
+    let published = lead.ok("publish_document", third).await;
+    assert_eq!(published["version"], 3, "{published}");
+    lead.ok(
+        "update_item",
+        update("audit#F2", "dropped", "Not worth it."),
+    )
+    .await;
+
+    let rows = |items: &Value| -> Vec<String> {
+        let text = |v: &Value| v.as_str().unwrap().to_owned();
+        let row = |i: &Value| [&i["id"], &i["title"], &i["status"]].map(text).join("|");
+        items.as_array().unwrap().iter().map(row).collect()
+    };
+    let today = [
+        "F1|Slow query of the list|done",
+        "F2|Big images|dropped",
+        "F3|Late fonts|todo",
+    ];
+    let first = s.service.get(&format!("{path}?version=1")).await;
+    assert_eq!(first["shown_version"], 1, "{first}");
+    assert_eq!(first["version"], 3);
+    assert_eq!(first["text"], AUDIT);
+    assert_eq!(
+        rows(&first["items"]),
+        ["F1|Slow query|todo", "F2|Big images|todo"]
+    );
+    assert_eq!(first["title"], "Audit of the site");
+    assert_eq!(first["items"][0]["severity"], "high");
+    assert_eq!(first["items"][0]["log"], json!([]));
+    assert_eq!(first["counts"]["todo"], 2);
+    assert_eq!(rows(&first["tracking"]["items"]), today);
+    assert_eq!(first["tracking"]["counts"]["dropped"], 1);
+
+    // What was done before a version belongs to it.
+    let second = s.service.get(&format!("{path}?version=2")).await;
+    assert_eq!(
+        rows(&second["items"]),
+        ["F1|Slow query|done", "F2|Big images|todo"]
+    );
+
+    // The last version, without asking for one: as before.
+    let last = s.service.get(&path).await;
+    assert_eq!(rows(&last["items"]), today);
+    assert_eq!(last["title"], "Audit, third pass");
+    assert!(last.get("tracking").is_none(), "{last}");
+    s.service.shutdown();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

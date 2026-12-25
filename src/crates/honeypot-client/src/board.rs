@@ -375,6 +375,19 @@ pub struct DocumentDetail {
     pub text: String,
     #[serde(default)]
     pub items: Vec<DocumentItem>,
+    /// Only when a version was asked for: where the items stand today. The title, the counts
+    /// and `items` are then those of the day this version was published.
+    #[serde(default)]
+    pub tracking: Option<DocumentTracking>,
+}
+
+/// The current tracking of a document, next to one of its versions.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct DocumentTracking {
+    #[serde(default)]
+    pub counts: ItemCounts,
+    #[serde(default)]
+    pub items: Vec<DocumentItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -622,6 +635,35 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_version_of_a_document_reads_with_the_current_tracking() {
+        let read = |tracking: &str| -> DocumentDetail {
+            let item = |status: &str| {
+                format!(
+                    r#"{{"id":"F1","title":"Slow","status":"{status}",
+                        "updated_at":"2026-12-01T08:00:00Z"}}"#
+                )
+            };
+            let tracking = tracking.replace("ITEM", &item("done"));
+            serde_json::from_str(&format!(
+                r#"{{"name":"audit","kind":"audit","title":"Audit","version":3,
+                    "author":{{"by":"human"}},"updated_by":{{"by":"human"}},
+                    "created_at":"2026-12-01T08:00:00Z","updated_at":"2026-12-01T08:00:00Z",
+                    "shown_version":1,"text":"","items":[{}]{tracking}}}"#,
+                item("todo")
+            ))
+            .unwrap()
+        };
+        let old = read(
+            r#","tracking":{"counts":{"total":1,"todo":0,"doing":0,"done":1,"verified":0,"dropped":0},"items":[ITEM]}"#,
+        );
+        assert_eq!(old.items[0].status, ItemStatus::Todo);
+        let tracking = old.tracking.unwrap();
+        assert_eq!(tracking.items[0].status, ItemStatus::Done);
+        assert_eq!(tracking.counts.done, 1);
+        assert_eq!(read("").tracking, None);
     }
 
     #[test]

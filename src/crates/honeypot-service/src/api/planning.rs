@@ -141,9 +141,11 @@ pub async fn schedule(
             "the task is closed: reopen it first",
         ));
     }
-    if !body.points.is_empty() {
-        super::points::append(record, &body.points, &mut String::new())?;
-    }
+    let points = if body.points.is_empty() {
+        Vec::new()
+    } else {
+        super::points::append(record, &body.points, &mut String::new())?
+    };
     // Refuse at once what could never start; the configuration is frozen at launch.
     let catalog = core.catalog();
     let mut resolved = resolve(&catalog, &project, &body.orchestration)?;
@@ -169,7 +171,7 @@ pub async fn schedule(
             mode,
             repos: body.repos,
             end: body.end,
-            points: body.points,
+            points,
         },
     )?;
     Ok(Json(view_of(core, &task)?))
@@ -219,10 +221,7 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
             let record = board.tasks.get(task)?;
             let mut plan = plan.clone();
             // Those another run took meanwhile are done with.
-            let waits = |id: &u64| {
-                let mut points = record.points.iter();
-                points.any(|p| p.id == *id && p.is_waiting())
-            };
+            let waits = |id: &u64| record.point(*id).is_some_and(|p| p.is_waiting());
             plan.points.retain(waits);
             Some((record.main_project()?.clone(), task.clone(), plan))
         })

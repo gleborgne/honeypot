@@ -68,6 +68,7 @@ pub(crate) fn part(
             Some(name) => {
                 let name = name_of(name)?;
                 let (record, text) = current(runtime, state, &name)?;
+                let item = item.map(|id| record.item_id(id));
                 let found = excerpt(name, &record, &text, section, item)
                     .map_err(|e| ApiError::invalid("invalid_document", e.message))?;
                 serde_json::to_value(found)

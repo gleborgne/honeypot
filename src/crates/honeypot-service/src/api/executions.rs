@@ -16,8 +16,8 @@ use honeypot_core::projection::{
     WorktreeRecord,
 };
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionStatus, LaunchEnd, ProjectId, RunOrigin, StepId,
-    TaskEvent, TaskId,
+    ExecutionEvent, ExecutionId, ExecutionStatus, LaunchEnd, PointsTo, ProjectId, RunOrigin,
+    StepId, TaskEvent, TaskId,
 };
 use honeypot_engine::artifacts::{ArtifactScope, EXECUTION_DIFF};
 use honeypot_engine::runs::StartPoint;
@@ -289,7 +289,9 @@ pub async fn start(
     let core = Arc::clone(&state.core);
     let project = path.run_project(path.find(&*path.board(&core)?)?)?;
     let task = path.task;
-    let (id, exec, state_now) = launch(Arc::clone(&core), project, task, body).await?;
+    // To its end, even when whoever asked hangs up: half a launch would leave a run nobody knows.
+    let launched = tokio::spawn(launch(Arc::clone(&core), project, task, body));
+    let (id, exec, state_now) = launched.await.map_err(ApiError::internal)??;
     Ok((
         StatusCode::CREATED,
         Json(view(&core, &id, &exec, state_now)),
@@ -307,6 +309,7 @@ pub(crate) async fn launch(
 ) -> ApiResult<(ExecutionId, ExecRef, ExecutionState)> {
     let runtime = core.task(&task)?;
     let _gate = runtime.gate.lock().await;
+    super::points::settle(&core, &task)?;
     let pstate = core.project_board(&project)?;
     let record = find_task(&pstate, &project, &task)?;
     if record.is_closed() {
@@ -348,9 +351,16 @@ pub(crate) async fn launch(
     )
     .await?;
     let mut spec = task_spec(&task, record, None);
-    if !body.points.is_empty() {
-        super::points::append(record, &body.points, &mut spec.description)?;
-    }
+    let intent = if body.points.is_empty() {
+        None
+    } else {
+        let points = super::points::append(record, &body.points, &mut spec.description)?;
+        let to = PointsTo::Launch {
+            project: project.clone(),
+            orchestration: body.orchestration.clone(),
+        };
+        Some(super::points::announce(&core, &task, points, to)?)
+    };
     let run = NewRun {
         project,
         orchestration: body.orchestration,
@@ -362,13 +372,15 @@ pub(crate) async fn launch(
         start_from: Vec::new(),
         origin: None,
     };
-    let started = start_locked(&core, run).await.map_err(|e| match e {
+    let started = start_locked(&core, run).await;
+    if let Some(intent) = &intent {
+        let run = started.as_ref().ok().map(|(id, _, _)| id);
+        super::points::closed(&core, &task, intent, run);
+    }
+    let started = started.map_err(|e| match e {
         EngineError::UnknownRepo(_) => ApiError::from(e),
         other => ApiError::invalid("start_failed", other.to_string()),
     })?;
-    if !body.points.is_empty() {
-        super::points::submitted(&core, &task, body.points, started.0.clone())?;
-    }
     if pstate.scheduled.contains_key(&task) {
         let unscheduled = core.append_task(
             &task,

@@ -63,7 +63,8 @@ fn human_points_remain_on_the_task_until_selected() {
         )
     };
     let first = draft.points[0].id;
-    assert!(start(vec![old]).is_err());
+    // A new text keeps the id of the point.
+    assert_eq!(first, old);
     assert!(start(vec![first, first]).is_err());
     assert!(read().latest_execution.is_none());
     let run = start(vec![first]).unwrap();

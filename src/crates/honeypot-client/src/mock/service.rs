@@ -146,7 +146,7 @@ impl ServiceClient for MockClient {
         card.minutes = Some(0);
         card.badges.clear();
         for p in s.points.entry(task.clone()).or_default() {
-            if options.points.contains(&p.id) {
+            if options.points.iter().any(|&id| p.is(id)) {
                 p.submitted = Some(exec_id(task.as_str()));
             }
         }

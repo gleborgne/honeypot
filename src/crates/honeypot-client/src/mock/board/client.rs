@@ -34,11 +34,15 @@ impl BoardClient for MockClient {
         let mut s = self.lock();
         s.task_mut(task)?;
         let list = s.points.entry(task.clone()).or_default();
-        let id = list.last().map_or(1, |p| p.id + 1);
-        if let Some(old) = replaces {
-            list.retain(|p| p.id != old);
+        let edits: usize = list.iter().map(|p| p.item.aliases.len()).sum();
+        let last = list.iter().map(|p| p.id).max().unwrap_or_default();
+        let id = last + edits as u64 + 1;
+        let now = Timestamp::now();
+        // As the service does: a new text keeps the id of the point.
+        match replaces.and_then(|old| list.iter_mut().find(|p| p.is(old))) {
+            Some(point) => point.edit(id, now, text, review),
+            None => list.push(TaskPoint::new(id, now, text, review)),
         }
-        list.push(TaskPoint::new(id, Timestamp::now(), text, review));
         s.changed();
         Ok(())
     }
@@ -60,7 +64,7 @@ impl BoardClient for MockClient {
         )?;
         let mut s = self.lock();
         for p in s.points.entry(task.clone()).or_default() {
-            if points.contains(&p.id) {
+            if points.iter().any(|&id| p.is(id)) {
                 p.submitted = Some(exec_id(task.as_str()));
             }
         }

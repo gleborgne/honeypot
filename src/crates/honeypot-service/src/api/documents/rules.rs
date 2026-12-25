@@ -90,7 +90,7 @@ pub(super) fn item<'a>(state: &'a TaskState, key: &ItemKey) -> ApiResult<&'a Ite
     items
         .iter()
         .copied()
-        .find(|i| i.id.eq_ignore_ascii_case(&key.item))
+        .find(|i| i.is(&key.item))
         .ok_or_else(|| {
             ApiError::not_found(
                 "unknown_item",

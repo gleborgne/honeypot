@@ -48,9 +48,9 @@ pub use event::{
     BackgroundCommandChanged, BackgroundKind, BackgroundStatus, EditedFile, EventEnvelope,
     EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened, GlobalEvent, HandCommit,
     HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery, NoteLines,
-    NoteSide, PermissionDecision, ProjectEvent, RepoEdits, RepoMark, ReviewNote, RunOrigin,
-    SourceKind, SwitchCause, TaskEvent, TaskUpdate, TaskUpdateKind, WorkMode, WorkspaceRepo,
-    WorktreeRepo,
+    NoteSide, PermissionDecision, PointsSending, PointsTo, ProjectEvent, RepoEdits, RepoMark,
+    ReviewNote, RunOrigin, SourceKind, SwitchCause, TaskEvent, TaskUpdate, TaskUpdateKind,
+    WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};

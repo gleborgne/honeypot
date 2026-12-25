@@ -142,7 +142,9 @@ async fn run(
             };
             let name = document_name(&name)?;
             let (record, text) = host.read(&ctx.task.id, &name)?;
-            documents::excerpt(name, &record, &text, section.as_deref(), item.as_deref())
+            // A point of the human has the ids its edits gave it too.
+            let item = item.as_deref().map(|id| record.item_id(id));
+            documents::excerpt(name, &record, &text, section.as_deref(), item)
                 .map(ToolResponse::Document)
         }
         ToolRequest::UpdateItem { item, status, note } => {

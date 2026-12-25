@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::{Projection, TASK_POINTS, TaskPoint};
+use super::{OpenSending, Projection, TASK_POINTS, TaskPoint};
 use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
 use crate::{
     DocumentRecord, ExecutionId, ExecutionStatus, GroupId, ItemRecord, LaunchEnd, ProjectId,
@@ -34,6 +34,9 @@ pub struct TaskState {
     /// What the human wrote to the task and nobody took yet, oldest first.
     #[serde(default)]
     pub to_sort: Vec<UnsortedMessage>,
+    /// Points about to go out, nothing says yet how it ended.
+    #[serde(default)]
+    pub sending: Vec<OpenSending>,
 }
 
 /// A message of the human the concierge has not settled yet.
@@ -227,8 +230,7 @@ fn unique<T: Ord + Clone>(ids: &[T]) -> Vec<T> {
 impl TaskState {
     fn item_mut(&mut self, document: &str, item: &str) -> Option<&mut ItemRecord> {
         if document == TASK_POINTS {
-            let points = self.record.as_mut()?.points.iter_mut();
-            return points.map(|p| &mut p.item).find(|i| i.id == item);
+            return Some(&mut self.record.as_mut()?.point_mut(item)?.item);
         }
         self.documents.get_mut(document)?.item_mut(item)
     }
@@ -236,7 +238,7 @@ impl TaskState {
 
 impl Projection for TaskState {
     type Event = TaskEvent;
-    const STATE_VERSION: u32 = 5;
+    const STATE_VERSION: u32 = 6;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -275,24 +277,16 @@ impl Projection for TaskState {
                 replaces,
             } => {
                 if let Some(record) = self.record.as_mut() {
-                    if let Some(id) = replaces {
-                        record.points.retain(|p| p.id != *id);
-                        // A planned launch takes the point as it reads now.
-                        let planned = self.scheduled.iter_mut().flat_map(|s| &mut s.points);
-                        planned.filter(|p| *p == id).for_each(|p| *p = envelope.seq);
-                    }
-                    let point = TaskPoint::new(envelope.seq, ts, text, *review);
-                    record.points.push(point);
+                    record.write_point(envelope.seq, ts, text, *review, *replaces);
                 }
             }
-            TaskEvent::PointsSubmitted { ids, execution } => {
-                if let Some(record) = self.record.as_mut() {
-                    for p in &mut record.points {
-                        if ids.contains(&p.id) {
-                            p.submitted = Some(execution.clone());
-                        }
-                    }
-                }
+            TaskEvent::PointsSubmitted {
+                ids,
+                execution,
+                sending,
+                settles,
+            } => {
+                self.points_submitted(ts, ids, execution, sending.as_ref(), settles.as_ref());
             }
             TaskEvent::TaskUpdated {
                 title,
@@ -337,6 +331,9 @@ impl Projection for TaskState {
                     });
                     record.updated_at = ts;
                 }
+                if origin.is_none() {
+                    self.announced_run(execution, project, orchestration);
+                }
             }
             TaskEvent::TaskDependencyAdded { depends_on } => {
                 if self.task.as_ref() != Some(depends_on)
@@ -360,13 +357,14 @@ impl Projection for TaskState {
                 end,
                 points,
             } => {
+                let record = self.record.as_ref();
                 self.scheduled = Some(ScheduledLaunch {
                     at: *at,
                     orchestration: orchestration.clone(),
                     mode: *mode,
                     repos: repos.clone(),
                     end: end.clone(),
-                    points: points.clone(),
+                    points: record.map_or_else(Vec::new, |r| r.point_ids(points)),
                     scheduled_at: ts,
                 });
             }
