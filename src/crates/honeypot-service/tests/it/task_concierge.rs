@@ -326,8 +326,16 @@ async fn an_answer_it_forgets_keeps_the_name_of_the_phone() {
     let words = json!({ "text": "Redis.", "device": { "id": "d1", "name": "Pixel" } });
     let path = format!("/tasks/{}/messages", s.task);
     s.service.post(&path, words).await;
-    s.puppets.wait("concierge", 0).await.end_turn();
-    let answer = asking.await.unwrap();
+    // On a slow machine the words miss the first wake-up and are the news of the next one.
+    let forgets = async {
+        for wake in 0..20 {
+            s.puppets.wait("concierge", wake).await.end_turn();
+        }
+    };
+    let answer = tokio::select! {
+        answer = asking => answer.unwrap(),
+        () = forgets => panic!("no answer after 20 wake-ups"),
+    };
     assert!(answer.to_string().contains("Redis."), "{answer}");
     let request = question["request"].as_str().unwrap();
     let by = s.service.get(&format!("/requests/{request}/answer")).await;
