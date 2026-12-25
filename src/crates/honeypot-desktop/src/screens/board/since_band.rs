@@ -14,11 +14,10 @@ use honeypot_view::board::{Filter, Since, SinceItem};
 
 /// `None` when this service keeps no mark and nothing is left to look at.
 pub(super) fn band(drawn: &Drawn, since: &Since, cx: &mut Context<Shell>) -> Option<Div> {
-    let story = story::of(drawn);
-    if since.when.is_none() && since.standing.is_empty() && story.is_none() {
+    let can_ask = story::can_ask(drawn);
+    if since.when.is_none() && since.standing.is_empty() && !can_ask {
         return None;
     }
-    let shell = drawn.shell;
     let part = || {
         div()
             .flex()
@@ -48,8 +47,9 @@ pub(super) fn band(drawn: &Drawn, since: &Since, cx: &mut Context<Shell>) -> Opt
             .child(meta(tr("ui.since.standing")).ml_2().mr_1())
             .children(since.standing.iter().map(|item| fact(drawn, item, cx)))
     });
-    let told = story.is_some() && shell.board.story;
-    let ask = story.is_some().then(|| {
+    let story = story::of(drawn);
+    let told = story.is_some();
+    let ask = can_ask.then(|| {
         button_with_icon(
             "board-story",
             AppIcon::Concierge,
@@ -61,9 +61,13 @@ pub(super) fn band(drawn: &Drawn, since: &Since, cx: &mut Context<Shell>) -> Opt
         .when(told, |ask| {
             ask.border_color(c(theme::TEXT)).bg(c(theme::SURFACE_MUTED))
         })
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.board.story = !this.board.story;
-            cx.notify();
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if told {
+                this.board.story = None;
+                cx.notify();
+            } else {
+                story::ask(this, window, cx);
+            }
         }))
     });
     let seen = (!since.news.is_empty()).then(|| {
@@ -99,11 +103,7 @@ pub(super) fn band(drawn: &Drawn, since: &Since, cx: &mut Context<Shell>) -> Opt
                     .children(ask)
                     .children(seen),
             )
-            .children(
-                story
-                    .filter(|_| told)
-                    .map(|story| story::view(drawn, story, cx)),
-            ),
+            .children(story.map(|story| story::view(story, cx))),
     )
 }
 

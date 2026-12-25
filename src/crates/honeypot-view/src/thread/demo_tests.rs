@@ -65,3 +65,23 @@ fn the_demo_has_each_state_of_the_page() {
     assert_eq!((quiet.unavailable, quiet.cards.len()), (None, 1));
     assert_eq!(quiet.cards[0].tools.redo, None);
 }
+
+/// The Board, the list and the phone say the number of the page.
+#[test]
+fn every_screen_counts_the_same_questions() {
+    let client = MockClient::new();
+    let mut counts = Vec::new();
+    for task in client.board().unwrap() {
+        let open = Open::demo(&client, task);
+        let (page, board) = open.on(|page| {
+            let list = waits(page, &talk(page)).list;
+            (
+                list.iter().filter(|w| w.asks()).count(),
+                page.row.to_decide(),
+            )
+        });
+        assert_eq!(page, board, "{}", open.one.task.id);
+        counts.push((open.one.task.id.to_string(), page));
+    }
+    assert!(counts.contains(&("t-vague".to_owned(), 2)), "{counts:?}");
+}

@@ -225,6 +225,9 @@ pub struct Shell {
     pub code_changed: Option<code_changed::CodeChanged>,
     /// "Delete the task" dialog: what would be lost, then the deletion.
     pub delete_task: Option<delete_task::DeleteTaskDialog>,
+    pub pull_request: Option<crate::screens::pull_request::PullRequestDialog>,
+    /// The number on the icon of the task bar.
+    badge: crate::badge::Badge,
     /// "Close all" or "Delete all" on a group of tasks: the question, then how it goes.
     pub group_batch: Option<honeypot_view::group_actions::Batch>,
     /// The menu open in a form (who does the work, projects to add).
@@ -317,6 +320,8 @@ impl Shell {
             close_task: None,
             code_changed: None,
             delete_task: None,
+            pull_request: None,
+            badge: Default::default(),
             group_batch: None,
             open_menu: None,
             picker_search: link_picker::search_box(window, cx),
@@ -445,10 +450,16 @@ impl Shell {
             }
             return true;
         }
-        if settings::close_guard(self) || self.thread.leaving.take().is_some() {
+        if settings::close_guard(self)
+            || self.thread.leaving.take().is_some()
+            || thread::close_notes(self)
+        {
             return true;
         }
         if crate::screens::description::close_dialog(self) {
+            return true;
+        }
+        if self.pull_request.take().is_some() {
             return true;
         }
         if let Some(dialog) = &self.delete_task {
@@ -486,6 +497,9 @@ impl Shell {
         }
         // What a page opens in itself.
         if matches!(self.route, Route::Chats) && self.chats.close_drawer() {
+            return true;
+        }
+        if matches!(self.route, Route::Thread) && thread::close_passage(self) {
             return true;
         }
         if matches!(self.route, Route::Board) && self.board.close_preview() {

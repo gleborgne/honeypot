@@ -31,7 +31,7 @@ export function markOf(row: TaskRow, group: GroupKind): Mark {
   return group === 'moving' ? 'moving' : 'still';
 }
 
-function MarkSign({ mark }: { mark: Mark }) {
+export function MarkSign({ mark }: { mark: Mark }) {
   if (mark === 'circles') return <span className="gl-alert"><Icon name="refresh-cw-off" size={16} /></span>;
   if (mark === 'done') return <span className="gl-good"><Icon name="circle-check" size={16} /></span>;
   return <span className={`gl-dot gl-dot-${mark}`} />;
@@ -102,7 +102,7 @@ export function TaskCard({ row, group }: { row: TaskRow; group: GroupKind }) {
   );
 }
 
-export function GroupTitle({ title, count, children }: { title: string; count?: number; children?: ReactNode }) {
+export function GroupTitle({ title, count, children }: { title: string; count?: number | string; children?: ReactNode }) {
   return (
     <div className="gl-group">
       <h2>

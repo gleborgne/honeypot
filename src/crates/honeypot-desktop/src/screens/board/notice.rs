@@ -13,8 +13,8 @@ use honeypot_ui::i18n::tr;
 use honeypot_view::board::{Filter, is_circles};
 
 pub(super) enum Taken {
-    /// Everything was marked as seen: the mark there was before.
-    Seen(Timestamp),
+    /// Everything was marked as seen: the mark there was before on each machine.
+    Seen(Vec<(Option<MachineId>, Timestamp)>),
     /// Alerts hidden here. The service is told once it can no longer be undone.
     Alert(Hidden),
     /// The last point was checked: nothing to undo.
@@ -70,16 +70,31 @@ pub(super) fn settle(
 
 /// "Mark everything as seen". What still asks for something stays in the band.
 pub(super) fn all_seen(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    if shell.board.filter.is_some_and(is_news) {
+    if !shell.board.list && shell.board.filter.is_some_and(is_news) {
         shell.board.set_filter(None);
     }
+    let machines = shell.store.answering();
     shell.call(
         window,
         cx,
-        |client| client.seen(),
-        |this, before, window, cx| {
-            if let Some(before) = before {
-                tell(this, Taken::Seen(before), window, cx);
+        // What is new on a machine that did not take it stays in the band.
+        move |_| {
+            let mut marks = Vec::new();
+            let mut refused = None;
+            for (machine, client) in machines {
+                match client.seen() {
+                    Ok(mark) => marks.extend(mark.map(|mark| (machine, mark))),
+                    Err(error) => refused = refused.or(Some(error)),
+                }
+            }
+            match refused {
+                Some(error) if marks.is_empty() => Err(error),
+                _ => Ok(marks),
+            }
+        },
+        |this, marks, window, cx| {
+            if !marks.is_empty() {
+                tell(this, Taken::Seen(marks), window, cx);
             }
         },
     );
@@ -112,13 +127,16 @@ pub(super) fn hide_alert(
 
 fn undo(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     match shell.board.notice.undo() {
-        Some(Taken::Seen(mark)) => {
-            shell.call(
-                window,
-                cx,
-                move |client| client.put_visit(mark),
-                |_, (), _, _| {},
-            );
+        Some(Taken::Seen(marks)) => {
+            for (machine, mark) in marks {
+                shell.call_to(
+                    machine,
+                    window,
+                    cx,
+                    move |client| client.put_visit(mark),
+                    |_, (), _, _| {},
+                );
+            }
         }
         Some(Taken::Alert(_)) => {
             shell.store.leaving.clear();

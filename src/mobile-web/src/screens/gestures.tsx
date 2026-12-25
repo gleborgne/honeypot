@@ -9,13 +9,16 @@ import type { GestureView } from '../api/types/GestureView';
 import type { ReactedView } from '../api/types/ReactedView';
 import { useWords } from '../i18n/strings';
 import { passagesOf, select, useMarked, usePassage, type Passage } from '../state/passage';
-import { refresh } from '../state/resource';
+import { sayDone } from '../state/points-done';
+import { refresh, useResource } from '../state/resource';
 import { IconButton, Notice } from '../ui/controls';
 import { Icon, type IconName } from '../ui/icons';
 import { useOnline } from '../ui/layout';
 import { Sheet } from '../ui/sheet';
 import { WritingSheet } from '../ui/writing';
 import { failure } from './failure';
+import { NewPoint } from './points-new';
+import { useSaid } from './points-parts';
 import { Undo, UNDO_MS } from './since';
 
 const LOOK: Record<GestureKind, IconName> = {
@@ -81,6 +84,16 @@ export function Gestures({ task, name, version, gestures, box, choosing, chosen 
   const panel = useRef<HTMLDivElement>(null);
   const byList = useRef(false);
   useMarked(writing?.passage.range ?? null);
+  // A point can also be kept for oneself: it has the form of the points, with its words.
+  const pointing = writing?.gesture.kind === 'point';
+  const offers = gestures.some((one) => one.kind === 'point');
+  const points = useResource(`points:${task}`, () => (offers ? api.points(task) : Promise.resolve(null)));
+  const note = points.data?.note ?? null;
+  const said = useSaid(task);
+  const close = () => {
+    setWriting(null);
+    setProblem(null);
+  };
 
   useEffect(() => {
     if (!done) return;
@@ -127,8 +140,9 @@ export function Gestures({ task, name, version, gestures, box, choosing, chosen 
   const failed = problem && !writing;
   return (
     <>
-      {done || failed ? (
+      {done || failed || said ? (
         <div className="foot">
+          {said}
           {failed ? (
             <Notice tone="danger" icon="triangle-alert">
               {problem}
@@ -162,7 +176,24 @@ export function Gestures({ task, name, version, gestures, box, choosing, chosen 
           ))}
         </div>
       ) : null}
-      {writing ? (
+      {writing && pointing && note ? (
+        <NewPoint
+          task={task}
+          words={note}
+          passage={{ document: name, version, quote: writing.passage.quote }}
+          shared={async (text, key) => {
+            setDone(await api.react(task, name, { key, kind: 'point', version, quote: writing.passage.quote, text }));
+            close();
+            clear();
+          }}
+          noted={(kept) => {
+            sayDone(task, kept);
+            close();
+            clear();
+          }}
+          onClose={close}
+        />
+      ) : writing ? (
         <WritingSheet
           title={writing.gesture.title}
           about={writing.passage.quote}
@@ -174,10 +205,7 @@ export function Gestures({ task, name, version, gestures, box, choosing, chosen 
           busy={busy}
           problem={problem}
           done={() => void send(writing)}
-          onClose={() => {
-            setWriting(null);
-            setProblem(null);
-          }}
+          onClose={close}
         />
       ) : null}
       {choosing && box.current ? (

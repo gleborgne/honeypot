@@ -12,6 +12,9 @@ export type Route =
   | { name: 'document'; id: string; document: string; version: number | null }
   | { name: 'compare'; id: string; document: string; from: number }
   | { name: 'diff'; id: string }
+  | { name: 'points'; id: string }
+  | { name: 'point'; id: string; point: number }
+  | { name: 'private-point'; id: string; point: string }
   | { name: 'chats' }
   | { name: 'chat'; id: string }
   | { name: 'new-chat' }
@@ -25,6 +28,9 @@ const FILTERS: Record<FilterView, true> = {
   circles: true,
   points_to_check: true,
   forgotten: true,
+  yours: true,
+  blocked: true,
+  new: true,
 };
 
 export function parseRoute(hash: string): Route {
@@ -39,6 +45,11 @@ export function parseRoute(hash: string): Route {
   if (head === 'requests' && id) return { name: sub === 'diff' ? 'request-diff' : 'request', id };
   if (head === 'tasks' && id) {
     if (sub === 'diff') return { name: 'diff', id };
+    if (sub === 'points') {
+      if (rest === 'private' && part) return { name: 'private-point', id, point: part };
+      if (/^[1-9]\d{0,8}$/.test(rest ?? '')) return { name: 'point', id, point: Number(rest) };
+      return { name: 'points', id };
+    }
     if (sub === 'documents' && rest) {
       const version = /^[1-9]\d{0,8}$/.test(number ?? '') ? Number(number) : null;
       if (part === 'compare' && version !== null) return { name: 'compare', id, document: rest, from: version };

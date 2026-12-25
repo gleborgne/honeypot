@@ -19,8 +19,10 @@ mod recap;
 mod result;
 pub mod session;
 mod side;
+mod side_lines;
 mod standing;
 mod talk;
+mod timeline;
 mod tool_line;
 mod waits;
 mod width;
@@ -46,6 +48,7 @@ pub use logbook::{
 };
 pub use logbook_edit::{Kept, NoteDraft, NoteFault, NotePart};
 pub use page::Page;
+pub(crate) use page::listed;
 pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments};
 pub use pulse::{Doing, Facts, at_work, tracking};
@@ -53,11 +56,14 @@ pub use recap::{Recap, recap, summary_document, without_title};
 pub use result::{Depth, Failed, Report, report};
 pub use session::Note;
 pub use side::{Side, fit, fit_files};
+pub use side_lines::{DocumentLine, document_line, note_place, points_count, steps_count};
 pub use standing::{Standing, StandingText, standing};
 pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, neighbours, talk};
+pub use timeline::{Line, timeline};
 pub use tool_line::{Detail, Outcome, Picture, ToolLine, Verb, failures, tools_title};
 pub use waits::{
-    Wait, WaitingCard, Waits, fits_one_line, holds_ask, question_parts, waiting_cards, waits,
+    Wait, WaitingCard, Waits, fits_one_line, has_room_for_lines, holds_ask, question_parts,
+    waiting_cards, waits,
 };
 pub use width::ReadingWidth;
 pub use work::Work;

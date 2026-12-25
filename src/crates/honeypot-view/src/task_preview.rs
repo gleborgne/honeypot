@@ -64,8 +64,13 @@ pub fn task_preview(row: &Row, project_name: impl Fn(&ProjectId) -> String) -> T
     if parts.is_empty() {
         parts = standing(row);
     }
-    if row.more > 0 {
-        parts.push(Part::Note(trn("ui.board.more", row.more)));
+    let others = row.others_to_decide();
+    if others > 0 {
+        let key = match row.decision {
+            Some(_) => "ui.board.more",
+            None => "ui.glance.to_decide",
+        };
+        parts.push(Part::Note(trn(key, others)));
     }
     TaskPreview {
         kind,

@@ -133,6 +133,7 @@ app_icons! {
     UnfoldAll => ChevronsUpDown,
     Tune => SlidersHorizontal,
     Filter => Funnel,
+    OnlyLogbook => ListFilter,
     // Agents column of the thread.
     ViewTree => ListTree,
     PanelFold => PanelLeftClose,
@@ -148,6 +149,10 @@ app_icons! {
     InCircles => RefreshCwOff,
     Points => ListChecks,
     AllSeen => CheckCheck,
+    ViewCards => LayoutGrid,
+    ViewList => List,
+    CopyAsText => ClipboardCopy,
+    Language => Languages,
     Offline => CloudOff,
     Pin => Pin,
     Unpin => PinOff,
@@ -199,6 +204,10 @@ app_icons! {
     // Accounts of the harnesses.
     Accounts => CircleUserRound,
     Gauge => Gauge,
+    // Reading a document.
+    Compare => GitCompare,
+    KeepNote => BookmarkPlus,
+    Unfold => UnfoldVertical,
 }
 
 /// The app's asset source: the logos of the harnesses, the selected Lucide icons, then the default component icons.

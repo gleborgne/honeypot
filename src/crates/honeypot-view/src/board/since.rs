@@ -6,12 +6,14 @@ use honeypot_client::{Decision, DecisionBody};
 use honeypot_core::{KanbanColumn, TaskId, Visit};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::{SignedDuration, Timestamp};
+use serde::{Deserialize, Serialize};
 
 use super::scene::{days_before, forgotten_points, is_circles};
 use super::{Board, Group, Row, Scene, at_work, needs_you};
 use crate::viewmodel;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Filter {
     /// New requests.
     Decisions,
@@ -240,7 +242,7 @@ impl Filter {
 }
 
 /// "10:41" today, "yesterday, 18:40", then the date.
-fn mark_words(mark: Timestamp, now: Timestamp) -> String {
+pub(super) fn mark_words(mark: Timestamp, now: Timestamp) -> String {
     match days_before(mark, now) {
         0 => viewmodel::local_clock(mark),
         1 => trf(

@@ -1,6 +1,8 @@
 // The routes of the gateway (docs/MOBILE-BUILD.md), typed.
 
 import { get, post, setDeviceKey, tell } from './http';
+import type { EditPointBody } from './types/EditPointBody';
+import type { ActPointBody } from './types/ActPointBody';
 import type { AnswerBody } from './types/AnswerBody';
 import type { BoardView } from './types/BoardView';
 import type { BranchesView } from './types/BranchesView';
@@ -17,8 +19,19 @@ import type { MessageBody } from './types/MessageBody';
 import type { NewChatBody } from './types/NewChatBody';
 import type { NewTaskBody } from './types/NewTaskBody';
 import type { NewTaskChoices } from './types/NewTaskChoices';
+import type { JudgePointBody } from './types/JudgePointBody';
+import type { NewPointBody } from './types/NewPointBody';
 import type { PairBody } from './types/PairBody';
 import type { Paired } from './types/Paired';
+import type { PointBandAnswer } from './types/PointBandAnswer';
+import type { PointDoneView } from './types/PointDoneView';
+import type { PointPageView } from './types/PointPageView';
+import type { PointsMovedView } from './types/PointsMovedView';
+import type { PointsToTaskBody } from './types/PointsToTaskBody';
+import type { PointsView } from './types/PointsView';
+import type { PointUndoCall } from './types/PointUndoCall';
+import type { SendPointsBody } from './types/SendPointsBody';
+import type { ToCheckView } from './types/ToCheckView';
 import type { QuestionAnswerBody } from './types/QuestionAnswerBody';
 import type { ReactBody } from './types/ReactBody';
 import type { ReactedView } from './types/ReactedView';
@@ -33,6 +46,8 @@ import type { ThreadView } from './types/ThreadView';
 import type { UndoSeenBody } from './types/UndoSeenBody';
 
 const enc = encodeURIComponent;
+const pointsPath = (id: string) => `/api/tasks/${enc(id)}/points`;
+const privatePath = (id: string, point: string) => `/api/tasks/${enc(id)}/private-points/${enc(point)}`;
 const documentPath = (id: string, name: string) => `/api/tasks/${enc(id)}/documents/${enc(name)}`;
 
 export const api = {
@@ -72,6 +87,22 @@ export const api = {
     post(`${documentPath(id, name)}/questions/${enc(question)}/answer`, body),
   react: (id: string, name: string, body: ReactBody) => post<ReactedView>(`${documentPath(id, name)}/react`, body),
   undoReaction: (id: string, made: MadeView) => post(`/api/tasks/${enc(id)}/reactions/undo`, made),
+  toCheck: () => get<ToCheckView>('/api/points'),
+  points: (id: string) => get<PointsView>(pointsPath(id)),
+  point: (id: string, point: number) => get<PointPageView>(`${pointsPath(id)}/${point}`),
+  privatePoint: (id: string, point: string) => get<PointPageView>(privatePath(id, point)),
+  pointBand: (id: string, ids: number[]) => get<PointBandAnswer>(`${pointsPath(id)}/band/${ids.join('-')}`),
+  notePoint: (id: string, body: NewPointBody) => post<PointDoneView>(pointsPath(id), body),
+  judgePoint: (id: string, point: number, body: JudgePointBody) => post<PointDoneView>(`${pointsPath(id)}/${point}/judge`, body),
+  actPoint: (id: string, point: number, body: ActPointBody) => post<PointDoneView>(`${pointsPath(id)}/${point}/act`, body),
+  editPoint: (id: string, point: number, body: EditPointBody) => post(`${pointsPath(id)}/${point}/edit`, body),
+  editPrivatePoint: (id: string, point: string, body: EditPointBody) => post(`${privatePath(id, point)}/edit`, body),
+  sharePoint: (id: string, point: string, key: string) => post<PointDoneView>(`${privatePath(id, point)}/share`, { key }),
+  deletePrivatePoint: (id: string, point: string) => post(`${privatePath(id, point)}/delete`),
+  deletePrivatePointOnLeave: (id: string, point: string) => tell(`${privatePath(id, point)}/delete`),
+  undoPoint: (id: string, call: PointUndoCall) => post(`${pointsPath(id)}/undo`, call),
+  sendPoints: (id: string, body: SendPointsBody) => post<PointDoneView>(`${pointsPath(id)}/send`, body),
+  pointsToTask: (id: string, body: PointsToTaskBody) => post<PointsMovedView>(`${pointsPath(id)}/task`, body),
   diff: (id: string) => get<DiffView>(`/api/tasks/${enc(id)}/diff`),
   control: (id: string, body: ControlBody) => post(`/api/tasks/${enc(id)}/control`, body),
   newTaskChoices: () => get<NewTaskChoices>('/api/new-task'),

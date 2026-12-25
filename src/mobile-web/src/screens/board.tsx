@@ -2,25 +2,29 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
-import type { BoardGroup } from '../api/types/BoardGroup';
 import type { BoardView } from '../api/types/BoardView';
 import type { FilterView } from '../api/types/FilterView';
 import type { GroupKind } from '../api/types/GroupKind';
+import type { ListFilter } from '../api/types/ListFilter';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestKind } from '../api/types/RequestKind';
-import type { SinceLine } from '../api/types/SinceLine';
 import type { TaskRow } from '../api/types/TaskRow';
 import { useWords } from '../i18n/strings';
+import { boardLook, chooseLook } from '../state/board-look';
 import { useKeptFocus } from '../state/kept-focus';
 import { useResource } from '../state/resource';
 import { href } from '../state/router';
+import { useStore } from '../state/store';
 import { Empty, IconButton, IconLink } from '../ui/controls';
+import { Fold } from '../ui/fold';
 import { CardHead, GroupTitle, Sentence, TaskCard } from '../ui/glance';
 import { Icon, type IconName } from '../ui/icons';
 import { Loaded, Nav, Screen, Title, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
+import { CompactList, FilterChips } from './board-list';
 import { answersHere, QuickAnswers, SeeRequest, useShiftGuard, type Guard } from './quick-answer';
-import { Since } from './since';
+import { SeenSaid, Since, useAllSeen } from './since';
+import { ToCheck } from './points-to-check';
 
 export const KIND_ICON: Record<RequestKind, IconName> = {
   permission: 'hand',
@@ -70,32 +74,6 @@ function YourCard({ one: { row, card }, fresh, guard }: { one: Mine; fresh: bool
   );
 }
 
-const FOLD_ICON: Partial<Record<GroupKind, IconName>> = { waiting: 'clock', done_earlier: 'circle-check' };
-
-function Fold({ group, open }: { group: BoardGroup; open: boolean }) {
-  const [shown, setShown] = useState(false);
-  const expanded = shown || open;
-  return (
-    <section>
-      <h2 className="fold-head">
-        <button type="button" className={`fold fold-${group.kind}`} aria-expanded={expanded} onClick={() => setShown(!expanded)}>
-          <Icon name={FOLD_ICON[group.kind] ?? 'folder'} size={18} />
-          <span className="grow">{group.title}</span>
-          <span>{group.rows.length}</span>
-          <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={18} />
-        </button>
-      </h2>
-      {expanded ? (
-        <div className="list">
-          {group.rows.map((row) => (
-            <TaskCard key={row.id} row={row} group={group.kind} />
-          ))}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
 function matching(search: string): (...texts: (string | null)[]) => boolean {
   const wanted = search.trim().toLocaleLowerCase();
   return (...texts) => wanted === '' || texts.some((text) => text?.toLocaleLowerCase().includes(wanted));
@@ -104,11 +82,12 @@ function matching(search: string): (...texts: (string | null)[]) => boolean {
 /** Shown open; the others are folds. */
 const OPEN: GroupKind[] = ['moving', 'done_today', 'done_yesterday'];
 
-function Content({ board, search, only, fresh }: { board: BoardView; search: string; only: SinceLine | null; fresh: boolean }) {
+function Content({ board, search, only, fresh }: { board: BoardView; search: string; only: ListFilter | null; fresh: boolean }) {
   const { t } = useWords();
   const online = useOnline();
   const match = matching(search);
-  const kept = (task: string) => only === null || only.tasks.includes(task);
+  const ids = only && new Set(only.sections.flatMap((section) => section.tasks));
+  const kept = (task: string) => ids === null || ids.has(task);
   const all = new Set(board.groups.flatMap((group) => group.rows.map((row) => row.id)));
   const groups = board.groups
     .map((group) => ({ ...group, rows: group.rows.filter((row) => kept(row.id) && match(row.title, row.project, row.sentence)) }))
@@ -167,7 +146,11 @@ function Content({ board, search, only, fresh }: { board: BoardView; search: str
       {folds.length > 0 ? (
         <div>
           {folds.map((group) => (
-            <Fold key={group.kind} group={group} open={narrowed} />
+            <Fold key={group.kind} kind={group.kind} title={group.title} count={group.rows.length} open={narrowed}>
+              {group.rows.map((row) => (
+                <TaskCard key={row.id} row={row} group={group.kind} />
+              ))}
+            </Fold>
           ))}
         </div>
       ) : null}
@@ -197,34 +180,53 @@ function FilterBar({ title }: { title: string }) {
   );
 }
 
-/** `only`: a count of "Since your last visit" was tapped. */
+/** `only`: a count of "Since your last visit", or a chip of the list. */
 export function Board({ only = null }: { only?: FilterView | null }) {
+  // The points to review have a list of their own: they are judged one by one.
+  return only === 'points_to_check' ? <ToCheck /> : <Tasks only={only} />;
+}
+
+function Tasks({ only }: { only: FilterView | null }) {
   const { t } = useWords();
   const online = useOnline();
   const board = useResource('board', api.board);
   const [search, setSearch] = useState<string | null>(null);
   const data = board.data;
   // Kept while on screen: the count may be over meanwhile, its tasks are still there.
-  const last = useRef<SinceLine | null>(null);
-  const lines = [...(data?.since?.news ?? []), ...(data?.since?.standing ?? [])];
-  const found = lines.find((line) => line.filter === only);
-  if (found) last.current = found;
-  const line = last.current?.filter === only ? last.current : null;
+  const last = useRef<ListFilter | null>(null);
+  const found = data?.filters.find((filter) => filter.filter === only) ?? null;
+  if (found && found.count > 0) last.current = found;
+  const line = only !== null && last.current?.filter === only ? last.current : null;
+  const listed = useStore(boardLook) === 'list';
+  const seen = useAllSeen();
+  const news = (data?.since?.news.length ?? 0) > 0;
+  const match = matching(search ?? '');
   useKeptFocus();
 
   return (
     <Screen
       header={
-        <header className="home-head">
-          <Title>{data?.title ?? 'HoneyPot'}</Title>
-          <IconButton
-            icon={search === null ? 'search' : 'x'}
-            label={t(search === null ? 'board.search' : 'board.close_search')}
-            aria-expanded={search !== null}
-            onClick={() => setSearch(search === null ? '' : null)}
-          />
-          <IconLink icon="settings" label={t('settings.title')} to="#/settings" />
-        </header>
+        <>
+          <header className={`home-head${listed ? ' li-head' : ''}`}>
+            <Title>{(listed && found?.title) || (data?.title ?? 'HoneyPot')}</Title>
+            <IconButton
+              icon={listed ? 'layout-grid' : 'list'}
+              label={t(listed ? 'list.as_cards' : 'list.as_list')}
+              onClick={() => chooseLook(listed ? 'cards' : 'list')}
+            />
+            {listed && news && !seen.done ? (
+              <IconButton icon="check-check" label={t('board.all_seen')} disabled={!online || seen.busy} onClick={seen.mark} />
+            ) : null}
+            <IconButton
+              icon={search === null ? 'search' : 'x'}
+              label={t(search === null ? 'board.search' : 'board.close_search')}
+              aria-expanded={search !== null}
+              onClick={() => setSearch(search === null ? '' : null)}
+            />
+            <IconLink icon="settings" label={t('settings.title')} to="#/settings" />
+          </header>
+          {listed && data ? <FilterChips filters={data.filters} on={found} /> : null}
+        </>
       }
       foot={<Nav on="tasks" waiting={{ tasks: (data?.requests.length ?? 0) > 0, chats: (data?.chats_waiting ?? 0) > 0 }} />}
     >
@@ -240,7 +242,18 @@ export function Board({ only = null }: { only?: FilterView | null }) {
         />
       )}
       <Loaded resource={board}>
-        {(view) => (
+        {(view) => listed && found ? (
+          <>
+            <SeenSaid seen={seen} />
+            <CompactList
+              board={view}
+              on={found}
+              match={(row) => match(row.title, row.project, row.sentence)}
+              searching={(search ?? '').trim() !== ''}
+              fresh={board.fresh}
+            />
+          </>
+        ) : (
           <>
             {only ? (
               <FilterBar key={only} title={line?.title ?? t('board.no_match')} />

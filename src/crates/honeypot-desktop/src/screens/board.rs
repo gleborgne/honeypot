@@ -5,7 +5,9 @@
 //! task; the pin keeps it on the right.
 //! The groups, sentences and numbers come from `honeypot_view::board`.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui_kit::*;
@@ -22,7 +24,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::layout::{viewport_height, viewport_width};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{Board, Filter, Group, KnownState, Scene, since};
+use honeypot_view::board::{Asked, Board, Filter, Group, KnownState, Scene, since};
 use honeypot_view::board_layout::{PAGE_SIDE, can_pin, page_gap, page_top, page_width};
 use honeypot_view::dependents::{Sort, sort_by_held};
 use honeypot_view::undo::Undo;
@@ -36,6 +38,7 @@ mod groups;
 mod head;
 mod held;
 mod later;
+pub(in crate::screens) mod list;
 pub(in crate::screens) mod measure;
 mod moving;
 mod notice;
@@ -62,11 +65,17 @@ pub struct BoardState {
     filter: Option<Filter>,
     /// The groups folded or opened by hand while `filter` is on.
     folds: HashMap<Group, bool>,
-    /// "What happened?" is unfolded.
-    story: bool,
+    /// What the concierge was asked: "What happened?". `None`: closed.
+    story: Option<Asked>,
     /// What was just done, and can still be taken back.
     notice: Undo<notice::Taken>,
     preview: preview::PreviewState,
+    /// One line for each task, in place of the cards.
+    list: bool,
+    /// "Finished yesterday" was folded by hand while the list filters.
+    yesterday_folded: bool,
+    /// The chosen line of the list must come in view.
+    reveal: Rc<Cell<bool>>,
     /// The width of the window at the last drawing.
     width: f32,
 }
@@ -77,11 +86,14 @@ impl BoardState {
             scroll: ScrollHandle::default(),
             later_scroll: ScrollHandle::default(),
             held_open: HashSet::new(),
-            filter: None,
+            filter: prefs::board_list().then(prefs::list_filter).flatten(),
             folds: HashMap::new(),
-            story: false,
+            story: None,
             notice: Undo::default(),
             preview: preview::PreviewState::new(cx),
+            list: prefs::board_list(),
+            yesterday_folded: false,
+            reveal: Rc::default(),
             width: 0.,
         }
     }
@@ -95,7 +107,27 @@ impl BoardState {
         if self.filter != filter {
             self.filter = filter;
             self.folds.clear();
+            self.yesterday_folded = false;
+            if self.list {
+                prefs::set_list_filter(filter);
+            }
             self.scroll.set_offset(Point::default());
+        }
+    }
+
+    /// Cards or list, kept for the next start. The filter of the list comes back with it; the one
+    /// of the band goes, since the list has no band to take it off.
+    pub fn set_list(&mut self, list: bool) {
+        if self.list == list {
+            return;
+        }
+        self.list = false;
+        self.set_filter(None);
+        self.list = list;
+        self.preview.hide();
+        prefs::set_board_list(list);
+        if list {
+            self.set_filter(prefs::list_filter());
         }
     }
 
@@ -107,6 +139,7 @@ impl BoardState {
     /// Another screen opens: nothing floats over it.
     pub fn leave(&mut self) {
         self.preview.hide();
+        self.preview.hovered = None;
     }
 
     /// Esc: the preview that floats, then the one kept on the right.
@@ -145,7 +178,18 @@ pub fn visible(shell: &Shell) -> Board {
 pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
     let task = TaskId::from("t-azure");
     match name {
-        "board-story" => shell.board.story = true,
+        "board-story" | "board-told" => story::demo(shell, false),
+        "board-told-refused" => story::demo(shell, true),
+        "board-list" => shell.board.set_list(true),
+        "board-list-blocked" | "board-list-empty" | "board-list-machines" => {
+            shell.board.set_list(true);
+            if name.ends_with("-empty") {
+                shell.filter.write("notifications", window, cx);
+            }
+            if !name.ends_with("-machines") {
+                shell.board.set_filter(Some(Filter::Blocked));
+            }
+        }
         "board-quiet" => {
             let _ = shell.store.client.seen();
             shell.store.refresh();
@@ -198,7 +242,8 @@ pub fn follow(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     }
     let tasks = &shell.store.board;
     (shell.board.preview).retain(|id| tasks.iter().any(|task| &task.id == id));
-    let Some(filter) = shell.board.filter else {
+    // In the list a filter stays, even with nothing left: its title says so.
+    let Some(filter) = shell.board.filter.filter(|_| !shell.board.list) else {
         return;
     };
     let (store, all) = (&shell.store, task_filter::board_of(shell, None));
@@ -217,6 +262,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let (width, height) = (viewport_width(window), viewport_height(window));
     shell.board.width = width;
     shell.board.preview.prepare(window, cx);
+    if shell.board.list {
+        list::prepare(shell, window, cx);
+    }
     // The menu of the projects is drawn by the shell itself.
     let projects = shell.project_filter(false, cx);
     let shell: &Shell = shell;
@@ -230,9 +278,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         page: page_width(width, keeps),
     };
     let all = task_filter::filtered(shell);
-    let news = since(&all, &drawn.scene, drawn.visit);
     let title = head::title(drawn, &all);
-    let board = narrowed(shell, all);
+    let board = narrowed(shell, all.clone());
+    let as_list = shell.board.list;
 
     let mut page = div()
         .flex()
@@ -241,14 +289,25 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .px(px(PAGE_SIDE))
         .pt(px(page_top(height)))
         .pb(px(40.))
-        .child(head::row(drawn, title, &board, projects, cx))
+        .child(head::row(drawn, title, &board, projects, window, cx))
         .children(cut_notice::band(shell, cx))
         .children(decision_queue::summary(shell, cx))
         .children(gauge::board_notice(shell, cx))
-        .children(machine_notice::board_bands(shell, cx))
-        .children(since_band::band(drawn, &news, cx));
+        .children(machine_notice::board_bands(shell, cx));
+    let groups: &[Group] = if as_list {
+        page = page
+            .gap(px(list::GAP_OF_PAGE))
+            .child(list::filters(drawn, &all, cx))
+            .children(list::table(drawn, &all, &board, window, cx));
+        &[]
+    } else {
+        let mut news = since(&all, &drawn.scene, drawn.visit);
+        news.when = shell.store.last_visit();
+        page = page.children(since_band::band(drawn, &news, cx));
+        &Group::ALL
+    };
 
-    for group in Group::ALL {
+    for group in groups.iter().copied() {
         let rows = board.rows(group);
         // "For later" is the drawer under the page.
         if group == Group::Later || rows.is_empty() {

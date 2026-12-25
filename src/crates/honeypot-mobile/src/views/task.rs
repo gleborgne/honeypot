@@ -73,6 +73,7 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
                 title: document.title.clone(),
             })
             .collect(),
+        points: super::points::entry(task),
         description: phone_images(id, &fields.description),
         can_write: known.thread.can_write(),
         can_start: can_start(task, status),

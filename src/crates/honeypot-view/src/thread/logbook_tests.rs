@@ -403,3 +403,27 @@ fn a_correction_that_cannot_be_saved_says_what_to_change() {
     let of = |part: NotePart| crate::board::tests::sample::both(|| part.label());
     assert_eq!(of(NotePart::Done), ["Fait", "Done"]);
 }
+
+#[test]
+fn a_card_stands_where_its_batch_ended() {
+    let message = json!({ "kind": "message", "from": { "by": "human" }, "delivered": true,
+        "text": "go on" });
+    let open = Open::running()
+        .batches([batch(1, "Do it", 60, 40), batch(2, "Go on", 30, 10)])
+        .says(61, message.clone())
+        .says(30, message.clone())
+        .says(6, message);
+    let shape = |only: bool| {
+        open.on(|page| {
+            let said = blocks(page.thread, page.runs, page.scene.now);
+            let lines = timeline(page, said, only).into_iter();
+            let of = |line| match line {
+                Line::Block(_) => "said".to_owned(),
+                Line::Batch(at) => format!("card {at}"),
+            };
+            lines.map(of).collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(shape(false), ["said", "card 0", "said", "card 1", "said"]);
+    assert_eq!(shape(true), ["card 0", "card 1"]);
+}

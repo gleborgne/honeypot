@@ -6,11 +6,13 @@ use honeypot_core::{ExecutionId, ExecutionStatus, MachineId};
 use super::{Confirm, open_result, run, show_error};
 use crate::app::{Route, Shell};
 use crate::screens::launch::LaunchDialog;
+use crate::screens::pull_request::copy_square;
 use crate::screens::{close_task, delete_task, thread};
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::pull_request;
 use honeypot_view::viewmodel::{self, PrimaryAction};
 
 /// Where the actions are shown.
@@ -237,6 +239,9 @@ pub fn action_bar(
         );
     }
     if compact {
+        if pull_request::is_offered(status) {
+            bar = bar.child(copy_square(&card.id, cx));
+        }
         bar = bar.children(close_task::close_button(card, status, true, cx));
         let over = close_task::can_close(Some(status));
         return bar.children(over.then(|| delete_task::delete_square(&card.id, &card.title, cx)));

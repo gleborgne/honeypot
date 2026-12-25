@@ -46,6 +46,17 @@ pub struct TaskGlance {
     pub more_agents: usize,
     /// Latest first.
     pub facts: Vec<GlanceFact>,
+    pub questions: OpenQuestions,
+}
+
+/// What the documents of the task ask in their last version and nobody answered. A question that
+/// an agent also asks in its conversation is a request, counted with the requests.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenQuestions {
+    pub count: u32,
+    /// The oldest one.
+    pub first: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,11 +166,6 @@ pub struct PointCount {
 impl PointCount {
     pub fn total(&self) -> u32 {
         self.todo + self.doing + self.to_check + self.closed
-    }
-
-    /// Those an agent or the human is done with.
-    pub fn handled(&self) -> u32 {
-        self.to_check + self.closed
     }
 }
 

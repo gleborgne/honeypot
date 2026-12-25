@@ -7,13 +7,14 @@ use honeypot_core::{Actor, ExecutionStatus};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
-use super::asked::{Asked, all_asked, same_question};
+use super::asked::{Asked, all_asked};
 use super::one_line;
 use super::page::{Page, listed, written_by};
 use crate::board::{
     agent_line, agent_name, at_words, at_work, full_stop, is_working, span_words, tests_standing,
     tests_text, upper_first,
 };
+use honeypot_core::same_question;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LogbookView {
@@ -130,11 +131,24 @@ pub struct BatchFact {
     pub text: String,
     /// `None`: only read, it is no link.
     pub opens: Option<Opens>,
+    /// Tests: whether they passed.
+    pub passed: Option<bool>,
 }
 
 impl BatchFact {
     pub(super) fn new(text: String, opens: Option<Opens>) -> Self {
-        Self { text, opens }
+        Self {
+            text,
+            opens,
+            passed: None,
+        }
+    }
+
+    pub(super) fn tests(text: String, passed: bool) -> Self {
+        Self {
+            passed: Some(passed),
+            ..Self::new(text, None)
+        }
     }
 }
 
@@ -440,7 +454,7 @@ fn facts(page: &Page<'_>, entry: &BatchEntry) -> Vec<BatchFact> {
             0 => trf("ui.logbook.fact.tests", &[("tests", tests_text(tests))]),
             _ => tests_standing(tests),
         };
-        BatchFact::new(text, None)
+        BatchFact::tests(text, tests.passed)
     });
     let documents = known.documents.iter().map(|document| {
         let title = match document.title.trim() {

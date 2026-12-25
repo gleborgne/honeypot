@@ -1,5 +1,5 @@
 //! Configurable shell and quick capture commands. Local editor bindings stay with their views.
-use super::{command_palette, points};
+use super::{board, command_palette, points};
 use crate::{
     app::{NavTarget, Shell},
     dictation, prefs,
@@ -188,6 +188,11 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
         this.points.close();
     } else if points::picking(this) && matches!(key.key.as_str(), "up" | "down") {
         points::step(this, key.key == "up", cx);
+    } else if matches!(key.key.as_str(), "up" | "down")
+        && !key.modifiers.modified()
+        && board::list::takes_arrows(this, window, cx)
+    {
+        board::list::step(this, key.key == "up", window, cx);
     } else {
         let m = key.modifiers;
         if !(m.control || m.platform || m.alt) || m.control && m.alt {

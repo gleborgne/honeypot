@@ -17,6 +17,7 @@ use crate::devices::Devices;
 use crate::door::Door;
 use crate::gateway::{DeviceLog, Gateway};
 
+mod counts;
 mod glance;
 mod reading;
 

@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::RequestCard;
+use super::{GroupKind, RequestCard};
 
 /// The colour of a text or a mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -87,6 +87,39 @@ pub enum FilterView {
     Circles,
     PointsToCheck,
     Forgotten,
+    Yours,
+    Blocked,
+    New,
+}
+
+/// What a filter of the task list keeps, counted by the PC.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct ListFilter {
+    /// `None`: every task.
+    pub filter: Option<FilterView>,
+    /// One of the chips over the list. The others are reached from "Since your last visit".
+    pub chip: bool,
+    /// "Blocked".
+    pub label: String,
+    /// Tasks, or points for "Points to check". 0 stays on screen.
+    pub count: u32,
+    /// The title of the page: "3 blocked tasks". `None`: the one of the Board.
+    pub title: Option<String>,
+    /// "No blocked task", in place of the tasks.
+    pub nothing: Option<String>,
+    pub sections: Vec<ListSection>,
+}
+
+/// A group of the list. Its rows are those of `BoardView::groups`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct ListSection {
+    pub kind: GroupKind,
+    pub title: String,
+    /// "4"; "1 of 4" when the filter leaves some out.
+    pub count: String,
+    pub tasks: Vec<String>,
 }
 
 /// One count, and the tasks a tap on it keeps.

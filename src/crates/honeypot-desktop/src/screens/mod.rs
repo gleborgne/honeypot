@@ -43,6 +43,7 @@ pub mod prepare;
 pub mod project_form;
 pub mod project_learned;
 pub mod projects;
+pub mod pull_request;
 pub mod remove_project;
 pub mod repo_choice;
 pub mod review;

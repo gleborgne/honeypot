@@ -3,11 +3,12 @@
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_core::Visit;
 use honeypot_i18n::tr;
+use honeypot_view::board::list::{self, FilterCount, Part};
 use honeypot_view::board::phone::{
     Stands, agents_at_work, circles_alert, circles_sentence, stands,
 };
 use honeypot_view::board::{
-    Board, Chip, ChipKind, Filter, Measure, Mood, Row, SayKind, Scene, Segment, chips,
+    Board, Chip, ChipKind, Filter, Group, Measure, Mood, Row, SayKind, Scene, Segment, chips,
     decision_text, measure, request_head, sentence, since,
 };
 use honeypot_view::viewmodel::attempts;
@@ -16,8 +17,8 @@ use super::board::card;
 use super::request;
 use crate::caller::Pc;
 use crate::dto::{
-    AgentLine, AskView, AttemptView, ChipKindView, ChipView, CirclesView, FilterView, MeasureView,
-    MoodView, SegmentView, SinceLine, SinceView, StandsView,
+    AgentLine, AskView, AttemptView, ChipKindView, ChipView, CirclesView, FilterView, GroupKind,
+    ListFilter, ListSection, MeasureView, MoodView, SegmentView, SinceLine, SinceView, StandsView,
 };
 use crate::paths::without_folders;
 use crate::refusal::Answer;
@@ -77,13 +78,11 @@ pub(super) fn since_view(
     let lines = |items: Vec<honeypot_view::board::SinceItem>| {
         items
             .into_iter()
-            .filter_map(|item| {
-                Some(SinceLine {
-                    filter: filter_view(item.filter)?,
-                    text: item.text,
-                    title: item.filter.title(item.count, visit, scene.now),
-                    tasks: item.tasks.iter().map(ToString::to_string).collect(),
-                })
+            .map(|item| SinceLine {
+                filter: filter_view(item.filter),
+                text: item.text,
+                title: item.filter.title(item.count, visit, scene.now),
+                tasks: item.tasks.iter().map(ToString::to_string).collect(),
             })
             .collect::<Vec<_>>()
     };
@@ -97,17 +96,81 @@ pub(super) fn since_view(
     (!empty).then_some(view)
 }
 
-/// `None`: a filter of the task list of the PC.
-fn filter_view(filter: Filter) -> Option<FilterView> {
-    Some(match filter {
+/// The compact list: what each filter keeps, in the sections of the PC.
+pub(super) fn list_filters(
+    board: &Board,
+    scene: &Scene<'_>,
+    visit: Option<&Visit>,
+) -> Vec<ListFilter> {
+    let shown = |found: FilterCount, chip: bool| ListFilter {
+        filter: found.filter.map(filter_view),
+        chip,
+        label: found.label(),
+        count: found.count as u32,
+        title: list::title(board, found.filter, scene, visit),
+        nothing: list::nothing(board, found.filter, scene, visit),
+        sections: (list::sections(board, found.filter, scene, visit).into_iter())
+            .map(|section| ListSection {
+                kind: section_kind(section.part),
+                title: section.part.title(),
+                count: section.count(),
+                tasks: (section.rows.iter())
+                    .map(|row| row.task.id.to_string())
+                    .collect(),
+            })
+            .collect(),
+    };
+    let chips = list::filters(board, scene, visit).into_iter();
+    let others = [
+        Filter::Decisions,
+        Filter::Finished,
+        Filter::Documents,
+        Filter::Circles,
+        Filter::Forgotten,
+    ];
+    let others = others.into_iter().map(|filter| FilterCount {
+        filter: Some(filter),
+        count: filter
+            .item(board, scene, visit)
+            .map_or(0, |item| item.count),
+    });
+    chips
+        .map(|chip| shown(chip, true))
+        .chain(others.map(|other| shown(other, false)))
+        .collect()
+}
+
+fn section_kind(part: Part) -> GroupKind {
+    match part {
+        Part::Yesterday => GroupKind::DoneYesterday,
+        Part::Of(group) => group_kind(group),
+    }
+}
+
+pub(super) fn group_kind(group: Group) -> GroupKind {
+    match group {
+        Group::YourTurn => GroupKind::YourTurn,
+        Group::Moving => GroupKind::Moving,
+        Group::Waiting => GroupKind::Waiting,
+        Group::Later => GroupKind::Later,
+        Group::DoneToday => GroupKind::DoneToday,
+        Group::DoneEarlier => GroupKind::DoneEarlier,
+        Group::Closed => GroupKind::Closed,
+    }
+}
+
+fn filter_view(filter: Filter) -> FilterView {
+    match filter {
         Filter::Decisions => FilterView::Decisions,
         Filter::Finished => FilterView::Finished,
         Filter::Documents => FilterView::Documents,
         Filter::Circles => FilterView::Circles,
         Filter::PointsToCheck => FilterView::PointsToCheck,
         Filter::Forgotten => FilterView::Forgotten,
-        Filter::Yours | Filter::Blocked | Filter::New => return None,
-    })
+        Filter::Yours => FilterView::Yours,
+        Filter::Blocked => FilterView::Blocked,
+        Filter::New => FilterView::New,
+    }
 }
 
 // ------------------------------------------------------------- the page of a task

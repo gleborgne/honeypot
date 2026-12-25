@@ -203,10 +203,17 @@ fn first_audit(today: &DocumentDetail) -> OldVersion {
         task: BIG_TASK.into(),
         name: today.summary.name.clone(),
         info,
-        text: "# Audit de performance\n\nPremière mesure, sur un seul téléphone : la page \
-               programme met **7,2 secondes** à s'afficher.\n\n## Ce qui pèse le plus\n\n\
-               - Les images : 4,2 Mo.\n- Les requêtes : trois appels pour la même liste.\n"
-            .into(),
+        text:
+            "# Audit de performance\n\nJ'ai mesuré la page programme sur un téléphone moyen. Elle \
+               met **7,2 secondes** à s'afficher. L'objectif est de passer sous 2,5 secondes.\n\n\
+               ## Ce qui pèse le plus\n\n\
+               - Les images : 4,2 Mo, soit deux tiers de la page.\n\
+               - Les polices : quatre fichiers, à vérifier.\n\
+               - Les requêtes : trois appels pour la même liste, dans \
+               `src/sessions/loader.ts:12`.\n\n\
+               ## Comment j'ai mesuré\n\n\
+               Cinq chargements de suite, cache vidé, et je garde la valeur du milieu.\n"
+                .into(),
         items,
     }
 }

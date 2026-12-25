@@ -8,7 +8,9 @@ use jiff::Timestamp;
 use super::run::{RunGlance, SeenAgent};
 use super::*;
 use crate::projection::{PointState, TaskPoint, TaskRecord, point_state};
-use crate::{Actor, DocumentKind, DocumentRecord, ItemRecord, ItemStatus};
+use crate::{
+    Actor, DocumentKind, DocumentRecord, ItemRecord, ItemStatus, QuestionRecord, same_question,
+};
 
 impl TaskGlance {
     /// `runs`: those of the task in any order; `leading`: the one that says where the task stands
@@ -45,12 +47,37 @@ impl TaskGlance {
             action,
             tests: newest_tests(runs.iter()),
             facts: facts(&record.points, documents, &runs),
+            questions: open_questions(documents, &runs),
             plans: plans(documents, &mut runs),
             points: count_points(&record.points, |id| live_in(runs.iter(), id)),
             files: files.or_else(|| written(runs.iter())),
             agents,
             more_agents,
         }
+    }
+}
+
+fn open_questions(
+    documents: &BTreeMap<String, DocumentRecord>,
+    runs: &[RunGlance],
+) -> OpenQuestions {
+    let mut asked: Vec<&String> = runs.iter().flat_map(|run| &run.asked).collect();
+    let mut open: Vec<&QuestionRecord> = documents
+        .values()
+        .flat_map(|document| &document.questions)
+        .filter(|record| record.needs_answer())
+        .filter(|record| {
+            // One request answers one question of a document.
+            let twin = asked
+                .iter()
+                .position(|text| same_question(text, &record.question.text));
+            twin.map(|at| asked.remove(at)).is_none()
+        })
+        .collect();
+    open.sort_by_key(|record| record.asked_at);
+    OpenQuestions {
+        count: open.len() as u32,
+        first: open.first().map(|r| r.question.text.trim().to_owned()),
     }
 }
 

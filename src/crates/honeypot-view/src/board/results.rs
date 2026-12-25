@@ -6,6 +6,7 @@ use jiff::Timestamp;
 
 use super::sentence::{Mood, full_stop};
 use super::{Say, SayKind};
+use crate::thread::excerpt;
 
 /// The last result worth a sentence, and when it came. A test older than the last change says
 /// nothing any more.
@@ -116,10 +117,7 @@ pub(crate) fn tests_standing(tests: &TestResult) -> String {
 fn point_text(number: u32, text: &str) -> String {
     trf(
         "ui.glance.point_done",
-        &[
-            ("number", number.to_string()),
-            ("text", text.trim().to_owned()),
-        ],
+        &[("number", number.to_string()), ("text", excerpt(text))],
     )
 }
 

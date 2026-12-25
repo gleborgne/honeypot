@@ -176,12 +176,14 @@ impl Render for Shell {
         if self.delete_task.is_some() {
             root = root.child(delete_task::render(self, cx));
         }
+        root = root.children(crate::screens::pull_request::render(self, window, cx));
         root = root.children(crate::screens::group_actions::render(self, cx));
         if let Some(dialog) = crate::screens::description::delete_dialog(self, cx) {
             root = root.child(dialog);
         }
         if matches!(self.route, Route::Thread)
-            && let Some(dialog) = thread::leave_dialog(self, cx)
+            && let Some(dialog) =
+                thread::leave_dialog(self, cx).or_else(|| thread::notes_dialog(self, cx))
         {
             root = root.child(dialog);
         }

@@ -101,6 +101,39 @@ export const board: BoardView = {
       ],
     },
   ],
+  filters: [
+    {
+      filter: null,
+      chip: true,
+      label: 'All',
+      count: 2,
+      title: null,
+      nothing: null,
+      sections: [
+        { kind: 'your_turn', title: 'Your turn', count: '1', tasks: ['t1'] },
+        { kind: 'moving', title: 'Moving without you', count: '1', tasks: ['t2'] },
+      ],
+    },
+    {
+      filter: 'yours',
+      chip: true,
+      label: 'Your turn',
+      count: 1,
+      title: '1 waits for you',
+      nothing: null,
+      sections: [{ kind: 'your_turn', title: 'Your turn', count: '1', tasks: ['t1'] }],
+    },
+    { filter: 'blocked', chip: true, label: 'Blocked', count: 0, title: null, nothing: 'No blocked task', sections: [] },
+    {
+      filter: 'circles',
+      chip: false,
+      label: 'In circles',
+      count: 1,
+      title: '1 task goes in circles',
+      nothing: null,
+      sections: [{ kind: 'moving', title: 'Moving without you', count: '1', tasks: ['t2'] }],
+    },
+  ],
   chats_waiting: 0,
 };
 
@@ -196,6 +229,7 @@ export const task: TaskView = {
   ],
   agents: [{ name: 'builder', does: 'Writing CSS, 2 min', working: true, circles: false }],
   documents: [{ name: 'plan.md', title: 'The plan' }],
+  points: null,
   description: 'A clearer pricing page.',
   can_write: true,
   can_start: true,

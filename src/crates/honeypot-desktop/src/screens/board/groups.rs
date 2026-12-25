@@ -73,7 +73,7 @@ fn title(group: Group) -> Div {
         .child(tr(group.title_key()))
 }
 
-fn number(count: usize, amber: bool) -> Div {
+pub(super) fn number(count: usize, amber: bool) -> Div {
     let number = div().flex_none().child(count.to_string());
     if amber {
         number
@@ -87,7 +87,7 @@ fn number(count: usize, amber: bool) -> Div {
     }
 }
 
-fn chevron(open: bool) -> impl IntoElement {
+pub(super) fn chevron(open: bool) -> impl IntoElement {
     let name = if open {
         AppIcon::ChevronDown
     } else {

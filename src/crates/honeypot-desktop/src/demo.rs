@@ -156,11 +156,17 @@ const OWN: &[(&str, &str)] = &[
     // The states of the Board.
     ("board-cases", "board"),
     ("board-story", "board"),
+    ("board-told", "board"),
+    ("board-told-refused", "board"),
     ("board-quiet", "board"),
     ("board-finished", "board"),
     ("board-preview", "board"),
     ("board-pinned", "board"),
     ("board-cut", "board"),
+    ("board-list", "board"),
+    ("board-list-blocked", "board"),
+    ("board-list-empty", "board"),
+    ("board-list-machines", "board"),
     ("thread-cut", "thread"),
     // A task whose account has nothing left, and the accounts that can take over.
     ("task-out-of-credit", "cockpit"),
@@ -260,6 +266,16 @@ const OWN: &[(&str, &str)] = &[
     ("thread-document", "thread"),
     ("thread-report", "thread"),
     ("thread-item", "thread"),
+    // A document: a passage picked, a question being written about it, two versions compared, an
+    // old one, its text being written, a newer version meanwhile, the private notes.
+    ("document", "thread"),
+    ("document-passage", "thread"),
+    ("document-write", "thread"),
+    ("document-compare", "thread"),
+    ("document-old", "thread"),
+    ("document-edit", "thread"),
+    ("document-edit-conflict", "thread"),
+    ("document-notes", "thread"),
     ("thread-simple", "thread"),
     ("thread-done", "thread"),
     ("thread-tabs", "thread"),
@@ -274,6 +290,13 @@ const OWN: &[(&str, &str)] = &[
     ("thread-file-edit", "thread"),
     ("thread-file-conflict", "thread"),
     ("thread-file-leave", "thread"),
+    ("thread-logbook", "thread"),
+    ("thread-logbook-edit", "thread"),
+    ("thread-finished", "thread"),
+    ("pull-request", "thread"),
+    ("pull-request-writing", "thread"),
+    ("pull-request-failed", "thread"),
+    ("thread-quiet", "thread"),
     ("thread-git", "thread"),
     ("thread-git-commit", "thread"),
     ("thread-git-push", "thread"),
@@ -377,7 +400,17 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             crate::screens::machines::demo(shell, name, window, cx);
         }
         "gauge" => crate::app::status_bar::demo(shell),
-        "board-story" | "board-quiet" | "board-finished" | "board-preview" | "board-pinned" => {
+        "board-story"
+        | "board-told"
+        | "board-told-refused"
+        | "board-quiet"
+        | "board-finished"
+        | "board-preview"
+        | "board-pinned"
+        | "board-list"
+        | "board-list-blocked"
+        | "board-list-empty"
+        | "board-list-machines" => {
             crate::screens::board::demo(shell, name, window, cx);
         }
         "dialog-launch" => {
@@ -463,7 +496,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             shell.set_project(Some("honeypot".into()), window, cx);
             shell.filter.write("zzz", window, cx)
         }
-        name if name.starts_with("thread-") => {
+        name if name.starts_with("thread-") || name.starts_with("document") => {
             crate::screens::thread::demo(shell, name, window, cx)
         }
         name if name.starts_with("queue") => {
@@ -515,6 +548,9 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             shell.open_task(&task, window, cx);
             let title = shell.store.board_task(&task).map(|t| t.title.clone());
             crate::screens::delete_task::ask(shell, &task, &title.unwrap_or_default(), window, cx);
+        }
+        "pull-request" | "pull-request-writing" | "pull-request-failed" => {
+            crate::screens::pull_request::demo(shell, name, window, cx);
         }
         "menu-launcher" => {
             shell.open_task(&TaskId::from(TO_DO), window, cx);

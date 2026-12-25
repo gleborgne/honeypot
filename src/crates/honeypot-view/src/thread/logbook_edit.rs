@@ -4,8 +4,9 @@ use honeypot_core::batch::BatchNote;
 use honeypot_core::projection::BatchEntry;
 use honeypot_i18n::{tr, trf};
 
-use super::asked::{all_asked, same_question};
+use super::asked::all_asked;
 use super::page::Page;
+use honeypot_core::same_question;
 
 /// What the service takes in one part of a card.
 const MAX_LINES: usize = 20;

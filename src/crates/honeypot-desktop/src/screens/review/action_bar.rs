@@ -229,5 +229,6 @@ pub(super) fn action_bar(
             tr("ui.review.rollback_none"),
         ),
     };
-    bar.child(row.child(reject))
+    let copy = crate::screens::pull_request::copy_icon(&review.task, cx);
+    bar.child(row.items_center().child(reject).child(copy))
 }

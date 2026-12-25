@@ -126,6 +126,7 @@ app_icons! {
     UnfoldAll,
     Tune,
     Filter,
+    OnlyLogbook,
     // Agents column of the thread.
     ViewTree,
     PanelFold,
@@ -141,6 +142,11 @@ app_icons! {
     InCircles,
     Points,
     AllSeen,
+    ViewCards,
+    ViewList,
+    // The description of a pull request.
+    CopyAsText,
+    Language,
     Offline,
     Pin,
     Unpin,
@@ -195,4 +201,8 @@ app_icons! {
     // The accounts and what is left of them.
     Accounts,
     Gauge,
+    // Reading a document.
+    Compare,
+    KeepNote,
+    Unfold,
 }

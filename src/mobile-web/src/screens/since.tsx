@@ -17,7 +17,8 @@ import { Story } from './story';
 /** How long "Cancel" stays offered. */
 export const UNDO_MS = 8000;
 
-const LOOK: Record<FilterView, { icon: IconName; tone: string }> = {
+/** The counts of the band. */
+const LOOK: Partial<Record<FilterView, { icon: IconName; tone: string }>> = {
   decisions: { icon: 'hand', tone: '' },
   finished: { icon: 'circle-check', tone: 'gl-good' },
   documents: { icon: 'file-text', tone: '' },
@@ -33,8 +34,8 @@ function Counts({ lines }: { lines: SinceLine[] }) {
       {lines.map((line) => (
         <li key={line.filter}>
           <a href={href('only', line.filter)}>
-            <span className={LOOK[line.filter].tone}>
-              <Icon name={LOOK[line.filter].icon} size={16} />
+            <span className={LOOK[line.filter]?.tone}>
+              <Icon name={LOOK[line.filter]?.icon ?? 'circle'} size={16} />
             </span>
             {line.text}
           </a>
@@ -67,14 +68,12 @@ export function Undo({ text, undo, label = null }: {
   );
 }
 
-export function Since({ since }: { since: SinceView }) {
+/** "All seen", and the way back for a few seconds. */
+export function useAllSeen() {
   const words = useWords();
-  const { t } = words;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [old, setOld] = useState<string | null>(null);
-  const [telling, setTelling] = useState(false);
-  const online = useOnline();
   useEffect(() => {
     if (old === null) return;
     const timer = setTimeout(() => setOld(null), UNDO_MS);
@@ -93,6 +92,36 @@ export function Since({ since }: { since: SinceView }) {
       refresh();
     }
   };
+  return {
+    busy,
+    problem,
+    done: old !== null,
+    mark: () => void run(async () => (await api.seen()).old_mark),
+    undo: () => void run(async () => (old === null ? null : (await api.undoSeen(old), null))),
+  };
+}
+
+/** What became of "All seen", under the header or in the band. */
+export function SeenSaid({ seen: { problem, done, undo } }: { seen: ReturnType<typeof useAllSeen> }) {
+  const { t } = useWords();
+  return (
+    <>
+      {problem ? (
+        <Notice tone="danger" icon="triangle-alert">
+          {problem}
+        </Notice>
+      ) : null}
+      {done ? <Undo text={t('board.seen_done')} undo={undo} /> : null}
+    </>
+  );
+}
+
+export function Since({ since }: { since: SinceView }) {
+  const { t } = useWords();
+  const seen = useAllSeen();
+  const [telling, setTelling] = useState(false);
+  const online = useOnline();
+  const offered = !seen.done && since.news.length > 0;
 
   return (
     <section className="card gl-since" aria-labelledby="since-title">
@@ -108,23 +137,16 @@ export function Since({ since }: { since: SinceView }) {
           <Counts lines={since.standing} />
         </>
       ) : null}
-      {problem ? (
-        <Notice tone="danger" icon="triangle-alert">
-          {problem}
-        </Notice>
-      ) : null}
-      {old !== null ? (
-        <Undo text={t('board.seen_done')} undo={() => void run(async () => (await api.undoSeen(old), null))} />
-      ) : null}
-      {since.story || (old === null && since.news.length > 0) ? (
+      <SeenSaid seen={seen} />
+      {since.story || offered ? (
         <div className="buttons gl-buttons">
           {since.story ? (
             <Button disabled={!online} aria-haspopup="dialog" onClick={() => setTelling(true)}>
               {since.story}
             </Button>
           ) : null}
-          {old === null && since.news.length > 0 ? (
-            <Button disabled={busy} onClick={() => void run(async () => (await api.seen()).old_mark)}>
+          {offered ? (
+            <Button disabled={seen.busy} onClick={seen.mark}>
               <Icon name="check-check" size={16} />
               {t('board.all_seen')}
             </Button>

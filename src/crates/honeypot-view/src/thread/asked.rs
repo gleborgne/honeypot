@@ -3,6 +3,7 @@
 
 use honeypot_client::board::spoken;
 use honeypot_core::projection::ThreadItem;
+use honeypot_core::same_question;
 use jiff::Timestamp;
 
 use super::blocks::answer_text;
@@ -73,16 +74,4 @@ fn of_document(question: &honeypot_client::results::TaskQuestion, page: &Page<'_
         at: asked.asked_at,
         answer: standing_answer(asked).map(|a| (answer_words(asked, a), a.at)),
     }
-}
-
-/// The same words, whatever the capitals, the spaces and the mark at the end.
-pub(super) fn same_question(a: &str, b: &str) -> bool {
-    let bare = |text: &str| {
-        let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
-        let text = words.join(" ");
-        text.trim_end_matches([' ', '?', '.', '!', '…', '\u{a0}', '\u{202f}'])
-            .to_owned()
-    };
-    let (a, b) = (bare(a), bare(b));
-    !a.is_empty() && a == b
 }

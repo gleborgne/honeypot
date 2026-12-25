@@ -33,13 +33,19 @@
 //!   `dialog-revoke-permission`, `dialog-unsaved-guard`, `dialog-unsaved-guard-agent`,
 //!   `dialog-unsaved-guard-orch`, `dialog-catalog-new`, `dialog-catalog-new-agent`,
 //!   `dialog-catalog-delete`, `dialog-catalog-delete-agent`.
-//! - Board, each state: `board-cases` (one card of each kind), `board-story` (what the concierge
-//!   tells), `board-quiet` (nothing new), `board-finished` (filtered on what finished),
+//! - The first page of a task: `thread-logbook` (the cards of its batches, the last one open),
+//!   `thread-logbook-edit` (its correction), `thread-finished`, `thread-quiet` (the concierge is
+//!   off: only the words of the agent). `pull-request` (its text for a pull request),
+//!   `pull-request-writing`, `pull-request-failed`.
+//! - Board, each state: `board-cases` (one card of each kind), `board-told` (what the concierge
+//!   tells; `board-story` is accepted too), `board-told-refused` (it has nothing left for today), `board-quiet` (nothing new), `board-finished` (filtered on what finished),
 //!   `board-preview` (its card must be in view: scroll to it in a low window), `board-pinned`,
 //!   `board-cut`, `thread-cut` (the service no longer answers, for a few seconds).
+//! - The Board as a list: `board-list`, `board-list-blocked` (filtered), `board-list-empty` (a filter
+//!   that keeps nothing), `board-list-machines`.
 //! - Board: `board` (the sample tasks; `home` and `kanban` are accepted too), `home-empty`
 //!   (nothing waits for the user).
-//! - Concierge (§17): `home-digest` (the digest on the Board), `home-digest-running`,
+//! - Concierge (§17): `home-digest` (the Board when it is on), `home-digest-running`,
 //!   `home-digest-none`, `home-digest-exhausted`, `home-digest-failed`, `home-digest-off`
 //!   (nothing shown), `concierge-settings`, `concierge-settings-new` (no agent file yet),
 //!   `concierge-settings-error` (an agent file that does not read).
@@ -63,6 +69,9 @@
 //!   `new-task-machines-menu` (where a task goes), `new-task-machines-code`, `new-task-machines-branch`,
 //!   `new-task-machines-refused`, `new-task-machines-repos` (the commit it starts from),
 //!   `projects-machines`, `thread-machine`, `thread-machine-silent`.
+//! - A document of a task: `document`, `document-passage` (the four gestures), `document-write` (a
+//!   question about the passage), `document-compare`, `document-old`, `document-edit`,
+//!   `document-edit-conflict`, `document-notes`.
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the
@@ -97,6 +106,7 @@
 mod app;
 mod appearance;
 mod autostart;
+mod badge;
 mod code_colors;
 mod conversation_commands;
 mod demo;

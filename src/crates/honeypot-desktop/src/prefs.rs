@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use honeypot_dictation::Choice;
 use honeypot_view::appearance::Appearance;
-use honeypot_view::board::Group;
+use honeypot_view::board::{Filter, Group};
 use honeypot_view::dependents::Sort;
 use honeypot_view::machines::Profile;
 use honeypot_view::thread::{ReadingWidth, Side};
@@ -54,6 +54,14 @@ struct Prefs {
     machines: Vec<Profile>,
     /// The speech model and the microphone.
     dictation: Choice,
+    /// The Board shows its list, not its cards.
+    board_list: bool,
+    /// The filter of that list.
+    list_filter: Option<Filter>,
+    /// Its "Finished yesterday" is folded.
+    yesterday_folded: bool,
+    /// The language of the pull request descriptions of each project, once another was chosen.
+    pull_request_language: BTreeMap<String, String>,
 }
 
 impl Default for Prefs {
@@ -77,6 +85,10 @@ impl Default for Prefs {
             your_turn_sort: Sort::default(),
             machines: Vec::new(),
             dictation: Choice::default(),
+            board_list: false,
+            list_filter: None,
+            yesterday_folded: false,
+            pull_request_language: BTreeMap::new(),
         }
     }
 }
@@ -175,6 +187,61 @@ pub fn set_dictation(choice: Choice) {
     let mut st = state();
     load(&mut st);
     st.prefs.dictation = choice;
+    save(&st);
+}
+
+pub fn board_list() -> bool {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.board_list
+}
+
+pub fn set_board_list(list: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.board_list = list;
+    save(&st);
+}
+
+/// The filter the list of the Board was left with.
+pub fn list_filter() -> Option<Filter> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.list_filter
+}
+
+pub fn set_list_filter(filter: Option<Filter>) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.list_filter = filter;
+    save(&st);
+}
+
+pub fn yesterday_open() -> bool {
+    let mut st = state();
+    load(&mut st);
+    !st.prefs.yesterday_folded
+}
+
+pub fn set_yesterday_open(open: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.yesterday_folded = !open;
+    save(&st);
+}
+
+/// The language chosen last for this project; `None`: the one of the app.
+pub fn pull_request_language(project: &str) -> Option<String> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.pull_request_language.get(project).cloned()
+}
+
+pub fn set_pull_request_language(project: &str, language: &str) {
+    let mut st = state();
+    load(&mut st);
+    let languages = &mut st.prefs.pull_request_language;
+    languages.insert(project.to_owned(), language.to_owned());
     save(&st);
 }
 
@@ -411,6 +478,21 @@ mod tests {
         set_group_open(Group::Closed, true);
         assert!(group_open(Group::Closed) && group_open(Group::DoneEarlier));
         assert!(!group_open(Group::Later));
+    }
+
+    #[test]
+    fn the_list_and_its_filter_come_back_at_the_next_start() {
+        keep_in_memory();
+        set_board_list(true);
+        set_list_filter(Some(Filter::Blocked));
+        set_pull_request_language("shop", "en");
+        let written = serde_json::to_string(&state().prefs).unwrap();
+        let read: Prefs = serde_json::from_str(&written).unwrap();
+        assert!(read.board_list);
+        assert_eq!(read.list_filter, Some(Filter::Blocked));
+        assert_eq!(read.pull_request_language["shop"], "en");
+        set_board_list(false);
+        set_list_filter(None);
     }
 
     #[test]

@@ -7,10 +7,14 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use super::agent_waiting::Editing;
+use super::document_links::Opening;
+use super::document_notes::MyNotes;
+use super::document_state::Paper;
 use super::file_editor::{Draft, Leaving};
 use super::file_page::Source;
 use super::files_drawer::Explorer;
 use super::git_actions::GitWork;
+use super::home_state::HomeData;
 use super::page_parts::agent_state;
 use super::reading::Reading;
 use super::terminal::Leave;
@@ -42,13 +46,11 @@ pub struct Page {
     /// The whole conversation, not its last part only.
     pub(super) show_all: bool,
     pub(super) show_steps: bool,
-    /// Home tab in one column: the request is unfolded.
+    /// Home tab in one column: the band "Where it stands" is unfolded.
     pub(super) show_request: bool,
-    /// Home tab: every changed file, not the first ones only.
-    pub(super) show_files: bool,
     pub(super) show_notes: bool,
-    /// The report of a document, instead of its points.
-    pub(super) report: bool,
+    /// Document tab: its versions, its passages, what is written about it.
+    pub(super) paper: Paper,
     pub(super) filter: ItemFilter,
     /// The point of a document whose history shows.
     pub(super) open_item: Option<String>,
@@ -75,6 +77,7 @@ struct Work {
     pages: HashMap<Tab, Page>,
     explorer: Explorer,
     git: GitWork,
+    home: HomeData,
 }
 
 pub struct ThreadState {
@@ -111,6 +114,10 @@ pub struct ThreadState {
     pub(super) bars: [ScrollHandle; MAX_PANES],
     /// Asked before losing what is written in a file.
     pub leaving: Option<Leaving>,
+    /// The file a document asked for, until the service says which folder has it.
+    pub(super) opening: Option<Opening>,
+    /// The private notes of the task, while they are open.
+    pub(super) my_notes: Option<MyNotes>,
     /// Asked before leaving the app while a command runs in a terminal.
     pub quitting: Option<Leave>,
     /// The tab the keyboard was given to.
@@ -145,6 +152,8 @@ impl ThreadState {
             tip: TaskTip::default(),
             bars: std::array::from_fn(|_| ScrollHandle::new()),
             leaving: None,
+            opening: None,
+            my_notes: None,
             quitting: None,
             shown: None,
             focus: cx.focus_handle(),
@@ -162,6 +171,7 @@ impl ThreadState {
                 page.reading.forget_talk();
                 page.reading.leave();
                 page.document = None;
+                page.paper.leave();
                 page.source.forget();
             }
             self.kept.insert(last, left);
@@ -177,6 +187,8 @@ impl ThreadState {
         self.places_read = false;
         self.toggled.clear();
         self.leaving = None;
+        self.opening = None;
+        self.my_notes = None;
         self.shown = None;
     }
 
@@ -212,12 +224,25 @@ impl ThreadState {
         for work in self.kept.values_mut().chain([&mut self.work]) {
             work.explorer.forget_search();
             work.git.forget_form();
+            work.home.forget_fields();
             for page in work.pages.values_mut() {
                 page.message = None;
                 page.editing = None;
                 page.reading.search = None;
             }
         }
+    }
+
+    pub(super) fn home(&self) -> &HomeData {
+        &self.work.home
+    }
+
+    pub(super) fn home_mut(&mut self) -> &mut HomeData {
+        &mut self.work.home
+    }
+
+    pub(super) fn home_of(&mut self, task: &TaskId) -> Option<&mut HomeData> {
+        Some(&mut self.work_of(task)?.home)
     }
 
     pub(super) fn git(&self) -> &GitWork {
@@ -255,9 +280,10 @@ impl ThreadState {
                 page.reading.leave();
             }
         }
-        self.work
-            .pages
-            .retain(|tab, _| *tab == Tab::Home || tabs.open().any(|open| open == tab));
+        // The words written about a document wait for its tab to open again.
+        self.work.pages.retain(|tab, page| {
+            *tab == Tab::Home || page.paper.written || tabs.open().any(|open| open == tab)
+        });
         let pane = tabs.focus();
         if let Some(ix) = tabs.panes()[pane].active_index() {
             self.bars[pane].scroll_to_item(ix);

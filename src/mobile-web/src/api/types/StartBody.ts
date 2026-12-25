@@ -17,4 +17,8 @@ project: string | null,
 /**
  * The human said yes to `RunnerChoice::confirm`.
  */
-confirmed: boolean, };
+confirmed: boolean, 
+/**
+ * The points that leave with the launch.
+ */
+points: number[], };

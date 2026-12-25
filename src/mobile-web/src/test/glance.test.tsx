@@ -50,7 +50,7 @@ describe('since the last visit', () => {
   it('shows only those tasks, and all of them on demand', async () => {
     open('#/only/circles');
     const title = await screen.findByRole('heading', { name: '1 task goes in circles' });
-    expect(document.activeElement).toBe(title);
+    await waitFor(() => expect(document.activeElement).toBe(title));
     screen.getByText('Translate the docs');
     expect(screen.queryByText('Ship the new pricing page')).toBeNull();
     expect(screen.getByRole('link', { name: 'Show all' }).getAttribute('href')).toBe('#/');

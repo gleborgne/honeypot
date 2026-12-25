@@ -47,8 +47,10 @@ pub(super) struct PreviewState {
     /// Dropped, it no longer opens nor closes anything.
     timer: Option<Task<()>>,
     /// The card that takes the keyboard back when its preview closes.
-    on_card: Option<TaskId>,
-    card_focus: FocusHandle,
+    pub on_card: Option<TaskId>,
+    pub card_focus: FocusHandle,
+    /// The line of the list under the pointer: it shows its buttons.
+    pub hovered: Option<TaskId>,
     /// The preview that floats, and its first button.
     pub area: FocusHandle,
     pub inside: FocusHandle,
@@ -67,6 +69,7 @@ impl PreviewState {
             timer: None,
             on_card: None,
             card_focus: stop(cx),
+            hovered: None,
             area: cx.focus_handle(),
             inside: stop(cx),
             unpin_focus: stop(cx),
@@ -86,6 +89,17 @@ impl PreviewState {
 
     pub fn pinned(&self) -> Option<&TaskId> {
         self.model.pinned()
+    }
+
+    /// The arrows of the list go to this task; a preview opened by a key goes with them.
+    pub fn choose(&mut self, task: TaskId) {
+        self.timer = None;
+        if self.model.is_by_key() && self.model.floating() != Some(&task) {
+            self.model.toggle(task.clone());
+        } else if !self.model.is_by_key() {
+            self.model.hide();
+        }
+        self.on_card = Some(task);
     }
 
     /// Returns whether one was floating.
@@ -120,7 +134,7 @@ impl PreviewState {
     pub fn prepare(&mut self, window: &mut Window, cx: &mut App) {
         *self.spots.borrow_mut() = Spots::default();
         let within = self.area.contains_focused(window, cx);
-        if self.model.is_by_key() && !within && !self.card_focus.is_focused(window) {
+        if self.model.is_by_key() && !within && !self.card_focus.contains_focused(window, cx) {
             self.model.hide();
         }
         let left = within && self.floating().is_none()
@@ -140,6 +154,17 @@ pub(super) fn moved(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
+    let state = &mut shell.board.preview;
+    if spot == Spot::Item {
+        if on {
+            state.hovered = Some(task.clone());
+        } else {
+            state.hovered.take_if(|over| over == task);
+        }
+        if shell.board.list {
+            cx.notify();
+        }
+    }
     let state = &mut shell.board.preview;
     let timer = if on {
         state.model.enter(task.clone(), spot)
@@ -165,7 +190,7 @@ pub(super) fn moved(
                     model.open(task.clone());
                     // The pointer does not move the keyboard from one card to another.
                     let state = &mut shell.board.preview;
-                    if !state.card_focus.is_focused(window) {
+                    if !state.card_focus.contains_focused(window, cx) {
                         state.on_card = Some(task);
                     }
                 }

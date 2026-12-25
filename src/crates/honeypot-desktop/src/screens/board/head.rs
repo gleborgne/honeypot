@@ -8,12 +8,18 @@ use crate::screens::{machine_filter, task_filter};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::Board;
+use honeypot_ui::view_switch::segmented_icons;
+use honeypot_view::board::{Board, list};
 
 /// How many tasks go on and wait; with a filter of the band, what it keeps. `all`: the tasks
 /// before that filter.
 pub(super) fn title(drawn: &Drawn, all: &Board) -> String {
     match drawn.shell.board.filter {
+        // A filter with nothing left says so in place of the tasks.
+        filter if drawn.shell.board.list => {
+            let kept = list::title(all, filter, &drawn.scene, drawn.visit);
+            kept.unwrap_or_else(|| all.title())
+        }
         Some(filter) => {
             let left = filter.item(all, &drawn.scene, drawn.visit);
             let count = left.map_or(0, |item| item.count);
@@ -28,10 +34,19 @@ pub(super) fn row(
     title: String,
     board: &Board,
     projects: Div,
+    window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
     let shell = drawn.shell;
-    let everything = shell.board.filter.is_some().then(|| {
+    let as_list = shell.board.list;
+    let empty = as_list && {
+        let found = shell
+            .board
+            .filter
+            .map(|f| f.item(board, &drawn.scene, drawn.visit));
+        found.is_some_and(|found| found.is_none())
+    };
+    let everything = (shell.board.filter.is_some() && !empty).then(|| {
         tall(button_with_icon(
             "board-show-all",
             AppIcon::Close,
@@ -58,11 +73,49 @@ pub(super) fn row(
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
-        .child(task_filter::field(shell, board, cx).w(px(260.)))
+        .child(search(drawn, board, window, cx))
         .child(projects)
         .children(machine_filter::button(shell, false, cx))
         .children(everything)
         .children(nothing_waits(drawn, board).then(calm))
+        .child(
+            segmented_icons(
+                "board-view",
+                as_list,
+                &[
+                    (false, AppIcon::ViewCards, tr("ui.list.cards")),
+                    (true, AppIcon::ViewList, tr("ui.list.list")),
+                ],
+                cx,
+                |this: &mut Shell, list, _, cx| {
+                    this.board.set_list(list);
+                    cx.notify();
+                },
+            )
+            .ml_auto(),
+        )
+}
+
+/// The field of the words; one button on a narrow list, until it is used.
+fn search(drawn: &Drawn, board: &Board, window: &mut Window, cx: &mut Context<Shell>) -> Div {
+    let shell = drawn.shell;
+    if !shell.board.list {
+        return task_filter::field(shell, board, cx).w(px(260.));
+    }
+    let used = shell.filter.is_on() || shell.filter.has_keyboard(window, cx);
+    if list::is_wide(drawn.page) || used {
+        return task_filter::field(shell, board, cx).w(px(240.));
+    }
+    let button = square_button(
+        "board-search",
+        AppIcon::Search,
+        vec![tr("ui.list.search")],
+        SquareKind::Outline,
+    );
+    div().child(button.on_click(cx.listener(|this, _, window, cx| {
+        this.filter.take_keyboard(window, cx);
+        cx.notify();
+    })))
 }
 
 /// Work goes on and none of it needs the human. Never said while a filter hides tasks, nor when

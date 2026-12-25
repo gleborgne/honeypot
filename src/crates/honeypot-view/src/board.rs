@@ -11,6 +11,7 @@ mod chips;
 mod groups;
 mod head;
 mod known_state;
+pub mod list;
 mod measure;
 mod moment;
 mod names;
@@ -25,6 +26,7 @@ mod sentence;
 mod signs;
 mod since;
 mod told;
+pub mod visits;
 
 pub use crate::dependents::{Sort as Order, held_text};
 pub(crate) use agent_words::agent_line;

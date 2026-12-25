@@ -5,14 +5,15 @@
 //! demo changes them.
 
 use honeypot_core::projection::{
-    Activity, FactKind, FileCount, GlanceAction, GlanceAgent, GlanceFact, LeadAgent, PlanCount,
-    PlanKind, Said, TaskGlance, TestResult, TestSource, WaitReason, count_points,
+    Activity, FactKind, FileCount, GlanceAction, GlanceAgent, GlanceFact, LeadAgent, OpenQuestions,
+    PlanCount, PlanKind, Said, TaskGlance, TestResult, TestSource, WaitReason, count_points,
 };
-use honeypot_core::{AgentRunStatus, ExecutionStatus, ItemCounts, ItemStatus};
+use honeypot_core::{AgentRunStatus, ExecutionStatus, ItemCounts, ItemStatus, same_question};
 use jiff::Timestamp;
 
 use super::*;
 use crate::mock::State;
+use crate::results::AnswerState;
 
 /// The facts of one demo task that its card does not hold. Times in minutes ago.
 #[derive(Default)]
@@ -444,5 +445,34 @@ pub(super) fn glance(state: &State, card: &TaskCard) -> TaskGlance {
         agents,
         more_agents: 0,
         facts: facts.facts,
+        questions: open_questions(state, card),
+    }
+}
+
+/// What the documents ask and no request asks too.
+fn open_questions(state: &State, card: &TaskCard) -> OpenQuestions {
+    let asked: Vec<&str> = state
+        .decisions
+        .iter()
+        .filter(|d| d.task == card.id)
+        .filter_map(|d| match &d.body {
+            DecisionBody::Question { text, .. } => text.trim().lines().next(),
+            _ => None,
+        })
+        .collect();
+    let documents = results::known(state, card);
+    let open: Vec<&str> = documents
+        .iter()
+        .flat_map(|document| &document.questions)
+        .filter(|q| {
+            let answer = q.answer.as_ref();
+            answer.is_none_or(|answer| answer.state == AnswerState::Removed)
+        })
+        .map(|q| q.question.text.trim())
+        .filter(|text| !asked.iter().any(|asked| same_question(asked, text)))
+        .collect();
+    OpenQuestions {
+        count: open.len() as u32,
+        first: open.first().map(|text| (*text).to_owned()),
     }
 }

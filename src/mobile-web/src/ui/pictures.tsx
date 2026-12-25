@@ -41,7 +41,7 @@ export async function readPicture(file: File): Promise<Picture> {
   return { blob, body: { name, media_type: blob.type, data: await base64(blob) } };
 }
 
-function Thumbnail({ blob }: { blob: Blob }) {
+export function Thumbnail({ blob }: { blob: Blob }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let stale = false;
@@ -95,15 +95,17 @@ export function PictureList({ store }: { store: Store<Draft> }) {
 }
 
 /** A file input worn as a button. No `capture`: a screenshot is as good as a photo. */
-export function PickPictures({ store, label, className, children }: {
+export function PickPictures({ store, label, className, children, used = 0 }: {
   store: Store<Draft>;
   label: string;
   className: string;
   children?: string;
+  /** Pictures the thing being written already has. */
+  used?: number;
 }) {
   const { t } = useWords();
   const { images, pending, sending } = useStore(store);
-  const have = images.length + pending;
+  const have = used + images.length + pending;
   const full = sending || have >= MAX_PICTURES;
   return (
     <label className={className} aria-disabled={full}>

@@ -564,6 +564,14 @@ impl LogbookClient for MockClient {
                 message: "the logbook of the task is empty".into(),
             });
         }
+        if task.as_str() == "t-webhook" {
+            return Ok(PullRequestText {
+                title: "Prévenir le site du client à chaque inscription".into(),
+                body: "- Un webhook part à chaque inscription.\n\
+                       - En cas d'erreur, il réessaie 3 fois.\n"
+                    .into(),
+            });
+        }
         Ok(PullRequestText {
             title: "Page programme : moins de requêtes au démarrage".into(),
             body: "- La page ne demande plus trois fois la même liste.\n\
@@ -578,6 +586,7 @@ impl LogbookClient for MockClient {
 mod tests {
     use super::*;
     use crate::board::BoardClient;
+    use crate::service::ServiceClient;
 
     #[test]
     fn the_demo_shows_every_state_of_a_logbook() {
@@ -627,5 +636,19 @@ mod tests {
         let batch = client.logbook(&theme).unwrap().entries[0].batch.clone();
         let off = client.redo_note(&theme, &batch, false);
         assert_eq!(off, Err(ClientError::ConciergeUnavailable("budget".into())));
+    }
+
+    #[test]
+    fn a_concierge_turned_on_writes_again() {
+        let client = MockClient::new();
+        let why = |task: &str| {
+            let logbook = client.logbook(&TaskId::from(task)).unwrap();
+            logbook.note_unavailable
+        };
+        let mut settings = client.concierge_settings().unwrap();
+        settings.enabled = true;
+        client.save_concierge_settings(settings).unwrap();
+        assert_eq!(why("t-cache"), None);
+        assert_eq!(why("t-theme").as_deref(), Some("budget"));
     }
 }
