@@ -101,6 +101,7 @@ impl NavTarget {
             | Route::Chats
             | Route::Concierge
             | Route::Phones
+            | Route::Dictation
             | Route::Machines => Self::Config,
         }
     }
@@ -136,6 +137,8 @@ pub enum Route {
     Appearance,
     /// Settings › Phones: which phones reach this PC, and how.
     Phones,
+    /// Settings › Dictation: the speech model and the microphone.
+    Dictation,
     /// Settings › Machines: the computers the agents can work on.
     Machines,
 }
@@ -180,6 +183,8 @@ impl Route {
             | "machines-remove" => Self::Machines,
             "phones" => Self::Phones,
             name if name.starts_with("phones-") => Self::Phones,
+            "dictation" => Self::Dictation,
+            name if name.starts_with("dictation-") => Self::Dictation,
             "accounts" => Self::Accounts,
             "appearance" | "appearance-themes" => Self::Appearance,
             "concierge-settings" | "concierge-settings-new" | "concierge-settings-error" => {
@@ -262,6 +267,9 @@ pub struct Shell {
     pub global: global_settings::GlobalSettingsState,
     pub(crate) phones: global_settings::phones::PhonesState,
     pub(crate) machines: crate::screens::machines::MachinesPage,
+    /// What the person says goes in a text field.
+    pub(crate) dictation: crate::dictation::Dictation,
+    pub(crate) dictation_page: crate::screens::dictation::DictationPage,
     pub status_bar: status_bar::StatusBar,
     pub appearance: appearance::AppearanceState,
     /// An image of a conversation shown large, over the screen.
@@ -336,6 +344,8 @@ impl Shell {
             global: global_settings::GlobalSettingsState::default(),
             phones: global_settings::phones::PhonesState::default(),
             machines: Default::default(),
+            dictation: Default::default(),
+            dictation_page: Default::default(),
             status_bar: status_bar::StatusBar::new(),
             appearance: appearance::AppearanceState::default(),
             lightbox: None,

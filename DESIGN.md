@@ -428,6 +428,16 @@ the wheel moves the page.
 - New task and Prepare take any file type: a picture gets its line in the text, any other file is
   a chip. A pasted screenshot is named `capture-N`.
 
+## Dictation
+
+- **Microphone button**: after the paperclip, in the message boxes and in the tools of the text
+  editors. While it listens, the button is red and shows the stop icon.
+- **Sign**: a floating line at the top centre, under the header, over the dialogs too: the
+  microphone, « J'écoute », how loud the sound is, and a stop button. It never covers the text
+  being written. When dictation cannot start, the same line says why and leads to the settings.
+- **Settings › Dictation**: one row per model (name, what it is good at, size, licence) with one
+  main action: download, resume, use. Then the microphone, then a field to try.
+
 ## Screens
 
 | Screen | Purpose | Mockup |
@@ -606,7 +616,7 @@ The values of HoneyPot's own themes; an imported one may change them.
   Enter and Space fire `on_click`.
 - **App shortcuts** live in Configuration → Keyboard shortcuts. Each can be reassigned or
   disabled. Defaults are Ctrl+N for a new task, Ctrl+1 … Ctrl+4 for navigation, Ctrl+K for the
-  palette (a terminal that has the keyboard keeps it), Alt+N for point
+  palette and Alt+D to dictate (a terminal that has the keyboard keeps both), Alt+N for point
   capture and Ctrl+Enter to save in the point editor. Use Cmd for Ctrl on macOS. Esc closes
   the top dialog. Text editing and screen-specific commands keep their local bindings.
 - **What covers the page** (dialog, confirmation, drawer with a scrim, picture enlarged) is a layer,

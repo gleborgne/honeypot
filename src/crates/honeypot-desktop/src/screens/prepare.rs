@@ -208,7 +208,7 @@ fn text_box(shell: &Shell, task: &BoardTask, window: &mut Window, cx: &mut Conte
         label: tr("ui.prepare.what"),
         pictures,
         on_paste: description::on_paste(receive, cx),
-        tools: vec![description::attach_tool("prepare-attach", receive, cx)],
+        tools: description::tools("prepare-attach", text, receive, cx),
         toggle: true,
         framed: true,
         rows: 10,

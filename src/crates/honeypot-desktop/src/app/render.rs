@@ -16,6 +16,7 @@ use honeypot_ui::theme::{self, c};
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::dictation::watch(self, window, cx);
         // The dialogs take the keyboard and give it back by themselves.
         let menu = self.project_menu || self.open_menu.is_some();
         layers::frame(&self.focus, menu, window, cx);
@@ -89,6 +90,10 @@ impl Render for Shell {
             }
             Route::Phones => {
                 let page = global_settings::phones::render(self, cx);
+                config::render(self, page, window, cx)
+            }
+            Route::Dictation => {
+                let page = crate::screens::dictation::render(self, cx);
                 config::render(self, page, window, cx)
             }
             Route::Machines => {
@@ -239,6 +244,8 @@ impl Render for Shell {
         }
         // Asked from the tray too, whatever is on screen.
         root = root.children(thread::quit_dialog(self, cx));
+        // The microphone is open: it always shows.
+        root = root.children(crate::dictation::sign(self, cx));
         // Above the dialogs, whose forms have menus.
         root = root.children(self.menu_scrim(cx));
         root.children(window_bar::controls(

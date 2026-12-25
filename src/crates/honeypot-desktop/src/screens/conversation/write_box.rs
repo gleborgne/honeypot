@@ -4,6 +4,7 @@ use gpui_kit::*;
 
 use super::{Composer, WriteTo, image_chips, pick_files, slash_menu, text_input};
 use crate::app::Shell;
+use crate::dictation;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -59,6 +60,12 @@ pub fn write_box(
         SquareKind::Primary,
     )
     .size(side);
+    let microphone = dictation::large_button(
+        SharedString::from(format!("{id}-dictate")),
+        composer.input.clone(),
+        side,
+        cx,
+    );
     let held = extras.held;
     let send_button = if held {
         disabled(send_button)
@@ -85,6 +92,7 @@ pub fn write_box(
             .items_center()
             .gap_1p5()
             .child(attach)
+            .child(microphone)
             .children(extras.left);
         // The field is drawn first, then set at the right of the buttons: Tab reaches it first,
         // as in the open card. Otherwise the box would open on a button, with the field behind.
@@ -110,6 +118,7 @@ pub fn write_box(
             .items_center()
             .gap_1()
             .child(attach)
+            .child(microphone)
             .children(extras.left);
         let right = div()
             .flex()

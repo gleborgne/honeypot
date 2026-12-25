@@ -2,7 +2,7 @@
 use super::{command_palette, points};
 use crate::{
     app::{NavTarget, Shell},
-    prefs,
+    dictation, prefs,
 };
 use gpui_kit::*;
 use honeypot_ui::components::*;
@@ -15,11 +15,12 @@ const PRIMARY: &str = "Cmd";
 #[cfg(not(target_os = "macos"))]
 const PRIMARY: &str = "Ctrl";
 
-fn commands() -> [(&'static str, &'static str, String); 8] {
+fn commands() -> [(&'static str, &'static str, String); 9] {
     [
         ("palette", "ui.palette.open", format!("{PRIMARY}+K")),
         ("point", "ui.points.add", "Alt+N".into()),
         ("save_point", "ui.keys.save", format!("{PRIMARY}+Enter")),
+        ("dictate", "ui.dictation.start", "Alt+D".into()),
         ("new", "ui.header.new_task", format!("{PRIMARY}+N")),
         ("1", "ui.nav.board", format!("{PRIMARY}+1")),
         ("2", "ui.nav.thread", format!("{PRIMARY}+2")),
@@ -49,6 +50,13 @@ fn chord(k: &Keystroke) -> String {
     };
     words.push(&key);
     words.join("+")
+}
+
+/// The key of a command, for what is drawn without the shell at hand.
+pub fn saved_label(id: &str) -> Option<SharedString> {
+    let default = || commands().into_iter().find(|c| c.0 == id).map(|c| c.2);
+    let key = prefs::shortcuts().remove(id).or_else(default)?;
+    (!key.is_empty()).then(|| key.into())
 }
 
 #[derive(Default)]
@@ -144,6 +152,13 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
             this.shortcuts.cancel()
         } else {
             this.shortcuts.record(id, key)
+        }
+    } else if key.key == "escape" && !key.modifiers.modified() && dictation::escape(this) {
+        // Only the microphone closes: the dialog around the field stays.
+    } else if chord(key) == this.shortcuts.binding("dictate") {
+        // In every field, those of the dialogs too. A terminal keeps its own keys.
+        if !dictation::toggle_focused(this, window, cx) {
+            return;
         }
     } else if this.palette.open && this.lightbox.is_none() {
         match key.key.as_str() {

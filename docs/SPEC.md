@@ -748,6 +748,22 @@ Work often starts in a terminal with `claude` or `codex`. HoneyPot can take it u
 - Warn when the conversation may still be open elsewhere: two programs must not write to the same session. When it cannot be resumed, offer to start a new chat from its text.
 - **To verify per harness**: where the conversations are kept, and whether they can be listed through a documented command rather than by reading its files.
 
+### Dictation **[V1]**
+
+The person speaks and their words appear in the text field: a message, the description of a task, a
+point, any field that is not a secret. They start it with the microphone button or its key (`Alt+D`), and stop
+it with the same button, the key or Esc. What is written changes while a sentence goes on, then stays.
+
+- **Local**: the sound never leaves the computer and is never written on the disk.
+- **Never unseen**: a sign shows while the microphone is open. It closes when the message is sent or
+  when the field leaves the screen.
+- **A program of its own**: `honeypot-listener` opens the microphone and runs the speech model
+  (sherpa-onnx, on the processor). A crash of the model leaves the app open, and the memory of the
+  model is given back five minutes after the last dictation.
+- **The model is a choice** (Settings › Dictation): download one of the list (files pinned by their
+  SHA-256; a download that stops goes on later), or show the folder of one's own model in the
+  sherpa-onnx format, or one of its files. The downloaded models are in `models/` of the data folder.
+
 ## 10. Internal MCP server
 
 Always plugged into every agent launched by HoneyPot. **Per-session authentication**: each agent receives a unique session token (header / env variable) letting the MCP server identify the run, the step and the caller's role (e.g. reserve `complete_step` for supervisors, make the caller the parent of the agents it creates, sign what it publishes). An agent sees only the tools of its situation: for example no team tools at the deepest level, and `request_permission` alone in a free chat. This list is not a right: each call is checked by itself. A tool named in the prompt or the instructions of the agent is always shown. Tools:
