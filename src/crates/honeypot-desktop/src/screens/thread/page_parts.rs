@@ -5,7 +5,7 @@ use gpui_kit::*;
 use honeypot_core::{AgentRef, PlanStatus, PlanStep};
 use jiff::Timestamp;
 
-use super::{drawers, open_tab};
+use super::drawers;
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::trn;
@@ -20,29 +20,9 @@ pub(super) const SIDE: f32 = 32.;
 /// The same, in the page of an agent, of a document or of a file: it may share the window.
 pub(super) const PAGE_SIDE: f32 = 24.;
 
-/// Widest document: a line of text stays readable on a large screen.
-pub(super) const COLUMN: f32 = 796.;
-
 /// Widest conversation, as the human chose it.
 pub(super) fn column() -> f32 {
     crate::prefs::reading_width().column()
-}
-
-/// The name of what a tab shows, over its content.
-pub(super) fn page_heading(text: String) -> Div {
-    div()
-        .min_w_0()
-        .text_size(theme::text_title())
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(text)
-}
-
-/// "Items | Report" in the page of a document.
-pub(super) fn page_choice(id: &'static str, label: SharedString, selected: bool) -> Stateful<Div> {
-    tab(id, label, selected)
-        .px(px(2.))
-        .mr_3()
-        .text_size(theme::text_lead())
 }
 
 /// Steps by name, with a mark for those done and the one at work.
@@ -119,44 +99,6 @@ pub(super) fn segment_line(segments: &[Segment], width: f32, soft: bool) -> Div 
         );
     }
     line
-}
-
-/// The name of an agent; a click opens its work.
-pub(super) fn agent_chip(
-    id: impl Into<ElementId>,
-    shell: &Shell,
-    agent: &AgentRef,
-    cx: &mut Context<Shell>,
-) -> Stateful<Div> {
-    let title = model::agent_title(&shell.thread.runs, agent);
-    let agent = agent.clone();
-    focusable(
-        div()
-            .id(id)
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_1p5()
-            .max_w_full()
-            .h(px(30.))
-            .px(px(10.))
-            .rounded(theme::radius_small())
-            .border_1()
-            .border_color(c(theme::BORDER))
-            .bg(c(theme::SURFACE))
-            .text_size(theme::text_secondary())
-            .text_color(c(theme::TEXT_STRONG_MUTED))
-            .cursor_pointer()
-            .role(Role::Button)
-            .aria_label(title.clone())
-            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                open_tab(this, Tab::Agent(agent.clone()), cx);
-            })),
-    )
-    .child(icon(AppIcon::Agent, ICON_SMALL))
-    .child(div().min_w_0().truncate().child(title))
 }
 
 /// Follows the end of a conversation, unless the human scrolled up to read.

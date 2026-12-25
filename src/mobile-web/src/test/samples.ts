@@ -229,6 +229,7 @@ export const task: TaskView = {
   ],
   agents: [{ name: 'builder', does: 'Writing CSS, 2 min', working: true, circles: false }],
   documents: [{ name: 'plan.md', title: 'The plan' }],
+  points: null,
   description: 'A clearer pricing page.',
   can_write: true,
   can_start: true,

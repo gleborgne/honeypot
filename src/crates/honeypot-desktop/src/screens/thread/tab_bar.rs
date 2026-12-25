@@ -170,7 +170,8 @@ fn face(shell: &Shell, row: &Row, tab: &Tab, cx: &App) -> (AppIcon, String, Opti
                 .iter()
                 .find(|d| d.name == *name)
                 .map_or_else(|| name.clone(), |d| d.title.clone());
-            (AppIcon::FileRead, title, None)
+            let dot = is_dirty(shell, tab, cx).then_some(theme::WRITE);
+            (AppIcon::FileRead, title, dot)
         }
         Tab::File { path, .. } => {
             let name = path.rsplit('/').next().unwrap_or(path);

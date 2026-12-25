@@ -450,7 +450,10 @@ impl Shell {
             }
             return true;
         }
-        if settings::close_guard(self) || self.thread.leaving.take().is_some() {
+        if settings::close_guard(self)
+            || self.thread.leaving.take().is_some()
+            || thread::close_notes(self)
+        {
             return true;
         }
         if crate::screens::description::close_dialog(self) {
@@ -494,6 +497,9 @@ impl Shell {
         }
         // What a page opens in itself.
         if matches!(self.route, Route::Chats) && self.chats.close_drawer() {
+            return true;
+        }
+        if matches!(self.route, Route::Thread) && thread::close_passage(self) {
             return true;
         }
         if matches!(self.route, Route::Board) && self.board.close_preview() {

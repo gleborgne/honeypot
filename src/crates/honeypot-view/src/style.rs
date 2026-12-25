@@ -201,4 +201,8 @@ app_icons! {
     // The accounts and what is left of them.
     Accounts,
     Gauge,
+    // Reading a document.
+    Compare,
+    KeepNote,
+    Unfold,
 }

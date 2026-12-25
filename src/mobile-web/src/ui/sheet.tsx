@@ -28,6 +28,8 @@ export function Sheet({ labelledBy, onClose, children }: { labelledBy: string; o
       aria-labelledby={labelledBy}
       onCancel={(event) => {
         event.preventDefault();
+        // A sheet opened over another closes alone.
+        event.stopPropagation();
         onClose();
       }}
     >

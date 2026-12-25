@@ -16,7 +16,7 @@ use crate::refusal::{Answer, Refusal};
 use crate::routes::Phone;
 
 /// The limits of the engine (`honeypot_engine::messages`), said before the message leaves.
-const MAX_IMAGES: usize = 4;
+pub(crate) const MAX_IMAGES: usize = 4;
 const MAX_BYTES: usize = 5 * 1024 * 1024;
 
 pub(crate) fn read(images: Vec<ImageBody>) -> Answer<Vec<ImageAttachment>> {

@@ -4,6 +4,7 @@ import type { AskView } from "./AskView";
 import type { CirclesView } from "./CirclesView";
 import type { DocumentLink } from "./DocumentLink";
 import type { LogbookPage } from "./LogbookPage";
+import type { PointsEntryView } from "./PointsEntryView";
 import type { QuestionView } from "./QuestionView";
 import type { ReportView } from "./ReportView";
 import type { StandingView } from "./StandingView";
@@ -41,4 +42,8 @@ logbook: LogbookPage | null,
 /**
  * Empty when nobody works.
  */
-agents: Array<AgentLine>, steps: Array<StepRow>, documents: Array<DocumentLink>, description: string, can_write: boolean, can_start: boolean, can_pause: boolean, can_resume: boolean, can_cancel: boolean, };
+agents: Array<AgentLine>, steps: Array<StepRow>, documents: Array<DocumentLink>, 
+/**
+ * The line that opens the points of the task.
+ */
+points: PointsEntryView | null, description: string, can_write: boolean, can_start: boolean, can_pause: boolean, can_resume: boolean, can_cancel: boolean, };

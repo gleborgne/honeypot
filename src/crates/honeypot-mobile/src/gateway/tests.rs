@@ -15,6 +15,8 @@ use super::*;
 
 mod credential;
 mod late;
+mod point_pictures;
+mod points;
 
 const LAN: &str = "192.168.1.20:7422";
 const TAILNET: &str = "pc.example.ts.net:7443";
@@ -36,6 +38,8 @@ impl DeviceLog for Written {
 
 struct Site {
     gateway: Gateway,
+    /// The PC behind the gateway.
+    client: Arc<MockClient>,
     written: Written,
     /// Keeps the doors open.
     stop: watch::Sender<bool>,
@@ -122,7 +126,7 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
-const READS: [&str; 16] = [
+const READS: [&str; 20] = [
     "/api/session",
     "/api/board",
     "/api/requests/req-perm",
@@ -139,8 +143,12 @@ const READS: [&str; 16] = [
     "/api/images/task/t-azure/capture-1.png",
     "/api/images/execution/exec-t-azure/a.png",
     "/api/images/chat/chat-quotas/a.png",
+    "/api/points",
+    "/api/tasks/t-mails/points",
+    "/api/tasks/t-mails/points/1",
+    "/api/tasks/t-vague/private-points/private-1",
 ];
-const WRITES: [&str; 21] = [
+const WRITES: [&str; 31] = [
     "/api/unpair",
     "/api/requests/req-perm/answer",
     "/api/tasks",
@@ -162,6 +170,16 @@ const WRITES: [&str; 21] = [
     "/api/chats/chat-quotas/messages",
     "/api/chats/chat-quotas/stop",
     "/api/chats/chat-quotas/requests/chat-perm-1/answer",
+    "/api/tasks/t-mails/points",
+    "/api/tasks/t-mails/points/undo",
+    "/api/tasks/t-mails/points/send",
+    "/api/tasks/t-mails/points/task",
+    "/api/tasks/t-mails/points/1/judge",
+    "/api/tasks/t-mails/points/1/act",
+    "/api/tasks/t-mails/points/1/edit",
+    "/api/tasks/t-vague/private-points/private-1/share",
+    "/api/tasks/t-vague/private-points/private-1/edit",
+    "/api/tasks/t-vague/private-points/private-1/delete",
 ];
 
 impl Site {
@@ -171,18 +189,15 @@ impl Site {
 
     fn with(devices: Devices) -> Self {
         let written = Written::default();
-        let gateway = Gateway::new(
-            Arc::new(MockClient::new()),
-            devices,
-            Box::new(written.clone()),
-            "test",
-        );
+        let client = Arc::new(MockClient::new());
+        let gateway = Gateway::new(client.clone(), devices, Box::new(written.clone()), "test");
         let (stop, closing) = watch::channel(false);
         let door = Door::lan(LAN.parse().expect("address"));
         let lan = gateway.router(door, closing.clone());
         let tailnet = gateway.router(Door::tailscale(TAILNET), closing);
         Self {
             gateway,
+            client,
             written,
             stop,
             lan,

@@ -24,6 +24,7 @@ import { Markdown } from '../ui/markdown';
 import { CompactList, FilterChips } from './board-list';
 import { answersHere, QuickAnswers, SeeRequest, useShiftGuard, type Guard } from './quick-answer';
 import { SeenSaid, Since, useAllSeen } from './since';
+import { ToCheck } from './points-to-check';
 
 export const KIND_ICON: Record<RequestKind, IconName> = {
   permission: 'hand',
@@ -181,6 +182,11 @@ function FilterBar({ title }: { title: string }) {
 
 /** `only`: a count of "Since your last visit", or a chip of the list. */
 export function Board({ only = null }: { only?: FilterView | null }) {
+  // The points to review have a list of their own: they are judged one by one.
+  return only === 'points_to_check' ? <ToCheck /> : <Tasks only={only} />;
+}
+
+function Tasks({ only }: { only: FilterView | null }) {
   const { t } = useWords();
   const online = useOnline();
   const board = useResource('board', api.board);

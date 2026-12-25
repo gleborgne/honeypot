@@ -7,10 +7,12 @@
 mod document;
 mod glance;
 mod logbook;
+mod points;
 
 pub use document::*;
 pub use glance::*;
 pub use logbook::*;
+pub use points::*;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -361,6 +363,8 @@ pub struct TaskView {
     pub agents: Vec<AgentLine>,
     pub steps: Vec<StepRow>,
     pub documents: Vec<DocumentLink>,
+    /// The line that opens the points of the task.
+    pub points: Option<PointsEntryView>,
     pub description: String,
     pub can_write: bool,
     pub can_start: bool,
@@ -665,6 +669,10 @@ pub struct StartBody {
     /// The human said yes to `RunnerChoice::confirm`.
     #[serde(default)]
     pub confirmed: bool,
+    /// The points that leave with the launch.
+    #[serde(default)]
+    #[ts(type = "number[]")]
+    pub points: Vec<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

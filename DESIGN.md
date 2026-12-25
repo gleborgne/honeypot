@@ -412,7 +412,20 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   will remember.
 - **The request**: the description, the success criteria (a list, changed in place), the linked
   projects and groups, and a quiet red "Delete the task".
-- **Document**: opens in place: its points to handle, or its text.
+- **Document**: opens in a tab of the task (`screens/thread/document_*.rs`).
+  - Head: the title, the version (a menu of the others), who wrote it and when, then compare, write
+    and "more" (my notes, the agent's conversation). Open, a menu has the keyboard: arrows, Enter,
+    and Escape gives it back to its button.
+  - Top box: the essential, what changed since the last reading, what is left to decide. One dark
+    button at most, on the first open question; an answer can be changed until the agent reads it.
+  - Then the points to handle, then the text, with its outline at the side when there is room.
+  - Passage: select text with the mouse, or walk the paragraphs, points and table rows with the
+    arrows and Enter. Four gestures: ask, add to my review, follow as a point, note for me. What
+    was done is said over the page, with "Undo" when it can be undone.
+  - Comparing: added words on green, removed ones struck on red, unchanged parts folded.
+  - Old version: says so, has no pencil, and shows its points "as published" or "as followed now".
+  - Writing: a newer version never replaces the words being written. The conflict is shown, and the
+    person chooses. Words not sent stay with the page when the person leaves it.
 
 ## New task, preparation, deletion
 

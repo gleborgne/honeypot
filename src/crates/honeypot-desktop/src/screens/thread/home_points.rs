@@ -2,7 +2,7 @@
 //! click shows the whole text and where the agents are with it.
 
 use gpui_kit::*;
-use honeypot_core::projection::TaskPoint;
+use honeypot_core::projection::PointView;
 use honeypot_core::{AgentRef, ItemStatus};
 use jiff::Timestamp;
 
@@ -44,7 +44,7 @@ pub(super) fn section(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) 
     });
     let (handled, left): (Vec<_>, Vec<_>) = (task.points.iter())
         .filter(|point| !point.item.title.trim().is_empty() || !point.text.trim().is_empty())
-        .partition(|point| point.item.status.is_handled());
+        .partition(|point| point.state.is_closed());
     let left: Vec<_> = left.iter().map(|p| row(shell, task, p, open, cx)).collect();
     let fold = (!handled.is_empty()).then(|| {
         let title = trn("ui.home.points.fold", handled.len());
@@ -107,17 +107,17 @@ pub(super) fn show(shell: &mut Shell, numbers: &[u32], cx: &mut Context<Shell>) 
 fn row(
     shell: &Shell,
     task: &BoardTask,
-    point: &TaskPoint,
+    point: &PointView,
     open: bool,
     cx: &mut Context<Shell>,
 ) -> Div {
     let key = (task.id.clone(), point.id);
     let whole = shell.thread.open_points.contains(&key);
     let (sign, color) = item_sign(point.item.status);
-    let state = tr(model::state_key(point));
+    let state = model::state_word(point.state);
     let said = Said {
         title: format!("{}. {}", point.number, excerpt(&point.item.title)).into(),
-        when: state,
+        when: state.into(),
         ..Said::default()
     };
     let head = side_rows::opening(
@@ -143,7 +143,8 @@ fn row(
     if !whole {
         return line.children(at_work);
     }
-    let edit = (open && point.is_waiting()).then(|| {
+    let edits = model::gestures(task, point).offers(model::PointGesture::Edit);
+    let edit = (open && edits).then(|| {
         let (id, number) = key;
         icon_button(
             SharedString::from(format!("edit-point-{number}")),

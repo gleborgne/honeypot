@@ -53,6 +53,19 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `POST /api/tasks/{id}/documents/{name}/questions/{question}/answer` | `QuestionAnswerBody` (`option` or `text`) → 204 |
 | `POST /api/tasks/{id}/documents/{name}/react` | `ReactBody` → `ReactedView`, a note, a question, a remark or a point about a passage |
 | `POST /api/tasks/{id}/reactions/undo` | `MadeView` → 204, takes that back |
+| `GET /api/points` | → `ToCheckView`, the points to check across the tasks |
+| `GET /api/tasks/{id}/points` | → `PointsView`, the points of a task by group, the private ones apart |
+| `POST /api/tasks/{id}/points` | `NewPointBody` → `PointDoneView`, notes a point, shared or private |
+| `GET /api/tasks/{id}/points/{point}` | → `PointPageView`, one point with its rounds; `{point}` is its id, not its number |
+| `POST /api/tasks/{id}/points/{point}/judge` | `JudgePointBody` → `PointDoneView`, "good" or "to do again" |
+| `POST /api/tasks/{id}/points/{point}/act` | `ActPointBody` → `PointDoneView`, drop, restore, delete |
+| `POST /api/tasks/{id}/points/{point}/edit` | `EditPointBody` → 204 |
+| `GET /api/tasks/{id}/points/band/{ids}` | → `PointBandAnswer`, what the button says for the ticked points (`ids` joined by `-`) |
+| `POST /api/tasks/{id}/points/send` | `SendPointsBody` → `PointDoneView` |
+| `POST /api/tasks/{id}/points/task` | `PointsToTaskBody` → `PointsMovedView`, a new task with these points |
+| `POST /api/tasks/{id}/points/undo` | `PointUndoCall` → 204 |
+| `GET /api/tasks/{id}/private-points/{point}` | → `PointPageView`, a private point of this task |
+| `POST /api/tasks/{id}/private-points/{point}/share`, `…/edit`, `…/delete` | Shares it (`PointDoneView`), rewrites or deletes it (204) |
 | `GET /api/tasks/{id}/diff` | → `DiffView` |
 | `POST /api/tasks/{id}/control` | `ControlBody` → 204 |
 | `GET /api/tasks/{id}/runners` | → `RunnerChoice[]`, what can start this task |
@@ -153,6 +166,22 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
     the gestures, and a sheet to write in. What was written stays when the sheet closes or the sending fails, and the
     same `key` is sent again. It can be taken back for 8 s, unless it already left.
   - The concierge is asked to explain a comparison once, when it opens, and to tell what happened only by a button.
+- `#/tasks/<id>/points`: the points of a task by group, the private ones last. `…/points/<id>`: one point;
+  `…/points/private/<id>`: a private one. `#/only/points_to_check`: the points to check, task by task.
+  - The words, the groups and the counts are those of `honeypot_view::points`, as on the PC.
+  - The band under the list names who receives the ticked points and when. A run that cannot be started from the
+    phone (an interrupted one is resumed, not started) keeps the other ways only.
+  - What was judged, noted, sent or dropped can be taken back for a few seconds. Deleting a private point is held
+    back that long: nothing is sent before, or before the page is left.
+  - A point can be noted from a passage of a document.
+  - A private point is read and changed only under its own task. No agent reads it.
+  - Photos join a new point (shared or private) and the note of "to do again": `images` of `NewPointBody` and
+    `JudgePointBody`, the same checks and limits as for a message (4 pictures, 5 MiB each, type read from the bytes;
+    the service sets no limit per point). They are stored as the desktop does: attachments `hp-point-…` of the task,
+    linked from the text, so an agent gets one only with a text that links it. `keep` of `JudgePointBody` and
+    `EditPointBody` names the pictures of the old text that stay (none named: all). A picture that only a private point
+    showed is deleted with the point, or when removed from it. A refused or cut sending writes nothing and the page
+    keeps the text and the photos. The list of points and the note take the larger request body.
 - Amber, and "your turn", only when nothing goes on without the human. A request or a question that does not hold up the work is
   "to decide", without amber.
 - The visit is one for all the screens of the person. The page says `present` when it comes on screen, then every

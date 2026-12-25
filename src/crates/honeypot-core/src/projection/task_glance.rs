@@ -167,11 +167,6 @@ impl PointCount {
     pub fn total(&self) -> u32 {
         self.todo + self.doing + self.to_check + self.closed
     }
-
-    /// Those an agent or the human is done with.
-    pub fn handled(&self) -> u32 {
-        self.to_check + self.closed
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
