@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::pulse::doer;
-use super::{AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, Projection};
+use super::{AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, Projection, Tokens};
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
@@ -67,6 +67,9 @@ pub struct ExecutionState {
     /// The code around the `human_gate` steps.
     #[serde(default)]
     pub gates: Gates,
+    /// What its agents used, turn by turn.
+    #[serde(default)]
+    pub tokens: Tokens,
 }
 
 /// An agent of the execution: its step, definition name and scheduler status.
@@ -198,6 +201,9 @@ pub enum PendingKind {
         agent: Option<String>,
         #[serde(default)]
         options: Vec<String>,
+        /// The files a gate shows that nobody wrote.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        missing: Vec<String>,
     },
     Permission {
         agent: String,
@@ -268,6 +274,7 @@ impl Default for ExecutionState {
             coordination: Coordination::default(),
             accounts: AccountsInUse::default(),
             gates: Gates::default(),
+            tokens: Tokens::default(),
         }
     }
 }
@@ -464,14 +471,15 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    /// Version 10: the code around the gates, and how often an agent says where it is.
-    const STATE_VERSION: u32 = 10;
+    /// Version 11: the tokens of the turns, and the reports a gate could not show.
+    const STATE_VERSION: u32 = 11;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
         let seq = envelope.seq;
         self.updated_at = Some(ts);
         self.last_seq = seq;
+        self.tokens.apply(&envelope.event);
         match &envelope.event {
             ExecutionEvent::Started {
                 task,
@@ -656,6 +664,7 @@ impl Projection for ExecutionState {
                 prompt,
                 agent,
                 options,
+                missing,
             } => {
                 self.pending.insert(
                     request.clone(),
@@ -666,6 +675,7 @@ impl Projection for ExecutionState {
                             prompt: prompt.clone(),
                             agent: agent.clone(),
                             options: options.clone(),
+                            missing: missing.clone(),
                         },
                         seq,
                         requested_at: ts,

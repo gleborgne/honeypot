@@ -325,7 +325,11 @@ async fn a_turn_is_stopped_before_or_after_codex_named_it() {
         Some(&HarnessEvent::TurnStopped { unread: 0 })
     );
     session.send("hello".into()).await.expect("send");
-    assert_eq!(events(session.as_mut()).await[0], message("hello"));
+    // It does not pay for the turns that were stopped.
+    assert_eq!(
+        events(session.as_mut()).await,
+        [message("hello"), completed(Some((10, 1)))]
+    );
 }
 
 #[tokio::test]

@@ -215,6 +215,7 @@ impl Server {
             }
             Some("turn/interrupt") => {
                 answer(json!({}));
+                self.count();
                 self.end("interrupted", Value::Null);
             }
             Some(_) => {}

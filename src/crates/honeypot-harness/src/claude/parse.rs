@@ -363,7 +363,8 @@ fn stream_event(v: &Value) -> Vec<HarnessEvent> {
     }
 }
 
-/// Input tokens include cache creation and cache reads: everything the model consumed.
+/// Input tokens include cache creation and cache reads: everything the model consumed. A
+/// `result` counts its own turn, without what Claude's sub-agents used.
 fn token_usage(u: &Value) -> TokenUsage {
     let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
     TokenUsage {

@@ -25,6 +25,7 @@ fn ask(kind: HumanRequestKind) -> ExecutionEvent {
         prompt: "?".into(),
         agent: None,
         options: Vec::new(),
+        missing: Vec::new(),
     }
 }
 

@@ -18,6 +18,7 @@ steps:
     allowed_agents: [dev]
     max_agents: 4
     input: plan.md
+    output: summary.md
   - { id: checks, type: action, action: run_checks, output: checks.txt }
   - id: review
     type: orchestration

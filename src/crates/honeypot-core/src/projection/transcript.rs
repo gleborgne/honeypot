@@ -631,6 +631,7 @@ mod tests {
         let over = || ExecutionEvent::AgentTurnCompleted {
             step: step(),
             agent: "dev-1".into(),
+            usage: None,
         };
         let events = envelopes(vec![
             sent("m1"),
@@ -719,6 +720,7 @@ mod tests {
             ExecutionEvent::AgentTurnCompleted {
                 step: step(),
                 agent: "dev-1".into(),
+                usage: None,
             },
             ExecutionEvent::HumanMessageDelivered {
                 step: step(),

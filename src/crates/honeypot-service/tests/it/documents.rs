@@ -679,3 +679,74 @@ async fn a_silent_agent_is_asked_where_it_is_during_its_work() {
     assert_eq!(count["signs"], 1, "{count}");
     s.service.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn prose_without_extension_becomes_a_document_and_says_so() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let write = |name: &str, content: &str| json!({ "name": name, "content": content });
+    let text = "# Night report\n\nAll is well.\n";
+    let answer = lead.ok("write_artifact", write("summary", text)).await;
+    assert_eq!(answer["document"]["name"], "summary", "{answer}");
+    let note = answer["note"].as_str().unwrap();
+    assert!(note.contains("`summary.md`"), "{note}");
+    // The file keeps the name the agent gave, which a recipe may expect.
+    let folder = env.task_folder(&s.task);
+    let file = folder.run_artifacts(&s.run.as_str().into()).join("summary");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), text);
+    // The expected name needs no comment.
+    let answer = lead.ok("write_artifact", write("summary.md", text)).await;
+    assert_eq!(answer["document"]["version"], 1, "{answer}");
+    assert!(answer.get("note").is_none(), "{answer}");
+
+    for (name, content) in [
+        ("verdict", r#"{"verdict":"approved"}"#),
+        ("figures", r#"{ "slow": 3 }"#),
+        ("checks.txt", "All the checks pass."),
+        ("build-log", "Compiling the site."),
+        ("branch", "feature/menu"),
+    ] {
+        let answer = lead.ok("write_artifact", write(name, content)).await;
+        assert!(answer.get("document").is_none(), "{answer}");
+        let warning = answer["warning"].as_str().unwrap();
+        assert!(warning.contains("not published as a document"), "{warning}");
+    }
+    let list = s.service.get(&s.documents).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_point_is_read_whole_whatever_its_text() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let mut texts: Vec<String> = (1..=12).map(|n| format!("Request number {n}.")).collect();
+    texts[1] = "Before.\n\n# Critères\n\nAfter the criteria.".into();
+    texts[2] = "Read this:\n\n```\nnever closed\n\n# Étape 12\n\nA trap.".into();
+    let points = format!("/tasks/{}/points", s.task);
+    for text in &texts {
+        let body = json!({ "text": text, "review": false, "replaces": null });
+        s.service.post(&points, body).await;
+    }
+    let task = s.service.get(&format!("/tasks/{}", s.task)).await;
+    let added = task["points"].as_array().unwrap();
+    assert_eq!(added.len(), texts.len());
+    // The trap names a real point.
+    let last = added[11]["id"].as_u64().unwrap();
+    let trap = texts[2].replace("Étape 12", &format!("Étape {last}"));
+    let body = json!({ "text": trap, "review": false, "replaces": added[2]["id"] });
+    s.service.post(&points, body).await;
+
+    let task = s.service.get(&format!("/tasks/{}", s.task)).await;
+    for point in task["points"].as_array().unwrap() {
+        let id = point["id"].as_u64().unwrap().to_string();
+        for part in ["item", "section"] {
+            let read = json!({ "name": "task-points", part: id });
+            let read = lead.ok("read_document", read).await;
+            assert_eq!(read["text"], point["text"], "{part} {id}");
+        }
+    }
+    s.service.shutdown();
+}

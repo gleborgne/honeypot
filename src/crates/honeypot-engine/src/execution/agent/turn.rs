@@ -7,7 +7,7 @@ use std::time::Duration;
 use honeypot_core::{
     BackgroundCommandChanged, ExecutionEvent, HumanAnswer, MessageDelivery, PermissionDecision,
 };
-use honeypot_harness::{HarnessEvent, HarnessSession, LiveSettings, MidTurn};
+use honeypot_harness::{HarnessEvent, HarnessSession, LiveSettings, MidTurn, TokenUsage};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
@@ -607,7 +607,7 @@ impl Player<'_> {
                 self.reopen = true;
             }
             HarnessEvent::TurnStopped { unread } => return self.stopped(unread, true).await,
-            HarnessEvent::TurnCompleted { .. } => return self.completed(agent).await,
+            HarnessEvent::TurnCompleted { usage } => return self.completed(agent, usage).await,
             HarnessEvent::SignedOut { message } => {
                 if self.inbox.is_stop_asked() {
                     return self.stopped(0, true).await;
@@ -706,7 +706,11 @@ impl Player<'_> {
         }
     }
 
-    async fn completed(&mut self, agent: String) -> Result<Option<Turn>, EngineError> {
+    async fn completed(
+        &mut self,
+        agent: String,
+        usage: Option<TokenUsage>,
+    ) -> Result<Option<Turn>, EngineError> {
         if self.inbox.end_turn() || self.stopping.is_some() {
             return self.stopped(0, true).await;
         }
@@ -716,6 +720,7 @@ impl Player<'_> {
         ctx.append(ExecutionEvent::AgentTurnCompleted {
             step: run.step.clone(),
             agent,
+            usage: usage.and_then(TokenUsage::counted),
         })?;
         let news = if self.inbox.has_messages() {
             None

@@ -23,6 +23,8 @@ pub(crate) struct Question {
     pub prompt: String,
     /// Suggested answers.
     pub options: Vec<String>,
+    /// Files it should show and that nobody wrote.
+    pub missing: Vec<String>,
 }
 
 /// An `ask_human` of a parked agent: the agent process was stopped while it
@@ -51,6 +53,7 @@ impl ExecutionCtx {
             kind,
             prompt,
             options: Vec::new(),
+            missing: Vec::new(),
         };
         self.ask_human_as(step, None, question, slot).await
     }
@@ -68,6 +71,7 @@ impl ExecutionCtx {
             kind,
             prompt,
             options,
+            missing,
         } = question;
         let request = RequestId::new();
         let (tx, rx) = oneshot::channel();
@@ -88,6 +92,7 @@ impl ExecutionCtx {
             prompt,
             agent: agent.map(ToString::to_string),
             options,
+            missing,
         }) {
             lock(&self.pending).remove(&request);
             return Err(e);

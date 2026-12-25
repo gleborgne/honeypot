@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Harness, HarnessError, HarnessEvent, HarnessSession, LiveSettings, MidTurn, PermissionDecision,
-    SessionSpec, UserMessage,
+    SessionSpec, TokenUsage, UserMessage,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -80,6 +80,9 @@ pub struct FakeTurn {
     /// Messages of the turn reported as not read when it is interrupted.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unread: usize,
+    /// What the turn cost, reported at its end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TokenUsage>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
@@ -256,7 +259,7 @@ impl HarnessSession for FakeSession {
                 self.pending.extend(turn.events);
                 if !turn.hang {
                     self.pending
-                        .push_back(HarnessEvent::TurnCompleted { usage: None });
+                        .push_back(HarnessEvent::TurnCompleted { usage: turn.usage });
                 }
             }
             None => self.pending.push_back(HarnessEvent::Error {

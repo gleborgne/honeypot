@@ -19,7 +19,7 @@ use crate::session::{ContextUse, SessionSettings};
 use crate::{
     Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DocumentKind, ExecutionId, ExecutionStatus,
     GroupId, HarnessKind, ItemSpec, ItemStatus, LaunchEnd, Progress, ProjectId, RequestId, RunsOn,
-    StepId, StepState, TaskId,
+    StepId, StepState, TaskId, TokenUsage,
 };
 
 mod account;
@@ -397,6 +397,9 @@ pub enum ExecutionEvent {
         /// Answers the agent suggests.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         options: Vec<String>,
+        /// The files a gate shows that nobody wrote. The screens say so instead of showing nothing.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        missing: Vec<String>,
     },
     /// Human answer or verdict.
     HumanAnswered {
@@ -555,6 +558,9 @@ pub enum ExecutionEvent {
     AgentTurnCompleted {
         step: StepId,
         agent: String,
+        /// What this turn cost. Absent: the harness did not say, which is not zero.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<TokenUsage>,
     },
     /// The human stopped the running turn: the agent waits for a message. `waiting` are the
     /// messages it was sent but had not read, which wait again.

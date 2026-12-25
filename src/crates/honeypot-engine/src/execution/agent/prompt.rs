@@ -101,10 +101,15 @@ pub(super) fn build_prompt(
         }
         out.push('\n');
     }
-    if inputs.iter().any(|i| i == HUMAN_FEEDBACK_MD) && scope.artifacts.exists(HUMAN_FEEDBACK_MD) {
-        out.push_str(
-            "A human reviewed the previous attempt: address the feedback in human_feedback.md.\n\n",
-        );
+    if inputs.iter().any(|i| i == HUMAN_FEEDBACK_MD)
+        && let Ok(feedback) = scope.artifacts.read_to_string(HUMAN_FEEDBACK_MD)
+    {
+        // Their words too, not only the file: an agent does not always open its inputs.
+        out.push_str(&format!(
+            "A human reviewed the previous attempt: address the feedback in human_feedback.md, \
+             which says:\n\n{}\n\n",
+            feedback.trim()
+        ));
     }
     out.push_str(&ctx.hand_edits_prompt());
     if !outputs.is_empty() {

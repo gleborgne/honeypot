@@ -491,6 +491,7 @@ steps:
     allowed_agents: [dev]
     max_agents: 4
     input: plan.md
+    output: summary.md
   - id: review
     type: orchestration
     use: adversarial-review         # reusable sub-orchestration

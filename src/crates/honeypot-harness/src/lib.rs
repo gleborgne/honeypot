@@ -56,6 +56,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
+pub use honeypot_core::TokenUsage;
 use honeypot_core::models::HarnessModels;
 pub use honeypot_core::{
     BackgroundCommand, BackgroundKind, BackgroundStatus, ContextUse, LimitReport, McpServer,
@@ -231,6 +232,8 @@ pub enum HarnessEvent {
     OnlyForGood {
         tool: String,
     },
+    /// The agent waits again. `usage`: what this turn cost, never a running total. `None`: the
+    /// harness does not say.
     TurnCompleted {
         #[serde(default)]
         usage: Option<TokenUsage>,
@@ -282,16 +285,6 @@ pub enum HarnessEvent {
         #[serde(default)]
         code: Option<i32>,
     },
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TokenUsage {
-    /// Everything the model read, what came from a cache included.
-    pub input_tokens: u64,
-    pub output_tokens: u64,
-    /// The part of `input_tokens` read from a cache. `None`: the harness does not say.
-    #[serde(default)]
-    pub cached_input_tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

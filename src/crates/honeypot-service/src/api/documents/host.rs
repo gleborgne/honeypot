@@ -5,7 +5,7 @@ use crate::core::{Core, TaskRuntime, lock};
 use crate::error::{ApiError, ApiResult};
 use honeypot_core::projection::{TASK_POINTS, TaskState};
 use honeypot_core::{Actor, AgentRef, DocumentRecord, ItemRecord, ItemStatus, TaskEvent, TaskId};
-use honeypot_engine::documents::excerpt;
+use honeypot_engine::documents::{StoredDocument, excerpt};
 use honeypot_engine::tools::ToolError;
 use honeypot_engine::{
     DocumentBrief, DocumentCaller, DocumentHost, ItemKey, NewDocument, Published,
@@ -67,9 +67,9 @@ pub(crate) fn part(
             None => serde_json::to_value(briefs(state)),
             Some(name) => {
                 let name = name_of(name)?;
-                let (record, text) = current(runtime, state, &name)?;
-                let item = item.map(|id| record.item_id(id));
-                let found = excerpt(name, &record, &text, section, item)
+                let document = current(runtime, state, &name)?;
+                let item = item.map(|id| document.record.item_id(id));
+                let found = excerpt(name, &document, section, item)
                     .map_err(|e| ApiError::invalid("invalid_document", e.message))?;
                 serde_json::to_value(found)
             }
@@ -89,18 +89,25 @@ pub(crate) fn text(core: &Core, task: &TaskId, name: &str) -> ApiResult<(String,
 }
 
 /// A document as it is now, with its text. The points of the human read like one.
-fn current(
-    runtime: &TaskRuntime,
-    state: &TaskState,
-    name: &str,
-) -> ApiResult<(DocumentRecord, String)> {
+fn current(runtime: &TaskRuntime, state: &TaskState, name: &str) -> ApiResult<StoredDocument> {
     if name == TASK_POINTS
-        && let Some(points) = points(state)
+        && let Some((record, text)) = points(state)
     {
-        return Ok(points);
+        // What the human wrote may hold any heading: a point is found by its number.
+        let points = state.record.iter().flat_map(|task| &task.points);
+        let texts = points.map(|p| (p.item.id.clone(), p.text.clone()));
+        return Ok(StoredDocument {
+            record,
+            text,
+            item_texts: Some(texts.collect()),
+        });
     }
     let record = document(state, name)?;
-    Ok((record.clone(), text_of(runtime, name, record.version)?))
+    Ok(StoredDocument {
+        text: text_of(runtime, name, record.version)?,
+        record: record.clone(),
+        item_texts: None,
+    })
 }
 
 fn points(state: &TaskState) -> Option<(DocumentRecord, String)> {
@@ -127,7 +134,7 @@ impl DocumentHost for Host {
             .unwrap_or_default()
     }
 
-    fn read(&self, task: &TaskId, name: &str) -> Result<(DocumentRecord, String), ToolError> {
+    fn read(&self, task: &TaskId, name: &str) -> Result<StoredDocument, ToolError> {
         self.with(task, |_, runtime, state| {
             current(runtime, state, &name_of(name)?)
         })

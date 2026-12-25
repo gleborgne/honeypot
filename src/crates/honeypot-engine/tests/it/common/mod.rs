@@ -30,7 +30,8 @@ use honeypot_store::{DataLayout, TaskLayout};
 use tempfile::TempDir;
 use tokio::sync::broadcast;
 
-pub const TIMEOUT: Duration = Duration::from_secs(30);
+/// Only there to catch a hang: starting Git alone takes 0.4 s on some Windows machines, and a loaded one is slower still.
+pub const TIMEOUT: Duration = Duration::from_secs(90);
 
 // ---------------------------------------------------------------------------
 // Router harness

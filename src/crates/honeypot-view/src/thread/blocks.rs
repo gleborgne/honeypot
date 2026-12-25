@@ -1,5 +1,6 @@
 //! The thread of a task as blocks, oldest first.
 
+use honeypot_client::api::with_missing;
 use honeypot_client::board::{RunAgents, TaskThread};
 use honeypot_core::event::{Attachment, HumanAnswer, HumanRequestKind};
 use honeypot_core::projection::{ProposalResolution, ThreadItem};
@@ -225,11 +226,12 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                 ThreadItem::Question {
                     prompt,
                     ask,
+                    missing,
                     answer: Some(answer),
                     ..
                 } => Block::Answered {
                     id,
-                    prompt: request_text(*ask, prompt),
+                    prompt: with_missing(request_text(*ask, prompt), missing),
                     answer: answer_text(&answer.answer),
                     by: answer.by.clone(),
                     source: answer.source.as_ref().map(|s| s.quote.trim().to_owned()),
@@ -245,11 +247,12 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                     ask,
                     prompt,
                     options,
+                    missing,
                     ..
                 } => Block::Ask {
                     id,
                     request: request.clone(),
-                    prompt: request_text(*ask, prompt),
+                    prompt: with_missing(request_text(*ask, prompt), missing),
                     options: options.clone(),
                     from: agent.as_ref().map(|agent| AgentRef {
                         execution: execution.clone(),

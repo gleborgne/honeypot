@@ -154,6 +154,9 @@ pub struct ApiPending {
     pub prompt: Option<String>,
     #[serde(default)]
     pub options: Vec<String>,
+    /// Files a gate shows and nobody wrote (older services: never said).
+    #[serde(default)]
+    pub missing: Vec<String>,
     #[serde(default)]
     pub agent: Option<String>,
     #[serde(default)]

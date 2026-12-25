@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     HarnessError, HarnessEvent, HarnessSession, LiveSettings, MidTurn, PermissionDecision,
-    SessionSpec, UserMessage,
+    SessionSpec, TokenUsage, UserMessage,
 };
 
 /// What a Claude process gets to exit after the end of its stdin, before it is killed. It may
@@ -61,6 +61,34 @@ pub(super) struct ClaudeSession {
     /// Messages sent during the current turn.
     mid_turn_sends: u64,
     held: Option<Held>,
+    spent: Spent,
+}
+
+/// What the current turn cost so far. Claude counts each of its own turns apart, and several of
+/// them may make one of ours (see [`Held`]).
+#[derive(Debug, Clone, Copy, Default)]
+enum Spent {
+    #[default]
+    Nothing,
+    Tokens(TokenUsage),
+    /// One of Claude's turns came without figures: a sum without it would be wrong.
+    Unknown,
+}
+
+impl Spent {
+    /// Adds a turn of Claude, and gives the cost since the last [`HarnessSession::send`] to an
+    /// idle session.
+    fn add(&mut self, usage: Option<TokenUsage>) -> Option<TokenUsage> {
+        *self = match (*self, usage) {
+            (Self::Nothing, Some(usage)) => Self::Tokens(usage),
+            (Self::Tokens(before), Some(usage)) => Self::Tokens(before.plus(usage)),
+            (Self::Unknown, _) | (_, None) => Self::Unknown,
+        };
+        match self {
+            Self::Tokens(usage) => usage.counted(),
+            _ => None,
+        }
+    }
 }
 
 /// A turn end which may not be the last one: a message sent during the turn may start another
@@ -150,6 +178,7 @@ impl ClaudeSession {
             heard: false,
             mid_turn_sends: 0,
             held: None,
+            spent: Spent::Nothing,
         })
     }
 
@@ -310,6 +339,7 @@ impl HarnessSession for ClaudeSession {
         self.sent += 1;
         if self.idle {
             self.mid_turn_sends = 0;
+            self.spent = Spent::Nothing;
         } else {
             self.mid_turn_sends += 1;
         }
@@ -369,7 +399,10 @@ impl HarnessSession for ClaudeSession {
             let commands = self.parser.background().len();
             let events = self.parser.parse_line(&line);
             self.on_background_change(commands);
-            for event in events {
+            for mut event in events {
+                if let HarnessEvent::TurnCompleted { usage } = &mut event {
+                    *usage = self.spent.add(*usage);
+                }
                 self.heard |= matches!(
                     event,
                     HarnessEvent::Message { .. }

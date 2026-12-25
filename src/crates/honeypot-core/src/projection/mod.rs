@@ -24,6 +24,7 @@ mod task_point;
 mod task_sending;
 mod task_versions;
 mod thread;
+mod tokens;
 mod tracking;
 mod transcript;
 
@@ -57,6 +58,7 @@ pub use task_sending::OpenSending;
 pub use thread::{
     ProposalResolution, QuestionAnswer, ThreadEntry, ThreadItem, run_thread, task_thread,
 };
+pub use tokens::{TokenTotal, Tokens};
 pub use tracking::{Tracking, tells_progress};
 pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
 

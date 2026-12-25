@@ -33,6 +33,7 @@ fn turn_ends(agent: &str) -> ExecutionEvent {
     ExecutionEvent::AgentTurnCompleted {
         step: "build".into(),
         agent: agent.to_owned(),
+        usage: None,
     }
 }
 
@@ -64,6 +65,7 @@ fn asks(request: &str) -> ExecutionEvent {
         prompt: "Which one?".into(),
         agent: Some("dev-2".into()),
         options: vec!["A".into(), "B".into()],
+        missing: Vec::new(),
     }
 }
 

@@ -53,9 +53,12 @@ pub struct ProposeTaskResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WriteArtifactResponse {
     pub ok: bool,
-    /// The document of the task it became (Markdown artifacts).
+    /// The document of the task it became (Markdown and prose).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document: Option<PublishedDocument>,
+    /// Under which name, when it is not the one the agent gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// Why it did not become one. The artifact itself is written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,

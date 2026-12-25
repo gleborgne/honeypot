@@ -3,6 +3,7 @@ use honeypot_client::board::BoardClient;
 use honeypot_client::board::TaskThread;
 use honeypot_client::mock::MockClient;
 use honeypot_client::mock::board::BIG_TASK;
+use honeypot_core::projection::ThreadItem;
 use honeypot_core::{AgentRef, ExecutionId, ItemStatus, TaskId, TaskUpdateKind};
 
 fn big() -> (MockClient, TaskId) {
@@ -85,6 +86,26 @@ fn the_thread_opens_with_the_creation_and_ends_with_the_question() {
     assert_eq!(held, None);
     let empty = blocks(&thread, &runs, now);
     assert!(matches!(&empty[0], Block::Event { .. }));
+}
+
+#[test]
+fn a_question_names_the_reports_nobody_wrote() {
+    let (mock, task) = big();
+    let runs = mock.task_agents(&task).unwrap();
+    let mut thread = mock.thread(&task).unwrap();
+    for item in &mut thread.entries {
+        if let ThreadItem::Question { missing, .. } = &mut item.item {
+            *missing = vec!["summary.md".into()];
+        }
+    }
+    let ask = blocks(&thread, &runs, Timestamp::now())
+        .into_iter()
+        .find_map(|b| match b {
+            Block::Ask { prompt, .. } => Some(prompt),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(ask.matches("summary.md").count(), 1, "{ask}");
 }
 
 #[test]

@@ -6,6 +6,7 @@
 //! the index and the rules in their prompt, the reminder at the end of their turn, the excerpts
 //! they read, and the Markdown artifacts published by themselves.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -18,8 +19,11 @@ use serde::{Deserialize, Serialize};
 use crate::execution::ctx::{ExecutionCtx, Scope};
 use crate::tools::{AgentId, ToolError};
 
-/// Longest text `read_document` returns at once.
-const MAX_READ_CHARS: usize = 30_000;
+mod reading;
+
+use reading::{describe, document_text};
+pub use reading::{excerpt, item_section};
+
 /// Longest document accepted.
 pub const MAX_DOCUMENT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_NAME: usize = 64;
@@ -149,13 +153,22 @@ impl ItemBrief {
     }
 }
 
+/// The last version of a document: what the journal says about it, and its text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredDocument {
+    pub record: DocumentRecord,
+    pub text: String,
+    /// The text of each item by id, when it is kept apart (the points of the human). `None`:
+    /// the headings of the text say where the items are.
+    pub item_texts: Option<BTreeMap<String, String>>,
+}
+
 /// Stores the documents of the tasks and enforces who may do what. Implemented by the service,
 /// injected with [`crate::Engine::set_document_host`].
 pub trait DocumentHost: Send + Sync {
     fn list(&self, task: &TaskId) -> Vec<DocumentBrief>;
 
-    /// The last version: what the journal says about it, and its text.
-    fn read(&self, task: &TaskId, name: &str) -> Result<(DocumentRecord, String), ToolError>;
+    fn read(&self, task: &TaskId, name: &str) -> Result<StoredDocument, ToolError>;
 
     fn publish(&self, by: &DocumentCaller, new: NewDocument) -> Result<Published, ToolError>;
 
@@ -207,157 +220,6 @@ pub fn document_name(raw: &str) -> Result<String, ToolError> {
         )));
     }
     Ok(name.to_owned())
-}
-
-// ---------------------------------------------------------------------------
-// Reading Markdown
-// ---------------------------------------------------------------------------
-
-/// Headings outside code blocks: (byte offset, level, title).
-fn headings(text: &str) -> Vec<(usize, usize, &str)> {
-    let mut out = Vec::new();
-    let (mut offset, mut fenced) = (0, false);
-    for line in text.split_inclusive('\n') {
-        let trimmed = line.trim();
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fenced = !fenced;
-        } else if !fenced {
-            let level = line.bytes().take_while(|b| *b == b'#').count();
-            if (1..=6).contains(&level) && line[level..].starts_with([' ', '\t']) {
-                let title = line[level..].trim().trim_end_matches('#').trim_end();
-                out.push((offset, level, title));
-            }
-        }
-        offset += line.len();
-    }
-    out
-}
-
-/// The section whose title matches, with its sub-sections.
-fn section(text: &str, matches: impl Fn(&str) -> bool) -> Option<&str> {
-    let all = headings(text);
-    let ix = all.iter().position(|(_, _, title)| matches(title))?;
-    let (start, level, _) = all[ix];
-    let end = all[ix + 1..]
-        .iter()
-        .find(|(_, l, _)| *l <= level)
-        .map_or(text.len(), |(offset, _, _)| *offset);
-    Some(text[start..end].trim_end())
-}
-
-/// The section about an item: its id is a word of the heading (`### F1 — Slow query`).
-pub fn item_section<'a>(text: &'a str, item: &str) -> Option<&'a str> {
-    section(text, |title| {
-        title
-            .split(|c: char| !(c.is_alphanumeric() || matches!(c, '-' | '_' | '.')))
-            .map(|word| word.trim_matches('.'))
-            .any(|word| word.eq_ignore_ascii_case(item))
-    })
-}
-
-fn named_section<'a>(text: &'a str, name: &str) -> Option<&'a str> {
-    let name = name.trim().trim_start_matches('#').trim();
-    section(text, |title| title.eq_ignore_ascii_case(name)).or_else(|| {
-        let name = name.to_lowercase();
-        section(text, |title| title.to_lowercase().contains(&name))
-    })
-}
-
-fn head(text: &str, chars: usize) -> &str {
-    text.char_indices()
-        .nth(chars)
-        .map_or(text, |(end, _)| &text[..end])
-}
-
-/// The part of a document an agent asked for.
-pub fn excerpt(
-    name: String,
-    record: &DocumentRecord,
-    text: &str,
-    part: Option<&str>,
-    item: Option<&str>,
-) -> Result<DocumentExcerpt, ToolError> {
-    let titles = || -> Vec<String> {
-        headings(text)
-            .into_iter()
-            .map(|(_, level, title)| format!("{} {title}", "#".repeat(level)))
-            .collect()
-    };
-    let mut out = DocumentExcerpt {
-        name,
-        title: record.title.clone(),
-        version: record.version,
-        text: String::new(),
-        headings: Vec::new(),
-        items: Vec::new(),
-    };
-    let body = if let Some(id) = item {
-        let found = record
-            .items
-            .iter()
-            .find(|i| i.id.eq_ignore_ascii_case(id.trim()))
-            .ok_or_else(|| {
-                let ids: Vec<&str> = record.items.iter().map(|i| i.id.as_str()).collect();
-                ToolError::not_found(format!("item {id:?}; its items: {}", ids.join(", ")))
-            })?;
-        out.items.push(ItemBrief::new(found, true));
-        item_section(text, &found.id).unwrap_or_default()
-    } else if let Some(part) = part {
-        named_section(text, part).ok_or_else(|| {
-            ToolError::not_found(format!(
-                "section {part:?}; its headings:\n{}",
-                titles().join("\n")
-            ))
-        })?
-    } else {
-        out.items = record
-            .items
-            .iter()
-            .map(|i| ItemBrief::new(i, false))
-            .collect();
-        text
-    };
-    let kept = head(body, MAX_READ_CHARS);
-    out.text = kept.to_owned();
-    if kept.len() < body.len() {
-        out.headings = titles();
-        out.text.push_str(
-            "\n\n[Cut here: too long. Read the rest with `section`, using a heading of the list.]",
-        );
-    }
-    Ok(out)
-}
-
-/// Title, summary and kind of a Markdown artifact nobody described.
-fn describe(name: &str, text: &str) -> (String, String, DocumentKind) {
-    let title = headings(text)
-        .first()
-        .map(|(_, _, title)| (*title).to_owned())
-        .filter(|title| !title.is_empty())
-        .unwrap_or_else(|| name.trim_end_matches(".md").to_owned());
-    let paragraph: Vec<&str> = text
-        .lines()
-        .map(str::trim)
-        .skip_while(|l| l.is_empty() || l.starts_with(['#', '-', '*', '|', '>', '`', '<']))
-        .take_while(|l| !l.is_empty())
-        .collect();
-    let paragraph = paragraph.join(" ");
-    let mut summary = head(&paragraph, MAX_SUMMARY_CHARS).to_owned();
-    if summary.len() < paragraph.len() {
-        summary.push('…');
-    }
-    let lower = name.to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
-    let kind = if has(&["plan"]) {
-        DocumentKind::Plan
-    } else if has(&["audit", "review", "findings"]) {
-        DocumentKind::Audit
-    } else if has(&["report", "summary", "result"]) {
-        DocumentKind::Report
-    } else {
-        DocumentKind::Other
-    };
-    (title, summary, kind)
 }
 
 // ---------------------------------------------------------------------------
@@ -464,8 +326,8 @@ impl ExecutionCtx {
         out
     }
 
-    /// Publishes a Markdown artifact as a document of the task. `None`: it is not one, or
-    /// there is nothing to publish to.
+    /// Publishes an artifact the human can read as a document of the task; the error says why
+    /// it is not one. `None`: there is nothing to publish to.
     pub(crate) fn publish_artifact(
         &self,
         agent: &AgentId,
@@ -474,10 +336,10 @@ impl ExecutionCtx {
         content: &[u8],
     ) -> Option<Result<Published, ToolError>> {
         let host = self.services.document_host()?;
-        if !name.ends_with(".md") {
-            return None;
-        }
-        let text = std::str::from_utf8(content).ok()?;
+        let text = match document_text(name, content) {
+            Ok(text) => text,
+            Err(why) => return Some(Err(ToolError::invalid(why))),
+        };
         let (title, summary, kind) = describe(name, text);
         let new = NewDocument {
             name: scope.artifacts.journal_name(name),
@@ -621,10 +483,6 @@ pub(crate) fn read_own_file(
 mod tests {
     use super::*;
 
-    const AUDIT: &str = "# Audit of the API\n\nTwo problems\nwere found.\n\n## Findings\n\n\
-                         ### F1 — Slow query\n\nAn index is missing.\n\n```sh\n# not a heading\n```\n\n\
-                         ### F10: Big images\n\nCompress them.\n\n## Method\n\nReading.\n";
-
     #[test]
     fn names_are_safe_files() {
         for (raw, name) in [
@@ -647,30 +505,5 @@ mod tests {
         assert_eq!(key.to_string(), "audit#F1");
         assert!("F1".parse::<ItemKey>().is_err());
         assert!("audit#".parse::<ItemKey>().is_err());
-    }
-
-    #[test]
-    fn sections_stop_at_the_next_heading_of_their_level() {
-        let f1 = item_section(AUDIT, "f1").unwrap();
-        assert!(f1.starts_with("### F1"), "{f1}");
-        assert!(
-            f1.contains("# not a heading") && !f1.contains("F10"),
-            "{f1}"
-        );
-        assert!(item_section(AUDIT, "F2").is_none());
-        let findings = named_section(AUDIT, "## Findings").unwrap();
-        assert!(findings.contains("F10") && !findings.contains("Method"));
-        assert!(named_section(AUDIT, "meth").unwrap().contains("Reading."));
-    }
-
-    #[test]
-    fn artifacts_describe_themselves() {
-        let (title, summary, kind) = describe("audit.md", AUDIT);
-        assert_eq!(title, "Audit of the API");
-        assert_eq!(summary, "Two problems were found.");
-        assert_eq!(kind, DocumentKind::Audit);
-        let (title, summary, kind) = describe("plan.md", "1. Print hello");
-        assert_eq!((title.as_str(), kind), ("plan", DocumentKind::Plan));
-        assert_eq!(summary, "1. Print hello");
     }
 }

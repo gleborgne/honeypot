@@ -9,7 +9,8 @@ use honeypot_i18n::translate;
 
 use crate::artifacts::HUMAN_FEEDBACK_MD;
 
-use crate::execution::ctx::{ExecutionCtx, Scope};
+use crate::execution::agent::adopt_bare;
+use crate::execution::ctx::{ExecutionCtx, Question, Scope};
 
 use super::{Halt, StepOutcome, StepResult};
 
@@ -29,15 +30,21 @@ pub(super) async fn gate_step(
 ) -> StepResult {
     let names: Vec<&str> = gate.show.iter().collect();
     ctx.materialize(scope, names.iter().copied())?;
-    let listing = if names.is_empty() {
+    for name in &names {
+        adopt_bare(ctx, scope, id, name)?;
+    }
+    let (written, missing): (Vec<&str>, Vec<&str>) =
+        names.iter().partition(|n| scope.artifacts.exists(n));
+    let listing = if written.is_empty() {
         "-".to_owned()
     } else {
-        names
+        written
             .iter()
             .map(|n| scope.artifacts.path(n).display().to_string())
             .collect::<Vec<_>>()
             .join(", ")
     };
+    let missing: Vec<String> = missing.into_iter().map(str::to_owned).collect();
     let (kind, key) = match gate.kind {
         GateKind::Review => (HumanRequestKind::Review, "engine.human.review"),
         GateKind::Question => (HumanRequestKind::Question, "engine.human.question"),
@@ -46,8 +53,14 @@ pub(super) async fn gate_step(
     loop {
         ctx.set_step(id, StepState::WaitingHuman, None)?;
         ctx.wait_at_gate(id).map_err(Halt::Fatal)?;
+        let question = Question {
+            kind,
+            prompt: prompt.clone(),
+            options: Vec::new(),
+            missing: missing.clone(),
+        };
         let answer = ctx
-            .ask_human(id, kind, prompt.clone(), None)
+            .ask_human_as(id, None, question, None)
             .await
             .map_err(Halt::Fatal)?;
         match answer {
