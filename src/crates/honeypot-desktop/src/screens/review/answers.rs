@@ -13,16 +13,14 @@ use crate::screens::points;
 use honeypot_client::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_view::hand_edits::asks_corrections;
+use honeypot_view::review::pending;
 use honeypot_view::viewmodel;
 
-/// The pending diff-review decision of a task, which the buttons answer.
+/// The request that the buttons answer: the one of the review on the screen.
 pub(super) fn pending_request(shell: &Shell, task: &TaskId) -> Option<RequestId> {
-    shell
-        .store
-        .inbox
-        .iter()
-        .find(|d| &d.task == task && matches!(d.body, DecisionBody::DiffReview { .. }))
-        .map(|d| d.id.clone())
+    let review = shell.review.review.as_deref();
+    let review = review.filter(|review| &review.task == task)?;
+    pending(&shell.store.inbox, review)
 }
 
 /// The human is about to ask for corrections: what becomes of their edits may differ.

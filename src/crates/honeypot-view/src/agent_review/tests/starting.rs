@@ -108,18 +108,26 @@ fn the_window_says_what_is_read_and_what_it_costs() {
     assert_eq!(chosen, ["Claude, Sonnet"]);
 }
 
-/// The last batch is the whole task: nothing to choose.
+/// What starts is what the window shows, also when the last batch picked before is gone.
 #[test]
-fn one_batch_is_one_scope() {
+fn the_scope_that_starts_is_the_one_shown() {
     let mut shown = Shown::new("agent-review-ask");
-    shown.offer.files.last_batch = Some(shown.offer.files.all);
     let form = AskForm {
         scope: ReviewScope::LastBatch,
         ..AskForm::default()
     };
+    // As many files as the whole task, and other changes in them.
+    shown.offer.files.last_batch = Some(shown.offer.files.all);
+    let window = ask(&shown.task, &shown.offer, &form);
+    assert_eq!(window.scopes.len(), 2);
+    assert!(window.scopes[1].chosen);
+    assert_eq!(window.form, form);
+
+    shown.offer.files.last_batch = None;
     let window = ask(&shown.task, &shown.offer, &form);
     assert_eq!(window.scopes.len(), 1);
     assert!(window.scopes[0].chosen);
+    assert_eq!(window.form.scope, ReviewScope::All);
 }
 
 #[test]
@@ -151,11 +159,19 @@ fn the_box_of_the_launch_says_who_and_how_much() -> ClientResult<()> {
     let ticked = at_launch(option.as_ref(), Some(true)).unwrap();
     assert!(ticked.ticked && ticked.cost.is_some());
 
-    // Nobody can review: the box says so and stays empty.
+    // What leaves is what the box shows, touched or not.
     let mut option = option.unwrap();
+    assert_eq!(launch_answer(Some(&option), None), Some(false));
+    option.on = true;
+    assert_eq!(launch_answer(Some(&option), None), Some(true));
+    assert_eq!(launch_answer(Some(&option), Some(false)), Some(false));
+    assert_eq!(launch_answer(None, Some(true)), None);
+
+    // Nobody can review: the box says so and stays empty.
     option.who.reviewer = None;
     let nobody = at_launch(Some(&option), Some(true)).unwrap();
     assert!(!nobody.ticked && nobody.problem.is_some());
+    assert_eq!(launch_answer(Some(&option), Some(true)), None);
     assert_eq!(at_launch(None, Some(true)), None);
     Ok(())
 }

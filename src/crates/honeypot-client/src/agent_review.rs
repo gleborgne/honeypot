@@ -145,17 +145,23 @@ pub trait AgentReviewClient {
         let _ = (model, scope);
         Err(ClientError::NotFound(task.to_string()))
     }
-    fn stop_agent_review(&self, task: &TaskId) -> ClientResult<AgentReview> {
+    /// `review`: the run of the review that was on the screen. Another one took its place: refused
+    /// (`review_changed`).
+    fn stop_agent_review(&self, task: &TaskId, review: &ExecutionId) -> ClientResult<AgentReview> {
+        let _ = review;
         Err(ClientError::NotFound(task.to_string()))
     }
-    /// Refused when a decision was already made on one of `remarks` (`remarks_handled`).
+    /// Refused when a decision was already made on one of `remarks` (`remarks_handled`), and when
+    /// `review`, the run of the review that was on the screen, is no longer the one of the task
+    /// (`review_changed`): the same numbers would be other remarks.
     fn decide_remarks(
         &self,
         task: &TaskId,
+        review: &ExecutionId,
         remarks: &[u32],
         action: &RemarkAction,
     ) -> ClientResult<RemarksDecided> {
-        let _ = (remarks, action);
+        let _ = (review, remarks, action);
         Err(ClientError::NotFound(task.to_string()))
     }
 }
@@ -228,17 +234,20 @@ impl AgentReviewClient for HttpClient {
         read(&self.send(Method::POST, &path_of(task), Some(&body))?)
     }
 
-    fn stop_agent_review(&self, task: &TaskId) -> ClientResult<AgentReview> {
-        read(&self.send(Method::DELETE, &path_of(task), None)?)
+    fn stop_agent_review(&self, task: &TaskId, review: &ExecutionId) -> ClientResult<AgentReview> {
+        let path = format!("{}?review={}", path_of(task), segment(review.as_str()));
+        read(&self.send(Method::DELETE, &path, None)?)
     }
 
     fn decide_remarks(
         &self,
         task: &TaskId,
+        review: &ExecutionId,
         remarks: &[u32],
         action: &RemarkAction,
     ) -> ClientResult<RemarksDecided> {
         let mut body: Json = json!(action);
+        body["review"] = json!(review);
         body["ids"] = json!(remarks);
         let path = format!("{}/remarks", path_of(task));
         read(&self.send(Method::POST, &path, Some(&body))?)
@@ -327,17 +336,19 @@ impl AgentReviewClient for CachedClient {
         self.wrote(self.inner().start_agent_review(task, model, scope))
     }
 
-    fn stop_agent_review(&self, task: &TaskId) -> ClientResult<AgentReview> {
-        self.wrote(self.inner().stop_agent_review(task))
+    fn stop_agent_review(&self, task: &TaskId, review: &ExecutionId) -> ClientResult<AgentReview> {
+        self.wrote(self.inner().stop_agent_review(task, review))
     }
 
     fn decide_remarks(
         &self,
         task: &TaskId,
+        review: &ExecutionId,
         remarks: &[u32],
         action: &RemarkAction,
     ) -> ClientResult<RemarksDecided> {
-        self.wrote(self.inner().decide_remarks(task, remarks, action))
+        let decided = self.inner().decide_remarks(task, review, remarks, action);
+        self.wrote(decided)
     }
 }
 

@@ -7,10 +7,9 @@ use honeypot_core::{NoteLines, NoteSide, TaskId};
 use super::guided;
 use crate::app::{Route, Shell};
 use crate::screens::points;
-use honeypot_client::DiffData;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::agent_review::{self, RemarkTarget};
-use honeypot_view::review_places::{Anchor, Version, file_path};
+use honeypot_view::review_places::{Anchor, Lost, Version, named_file};
 use honeypot_view::review_selection::Selection;
 
 /// Lines seen above the one of the remark.
@@ -65,30 +64,18 @@ pub(super) fn follow(shell: &mut Shell, window: &Window, cx: &mut Context<Shell>
         }
         Some((_, RemarkTarget::Code { repo, path, line })) => {
             shell.review.remark.criterion = None;
-            if !show_line(shell, repo.as_deref(), &path, line, window, cx)
-                && let Some(task) = review
-            {
-                say_gone(task, &path, window, cx);
+            let shown = show_line(shell, repo.as_deref(), &path, line, window, cx);
+            if let (Err(why), Some(task)) = (shown, review) {
+                say_lost(task, why, &path, window, cx);
             }
         }
         None => {}
     }
 }
 
-/// The name of this file in the changes. The reviewer may leave its repository out, or name it
-/// from the folder that holds them all.
-fn named(diff: &DiffData, repo: Option<&str>, path: &str) -> Option<String> {
-    let whole = repo.map_or_else(|| path.to_owned(), |repo| format!("{repo}/{path}"));
-    let mut files = diff.files.iter();
-    let exact = files.clone().find(|file| file_path(file) == whole);
-    exact
-        .or_else(|| files.find(|file| file.path == path))
-        .map(file_path)
-}
-
 /// The page is being drawn: said right after.
-fn say_gone(task: TaskId, path: &str, window: &Window, cx: &mut Context<Shell>) {
-    let words = agent_review::place_gone(path);
+fn say_lost(task: TaskId, why: Lost, path: &str, window: &Window, cx: &mut Context<Shell>) {
+    let words = agent_review::place_lost(why, path);
     let shell = cx.entity().downgrade();
     window.defer(cx, move |window, cx| {
         let _ = shell.update(cx, |shell, cx| {
@@ -97,7 +84,6 @@ fn say_gone(task: TaskId, path: &str, window: &Window, cx: &mut Context<Shell>) 
     });
 }
 
-/// `false`: this file is not in the changes.
 fn show_line(
     shell: &mut Shell,
     repo: Option<&str>,
@@ -105,13 +91,11 @@ fn show_line(
     line: Option<u32>,
     window: &Window,
     cx: &mut Context<Shell>,
-) -> bool {
+) -> Result<(), Lost> {
     let split = shell.review.changes.is_split(window);
     let split = guided::whole(shell, split, window);
     let view = &shell.review.changes;
-    let Some(path) = named(view.all().diff(), repo, path) else {
-        return false;
-    };
+    let path = named_file(view.all().diff(), repo, path)?;
     let lines = line.map(|n| NoteLines {
         side: NoteSide::New,
         start: n,
@@ -130,10 +114,10 @@ fn show_line(
         true => of_line,
         false => Anchor { path, lines: None },
     };
-    shell.review.go_to(&anchor, "", split, cx);
+    shell.review.go_to(&anchor, None, split, cx);
     let view = &mut shell.review.changes;
     let Some(flat) = view.shown().flat_line(&anchor) else {
-        return true;
+        return Ok(());
     };
     if anchor.lines.is_some() {
         view.selection = Selection::first(view.shown(), flat, split.then_some(Version::New));
@@ -142,7 +126,7 @@ fn show_line(
         }
     }
     cx.notify();
-    true
+    Ok(())
 }
 
 /// The row of a criterion, from 1: it stands out when a remark opened it.

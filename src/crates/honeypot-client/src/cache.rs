@@ -189,6 +189,10 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
 struct Entry {
     /// Generation of the snapshot when the fetch started.
     generation: u64,
+    /// Which read brought it: [`State::asks`] when it started. One that started before never
+    /// takes its place, whichever ends first.
+    asked: u64,
+    /// For its age only.
     fetched: Instant,
     value: ClientResult<Value>,
 }
@@ -197,6 +201,8 @@ struct Entry {
 struct State {
     /// Bumped by every service event and every write: older entries are stale.
     generation: u64,
+    /// The reads started so far.
+    asked: u64,
     entries: HashMap<Key, Entry>,
     queued: HashSet<Key>,
     queue: VecDeque<Key>,

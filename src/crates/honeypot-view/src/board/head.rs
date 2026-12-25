@@ -124,9 +124,12 @@ pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
             alert: read.mood == Mood::Alert,
         };
     }
+    let failed = over
+        .then(|| agent_review::failed_after(&row.task))
+        .flatten();
     let (title, beside, added) = match (&measure, stands) {
         (_, Some(asks)) if is_held_by_you(row) => state(asks, stopped(row, scene)),
-        (_, Some(stands)) if over || ended => state(upper_first(&stands), None),
+        (_, Some(stands)) if over || ended => state(upper_first(&stands), failed.clone()),
         // In a queue, on pause, out of quota: that comes before the count.
         _ if row.group != Group::Moving && at_work(&row.task) == 0 => {
             let say = sentence(row, scene);
@@ -149,7 +152,7 @@ pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
         measure,
         beside,
         added,
-        alert: false,
+        alert: failed.is_some(),
     }
 }
 

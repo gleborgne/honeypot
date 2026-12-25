@@ -8,8 +8,9 @@ use honeypot_core::agent_review::AgentReview;
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
+use super::opinion::reviewer_words;
 use super::standing::{head, worker};
-use super::{AskButton, ReviewPane, ask_button, failed, in_guided_review, is_reviewing};
+use super::{AskButton, ReviewPane, ask_button, current, failed, is_fresh, is_reviewing};
 use super::{review_pane, span, stop_label};
 
 /// What the page of the task says of the review.
@@ -36,7 +37,13 @@ pub fn review_entry(
 ) -> Option<ReviewEntry> {
     let pane = review_pane(task, gate, None, None, now);
     let opinion = match pane {
-        Some(ReviewPane::Opinion(_)) => in_guided_review(task).map(|words| words.text),
+        Some(ReviewPane::Opinion(_)) => current(task).and_then(|review| {
+            let words = reviewer_words(review)?.text;
+            Some(match is_fresh(review, gate) {
+                true => words,
+                false => format!("{words} {}", tr("ui.agent_review.before")),
+            })
+        }),
         _ => None,
     };
     let entry = ReviewEntry {

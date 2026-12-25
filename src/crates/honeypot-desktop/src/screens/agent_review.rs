@@ -12,7 +12,7 @@ mod opinion;
 use std::collections::HashMap;
 
 use gpui_kit::*;
-use honeypot_core::{RequestId, TaskId};
+use honeypot_core::{ExecutionId, RequestId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::screens::menu_keys::MenuFocus;
@@ -24,7 +24,7 @@ use honeypot_ui::i18n::tr;
 use honeypot_view::agent_review::{self as model, AskForm, ReviewPane, Ticks};
 
 pub use ask::head_buttons;
-pub use at_launch::option as launch_option;
+pub use at_launch::{answer as launch_answer, option as launch_option};
 pub use cards::{frame, head, running, side_by_side};
 pub use demo::demo;
 pub use opinion::{card as opinion_card, in_review, review_card};
@@ -42,12 +42,18 @@ enum Act {
 struct Kept {
     form: AskForm,
     ticks: Option<Ticks>,
-    /// Why the ticked remarks are set aside, being written.
-    reason: Option<Field>,
+    /// Why the ticked remarks of a review are set aside, being written.
+    reason: Option<Reason>,
     /// The conversation shows, in place of the report and the review.
     talk: bool,
     busy: Option<Act>,
     failed: Option<(Act, SharedString)>,
+}
+
+/// Another review does not take it over: it was written about the remarks of this one.
+struct Reason {
+    review: ExecutionId,
+    field: Field,
 }
 
 pub struct AgentReviews {
@@ -82,12 +88,16 @@ impl AgentReviews {
 /// A field keeps its hint from its creation: another language makes it again, with its words.
 pub fn rebuild_reasons(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let kept = shell.agent_review.kept.iter();
-    let written: Vec<(TaskId, String)> = kept
-        .filter_map(|(task, kept)| Some((task.clone(), kept.reason.as_ref()?.text(cx))))
+    let written: Vec<_> = kept
+        .filter_map(|(task, kept)| {
+            let reason = kept.reason.as_ref()?;
+            let text = reason.field.text(cx);
+            Some((task.clone(), reason.review.clone(), text))
+        })
         .collect();
-    for (task, text) in written {
-        let field = opinion::reason_field(shell, &task, &text, window, cx);
-        shell.agent_review.of_mut(&task).reason = field;
+    for (task, review, text) in written {
+        let reason = opinion::reason_field(shell, &task, &review, &text, window, cx);
+        shell.agent_review.of_mut(&task).reason = reason;
     }
 }
 

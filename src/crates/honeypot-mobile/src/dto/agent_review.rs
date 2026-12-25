@@ -210,7 +210,7 @@ pub struct RemarkStays {
 }
 
 /// `GET /api/tasks/{id}/review/code/{remark}`: the changes of the file a remark is about. 409
-/// `place_gone`: they no longer hold it.
+/// `place_gone`: they no longer hold it, or several repositories do.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct RemarkCodeView {

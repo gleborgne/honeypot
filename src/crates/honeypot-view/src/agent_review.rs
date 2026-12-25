@@ -7,8 +7,8 @@
 
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody};
-use honeypot_core::RequestId;
 use honeypot_core::agent_review::{AgentReview, AgentReviewState};
+use honeypot_core::{ExecutionStatus, RequestId};
 use honeypot_i18n::{tr, trf};
 use jiff::Timestamp;
 
@@ -25,18 +25,19 @@ mod standing;
 mod tests;
 
 pub use asking::{Ask, AskButton, AskForm, ModelChoice, ScopeChoice, ask, ask_button};
-pub use at_launch::{AtLaunch, at_launch};
-pub(crate) use opinion::in_guided_review;
+pub use at_launch::{AtLaunch, at_launch, launch_answer};
 pub use opinion::{
-    Opinion, ReviewPane, Running, decided_words, failed, opinion, review_pane, running, stop_label,
+    FailedCriterion, Opinion, ReviewPane, Running, decided_words, failed, opinion, review_pane,
+    running, stop_label,
 };
+pub(crate) use opinion::{in_guided_review, stands_against};
 pub use phone::{ReviewEntry, TickWords, review_entry, review_time, running_bar, tick_words};
 pub use remarks::{
     BecameOf, DismissRemarks, RemarkActions, RemarkLink, RemarkRow, RemarkTarget, Ticks,
-    dismiss_form, place_gone,
+    dismiss_form, place_lost, replaced,
 };
 pub use standing::{Standing, notice, phrase, standing};
-pub(crate) use standing::{head, is_reviewing, told};
+pub(crate) use standing::{failed_after, head, is_reviewing, told};
 
 /// "Reviewer": the name of the agent that reviews, everywhere.
 pub fn reviewer() -> String {
@@ -69,6 +70,18 @@ pub(crate) fn is_fresh(review: &AgentReview, gate: Option<&RequestId>) -> bool {
         (None, None) => true,
         _ => false,
     }
+}
+
+/// The review read the work the human has before them now: the one their gate waits on or, for a
+/// run that ended well without a gate, the last run of the task. Nothing else shows the review of
+/// that one: its summary, or why it failed.
+pub(crate) fn is_of_now(task: &BoardTask, review: &AgentReview, gate: Option<&RequestId>) -> bool {
+    let last = || {
+        let run = task.latest_execution.as_ref();
+        run.is_none_or(|run| *run == review.reviewed)
+    };
+    let ended = task.status == Some(ExecutionStatus::Succeeded);
+    is_fresh(review, gate) && (gate.is_some() || ended && last() && !standing::works(task))
 }
 
 /// How long it reads, or read: "6 min". Empty in the first minute.

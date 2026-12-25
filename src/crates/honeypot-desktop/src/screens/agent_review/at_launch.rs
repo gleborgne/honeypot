@@ -7,16 +7,33 @@ use honeypot_core::ProjectId;
 use super::cards::small;
 use crate::app::Shell;
 use crate::screens::pickers::Place;
+use honeypot_client::ReviewAtLaunch;
 use honeypot_ui::checkbox::checkbox;
 use honeypot_ui::components::*;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::agent_review::at_launch;
+use honeypot_view::agent_review as model;
 
 /// Under the box: where its label begins.
 const INDENT: f32 = 28.;
 
 /// Notes the answer in the form it belongs to.
 pub type Ticked = fn(&mut Shell, bool);
+
+/// The last answer is the one given for this project.
+fn known(shell: &Shell, place: Place, project: Option<&ProjectId>) -> Option<ReviewAtLaunch> {
+    let known = place.side(shell).client.review_at_launch(project?);
+    known.ok().flatten()
+}
+
+/// What the launch says of the review: what the box shows.
+pub fn answer(
+    shell: &Shell,
+    place: Place,
+    project: Option<&ProjectId>,
+    chosen: Option<bool>,
+) -> Option<bool> {
+    model::launch_answer(known(shell, place, project).as_ref(), chosen)
+}
 
 /// `chosen`: what the human answered in this form. `None`: this service has no such reviews, or
 /// it is not known yet.
@@ -28,9 +45,7 @@ pub fn option(
     set: Ticked,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
-    // The last answer is the one given for this project.
-    let known = place.side(shell).client.review_at_launch(project?);
-    let words = at_launch(known.ok().flatten().as_ref(), chosen)?;
+    let words = model::at_launch(known(shell, place, project).as_ref(), chosen)?;
     let on = words.ticked;
     let tick = checkbox("launch-review", words.label.clone(), on);
     let tick = if words.problem.is_some() {

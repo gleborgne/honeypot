@@ -163,6 +163,8 @@ pub(super) fn settling(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) ->
         let line = line.unwrap_or_else(|| {
             let answer = match open.held {
                 Some(Asked::Corrections) => tr("ui.review.request_changes"),
+                // Approved already: the task is being closed.
+                _ if open.over => tr("ui.close_task.button"),
                 _ => tr("ui.guided.approve"),
             };
             div()

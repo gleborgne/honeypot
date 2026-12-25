@@ -68,6 +68,8 @@ pub(super) struct Guided {
     sending: bool,
     /// The service said no.
     refused: Option<(Asked, ClientError)>,
+    /// The code read and shown since a refusal said that it changed.
+    since: Option<ReviewCode>,
     /// Somebody answered the review elsewhere.
     over: bool,
     /// What to do once the guide is read again.
@@ -77,11 +79,14 @@ pub(super) struct Guided {
 /// What a button of a refusal asked for, once the review is read again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Next {
-    Choose { closes: bool },
+    Choose {
+        closes: bool,
+    },
     TakeOther,
     KeepMine,
     Look,
-    SendAnyway,
+    /// The code of an answer is an old one: the one of now is shown under the refusal.
+    Fresh,
 }
 
 pub(super) struct GuidedState {
@@ -311,6 +316,7 @@ impl ReviewState {
             return;
         };
         (open.refused, open.next, open.held) = (None, None, None);
+        open.since = None;
         open.writing.panel = None;
         // The changes on screen were those of another review.
         open.shown = None;
@@ -420,5 +426,6 @@ fn answering(asked: Asked) -> Answering {
     match asked {
         Asked::Approve { .. } => Answering::Approve,
         Asked::Corrections => Answering::Corrections,
+        Asked::Close => Answering::Close,
     }
 }

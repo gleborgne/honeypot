@@ -3,11 +3,11 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use honeypot_core::TaskId;
 use honeypot_core::agent_review::RemarkSeverity;
+use honeypot_core::{ExecutionId, TaskId};
 
 use super::cards::{frame, head, running, small};
-use super::{Act, call, state_of};
+use super::{Act, Reason, call, state_of};
 use crate::app::{CloseDialog, Shell};
 use crate::screens::cut_notice;
 use crate::screens::points::{self, field::Field};
@@ -85,10 +85,32 @@ fn body(
         .summary
         .clone()
         .map(|text| selectable(format!("review-said-{}", task.id), text));
+    let failed = opinion.failed.iter().map(|one| {
+        let why = [Some(one.said.clone()), one.note.clone()];
+        let why = why.into_iter().flatten().map(|text| small().child(text));
+        div()
+            .flex()
+            .items_start()
+            .gap(px(8.))
+            .child(div().flex_none().pt(px(3.)).child(icon_colored(
+                AppIcon::Close,
+                ICON_SMALL,
+                theme::DANGER,
+            )))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(one.text.clone())
+                    .children(why),
+            )
+    });
     let rows = opinion
         .remarks
         .iter()
-        .map(|row| remark(shell, task, row, cx));
+        .map(|row| remark(shell, task, opinion, row, cx));
     let rows = (!opinion.remarks.is_empty()).then(|| div().flex().flex_col().children(rows));
     let foot = opinion.actions.as_ref().map(|actions| {
         let foot = div()
@@ -98,12 +120,10 @@ fn body(
             .pt(px(14.))
             .border_t_1()
             .border_color(c(theme::BORDER));
-        match shell
-            .agent_review
-            .of(&task.id)
-            .and_then(|k| k.reason.as_ref())
-        {
-            Some(field) => foot.children(dismissing(shell, task, field, cx)),
+        let kept = shell.agent_review.of(&task.id);
+        let reason = kept.and_then(|kept| kept.reason.as_ref());
+        match reason.filter(|reason| reason.review == actions.review) {
+            Some(reason) => foot.children(dismissing(shell, task, reason, cx)),
             None => foot
                 .child(gestures(shell, task, actions, main, cx))
                 .child(small().child(actions.hint.clone())),
@@ -121,24 +141,37 @@ fn body(
         .gap_3()
         .children(notes)
         .children(summary)
+        .children(failed)
         .children(rows)
         .children(foot)
 }
 
-fn remark(shell: &Shell, task: &BoardTask, row: &RemarkRow, cx: &mut Context<Shell>) -> Div {
+fn remark(
+    shell: &Shell,
+    task: &BoardTask,
+    opinion: &Opinion,
+    row: &RemarkRow,
+    cx: &mut Context<Shell>,
+) -> Div {
     let id = row.id;
     let open = row.became.is_none();
+    // What a tick is about: this remark of the review drawn now.
+    let ticked = Ticked {
+        task: task.id.clone(),
+        review: opinion.review.clone(),
+        remark: id,
+    };
     let decided = state_of(shell, &task.id, Act::Decide).0;
     let mark = match open {
         true => {
-            let owner = task.id.clone();
+            let ticked = ticked.clone();
             let mark = tick(("remark-tick", id as usize), row.label.clone(), row.ticked)
                 .mt(px(1.))
                 .flex_none();
             let mark = if decided {
                 disabled(mark)
             } else {
-                mark.on_click(cx.listener(move |shell, _, _, cx| toggle(shell, &owner, id, cx)))
+                mark.on_click(cx.listener(move |shell, _, _, cx| toggle(shell, &ticked, cx)))
             };
             mark.into_any_element()
         }
@@ -149,7 +182,6 @@ fn remark(shell: &Shell, task: &BoardTask, row: &RemarkRow, cx: &mut Context<She
         RemarkSeverity::Grave => TagKind::Bad,
         _ => TagKind::Info,
     };
-    let owner = task.id.clone();
     let title = div()
         .id(("remark-title", id as usize))
         .flex()
@@ -172,7 +204,7 @@ fn remark(shell: &Shell, task: &BoardTask, row: &RemarkRow, cx: &mut Context<She
         .when(open && !decided, |title| {
             title
                 .cursor_pointer()
-                .on_click(cx.listener(move |shell, _, _, cx| toggle(shell, &owner, id, cx)))
+                .on_click(cx.listener(move |shell, _, _, cx| toggle(shell, &ticked, cx)))
         });
     let text = row.text.clone().map(|text| {
         selectable(format!("remark-{}-{id}", task.id), text)
@@ -279,18 +311,26 @@ fn became_of(task: &BoardTask, id: u32, became: &BecameOf, cx: &mut Context<Shel
     })))
 }
 
-/// What is ticked now on the review of this task.
-fn ticks(shell: &Shell, task: &TaskId) -> Option<Ticks> {
-    let review = shell.store.board_task(task)?.agent_review.as_deref()?;
+/// What is ticked now on the review that was drawn. `None`: another one took its place.
+fn ticks(shell: &Shell, task: &TaskId, review: &ExecutionId) -> Option<Ticks> {
     let kept = shell.agent_review.of(task);
-    Some(Ticks::of(review, kept.and_then(|kept| kept.ticks.as_ref())))
+    let kept = kept.and_then(|kept| kept.ticks.as_ref());
+    Ticks::on_screen(shell.store.board_task(task)?, review, kept)
 }
 
-fn toggle(shell: &mut Shell, task: &TaskId, remark: u32, cx: &mut Context<Shell>) {
-    let Some(mut ticks) = ticks(shell, task) else {
+#[derive(Clone)]
+struct Ticked {
+    task: TaskId,
+    review: ExecutionId,
+    remark: u32,
+}
+
+fn toggle(shell: &mut Shell, ticked: &Ticked, cx: &mut Context<Shell>) {
+    let task = &ticked.task;
+    let Some(mut ticks) = ticks(shell, task, &ticked.review) else {
         return;
     };
-    ticks.toggle(remark);
+    ticks.toggle(ticked.remark);
     let kept = shell.agent_review.of_mut(task);
     if ticks.is_empty() {
         // The reason was about what is no longer ticked.
@@ -314,15 +354,15 @@ fn gestures(
         actions.fix.clone(),
         main,
     ));
-    let id = task.id.clone();
+    let (id, review) = (task.id.clone(), actions.review.clone());
     let fix = match (still, main) {
         (true, BtnKind::Primary) => disabled_primary(fix),
         (true, _) => disabled(fix),
         (false, _) => fix.on_click(cx.listener(move |shell, _, window, cx| {
-            decide(shell, &id, RemarkAction::Fix, window, cx);
+            decide(shell, &id, &review, RemarkAction::Fix, window, cx);
         })),
     };
-    let id = task.id.clone();
+    let (id, review) = (task.id.clone(), actions.review.clone());
     let keep = card_button(button(
         "remarks-keep",
         actions.keep.clone(),
@@ -332,10 +372,10 @@ fn gestures(
         disabled(keep)
     } else {
         keep.on_click(cx.listener(move |shell, _, window, cx| {
-            decide(shell, &id, RemarkAction::KeepAsPoints, window, cx);
+            decide(shell, &id, &review, RemarkAction::KeepAsPoints, window, cx);
         }))
     };
-    let id = task.id.clone();
+    let (id, review) = (task.id.clone(), actions.review.clone());
     let dismiss = card_button(button(
         "remarks-dismiss",
         actions.dismiss.clone(),
@@ -347,7 +387,7 @@ fn gestures(
         dismiss
             .track_focus(&shell.agent_review.dismiss)
             .on_click(cx.listener(move |shell, _, window, cx| {
-                open_reason(shell, &id, window, cx);
+                open_reason(shell, &id, &review, window, cx);
             }))
     };
     let bar = div()
@@ -365,14 +405,15 @@ fn gestures(
 pub(super) fn open_reason(
     shell: &mut Shell,
     task: &TaskId,
+    review: &ExecutionId,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let Some(field) = reason_field(shell, task, "", window, cx) else {
+    let Some(reason) = reason_field(shell, task, review, "", window, cx) else {
         return;
     };
-    field.focus(window, cx);
-    shell.agent_review.of_mut(task).reason = Some(field);
+    reason.field.focus(window, cx);
+    shell.agent_review.of_mut(task).reason = Some(reason);
     cx.notify();
 }
 
@@ -380,23 +421,27 @@ pub(super) fn open_reason(
 pub(super) fn reason_field(
     shell: &Shell,
     task: &TaskId,
+    review: &ExecutionId,
     text: &str,
     window: &mut Window,
     cx: &mut Context<Shell>,
-) -> Option<Field> {
-    let ticks = ticks(shell, task).filter(|ticks| !ticks.is_empty())?;
+) -> Option<Reason> {
+    let ticks = ticks(shell, task, review).filter(|ticks| !ticks.is_empty())?;
     let hint = model::dismiss_form(&ticks).placeholder;
-    Some(Field::new(text, &hint, (1, 4), dismiss, window, cx))
+    Some(Reason {
+        review: review.clone(),
+        field: Field::new(text, &hint, (1, 4), dismiss, window, cx),
+    })
 }
 
 /// In place of the three gestures: what is set aside, and why.
 fn dismissing(
     shell: &Shell,
     task: &BoardTask,
-    field: &Field,
+    reason: &Reason,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
-    let words = model::dismiss_form(&ticks(shell, &task.id)?);
+    let words = model::dismiss_form(&ticks(shell, &task.id, &reason.review)?);
     let save = card_button(button(
         "remarks-dismiss-save",
         words.save.clone(),
@@ -430,7 +475,7 @@ fn dismissing(
                 .font_weight(FontWeight::MEDIUM)
                 .child(words.title.clone()),
         )
-        .child(Field::frame().child(field.editor(&words.title)))
+        .child(Field::frame().child(reason.field.editor(&words.title)))
         .child(div().flex().gap_2().child(save).child(cancel));
     Some(form)
 }
@@ -447,35 +492,43 @@ fn dismiss(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(task) = super::on_screen(shell) else {
         return;
     };
-    let field = shell.agent_review.of(&task).and_then(|k| k.reason.as_ref());
-    let Some(written) = field.map(|field| field.written(cx)) else {
+    let kept = shell.agent_review.of(&task);
+    let Some(written) = kept.and_then(|kept| kept.reason.as_ref()) else {
         return;
     };
-    let reason = reason(&written.text);
-    decide(shell, &task, RemarkAction::Dismiss { reason }, window, cx);
+    let review = written.review.clone();
+    let reason = reason(&written.field.written(cx).text);
+    let action = RemarkAction::Dismiss { reason };
+    decide(shell, &task, &review, action, window, cx);
 }
 
+/// `review`: the one that was on the screen, whose remarks were ticked.
 fn decide(
     shell: &mut Shell,
     task: &TaskId,
+    review: &ExecutionId,
     action: RemarkAction,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let ids = ticks(shell, task)
-        .map(|ticks| ticks.ids())
-        .unwrap_or_default();
+    let Some(ticks) = ticks(shell, task, review) else {
+        let kept = shell.agent_review.of_mut(task);
+        kept.failed = Some((Act::Decide, model::replaced().into()));
+        cx.notify();
+        return;
+    };
+    let ids = ticks.ids();
     if ids.is_empty() {
         return;
     }
-    let (count, said) = (ids.len(), action.clone());
+    let (count, said, review) = (ids.len(), action.clone(), review.clone());
     call(
         shell,
         task,
         Act::Decide,
         window,
         cx,
-        move |client, task| client.decide_remarks(task, &ids, &action),
+        move |client, task| client.decide_remarks(task, &review, &ids, &action),
         move |shell, task, decided, window, cx| {
             let kept = shell.agent_review.of_mut(task);
             (kept.ticks, kept.reason) = (None, None);

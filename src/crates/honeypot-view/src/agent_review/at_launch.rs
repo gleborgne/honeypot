@@ -44,3 +44,10 @@ pub fn at_launch(option: Option<&ReviewAtLaunch>, chosen: Option<bool>) -> Optio
         problem: (!can).then(|| refusal("no_reviewer")),
     })
 }
+
+/// What the launch says of the review: what the box shows, also when nobody touched it. `None`:
+/// no box, or one that cannot be ticked, which is not an answer to keep for the next launch.
+pub fn launch_answer(option: Option<&ReviewAtLaunch>, chosen: Option<bool>) -> Option<bool> {
+    let shown = at_launch(option, chosen)?;
+    shown.problem.is_none().then_some(shown.ticked)
+}

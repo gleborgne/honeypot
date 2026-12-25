@@ -28,6 +28,7 @@ use super::machine::{ServiceInfo, Trouble, read_info};
 use super::*;
 
 mod lookups;
+mod review;
 mod service;
 
 /// Default port of the local API (`honeypot_service::DEFAULT_PORT`).

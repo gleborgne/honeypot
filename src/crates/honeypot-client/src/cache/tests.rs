@@ -94,7 +94,7 @@ fn what_is_written_while_it_is_read_is_read_again() {
     let service = Arc::new(MockDown {
         down: false.into(),
         hold: Some(Barrier::new(2)),
-        asked: 0.into(),
+        ..MockDown::new(false)
     });
     let cached = CachedClient::new(Arc::clone(&service) as Arc<dyn ServiceClient>);
     let events = cached.subscribe();
@@ -106,6 +106,49 @@ fn what_is_written_while_it_is_read_is_read_again() {
     hold.wait();
     wait_changed(&events);
     assert_eq!(service.asked.load(Ordering::Relaxed), 2);
+}
+
+/// The review is asked for now, then again in the background before that ends. `first`: which of
+/// the two ends first.
+fn two_reads_of_a_review(first: usize) -> (ReviewView, ReviewView) {
+    let service = Arc::new(MockDown::new(false));
+    let cached = CachedClient::new(Arc::clone(&service) as Arc<dyn ServiceClient>);
+    let cached = &cached;
+    let events = cached.subscribe();
+    let task = TaskId::from("t-theme");
+    let of = &task;
+    let now = thread::scope(|scope| {
+        let now = scope.spawn(move || cached.review_now(of).unwrap());
+        service.gates[0].wait();
+        assert_eq!(cached.review(of), Err(ClientError::Loading));
+        service.gates[1].wait();
+        service.gates[first].wait();
+        match first {
+            0 => {
+                let now = now.join().unwrap();
+                service.gates[1].wait();
+                wait_changed(&events);
+                now
+            }
+            _ => {
+                wait_changed(&events);
+                service.gates[0].wait();
+                now.join().unwrap()
+            }
+        }
+    });
+    (now, cached.review(&task).unwrap())
+}
+
+#[test]
+fn the_read_that_started_last_wins_whichever_ends_first() {
+    let titles = |first| {
+        let (now, kept) = two_reads_of_a_review(first);
+        (now.title, kept.title)
+    };
+    assert_eq!(titles(0), ("now".into(), "later".into()));
+    // Nobody is given the older one once the newer one is known.
+    assert_eq!(titles(1), ("later".into(), "later".into()));
 }
 
 #[test]
@@ -126,6 +169,7 @@ fn the_past_versions_of_documents_do_not_pile_up() {
         let value = ResultsValue::DocumentAt(Box::new(document.clone()));
         let entry = Entry {
             generation: 0,
+            asked: 0,
             fetched: start + Duration::from_secs(u64::from(version)),
             value: Ok(Value::Results(value)),
         };
@@ -142,14 +186,26 @@ struct MockDown {
     /// The first read waits there twice: once it began, and before it answers.
     hold: Option<Barrier>,
     asked: AtomicU32,
+    /// The reads of a review, "now" then "later": each waits at its gate like `hold`.
+    gates: [Barrier; 2],
 }
 
 impl MockDown {
+    /// The review of the demo under a title that says which read brought it.
+    fn review_called(&self, gate: usize) -> ClientResult<ReviewView> {
+        self.gates[gate].wait();
+        self.gates[gate].wait();
+        let mut review = MockClient::new().review(&TaskId::from("t-theme"))?;
+        review.title = ["now", "later"][gate].into();
+        Ok(review)
+    }
+
     fn new(down: bool) -> Self {
         Self {
             down: down.into(),
             hold: None,
             asked: 0.into(),
+            gates: [Barrier::new(2), Barrier::new(2)],
         }
     }
 }
@@ -177,7 +233,11 @@ impl LifecycleClient for MockDown {
 impl TaskAttachmentClient for MockDown {}
 impl PlacesClient for MockDown {}
 impl crate::PhonesClient for MockDown {}
-impl ReviewClient for MockDown {}
+impl ReviewClient for MockDown {
+    fn review_now(&self, _: &TaskId) -> ClientResult<ReviewView> {
+        self.review_called(0)
+    }
+}
 impl LaunchPreviewClient for MockDown {}
 impl CodeClient for MockDown {}
 impl ConversationClient for MockDown {}
@@ -279,7 +339,7 @@ impl ServiceClient for MockDown {
         unimplemented!()
     }
     fn review(&self, _: &TaskId) -> ClientResult<ReviewView> {
-        unimplemented!()
+        self.review_called(1)
     }
     fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>> {
         unimplemented!()

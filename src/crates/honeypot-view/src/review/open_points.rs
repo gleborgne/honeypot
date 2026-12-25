@@ -136,22 +136,32 @@ pub(super) fn agent(review: &Review<'_>, ids: &[u64]) -> Option<String> {
     only(&mut ids.iter().copied()).or_else(requests).flatten()
 }
 
+/// Whether what is written stays in the draft once this answer is in: it did not leave with it.
+pub fn keeps_draft(open: Option<OpenChoice>) -> bool {
+    open == Some(OpenChoice::SendBack)
+}
+
 impl Review<'_> {
     /// The answer to the review as it is on the screen: the message, the comments, the version of
     /// the code and of the documents. For the corrections too: give `None`.
     ///
     /// A save of the draft on its way comes first ([`super::Writing::saved`]): it changes the
     /// revision this answer names, and the service would refuse it.
+    ///
+    /// Sending the open points back sends them alone: the panel says so, and does not show the
+    /// message nor the comments. They stay in the draft, which this answer does not name.
     pub fn decision(&self, open: Option<OpenChoice>) -> ReviewDecision {
         let writing = self.writing;
+        let mut words = ReviewWords::seen(self.seen());
+        let with_draft = !keeps_draft(open);
+        if with_draft {
+            words.message = worded(Some(&writing.message)).map(str::to_owned);
+            words.comments = writing.comments.notes();
+        }
         ReviewDecision {
-            words: ReviewWords {
-                seen: self.seen(),
-                message: worded(Some(&writing.message)).map(str::to_owned),
-                comments: writing.comments.notes(),
-            },
+            words,
             documents: self.documents.clone(),
-            draft: Some(writing.revision()),
+            draft: with_draft.then(|| writing.revision()),
             open,
         }
     }

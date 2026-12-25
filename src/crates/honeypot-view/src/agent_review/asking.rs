@@ -117,6 +117,9 @@ pub struct Ask {
     pub scope_label: String,
     /// One or two. With one there is nothing to choose.
     pub scopes: Vec<ScopeChoice>,
+    /// What "Start" asks for: what the window shows as chosen. The last batch the human picked may
+    /// be gone since.
+    pub form: AskForm,
     /// "Your last 6 reviews: 40,000 to 90,000 tokens.", or "Cost: unknown".
     pub cost: String,
     /// The model of the role cannot work now, and why.
@@ -157,14 +160,20 @@ pub fn ask(task: &BoardTask, offer: &ReviewOffer, form: &AskForm) -> Ask {
         Some(who) => trf("ui.agent_review.window.lead", &[("who", who)]),
         None => tr("ui.agent_review.window.lead_nobody"),
     };
+    let scopes = scopes(offer, form.scope);
+    let scope = scopes.iter().find(|one| one.chosen).map(|one| one.scope);
     Ask {
         title: tr("ui.agent_review.ask"),
+        form: AskForm {
+            model: form.model.clone(),
+            scope: scope.unwrap_or_default(),
+        },
         lead,
         model_label: tr("ui.agent_review.window.agent"),
         model: chosen.map(model_name).unwrap_or_default(),
         models,
         scope_label: tr("ui.agent_review.window.scope"),
-        scopes: scopes(offer, form.scope),
+        scopes,
         cost: cost_words(cost.as_ref()),
         fallback: fallback.filter(|_| chosen == usual).map(fallback_words),
         problem: chosen.is_none().then(|| refusal(NO_REVIEWER)),
@@ -176,8 +185,8 @@ pub fn ask(task: &BoardTask, offer: &ReviewOffer, form: &AskForm) -> Ask {
 
 fn scopes(offer: &ReviewOffer, chosen: ReviewScope) -> Vec<ScopeChoice> {
     let files = &offer.files;
-    // The same files twice is not a choice.
-    let last = files.last_batch.filter(|last| *last < files.all);
+    // As many files is not the same changes: the last batch may touch all of them again.
+    let last = files.last_batch;
     let chosen = match last {
         Some(_) => chosen,
         None => ReviewScope::All,

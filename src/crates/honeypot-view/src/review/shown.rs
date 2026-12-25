@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use honeypot_client::board::DocumentSummary;
-use honeypot_client::{ClientError, ClientResult, DiffData, DiffFile, ReviewCode, ReviewView};
+use honeypot_client::{
+    ClientError, ClientResult, Decision, DecisionBody, DiffData, DiffFile, ReviewCode, ReviewView,
+};
 use honeypot_core::RequestId;
 use honeypot_core::review_guide::ReviewGuide;
 
@@ -17,10 +19,35 @@ pub fn answers(guide: &ReviewGuide, pending: Option<&RequestId>) -> bool {
     guide.request.is_some() && guide.request.as_ref() == pending
 }
 
+/// The request that the review on the screen answers. A task can have several runs that wait:
+/// the one of another run is not about what is shown here. `None`: nothing can be answered from
+/// this screen, or it is older than the request that waits.
+pub fn pending(inbox: &[Decision], review: &ReviewView) -> Option<RequestId> {
+    let is_review = |d: &&Decision| matches!(d.body, DecisionBody::DiffReview { .. });
+    let mut ours = (inbox.iter())
+        .filter(|d| d.task == review.task && d.execution == review.execution)
+        .filter(is_review);
+    // The code can be known for a question of the same run: this says nothing of its reviews.
+    let named = review.code.request.as_ref();
+    let named = named.filter(|id| !inbox.iter().any(|d| &d.id == *id && !is_review(&d)));
+    let found = match named {
+        Some(id) => ours.find(|d| &d.id == id),
+        None => ours.next(),
+    };
+    found.map(|d| d.id.clone())
+}
+
+/// Whether an answer refused because the code changed can go with the code on the screen. `since`:
+/// the code that was read and shown after the refusal. Until then the human said yes to changes
+/// they could not see.
+pub fn can_send_anyway(since: Option<&ReviewCode>, on_screen: &ReviewCode) -> bool {
+    since.is_some_and(|since| same_code(since, on_screen))
+}
+
 /// Whether the two were read on the same state of the code, for the same request. If not, the
 /// changes are read again with the revision that is theirs.
 pub fn same_code(one: &ReviewCode, other: &ReviewCode) -> bool {
-    one.revision == other.revision && one.request == other.request
+    one.is_same(other)
 }
 
 /// The versions that go with an answer: what was just read, else those known before. `Err`: none

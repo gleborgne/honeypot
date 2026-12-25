@@ -80,6 +80,23 @@ describe('a guided review whose code changed on the PC', () => {
     expect(posts(sent, `${REVIEW}/approve`)[1]?.body).toMatchObject({ seen: 'code-2', documents: { 'plan.md': 3 } });
   });
 
+  it('never sends a code that came after the yes', async () => {
+    let view = guided();
+    let tries = 0;
+    const { sent } = open('#/requests/r3', { [`GET ${REVIEW}`]: () => view, [`POST ${REVIEW}/approve`]: () => (tries++ < 2 ? refused : done) });
+    await screen.findByText('Title 11');
+    view = newer;
+    await again();
+    await tap('Approve');
+    await screen.findByText('The code moved.');
+    // Somebody writes once more, and nobody read it yet.
+    view = guided({ seen: 'code-3' });
+    await tap('Approve anyway');
+    await waitFor(() => expect(posts(sent, `${REVIEW}/approve`)).toHaveLength(2));
+    expect(posts(sent, `${REVIEW}/approve`)[1]?.body).toMatchObject({ seen: 'code-2' });
+    expect(screen.queryByText('Sent')).toBeNull();
+  });
+
   it('is about the new code once its changes were opened', async () => {
     let view = guided();
     const first = open('#/requests/r3', {

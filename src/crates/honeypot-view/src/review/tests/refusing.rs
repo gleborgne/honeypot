@@ -141,3 +141,12 @@ fn the_refusals_of_the_demo_are_understood() {
     let (_, ways) = say(&shown, Answering::Approve, &error.unwrap_err());
     assert_eq!(ways, [Way::Leave]);
 }
+
+#[test]
+fn a_run_that_still_ends_was_approved() {
+    assert!(is_approved(&refused("still_finishing")));
+    assert!(!is_approved(&refused("execution_active")));
+    let shown = Shown::new(MockGuide::Approve);
+    let (_, ways) = say(&shown, Answering::Close, &refused("still_finishing"));
+    assert_eq!(ways, [Way::Retry, Way::Close]);
+}

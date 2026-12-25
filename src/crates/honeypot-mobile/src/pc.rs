@@ -182,7 +182,12 @@ writes! {
     ) -> ();
     fn control(execution: &ExecutionId, action: ControlAction) -> ();
     fn create_chat(project: &ProjectId, options: NewChat) -> ChatId;
-    fn decide_remarks(task: &TaskId, remarks: &[u32], action: &RemarkAction) -> RemarksDecided;
+    fn decide_remarks(
+        task: &TaskId,
+        review: &ExecutionId,
+        remarks: &[u32],
+        action: &RemarkAction
+    ) -> RemarksDecided;
     fn delete_point(task: &TaskId, id: u64) -> ();
     fn delete_private_point(task: &TaskId, id: &str) -> ();
     fn delete_task_attachment(project: &ProjectId, task: &TaskId, file: &str) -> ();
@@ -214,7 +219,7 @@ writes! {
         task: &TaskId, model: Option<&RoleModel>, scope: ReviewScope
     ) -> AgentReview;
     fn start_shown(task: &TaskId, options: LaunchOptions, revision: &str) -> ExecutionId;
-    fn stop_agent_review(task: &TaskId) -> AgentReview;
+    fn stop_agent_review(task: &TaskId, review: &ExecutionId) -> AgentReview;
     fn stop_chat(chat: &ChatId) -> ();
     fn stop_turn(conversation: &ConversationRef) -> ();
     fn take_back_point(task: &TaskId, id: u64) -> ();
@@ -423,8 +428,9 @@ mod tests {
             pc.settle_versions(&task, &request, &VersionAction::Left)
                 .err(),
             pc.start_agent_review(&task, None, ReviewScope::All).err(),
-            pc.stop_agent_review(&task).err(),
-            pc.decide_remarks(&task, &[1], &RemarkAction::Fix).err(),
+            pc.stop_agent_review(&task, &execution).err(),
+            pc.decide_remarks(&task, &execution, &[1], &RemarkAction::Fix)
+                .err(),
         ];
         assert_eq!(asked.get(), refused.len());
         for error in refused {

@@ -8,6 +8,17 @@ use super::*;
 pub(super) const OLD_VERSIONS: usize = 16 * 1024 * 1024;
 
 impl State {
+    /// The number of a read that starts now.
+    pub(super) fn asks(&mut self) -> u64 {
+        self.asked += 1;
+        self.asked
+    }
+
+    /// Whether what is known comes from a read that started after this one.
+    pub(super) fn knows_newer(&self, key: &Key, asked: u64) -> bool {
+        self.entries.get(key).is_some_and(|e| e.asked > asked)
+    }
+
     /// Reads a value again after a write, even when a worker is reading it right now.
     pub(super) fn read_again(&mut self, key: Key) {
         if self.queued.insert(key.clone()) {
@@ -51,19 +62,19 @@ impl State {
 
 pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
     loop {
-        let (key, generation) = {
+        let (key, generation, asked) = {
             let mut state = shared.state();
             loop {
                 if state.stop {
                     return;
                 }
                 if let Some(key) = state.queue.pop_front() {
-                    break (key, state.generation);
+                    let asked = state.asks();
+                    break (key, state.generation, asked);
                 }
                 state = shared.work.wait(state).unwrap_or_else(|p| p.into_inner());
             }
         };
-        let asked = Instant::now();
         let value = fetch(client, &key);
         let changed = {
             let mut state = shared.state();
@@ -73,7 +84,7 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
                 continue;
             }
             state.queued.remove(&key);
-            if state.entries.get(&key).is_some_and(|e| e.fetched > asked) {
+            if state.knows_newer(&key, asked) {
                 continue;
             }
             let away = matches!(value, Err(ClientError::Unavailable(_)));
@@ -93,6 +104,7 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
                 key,
                 Entry {
                     generation,
+                    asked,
                     fetched: Instant::now(),
                     value,
                 },

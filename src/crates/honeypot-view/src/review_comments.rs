@@ -266,6 +266,10 @@ mod tests {
         assert_eq!(changes.line_of(&both, "  new\n  more"), Some(5));
         assert_eq!(changes.line_of(&both, "  new"), None);
         assert_eq!(changes.line_of(&on_file("src/a.rs"), ""), Some(0));
+        // Written on an empty line: a line with words is not that one.
+        assert_eq!(changes.line_of(&place, ""), None);
+        assert_eq!(changes.find(&place, Some("")), None);
+        assert_eq!(changes.find(&place, None), Some(4));
         comments.remove(&place, "before");
         assert_eq!(comments.len(), 1);
     }

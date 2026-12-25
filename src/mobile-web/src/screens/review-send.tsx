@@ -273,12 +273,11 @@ export function useAnswer(id: string, view: GuidedView, fresh: boolean, changed:
         setSheet(null);
         return go(href('requests', id, 'diff'));
       case 'send_anyway':
-        return void again((now) => {
-          // Said yes to, without looking: the answer is about this code from now on.
-          showCode(id, now.seen);
-          reviewChanged(id, now.seen, now.documents);
-          return send(asked, now);
-        });
+        // Said yes to, without looking: the answer is about the code this screen knows of. What
+        // moved since the last read is refused again, and asked again.
+        showCode(id, view.seen);
+        reviewChanged(id, view.seen, view.documents);
+        return void send(asked);
       case 'retry':
         return void again((now) => send(asked, now));
       case 'write':
