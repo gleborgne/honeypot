@@ -103,6 +103,7 @@ app_icons! {
     FileRead => FileText,
     FileWrite => FilePen,
     FileNew => FilePlus,
+    Files => Files,
     Web => Globe,
     Tool => Plug,
     Home => House,

@@ -390,7 +390,11 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
 
 /// The sessions of [`BIG_TASK`].
 pub(in crate::mock) fn sessions(state: &State) -> Vec<AgentSession> {
-    big_agents()
+    sessions_of(state, big_agents())
+}
+
+pub(in crate::mock) fn sessions_of(state: &State, agents: Vec<TaskAgent>) -> Vec<AgentSession> {
+    agents
         .into_iter()
         .map(|agent| {
             let harness = agent.harness.clone().unwrap_or_default();

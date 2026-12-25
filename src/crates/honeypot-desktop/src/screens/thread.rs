@@ -79,6 +79,12 @@ mod talk;
 mod task_item;
 mod task_list;
 mod task_rail;
+mod team_cards;
+mod team_compare;
+mod team_offer;
+mod team_page;
+mod team_state;
+mod team_timeline;
 mod terminal;
 mod terminal_mouse;
 mod terminal_screen;
@@ -128,7 +134,8 @@ pub fn reload(shell: &mut Shell) {
     if let Some(documents) = shell.store.keep(client.documents(&task)) {
         st.documents = documents;
     }
-    let visible: Vec<Tab> = st.tabs().visible().cloned().collect();
+    team_state::read(shell, client.as_ref(), &task);
+    let visible: Vec<Tab> = shell.thread.tabs().visible().cloned().collect();
     for tab in visible {
         let st = &mut shell.thread;
         match &tab {
@@ -157,7 +164,8 @@ pub fn reload(shell: &mut Shell) {
             }
             Tab::Document(name) => document_state::read(shell, &task, &tab, name),
             Tab::File { place, path } => file_page::read(shell, &task, &tab, place, path),
-            Tab::Terminal { .. } => {}
+            // The team is read whatever is on screen: its tab comes when it is over.
+            Tab::Team | Tab::Terminal { .. } => {}
         }
     }
     if let Some(places) = shell.store.keep(client.places(&task)) {

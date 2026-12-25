@@ -20,6 +20,7 @@ use super::results::last_result;
 use super::scene::{agent_name, at_words, forgotten_points, is_held_by_you};
 use super::{Group, Row, Scene, Tone, at_work};
 use crate::request_summary::{irreversible, permission_question};
+use crate::team::team_sentence;
 use crate::viewmodel;
 
 /// The agent spoke this long after the last result: what it says is fresher.
@@ -102,7 +103,13 @@ pub fn sentence(row: &Row, scene: &Scene<'_>) -> Say {
         return unstarted_or_closed(row);
     }
     if let Some(decision) = row.decision.as_ref().filter(|_| is_held_by_you(row)) {
-        return decision_say(decision);
+        return match team_sentence(task, decision) {
+            Some(text) => Say {
+                mood: Mood::Yours,
+                ..Say::plain(SayKind::Decision, text)
+            },
+            None => decision_say(decision),
+        };
     }
     let finished = matches!(row.group, Group::DoneToday | Group::DoneEarlier);
     if !finished && let Some(alert) = alert(task, scene) {

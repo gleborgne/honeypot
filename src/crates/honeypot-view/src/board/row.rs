@@ -9,6 +9,7 @@ use super::scene::{holds, somebody_works};
 use super::{Group, Row, Scene, Tone, decision_text};
 use crate::decision_queue::requests_of;
 use crate::request_summary::irreversible;
+use crate::team::team_sentence;
 use crate::viewmodel::{self, TaskState};
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody, api};
@@ -55,7 +56,8 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
             }
             _ => Tone::Plain,
         };
-        (Group::YourTurn, decision_text(first), tone)
+        let text = team_sentence(task, first).unwrap_or_else(|| decision_text(first));
+        (Group::YourTurn, text, tone)
     } else if finished {
         let group = if task.updated_at >= day {
             Group::DoneToday

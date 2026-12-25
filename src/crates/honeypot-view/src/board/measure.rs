@@ -63,11 +63,13 @@ pub fn measure(row: &Row) -> Option<Measure> {
     let glance = &task.glance;
     let plans: Vec<&PlanCount> = glance.plans.iter().filter(|p| p.total > 0).collect();
     let several = plans.len() > 1;
+    // The plan of one agent is not the plan of the task when others work beside it.
+    let owned = |plan: &PlanCount| plan.kind == PlanKind::Agent && glance.agents.len() > 1;
     let mut measure = if let Some(first) = plans.first() {
         Measure {
             segments: segments(first),
-            words: plan_words(first, several, false),
-            short: plan_words(first, several, true),
+            words: plan_words(first, several || owned(first), false),
+            short: plan_words(first, several || owned(first), true),
             added: added_words(first),
             others: plans[1..]
                 .iter()
@@ -131,7 +133,8 @@ fn bar(done: u32, doing: u32, total: u32, added: u32) -> Vec<Segment> {
         .collect()
 }
 
-fn done_words(done: u32, total: u32) -> String {
+/// "1 done of 5".
+pub(crate) fn done_words(done: u32, total: u32) -> String {
     count_words("ui.glance.measure.steps", done, total)
 }
 

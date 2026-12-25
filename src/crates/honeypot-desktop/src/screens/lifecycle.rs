@@ -17,6 +17,7 @@ mod action_bar;
 mod confirmation;
 mod reason_panel;
 mod task_history;
+mod team_bar;
 
 pub use action_bar::{
     BarLook, action_bar, error_line, header_meta, older_banner, resume_all_button, square,
@@ -24,12 +25,15 @@ pub use action_bar::{
 pub use confirmation::confirm_overlay;
 pub use reason_panel::reason_panel;
 pub use task_history::{history_section, task_section};
+pub use team_bar::team_bar;
 
 /// A destructive action waiting for its confirmation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirm {
     CancelStep,
     CancelExecution,
+    /// The same, said for several agents.
+    StopTeam,
     /// Go back to the checkpoint `step`; `label` names it.
     Rewind {
         step: String,

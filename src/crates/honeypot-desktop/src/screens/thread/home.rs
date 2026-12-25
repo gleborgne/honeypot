@@ -12,7 +12,7 @@ use super::home_status::{self, Place};
 use super::page_parts::{PAGE_SIDE, SIDE, column, older};
 use super::points_places::message_place;
 use super::state::message_box;
-use super::{document_state, home_request, logbook, standing_band, talk, waits};
+use super::{document_state, home_request, logbook, standing_band, talk, team_page, waits};
 use crate::app::Shell;
 use crate::screens::account_choice;
 use crate::screens::{
@@ -39,6 +39,9 @@ pub(super) fn render(
     // Never started: the page to prepare it, with "Launch".
     if row.task.latest_execution.is_none() && row.task.closed_at.is_none() {
         return prepare::render(shell, &row.task, window, cx);
+    }
+    if let Some(fills) = team_page::fills(shell, row) {
+        return team_page::home(shell, row, fills, width, window, cx);
     }
     let layout = home_layout(width);
     let mut told = home_state::told(shell, row);
