@@ -17,7 +17,8 @@
 #                            action: press: and expand: report NO ACTION or NOT EXPANDABLE on them; use click: for both.
 #   click:<pattern>          post a left click at the centre of the first element whose name matches, as messages to
 #                            the application's window: for what exposes no action (the kit's menu triggers). The
-#                            real mouse does not move; <pattern>#2 the second
+#                            real mouse does not move; <pattern>#2 the second. MOVES THE WINDOW: for a real mouse,
+#                            that point is the title bar of the window, so the element cannot be clicked
 #   clickat:<x>,<y>          post a left click at that point of the window's client area, in screen pixels as the
 #                            shot: pictures are (their top-left corner is 0,0), for what has no accessible name
 #   hover:<pattern>          move the pointer over the first element whose name matches, as a message to the
@@ -95,6 +96,8 @@ public static class WinF { delegate bool CB(IntPtr h, IntPtr l);
   [DllImport("user32.dll", EntryPoint="PostMessageW")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll", EntryPoint="SendMessageW")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] static extern bool EnumWindows(CB cb, IntPtr l);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -176,10 +179,16 @@ try {
     if ($shown.Count -ge $nth) { $shown[$nth - 1] } else { $all | Select-Object -Skip ($nth - 1) -First 1 }
   }
   # A left click at a point of the window's client area, posted as messages to the window: the real mouse does not move.
+  # Before a real click, Windows asks the window what is under the pointer, and moves the window when the answer is its
+  # title bar. The same question is asked here: without it, a button that a person cannot press would seem to work.
   function PostClick($x, $y) {
     $at = [IntPtr](($y -shl 16) -bor ($x -band 0xFFFF))
     [void][WinF]::PostMessage($main, 0x0200, [IntPtr]::Zero, $at)   # WM_MOUSEMOVE
     Start-Sleep -Milliseconds 150
+    $on = New-Object WinF+POINT; $on.X = $x; $on.Y = $y
+    [void][WinF]::ClientToScreen($main, [ref]$on)
+    $area = [WinF]::SendMessage($main, 0x0084, [IntPtr]::Zero, [IntPtr](($on.Y -shl 16) -bor ($on.X -band 0xFFFF)))   # WM_NCHITTEST
+    if ([int]$area -eq 2) { return "MOVES THE WINDOW: a real click at $x,$y does not reach the application" }   # HTCAPTION
     [void][WinF]::PostMessage($main, 0x0201, [IntPtr]1, $at)        # WM_LBUTTONDOWN
     Start-Sleep -Milliseconds 80
     [void][WinF]::PostMessage($main, 0x0202, [IntPtr]::Zero, $at)   # WM_LBUTTONUP
@@ -242,7 +251,8 @@ try {
         $r = $b.Current.BoundingRectangle
         $pt = New-Object WinF+POINT; $pt.X = [int]($r.X + $r.Width / 2); $pt.Y = [int]($r.Y + $r.Height / 2)
         [void][WinF]::ScreenToClient($main, [ref]$pt)
-        PostClick $pt.X $pt.Y
+        $refused = PostClick $pt.X $pt.Y
+        if ($refused) { "$refused ($($b.Current.Name))"; break }
         "clicked: $($b.Current.Name) at $($pt.X),$($pt.Y)"
       }
       'hover' {
@@ -258,7 +268,8 @@ try {
       }
       'clickat' {
         if ($rest -notmatch '^(\d+),(\d+)$') { "BAD POINT: $rest (clickat:<x>,<y>)"; break }
-        PostClick ([int]$Matches[1]) ([int]$Matches[2])
+        $refused = PostClick ([int]$Matches[1]) ([int]$Matches[2])
+        if ($refused) { $refused; break }
         "clicked at $rest"
       }
       'drag' {
@@ -416,7 +427,7 @@ try {
       default { "UNKNOWN STEP: $step" }
     }
     $said
-    $missed = '^(NOT FOUND|OUT OF VIEW|NO ACTION ON|NO FOCUS ON|NOT EXPANDABLE|NO WINDOW|NO RESIZE|NO SCREENSHOT|NEVER APPEARED|NO VALUE ON|UNKNOWN KEY|UNKNOWN STEP|ACTION REFUSED|BAD \w+)\b'
+    $missed = '^(NOT FOUND|OUT OF VIEW|NO ACTION ON|NO FOCUS ON|NOT EXPANDABLE|NO WINDOW|NO RESIZE|NO SCREENSHOT|NEVER APPEARED|MOVES THE WINDOW|NO VALUE ON|UNKNOWN KEY|UNKNOWN STEP|ACTION REFUSED|BAD \w+)\b'
     if ($said -match $missed) {
       $status = 1
       if (-not $KeepGoing) {

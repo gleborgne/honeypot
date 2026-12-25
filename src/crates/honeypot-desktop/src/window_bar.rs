@@ -61,8 +61,12 @@ pub fn bar(height: f32, content: Div) -> AnyElement {
 }
 
 /// A part of the bar that reacts to clicks: pressing it does not move the window.
+///
+/// Windows asks what is under the pointer before it gives us the click, and GPUI answers with every
+/// area the pointer is on, the ones that only let the wheel through included. So nothing goes through
+/// here: with `block_mouse_except_scroll`, a real mouse would move the window instead of clicking.
 pub fn still(content: Div) -> Div {
-    content.block_mouse_except_scroll()
+    content.occlude()
 }
 
 /// The buttons of the window, `height` high. Drawn last, so a dialog does not cover them: a window

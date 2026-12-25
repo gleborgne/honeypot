@@ -414,9 +414,11 @@ pub fn section_label_icon(name: AppIcon, text: impl Into<SharedString>) -> Div {
 }
 
 /// The panel of a modal dialog: `width` wide, never more than 92 % of the window, so its text
-/// wraps on a small window instead of running off the edges.
+/// wraps on a small window instead of running off the edges. In a low window it reaches the bar of
+/// [`modal`], which moves the window: it hides it, or its first buttons could not be clicked.
 pub fn modal_panel(width: f32) -> Div {
     card()
+        .occlude()
         .w(px(width))
         .max_w(relative(0.92))
         .p_5()
