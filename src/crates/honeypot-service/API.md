@@ -601,14 +601,14 @@ The answer to a review or a question of the run also takes `{seen?, message?, co
 | POST | `/concierge/since` | `{since?}` -> `{since, lines, tasks, left_out}`: what happened since that moment, else since the visit mark, in 3 sentences at most. `tasks`: those it read; `left_out`: how many it did not (over 15, or external content). Nothing new: no `lines`, no job |
 | POST | `/tasks/{t}/documents/{d}/explain` | `{from, to}` -> `{text}`: what changed between two versions, in one sentence; `null` when they say the same |
 | POST | `/tasks/{t}/points/split` | `{text}` -> `{points, dropped}`: the text cut into points, 30 at most, for the human to correct. Creates nothing. 422 `empty_point`, `text_too_long` (over 15,000 characters) |
-| POST | `/tasks/{t}/pull-request-text` | `{title, body}`, from the logbook. 409 `empty_logbook` |
+| POST | `/tasks/{t}/pull-request-text` | `{language?, again?}` -> `{title, body}`, from the logbook. `language`: `fr` or `en`, else the one of the logbook; each has its own text. `again: true`: a new job even when a text is kept; it takes its place, and a failure leaves it there. 409 `empty_logbook` |
 
 The last four, and the notes of the logbook, are **small jobs**: one message, no tool, 60 s at most, a
 JSON answer that is checked. A number, a percentage or a file that is not in what the job read removes
 its line. They count in `task_wakeups_today`. When a job gives nothing: 409 `concierge_unavailable`
 with `error.reason`: `off`, `external_content`, `budget`, `quota`, `busy` (no free slot after 10 s, or
 the same note is being written), `timeout`, `harness_error`, `unusable_answer`. What is asked again
-about the same facts comes from memory, without a job.
+about the same facts comes from memory, without a job (but for `again`).
 
 In a digest, a task is linked by `task:{project}/{task}`; the project is `-` for a task without project.
 

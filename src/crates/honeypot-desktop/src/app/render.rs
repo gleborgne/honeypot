@@ -15,6 +15,7 @@ use honeypot_ui::theme::{self, c};
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::frames::start();
         crate::dictation::watch(self, window, cx);
         // The dialogs take the keyboard and give it back by themselves.
         let menu = self.project_menu || self.open_menu.is_some();
@@ -258,6 +259,7 @@ impl Render for Shell {
             theme::TEXT,
             window,
         ))
+        .children(crate::frames::end(self.board.scroll()))
     }
 }
 

@@ -4271,6 +4271,7 @@ mobile_gateway:
 "ui.pr.written": "Written by Haiku, in one call. Read it before you paste it."
 "ui.pr.writing": "Haiku is writing the text…"
 "ui.pr.failed": "Haiku did not answer. HoneyPot alone made this text."
+"ui.pr.failed_again": "Haiku did not answer. The earlier text stays."
 "ui.pr.kept": "HoneyPot alone made this text. Read it before you paste it."
 "ui.pr.retry": "Try again"
 "ui.pr.copy": "Copy"

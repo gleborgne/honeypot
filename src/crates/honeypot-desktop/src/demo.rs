@@ -164,6 +164,11 @@ const OWN: &[(&str, &str)] = &[
     ("board-pinned", "board"),
     ("board-cut", "board"),
     ("board-list", "board"),
+    // Many tasks: do they stay fluid?
+    ("board-40", "board"),
+    ("board-120", "board"),
+    ("board-list-40", "board"),
+    ("board-list-120", "board"),
     ("board-list-blocked", "board"),
     ("board-list-empty", "board"),
     ("board-list-machines", "board"),
@@ -296,6 +301,7 @@ const OWN: &[(&str, &str)] = &[
     ("pull-request", "thread"),
     ("pull-request-writing", "thread"),
     ("pull-request-failed", "thread"),
+    ("pull-request-kept", "thread"),
     ("thread-quiet", "thread"),
     ("thread-git", "thread"),
     ("thread-git-commit", "thread"),
@@ -408,6 +414,8 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         | "board-preview"
         | "board-pinned"
         | "board-list"
+        | "board-list-40"
+        | "board-list-120"
         | "board-list-blocked"
         | "board-list-empty"
         | "board-list-machines" => {
@@ -549,7 +557,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             let title = shell.store.board_task(&task).map(|t| t.title.clone());
             crate::screens::delete_task::ask(shell, &task, &title.unwrap_or_default(), window, cx);
         }
-        "pull-request" | "pull-request-writing" | "pull-request-failed" => {
+        "pull-request" | "pull-request-writing" | "pull-request-failed" | "pull-request-kept" => {
             crate::screens::pull_request::demo(shell, name, window, cx);
         }
         "menu-launcher" => {

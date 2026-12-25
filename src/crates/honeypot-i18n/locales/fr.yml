@@ -4271,6 +4271,7 @@ mobile_gateway:
 "ui.pr.written": "Écrit par Haiku, en un appel. Relis avant de coller."
 "ui.pr.writing": "Haiku écrit le texte…"
 "ui.pr.failed": "Haiku n'a pas répondu. Ce texte est fait par HoneyPot seul."
+"ui.pr.failed_again": "Haiku n'a pas répondu. Le texte d'avant reste."
 "ui.pr.kept": "Fait par HoneyPot seul. Relis avant de coller."
 "ui.pr.retry": "Réessayer"
 "ui.pr.copy": "Copier"

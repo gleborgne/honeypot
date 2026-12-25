@@ -113,6 +113,7 @@ mod demo;
 mod dictation;
 mod editor;
 mod focus;
+mod frames;
 mod harness_check;
 mod harness_models;
 mod identity;
@@ -216,6 +217,11 @@ fn parse_args() -> Args {
             "--screen" => args.screen = it.next(),
             "--task" => args.task = it.next(),
             "--execution" => args.execution = it.next(),
+            "--frames" => {
+                if let Some(file) = it.next() {
+                    frames::measure_into(file);
+                }
+            }
             "--window" => match it.next().as_deref().and_then(parse_window_size) {
                 Some(window) => args.window = Some(window),
                 None => eprintln!("honeypot-desktop: `--window` expects <W>x<H>, e.g. 1280x760"),
@@ -353,6 +359,8 @@ fn main() {
         let mock = match args.screen.as_deref() {
             Some("home-empty") => mock.without_waiting(),
             Some("board-cases") => mock.with_cases(),
+            Some("board-40" | "board-list-40") => mock.with_many_tasks(40),
+            Some("board-120" | "board-list-120") => mock.with_many_tasks(120),
             Some(name) if MockPhones::of_screen(name).is_some() => {
                 mock.with_phones(MockPhones::of_screen(name).expect("just read"))
             }

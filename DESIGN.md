@@ -185,6 +185,8 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   - **Keyboard**: Up and Down go from line to line, Enter opens the task, Space its preview, Esc
     closes it. The line chosen by the keyboard or the pointer shows its two answers or its icons.
   - "Work through N tasks" stays a light button here: the lines lead, not the button.
+  - Only the lines in view are drawn, so that 120 tasks scroll as well as 40. All plain lines have the same
+    height. `--screen board-list-120 --frames <file>` measures the frames of a scroll.
   - The words, the counts and the filters are in `honeypot_view::board::list`; the phone and the task
     bar call the same functions.
 - **Several machines**: each has its own mark of the visit. The band names the machine only when there
@@ -493,6 +495,9 @@ the wheel moves the page.
   it is copied, in the language chosen for it: what changes, what is left, the checks.
 - Beside it, what the text holds, and what it never holds (the conversation, the private notes). When
   the small model does not answer, HoneyPot makes the text alone and says so.
+- Each language has its own text, kept while nothing new happens in the task: choosing one costs a call
+  only the first time. **Write again** always makes a new call. The text on screen stays until the new
+  one is there, and stays when the call fails; a line says so, with "Try again".
 - The rules are in `honeypot_view::pull_request`.
 
 ## Review

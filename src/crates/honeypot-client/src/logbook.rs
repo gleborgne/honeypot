@@ -113,8 +113,15 @@ pub trait LogbookClient {
         let _ = text;
         Err(ClientError::NotFound(task.to_string()))
     }
-    /// The text of a pull request, from the logbook.
-    fn pull_request_text(&self, task: &TaskId) -> ClientResult<PullRequestText> {
+    /// The text of a pull request, from the logbook, in `language` (`fr`, `en`). `again`: another
+    /// one than the text the service keeps.
+    fn pull_request_text(
+        &self,
+        task: &TaskId,
+        language: &str,
+        again: bool,
+    ) -> ClientResult<PullRequestText> {
+        let _ = (language, again);
         Err(ClientError::NotFound(task.to_string()))
     }
 }
@@ -186,8 +193,14 @@ impl LogbookClient for HttpClient {
         )
     }
 
-    fn pull_request_text(&self, task: &TaskId) -> ClientResult<PullRequestText> {
-        written(self, &of_task(task, "pull-request-text"), &json!({}))
+    fn pull_request_text(
+        &self,
+        task: &TaskId,
+        language: &str,
+        again: bool,
+    ) -> ClientResult<PullRequestText> {
+        let wanted = json!({ "language": language, "again": again });
+        written(self, &of_task(task, "pull-request-text"), &wanted)
     }
 }
 
@@ -234,8 +247,13 @@ impl LogbookClient for CachedClient {
         self.inner().split_into_points(task, text)
     }
 
-    fn pull_request_text(&self, task: &TaskId) -> ClientResult<PullRequestText> {
-        self.inner().pull_request_text(task)
+    fn pull_request_text(
+        &self,
+        task: &TaskId,
+        language: &str,
+        again: bool,
+    ) -> ClientResult<PullRequestText> {
+        self.inner().pull_request_text(task, language, again)
     }
 }
 

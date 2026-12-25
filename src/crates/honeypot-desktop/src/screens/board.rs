@@ -76,6 +76,8 @@ pub struct BoardState {
     yesterday_folded: bool,
     /// The chosen line of the list must come in view.
     reveal: Rc<Cell<bool>>,
+    /// Where the lines of the list were at the last drawing.
+    measured: Rc<Cell<list::Measured>>,
     /// The width of the window at the last drawing.
     width: f32,
 }
@@ -94,12 +96,17 @@ impl BoardState {
             list: prefs::board_list(),
             yesterday_folded: false,
             reveal: Rc::default(),
+            measured: Rc::default(),
             width: 0.,
         }
     }
 
     pub fn filter(&self) -> Option<Filter> {
         self.filter
+    }
+
+    pub fn scroll(&self) -> &ScrollHandle {
+        &self.scroll
     }
 
     /// Another filter: the groups folded under the one before are open again.
@@ -180,7 +187,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
     match name {
         "board-story" | "board-told" => story::demo(shell, false),
         "board-told-refused" => story::demo(shell, true),
-        "board-list" => shell.board.set_list(true),
+        "board-list" | "board-list-40" | "board-list-120" => shell.board.set_list(true),
         "board-list-blocked" | "board-list-empty" | "board-list-machines" => {
             shell.board.set_list(true);
             if name.ends_with("-empty") {
@@ -262,8 +269,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let (width, height) = (viewport_width(window), viewport_height(window));
     shell.board.width = width;
     shell.board.preview.prepare(window, cx);
-    if shell.board.list {
-        list::prepare(shell, window, cx);
+    let all = task_filter::filtered(shell);
+    let board = narrowed(shell, all.clone());
+    let as_list = shell.board.list;
+    let sections = as_list.then(|| list::sections(shell, &all, &board));
+    if let Some(sections) = &sections {
+        list::prepare(shell, sections, &board, window, cx);
     }
     // The menu of the projects is drawn by the shell itself.
     let projects = shell.project_filter(false, cx);
@@ -277,10 +288,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         clock: Timestamp::now(),
         page: page_width(width, keeps),
     };
-    let all = task_filter::filtered(shell);
     let title = head::title(drawn, &all);
-    let board = narrowed(shell, all.clone());
-    let as_list = shell.board.list;
 
     let mut page = div()
         .flex()
@@ -294,11 +302,11 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .children(decision_queue::summary(shell, cx))
         .children(gauge::board_notice(shell, cx))
         .children(machine_notice::board_bands(shell, cx));
-    let groups: &[Group] = if as_list {
+    let groups: &[Group] = if let Some(sections) = &sections {
         page = page
             .gap(px(list::GAP_OF_PAGE))
             .child(list::filters(drawn, &all, cx))
-            .children(list::table(drawn, &all, &board, window, cx));
+            .children(list::table(drawn, &all, &board, sections, window, cx));
         &[]
     } else {
         let mut news = since(&all, &drawn.scene, drawn.visit);

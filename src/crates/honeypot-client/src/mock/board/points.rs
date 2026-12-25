@@ -138,6 +138,7 @@ pub(super) fn views(state: &State, card: &TaskCard) -> Vec<PointView> {
 
 /// The points of a demo task, and what the human prepares alone. They follow the same events as
 /// those of the service.
+#[derive(Clone)]
 pub(in crate::mock) struct Points {
     journal: TaskState,
     seq: u64,
