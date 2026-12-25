@@ -19,6 +19,13 @@ pub(crate) async fn code_of(workdir: &Path) -> Option<String> {
             tracing::debug!(error = %e, "the document has no mark of the code");
             None
         }
-        Ok(Err(_)) | Err(_) => None,
+        Ok(Err(e)) => {
+            tracing::debug!(error = %e, "the document has no mark of the code");
+            None
+        }
+        Err(_) => {
+            tracing::debug!("the document has no mark of the code: Git is slow");
+            None
+        }
     }
 }
