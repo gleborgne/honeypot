@@ -143,7 +143,8 @@ fn actions(shell: &Shell, row: &Row, team: Option<Fills>, cx: &mut Context<Shell
         let cut = shell.store.cut_for(&row.task.id).is_some();
         let steer = match team {
             Some(Fills::Offer) => open_plan(shell, cx),
-            Some(Fills::Team) => lifecycle::team_bar(shell, card, exec, cx),
+            Some(Fills::Team) => (shell.thread.team().view.as_ref())
+                .and_then(|team| lifecycle::team_bar(shell, card, team, exec, cx)),
             None => None,
         };
         let steer = steer.unwrap_or_else(|| lifecycle::action_bar(shell, card, exec, look, cx));

@@ -296,6 +296,19 @@ fn the_files_of_a_batch_are_named_and_found_in_their_place() {
     assert_eq!(found(&two, "c.ts"), None);
     assert_eq!(found(&two[..1], "c.ts"), at("one", "c.ts"));
     assert_eq!(found(&two[..1], "D:/other/c.ts"), None);
+    // Both changed a file of this name: nothing says which one the agent meant.
+    let both_changed = [
+        place("one", "C:/w/site", "src/a.ts"),
+        place("two", "C:/w/app", "src/a.ts"),
+    ];
+    assert_eq!(found(&both_changed, "src/a.ts"), None);
+    assert_eq!(found(&both_changed, paths[1]), at("two", "src/b.ts"));
+    // A copy inside the folder of the project.
+    let inside = [
+        place("project", "C:/w", "x.ts"),
+        place("copy", "C:/w/app", "x.ts"),
+    ];
+    assert_eq!(found(&inside, paths[1]), at("copy", "src/b.ts"));
 }
 
 #[test]

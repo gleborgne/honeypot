@@ -19,7 +19,8 @@ const MOMENT: Duration = Duration::from_secs(6);
 impl Demo {
     /// The requests of the team that wait, as the inbox carries them.
     fn asks(&self) -> Vec<Decision> {
-        let plan = self.proposal.as_ref().map(|plan| {
+        let plan = self.proposal.as_ref().filter(|_| self.reviewed);
+        let plan = plan.map(|plan| {
             let body = DecisionBody::PlanReview {
                 plan_file: "plan.md".into(),
                 author: "dev".into(),

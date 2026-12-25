@@ -70,6 +70,8 @@ const WORDS_TEXT: &str = "export function Speakers({ all }) {
 pub enum MockTeam {
     /// The plan is ready: three agents?
     Proposal,
+    /// The same plan, the run that wrote it is over: nothing waits for the human.
+    IdleProposal,
     /// Two agents at work, one that finished, a file in two copies.
     Working,
     /// The same, a third agent in the file.
@@ -92,6 +94,7 @@ impl MockTeam {
     pub fn of_screen(name: &str) -> Option<Self> {
         Some(match name {
             "team-proposal" => Self::Proposal,
+            "team-proposal-idle" => Self::IdleProposal,
             "team" => Self::Working,
             "team-three" => Self::ThreeCopies,
             "team-failed" => Self::Failed,
@@ -108,8 +111,13 @@ impl MockTeam {
         match self {
             Self::Working | Self::ThreeCopies | Self::NoTeam => ExecutionStatus::Running,
             Self::Proposal | Self::Over => ExecutionStatus::WaitingReview,
+            Self::IdleProposal => ExecutionStatus::Succeeded,
             _ => ExecutionStatus::WaitingAnswer,
         }
+    }
+
+    fn offers(self) -> bool {
+        matches!(self, Self::Proposal | Self::IdleProposal)
     }
 
     fn has_versions(self) -> bool {
@@ -119,6 +127,8 @@ impl MockTeam {
 
 pub(super) struct Demo {
     proposal: Option<TeamProposal>,
+    /// The run that wrote the plan waits for its review.
+    reviewed: bool,
     view: Option<TeamView>,
     /// The file to unite was opened, then found with its marks once.
     opened: bool,
@@ -129,9 +139,10 @@ pub(super) struct Demo {
 
 impl Demo {
     fn of(case: MockTeam) -> Self {
-        let team = !matches!(case, MockTeam::Proposal | MockTeam::NoTeam);
+        let team = !case.offers() && case != MockTeam::NoTeam;
         Self {
-            proposal: (case == MockTeam::Proposal).then(proposal),
+            proposal: case.offers().then(proposal),
+            reviewed: case == MockTeam::Proposal,
             view: team.then(|| view(case)),
             opened: false,
             checked: false,
@@ -579,7 +590,8 @@ impl TeamClient for MockClient {
             .proposal
             .take()
             .ok_or_else(|| refused("no_team_proposal"))?;
-        if answer.version.is_some_and(|seen| seen != offered.version) {
+        let seen = (answer.document.as_deref(), answer.version);
+        if seen != (Some(offered.document.as_str()), Some(offered.version)) {
             team.proposal = Some(offered);
             return Err(refused("team_plan_changed"));
         }
@@ -613,6 +625,7 @@ impl TeamClient for MockClient {
         task: &TaskId,
         _: &ExecutionId,
         agent: &str,
+        request: Option<&RequestId>,
         choice: TeamChoice,
     ) -> ClientResult<()> {
         let mut state = self.lock();
@@ -620,7 +633,8 @@ impl TeamClient for MockClient {
         let member = team.member(agent)?;
         let leads = member.leads;
         let down = member.down.as_mut();
-        let down = down.filter(|down| down.choices.contains(&choice));
+        let down =
+            down.filter(|down| down.choices.contains(&choice) && down.request.as_ref() == request);
         choose(
             down.ok_or_else(|| refused("agent_not_down"))?,
             choice,
@@ -638,8 +652,13 @@ impl TeamClient for MockClient {
         Ok(())
     }
 
-    fn restart_supervisor(&self, task: &TaskId, execution: &ExecutionId) -> ClientResult<()> {
-        self.choose_for_agent(task, execution, LEAD, TeamChoice::Restart)
+    fn restart_supervisor(
+        &self,
+        task: &TaskId,
+        execution: &ExecutionId,
+        request: Option<&RequestId>,
+    ) -> ClientResult<()> {
+        self.choose_for_agent(task, execution, LEAD, request, TeamChoice::Restart)
     }
 
     fn versions(&self, task: &TaskId, which: &WhichVersions) -> ClientResult<VersionsView> {

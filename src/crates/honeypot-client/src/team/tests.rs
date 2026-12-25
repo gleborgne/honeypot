@@ -57,29 +57,56 @@ fn an_answer_holds_only_what_was_changed() {
             id: "4".into(),
             model: "haiku".into(),
         }],
+        document: Some("plan-b".into()),
         version: Some(3),
     };
     assert_eq!(client.answer_team(&task(), &answer).unwrap(), "r2".into());
     let asked = server.join().unwrap();
     assert!(asked.starts_with("POST /api/v1/tasks/t%201/team-proposal "));
-    let body = r#"{"parts":[{"id":"4","model":"haiku"}],"start":true,"version":3}"#;
+    let body =
+        r#"{"document":"plan-b","parts":[{"id":"4","model":"haiku"}],"start":true,"version":3}"#;
     assert!(asked.ends_with(body), "{asked}");
 }
 
 #[test]
 fn a_choice_has_no_answer_to_read() {
-    let run = ExecutionId::from("r1");
+    let (run, failure) = (ExecutionId::from("r1"), RequestId::from("q1"));
+    let choose = |request| {
+        let (client, server) = serve("204 No Content", "");
+        let wanted = TeamChoice::LetSupervisor;
+        client
+            .choose_for_agent(&task(), &run, "dev-3", request, wanted)
+            .unwrap();
+        server.join().unwrap()
+    };
+    let asked = choose(Some(&failure));
+    assert!(asked.starts_with("POST /api/v1/tasks/t%201/team/dev-3 "));
+    let body = r#"{"action":"let_supervisor","execution":"r1","request":"q1"}"#;
+    assert!(asked.ends_with(body), "{asked}");
+    // A service that does not name the failure is not told an empty one.
+    let body = r#"{"action":"let_supervisor","execution":"r1"}"#;
+    assert!(choose(None).ends_with(body));
     let (client, server) = serve("204 No Content", "");
     client
-        .choose_for_agent(&task(), &run, "dev-3", TeamChoice::LetSupervisor)
+        .restart_supervisor(&task(), &run, Some(&failure))
         .unwrap();
     let asked = server.join().unwrap();
-    assert!(asked.starts_with("POST /api/v1/tasks/t%201/team/dev-3 "));
-    assert!(asked.ends_with(r#"{"action":"let_supervisor","execution":"r1"}"#));
-    let (client, server) = serve("204 No Content", "");
-    client.restart_supervisor(&task(), &run).unwrap();
-    let asked = server.join().unwrap();
     assert!(asked.starts_with("POST /api/v1/tasks/t%201/team/supervisor/restart "));
+    assert!(asked.ends_with(r#"{"execution":"r1","request":"q1"}"#));
+}
+
+#[test]
+fn an_answer_is_about_its_own_versions_only() {
+    let shown = WhichVersions::Request("q1".into());
+    assert!(shown.is_settled_by(&"q1".into()));
+    assert!(!shown.is_settled_by(&"q2".into()));
+    let read = WhichVersions::Shared {
+        execution: "r1".into(),
+        repo: "app".into(),
+        path: "a.txt".into(),
+        between: None,
+    };
+    assert!(!read.is_settled_by(&"q1".into()));
 }
 
 #[test]

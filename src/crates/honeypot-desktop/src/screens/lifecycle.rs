@@ -32,8 +32,10 @@ pub use team_bar::team_bar;
 pub enum Confirm {
     CancelStep,
     CancelExecution,
-    /// The same, said for several agents.
-    StopTeam,
+    /// The same, said for several agents. `run`: theirs, whichever run is on screen.
+    StopTeam {
+        run: ExecutionId,
+    },
     /// Go back to the checkpoint `step`; `label` names it.
     Rewind {
         step: String,

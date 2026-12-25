@@ -50,11 +50,21 @@ async fn a_team_is_started_once_for_the_plan_shown() {
     assert_eq!(plan["choices"][0]["kind"], "request_changes");
 
     let version = offer["version"].as_u64().expect("a version");
-    let body = |key: &str, version: u64| json!({ "key": key, "version": version, "start": true, "confirmed": true });
+    let name = offer["document"].clone();
+    let body = |key: &str, version: u64| {
+        json!({
+            "key": key, "document": name, "version": version, "start": true, "confirmed": true,
+        })
+    };
     let other = site.write(TEAM, &pass, body("a", version + 1)).await;
     assert_eq!(other.refusal(), refused(409, "state_changed"));
+    // Another plan took its place, at the same version.
+    let mut other = body("o", version);
+    other["document"] = json!("other-plan");
+    let other = site.write(TEAM, &pass, other).await;
+    assert_eq!(other.refusal(), refused(409, "state_changed"));
     if offer["confirm"].is_object() {
-        let unasked = json!({ "key": "b", "version": version, "start": true });
+        let unasked = json!({ "key": "b", "document": name, "version": version, "start": true });
         let reply = site.write(TEAM, &pass, unasked).await;
         assert_eq!(reply.refusal(), refused(409, "confirmation_required"));
     }
@@ -112,6 +122,11 @@ async fn an_agent_that_failed_gets_one_choice() {
     };
     let mut other = body("a", "restart");
     other["run"] = json!("exec-of-another-task");
+    let reply = site.write(SERVICE, &pass, other).await;
+    assert_eq!(reply.refusal(), refused(409, "state_changed"));
+    // The agent failed again since the phone read it.
+    let mut other = body("e", "restart");
+    other["request"] = json!("req-before");
     let reply = site.write(SERVICE, &pass, other).await;
     assert_eq!(reply.refusal(), refused(409, "state_changed"));
     let nobody = format!("{TEAM}/agents/dev-99");

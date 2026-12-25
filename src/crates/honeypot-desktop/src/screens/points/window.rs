@@ -23,7 +23,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch;
 use honeypot_view::points::{self as model, For, NoteForm, PictureWords, PointDraft};
 use honeypot_view::quick_note::{
-    self, ChoiceWords, Created, Mode, ProjectRow, Spot, any_open, offered,
+    self, ChoiceWords, Created, LostTask, Mode, ProjectRow, Spot, any_open, lost_task, offered,
 };
 
 mod demo;
@@ -50,7 +50,7 @@ struct Draft {
     task: Option<TaskId>,
     /// Who the words were written for.
     keep: For,
-    /// The project picked by hand.
+    /// Its project: picked by hand, or the one shown when the words were kept.
     spot: Option<Spot>,
     text: String,
     pictures: Vec<(String, Incoming)>,
@@ -93,6 +93,10 @@ pub struct NoteWindow {
     keys: Option<Subscription>,
     /// When what is written was last kept on the disk.
     kept_at: Instant,
+    /// They are being written there.
+    writing: bool,
+    /// The disk refused them.
+    unsaved: bool,
 }
 
 impl Chooser for NoteWindow {
@@ -193,13 +197,7 @@ pub fn open(client: Arc<dyn ServiceClient>, cx: &mut App) {
                 appearance::follow(window, cx);
                 // Alt+F4 closes it as Escape does.
                 window.on_window_should_close(cx, move |window, cx| {
-                    let left = closing.update(cx, |this, cx| {
-                        let may = !this.busy;
-                        if may {
-                            this.leave(window, cx);
-                        }
-                        may
-                    });
+                    let left = closing.update(cx, |this, cx| !this.busy && this.leave(window, cx));
                     left.unwrap_or(true)
                 });
                 foreground::take(window, cx);
@@ -232,13 +230,9 @@ impl NoteWindow {
         let (task, spot, pictures) =
             draft.map_or((None, None, Vec::new()), |d| (d.task, d.spot, d.pictures));
         field.restore(pictures);
-        // What was being written goes back to its task.
-        let kept = task.filter(|task| {
-            let mut all = store.board.iter();
-            all.any(|t| &t.id == task && t.closed_at.is_none())
-        });
+        // What was being written goes back to its task, or says that it cannot.
         let (last, pin) = (prefs::last_task(), prefs::point_pin());
-        let task = kept.or_else(|| {
+        let task = task.or_else(|| {
             offered(&store.board, last.as_deref(), pin.as_deref()).map(|t| t.id.clone())
         });
         let waiting = store.board.is_empty();
@@ -277,6 +271,8 @@ impl NoteWindow {
             front,
             keys: Some(keys),
             kept_at: Instant::now(),
+            writing: false,
+            unsaved: false,
         }
     }
 
@@ -309,7 +305,9 @@ impl NoteWindow {
             let (last, pin) = (prefs::last_task(), prefs::point_pin());
             let found = offered(&self.store.board, last.as_deref(), pin.as_deref());
             let found = found.map(|task| task.id.clone());
-            if let Some(task) = found.filter(|_| self.mode == Mode::Point) {
+            // Words kept have their task already.
+            let free = self.mode == Mode::Point && self.task.is_none();
+            if let Some(task) = found.filter(|_| free) {
                 self.choose(task, window, cx);
             }
         }
@@ -382,21 +380,25 @@ impl NoteWindow {
             mode: self.mode,
             task: self.task.clone(),
             keep: self.keep,
-            spot: self.spot.clone(),
+            spot: self.spot_to_keep(),
             text,
             pictures,
         })
     }
 
-    /// Keeps what was not sent, and gives the keyboard back.
-    fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Keeps what was not sent, and gives the keyboard back. `false`: the disk refused the words,
+    /// which is said first. The next time the window closes.
+    fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.keep_now(cx) {
+            return false;
+        }
         let draft = self.unsent(cx);
-        kept::write(draft.as_ref());
         let kept = cx.default_global::<Kept>();
         kept.draft = draft;
         kept.window = None;
         self.keys = None;
         foreground::give_back(&self.front, window);
+        true
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -404,8 +406,9 @@ impl NoteWindow {
         if self.busy {
             return;
         }
-        self.leave(window, cx);
-        window.remove_window();
+        if self.leave(window, cx) {
+            window.remove_window();
+        }
     }
 
     /// Leaves the time to read what was made.
@@ -448,6 +451,10 @@ impl NoteWindow {
             (Err(why), _) => Err(why),
             (Ok(_), None) => return,
         };
+        // Said under the words.
+        if lost_task(&self.store.board, self.task.as_ref()).is_some() {
+            return;
+        }
         let (noting, task, project) = match noting {
             Ok(ready) => ready,
             Err(why) => {
@@ -459,7 +466,7 @@ impl NoteWindow {
         let written = self.field.written(cx);
         let client = Arc::clone(&self.store.at(&task).client);
         self.busy = true;
-        self.field.error = None;
+        self.field.leaves();
         let running = cx.background_executor().spawn(async move {
             field::store_note(client.as_ref(), (&project, &task), written, noting)
         });
@@ -472,7 +479,7 @@ impl NoteWindow {
                         this.done = Some(Done::Point(done.text.into()));
                         Self::close_soon(window, cx);
                     }
-                    Err(error) => this.field.error = Some(error),
+                    Err(error) => this.field.comes_back(Some(error), window, cx),
                 }
                 cx.notify();
             });
@@ -553,21 +560,37 @@ impl NoteWindow {
                 .text_color(c(theme::DANGER))
                 .child(problem.text.clone())
         });
+        let unsaved = self.unsaved && !self.field.is_empty(cx);
+        let unsaved = unsaved.then(|| {
+            div()
+                .text_size(theme::text_meta())
+                .text_color(c(theme::DANGER))
+                .child(quick_note::words().unsaved)
+        });
         let mut parts = vec![
-            Field::frame()
+            (self.field.frame_now())
                 .min_h(px(70.))
                 .child(editor)
                 .into_any_element(),
         ];
         parts.extend(chips.map(IntoElement::into_any_element));
         parts.extend(self.field.refusal().map(IntoElement::into_any_element));
+        parts.extend(unsaved.map(IntoElement::into_any_element));
         parts.extend(silent.map(IntoElement::into_any_element));
         parts
     }
 
     /// The task the point goes to; pressed, the list of the tasks.
-    fn target(&self, form: &NoteForm, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let title = self.card()?.title.clone();
+    fn target(
+        &self,
+        form: &NoteForm,
+        lost: Option<&LostTask>,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let title = match lost {
+            Some(lost) => lost.ask.clone(),
+            None => self.card()?.title.clone(),
+        };
         let button = target_button("point-task", form.change_task.clone())
             .child(subtle_icon(AppIcon::Points))
             .child(row::meta(form.into.clone()))
@@ -575,22 +598,28 @@ impl NoteWindow {
             .child(icon(AppIcon::UnfoldAll, ICON_SMALL));
         let button = with_tooltip(button, SharedString::from(form.change_task.clone()));
         Some(
-            pressable(button).on_click(cx.listener(|this, _, window, cx| {
-                this.touched = true;
-                this.pick = Some(pick::open(window, cx));
-                cx.notify();
-            })),
+            self.pressable(button)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.busy {
+                        return;
+                    }
+                    this.touched = true;
+                    this.pick = Some(pick::open(window, cx));
+                    cx.notify();
+                })),
         )
     }
 
     fn point_body(&self, form: &NoteForm, cx: &mut Context<Self>) -> Div {
-        let choice = quick::keep_choice(form, cx, |this: &mut Self, keep, window, cx| {
-            this.keep = keep;
-            this.field.focus(window, cx);
-            cx.notify();
-        });
+        let lost = lost_task(&self.store.board, self.task.as_ref());
+        let choice =
+            quick::keep_choice(form, self.busy, cx, |this: &mut Self, keep, window, cx| {
+                this.keep = keep;
+                this.field.focus(window, cx);
+                cx.notify();
+            });
         let save = button("point-save", form.save.clone(), BtnKind::Primary);
-        let save = if self.busy || self.field.is_empty(cx) {
+        let save = if self.busy || lost.is_some() || self.field.is_empty(cx) {
             disabled_primary(save)
         } else {
             save.on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))
@@ -599,8 +628,9 @@ impl NoteWindow {
             .flex()
             .flex_col()
             .gap_3()
-            .children(self.target(form, cx))
+            .children(self.target(form, lost.as_ref(), cx))
             .children(self.words(&form.placeholder, &form.picture, cx))
+            .children(lost.map(|lost| trouble_line(AppIcon::CircleAlert, lost.why)))
             .child(
                 div()
                     .flex()
@@ -613,6 +643,17 @@ impl NoteWindow {
                     .child(save),
             )
             .child(row::meta(form.foot.clone()).flex_initial())
+    }
+
+    /// Not while the note is on its way: it goes where it was sent.
+    fn pressable(&self, button: Stateful<Div>) -> Stateful<Div> {
+        let button = button.role(Role::Button);
+        if self.busy {
+            return disabled(button);
+        }
+        focusable(button)
+            .cursor_pointer()
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
     }
 
     fn done_line(&self, done: &Done) -> Div {
@@ -669,11 +710,16 @@ fn target_button(id: &'static str, label: String) -> Stateful<Div> {
         .aria_label(SharedString::from(label))
 }
 
-fn pressable(button: Stateful<Div>) -> Stateful<Div> {
-    focusable(button)
-        .cursor_pointer()
-        .role(Role::Button)
-        .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+/// Why the note cannot leave as it is.
+fn trouble_line(mark: AppIcon, why: String) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_size(theme::text_meta())
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(icon(mark, ICON_SMALL))
+        .child(div().min_w_0().child(why))
 }
 
 fn subtle_icon(mark: AppIcon) -> Div {

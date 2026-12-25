@@ -73,6 +73,45 @@ fn a_model_nobody_offers_is_still_shown() {
 }
 
 #[test]
+fn a_choice_made_during_another_is_sent_after_it() {
+    use TeamRole::{Chief, Reviewer};
+    let view = view("settings-roles");
+    let models = &view.models;
+    let (first, second) = (Some(models[0].clone()), Some(models[1].clone()));
+    let choice = |queue: &RoleQueue, role| queue.shown(&view).role(role).unwrap().choice.clone();
+    let mut queue = RoleQueue::default();
+    assert_eq!(
+        queue.choose(Chief, first.clone()),
+        Some((Chief, first.clone()))
+    );
+    assert_eq!(queue.choose(Reviewer, first.clone()), None);
+    assert_eq!(queue.choose(Reviewer, second.clone()), None);
+    // Both are on the page, and the page is not read meanwhile.
+    assert_eq!(choice(&queue, Chief), first);
+    assert_eq!(choice(&queue, Reviewer), second);
+    assert!(!queue.read());
+    // The last choice of a role is the one sent.
+    assert_eq!(queue.finished(), Some((Reviewer, second.clone())));
+    // Back to what is on its way: there is nothing more to send.
+    assert_eq!(queue.choose(Reviewer, None), None);
+    assert_eq!(choice(&queue, Reviewer), None);
+    assert_eq!(queue.choose(Reviewer, second.clone()), None);
+    assert_eq!(queue.finished(), None);
+    assert!(!queue.is_running());
+    // Kept or refused, the service says what the choice is.
+    assert_eq!(queue.shown(&view), view);
+}
+
+#[test]
+fn a_choice_made_while_the_roles_are_read_waits() {
+    let mut queue = RoleQueue::default();
+    assert!(queue.read());
+    assert_eq!(queue.choose(TeamRole::Chief, None), None);
+    assert_eq!(queue.finished(), Some((TeamRole::Chief, None)));
+    assert_eq!(queue.finished(), None);
+}
+
+#[test]
 fn a_choice_that_cannot_work_says_why() {
     let view = view("agent-review-fallback");
     let [fr, en] = both(|| roles_page(&view).rows[2].fallback.clone().unwrap());

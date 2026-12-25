@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
-use honeypot_core::TaskId;
-use honeypot_core::team_view::{TeamProposal, TeamView, VersionsView};
+use honeypot_core::team_view::{TeamProposal, TeamView};
+use honeypot_core::{RequestId, TaskId};
 
 use super::home_state::known;
 use crate::app::Shell;
@@ -17,16 +17,22 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::tabs::Tab;
-use honeypot_view::team::{self as model, Picks};
+use honeypot_view::team::{self as model, DownCard, Picks, ReadVersions};
 
 /// What a gesture settles. The buttons of one of these answer the same thing: one at a time.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum Key {
     Offer,
-    /// An agent that failed.
-    Down(String),
-    /// The two versions on screen.
-    Settle,
+    /// An agent that failed, and which failure: what was answered to one says nothing of the next.
+    Down(String, Option<RequestId>),
+    /// The two versions of this request.
+    Settle(RequestId),
+}
+
+impl Key {
+    pub(super) fn down(card: &DownCard) -> Self {
+        Self::Down(card.agent.clone(), card.request.clone())
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -44,7 +50,7 @@ const NO_NEWS: Duration = Duration::from_secs(10);
 /// Two versions of a file, over the page of the team.
 pub(super) struct Compare {
     pub(super) which: WhichVersions,
-    pub(super) read: Option<VersionsView>,
+    pub(super) read: Option<ReadVersions>,
     pub(super) reading: bool,
     /// Why they could not be read.
     pub(super) failed: Option<SharedString>,
@@ -64,9 +70,16 @@ impl Compare {
     /// For a screen reader: the file, or that it is being read.
     pub(super) fn name(&self) -> SharedString {
         match &self.read {
-            Some(read) => model::comparison(read, None, false).title.into(),
+            Some(read) => read.title().into(),
             None => tr("ui.team.compare.reading"),
         }
+    }
+
+    /// The answer to `request` is about what is on screen. The human may have opened two other
+    /// versions before it came.
+    pub(super) fn is_about(&self, request: &RequestId) -> bool {
+        let read = self.read.as_ref().and_then(ReadVersions::request);
+        self.which.is_settled_by(request) || read == Some(request)
     }
 }
 
@@ -142,7 +155,9 @@ impl TeamData {
         }
         let down = view.as_ref().map(model::down_cards).unwrap_or_default();
         self.steps.retain(|key, step| match (key, step) {
-            (Key::Down(agent), Step::Sent(..)) => down.iter().any(|card| card.agent == *agent),
+            (Key::Down(..), Step::Sent(..) | Step::Failed(_)) => {
+                down.iter().any(|card| Key::down(card) == *key)
+            }
             _ => true,
         });
         self.view = view;
@@ -209,7 +224,8 @@ pub(super) fn ask<T: Send + 'static>(
                 Ok(value) => {
                     done(shell, &task, value, window, cx);
                     // The comparison closes, or says itself what comes next.
-                    (key != Key::Settle).then(|| Step::Sent(pressed, Instant::now()))
+                    let settles = matches!(key, Key::Settle(_));
+                    (!settles).then(|| Step::Sent(pressed, Instant::now()))
                 }
                 Err(error) => Some(Step::Failed(why(&error))),
             };
@@ -236,7 +252,9 @@ pub(super) fn open_compare(
     let focus = cx.focus_handle();
     focus.focus(window, cx);
     let team = shell.thread.team_mut();
-    team.steps.remove(&Key::Settle);
+    // An answer on its way stays so: it cannot be sent twice.
+    team.steps
+        .retain(|key, step| !matches!((key, step), (Key::Settle(_), Step::Failed(_))));
     team.compare = Some(Compare {
         which,
         read: None,
@@ -317,7 +335,8 @@ pub(super) fn read_versions(shell: &mut Shell, window: &mut Window, cx: &mut Con
         shell.machine_of(&task),
         window,
         cx,
-        move |client| Ok(client.versions(&asked, &wanted)),
+        // The lines too: a file may be long.
+        move |client| Ok(client.versions(&asked, &wanted).map(ReadVersions::new)),
         move |shell, result, _, cx| {
             let team = shell.thread.team_of(&task);
             let compare = team.and_then(|team| team.compare.as_mut());

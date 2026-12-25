@@ -5,8 +5,12 @@
  */
 export type AnswerTeamBody = { key: string, 
 /**
- * [`TeamOfferView::version`] as it was shown. No longer the one of the PC: 409
+ * [`TeamOfferView::document`] as it was shown. No longer the one of the PC: 409
  * `state_changed`, and nothing starts.
+ */
+document: string, 
+/**
+ * [`TeamOfferView::version`], in the same way.
  */
 version: number, 
 /**

@@ -14,7 +14,8 @@ use super::page_parts::{PAGE_SIDE, SIDE, column, older};
 use super::points_places::message_place;
 use super::state::message_box;
 use super::{
-    document_state, home_request, logbook, review_page, standing_band, talk, team_page, waits,
+    document_state, home_request, logbook, review_page, standing_band, talk, team_offer, team_page,
+    waits,
 };
 use crate::app::Shell;
 use crate::screens::account_choice;
@@ -26,6 +27,7 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
+use honeypot_view::team;
 use honeypot_view::thread::{HomeLayout, Line, has_room_for_lines, home_layout};
 
 /// Space on both sides of a column beside the conversation.
@@ -55,7 +57,12 @@ pub(super) fn render(
         waits = waits.beside_the_review(&shell.store.inbox);
     }
     let on_lines = has_room_for_lines(width);
-    let cards = waits::cards(shell, row, waits, on_lines, window, cx);
+    let mut cards = waits::cards(shell, row, waits, on_lines, window, cx);
+    // After what waits for the human: nothing is held by it.
+    let plan = shell.thread.team().proposal.as_ref();
+    if team::is_offered_beside(&row.task, plan) {
+        cards.extend(team_offer::card(shell, false, cx).map(IntoElement::into_any_element));
+    }
     if let Some(pane) = pane {
         // Its own page from the first draw, for the place it is scrolled to.
         shell.thread.page_mut(&Tab::Home);

@@ -149,5 +149,8 @@ fn row(role: &RoleView, view: &RolesView) -> RoleRow {
     }
 }
 
+mod queue;
+pub use queue::{Picked, RoleQueue};
+
 #[cfg(test)]
 mod tests;

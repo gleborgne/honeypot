@@ -82,12 +82,72 @@ fn the_project_proposed_is_that_of_the_task_shown_until_one_is_picked() {
     // "No project" picked by hand stays.
     let none = Spot::default();
     assert_eq!(proposed(Some(&none), shown.clone(), &shelves), none);
-    // A project that left is no longer proposed.
+    // A project that left is not replaced by another one without a word.
     let gone = spot(None, "gone");
+    assert_eq!(proposed(Some(&gone), shown, &shelves), gone);
+}
+
+#[test]
+fn a_note_whose_project_left_asks_for_another() {
+    let mut shelves = shelves();
+    let gone = spot(None, "gone");
+    let [fr, en] = both(|| destination(&gone, &shelves));
+    assert_eq!(fr.name, "Projet introuvable");
+    assert_eq!(en.name, "Project not found");
+    let why = "Le projet de cette note est introuvable. Choisis-en un autre.";
+    assert_eq!(fr.trouble.as_deref(), Some(why));
+    assert!(fr.gone && fr.pickable && !fr.project);
+    // Its machine was removed, or no project is left at all.
+    assert!(destination(&spot(Some("m2"), "site"), &shelves).gone);
+    let none = destination(&gone, &[shelf(None, "", &[])]);
+    assert!(none.gone && none.pickable && none.trouble.is_some());
+    // A silent machine may not say its projects: that is what is wrong.
+    shelves[1].trouble = Some("Ne répond pas".into());
+    let silent = destination(&spot(Some("m1"), "other"), &shelves);
     assert_eq!(
-        proposed(Some(&gone), shown, &shelves),
-        spot(Some("m1"), "site")
+        silent.trouble.as_deref(),
+        Some("PC du bureau · Ne répond pas")
     );
+    // "No project" is a choice, not a project that left.
+    assert!(!destination(&Spot::default(), &shelves).gone);
+}
+
+#[test]
+fn the_project_on_screen_is_kept_with_the_words_once_it_is_known() {
+    let shelves = shelves();
+    let (picked, shown) = (spot(None, "api"), spot(None, "front"));
+    let keep = |picked, shelves: &[Shelf], known| spot_to_keep(picked, &shown, shelves, known);
+    assert_eq!(keep(Some(&picked), &shelves, true), Some(picked.clone()));
+    assert_eq!(keep(Some(&picked), &[], false), Some(picked.clone()));
+    assert_eq!(keep(None, &shelves, true), Some(shown.clone()));
+    // Not read yet: "no project" would be kept for good.
+    assert_eq!(keep(None, &shelves, false), None);
+    assert_eq!(keep(None, &[shelf(None, "", &[])], true), None);
+}
+
+#[test]
+fn a_note_whose_task_left_asks_for_another() {
+    let board = [task("a"), closed("b")];
+    let lost = |id: &str| both(|| lost_task(&board, Some(&id.into())));
+    assert_eq!(lost("a"), [None, None]);
+    let [fr, en] = lost("b").map(Option::unwrap);
+    assert_eq!(fr.ask, "Choisis une tâche");
+    assert_eq!(
+        fr.why,
+        "La tâche de cette note est fermée. Choisis-en une autre."
+    );
+    assert_eq!(
+        en.why,
+        "The task of this note is closed. Choose another one."
+    );
+    let [fr, _] = lost("c").map(Option::unwrap);
+    assert_eq!(
+        fr.why,
+        "La tâche de cette note est introuvable. Choisis-en une autre."
+    );
+    // The tasks are not read yet, or none was chosen.
+    assert_eq!(lost_task(&[], Some(&"c".into())), None);
+    assert_eq!(lost_task(&board, None), None);
 }
 
 #[test]
@@ -213,6 +273,7 @@ fn every_word_of_the_two_sides_exists_in_both_languages() {
             &words.foot,
             &words.no_task,
             &words.no_match,
+            &words.unsaved,
         ];
         for word in all {
             assert!(!word.starts_with("ui."), "{word}");

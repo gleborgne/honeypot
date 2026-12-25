@@ -1,12 +1,12 @@
 //! The bar at the top of a task with a team: who works, what each one did, or what waits for the
 //! human while the others go on.
 
-use honeypot_core::AgentRunStatus;
 use honeypot_core::team_view::{TeamMember, TeamView};
 use honeypot_i18n::{tr, trn};
 
 use super::down::{down_cards, standing};
 use super::names::{member_name, say_of};
+use super::phone::is_at_work;
 use super::versions::versions_card;
 use crate::board::done_words;
 
@@ -42,8 +42,7 @@ pub fn team_head(view: &TeamView) -> Option<TeamHead> {
             asks: true,
         });
     }
-    let at_work = |member: &&TeamMember| member.status == AgentRunStatus::Running;
-    let working: Vec<&TeamMember> = view.agents.iter().filter(at_work).collect();
+    let working: Vec<&TeamMember> = view.agents.iter().filter(|m| is_at_work(m)).collect();
     if working.is_empty() {
         return None;
     }

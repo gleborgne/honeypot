@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 use jiff::Timestamp;
 
-use super::{Done, NoteWindow, pressable, row, subtle_icon, target_button};
+use super::{Done, NoteWindow, row, subtle_icon, target_button, trouble_line};
 use crate::screens::close_task::project_of;
 use crate::screens::new_task;
 use crate::screens::points::pick;
@@ -14,10 +14,10 @@ use crate::store::Side;
 use honeypot_client::board::NewTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
-use honeypot_ui::theme::{self, c};
 use honeypot_view::points::NoteForm;
 use honeypot_view::quick_note::{
-    self, ChoiceWords, Destination, ProjectRow, Shelf, Spot, destination, proposed,
+    self, ChoiceWords, Destination, Mode, ProjectRow, Shelf, Spot, destination, proposed,
+    spot_to_keep,
 };
 use honeypot_view::task_title::title_of;
 
@@ -52,8 +52,26 @@ impl NoteWindow {
         proposed(self.spot.as_ref(), shown, shelves)
     }
 
+    /// The project kept with the words.
+    pub(super) fn spot_to_keep(&self) -> Option<Spot> {
+        if self.mode == Mode::Point {
+            return self.spot.clone();
+        }
+        let shelves = self.shelves();
+        let known = self.task.is_none() || self.card().is_some();
+        spot_to_keep(
+            self.spot.as_ref(),
+            &self.spot_now(&shelves),
+            &shelves,
+            known,
+        )
+    }
+
     /// Opens the list of the projects, its arrows on the current one.
     pub(super) fn pick_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         let shelves = self.shelves();
         let spot = self.spot_now(&shelves);
         let rows = quick_note::project_rows(&shelves, "");
@@ -72,7 +90,7 @@ impl NoteWindow {
         to: &Destination,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let mark = if to.project {
+        let mark = if to.project || to.gone {
             AppIcon::Folder
         } else {
             AppIcon::NoProject
@@ -103,9 +121,10 @@ impl NoteWindow {
         }
         let button = button.child(icon(AppIcon::UnfoldAll, ICON_SMALL));
         let button = with_tooltip(button, SharedString::from(words.change_project.clone()));
-        pressable(button).on_click(cx.listener(|this, _, window, cx| {
-            this.pick_project(window, cx);
-        }))
+        self.pressable(button)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.pick_project(window, cx);
+            }))
     }
 
     pub(super) fn task_body(
@@ -122,16 +141,11 @@ impl NoteWindow {
         } else {
             create.on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))
         };
-        let trouble = to.trouble.clone().map(|line| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .text_size(theme::text_meta())
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(icon(AppIcon::Unplug, ICON_SMALL))
-                .child(div().min_w_0().child(line))
-        });
+        let mark = match to.gone {
+            true => AppIcon::CircleAlert,
+            false => AppIcon::Unplug,
+        };
+        let trouble = to.trouble.clone().map(|line| trouble_line(mark, line));
         div()
             .flex()
             .flex_col()
@@ -174,7 +188,7 @@ impl NoteWindow {
         let project = spot.project;
         let client = Arc::clone(&self.store.side(machine.as_ref()).client);
         self.busy = true;
-        self.field.error = None;
+        self.field.leaves();
         let running = cx
             .background_executor()
             .spawn(async move { new_task::create(client.as_ref(), new, project, files, None) });
@@ -193,7 +207,8 @@ impl NoteWindow {
                     // Nothing exists: what was written stays, with why.
                     Err(error) => {
                         let problem = this.store.refusal(error, machine.as_ref());
-                        this.field.error = problem.map(|problem| problem.text.into());
+                        let why = problem.map(|problem| problem.text.into());
+                        this.field.comes_back(why, window, cx);
                     }
                 }
                 cx.notify();

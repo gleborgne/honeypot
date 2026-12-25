@@ -11,6 +11,7 @@ fn story() -> TaskId {
 fn every_scene_has_its_task() {
     let scenes = [
         ("team-proposal", false),
+        ("team-proposal-idle", false),
         ("team", true),
         ("team-three", true),
         ("team-failed", true),
@@ -44,14 +45,21 @@ fn every_scene_has_its_task() {
 #[test]
 fn a_team_starts_with_the_models_that_were_picked() {
     let client = MockClient::new().with_team(MockTeam::Proposal);
+    let plan = client.team_proposal(&story()).unwrap().unwrap().document;
     let answer = TeamAnswer {
         start: true,
+        document: Some(plan),
         version: Some(1),
         parts: vec![PartModel {
             id: "1".into(),
             model: "opus".into(),
         }],
     };
+    // Another plan that is at its first version too.
+    let mut other = answer.clone();
+    other.document = Some("other-plan".into());
+    let changed = client.answer_team(&story(), &other).unwrap_err();
+    assert_eq!(changed, refused("team_plan_changed"));
     client.answer_team(&story(), &answer).unwrap();
     let view = client.team(&story(), None).unwrap().unwrap();
     assert_eq!(view.agents[2].agent.model.as_deref(), Some("opus"));
@@ -77,14 +85,23 @@ fn the_plan_and_the_agents_can_be_opened() {
 fn an_agent_that_failed_is_settled_once() {
     let client = MockClient::new().with_team(MockTeam::Failed);
     let run = exec_id(TASK);
-    let choose = |choice| client.choose_for_agent(&story(), &run, SERVICE, choice);
-    choose(TeamChoice::LetSupervisor).unwrap();
+    let choose = |request: &str, choice| {
+        let request = RequestId::from(request);
+        client.choose_for_agent(&story(), &run, SERVICE, Some(&request), choice)
+    };
+    // The human read an older failure of the same agent.
+    let older = choose("req-before", TeamChoice::Restart).unwrap_err();
+    assert_eq!(older, refused("agent_not_down"));
+    choose("req-service", TeamChoice::LetSupervisor).unwrap();
     assert_eq!(
-        choose(TeamChoice::Restart).unwrap_err(),
+        choose("req-service", TeamChoice::Restart).unwrap_err(),
         refused("agent_not_down")
     );
     let stopped = MockClient::new().with_team(MockTeam::SupervisorStopped);
-    stopped.restart_supervisor(&story(), &run).unwrap();
+    let failure = RequestId::from("req-superviseur");
+    stopped
+        .restart_supervisor(&story(), &run, Some(&failure))
+        .unwrap();
     let view = stopped.team(&story(), None).unwrap().unwrap();
     assert_eq!(view.agents[0].status, AgentRunStatus::Running);
     let cards = stopped.kanban().unwrap();

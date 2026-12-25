@@ -6,6 +6,7 @@
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_core::ExecutionStatus;
+use honeypot_core::team_view::TeamProposal;
 use honeypot_i18n::{supported_locales, tr, translate_in, trf, trn};
 
 /// What a team asks the human.
@@ -43,6 +44,22 @@ impl TeamAsk {
 pub fn offered(task: &BoardTask) -> Option<u32> {
     let waits = task.status == Some(ExecutionStatus::WaitingReview);
     task.glance.team_offered.filter(|_| waits)
+}
+
+/// The offer is a card of the usual page of this task: nothing runs there and nothing waits for the
+/// human, so the plan is not reviewed any more, and only its page says it can be shared out.
+/// `proposal`: what the service offers now.
+pub fn is_offered_beside(task: &BoardTask, proposal: Option<&TeamProposal>) -> bool {
+    let idle = matches!(
+        task.status,
+        Some(
+            ExecutionStatus::Succeeded
+                | ExecutionStatus::Failed
+                | ExecutionStatus::Cancelled
+                | ExecutionStatus::Interrupted
+        )
+    );
+    proposal.is_some() && idle && task.closed_at.is_none()
 }
 
 /// "Start 3 agents?": the line of a task whose plan can be shared out.

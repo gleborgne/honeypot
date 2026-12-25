@@ -178,7 +178,8 @@ writes! {
     fn save_review_draft(task: &TaskId, draft: &ReviewDraft) -> DraftSaved;
     fn cancel_execution(execution: &ExecutionId) -> ();
     fn choose_for_agent(
-        task: &TaskId, execution: &ExecutionId, agent: &str, choice: TeamChoice
+        task: &TaskId, execution: &ExecutionId, agent: &str, request: Option<&RequestId>,
+        choice: TeamChoice
     ) -> ();
     fn control(execution: &ExecutionId, action: ControlAction) -> ();
     fn create_chat(project: &ProjectId, options: NewChat) -> ChatId;
@@ -362,6 +363,7 @@ mod tests {
         let no_team = TeamAnswer {
             start: false,
             parts: Vec::new(),
+            document: None,
             version: None,
         };
         let allow = || honeypot_client::Answer::Retry.into();
@@ -418,7 +420,7 @@ mod tests {
             pc.share_private_point(&task, "private-1", false).err(),
             pc.take_back_point(&task, 1).err(),
             pc.answer_team(&task, &no_team).err(),
-            pc.choose_for_agent(&task, &execution, "a", TeamChoice::Restart)
+            pc.choose_for_agent(&task, &execution, "a", None, TeamChoice::Restart)
                 .err(),
             pc.settle_versions(&task, &request, &VersionAction::Left)
                 .err(),

@@ -6,6 +6,7 @@ use honeypot_core::{AgentRunStatus, RequestId, TeamChoice};
 use honeypot_i18n::{tr, trf, trn};
 
 use super::names::{hour_of, member_name, say_named, say_of};
+use super::phone::is_at_work;
 use crate::board::{full_stop, upper_first};
 
 /// Amber: nothing about this agent goes on without the human.
@@ -100,7 +101,7 @@ pub(super) fn standing(view: &TeamView) -> (Vec<String>, Vec<String>) {
         members.map(member_name).collect()
     };
     (
-        named(&|m| m.status.is_live() && !is_waiting_for_a_choice(m)),
+        named(&|m| is_at_work(m) && !is_waiting_for_a_choice(m)),
         named(&|m| m.status == AgentRunStatus::Succeeded),
     )
 }

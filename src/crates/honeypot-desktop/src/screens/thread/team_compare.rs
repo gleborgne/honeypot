@@ -1,7 +1,7 @@
 //! Two versions of a file side by side, in the place of the cards of the team: what each author
 //! added on green, and what the human can do of them.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
@@ -19,7 +19,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layout::{hold_page_scroll, viewport_height};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::team::{self as model, CodeLine, Comparison, Settle, Side};
+use honeypot_view::team::{CodeLine, Comparison, Settle, Side};
 
 /// The narrowest version: with less, one goes under the other.
 const VERSION: f32 = 360.;
@@ -43,7 +43,7 @@ pub(super) fn view(
     let team = shell.thread.team();
     let compare = team.compare.as_ref()?;
     let told = compare.read.as_ref();
-    let told = told.map(|read| model::comparison(read, team.view.as_ref(), compare.opened));
+    let told = told.map(|read| read.comparison(team.view.as_ref(), compare.opened));
     let failed = compare.failed.clone();
     let page = div().flex().flex_col().flex_none().gap(px(18.));
     let Some(told) = told else {
@@ -213,18 +213,14 @@ fn instead(side_ix: usize, side: &Side, cx: &mut Context<Shell>) -> Option<Div> 
 
 /// Only the lines on screen are drawn: a file may be long.
 fn lines(ix: usize, side: &Side, scroll: &UniformListScrollHandle, room: f32) -> impl IntoElement {
-    let lines = Rc::new(side.lines.clone());
-    let widest = lines.iter().enumerate();
-    let widest = widest.max_by_key(|(_, line)| line.text.chars().count());
-    let widest = widest.map(|(ix, _)| ix);
-    let height = (lines.len() as f32 * LINE).min(room);
-    let (count, rows, held) = (lines.len(), Rc::clone(&lines), scroll.clone());
+    let (count, rows, held) = (side.lines.len(), Arc::clone(&side.lines), scroll.clone());
+    let height = (count as f32 * LINE).min(room);
     uniform_list(("team-version", ix), count, move |range, _, _| {
         range
             .filter_map(|ix| Some(code_line(rows.get(ix)?)))
             .collect::<Vec<_>>()
     })
-    .with_width_from_item(widest)
+    .with_width_from_item(side.widest)
     .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
     .track_scroll(scroll)
     .on_scroll(move |_, _, cx| hold_page_scroll(&held, cx))
@@ -263,6 +259,7 @@ fn foot(shell: &mut Shell, told: &Comparison, window: &mut Window, cx: &mut Cont
     let Some(settle) = &told.settle else {
         return card.children(told.read_only.clone().map(|why| div().child(why)));
     };
+    let key = Key::Settle(settle.request.clone());
     let mut keep = buttons();
     for (ix, choice) in settle.keep.iter().enumerate() {
         let id = SharedString::from(format!("team-keep-{ix}"));
@@ -270,7 +267,7 @@ fn foot(shell: &mut Shell, told: &Comparison, window: &mut Window, cx: &mut Cont
         let pressed = id.clone();
         keep = keep.child(team_state::gesture(
             shell,
-            &Key::Settle,
+            &key,
             (id, choice.label.clone(), BtnKind::Secondary),
             cx,
             move |this, window, cx| send(this, &request, &action, pressed.clone(), window, cx),
@@ -279,7 +276,7 @@ fn foot(shell: &mut Shell, told: &Comparison, window: &mut Window, cx: &mut Cont
     card.child(keep)
         .children(say(shell, settle, window, cx))
         .children(unite(shell, settle, cx))
-        .children(team_state::failed_line(shell, &Key::Settle))
+        .children(team_state::failed_line(shell, &key))
         .child(small(settle.kept.clone()))
 }
 
@@ -312,14 +309,15 @@ fn say(
         input
     });
     let request = settle.request.clone();
+    let key = Key::Settle(request.clone());
     let send = team_state::gesture(
         shell,
-        &Key::Settle,
+        &key,
         ("team-say".into(), say.label.clone(), BtnKind::Secondary),
         cx,
         move |this, window, cx| send_words(this, &request, window, cx),
     );
-    let quiet = shell.thread.team().is_busy(&Key::Settle);
+    let quiet = shell.thread.team().is_busy(&key);
     let field = Input::new(&words)
         .disabled(quiet)
         .aria_label(say.label.clone());
@@ -362,6 +360,7 @@ fn unite(shell: &Shell, settle: &Settle, cx: &mut Context<Shell>) -> Option<Div>
         return Some(small(unite.on_phone.clone()));
     }
     let request = settle.request.clone();
+    let key = Key::Settle(request.clone());
     let mark = move |action: VersionAction, id: &'static str| {
         let request = request.clone();
         move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
@@ -370,7 +369,7 @@ fn unite(shell: &Shell, settle: &Settle, cx: &mut Context<Shell>) -> Option<Div>
     };
     let open = team_state::gesture(
         shell,
-        &Key::Settle,
+        &key,
         ("team-unite".into(), unite.open.clone(), BtnKind::Secondary),
         cx,
         mark(VersionAction::Unite, "team-unite"),
@@ -381,7 +380,7 @@ fn unite(shell: &Shell, settle: &Settle, cx: &mut Context<Shell>) -> Option<Div>
     };
     let done = team_state::gesture(
         shell,
-        &Key::Settle,
+        &key,
         ("team-united".into(), label.clone(), BtnKind::Primary),
         cx,
         mark(VersionAction::United, "team-united"),
@@ -400,20 +399,24 @@ fn send(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let (request, asked) = (request.clone(), action.clone());
+    let (request, asked, settled) = (request.clone(), action.clone(), request.clone());
     let opens = *action == VersionAction::Unite;
     team_state::ask(
         shell,
-        (Key::Settle, pressed),
+        (Key::Settle(request.clone()), pressed),
         window,
         cx,
         move |client, task| client.settle_versions(task, &request, &asked),
         move |shell, task, file: Option<MarkedFile>, window, cx| {
             // The human may be on another task by now: nothing opens over it.
             let here = shell.thread.task.as_ref() == Some(task);
+            // Nor does an answer close other versions, opened meanwhile.
+            let compare = shell.thread.team_of(task);
+            let compare = compare.and_then(|team| team.compare.as_mut());
+            let compare = compare.filter(|compare| compare.is_about(&settled));
+            let shown = compare.is_some();
             if opens {
-                let compare = shell.thread.team_of(task);
-                if let Some(compare) = compare.and_then(|team| team.compare.as_mut()) {
+                if let Some(compare) = compare {
                     compare.opened = true;
                 }
                 if let Some(file) = file.filter(|_| here)
@@ -422,9 +425,11 @@ fn send(
                     shell.cockpit.life.error = Some(why);
                 }
             } else if here {
-                close_compare(shell, window, cx);
+                if shown {
+                    close_compare(shell, window, cx);
+                }
                 reload(shell);
-            } else if let Some(team) = shell.thread.team_of(task) {
+            } else if let Some(team) = shell.thread.team_of(task).filter(|_| shown) {
                 team.compare = None;
             }
         },

@@ -152,6 +152,10 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
   small grey, and the cross. The text and the pasted pictures stay when the choice changes. The choice is
   never remembered: the window opens on the point, except for a draft not sent, which reopens in its choice
   with its project, and with no open task, where it opens on the new task. No dictation there.
+- A draft whose task or project is no longer there keeps its words and asks for another ("Choose a task",
+  "Project not found"), its button off: it never goes elsewhere without a word. While a note is on its way,
+  its words fade and nothing in it can change. When the disk refuses the words, a red line says that they
+  are lost if the app quits; a close that finds that line not shown yet shows it and stays open.
 - **Point on a task**: the task opened last, changeable with the search of tasks, the text, who reads it,
   Enter. With no open task, the list says to choose "New task".
 - **New task**: the field above the text is the project: that of the task shown on the point side until one
