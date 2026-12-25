@@ -116,9 +116,13 @@ fn scrolled(shell: &Shell, cards: Vec<AnyElement>, cx: &mut Context<Shell>) -> S
         .track_scroll(&team.scroll)
         .children(cards);
     match &team.compare {
-        Some(compare) => page.track_focus(&compare.focus).on_action(cx.listener(
-            |this, _: &CloseDialog, window, cx| team_state::close_compare(this, window, cx),
-        )),
+        Some(compare) => page
+            .role(Role::Group)
+            .aria_label(compare.name())
+            .track_focus(&compare.focus)
+            .on_action(cx.listener(|this, _: &CloseDialog, window, cx| {
+                team_state::close_compare(this, window, cx)
+            })),
         None => page,
     }
 }

@@ -17,6 +17,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::agent_review;
+use honeypot_view::team::versions_asked;
 use honeypot_view::viewmodel::{self, Always, Choice, DecisionKind};
 
 mod hiding;
@@ -24,6 +25,7 @@ mod permission;
 mod reply;
 pub mod sending;
 mod stuck;
+mod versions;
 
 pub use hiding::{hide_alert, show_again};
 pub use reply::{send_reply, toggle_reply};
@@ -45,6 +47,17 @@ pub struct DecisionsState {
 }
 
 impl DecisionsState {
+    /// Another language: the replies keep their words and take its hint. The empty ones are made
+    /// again when they show, each with its own.
+    pub fn say_hints(&mut self, window: &mut Window, cx: &mut App) {
+        (self.replies).retain(|_, field| !field.read(cx).value().is_empty());
+        self.replying.retain(|id, _| self.replies.contains_key(id));
+        for field in self.replies.values() {
+            let hint = tr("ui.inbox.reply.placeholder");
+            field.update(cx, |field, cx| field.set_placeholder(hint, window, cx));
+        }
+    }
+
     pub fn forget_sent(&mut self, id: &str) {
         self.sent.remove(id);
     }
@@ -294,6 +307,9 @@ pub fn decision_body(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
+    if let Some(asked) = versions_asked(decision) {
+        return versions::body(shell, decision, asked, cx);
+    }
     match &decision.body {
         DecisionBody::Permission {
             agent,

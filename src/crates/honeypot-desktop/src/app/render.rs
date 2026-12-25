@@ -135,9 +135,8 @@ impl Render for Shell {
                 .child(body)
                 .children(new_task::said(self, cx)),
         );
-        root = root.children(points::notice(self, cx));
         if !self.startup.ready {
-            root = root.children(super::status_bar::render(self, cx));
+            root = root.child(super::status_bar::render(self, cx));
             root = root.children(super::status_bar::details(self, window, cx));
         }
         if self.project_menu {

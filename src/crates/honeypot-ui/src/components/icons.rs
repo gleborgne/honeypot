@@ -156,6 +156,7 @@ app_icons! {
     Doing => CircleDashed,
     // What a task shows from outside.
     SinceVisit => RotateCcwClock,
+    Digest => Newspaper,
     InCircles => RefreshCwOff,
     Points => ListChecks,
     AllSeen => CheckCheck,

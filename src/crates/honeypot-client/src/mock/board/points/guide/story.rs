@@ -123,7 +123,7 @@ pub(super) fn points(case: MockGuide) -> Points {
     }
     match case {
         // Only one point is left behind by the approval.
-        MockGuide::Approve => {
+        MockGuide::Approve | MockGuide::Slow => {
             for id in KEPT {
                 points.change(now, id, PointChange::Dropped { reason: None });
             }

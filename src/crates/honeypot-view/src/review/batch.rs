@@ -89,7 +89,7 @@ fn facts(review: &Review<'_>, entry: &BatchEntry) -> Vec<BatchFact> {
             let files = matches!(fact.opens, Some(Opens::BatchFiles(_)));
             let text = match (files, fact.passed, &entry.facts.tests) {
                 (true, ..) => files_text(entry.facts.files.as_ref()),
-                (false, Some(_), Some(tests)) => Some(tests_standing(tests)),
+                (false, Some(_), Some(tests)) => Some(tests_standing(tests, entry.facts.files)),
                 _ => None,
             };
             BatchFact {

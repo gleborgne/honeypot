@@ -119,6 +119,7 @@ mod tests {
     use honeypot_client::mock::board::BIG_TASK;
     use honeypot_client::{PlacesClient, ServiceClient};
     use honeypot_core::RequestId;
+    use honeypot_core::event::HumanRequestKind;
 
     #[test]
     fn the_columns_follow_the_width() {
@@ -155,6 +156,7 @@ mod tests {
         Block::Ask {
             id: request.to_string(),
             request: request.clone(),
+            ask: Some(HumanRequestKind::Review),
             prompt: "Ready?".into(),
             options: Vec::new(),
             from: None,

@@ -10,7 +10,7 @@ use honeypot_core::{NoteSide, PointPlace, Relocated, TaskId, relocate};
 use crate::app::{Route, Shell};
 use crate::screens::{review, thread};
 use honeypot_client::{FileContent, ServiceClient};
-use honeypot_view::points::{PlaceTarget, PointKey};
+use honeypot_view::points::{PlaceTarget, PointKey, folders_of};
 use honeypot_view::tabs::Tab;
 
 /// What the human has under the eyes: the task, and what they selected in it.
@@ -88,13 +88,15 @@ pub fn follow(
     for (key, place) in places {
         let now = match &place {
             // The line of a version that is gone does not move.
-            PointPlace::Code { side, path, .. } if *side == NoteSide::New => {
-                let texts = shell.thread.places.iter().filter_map(|folder| {
-                    match client.file(task, &folder.id, path) {
+            PointPlace::Code {
+                repo, side, path, ..
+            } if *side == NoteSide::New => {
+                let folders = folders_of(&shell.thread.places, repo.as_deref()).into_iter();
+                let texts =
+                    folders.filter_map(|folder| match client.file(task, &folder.id, path) {
                         Ok(FileContent::Text { text }) => Some(relocate(&text, &place)),
                         _ => None,
-                    }
-                });
+                    });
                 let all: Vec<Relocated> = texts.collect();
                 let kept = all.iter().find(|now| **now != Relocated::Lost);
                 kept.or(all.first()).copied()
@@ -126,11 +128,15 @@ pub fn open(
     }
     match target {
         PlaceTarget::Code {
-            path, side, line, ..
+            repo,
+            path,
+            side,
+            line,
+            ..
         } => {
             // The numbers of the old version say nothing of the file of today.
             let line = line.filter(|_| *side == NoteSide::New);
-            thread::open_file(shell, path.clone(), line, window, cx);
+            thread::open_file(shell, repo.clone(), path.clone(), line, cx);
         }
         PlaceTarget::Message { entry } => thread::open_message(shell, entry, cx),
         PlaceTarget::Document {

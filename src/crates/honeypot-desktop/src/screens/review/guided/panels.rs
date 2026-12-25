@@ -23,7 +23,7 @@ pub(super) fn render(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) -> D
     if let Some(panel) = &shown.corrections {
         corrections(shell, shown, panel, frame, cx)
     } else if let Some(panel) = &shown.open_points {
-        choices(shown, panel, frame, cx)
+        choices(shell, shown, panel, frame, cx)
     } else {
         frame
     }
@@ -155,8 +155,14 @@ fn leaves(leaving: &Leaving) -> Div {
         .child(words)
 }
 
-fn choices(shown: &Shown, panel: &OpenPointsPanel, frame: Div, cx: &mut Context<Shell>) -> Div {
-    let off = !shown.can_answer || shown.cut;
+fn choices(
+    shell: &Shell,
+    shown: &Shown,
+    panel: &OpenPointsPanel,
+    frame: Div,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let off = !shown.can_answer || shown.cut || is_sending(shell);
     let closes = shown.panel.is_some_and(Panel::closes);
     let lines: Vec<_> = (panel.choices.iter())
         .map(|line| choice(line, closes, off, shown.cut, cx))

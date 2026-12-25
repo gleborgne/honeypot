@@ -32,7 +32,7 @@ pub use noting::{
     EditForm, For, NoteForm, Noting, PictureWords, PointDraft, edit_form, edit_private_form,
     edited, note_form, noted, noted_private,
 };
-pub use place::{PlaceTarget, PlaceWords, at_first, place_words};
+pub use place::{PlaceTarget, PlaceWords, at_first, folders_of, place_words};
 pub use redo::{RedoForm, RedoIn, good, redo, redo_form};
 pub use rounds::{Answer, OpenPoint, Opinion, Round, answered_by, open_point, open_private};
 pub use sending::{

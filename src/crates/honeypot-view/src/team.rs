@@ -18,7 +18,7 @@ mod timeline;
 mod versions;
 
 pub use asked::{TeamAsk, offer_sentence, offered, team_ask, team_sentence};
-pub use compare::{CodeLine, Comparison, Keep, Say, Settle, Side, Unite, comparison};
+pub use compare::{CodeLine, Comparison, Instead, Keep, Say, Settle, Side, Unite, comparison};
 pub use down::{Choice, DownCard, Weight, down_cards};
 pub use hand_back::{HandBackCard, HandBackLine, hand_backs};
 pub use head::{TeamHead, offer_head, team_head};
@@ -26,7 +26,7 @@ pub use names::{names_list, short_model};
 pub use offer::{ModelChoice, Offer, OfferPart, Picks, answer, model_choices, offer};
 pub use shared::{Compare, SharedCard, shared_cards};
 pub use timeline::{HourMark, Lane, LaneKind, MIN_SEGMENT, NOW_AT, Segment, Timeline, timeline};
-pub use versions::{VersionsCard, versions_card};
+pub use versions::{VersionsAsked, VersionsCard, versions_asked, versions_card};
 
 /// Everything a screen says of a team, in the order it is read.
 #[derive(Debug, Clone, PartialEq)]

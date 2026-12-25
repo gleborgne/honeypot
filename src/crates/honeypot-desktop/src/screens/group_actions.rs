@@ -15,11 +15,12 @@ use honeypot_client::{ClientError, ClientResult, ReleaseOutcome};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::Group;
+use honeypot_view::board::{Group, Row};
 use honeypot_view::group_actions::{Batch, BatchTask, GroupAction, Outcome, group_actions};
 
-/// The button "…" of a group with its menu; `None` when the group offers nothing.
-pub fn more(shell: &Shell, group: Group, cx: &mut Context<Shell>) -> Option<Div> {
+/// The button "…" of a group with its menu; `None` when the group offers nothing. `rows`: the tasks
+/// that stand under its title, and no other one goes.
+pub fn more(shell: &Shell, group: Group, rows: &[Row], cx: &mut Context<Shell>) -> Option<Div> {
     let actions = group_actions(group);
     if actions.is_empty() {
         return None;
@@ -38,13 +39,21 @@ pub fn more(shell: &Shell, group: Group, cx: &mut Context<Shell>) -> Option<Div>
         toggle(this, Menu::Group(group), cx);
     }));
     let menu = is_open.then(|| {
-        let items = actions.iter().map(|action| item(group, *action, cx));
+        let tasks: Vec<TaskId> = rows.iter().map(|row| row.task.id.clone()).collect();
+        let items = actions
+            .iter()
+            .map(|action| item(group, *action, tasks.clone(), cx));
         below(menu_box("group-menu").w(px(220.)).children(items), true)
     });
     Some(div().relative().flex_none().child(more).children(menu))
 }
 
-fn item(group: Group, action: GroupAction, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn item(
+    group: Group,
+    action: GroupAction,
+    tasks: Vec<TaskId>,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let (id, sign, label) = match action {
         GroupAction::Close => ("close", AppIcon::Archive, "ui.group_actions.close"),
         GroupAction::Delete => ("delete", AppIcon::Trash, "ui.group_actions.delete"),
@@ -55,7 +64,7 @@ fn item(group: Group, action: GroupAction, cx: &mut Context<Shell>) -> Stateful<
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             this.open_menu = None;
-            ask(this, group, action, window, cx);
+            ask(this, group, action, &tasks, window, cx);
             cx.notify();
         }));
     match action {
@@ -64,16 +73,19 @@ fn item(group: Group, action: GroupAction, cx: &mut Context<Shell>) -> Stateful<
     }
 }
 
-/// Asks about the tasks of the group the screen shows now: the filter applies.
+/// Asks about these tasks, as they are now: one that left the group meanwhile stays out of it.
 fn ask(
     shell: &mut Shell,
     group: Group,
     action: GroupAction,
+    tasks: &[TaskId],
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let board = task_filter::filtered(shell);
-    shell.group_batch = Batch::new(action, board.rows(group));
+    let board = task_filter::board_of(shell, None);
+    let mut rows = board.rows(group).to_vec();
+    rows.retain(|row| tasks.contains(&row.task.id));
+    shell.group_batch = Batch::new(action, &rows);
     if action == GroupAction::Delete {
         look(shell, window, cx);
     }

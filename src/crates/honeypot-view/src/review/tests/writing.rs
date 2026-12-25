@@ -85,11 +85,13 @@ fn a_draft_the_service_refuses_is_said_and_not_sent_again_all_by_itself() {
     assert!(shown.writing.is_unfinished());
     let [fr, en] = shown.both(|review| review.writing.failure().unwrap());
     assert!(
-        (fr.text).starts_with("Ta relecture n'est pas enregistrée."),
+        (fr.text).starts_with("Ta relecture n'est pas enregistrée. L"),
         "{}",
         fr.text
     );
-    assert!(en.text.contains("invalid request"), "{}", en.text);
+    let why = en.text.strip_prefix("Your review is not saved. ").unwrap();
+    assert!(why.starts_with(char::is_uppercase), "{why}");
+    assert!(why.ends_with("invalid request."), "{why}");
     // Reading again does not help; the human does.
     let known = shown.client.review_draft(&shown.task).unwrap();
     shown.writing.read(known);

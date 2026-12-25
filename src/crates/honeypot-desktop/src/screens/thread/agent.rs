@@ -338,6 +338,7 @@ fn head(
         Some(AgentState::Working) => (theme::RUNNING, "ui.talk.state.working"),
         Some(AgentState::Asleep) => (theme::TEXT_SUBTLE, "ui.talk.state.asleep"),
         Some(AgentState::Failed) => (theme::DANGER, "ui.talk.state.failed"),
+        Some(AgentState::Cut) => (theme::TEXT_SUBTLE, "ui.talk.state.cut"),
         Some(AgentState::Done) => (theme::SUCCESS, "ui.talk.state.done"),
         Some(AgentState::Queued) | None => (theme::TEXT_SUBTLE, "ui.talk.state.queued"),
     };

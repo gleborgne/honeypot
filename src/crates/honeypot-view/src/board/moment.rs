@@ -3,7 +3,7 @@
 use honeypot_core::KanbanColumn;
 use honeypot_i18n::trf;
 
-use super::scene::{at_words, days_before};
+use super::scene::{at_words, days_before, over_at};
 use super::{Group, Row, Scene, is_held_by_you};
 use crate::viewmodel;
 
@@ -15,7 +15,7 @@ pub fn moment(row: &Row, scene: &Scene<'_>) -> Option<String> {
         if task.column == KanbanColumn::Cancelled {
             return None;
         }
-        let when = at_words(task.updated_at, scene.now);
+        let when = at_words(over_at(task), scene.now);
         return Some(trf("ui.thread.list.finished", &[("when", when)]));
     }
     let decision = row.decision.as_ref().filter(|_| is_held_by_you(row))?;

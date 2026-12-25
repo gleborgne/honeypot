@@ -3,7 +3,7 @@
 use honeypot_core::{ExecutionStatus, KanbanColumn};
 use honeypot_i18n::{tr, trf};
 
-use super::scene::at_words;
+use super::scene::{at_words, over_at};
 use super::sentence::{Mood, upper_first};
 use super::{Group, Measure, Row, Scene, at_work, is_held_by_you, measure, sentence};
 use crate::agent_review;
@@ -71,7 +71,7 @@ pub fn standing(row: &Row, scene: &Scene<'_>) -> Option<String> {
         _ => None,
     };
     if let Some(key) = ended {
-        let when = at_words(task.updated_at, scene.now);
+        let when = at_words(over_at(task), scene.now);
         return Some(trf(key, &[("when", when)]));
     }
     let mut plans = task.glance.plans.iter();

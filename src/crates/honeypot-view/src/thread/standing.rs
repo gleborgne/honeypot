@@ -138,7 +138,7 @@ fn facts(page: &Page<'_>, with_tests: bool) -> Vec<BatchFact> {
         BatchFact::new(trn(key, files.count), Some(Opens::TaskFiles))
     });
     tests
-        .map(|tests| BatchFact::tests(tests_standing(tests), tests.passed))
+        .map(|tests| BatchFact::tests(tests_standing(tests, glance.files), tests.passed))
         .into_iter()
         .chain(files)
         .collect()

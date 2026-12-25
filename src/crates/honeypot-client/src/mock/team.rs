@@ -54,6 +54,17 @@ const SERVICE_TEXT: &str = "export function Speakers({ all }) {
 }
 ";
 
+const WORDS_TEXT: &str = "export function Speakers({ all }) {
+  const { t } = useTranslation();
+  return (
+    <section>
+      <h2>{t('speakers.title')}</h2>
+      <List items={all} />
+    </section>
+  );
+}
+";
+
 /// The mockups of the team, and what they do not show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MockTeam {
@@ -61,6 +72,8 @@ pub enum MockTeam {
     Proposal,
     /// Two agents at work, one that finished, a file in two copies.
     Working,
+    /// The same, a third agent in the file.
+    ThreeCopies,
     /// Service failed: three choices.
     Failed,
     /// The supervisor failed: two choices.
@@ -80,6 +93,7 @@ impl MockTeam {
         Some(match name {
             "team-proposal" => Self::Proposal,
             "team" => Self::Working,
+            "team-three" => Self::ThreeCopies,
             "team-failed" => Self::Failed,
             "team-supervisor" => Self::SupervisorStopped,
             "team-versions" => Self::TwoVersions,
@@ -92,7 +106,7 @@ impl MockTeam {
 
     fn status(self) -> ExecutionStatus {
         match self {
-            Self::Working | Self::NoTeam => ExecutionStatus::Running,
+            Self::Working | Self::ThreeCopies | Self::NoTeam => ExecutionStatus::Running,
             Self::Proposal | Self::Over => ExecutionStatus::WaitingReview,
             _ => ExecutionStatus::WaitingAnswer,
         }
@@ -391,6 +405,10 @@ fn view(case: MockTeam) -> TeamView {
         lead.down = Some(stopped);
     }
     let alone = case == MockTeam::Alone;
+    let mut writers = vec![SCREEN.into(), SERVICE.into()];
+    if case == MockTeam::ThreeCopies {
+        writers.push(WORDS.into());
+    }
     TeamView {
         execution: exec_id(TASK),
         planned: true,
@@ -404,7 +422,7 @@ fn view(case: MockTeam) -> TeamView {
             file: SharedCopy {
                 repo: REPO.into(),
                 path: FILE.into(),
-                agents: vec![SCREEN.into(), SERVICE.into()],
+                agents: writers,
                 same_copy: false,
                 told_at: minutes(18),
             },
@@ -468,6 +486,28 @@ fn task_agent(member: &TeamMember) -> TaskAgent {
 }
 
 /// The lines each version has more, as the mockup marks them.
+/// The file as this agent has it.
+fn version_of(agent: &str) -> VersionSide {
+    let search = "Filtre la liste avec la recherche";
+    match agent {
+        SERVICE => side(
+            SERVICE,
+            "Service",
+            "Trie la liste par nom",
+            SERVICE_TEXT,
+            &[(2, 4), (7, 7)],
+        ),
+        WORDS => side(
+            WORDS,
+            "Textes",
+            "Traduit le titre de la liste",
+            WORDS_TEXT,
+            &[(2, 2), (5, 5)],
+        ),
+        _ => side(SCREEN, "Écran", search, SCREEN_TEXT, &[(2, 4), (6, 6)]),
+    }
+}
+
 fn side(agent: &str, label: &str, said: &str, text: &str, added: &[(u32, u32)]) -> VersionSide {
     VersionSide {
         agent: Some(agent.into()),
@@ -614,6 +654,13 @@ impl TeamClient for MockClient {
             WhichVersions::Shared { path, .. } if path == FILE => None,
             WhichVersions::Shared { .. } => return Err(refused("unknown_versions")),
         };
+        let (left, right) = match which {
+            WhichVersions::Shared {
+                between: Some((left, right)),
+                ..
+            } => (left.as_str(), right.as_str()),
+            _ => (SCREEN, SERVICE),
+        };
         let open = asked.is_some_and(|v| v.open);
         let alone = asked.is_some_and(|v| v.alone);
         Ok(VersionsView {
@@ -621,20 +668,8 @@ impl TeamClient for MockClient {
             repo: REPO.into(),
             path: FILE.into(),
             request: asked.map(|v| v.request.clone()),
-            left: side(
-                SCREEN,
-                "Écran",
-                "Filtre la liste avec la recherche",
-                SCREEN_TEXT,
-                &[(2, 4), (6, 6)],
-            ),
-            right: side(
-                SERVICE,
-                "Service",
-                "Trie la liste par nom",
-                SERVICE_TEXT,
-                &[(2, 4), (7, 7)],
-            ),
+            left: version_of(left),
+            right: version_of(right),
             can_choose: open,
             can_say: open && !alone,
             can_unite: open && alone,

@@ -165,7 +165,7 @@ fn facts(row: &Row, now: Timestamp) -> Vec<FactLine> {
                 Some(tests) => tests_text(tests),
                 None => fact_text(&fact.kind)?,
             },
-            note: tests.and_then(tests_note),
+            note: tests.and_then(|tests| tests_note(tests, glance.files)),
             document: match &fact.kind {
                 FactKind::DocumentPublished { name, .. } => Some(name.clone()),
                 _ => None,

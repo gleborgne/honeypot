@@ -119,7 +119,9 @@ fn call(client: &dyn ServiceClient, task: &TaskId, undo: &Undoing) -> ClientResu
         Undoing::TakeBack(ids) => {
             (ids.iter()).try_for_each(|id| client.take_back_point(task, *id).map(drop))
         }
-        Undoing::Promise(ids, when) => client.promise_points(task, ids, *when).map(drop),
+        Undoing::Promise(back) => {
+            (back.iter()).try_for_each(|(ids, to)| client.promise_points(task, ids, *to).map(drop))
+        }
         Undoing::Delete(id) => client.delete_point(task, *id).map(drop),
         Undoing::DeletePrivate(id) => client.delete_private_point(task, id).map(drop),
         Undoing::NotSentYet => Ok(()),
@@ -154,7 +156,7 @@ fn undo(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
-/// Under the page, whatever page it is: a row of its own, over no button.
+/// In the free part of the status bar, whatever the page: over no button, and nothing moves.
 pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement + use<>> {
     let told = shell.points.notice.current()?;
     let back = told.done.undo.as_ref().map(|words| {
@@ -175,7 +177,5 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement
     if told.last {
         text = format!("{text}. {}", tr("ui.since.all_checked"));
     }
-    let card = said_card("point-said", text, back.into_iter().chain(open));
-    let place = div().flex().flex_none().justify_center();
-    Some(place.px_5().py_2().child(card))
+    Some(said_line("point-said", text, back.into_iter().chain(open)))
 }

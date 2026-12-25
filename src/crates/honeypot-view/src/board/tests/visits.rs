@@ -343,3 +343,18 @@ fn a_filter_keeps_its_tasks_and_leaves_the_drawer_whole() {
     assert_eq!(count, item.tasks.len());
     assert_eq!(to_check.waiting[0].task.id, tasks[9].id);
 }
+
+#[test]
+fn a_task_renamed_once_finished_did_not_finish_again() {
+    let mut one = One::running().idle(ExecutionStatus::Succeeded);
+    one.task.column = KanbanColumn::Done;
+    one.task.ended_at = Some(ago(120));
+    one.task.updated_at = ago(1);
+    let news = one.on(|row, scene| Filter::Finished.count(row, scene, Some(&visit(60))));
+    assert_eq!(news, 0);
+    assert_eq!(
+        one.on(|row, scene| Filter::Finished.count(row, scene, Some(&visit(180)))),
+        1
+    );
+    assert_eq!(one.on(|row, _| row.group), Group::DoneToday);
+}

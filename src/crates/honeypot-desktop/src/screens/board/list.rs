@@ -396,7 +396,7 @@ fn heading(drawn: &Drawn, section: &Section, open: bool, cx: &mut Context<Shell>
     let title = part.title();
     let yours = part == Part::Of(Group::YourTurn);
     let more = match part {
-        Part::Of(group) => group_actions::more(drawn.shell, group, cx),
+        Part::Of(group) => group_actions::more(drawn.shell, group, &section.rows, cx),
         Part::Yesterday => None,
     };
     let count = if yours && !open {

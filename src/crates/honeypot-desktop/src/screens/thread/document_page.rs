@@ -73,6 +73,13 @@ pub(super) fn compare(shell: &mut Shell, tab: &Tab, with: Option<u32>, cx: &mut 
     cx.notify();
 }
 
+/// Opens a document on the version a link names.
+pub(super) fn open_at(shell: &mut Shell, name: &str, version: u32, cx: &mut Context<Shell>) {
+    let tab = Tab::Document(name.to_owned());
+    super::open_tab(shell, tab.clone(), cx);
+    show_version(shell, &tab, version, cx);
+}
+
 pub(super) fn show_version(shell: &mut Shell, tab: &Tab, version: u32, cx: &mut Context<Shell>) {
     let page = shell.thread.page_mut(tab);
     page.paper.show(version);

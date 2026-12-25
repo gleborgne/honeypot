@@ -7,7 +7,7 @@ use honeypot_core::RequestId;
 
 use super::ask_card::{frame, one_line, small};
 use super::home_state::{self, Key};
-use super::{ask_card, circles_card, open_tab, reload, talk};
+use super::{ask_card, circles_card, document_page, reload, talk};
 use crate::app::{CloseDialog, Shell};
 use crate::screens::decisions::alerts_card;
 use crate::screens::{account_choice, cut_notice};
@@ -20,7 +20,6 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Mood, Row};
 use honeypot_view::documents::QuestionCard;
-use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{Wait, WaitingCard, Waits, fits_one_line};
 
 /// `on_lines`: the page has the room for one line each.
@@ -122,7 +121,7 @@ fn question(shell: &Shell, card: &QuestionCard, on_lines: bool, cx: &mut Context
 
 /// "Asked by Dev, in Plan, version 3": a click opens the document.
 fn asked_in(card: &QuestionCard, held: bool, cx: &mut Context<Shell>) -> Div {
-    let document = card.document.clone();
+    let (document, version) = (card.document.clone(), card.version);
     let link = div()
         .id(SharedString::from(format!(
             "asked-in-{}-{}",
@@ -135,7 +134,7 @@ fn asked_in(card: &QuestionCard, held: bool, cx: &mut Context<Shell>) -> Div {
         .aria_label(card.asked.clone())
         .underline()
         .on_click(cx.listener(move |this, _, _, cx| {
-            open_tab(this, Tab::Document(document.clone()), cx);
+            document_page::open_at(this, &document, version, cx);
         }));
     let before = card.asked.strip_suffix(&card.place).unwrap_or_default();
     small(held)

@@ -4,7 +4,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{Drawn, meta, notice, story};
+use super::{Drawn, digest, meta, notice, story};
 use crate::app::Shell;
 use crate::screens::cut_notice;
 use honeypot_ui::components::*;
@@ -100,9 +100,11 @@ pub(super) fn band(drawn: &Drawn, since: &Since, cx: &mut Context<Shell>) -> Opt
                     .gap_2()
                     .ml_auto()
                     .min_h(px(ICON_BUTTON))
+                    .children(digest::toggle(drawn, cx))
                     .children(ask)
                     .children(seen),
             )
+            .children(digest::view(drawn, cx))
             .children(story.map(|story| story::view(story, cx))),
     )
 }

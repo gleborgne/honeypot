@@ -16,7 +16,6 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::thread::{BatchCard, NoteDraft, NoteFault, NotePart};
 
 pub(super) struct NoteEdit {
-    pub(super) batch: BatchId,
     done: Entity<TextareaState>,
     left: Entity<TextareaState>,
     /// Where the task stands: only the latest batch says it.
@@ -64,19 +63,22 @@ pub(super) fn open(
             state
         });
         // What was wrong is corrected by typing.
-        cx.subscribe(&field, |shell: &mut Shell, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change)
-                && let Some(edit) = &mut shell.thread.home_mut().edit
-                && edit.fault.take().is_some()
-            {
-                cx.notify();
-            }
-        })
+        let of = batch.clone();
+        cx.subscribe(
+            &field,
+            move |shell: &mut Shell, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change)
+                    && let Some(edit) = shell.thread.home_mut().edits.get_mut(&of)
+                    && edit.fault.take().is_some()
+                {
+                    cx.notify();
+                }
+            },
+        )
         .detach();
         field
     };
     let edit = NoteEdit {
-        batch: batch.clone(),
         done: field(&before.done, 2),
         left: field(&before.left, 1),
         now: latest.then(|| field(&before.now, 1)),
@@ -87,19 +89,19 @@ pub(super) fn open(
     let home = shell.thread.home_mut();
     home.steps.remove(&Key::Save(batch.clone()));
     home.confirm = None;
-    home.edit = Some(edit);
+    home.edits.insert(batch.clone(), edit);
     cx.notify();
 }
 
-fn leave(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    shell.thread.home_mut().edit = None;
+fn leave(shell: &mut Shell, batch: &BatchId, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.thread.home_mut().edits.remove(batch);
     shell.thread.focus.focus(window, cx);
     cx.notify();
 }
 
-fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+fn save(shell: &mut Shell, batch: BatchId, window: &mut Window, cx: &mut Context<Shell>) {
     let home = shell.thread.home_mut();
-    let Some(edit) = &mut home.edit else {
+    let Some(edit) = home.edits.get_mut(&batch) else {
         return;
     };
     let note = match edit.draft(cx).note() {
@@ -110,7 +112,6 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             return;
         }
     };
-    let batch = edit.batch.clone();
     let key = Key::Save(batch.clone());
     home_state::ask(
         shell,
@@ -122,9 +123,7 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             let Some(home) = shell.thread.home_of(task) else {
                 return;
             };
-            if home.edit.as_ref().is_some_and(|e| e.batch == entry.batch) {
-                home.edit = None;
-            }
+            home.edits.remove(&entry.batch);
             if let Some(old) = (home.book.entries.iter_mut()).find(|e| e.batch == entry.batch) {
                 *old = entry;
             }
@@ -134,12 +133,12 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 }
 
 /// The fields and their buttons.
-pub(super) fn form(shell: &mut Shell, card: &BatchCard, cx: &mut Context<Shell>) -> Div {
+pub(super) fn form(shell: &mut Shell, card: &BatchCard, cx: &mut Context<Shell>) -> Stateful<Div> {
     let key = Key::Save(card.batch.clone());
     let busy = shell.thread.home().is_busy(&key);
     let cut = cut_notice::open_is_quiet(shell);
-    let Some(edit) = &shell.thread.home().edit else {
-        return div();
+    let Some(edit) = shell.thread.home().edits.get(&card.batch) else {
+        return div().id("note-edit-none");
     };
     let field = |part: NotePart, state: &Entity<TextareaState>| {
         let wrong = edit.fault.filter(|fault| fault.part() == part);
@@ -180,6 +179,10 @@ pub(super) fn form(shell: &mut Shell, card: &BatchCard, cx: &mut Context<Shell>)
     let buttons = if busy {
         home_state::busy_line("note-saving", tr("ui.points.saving"))
     } else {
+        let (batch, other) = (card.batch.clone(), card.batch.clone());
+        let save = move |shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+            save(shell, batch.clone(), window, cx);
+        };
         let save_button = low(button("note-save", tr("ui.logbook.save"), BtnKind::Primary));
         div()
             .flex()
@@ -193,18 +196,20 @@ pub(super) fn form(shell: &mut Shell, card: &BatchCard, cx: &mut Context<Shell>)
                     tr("ui.project.cancel"),
                     BtnKind::Ghost,
                 ))
-                .on_click(cx.listener(|this, _, window, cx| leave(this, window, cx))),
+                .on_click(cx.listener(move |this, _, window, cx| leave(this, &other, window, cx))),
             )
     };
+    let batch = card.batch.clone();
     body()
-        .on_action(cx.listener(|this, _: &CloseDialog, window, cx| {
+        .id(SharedString::from(format!("note-edit-{batch}")))
+        .on_action(cx.listener(move |this, _: &CloseDialog, window, cx| {
             let home = this.thread.home();
-            let Some(edit) = &home.edit else {
+            let Some(edit) = home.edits.get(&batch) else {
                 return;
             };
-            let entry = home.book.entries.iter().find(|e| e.batch == edit.batch);
+            let entry = home.book.entries.iter().find(|e| e.batch == batch);
             if entry.is_none_or(|entry| !edit.draft(cx).changed(entry)) {
-                leave(this, window, cx);
+                leave(this, &batch, window, cx);
             }
         }))
         .children(fields.into_iter().flatten())

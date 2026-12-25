@@ -238,7 +238,10 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
             step = Some(s.to_string());
             who = Some(agent.clone());
             fact = LogFact::Error;
-            (LogKind::Event, format!("! {}", first_line(message)))
+            (
+                LogKind::Event,
+                trf("ui.log.agent_error", &[("why", first_line(message))]).to_string(),
+            )
         }
         ExecutionEvent::Started { .. }
         | ExecutionEvent::CheckpointRestored { .. }

@@ -5,7 +5,7 @@ use jiff::Timestamp;
 
 use super::groups::Turn;
 use super::progress::progress;
-use super::scene::{holds, somebody_works};
+use super::scene::{holds, over_at, somebody_works};
 use super::{Group, Row, Scene, Tone, decision_text};
 use crate::agent_review;
 use crate::agent_review::Standing;
@@ -73,7 +73,7 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
         };
         (group, phrase, Tone::Plain)
     } else if finished {
-        let group = if task.updated_at >= day {
+        let group = if over_at(task) >= day {
             Group::DoneToday
         } else {
             Group::DoneEarlier
@@ -123,7 +123,7 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
     let when = match group {
         Group::DoneToday => trf(
             "ui.board.at",
-            &[("time", viewmodel::local_clock(task.updated_at))],
+            &[("time", viewmodel::local_clock(over_at(task)))],
         ),
         Group::YourTurn if your_turn.is_some() => span(yours[0].asked(now), now),
         Group::Closed => span(task.closed_at.unwrap_or(task.updated_at), now),
@@ -133,7 +133,7 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
             let minutes = viewmodel::seconds_since(task.updated_at, now) / 60;
             viewmodel::format_age(minutes.min(u32::MAX as u64) as u32)
         }
-        _ => span(task.updated_at, now),
+        _ => span(over_at(task), now),
     };
     Row {
         task: task.clone(),

@@ -126,7 +126,7 @@ pub fn gestures(task: &BoardTask, point: &PointView) -> Gestures {
         let ends = [(true, G::Up), (false, G::Down)];
         let can = ends
             .into_iter()
-            .filter(|(up, _)| moved(task, point.id, *up).is_some());
+            .filter(|(up, _)| neighbour(task, point.id, *up).is_some());
         menu.extend(can.map(|(_, kind)| kind));
         menu.push(G::Drop);
         let deletes = matches!(point.state, PointState::Available | PointState::Sent);
@@ -158,17 +158,23 @@ pub(super) fn private_gestures(task: &BoardTask) -> Gestures {
 /// The order to send once the point went over (`up`) or under its neighbour of the same group.
 /// `None` at the end of the group. Every point is named: those left out would go last.
 pub fn moved(task: &BoardTask, id: u64, up: bool) -> Option<Vec<u64>> {
+    let (at, other) = neighbour(task, id, up)?;
+    let mut ids: Vec<u64> = task.points.iter().map(|p| p.id).collect();
+    let id = ids.remove(at);
+    ids.insert(other, id);
+    Some(ids)
+}
+
+/// Where the point is, and where its neighbour of the same group is.
+fn neighbour(task: &BoardTask, id: u64, up: bool) -> Option<(usize, usize)> {
     let points = &task.points;
     let at = points.iter().position(|p| p.is(id))?;
     let same = |ix: &usize| points[*ix].state == points[at].state;
     let other = match up {
         true => (0..at).rev().find(same),
         false => (at + 1..points.len()).find(same),
-    }?;
-    let mut ids: Vec<u64> = points.iter().map(|p| p.id).collect();
-    let id = ids.remove(at);
-    ids.insert(other, id);
-    Some(ids)
+    };
+    Some((at, other?))
 }
 
 /// The call that undoes a gesture.
@@ -180,8 +186,8 @@ pub enum Undoing {
     Judge(u64, Judgement),
     /// `take_back_point` for each. One an agent read since is refused (`point_received`).
     TakeBack(Vec<u64>),
-    /// `promise_points`.
-    Promise(Vec<u64>, Option<PointPromise>),
+    /// `promise_points` for each: what the points were promised to before.
+    Promise(Vec<(Vec<u64>, Option<PointPromise>)>),
     /// `delete_point`: it was just written.
     Delete(u64),
     /// `delete_private_point`: it was just written.
@@ -252,7 +258,7 @@ pub fn done(kind: PointGesture, before: &PointView) -> Done {
             "ui.points.done.cancel_promise",
             before.promised.map(|to| {
                 let undone = honeypot_i18n::trn("ui.points.undone.promise", 1);
-                UndoWords::new(Undoing::Promise(vec![id], Some(to)), undone)
+                UndoWords::new(Undoing::Promise(vec![(vec![id], Some(to))]), undone)
             }),
         ),
         G::Drop => (

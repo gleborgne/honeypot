@@ -165,6 +165,7 @@ const OWN: &[(&str, &str)] = &[
     ("board-preview", "board"),
     ("board-pinned", "board"),
     ("board-cut", "board"),
+    ("board-digest", "board"),
     ("board-list", "board"),
     // Many tasks: do they stay fluid?
     ("board-40", "board"),
@@ -300,6 +301,7 @@ const OWN: &[(&str, &str)] = &[
     // The team of a task, from the offer to the end.
     ("team-proposal", "thread"),
     ("team", "thread"),
+    ("team-three", "thread"),
     ("team-failed", "thread"),
     ("team-supervisor", "thread"),
     ("team-versions", "thread"),
@@ -447,6 +449,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         | "board-told-refused"
         | "board-quiet"
         | "board-points"
+        | "board-digest"
         | "board-finished"
         | "board-preview"
         | "board-pinned"

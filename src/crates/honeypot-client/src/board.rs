@@ -59,6 +59,9 @@ pub struct BoardTask {
     pub status: Option<ExecutionStatus>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// When the run that says where it stands ended. An older service does not say it.
+    #[serde(default)]
+    pub ended_at: Option<Timestamp>,
     /// Place in the order chosen by the human (0 = first).
     #[serde(default)]
     pub todo_rank: Option<usize>,

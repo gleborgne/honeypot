@@ -3,11 +3,11 @@
 
 use honeypot_client::board::spoken;
 use honeypot_core::projection::ThreadItem;
-use honeypot_core::same_question;
 use jiff::Timestamp;
 
 use super::blocks::answer_text;
 use super::page::Page;
+use super::waits::asks_the_same;
 use super::{author_name, question_parts};
 use crate::documents::{answer_words, standing_answer};
 
@@ -31,6 +31,7 @@ pub(super) fn all_asked(page: &Page<'_>) -> Vec<Asked> {
     for entry in &page.thread.entries {
         let ThreadItem::Question {
             agent,
+            ask,
             prompt,
             answer,
             withdrawn,
@@ -46,7 +47,7 @@ pub(super) fn all_asked(page: &Page<'_>) -> Vec<Asked> {
         let answer = answer.as_ref().map(|a| (answer_text(&a.answer), a.at));
         if let Some(known) = all
             .iter_mut()
-            .find(|known| same_question(&known.text, &text))
+            .find(|known| asks_the_same(Some(*ask), prompt, &known.text))
         {
             known.answer = known.answer.take().or(answer);
             continue;

@@ -489,6 +489,7 @@ pub(super) fn ask_view(
         options,
         from,
         held: concierge,
+        ..
     } = ask
     else {
         return div().into_any_element();

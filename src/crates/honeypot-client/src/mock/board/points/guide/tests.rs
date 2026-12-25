@@ -220,3 +220,14 @@ fn corrections_leave_with_the_draft_or_not_at_all() {
     let nothing = client.ask_corrections(&task, &request, None, &ReviewDecision::default());
     assert_eq!(code(nothing), "invalid_points");
 }
+
+#[test]
+fn the_draft_of_the_demo_is_refused_once_then_kept() {
+    let (client, task, ..) = demo(MockGuide::Unsaved);
+    let draft = client.review_draft(&task).unwrap();
+    assert_eq!(
+        code(client.save_review_draft(&task, &draft)),
+        "draft_too_long"
+    );
+    assert!(client.save_review_draft(&task, &draft).is_ok());
+}

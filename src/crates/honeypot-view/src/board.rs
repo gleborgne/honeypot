@@ -47,7 +47,7 @@ pub(crate) use results::{last_result, tests_standing, tests_text};
 pub use scene::{
     Scene, agent_label, at_words, at_work, forgotten_points, holds, is_circles, is_held_by_you,
 };
-pub(crate) use scene::{agent_name, is_working, span_words};
+pub(crate) use scene::{agent_name, is_working, maybe_more_at_work, span_words};
 pub use sentence::{Mood, Quoted, Say, SayKind, sentence};
 pub(crate) use sentence::{full_stop, quoted, upper_first};
 pub use signs::{Sign, chip_icon, sign};

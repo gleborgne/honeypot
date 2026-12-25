@@ -221,7 +221,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
         }
         // `reveal` counts one child per title and one per task.
         let open = is_open(shell, &board, group);
-        let more = group_actions::more(shell, group, cx);
+        let more = group_actions::more(shell, group, rows, cx);
         list = list.child(heading(group, rows.len(), open, more, cx));
         for row in shown(shell, &board, group) {
             list = list.child(item(row, cx));

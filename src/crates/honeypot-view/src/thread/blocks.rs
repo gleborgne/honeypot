@@ -1,5 +1,7 @@
 //! The thread of a task as blocks, oldest first.
 
+use std::collections::HashSet;
+
 use honeypot_client::api::with_missing;
 use honeypot_client::board::{RunAgents, TaskThread};
 use honeypot_core::event::{Attachment, HumanAnswer, HumanRequestKind};
@@ -69,6 +71,8 @@ pub enum Block {
     Ask {
         id: String,
         request: RequestId,
+        /// `None`: a permission.
+        ask: Option<HumanRequestKind>,
         prompt: String,
         options: Vec<String>,
         from: Option<AgentRef>,
@@ -109,11 +113,40 @@ impl Block {
     }
 }
 
+/// The interruptions that another one of the same run follows, with nothing said in between: a
+/// service that restarts while a request waits. And the one the run is still in.
+fn cuts<'a>(thread: &'a TaskThread, runs: &[RunAgents]) -> (HashSet<&'a str>, Option<&'a str>) {
+    let mut old = HashSet::new();
+    let mut last: Option<(&ExecutionId, &str)> = None;
+    for entry in &thread.entries {
+        match &entry.item {
+            ThreadItem::RunEnded {
+                execution,
+                status: ExecutionStatus::Interrupted,
+                ..
+            } => {
+                if let Some((_, id)) = last.filter(|(run, _)| *run == execution) {
+                    old.insert(id);
+                }
+                last = Some((execution, &entry.id));
+            }
+            // What waited is asked again after each one.
+            ThreadItem::Question { answer: None, .. } | ThreadItem::Permission { .. } => {}
+            _ => last = None,
+        }
+    }
+    let live = |run: &ExecutionId| runs.iter().any(|r| r.execution == *run && r.live);
+    let still = last.filter(|(run, _)| !live(run)).map(|(_, id)| id);
+    (old, still)
+}
+
 /// The thread as the human reads it.
 pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Block> {
+    let (old, still) = cuts(thread, runs);
     thread
         .entries
         .iter()
+        .filter(|entry| !old.contains(entry.id.as_str()))
         .filter_map(|entry| {
             let id = entry.id.clone();
             let stamp = || stamp(entry.ts, now);
@@ -164,7 +197,8 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                         ExecutionStatus::Succeeded => ("ui.thread.event.succeeded", false),
                         ExecutionStatus::Cancelled => ("ui.thread.event.cancelled", false),
                         ExecutionStatus::Failed => ("ui.thread.event.failed", true),
-                        _ => ("ui.thread.event.interrupted", true),
+                        // Red while nobody took the work up again.
+                        _ => ("ui.thread.event.interrupted", still == Some(id.as_str())),
                     };
                     let mut text = trf(key, &[("time", stamp())]).to_string();
                     // The one of an interruption is for developers, in English.
@@ -272,6 +306,7 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                 } => Block::Ask {
                     id,
                     request: request.clone(),
+                    ask: Some(*ask),
                     prompt: with_missing(request_text(*ask, prompt), missing),
                     options: options.clone(),
                     from: agent.as_ref().map(|agent| AgentRef {
@@ -289,6 +324,7 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                 } => Block::Ask {
                     id,
                     request: request.clone(),
+                    ask: None,
                     prompt: trf(
                         "ui.chats.permission",
                         &[(

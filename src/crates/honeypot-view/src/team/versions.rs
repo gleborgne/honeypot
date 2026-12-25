@@ -1,10 +1,11 @@
 //! Two versions of a file that nobody but the human can unite.
 
-use honeypot_client::WhichVersions;
+use honeypot_client::{Decision, WhichVersions};
 use honeypot_core::RequestId;
 use honeypot_core::team_view::{TeamView, VersionsToSettle};
 use honeypot_i18n::{tr, trf, trn};
 
+use super::asked::{TeamAsk, team_ask};
 use super::names::{hour_of, name_of, names_list};
 
 /// Amber: the versions are compared, then settled, in the comparison.
@@ -24,6 +25,28 @@ pub struct VersionsCard {
     pub kept: String,
     /// "Then 2 other files."; the files are settled one at a time.
     pub more: Option<String>,
+}
+
+/// The same request in the queue of what waits, where only its words are known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionsAsked {
+    pub title: String,
+    pub kept: String,
+    pub compare: String,
+    pub which: WhichVersions,
+}
+
+/// `None`: the request is about something else.
+pub fn versions_asked(decision: &Decision) -> Option<VersionsAsked> {
+    let TeamAsk::Versions { path } = team_ask(&decision.body)? else {
+        return None;
+    };
+    Some(VersionsAsked {
+        title: title(&path),
+        kept: tr("ui.team.versions.kept"),
+        compare: tr("ui.team.compare"),
+        which: WhichVersions::Request(decision.id.clone()),
+    })
 }
 
 /// The file to settle now, the oldest one first.

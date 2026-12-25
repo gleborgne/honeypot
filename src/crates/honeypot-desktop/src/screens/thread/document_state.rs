@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::*;
@@ -47,6 +48,8 @@ pub struct Paper {
     seen: Option<u32>,
     /// The service does not know yet that the human reads the last version.
     unmarked: bool,
+    /// It could not be told: not again before this time.
+    told_later: Option<Instant>,
     pub(super) sheet: Option<Sheet>,
     pub(super) passage: Passage,
     /// What a gesture just did, over the page.
@@ -70,6 +73,9 @@ pub struct Paper {
 }
 
 type Places = Rc<RefCell<HashMap<String, Bounds<Pixels>>>>;
+
+/// Time before a reading the service did not hear of is told again.
+const TELL_AGAIN: Duration = Duration::from_secs(20);
 
 /// Room above the place the page scrolls to.
 const ABOVE: f32 = 16.;
@@ -115,6 +121,16 @@ impl Paper {
     /// Something is written there and not sent.
     pub(super) fn has_words(&self, cx: &App) -> bool {
         self.passage.has_words(cx) || self.answers.values().any(|answer| answer.has_words(cx))
+    }
+
+    /// Only the versions and the comparisons the page needs now: the others are read again.
+    fn tidy(&mut self) {
+        let needed = [self.since, self.seen, self.compare, self.shown];
+        self.texts
+            .retain(|version, _| needed.contains(&Some(*version)));
+        let texts = &self.texts;
+        (self.compared)
+            .retain(|(one, other), _| texts.contains_key(one) && texts.contains_key(other));
     }
 
     /// The comparison of two versions; `None` while one of them has not arrived.
@@ -241,6 +257,7 @@ pub(super) fn read(shell: &mut Shell, task: &TaskId, tab: &Tab, name: &str) {
     if let (Some(with), Some(shown)) = (paper.compare, paper.on_screen()) {
         paper.comparison(with, shown);
     }
+    paper.tidy();
 }
 
 /// What two versions are compared on.
@@ -272,11 +289,16 @@ pub(super) fn settle(
     let Some(task) = shell.thread.task.clone() else {
         return;
     };
-    let written = shell.thread.page(tab).paper.has_words(cx);
+    let page = shell.thread.page(tab);
+    let written = page.paper.has_words(cx);
+    // The person edits another text: the version that just arrived is not on screen.
+    let editing = page.draft.is_some();
     let paper = &mut shell.thread.page_mut(tab).paper;
     paper.written = written;
     if paper.unmarked
+        && !editing
         && paper.shown.is_none()
+        && paper.told_later.is_none_or(|at| at <= Instant::now())
         && !cut
         && window.is_window_active()
         && let Some(version) = paper.seen
@@ -284,13 +306,22 @@ pub(super) fn settle(
         paper.unmarked = false;
         let client = Arc::clone(&shell.store.at(&task).client);
         let name = name.to_owned();
-        // Not told: the next opening asks the same thing again.
+        let (read, tab) = (task.clone(), tab.clone());
         spawn_on(
             client,
             window,
             cx,
-            move |client| client.mark_read(&task, &name, version),
-            |_, _, _, _| {},
+            move |client| client.mark_read(&read, &name, version),
+            move |shell, told, _, _| {
+                let page = shell.thread.page_of(&task, &tab);
+                if told.is_err()
+                    && let Some(page) = page
+                    && page.paper.seen == Some(version)
+                {
+                    page.paper.unmarked = true;
+                    page.paper.told_later = Some(Instant::now() + TELL_AGAIN);
+                }
+            },
         );
     }
 }

@@ -240,17 +240,31 @@ pub fn sent(ids: &[u64], route: &PointsRoute) -> Done {
     }
 }
 
-/// What to say once `promise_points` answered.
-pub fn promised(ids: &[u64], when: PointPromise) -> Done {
+/// What to say once `promise_points` answered. `before`: the task as it was, for "Undo".
+pub fn promised(before: Option<&BoardTask>, ids: &[u64], when: PointPromise) -> Done {
     let n = ids.len();
     let key = match when {
         PointPromise::NextBatch => "ui.points.promised.next",
         PointPromise::Review => "ui.points.promised.review",
     };
-    let undone = trn("ui.points.undone.unpromise", n);
+    let was = |id: u64| {
+        let point = before?.points.iter().find(|p| p.is(id))?;
+        point.promised
+    };
+    let mut back: Vec<(Vec<u64>, Option<PointPromise>)> = Vec::new();
+    for &id in ids {
+        match back.iter_mut().find(|(_, to)| *to == was(id)) {
+            Some((same, _)) => same.push(id),
+            None => back.push((vec![id], was(id))),
+        }
+    }
+    let undone = match back.iter().all(|(_, to)| to.is_none()) {
+        true => trn("ui.points.undone.unpromise", n),
+        false => trn("ui.points.undone.promise_back", n),
+    };
     Done {
         text: trn(key, n),
-        undo: Some(UndoWords::new(Undoing::Promise(ids.to_vec(), None), undone)),
+        undo: Some(UndoWords::new(Undoing::Promise(back), undone)),
     }
 }
 

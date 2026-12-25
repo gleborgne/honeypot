@@ -160,7 +160,7 @@ fn face(shell: &Shell, row: &Row, tab: &Tab, cx: &App) -> (AppIcon, String, Opti
                 Some(AgentState::Asks | AgentState::Asleep) => Some(theme::TEXT_SUBTLE),
                 Some(AgentState::Working) => Some(theme::RUNNING),
                 Some(AgentState::Failed) => Some(theme::DANGER),
-                Some(AgentState::Queued | AgentState::Done) | None => None,
+                Some(AgentState::Queued | AgentState::Done | AgentState::Cut) | None => None,
             };
             let name = model::agent_title(&shell.thread.runs, agent);
             (AppIcon::Agent, name, dot)

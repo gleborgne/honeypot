@@ -454,6 +454,7 @@ impl PointsClient for MockClient {
         if !draft.fits() {
             return Err(refused("draft_too_long"));
         }
+        self.keeps_draft()?;
         self.write_draft(task, draft.clone())
     }
 

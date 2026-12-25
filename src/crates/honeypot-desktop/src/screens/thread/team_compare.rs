@@ -59,7 +59,7 @@ pub(super) fn view(
         .child(top(Some(&told), cx))
         .children(failed.map(red_line))
         .children(retry(shell, cx))
-        .child(versions(shell, &told, width - 2. * PAGE_SIDE, window))
+        .child(versions(shell, &told, width - 2. * PAGE_SIDE, window, cx))
         .child(foot);
     Some(page.into_any_element())
 }
@@ -108,7 +108,13 @@ fn retry(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
     Some(buttons().child(again))
 }
 
-fn versions(shell: &Shell, told: &Comparison, width: f32, window: &Window) -> Div {
+fn versions(
+    shell: &Shell,
+    told: &Comparison,
+    width: f32,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) -> Div {
     let Some(compare) = &shell.thread.team().compare else {
         return div();
     };
@@ -117,7 +123,7 @@ fn versions(shell: &Shell, told: &Comparison, width: f32, window: &Window) -> Di
     let room = if beside { room } else { room / 2. };
     let sides = [&told.left, &told.right].into_iter().zip(&compare.scrolls);
     let sides = sides.enumerate().map(|(ix, (side, scroll))| {
-        let view = version(ix, side, scroll, room.max(FEWEST * LINE));
+        let view = version(ix, side, scroll, room.max(FEWEST * LINE), cx);
         if beside {
             view.flex_1().flex_basis(relative(0.))
         } else {
@@ -134,7 +140,13 @@ fn versions(shell: &Shell, told: &Comparison, width: f32, window: &Window) -> Di
 }
 
 /// One version: whose it is, then the file.
-fn version(ix: usize, side: &Side, scroll: &UniformListScrollHandle, room: f32) -> Div {
+fn version(
+    ix: usize,
+    side: &Side,
+    scroll: &UniformListScrollHandle,
+    room: f32,
+    cx: &mut Context<Shell>,
+) -> Div {
     let head = div()
         .px_4()
         .py_3()
@@ -143,7 +155,8 @@ fn version(ix: usize, side: &Side, scroll: &UniformListScrollHandle, room: f32) 
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(side.title.clone()),
         )
-        .children(side.said.clone().map(small));
+        .children(side.said.clone().map(small))
+        .children(instead(ix, side, cx));
     let note = side.note.clone().map(|note| {
         small(note)
             .px_4()
@@ -170,6 +183,32 @@ fn version(ix: usize, side: &Side, scroll: &UniformListScrollHandle, room: f32) 
         .child(head)
         .children(code)
         .children(note)
+}
+
+/// "Show instead: Version of Textes", when more than two agents change the file.
+fn instead(side_ix: usize, side: &Side, cx: &mut Context<Shell>) -> Option<Div> {
+    if side.instead.is_empty() {
+        return None;
+    }
+    let others = side.instead.iter().enumerate().map(|(ix, other)| {
+        let which = other.which.clone();
+        let id = SharedString::from(format!("team-instead-{side_ix}-{ix}"));
+        button(id, other.label.clone(), BtnKind::Ghost).on_click(cx.listener(
+            move |this, _, window, cx| {
+                team_state::compare_instead(this, which.clone(), window, cx);
+            },
+        ))
+    });
+    Some(
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .pt_1()
+            .child(small(tr("ui.team.compare.instead")))
+            .children(others.collect::<Vec<_>>()),
+    )
 }
 
 /// Only the lines on screen are drawn: a file may be long.

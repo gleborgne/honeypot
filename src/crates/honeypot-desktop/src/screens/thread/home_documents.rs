@@ -6,7 +6,7 @@ use jiff::Timestamp;
 
 use super::home_state::{self, Key, Part};
 use super::side_rows::{self, Said};
-use super::{open_tab, reload};
+use super::{document_page, open_tab, reload};
 use crate::app::Shell;
 use crate::screens::cut_notice;
 use honeypot_client::board::DocumentSummary;
@@ -232,7 +232,7 @@ pub(super) fn private_notes(shell: &Shell, cx: &mut Context<Shell>) -> Option<Di
                 let meta = div()
                     .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE));
-                let name = note.document.clone();
+                let (name, version) = (note.document.clone(), note.version);
                 let meta = meta.flex().child(
                     focusable(
                         div()
@@ -243,7 +243,7 @@ pub(super) fn private_notes(shell: &Shell, cx: &mut Context<Shell>) -> Option<Di
                             .role(Role::Link)
                             .aria_label(place.clone())
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                open_tab(this, Tab::Document(name.clone()), cx);
+                                document_page::open_at(this, &name, version, cx);
                             })),
                     )
                     .child(place),

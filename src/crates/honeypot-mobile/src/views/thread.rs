@@ -214,6 +214,7 @@ mod tests {
         let ask = Block::Ask {
             id: "1".into(),
             request: "r".into(),
+            ask: None,
             prompt: prompt.clone(),
             options: Vec::new(),
             from: None,

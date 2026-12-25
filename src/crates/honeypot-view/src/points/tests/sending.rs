@@ -167,10 +167,13 @@ fn a_sending_is_undone_only_while_nothing_read_it() {
         ("1 point envoyé à Dev", &None)
     );
 
-    let [fr, en] = both(|| promised(&[16], PointPromise::NextBatch));
+    let [fr, en] = both(|| promised(None, &[16], PointPromise::NextBatch));
     assert_eq!(fr.text, "1 point partira au prochain lot");
     assert_eq!(en.text, "1 point will leave with the next batch");
-    assert_eq!(fr.undo.unwrap().call, Undoing::Promise(vec![16], None));
+    assert_eq!(
+        fr.undo.unwrap().call,
+        Undoing::Promise(vec![(vec![16], None)])
+    );
 }
 
 #[test]
@@ -191,4 +194,21 @@ fn a_promise_leaves_at_its_moment_whatever_is_ticked() {
     assert_eq!(also[0].text, "Points 16 et 17, gardés pour ta relecture");
     assert_eq!(also[1].text, "Points 16 and 17, kept for your review");
     assert_eq!(also[0].ids, [16, 17]);
+}
+
+#[test]
+fn an_undone_promise_gives_back_the_one_each_point_had() {
+    let mut task = every_state();
+    let ids: Vec<u64> = task.points.iter().take(3).map(|p| p.id).collect();
+    task.points[0].point.promised = Some(PointPromise::Review);
+    task.points[1].point.promised = None;
+    task.points[2].point.promised = Some(PointPromise::Review);
+    let done = promised(Some(&task), &ids, PointPromise::NextBatch);
+    assert_eq!(
+        done.undo.unwrap().call,
+        Undoing::Promise(vec![
+            (vec![ids[0], ids[2]], Some(PointPromise::Review)),
+            (vec![ids[1]], None),
+        ])
+    );
 }

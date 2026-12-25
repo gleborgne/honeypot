@@ -125,8 +125,9 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
   "Cancel"; the launch panel and the review say it again under **Also leaving**.
 - **Redo** and **drop** open under the row, never in a dialog. Redo asks for a note and takes pictures; the
   reason of a drop is optional.
-- **A notice** at the bottom says what was done, with **Undo** for a few seconds. One at a time. It has its own
-  row between the page and the status bar, on every screen: it never covers a button. A deleted
+- **A notice** at the bottom says what was done, with **Undo** for a few seconds. One at a time. It is a
+  dark line in the free part of the status bar, on every screen: it covers nothing and nothing moves.
+  Too long, its words are cut and whole on hover. A deleted
   private point only leaves the disk when that time is over.
 - **Private points** have a lock and no number. No agent sees them until "Share".
 

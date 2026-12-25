@@ -121,6 +121,7 @@ fn an_agent_that_asks_for_changes_is_heard_before_the_approval() {
     assert!(notice.contains("Le menu perd le focus"), "{notice}");
     assert_eq!(fr.approve.label, "Approuver quand même");
     assert_eq!(en.approve.label, "Approve anyway");
+    assert!(fr.approve_anyway);
     assert_eq!(looks(&shown), (BtnKind::Secondary, BtnKind::Primary));
 
     shown.verdict = Some(VerdictView {
@@ -128,6 +129,7 @@ fn an_agent_that_asks_for_changes_is_heard_before_the_approval() {
         ..verdict
     });
     let [fr, _] = shown.both(foot);
+    assert!(!fr.approve_anyway);
     assert_eq!((fr.notice, fr.approve.label), (None, "Approuver".into()));
 
     shown.verdict = None;

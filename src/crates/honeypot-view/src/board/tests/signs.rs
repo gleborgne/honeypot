@@ -22,23 +22,6 @@ fn circles_too() -> One {
 }
 
 #[test]
-fn the_error_it_repeats_goes_away_with_the_circles() {
-    let repeated = stuck(StallRule::RepeatedError, StallDetails::default());
-    let one = circles_too().asks(repeated);
-    one.on(|row, scene| {
-        let first = scene.alert(&row.task).unwrap();
-        let ids = |alert| -> Vec<String> {
-            let ids = scene.same_trouble(alert);
-            ids.iter().map(ToString::to_string).collect()
-        };
-        // The silence of an agent is another trouble: it stays.
-        assert_eq!(ids(first), ["ask-1", "ask-2"]);
-        assert_eq!(ids(&one.inbox[0]), ["ask-0"]);
-        assert_eq!(ids(&one.inbox[2]), ["ask-2"]);
-    });
-}
-
-#[test]
 fn circles_come_before_any_other_alert() {
     assert_eq!(of(&circles_too(), false, false), Sign::Circles);
     let silent = One::running().asks(stuck(StallRule::NoProgress, StallDetails::default()));

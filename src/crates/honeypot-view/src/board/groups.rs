@@ -5,6 +5,7 @@ use jiff::Timestamp;
 
 use super::Scene;
 use super::row::row;
+use super::scene::over_at;
 use crate::viewmodel;
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody, Links, TaskCard};
@@ -219,7 +220,7 @@ pub(super) fn board_by(scene: &Scene<'_>, turn: Turn, only: Option<&Links>) -> B
         )
     });
     for rows in [&mut board.done_today, &mut board.done_earlier] {
-        rows.sort_by_key(|row| std::cmp::Reverse(row.task.updated_at));
+        rows.sort_by_key(|row| std::cmp::Reverse(over_at(&row.task)));
     }
     board
         .closed

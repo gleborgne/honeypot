@@ -223,11 +223,23 @@ pub(crate) fn undo(pc: &Pc<'_>, id: &TaskId, call: PointUndoCall) -> Answer<()> 
                 pc.take_back_point(id, point)?;
             }
         }
-        PointUndoCall::Promise { ids, to } => pc.promise_points(id, &ids, to.map(promise))?,
+        PointUndoCall::Promise { back } => {
+            for PromiseBackView { ids, to } in back {
+                pc.promise_points(id, &ids, to.map(promise))?;
+            }
+        }
         PointUndoCall::Delete { id: point } => pc.delete_point(id, point)?,
         PointUndoCall::DeletePrivate { id: point } => delete_private(pc, id, &point)?,
     }
     Ok(())
+}
+
+fn promise_back((ids, to): (Vec<u64>, Option<PointPromise>)) -> PromiseBackView {
+    let to = to.map(|to| match to {
+        PointPromise::NextBatch => PointPromiseView::Next,
+        PointPromise::Review => PointPromiseView::Review,
+    });
+    PromiseBackView { ids, to }
 }
 
 fn promise(to: PointPromiseView) -> PointPromise {
@@ -238,7 +250,7 @@ fn promise(to: PointPromiseView) -> PointPromise {
 }
 
 pub(crate) fn send(pc: &Pc<'_>, id: &TaskId, body: &SendPointsBody) -> Answer<PointDoneView> {
-    task_of(pc, id)?;
+    let before = task_of(pc, id)?;
     if body.ids.is_empty() {
         return Err(Refusal::bad_request());
     }
@@ -260,7 +272,7 @@ pub(crate) fn send(pc: &Pc<'_>, id: &TaskId, body: &SendPointsBody) -> Answer<Po
         PointWayView::Launch | PointWayView::Task => return Err(Refusal::bad_request()),
     };
     pc.promise_points(id, &body.ids, Some(when))?;
-    Ok(done(model::promised(&body.ids, when)))
+    Ok(done(model::promised(Some(&before), &body.ids, when)))
 }
 
 pub(crate) fn to_task(
@@ -291,12 +303,8 @@ fn done(done: Done) -> PointDoneView {
                 seen: says.seen,
             },
             Undoing::TakeBack(ids) => PointUndoCall::TakeBack { ids },
-            Undoing::Promise(ids, to) => PointUndoCall::Promise {
-                ids,
-                to: to.map(|to| match to {
-                    PointPromise::NextBatch => PointPromiseView::Next,
-                    PointPromise::Review => PointPromiseView::Review,
-                }),
+            Undoing::Promise(back) => PointUndoCall::Promise {
+                back: back.into_iter().map(promise_back).collect(),
             },
             Undoing::Delete(id) => PointUndoCall::Delete { id },
             Undoing::DeletePrivate(id) => PointUndoCall::DeletePrivate { id },

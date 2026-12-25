@@ -1,11 +1,14 @@
 use super::*;
 use crate::board::AgentWords;
 use honeypot_client::board::BoardClient;
-use honeypot_client::board::TaskThread;
+use honeypot_client::board::{RunAgents, TaskThread};
 use honeypot_client::mock::MockClient;
 use honeypot_client::mock::board::BIG_TASK;
-use honeypot_core::projection::ThreadItem;
-use honeypot_core::{AgentRef, ExecutionId, ItemCounts, ItemStatus, TaskId, TaskUpdateKind};
+use honeypot_core::projection::{ThreadEntry, ThreadItem};
+use honeypot_core::{
+    AgentRef, AgentRunStatus, ExecutionId, ExecutionStatus, ItemCounts, ItemStatus, TaskId,
+    TaskUpdateKind,
+};
 
 fn big() -> (MockClient, TaskId) {
     (MockClient::new(), TaskId::from(BIG_TASK))
@@ -304,4 +307,108 @@ fn corrections_with_points_say_them_as_the_human_knows_them() {
     );
     let [alone, _] = both(|| reject(points.clone()));
     assert_eq!(alone, "À revoir · Point 2 : Escape closes it");
+}
+
+/// The big task, its first run cut `times` times in a row, then what follows.
+fn cut(times: i64, after: Vec<ThreadItem>) -> (Vec<RunAgents>, TaskThread, Timestamp) {
+    let (mock, task) = big();
+    let mut runs = mock.task_agents(&task).unwrap();
+    let mut thread = mock.thread(&task).unwrap();
+    let now = Timestamp::now();
+    runs[0].live = false;
+    let execution = runs[0].execution.clone();
+    let items = (0..times).map(|_| ThreadItem::RunEnded {
+        execution: execution.clone(),
+        status: ExecutionStatus::Interrupted,
+        reason: Some("the service stopped".into()),
+    });
+    let first = now - jiff::SignedDuration::from_secs(60);
+    let items = items
+        .chain(after)
+        .enumerate()
+        .map(|(ix, item)| ThreadEntry {
+            id: format!("cut-{ix}"),
+            ts: first + jiff::SignedDuration::from_secs(ix as i64),
+            item,
+        });
+    thread.entries.extend(items);
+    let last = first + jiff::SignedDuration::from_secs(times - 1);
+    (runs, thread, last)
+}
+
+#[test]
+fn an_agent_whose_run_was_cut_did_not_fail() {
+    let (mut runs, thread, last) = cut(2, Vec::new());
+    let agents = &mut runs[0].agents;
+    for (agent, since) in agents
+        .iter_mut()
+        .zip([last, last - jiff::SignedDuration::from_mins(9)])
+    {
+        agent.status = AgentRunStatus::Failed;
+        agent.pulse.status_since = Some(since);
+    }
+    let ids = [agents[0].id.clone(), agents[1].id.clone()];
+    let groups = agent_groups(&runs, &thread, Timestamp::now());
+    let rows = || groups.iter().flat_map(|g| &g.rows);
+    let states = ids.map(|id| rows().find(|r| r.agent.agent == id).unwrap().state);
+    // The second one had failed before.
+    assert_eq!(states, [AgentState::Cut, AgentState::Failed]);
+}
+
+#[test]
+fn a_worktree_with_a_failed_agent_stays_in_sight() {
+    let (mock, task) = big();
+    let mut runs = mock.task_agents(&task).unwrap();
+    let thread = TaskThread::default();
+    let folded = |runs: &[RunAgents]| {
+        let groups = agent_groups(runs, &thread, Timestamp::now());
+        let last = groups.into_iter().find(|g| g.place == Place::Finished);
+        last.unwrap().rows
+    };
+    let done = folded(&runs)[0].clone();
+    let agents = &mut runs[0].agents;
+    let agent = agents
+        .iter_mut()
+        .find(|a| a.id == done.agent.agent)
+        .unwrap();
+    agent.status = AgentRunStatus::Failed;
+    let left = folded(&runs);
+    assert!(left.iter().all(|row| row.agent != done.agent));
+}
+
+#[test]
+fn restarts_in_a_row_are_one_line_red_only_while_it_lasts() {
+    let lines = |(runs, thread, _): &(Vec<RunAgents>, TaskThread, Timestamp)| {
+        let all = blocks(thread, runs, Timestamp::now());
+        let cuts = all.into_iter().filter_map(|block| match block {
+            Block::Event { id, alert, .. } if id.starts_with("cut") => Some((id, alert)),
+            _ => None,
+        });
+        cuts.collect::<Vec<_>>()
+    };
+    assert_eq!(lines(&cut(3, Vec::new())), [("cut-2".to_owned(), true)]);
+    // The run goes on.
+    let mut resumed = cut(3, Vec::new());
+    resumed.0[0].live = true;
+    assert_eq!(lines(&resumed), [("cut-2".to_owned(), false)]);
+    // Something was done in between: both are told.
+    let (runs, _, _) = cut(1, Vec::new());
+    let from = AgentRef {
+        execution: runs[0].execution.clone(),
+        agent: "dev".into(),
+    };
+    let said = ThreadItem::AgentMessage {
+        from,
+        text: "Je reprends.".into(),
+    };
+    let again = ThreadItem::RunEnded {
+        execution: runs[0].execution.clone(),
+        status: ExecutionStatus::Interrupted,
+        reason: None,
+    };
+    let told = lines(&cut(1, vec![said, again]));
+    assert_eq!(
+        told,
+        [("cut-0".to_owned(), false), ("cut-2".to_owned(), true)]
+    );
 }

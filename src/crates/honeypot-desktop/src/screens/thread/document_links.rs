@@ -14,12 +14,15 @@ use honeypot_ui::components::tooltip_body;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::documents::{Target, target};
-use honeypot_view::markdown_file::local_image;
+use honeypot_view::markdown_file::image_here;
+use honeypot_view::points::folders_of;
 use honeypot_view::tabs::Tab;
 
 /// A file a link names, looked for in the folders of the task.
 pub struct Opening {
     task: TaskId,
+    /// The repository it is in, when who asked knows.
+    repo: Option<String>,
     path: String,
     at: Spot,
 }
@@ -36,7 +39,7 @@ pub(super) fn dressed(view: TextView, shell: &Shell, cx: &mut Context<Shell>) ->
     let names = document_names(shell);
     let (kept, said) = (Arc::clone(&names), Arc::clone(&names));
     let weak = cx.entity().downgrade();
-    let folders: Vec<String> = shell.thread.places.iter().map(|p| p.path.clone()).collect();
+    let folders = folders(shell);
     let style = TextViewStyle::default()
         .paragraph_gap(rems(0.6))
         .heading_font_size(|level, _| match level {
@@ -64,14 +67,21 @@ pub(super) fn dressed(view: TextView, shell: &Shell, cx: &mut Context<Shell>) ->
             });
         })
         .image_source(move |uri: &SharedUri| {
-            let file = (folders.iter())
-                .filter_map(|dir| local_image(dir, "", uri.as_ref()))
-                .find(|file| file.is_file());
-            match file {
+            let mut files = folders.iter();
+            match files.find_map(|dir| image_here(dir, "", uri.as_ref())) {
                 Some(file) => ImageSource::from(file),
                 None => ImageSource::from(uri.clone()),
             }
         })
+}
+
+/// The folders of the task on this computer. None for a task of another machine: the same path here
+/// is another copy, or another project.
+fn folders(shell: &Shell) -> Vec<String> {
+    if shell.open_machine().is_some() {
+        return Vec::new();
+    }
+    shell.thread.places.iter().map(|p| p.path.clone()).collect()
 }
 
 struct Hint(SharedString);
@@ -103,9 +113,9 @@ pub(super) fn open(
     match target {
         Target::File { path, line } => {
             let at = line.map_or(Spot::Start, Spot::Line);
-            look_for(shell, path, at, cx);
+            look_for(shell, None, path, at, cx);
         }
-        Target::Test { path, name } => look_for(shell, path, Spot::Words(name), cx),
+        Target::Test { path, name } => look_for(shell, None, path, Spot::Words(name), cx),
         Target::Item { document, id } => {
             let tab = Tab::Document(document);
             open_tab(shell, tab.clone(), cx);
@@ -124,11 +134,15 @@ pub(super) fn open(
 
 /// Shows a picture of the folders of the task over the window.
 fn enlarge(shell: &mut Shell, path: &str, cx: &mut Context<Shell>) {
-    let files: Vec<_> = (shell.thread.places.iter())
-        .filter_map(|place| local_image(&place.path, "", path))
-        .collect();
+    if shell.open_machine().is_some() {
+        shell.store.error = Some(tr("ui.document.image_away").to_string().into());
+        cx.notify();
+        return;
+    }
+    let (folders, path) = (folders(shell), path.to_owned());
     let read = cx.background_executor().spawn(async move {
-        files.into_iter().find_map(|file| {
+        folders.iter().find_map(|dir| {
+            let file = image_here(dir, "", &path)?;
             let ending = file.extension()?.to_str()?.to_lowercase();
             let format = match ending.as_str() {
                 "png" => ImageFormat::Png,
@@ -154,9 +168,32 @@ fn enlarge(shell: &mut Shell, path: &str, cx: &mut Context<Shell>) {
     .detach();
 }
 
-fn look_for(shell: &mut Shell, path: String, at: Spot, cx: &mut Context<Shell>) {
+/// Opens a file of this repository at its line.
+pub(super) fn open_in(
+    shell: &mut Shell,
+    repo: Option<String>,
+    path: String,
+    line: Option<u32>,
+    cx: &mut Context<Shell>,
+) {
+    let at = line.map_or(Spot::Start, Spot::Line);
+    look_for(shell, repo, path, at, cx);
+}
+
+fn look_for(
+    shell: &mut Shell,
+    repo: Option<String>,
+    path: String,
+    at: Spot,
+    cx: &mut Context<Shell>,
+) {
     if let Some(task) = shell.thread.task.clone() {
-        shell.thread.opening = Some(Opening { task, path, at });
+        shell.thread.opening = Some(Opening {
+            task,
+            repo,
+            path,
+            at,
+        });
         resume(shell);
     }
     cx.notify();
@@ -173,7 +210,8 @@ pub(super) fn resume(shell: &mut Shell) {
     }
     let client = Arc::clone(&shell.store.at(&opening.task).client);
     let mut waiting = !shell.thread.places_read;
-    for place in shell.thread.places.clone() {
+    let places = shell.thread.places.clone();
+    for place in folders_of(&places, opening.repo.as_deref()) {
         match client.file(&opening.task, &place.id, &opening.path) {
             Ok(FileContent::Missing) => {}
             Ok(content) => {

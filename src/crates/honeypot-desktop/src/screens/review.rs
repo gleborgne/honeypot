@@ -239,6 +239,11 @@ impl ReviewState {
         }
     }
 
+    /// The review on screen is the one of this task.
+    pub fn is_of(&self, task: &TaskId) -> bool {
+        self.task.as_ref() == Some(task)
+    }
+
     /// Reads the review again (service events); the comment being typed stays.
     pub fn reload(&mut self, task: &TaskId, store: &mut Store, cx: &App) {
         let result = store.at(task).client.review(task);

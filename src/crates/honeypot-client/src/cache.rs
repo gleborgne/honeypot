@@ -20,6 +20,7 @@ use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 
 use super::*;
 mod now;
+mod worker;
 
 /// How long a value is shown without being fetched again (events refresh it sooner).
 pub const TTL: Duration = Duration::from_secs(5);
@@ -199,6 +200,8 @@ struct State {
     entries: HashMap<Key, Entry>,
     queued: HashSet<Key>,
     queue: VecDeque<Key>,
+    /// Written while a worker was reading it: what that worker brings may be from before.
+    written: HashSet<Key>,
     stop: bool,
 }
 
@@ -258,7 +261,7 @@ impl CachedClient {
             let inner = Arc::clone(&inner);
             thread::Builder::new()
                 .name(format!("honeypot-fetch-{index}"))
-                .spawn(move || work(&shared, inner.as_ref()))
+                .spawn(move || worker::work(&shared, inner.as_ref()))
                 .expect("fetch thread");
         }
         // Service events: invalidate, then tell the screens.
@@ -326,11 +329,8 @@ impl CachedClient {
     /// A write that changed one value only: the rest of the snapshot stays fresh.
     pub(super) fn wrote_only<T>(&self, key: Key, result: ClientResult<T>) -> ClientResult<T> {
         if result.is_ok() {
-            let mut state = self.shared.state();
-            if state.queued.insert(key.clone()) {
-                state.queue.push_back(key);
-                self.shared.work.notify_one();
-            }
+            self.shared.state().read_again(key);
+            self.shared.work.notify_one();
         }
         result
     }
@@ -465,57 +465,6 @@ impl Drop for CachedClient {
     fn drop(&mut self) {
         self.shared.state().stop = true;
         self.shared.work.notify_all();
-    }
-}
-
-fn work(shared: &Shared, client: &dyn ServiceClient) {
-    loop {
-        let (key, generation) = {
-            let mut state = shared.state();
-            loop {
-                if state.stop {
-                    return;
-                }
-                if let Some(key) = state.queue.pop_front() {
-                    break (key, state.generation);
-                }
-                state = shared.work.wait(state).unwrap_or_else(|p| p.into_inner());
-            }
-        };
-        let asked = Instant::now();
-        let value = fetch(client, &key);
-        let changed = {
-            let mut state = shared.state();
-            state.queued.remove(&key);
-            if state.entries.get(&key).is_some_and(|e| e.fetched > asked) {
-                continue;
-            }
-            let away = matches!(value, Err(ClientError::Unavailable(_)));
-            let silent = away || matches!(value, Err(ClientError::Unauthorized));
-            // The last visit known says what is new, with or without the service.
-            let keeps = shared.keeps || key == Key::Visit;
-            let was_read = state.entries.get(&key).is_some_and(|e| e.value.is_ok());
-            if keeps && silent || away && was_read {
-                if let Some(old) = state.entries.get_mut(&key) {
-                    old.fetched = Instant::now();
-                    old.generation = generation;
-                }
-                continue;
-            }
-            let changed = state.entries.get(&key).is_none_or(|old| old.value != value);
-            state.entries.insert(
-                key,
-                Entry {
-                    generation,
-                    fetched: Instant::now(),
-                    value,
-                },
-            );
-            changed
-        };
-        if changed {
-            shared.broadcast(ServiceEvent::Changed);
-        }
     }
 }
 

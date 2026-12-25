@@ -4,6 +4,7 @@ use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_i18n::trn;
 
+use honeypot_core::event::HumanRequestKind;
 use honeypot_core::{RequestId, same_question};
 
 use super::page::Page;
@@ -83,6 +84,17 @@ pub fn question_parts(prompt: &str) -> (String, String) {
     (question.trim().to_owned(), rest.trim().to_owned())
 }
 
+/// What is asked in the conversation is this question of a document. Only an agent asks a question
+/// twice: a review, a step of the recipe that waits, a failure and a permission are answered on
+/// their own card, because any words given to them let the work go on.
+pub fn asks_the_same(ask: Option<HumanRequestKind>, prompt: &str, question: &str) -> bool {
+    let by_an_agent = matches!(
+        ask,
+        Some(HumanRequestKind::AskHuman | HumanRequestKind::AskParent)
+    );
+    by_an_agent && same_question(&question_parts(prompt).0, question)
+}
+
 /// The narrowest page where a question and its answers share a line, in logical pixels.
 const ONE_LINE_PAGE: f32 = 760.;
 
@@ -157,10 +169,11 @@ pub fn waits(page: &Page<'_>, talk: &HomeTalk) -> Waits {
         // The concierge looks for the answer: the conversation says until when.
         let looked_for = talk.said.iter().any(|block| match block {
             Block::Ask {
+                ask,
                 prompt,
                 held: Some(_),
                 ..
-            } => same_question(&question_parts(prompt).0, &asked.question.text),
+            } => asks_the_same(*ask, prompt, &asked.question.text),
             _ => false,
         });
         if looked_for && answer.is_none() {
@@ -170,9 +183,7 @@ pub fn waits(page: &Page<'_>, talk: &HomeTalk) -> Waits {
         let by = page.author(&question.document);
         let mut card = question_card(place, asked, by, page.cut.is_some(), page.now());
         let twin = asks.iter().position(|block| match block {
-            Block::Ask { prompt, .. } => {
-                same_question(&question_parts(prompt).0, &asked.question.text)
-            }
+            Block::Ask { ask, prompt, .. } => asks_the_same(*ask, prompt, &asked.question.text),
             _ => false,
         });
         if let Some(at) = twin {
@@ -231,6 +242,7 @@ mod tests {
         Block::Ask {
             id: decision.id.to_string(),
             request: decision.id.clone(),
+            ask: Some(HumanRequestKind::AskHuman),
             prompt: "Ready?".into(),
             options: Vec::new(),
             from: None,

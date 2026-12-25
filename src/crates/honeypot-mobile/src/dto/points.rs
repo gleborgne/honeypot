@@ -329,11 +329,8 @@ pub enum PointUndoCall {
         #[ts(type = "number[]")]
         ids: Vec<u64>,
     },
-    /// `review`: promised for the next review; `next`: for the next batch; neither: not promised.
     Promise {
-        #[ts(type = "number[]")]
-        ids: Vec<u64>,
-        to: Option<PointPromiseView>,
+        back: Vec<PromiseBackView>,
     },
     Delete {
         #[ts(type = "number")]
@@ -342,6 +339,17 @@ pub enum PointUndoCall {
     DeletePrivate {
         id: String,
     },
+}
+
+/// What points were promised to before. `review`: the next review; `next`: the next batch;
+/// neither: nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PromiseBackView {
+    #[ts(type = "number[]")]
+    pub ids: Vec<u64>,
+    pub to: Option<PointPromiseView>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -1,9 +1,11 @@
 //! The one list of what waits: a question of a document and of the conversation is one object.
 
 use honeypot_core::ExecutionStatus;
+use honeypot_core::event::HumanRequestKind;
 use honeypot_core::projection::WaitReason;
 
 use super::sample::{Open, answer, asked, document, of_plan};
+use super::waits::asks_the_same;
 use super::*;
 use crate::board::Mood;
 use crate::board::tests::sample::{ago, both, question, waits as waiting};
@@ -22,6 +24,7 @@ fn list(open: &mut Open, prompts: &[&str]) -> [Waits; 2] {
         talk.asks.push(Block::Ask {
             id: request.to_string(),
             request,
+            ask: Some(HumanRequestKind::AskHuman),
             prompt: (*prompt).to_owned(),
             options: Vec::new(),
             from: None,
@@ -73,6 +76,42 @@ fn the_same_question_in_both_places_is_answered_once() {
     // Nothing goes on without it: amber, and the note does not say the contrary.
     assert_eq!(card.head.mood, Mood::Yours);
     assert_eq!(fr.note, None);
+}
+
+#[test]
+fn only_the_question_of_an_agent_takes_the_answer_of_a_document() {
+    use HumanRequestKind as K;
+    let same = |ask| {
+        asks_the_same(
+            ask,
+            "Keep the old menu?\nIt weighs 40 KB.",
+            "keep the old menu",
+        )
+    };
+    assert!(same(Some(K::AskHuman)) && same(Some(K::AskParent)));
+    // Any words given to a gate let the work go on.
+    for ask in [K::Review, K::Question, K::LoopMax, K::StepFailure] {
+        assert!(!same(Some(ask)), "{ask:?}");
+    }
+    assert!(!same(None), "a permission");
+}
+
+#[test]
+fn a_gate_that_asks_the_words_of_a_document_keeps_its_own_card() {
+    let open = with_question(Open::running(), None);
+    let mut talk = HomeTalk::default();
+    talk.asks.push(Block::Ask {
+        id: "review".into(),
+        request: "review".into(),
+        ask: Some(HumanRequestKind::Review),
+        prompt: "Keep the old menu?".into(),
+        options: Vec::new(),
+        from: None,
+        held: None,
+    });
+    let [fr, _] = open.both(|page| waits(page, &talk));
+    assert_eq!(fr.list.len(), 2, "{:?}", fr.list);
+    assert_eq!(cards(&fr)[0].request, None);
 }
 
 #[test]

@@ -1,6 +1,9 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Barrier;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use super::results::{ResultsKey, ResultsValue};
 use super::*;
+use crate::board::BoardClient;
 use crate::mock::MockClient;
 
 fn wait_changed(rx: &Receiver<ServiceEvent>) {
@@ -57,7 +60,7 @@ fn a_review_read_now_is_the_one_the_next_readers_get() {
 
 #[test]
 fn errors_are_kept_and_retried() {
-    let cached = CachedClient::new(Arc::new(MockDown(true.into())));
+    let cached = CachedClient::new(Arc::new(MockDown::new(true)));
     let events = cached.subscribe();
     assert_eq!(cached.projects(), Err(ClientError::Loading));
     wait_changed(&events);
@@ -69,14 +72,14 @@ fn errors_are_kept_and_retried() {
 
 #[test]
 fn what_was_read_stays_while_the_service_is_away() {
-    let service = Arc::new(MockDown(false.into()));
+    let service = Arc::new(MockDown::new(false));
     let cached = CachedClient::new(Arc::clone(&service) as Arc<dyn ServiceClient>);
     let events = cached.subscribe();
     let _ = cached.projects();
     wait_changed(&events);
     assert_eq!(cached.projects(), Ok(Vec::new()));
 
-    service.0.store(true, Ordering::Relaxed);
+    service.down.store(true, Ordering::Relaxed);
     cached.read_again();
     let _ = cached.projects();
     let read = || cached.shared.state().queued.is_empty();
@@ -86,8 +89,70 @@ fn what_was_read_stays_while_the_service_is_away() {
     assert_eq!(cached.projects(), Ok(Vec::new()));
 }
 
+#[test]
+fn what_is_written_while_it_is_read_is_read_again() {
+    let service = Arc::new(MockDown {
+        down: false.into(),
+        hold: Some(Barrier::new(2)),
+        asked: 0.into(),
+    });
+    let cached = CachedClient::new(Arc::clone(&service) as Arc<dyn ServiceClient>);
+    let events = cached.subscribe();
+    let _ = cached.projects();
+    let hold = service.hold.as_ref().unwrap();
+    // The worker is inside the first read: the write lands after what it saw.
+    hold.wait();
+    cached.wrote_only(Key::Projects, Ok(())).unwrap();
+    hold.wait();
+    wait_changed(&events);
+    assert_eq!(service.asked.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn the_past_versions_of_documents_do_not_pile_up() {
+    let mock = MockClient::new();
+    let (task, name) = (mock.board().unwrap().into_iter())
+        .find_map(|task| {
+            let documents = mock.documents(&task.id).ok()?;
+            Some((task.id, documents.first()?.name.clone()))
+        })
+        .unwrap();
+    let mut document = mock.document_at(&task, &name, 1).unwrap();
+    document.text = "a".repeat(worker::OLD_VERSIONS / 4);
+    let key = |version| Key::Results(ResultsKey::DocumentAt(task.clone(), "plan".into(), version));
+    let mut state = State::default();
+    let start = Instant::now();
+    for version in 1..=10 {
+        let value = ResultsValue::DocumentAt(Box::new(document.clone()));
+        let entry = Entry {
+            generation: 0,
+            fetched: start + Duration::from_secs(u64::from(version)),
+            value: Ok(Value::Results(value)),
+        };
+        state.entries.insert(key(version), entry);
+        state.forget_old_versions();
+    }
+    let kept = (1..=10).filter(|v| state.entries.contains_key(&key(*v)));
+    assert_eq!(kept.collect::<Vec<_>>(), [7, 8, 9, 10]);
+}
+
 /// Answers its projects, or nothing at all when it is down.
-struct MockDown(AtomicBool);
+struct MockDown {
+    down: AtomicBool,
+    /// The first read waits there twice: once it began, and before it answers.
+    hold: Option<Barrier>,
+    asked: AtomicU32,
+}
+
+impl MockDown {
+    fn new(down: bool) -> Self {
+        Self {
+            down: down.into(),
+            hold: None,
+            asked: 0.into(),
+        }
+    }
+}
 crate::config::unavailable_config_client!(MockDown);
 impl LifecycleClient for MockDown {
     fn task_info(&self, _: &TaskId) -> ClientResult<TaskInfo> {
@@ -130,7 +195,12 @@ impl crate::RolesClient for MockDown {}
 impl crate::accounts::AccountsClient for MockDown {}
 impl ServiceClient for MockDown {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
-        if self.0.load(Ordering::Relaxed) {
+        let first = self.asked.fetch_add(1, Ordering::Relaxed) == 0;
+        if let Some(hold) = self.hold.as_ref().filter(|_| first) {
+            hold.wait();
+            hold.wait();
+        }
+        if self.down.load(Ordering::Relaxed) {
             return Err(ClientError::Unavailable("down".into()));
         }
         Ok(Vec::new())

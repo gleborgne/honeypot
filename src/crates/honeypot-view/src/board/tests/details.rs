@@ -396,7 +396,7 @@ fn the_head_has_words_when_no_plan_is_known() {
     let works = One::running();
     assert_eq!(heads(&works)[0], ["En cours", "Aucun plan annoncé"]);
     let quota = One::running().idle(ExecutionStatus::PausedQuota);
-    assert_eq!(heads(&quota)[0], ["Attend le retour du quota", ""]);
+    assert_eq!(heads(&quota)[0], ["Le quota est épuisé", ""]);
     let over = One::running().idle(ExecutionStatus::Succeeded);
     assert_eq!(heads(&over)[0], ["Finie", ""]);
 }
@@ -467,4 +467,27 @@ fn a_point_is_told_in_plain_text() {
     assert!(points.starts_with("13. Le menu est lent."), "{points}");
     let [(_, done), _] = one.both(|row, _| last_result(&row.task.glance).unwrap());
     assert!(done.text.ends_with("trop lourd : la pa."), "{done:?}");
+}
+
+#[test]
+fn agents_the_list_leaves_out_are_not_forgotten_in_the_count() {
+    let mut one = One::running();
+    let names = ["dev-1", "dev-2", "dev-3"];
+    one.glance().agents = names.map(|id| agent(id, id)).to_vec();
+    let told = |one: &One| {
+        let [fr, _] = one.both(|row, scene| {
+            let chips = chips(row, scene, SayKind::Said);
+            let chip = chips.into_iter().find(|chip| chip.kind == ChipKind::AtWork);
+            chip.map(|chip| chip.text)
+        });
+        fr.unwrap()
+    };
+    assert_eq!(told(&one), "3 au travail");
+    one.glance().more_agents = 9;
+    assert_eq!(told(&one), "Au moins 3 au travail");
+    // The last one listed waits: those left out work no more.
+    one.glance()
+        .agents
+        .push(waits("dev-4", "dev-4", WaitReason::Quota));
+    assert_eq!(told(&one), "3 au travail");
 }

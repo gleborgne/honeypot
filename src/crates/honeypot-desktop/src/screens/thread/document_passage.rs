@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use gpui_kit::base::TextSelection;
@@ -522,7 +523,8 @@ pub(super) fn send(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut C
     if state.sending {
         return;
     }
-    let reaction = match reaction(kind, version, &picked.quote, &words.read(cx).value()) {
+    let sent = words.read(cx).value();
+    let reaction = match reaction(kind, version, &picked.quote, &sent) {
         Ok(reaction) => reaction,
         Err(fault) => {
             state.failed = Some(fault);
@@ -548,13 +550,16 @@ pub(super) fn send(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut C
             passage.sending = false;
             match result {
                 Ok(reacted) => {
-                    words.update(cx, |field, cx| field.set_value("", window, cx));
+                    // Words typed since are the next ones: they stay, with their passage.
+                    let same = words.read(cx).value() == sent;
+                    if same {
+                        words.update(cx, |field, cx| field.set_value("", window, cx));
+                    }
                     // Another passage may be open already.
-                    if passage.picked.as_ref() == Some(&picked) {
+                    if same && passage.picked.as_ref() == Some(&picked) {
                         passage.close();
                         passage.picked = None;
                     }
-                    let serial = page.paper.said.as_ref().map_or(0, |said| said.serial) + 1;
                     page.paper.said = Some(Said {
                         confirmed: confirmed(kind, &reacted),
                         to: reacted.to,
@@ -562,7 +567,7 @@ pub(super) fn send(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut C
                         undoing: false,
                         failed: None,
                         ranges: picked.ranges,
-                        serial,
+                        serial: SERIAL.fetch_add(1, Ordering::Relaxed),
                     });
                     fade(task, tab, window, cx);
                 }
@@ -574,6 +579,9 @@ pub(super) fn send(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut C
 }
 
 // ---------------------------------------------------------------- what it did
+
+/// The next number of a [`Said`]: never the same twice, whatever page it is on.
+static SERIAL: AtomicU64 = AtomicU64::new(1);
 
 /// Takes the message away after a while, unless another one came.
 fn fade(task: honeypot_core::TaskId, tab: Tab, window: &mut Window, cx: &mut Context<Shell>) {
@@ -613,7 +621,8 @@ pub(super) fn undo(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut C
     said.undoing = true;
     said.failed = None;
     cx.notify();
-    let (made, to, tab) = (said.confirmed.made.clone(), task.clone(), tab.clone());
+    let (made, serial) = (said.confirmed.made.clone(), said.serial);
+    let (to, tab) = (task.clone(), tab.clone());
     spawn_on(
         Arc::clone(&shell.store.at(&task).client),
         window,
@@ -622,8 +631,10 @@ pub(super) fn undo(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut C
         move |shell, result, window, cx| {
             let failed = result.err().map(|error| not_sent(shell, error));
             let page = shell.thread.page_of(&task, &tab);
-            let Some(said) = page.and_then(|page| page.paper.said.as_mut()) else {
-                return;
+            let said = page.and_then(|page| page.paper.said.as_mut());
+            // Another reaction took its place: this answer says nothing of it.
+            let Some(said) = said.filter(|said| said.serial == serial) else {
+                return cx.notify();
             };
             said.undoing = false;
             said.undone = failed.is_none();

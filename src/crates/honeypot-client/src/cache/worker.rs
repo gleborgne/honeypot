@@ -1,0 +1,107 @@
+//! The threads that read from the service, and what the snapshot keeps of what they bring.
+
+use super::results::{ResultsKey, ResultsValue};
+use super::*;
+
+/// How much text the past versions of documents may hold together. A document rewritten all day
+/// has hundreds of them, and only the last ones opened are looked at again.
+pub(super) const OLD_VERSIONS: usize = 16 * 1024 * 1024;
+
+impl State {
+    /// Reads a value again after a write, even when a worker is reading it right now.
+    pub(super) fn read_again(&mut self, key: Key) {
+        if self.queued.insert(key.clone()) {
+            self.queue.push_back(key);
+        } else if !self.queue.contains(&key) {
+            self.written.insert(key);
+        }
+    }
+
+    /// Lets the past versions read first go, once they are too many.
+    pub(super) fn forget_old_versions(&mut self) {
+        let versions = self.entries.iter().filter_map(|(key, entry)| {
+            let Key::Results(ResultsKey::DocumentAt(..)) = key else {
+                return None;
+            };
+            let size = match &entry.value {
+                Ok(Value::Results(ResultsValue::DocumentAt(document))) => document.text.len(),
+                _ => 0,
+            };
+            Some((entry.fetched, size, key))
+        });
+        let mut versions: Vec<_> = versions.collect();
+        let mut total: usize = versions.iter().map(|(_, size, _)| size).sum();
+        if total <= OLD_VERSIONS {
+            return;
+        }
+        versions.sort_by_key(|(fetched, ..)| *fetched);
+        // The one that just came stays, however long it is.
+        versions.pop();
+        let gone = versions.into_iter().take_while(|(_, size, _)| {
+            let over = total > OLD_VERSIONS;
+            total -= size;
+            over
+        });
+        let gone: Vec<Key> = gone.map(|(.., key)| key.clone()).collect();
+        for key in gone {
+            self.entries.remove(&key);
+        }
+    }
+}
+
+pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
+    loop {
+        let (key, generation) = {
+            let mut state = shared.state();
+            loop {
+                if state.stop {
+                    return;
+                }
+                if let Some(key) = state.queue.pop_front() {
+                    break (key, state.generation);
+                }
+                state = shared.work.wait(state).unwrap_or_else(|p| p.into_inner());
+            }
+        };
+        let asked = Instant::now();
+        let value = fetch(client, &key);
+        let changed = {
+            let mut state = shared.state();
+            if state.written.remove(&key) {
+                state.queue.push_back(key);
+                shared.work.notify_one();
+                continue;
+            }
+            state.queued.remove(&key);
+            if state.entries.get(&key).is_some_and(|e| e.fetched > asked) {
+                continue;
+            }
+            let away = matches!(value, Err(ClientError::Unavailable(_)));
+            let silent = away || matches!(value, Err(ClientError::Unauthorized));
+            // The last visit known says what is new, with or without the service.
+            let keeps = shared.keeps || key == Key::Visit;
+            let was_read = state.entries.get(&key).is_some_and(|e| e.value.is_ok());
+            if keeps && silent || away && was_read {
+                if let Some(old) = state.entries.get_mut(&key) {
+                    old.fetched = Instant::now();
+                    old.generation = generation;
+                }
+                continue;
+            }
+            let changed = state.entries.get(&key).is_none_or(|old| old.value != value);
+            state.entries.insert(
+                key,
+                Entry {
+                    generation,
+                    fetched: Instant::now(),
+                    value,
+                },
+            );
+            state.forget_old_versions();
+            changed
+        };
+        if changed {
+            shared.broadcast(ServiceEvent::Changed);
+        }
+    }
+}

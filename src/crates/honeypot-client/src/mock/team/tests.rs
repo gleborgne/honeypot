@@ -12,6 +12,7 @@ fn every_scene_has_its_task() {
     let scenes = [
         ("team-proposal", false),
         ("team", true),
+        ("team-three", true),
         ("team-failed", true),
         ("team-supervisor", true),
         ("team-versions", true),

@@ -116,7 +116,7 @@ fn a_gesture_says_what_it_did_and_how_it_is_undone() {
     let undo = say(G::CancelPromise, 5)[1].undo.clone().unwrap();
     assert_eq!(
         undo.call,
-        Undoing::Promise(vec![16], Some(honeypot_core::PointPromise::Review))
+        Undoing::Promise(vec![(vec![16], Some(honeypot_core::PointPromise::Review))])
     );
     // No call gives a private point back: it is held.
     let [fr, _] = both(|| done_private(G::Delete, None));

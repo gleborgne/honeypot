@@ -69,7 +69,8 @@ pub(super) fn render(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) -> D
     );
     let approve = answer(
         "review-approve",
-        (!dark).then_some(AppIcon::Check),
+        // No tick over an agent that asks for changes: the longer words need its room too.
+        (!dark && !foot.approve_anyway).then_some(AppIcon::Check),
         &foot.approve,
         ("ui.review.approve_hint", "A"),
     );
@@ -94,8 +95,9 @@ pub(super) fn render(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) -> D
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .gap_2()
+                .gap(px(if foot.approve_anyway { 4. } else { 8. }))
                 .child(first)
                 .child(second)
                 .child(more(shell, &foot.other, &foot.menu, cx)),
@@ -161,7 +163,7 @@ pub(super) fn settling(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) ->
         let line = line.unwrap_or_else(|| {
             let answer = match open.held {
                 Some(Asked::Corrections) => tr("ui.review.request_changes"),
-                _ => tr("ui.review.quick.approve"),
+                _ => tr("ui.guided.approve"),
             };
             div()
                 .flex()

@@ -1,7 +1,7 @@
 //! Each case of the one sentence of a task, in French and in English.
 
 use honeypot_client::{CirclesCause, DecisionBody, StallDetails, StallRule, VerdictKind};
-use honeypot_core::projection::{Activity, FactKind, PlanKind, WaitReason};
+use honeypot_core::projection::{Activity, FactKind, FileCount, PlanKind, WaitReason};
 use honeypot_core::{AgentRunStatus, ExecutionStatus, KanbanColumn};
 
 use super::sample::*;
@@ -217,8 +217,8 @@ fn then_a_wait_when_nobody_works() {
     let mut one = full();
     one.glance().agents = vec![waits("dev", "Dev", WaitReason::Quota)];
     let quota = [
-        "Attend le retour du quota. Repart tout seul.",
-        "Waits for the quota. Starts again by itself.",
+        "Le quota est épuisé. Réessaie quand il revient, ou change de compte.",
+        "The quota is used up. Try again when it is back, or change account.",
     ];
     assert_eq!(one.says(), quota);
     assert_eq!(
@@ -369,8 +369,8 @@ fn a_point_handled_after_the_tests_is_the_result() {
     assert_eq!(
         one.says(),
         [
-            "Point 14 traité : Le contraste des boutons.",
-            "Point 14 handled: Le contraste des boutons."
+            "Point 14 fini par l'agent : Le contraste des boutons.",
+            "Point 14 finished by the agent: Le contraste des boutons."
         ]
     );
     // Before them, the tests are fresher.
@@ -532,4 +532,21 @@ fn a_cancelled_or_closed_task_only_says_that() {
     one.glance().plans = vec![plan(PlanKind::Plan, 2, 2)];
     one.task.closed_at = Some(ago(1));
     assert_eq!(one.say().text, tr("ui.board.say.closed"));
+}
+
+#[test]
+fn a_check_does_not_speak_of_a_change_when_no_file_changed() {
+    let mut one = One::running();
+    one.glance().said = None;
+    one.glance().tests = Some(passed(212, 2));
+    let said = |one: &One| one.both(|row, _| last_result(&row.task.glance).unwrap().1.text);
+    one.glance().files = Some(FileCount {
+        count: 0,
+        exact: true,
+        at: noon(),
+    });
+    assert_eq!(said(&one), ["212 tests réussis.", "212 tests passed."]);
+    // Not sure that nothing changed: the usual words.
+    one.glance().files = None;
+    assert!(said(&one)[1].ends_with("after the last change."));
 }

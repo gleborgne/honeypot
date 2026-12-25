@@ -43,7 +43,7 @@ impl Shell {
             if up {
                 self.global.view = None;
                 global_settings::load(self, window, cx);
-                self.enter_route(window, cx);
+                self.come_back(window, cx);
             }
             changed = true;
         }

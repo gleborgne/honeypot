@@ -6,6 +6,7 @@ use honeypot_i18n::{tr, trn};
 
 use super::action::action_chip;
 use super::results::tests_text;
+use super::scene::maybe_more_at_work;
 use super::sentence::Mood;
 use super::{Group, Row, SayKind, Scene, at_work, is_held_by_you, measure};
 
@@ -89,7 +90,10 @@ pub fn chips(row: &Row, scene: &Scene<'_>, said: SayKind) -> Vec<Chip> {
         add(ChipKind::NoPlan, Some(tr("ui.glance.no_plan")));
     }
     add(ChipKind::Files, files_text(glance.files.as_ref()));
-    let several = (working >= 2).then(|| trn("ui.glance.at_work", working));
+    let several = (working >= 2).then(|| match maybe_more_at_work(task) {
+        true => trn("ui.glance.at_work_least", working),
+        false => trn("ui.glance.at_work", working),
+    });
     add(ChipKind::AtWork, several);
     for other in measure.into_iter().flat_map(|m| m.others).take(OTHER_PLANS) {
         add(ChipKind::Plan, Some(other));

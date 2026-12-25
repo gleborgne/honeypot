@@ -200,7 +200,7 @@ fn send(shell: &mut Shell, asked: Asked, window: &mut Window, cx: &mut Context<S
         Asked::Approve { choice, closes } => {
             let words = match closes {
                 true => "ui.review.quick.approve_close",
-                false => "ui.review.quick.approve",
+                false => "ui.guided.approve",
             };
             (review.decision(choice), tr(words))
         }

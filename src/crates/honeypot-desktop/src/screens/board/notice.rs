@@ -9,12 +9,16 @@ use jiff::Timestamp;
 use crate::app::Shell;
 use honeypot_client::Decision;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::tr;
+use honeypot_ui::i18n::{tr, trf};
 use honeypot_view::board::{Filter, is_circles};
 
 pub(super) enum Taken {
     /// Everything was marked as seen: the mark there was before on each machine.
-    Seen(Vec<(Option<MachineId>, Timestamp)>),
+    Seen {
+        marks: Vec<(Option<MachineId>, Timestamp)>,
+        /// The names of the machines that did not take it.
+        missed: Vec<String>,
+    },
     /// Alerts hidden here. The service is told once it can no longer be undone.
     Alert(Hidden),
     /// The last point was checked: nothing to undo.
@@ -74,27 +78,36 @@ pub(super) fn all_seen(shell: &mut Shell, window: &mut Window, cx: &mut Context<
         shell.board.set_filter(None);
     }
     let machines = shell.store.answering();
+    let names: Vec<_> = (shell.store.away.iter())
+        .map(|away| (away.id().clone(), away.name().to_owned()))
+        .collect();
     shell.call(
         window,
         cx,
         // What is new on a machine that did not take it stays in the band.
         move |_| {
             let mut marks = Vec::new();
+            let mut missed = Vec::new();
             let mut refused = None;
             for (machine, client) in machines {
                 match client.seen() {
                     Ok(mark) => marks.extend(mark.map(|mark| (machine, mark))),
-                    Err(error) => refused = refused.or(Some(error)),
+                    Err(error) => {
+                        let name = names.iter().find(|(id, _)| Some(id) == machine.as_ref());
+                        let here = || tr("ui.since.this_computer").to_string();
+                        missed.push(name.map_or_else(here, |(_, name)| name.clone()));
+                        refused = refused.or(Some(error));
+                    }
                 }
             }
             match refused {
                 Some(error) if marks.is_empty() => Err(error),
-                _ => Ok(marks),
+                _ => Ok((marks, missed)),
             }
         },
-        |this, marks, window, cx| {
+        |this, (marks, missed), window, cx| {
             if !marks.is_empty() {
-                tell(this, Taken::Seen(marks), window, cx);
+                tell(this, Taken::Seen { marks, missed }, window, cx);
             }
         },
     );
@@ -114,7 +127,8 @@ pub(super) fn hide_alert(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let alerts = shell.store.scene().same_trouble(alert);
+    // Alone: another alert of the same agent tells another trouble, and nobody read it.
+    let alerts = vec![alert.id.clone()];
     let taken = Taken::Alert(Hidden {
         alerts: alerts.clone(),
         machine: shell.machine_asking(&alert.id),
@@ -127,7 +141,7 @@ pub(super) fn hide_alert(
 
 fn undo(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     match shell.board.notice.undo() {
-        Some(Taken::Seen(marks)) => {
+        Some(Taken::Seen { marks, .. }) => {
             for (machine, mark) in marks {
                 shell.call_to(
                     machine,
@@ -150,7 +164,11 @@ fn undo(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 /// Over the preview of a card, which must not cover "Undo".
 pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement + use<>> {
     let (text, can_undo) = match shell.board.notice.current()? {
-        Taken::Seen(_) => (tr("ui.since.all_seen"), true),
+        Taken::Seen { missed, .. } if missed.is_empty() => (tr("ui.since.all_seen"), true),
+        Taken::Seen { missed, .. } => {
+            let names = missed.join(", ");
+            (trf("ui.since.seen_except", &[("names", names)]), true)
+        }
         Taken::Alert(hidden) if !hidden.circles => (tr("ui.board.alert.hidden"), true),
         Taken::Alert(_) => (
             format!(

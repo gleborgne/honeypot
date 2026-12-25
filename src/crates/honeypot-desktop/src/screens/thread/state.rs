@@ -14,7 +14,7 @@ use super::file_editor::{Draft, Leaving};
 use super::file_page::Source;
 use super::files_drawer::Explorer;
 use super::git_actions::GitWork;
-use super::home_state::HomeData;
+use super::home_state::{self, HomeData};
 use super::page_parts::agent_state;
 use super::reading::Reading;
 use super::team_state::TeamData;
@@ -221,17 +221,22 @@ impl ThreadState {
         }
     }
 
-    /// The text fields keep their hint from their creation: made again in the new language.
-    pub fn forget_composers(&mut self) {
+    /// Another language: the text fields keep their hint from their creation, so each one gets the
+    /// new one. What is written in them stays, in every task.
+    pub fn say_hints(&mut self, window: &mut Window, cx: &mut App) {
         for work in self.kept.values_mut().chain([&mut self.work]) {
-            work.explorer.forget_search();
-            work.git.forget_form();
-            work.home.forget_fields();
-            work.team.forget_fields();
-            for page in work.pages.values_mut() {
-                page.message = None;
-                page.editing = None;
-                page.reading.search = None;
+            work.explorer.say_hint(window, cx);
+            work.git.say_hint(window, cx);
+            work.home.say_hints(window, cx);
+            work.team.forget_example(cx);
+            for (tab, page) in &mut work.pages {
+                if let Some(message) = &page.message {
+                    let hint = tr(write_hint(tab));
+                    (message.input).update(cx, |field, cx| field.set_placeholder(hint, window, cx));
+                }
+                if let Some(search) = &page.reading.search {
+                    home_state::say_hint(&search.input, "ui.talk.search", window, cx);
+                }
             }
         }
     }
@@ -335,6 +340,13 @@ impl ThreadState {
     }
 }
 
+fn write_hint(tab: &Tab) -> &'static str {
+    match tab {
+        Tab::Agent(_) => "ui.thread.write_agent",
+        _ => "ui.thread.write",
+    }
+}
+
 /// Makes the message box of a page the first time it shows, and folds or opens it; returns whom it
 /// writes to.
 pub(super) fn message_box(
@@ -345,11 +357,7 @@ pub(super) fn message_box(
 ) -> Option<WriteTo> {
     let to = WriteTo::Task(shell.thread.task.clone()?, tab.clone());
     if shell.thread.page(tab).message.is_none() {
-        let hint = match tab {
-            Tab::Agent(_) => "ui.thread.write_agent",
-            _ => "ui.thread.write",
-        };
-        let composer = Composer::new(tr(hint), to.clone(), window, cx);
+        let composer = Composer::new(tr(write_hint(tab)), to.clone(), window, cx);
         shell.thread.page_mut(tab).message = Some(composer);
     }
     // The page of an agent follows the end of its conversation at each draw.

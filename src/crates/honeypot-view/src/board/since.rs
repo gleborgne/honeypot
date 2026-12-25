@@ -8,7 +8,7 @@ use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::scene::{days_before, forgotten_points, is_circles};
+use super::scene::{days_before, forgotten_points, is_circles, over_at};
 use super::{Board, Group, Row, Scene, at_work, needs_you};
 use crate::viewmodel;
 
@@ -97,7 +97,7 @@ impl Filter {
             Self::Finished => {
                 let over = matches!(row.group, Group::DoneToday | Group::DoneEarlier);
                 let given_up = task.column == KanbanColumn::Cancelled;
-                one(over && !given_up && new(task.updated_at))
+                one(over && !given_up && new(over_at(task)))
             }
             Self::Documents => {
                 let dates = task.document_names.iter().filter_map(|d| d.published_at);

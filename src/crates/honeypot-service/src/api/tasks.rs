@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use super::runs::{OriginView, StepsBrief, lone_agent_brief, steps_brief};
 use super::task_activity::{Doing, WorktreeView, activity};
-use super::task_glance::{glance, last_change};
+use super::task_glance::{ended_at, glance};
 use super::task_search::{DocumentName, branches, document_names};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
@@ -97,6 +97,9 @@ pub struct TaskView {
     status: Option<ExecutionStatus>,
     created_at: Timestamp,
     updated_at: Timestamp,
+    /// When the run that says where the task stands ended; `null` while it goes on. A task
+    /// renamed since did not finish again.
+    ended_at: Option<Timestamp>,
     /// Place in the `To do` order chosen by the human (0 = first); `null` = after the
     /// ordered tasks, by creation date.
     todo_rank: Option<usize>,
@@ -189,6 +192,7 @@ pub fn task_view(
         .unwrap_or_default();
     let now = activity(core, record);
     let tree = core.tree();
+    let ended = ended_at(core, leading);
     TaskView {
         id: id.clone(),
         project: project.cloned(),
@@ -215,7 +219,8 @@ pub fn task_view(
         latest_execution: leading.cloned(),
         status,
         created_at: record.created_at,
-        updated_at: last_change(core, record, leading),
+        updated_at: record.updated_at.max(ended.unwrap_or_default()),
+        ended_at: ended,
         todo_rank: board.todo_rank(id),
         scheduled: board.scheduled.get(id).cloned(),
         closed_at: record.closed_at,

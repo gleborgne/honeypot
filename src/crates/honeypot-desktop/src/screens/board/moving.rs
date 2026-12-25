@@ -9,8 +9,9 @@ use super::preview::previewed;
 use super::{Drawn, chips, measure, notice};
 use crate::app::Shell;
 use crate::screens::cut_notice::{named, writing_icon};
-use crate::screens::machine_notice;
-use honeypot_client::Decision;
+use crate::screens::{machine_notice, thread};
+use honeypot_client::{Decision, DecisionBody};
+use honeypot_core::AgentRef;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -95,14 +96,20 @@ fn alert_buttons(row: &Row, alert: &Decision, cut: bool, cx: &mut Context<Shell>
     let see = writing_icon(see, false, cx, move |this, window, cx| {
         this.open_task(&id, window, cx);
     });
-    let lines = named(tr("ui.board.alert.write"), cut);
-    let id = task.clone();
-    let write = writing_icon(
-        opens("write", AppIcon::NavThread, lines),
-        cut,
-        cx,
-        move |this, window, cx| this.open_task(&id, window, cx),
-    );
+    let agent = match &alert.body {
+        DecisionBody::StuckAlert { agent, .. } => agent.clone().filter(|agent| !agent.is_empty()),
+        _ => None,
+    };
+    // Which agent is not always known: there is then nobody to write to.
+    let write = agent.map(|agent| {
+        let (id, execution) = (task.clone(), alert.execution.clone());
+        let to = AgentRef { execution, agent };
+        let lines = named(tr("ui.board.alert.write"), cut);
+        let button = opens("write", AppIcon::NavThread, lines);
+        writing_icon(button, cut, cx, move |this, window, cx| {
+            thread::open_to_write(this, &id, &to, window, cx);
+        })
+    });
     let lines = named(tr("ui.board.alert.hide"), cut);
     let alert = alert.clone();
     let hide = writing_icon(
@@ -119,6 +126,6 @@ fn alert_buttons(row: &Row, alert: &Decision, cut: bool, cx: &mut Context<Shell>
         .mr(px(-6.))
         .mb(px(-4.))
         .child(see)
-        .child(write)
+        .children(write)
         .child(hide)
 }

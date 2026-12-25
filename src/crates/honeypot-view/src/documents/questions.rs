@@ -13,6 +13,8 @@ use crate::thread::author_name;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuestionCard {
     pub document: String,
+    /// The one that asks, and that `place` opens.
+    pub version: u32,
     /// Of the question, in its document.
     pub id: String,
     /// Of the text on this card: sent with the answer, so that it never goes to another text.
@@ -99,6 +101,7 @@ pub fn question_card(
     let by = by.filter(|by| by.actor != Actor::Human).map(author_name);
     QuestionCard {
         document: document.to_owned(),
+        version: asked.version,
         id: question.id.clone(),
         mark: asked.mark.clone(),
         head: RequestHead::of(false),

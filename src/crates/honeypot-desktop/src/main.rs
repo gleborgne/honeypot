@@ -40,7 +40,8 @@
 //! - Board, each state: `board-cases` (one card of each kind), `board-told` (what the concierge
 //!   tells; `board-story` is accepted too), `board-told-refused` (it has nothing left for today), `board-quiet` (nothing new), `board-finished` (filtered on what finished),
 //!   `board-preview` (its card must be in view: scroll to it in a low window), `board-pinned`,
-//!   `board-points` (the points to check of every task), `board-cut`, `thread-cut` (the service no longer answers, for a few seconds).
+//!   `board-points` (the points to check of every task), `board-digest` (the summary, open),
+//!   `board-cut`, `thread-cut` (the service no longer answers, for a few seconds).
 //! - The Board as a list: `board-list`, `board-list-blocked` (filtered), `board-list-empty` (a filter
 //!   that keeps nothing), `board-list-machines`.
 //! - Board: `board` (the sample tasks; `home` and `kanban` are accepted too), `home-empty`
@@ -76,7 +77,8 @@
 //!   `thread-points-drop`, `thread-points-send` (two ticked), `thread-points-ways` (its menu),
 //!   `thread-points-handled`, `thread-points-private`, `thread-points-empty`; the quick note:
 //!   `points-note` (on lines of code), `points-note-quick` (no place, no task).
-//! - The team of a task: `team-proposal` (offered with the plan), `team` (at work), `team-failed`,
+//! - The team of a task: `team-proposal` (offered with the plan), `team` (at work), `team-three`
+//!   (three agents in a file), `team-failed`,
 //!   `team-supervisor` (the one that leads failed), `team-versions` (two versions of a file),
 //!   `team-alone` (nobody leads: the human unites the file), `team-over` (its tab), `team-none`.
 //! - The window of the shortcut that works outside the app (`--mock` only): `quick-note`,
@@ -102,7 +104,9 @@
 //! - The review one request at a time: `review-guide`, `review-guide-redo` (a note written),
 //!   `review-guide-corrections` (what leaves with them), `review-guide-approve` (a point is
 //!   open), `review-guide-mixed` (code of two points), `review-guide-no-points`,
-//!   `review-guide-again` (the second time), `review-guide-gone` (code lost, hand edits).
+//!   `review-guide-again` (the second time), `review-guide-gone` (code lost, hand edits),
+//!   `review-guide-changes` (the reviewing agent asks for changes), `review-guide-unsaved` (the
+//!   first draft written is refused), `review-guide-held` (a draft long to keep holds the answer).
 //! - One decision at a time: `queue` (the first one), `queue-permission`, `queue-question`,
 //!   `queue-failure`, `queue-stopped` (what is on screen), `queue-sending`, `queue-failed`,
 //!   `queue-elsewhere` (what became of the answer), `queue-new`, `queue-end`.

@@ -33,6 +33,7 @@ mod actions;
 mod asked;
 mod card_head;
 mod chips;
+mod digest;
 mod floating;
 mod groups;
 mod head;
@@ -67,6 +68,8 @@ pub struct BoardState {
     folds: HashMap<Group, bool>,
     /// What the concierge was asked: "What happened?". `None`: closed.
     story: Option<Asked>,
+    /// The digest of the day shows.
+    digest: bool,
     /// What was just done, and can still be taken back.
     notice: Undo<notice::Taken>,
     preview: preview::PreviewState,
@@ -91,6 +94,7 @@ impl BoardState {
             filter: prefs::board_list().then(prefs::list_filter).flatten(),
             folds: HashMap::new(),
             story: None,
+            digest: false,
             notice: Undo::default(),
             preview: preview::PreviewState::new(cx),
             list: prefs::board_list(),
@@ -187,6 +191,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
     match name {
         "board-story" | "board-told" => story::demo(shell, false),
         "board-told-refused" => story::demo(shell, true),
+        "board-digest" => shell.board.digest = true,
         "board-list" | "board-list-40" | "board-list-120" => shell.board.set_list(true),
         "board-list-blocked" | "board-list-empty" | "board-list-machines" => {
             shell.board.set_list(true);
@@ -336,7 +341,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         }
         let tools = (group == Group::YourTurn).then(|| asked::tools(drawn, rows, cx));
         let open = is_open(shell, &board, group);
-        let more = group_actions::more(shell, group, cx);
+        let more = group_actions::more(shell, group, rows, cx);
         page = page.child(
             div()
                 .flex()

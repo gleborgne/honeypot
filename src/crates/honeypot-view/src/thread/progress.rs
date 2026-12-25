@@ -55,7 +55,7 @@ pub fn step_segments(progress: &Progress, state: Option<AgentState>) -> Vec<Segm
             } else if n == current {
                 match state {
                     Some(AgentState::Asks) => Segment::Asking,
-                    Some(AgentState::Failed) => Segment::Todo,
+                    Some(AgentState::Failed | AgentState::Cut) => Segment::Todo,
                     _ => Segment::Doing,
                 }
             } else {

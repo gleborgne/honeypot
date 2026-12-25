@@ -408,7 +408,7 @@ impl Shell {
     pub fn set_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
         honeypot_i18n::set_locale(code);
         self.cockpit = self.cockpit.rebuilt(&mut self.store, window, cx);
-        self.thread.forget_composers();
+        self.thread.say_hints(window, cx);
         self.picker_search = link_picker::search_box(window, cx);
         self.tree = tree::TreeState::new(window, cx);
         self.palette = crate::screens::command_palette::Palette::new(window, cx);
@@ -418,7 +418,7 @@ impl Shell {
         self.review = self.review.rebuilt(window, cx);
         agent_review::rebuild_reasons(self, window, cx);
         self.chats = chats::ChatsState::new(window, cx);
-        self.decisions = decisions::DecisionsState::default();
+        self.decisions.say_hints(window, cx);
         self.startup = self.startup.rebuilt(window, cx);
         self.enter_route(window, cx);
         cx.notify();

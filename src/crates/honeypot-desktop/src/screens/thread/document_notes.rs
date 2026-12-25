@@ -9,7 +9,7 @@ use honeypot_core::{PrivateNote, TaskId};
 use jiff::Timestamp;
 
 use super::document_answers::{failure, not_sent, text_link};
-use super::{open_tab, reload};
+use super::{document_page, reload};
 use crate::app::Shell;
 use crate::screens::cut_notice::{named, open_is_quiet, writing, writing_icon};
 use crate::screens::description::spawn_on;
@@ -17,7 +17,6 @@ use honeypot_client::{Reaction, ReactionKind};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::tabs::Tab;
 use honeypot_view::thread::stamp;
 
 /// The list, while it is open.
@@ -210,13 +209,13 @@ fn row(shell: &Shell, note: &PrivateNote, fate: Option<&Fate>, cx: &mut Context<
             ("when", stamp(note.at, Timestamp::now())),
         ],
     );
-    let name = note.document.clone();
+    let (name, version) = (note.document.clone(), note.version);
     let from = text_link(format!("note-from-{}", note.id), from)
         .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .on_click(cx.listener(move |shell, _, _, cx| {
             close(shell);
-            open_tab(shell, Tab::Document(name.clone()), cx);
+            document_page::open_at(shell, &name, version, cx);
         }));
     let quote = (!note.quote.is_empty()).then(|| {
         div()

@@ -4,7 +4,7 @@ use honeypot_client::TaskPlace;
 use honeypot_client::board::{BoardTask, RunAgents, TaskAgent, TaskThread};
 use honeypot_core::agent_review::AgentReviewState;
 use honeypot_core::projection::ThreadItem;
-use honeypot_core::{AgentRef, AgentRunStatus, Progress, RequestId};
+use honeypot_core::{AgentRef, AgentRunStatus, ExecutionStatus, Progress, RequestId};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
@@ -23,6 +23,8 @@ pub enum AgentState {
     Queued,
     Done,
     Failed,
+    /// Its run was stopped or cut while it worked: it did nothing wrong.
+    Cut,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -48,7 +50,10 @@ pub struct AgentRow {
 
 impl AgentRow {
     pub fn is_live(&self) -> bool {
-        !matches!(self.state, AgentState::Done | AgentState::Failed)
+        !matches!(
+            self.state,
+            AgentState::Done | AgentState::Failed | AgentState::Cut
+        )
     }
 }
 
@@ -116,6 +121,23 @@ fn asking(thread: &TaskThread, now: Timestamp) -> Vec<AgentRef> {
         .collect()
 }
 
+/// It was at work when its run was stopped or cut. The service counts it as failed.
+fn was_cut(run: &RunAgents, agent: &TaskAgent, thread: &TaskThread) -> bool {
+    let ended = (thread.entries.iter().rev()).find_map(|entry| match &entry.item {
+        ThreadItem::RunEnded {
+            execution, status, ..
+        } if *execution == run.execution => Some((entry.ts, *status)),
+        _ => None,
+    });
+    ended.is_some_and(|(at, status)| {
+        let stopped = matches!(
+            status,
+            ExecutionStatus::Interrupted | ExecutionStatus::Cancelled
+        );
+        stopped && agent.pulse.status_since == Some(at)
+    })
+}
+
 fn agent_row(
     run: &RunAgents,
     agent: &TaskAgent,
@@ -129,6 +151,7 @@ fn agent_row(
     };
     let state = match agent.status {
         AgentRunStatus::Succeeded => AgentState::Done,
+        AgentRunStatus::Failed if was_cut(run, agent, thread) => AgentState::Cut,
         AgentRunStatus::Failed => AgentState::Failed,
         _ if asks.contains(&id) => AgentState::Asks,
         AgentRunStatus::Queued => AgentState::Queued,
@@ -149,6 +172,10 @@ fn agent_row(
         AgentState::Failed => match lost_requests(agent) {
             Some(lost) => format!("{} · {lost}", tr("ui.thread.agent.failed")),
             None => tr("ui.thread.agent.failed"),
+        },
+        AgentState::Cut => match lost_requests(agent) {
+            Some(lost) => format!("{} · {lost}", tr("ui.thread.agent.cut")),
+            None => tr("ui.thread.agent.cut"),
         },
         AgentState::Asks => tr("ui.thread.agent.asks"),
         AgentState::Queued => tr("ui.thread.agent.queued"),
@@ -208,8 +235,8 @@ fn progress_line(progress: &Progress) -> String {
     }
 }
 
-/// The agents as a tree: those without a worktree, then each worktree where someone works, then
-/// the finished ones together.
+/// The agents as a tree: those without a worktree, then each worktree where someone works or
+/// failed, then the finished ones together.
 pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> Vec<AgentGroup> {
     let asks = asking(thread, now);
     // With nothing alive, the last run is the one to read.
@@ -234,7 +261,7 @@ pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> 
     }
     let (busy, over): (Vec<_>, Vec<_>) = worktrees
         .into_iter()
-        .partition(|(_, rows)| rows.iter().any(AgentRow::is_live));
+        .partition(|(_, rows)| rows.iter().any(|row| row.state != AgentState::Done));
     let group = |place, count, rows: Vec<AgentRow>| {
         (!rows.is_empty()).then_some(AgentGroup { place, count, rows })
     };

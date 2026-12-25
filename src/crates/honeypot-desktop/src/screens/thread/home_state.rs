@@ -62,7 +62,8 @@ pub(super) struct HomeData {
     /// Only the logbook shows in the conversation.
     pub(super) only: bool,
     pub(super) open: HashSet<Part>,
-    pub(super) edit: Option<NoteEdit>,
+    /// The corrections being written, by card: opening one never drops another.
+    pub(super) edits: HashMap<BatchId, NoteEdit>,
     /// "Writing it again will erase your correction" shows on this card.
     pub(super) confirm: Option<BatchId>,
     /// The own words of the human for a question of a document.
@@ -84,12 +85,17 @@ impl HomeData {
         }
     }
 
-    /// The fields keep their hint from their creation.
-    pub(super) fn forget_fields(&mut self) {
-        self.replies.clear();
-        self.replying.clear();
-        self.edit = None;
+    /// The fields keep their words and take the hint of the new language.
+    pub(super) fn say_hints(&self, window: &mut Window, cx: &mut App) {
+        for field in self.replies.values() {
+            say_hint(field, "ui.inbox.reply.placeholder", window, cx);
+        }
     }
+}
+
+/// Gives a field its hint in the language of now. Its words stay.
+pub(super) fn say_hint(field: &Entity<InputState>, key: &str, window: &mut Window, cx: &mut App) {
+    field.update(cx, |field, cx| field.set_placeholder(tr(key), window, cx));
 }
 
 /// An older service knows nothing of these: the page then shows less, not an error.

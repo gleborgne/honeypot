@@ -51,6 +51,16 @@ pub fn local_image(place: &str, path: &str, link: &str) -> Option<PathBuf> {
     Some(file)
 }
 
+/// The same, when the file is there and really inside the place: a link of the disk may lead out.
+pub fn image_here(place: &str, path: &str, link: &str) -> Option<PathBuf> {
+    let file = local_image(place, path, link)?;
+    let inside = file
+        .canonicalize()
+        .ok()?
+        .starts_with(Path::new(place).canonicalize().ok()?);
+    (inside && file.is_file()).then_some(file)
+}
+
 const BOM: char = '\u{FEFF}';
 
 /// The text as the editor wants it: `\n` line ends, no byte order mark.
@@ -91,6 +101,18 @@ mod tests {
         assert!(!is_page("a.md", &"x".repeat(LARGEST_PAGE + 1)));
         assert!(is_writable("a.md", "é"));
         assert!(!is_writable("a.md", "\u{FFFD}"));
+    }
+
+    #[test]
+    fn an_image_is_shown_only_when_it_is_there() {
+        let place = std::env::temp_dir().join(format!("honeypot-image-{}", std::process::id()));
+        std::fs::create_dir_all(place.join("docs")).unwrap();
+        std::fs::write(place.join("docs/a.png"), "x").unwrap();
+        let root = place.to_string_lossy();
+        let shown = |link| image_here(&root, "docs/audit.md", link).is_some();
+        let seen = ["a.png", "b.png", "../docs", "../../a.png"].map(shown);
+        std::fs::remove_dir_all(&place).unwrap();
+        assert_eq!(seen, [true, false, false, false]);
     }
 
     #[test]

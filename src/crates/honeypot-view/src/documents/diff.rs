@@ -4,6 +4,12 @@ use honeypot_i18n::{tr, trn};
 
 use crate::alignment::{Change, align};
 
+/// Words compared with others at most, over a whole document, to find the passages that changed. A
+/// document written again from end to end reads as "all this became all that" past it.
+const MOST_COMPARED: usize = 60_000_000;
+/// What two passages cost before their first word is read.
+const A_LOOK: usize = 60;
+
 /// Two passages are the same one, changed, when they share this part of their words (percent).
 const ALIKE: usize = 40;
 
@@ -76,6 +82,7 @@ pub fn compare(before: &str, after: &str) -> Compared {
     let (old, new) = (passages(before), passages(after));
     let aligned = align(&old, &new);
     let mut parts = Vec::new();
+    let mut left = MOST_COMPARED;
     let (mut changed, mut added, mut removed) = (0, 0, 0);
     let mut rest = aligned.as_slice();
     while let Some((first, _)) = rest.first() {
@@ -87,7 +94,7 @@ pub fn compare(before: &str, after: &str) -> Compared {
             unchanged(these, !after.is_empty(), &mut parts);
             continue;
         }
-        for part in pair(these) {
+        for part in pair(these, &mut left) {
             match part {
                 ComparedPart::Changed { .. } => changed += 1,
                 ComparedPart::Added(_) => added += 1,
@@ -153,17 +160,26 @@ fn joined(texts: &[&str]) -> String {
 }
 
 /// A removed passage and an added one that look alike are one passage that changed.
-fn pair(run: &[(Change, &Passage)]) -> Vec<ComparedPart> {
+/// `left`: what may still be compared.
+fn pair(run: &[(Change, &Passage)], left: &mut usize) -> Vec<ComparedPart> {
     let of = |wanted: Change| {
         let these = run.iter().filter(move |(change, _)| *change == wanted);
         these.map(|(_, passage)| *passage).collect::<Vec<_>>()
     };
     let (removed, added) = (of(Change::Removed), of(Change::Added));
+    let words = |passage: &&Passage| passage.key.split_whitespace().count();
+    let lengths: Vec<usize> = removed.iter().map(words).collect();
     let mut parts = Vec::new();
     let mut next = 0;
     for new in added {
         // In order: a passage never pairs with one that stands before the last pair.
-        let twin = (next..removed.len()).find(|at| alike(removed[*at], new));
+        let length = words(&new);
+        let twin = (next..removed.len()).find(|at| {
+            let cost = lengths[*at] * length + A_LOOK;
+            let known = *left >= cost;
+            *left = left.saturating_sub(cost);
+            known && alike(removed[*at], new)
+        });
         let Some(at) = twin else {
             parts.push(ComparedPart::Added(new.text.clone()));
             continue;
@@ -186,9 +202,8 @@ fn alike(old: &Passage, new: &Passage) -> bool {
     if old.is_heading() != new.is_heading() {
         return false;
     }
-    let words =
-        |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
-    let (old, new) = (words(&old.key), words(&new.key));
+    let old: Vec<&str> = old.key.split_whitespace().collect();
+    let new: Vec<&str> = new.key.split_whitespace().collect();
     let common = align(&old, &new)
         .iter()
         .filter(|(change, _)| *change == Change::Same)

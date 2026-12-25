@@ -555,6 +555,39 @@ pub fn said_card_signed(
         .children(actions)
 }
 
+/// The same in the status bar, one line high: its words are cut, and whole on hover.
+pub fn said_line(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    actions: impl IntoIterator<Item = Stateful<Div>>,
+) -> Stateful<Div> {
+    let text = text.into();
+    let words = div()
+        .id("said-words")
+        .min_w_0()
+        .truncate()
+        .child(text.clone());
+    let actions = actions
+        .into_iter()
+        .map(|action| action.h(px(20.)).font_weight(FontWeight::SEMIBOLD));
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_1()
+        .min_w_0()
+        .max_w(px(720.))
+        .h(px(22.))
+        .pl_3()
+        .pr_1()
+        .rounded(theme::radius_small())
+        .bg(c(theme::INVERSE))
+        .text_color(c(theme::ON_INVERSE))
+        .text_size(theme::text_meta())
+        .child(with_tooltip(words, text))
+        .children(actions)
+}
+
 /// A button of a [`said_card`], without its content.
 pub fn said_action(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     focusable(

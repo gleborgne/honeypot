@@ -190,13 +190,14 @@ fn go(
         }
         Way::Promise(when) => {
             shell.points.busy = true;
+            let before = shell.store.board_task(task).cloned();
             description::spawn_on(
                 client,
                 window,
                 cx,
                 move |client| {
                     client.promise_points(&of, &sent, Some(when))?;
-                    Ok((of, model::promised(&sent, when)))
+                    Ok((of, model::promised(before.as_ref(), &sent, when)))
                 },
                 given,
             );

@@ -152,6 +152,7 @@ pub(super) fn state_icon(row: &AgentRow, still: bool, held: bool) -> AnyElement 
         AgentState::Done => sign(AppIcon::Check, theme::SUCCESS),
         AgentState::Failed if row.reviewer => sign(AppIcon::CircleX, theme::DANGER),
         AgentState::Failed => sign(AppIcon::CircleAlert, theme::DANGER),
+        AgentState::Cut => sign(AppIcon::Stop, theme::TEXT_SUBTLE),
     }
 }
 

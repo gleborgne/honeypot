@@ -148,6 +148,7 @@ app_icons! {
     Doing,
     // What a task shows from outside.
     SinceVisit,
+    Digest,
     InCircles,
     Points,
     AllSeen,

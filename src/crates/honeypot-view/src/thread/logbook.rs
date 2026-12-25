@@ -13,8 +13,8 @@ use super::asked::{Asked, all_asked};
 use super::one_line;
 use super::page::{Page, listed, written_by};
 use crate::board::{
-    agent_line, agent_name, at_words, at_work, full_stop, is_working, span_words, tests_standing,
-    tests_text, upper_first,
+    agent_line, agent_name, at_words, at_work, full_stop, is_working, maybe_more_at_work,
+    span_words, tests_standing, tests_text, upper_first,
 };
 use crate::points::human_words;
 use honeypot_core::same_question;
@@ -504,7 +504,7 @@ pub(crate) fn batch_facts(
     let tests = known.tests.as_ref().map(|tests| {
         let text = match tests.changes_since {
             0 => trf("ui.logbook.fact.tests", &[("tests", tests_text(tests))]),
-            _ => tests_standing(tests),
+            _ => tests_standing(tests, known.files),
         };
         BatchFact::tests(text, tests.passed)
     });
@@ -620,6 +620,9 @@ fn current(page: &Page<'_>) -> Option<CurrentBatch> {
     let working: Vec<_> = agents.filter(|a| is_working(a)).collect();
     let does = match working.as_slice() {
         [alone] => agent_line(alone, page.row, page.scene).text,
+        _ if maybe_more_at_work(&page.row.task) => {
+            trn("ui.board.say.agents_least", at_work(&page.row.task))
+        }
         _ => trn("ui.board.say.agents", at_work(&page.row.task)),
     };
     Some(CurrentBatch {

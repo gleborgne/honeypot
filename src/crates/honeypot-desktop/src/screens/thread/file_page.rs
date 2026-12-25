@@ -176,14 +176,17 @@ pub(super) fn render(
 fn read_page(shell: &Shell, tab: &Tab, place: &str, path: &str, text: String) -> Stateful<Div> {
     let id = super::panes::tab_id(tab);
     let place = shell.thread.places.iter().find(|p| p.id == place);
-    let (dir, path) = (place.map(|p| p.path.clone()), path.to_owned());
+    // The same path on this computer is another copy.
+    let here = shell.open_machine().is_none();
+    let dir = place.filter(|_| here).map(|p| p.path.clone());
+    let path = path.to_owned();
     let view = markdown_file(SharedString::from(format!("{id}-text")), text)
         .selectable(true)
         .text_size(theme::text_lead())
         .image_source(move |uri: &SharedUri| {
             match dir
                 .as_ref()
-                .and_then(|dir| model::local_image(dir, &path, uri.as_ref()))
+                .and_then(|dir| model::image_here(dir, &path, uri.as_ref()))
             {
                 Some(file) => ImageSource::from(file),
                 None => ImageSource::from(uri.clone()),

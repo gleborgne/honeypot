@@ -1,5 +1,6 @@
 //! Where a point was written, in words, and what a click on it opens.
 
+use honeypot_client::TaskPlace;
 use honeypot_client::board::BoardTask;
 use honeypot_core::{NoteLines, NoteSide, PlaceLines, PointPlace, Relocated};
 use honeypot_i18n::{tr, trf};
@@ -42,6 +43,24 @@ pub struct PlaceWords {
     pub excerpt: Option<String>,
     /// The words are no longer where they were: show the excerpt, under [`at_first`].
     pub lost: bool,
+}
+
+/// The folders where a file of this repository is: two repositories of a task can hold the same path.
+/// All of them when the place names no repository, or one that no folder can be told from.
+pub fn folders_of<'a>(places: &'a [TaskPlace], repo: Option<&str>) -> Vec<&'a TaskPlace> {
+    let is_of = |place: &TaskPlace, repo: &str| {
+        let folder = place.path.trim_end_matches(['/', '\\']);
+        let folder = folder.rsplit(['/', '\\']).next();
+        let named = place.name.rsplit_once(" / ");
+        folder == Some(repo) || named.is_some_and(|(_, name)| name == repo)
+    };
+    let of: Vec<&TaskPlace> = repo.map_or_else(Vec::new, |repo| {
+        places.iter().filter(|place| is_of(place, repo)).collect()
+    });
+    if of.is_empty() {
+        return places.iter().collect();
+    }
+    of
 }
 
 /// Above the excerpt of a place that is lost: "At first".

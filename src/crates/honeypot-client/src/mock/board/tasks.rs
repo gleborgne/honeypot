@@ -180,6 +180,7 @@ pub(super) fn board_task(
             .started_at
             .unwrap_or_else(|| mock_ago(28 * 3600)),
         updated_at,
+        ended_at: None,
         todo_rank: card
             .status
             .is_none()

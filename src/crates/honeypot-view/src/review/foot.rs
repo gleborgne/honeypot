@@ -16,6 +16,8 @@ pub struct Foot {
     pub text: Option<String>,
     /// [`super::approve`]. "Approve anyway" over an agent that asks for changes.
     pub approve: Button,
+    /// The reviewing agent asks for changes: approving goes against it.
+    pub approve_anyway: bool,
     /// Opens [`super::corrections_panel`].
     pub corrections: Button,
     /// "Other gestures", the tooltip of the menu.
@@ -86,6 +88,7 @@ pub fn foot(review: &Review<'_>) -> Foot {
             enabled: ready,
             why: None,
         },
+        approve_anyway: blocked,
         corrections: Button {
             label: tr(match review.narrow {
                 true => "ui.guided.corrections.short",

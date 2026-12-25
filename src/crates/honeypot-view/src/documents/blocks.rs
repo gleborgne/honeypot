@@ -2,6 +2,7 @@
 //! block of code. The screen draws them one by one: it knows where each one is, so it can show the
 //! outline, go to a title, and let the keyboard walk from one passage to the next.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,14 +50,57 @@ pub fn blocks(text: &str, title: &str) -> Vec<Block> {
     if blocks.first().is_some_and(is_title) {
         blocks.remove(0);
     }
-    // A link written `[here][1]` finds its address in the block that has it.
-    let addresses = cut.addresses.join("\n");
-    if !addresses.is_empty() {
-        for block in blocks.iter_mut().filter(|b| b.text.contains(']')) {
-            block.text = format!("{}\n\n{addresses}\n", block.text);
+    give_addresses(&mut blocks, &cut.addresses, text.len());
+    blocks
+}
+
+/// The addresses copied into the blocks weigh at most this, or twice the document.
+const COPIED: usize = 64 * 1024;
+
+/// A link written `[here][1]` finds its address in the block that has it, and no other one. Past
+/// the limit, a link reads as it was written.
+fn give_addresses(blocks: &mut [Block], addresses: &[String], length: usize) {
+    let mut known: HashMap<String, &str> = HashMap::new();
+    for line in addresses {
+        if let Some((name, _)) = line[1..].split_once("]: ") {
+            // Written twice: the first one counts.
+            known.entry(link_name(name)).or_insert(line);
         }
     }
-    blocks
+    let mut left = COPIED.max(2 * length);
+    for block in blocks.iter_mut().filter(|_| !known.is_empty()) {
+        let mut needed: Vec<&str> = Vec::new();
+        for name in bracketed(&block.text) {
+            let address = known.get(&link_name(name)).copied();
+            let new = address.filter(|line| line.len() <= left && !needed.contains(line));
+            if let Some(line) = new {
+                left -= line.len();
+                needed.push(line);
+            }
+        }
+        if !needed.is_empty() {
+            block.text = format!("{}\n\n{}\n", block.text, needed.join("\n"));
+        }
+    }
+}
+
+/// What stands between brackets, the innermost ones.
+fn bracketed(text: &str) -> impl Iterator<Item = &str> {
+    let mut opened = None;
+    text.char_indices().filter_map(move |(at, letter)| {
+        match letter {
+            '[' => opened = Some(at + 1),
+            ']' => return opened.take().map(|from| &text[from..at]),
+            _ => {}
+        }
+        None
+    })
+}
+
+/// "Page  1" and "page 1" name the same link.
+fn link_name(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    words.join(" ").to_lowercase()
 }
 
 /// The text without the title of the document at its start: the page says it above.
@@ -408,6 +452,28 @@ mod tests {
         // What the keyboard selects does not hold the address.
         let block = &blocks("See [the page][1].\n\n[1]: https://example.org\n", "")[0];
         assert_eq!(&block.text[block.stops[0].clone()], "See [the page][1].");
+    }
+
+    #[test]
+    fn a_block_gets_only_the_addresses_it_names() {
+        let found = texts("[a][One], [two][]\n\n[b][2]\n\n[one]: x\n[two]: y\n[2]: z\n[one]: w\n");
+        assert_eq!(
+            found,
+            [
+                "[a][One], [two][]\n\n[one]: x\n[two]: y\n",
+                "[b][2]\n\n[2]: z\n"
+            ]
+        );
+    }
+
+    #[test]
+    fn many_links_to_a_long_address_do_not_copy_it_without_end() {
+        let long = "a".repeat(200_000);
+        let text = format!("[1]: {long}\n\n{}", "[x][1]\n\n".repeat(5_000));
+        let blocks = blocks(&text, "");
+        assert_eq!(blocks.len(), 5_000);
+        let size: usize = blocks.iter().map(|b| b.text.len()).sum();
+        assert!(size < 4 * text.len(), "{size}");
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use honeypot_client::board::{BoardTask, spoken};
 use honeypot_client::{Decision, DecisionBody, Links, TaskCard};
 use honeypot_core::projection::{GlanceAgent, TaskGlance, WaitReason};
-use honeypot_core::{AgentRunStatus, ExecutionStatus, KanbanColumn, RequestId};
+use honeypot_core::{AgentRunStatus, ExecutionStatus, KanbanColumn};
 use honeypot_i18n::trf;
 use jiff::Timestamp;
 
@@ -52,39 +52,12 @@ impl<'a> Scene<'a> {
         alerts
     }
 
-    /// What goes away with an alert: "it goes in circles" and the error its agent repeats tell
-    /// the same trouble.
-    pub fn same_trouble(&self, alert: &Decision) -> Vec<RequestId> {
-        let agent = stuck_agent(alert);
-        let mut ids = vec![alert.id.clone()];
-        if is_circles(alert) {
-            let others = self.inbox.iter().filter(|d| d.task == alert.task);
-            let repeated = others.filter(|d| is_repeated(d) && stuck_agent(d) == agent);
-            ids.extend(repeated.map(|d| d.id.clone()));
-        }
-        ids
-    }
-
     /// An agent of the task works and gets nowhere.
     pub fn goes_in_circles(&self, task: &BoardTask) -> bool {
         self.alerts(task)
             .first()
             .is_some_and(|alert| is_circles(alert))
     }
-}
-
-fn stuck_agent(decision: &Decision) -> Option<&str> {
-    match &decision.body {
-        DecisionBody::StuckAlert { agent, .. } => agent.as_deref(),
-        _ => None,
-    }
-}
-
-fn is_repeated(decision: &Decision) -> bool {
-    let DecisionBody::StuckAlert { rule, .. } = &decision.body else {
-        return false;
-    };
-    *rule == honeypot_client::StallRule::RepeatedError
 }
 
 /// The alert that says an agent works and gets nowhere.
@@ -96,6 +69,11 @@ pub fn is_circles(decision: &Decision) -> bool {
             ..
         }
     )
+}
+
+/// When a task that is over ended: what was changed of it since, its title for one, is no news.
+pub(super) fn over_at(task: &BoardTask) -> Timestamp {
+    task.ended_at.unwrap_or(task.updated_at)
 }
 
 /// The agent does something now: it neither sleeps nor waits.
@@ -118,6 +96,11 @@ fn known_workers(task: &BoardTask) -> Option<usize> {
 /// Agents that work now, as far as HoneyPot knows.
 pub fn at_work(task: &BoardTask) -> usize {
     known_workers(task).unwrap_or(task.agents)
+}
+
+/// More of them may work than [`at_work`] says: the service lists a few, those at work first.
+pub(crate) fn maybe_more_at_work(task: &BoardTask) -> bool {
+    task.glance.more_agents > 0 && task.glance.agents.iter().all(is_working)
 }
 
 /// The request of the row stops the task: nobody works meanwhile, or a step failed and its

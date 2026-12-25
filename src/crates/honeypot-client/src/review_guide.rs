@@ -157,11 +157,12 @@ pub trait GuideClient {
     }
 }
 
-/// Longer addresses are refused on the way: the paths are left out then.
+/// Longer addresses are refused on the way: the files are then asked in several times.
 const MAX_QUERY: usize = 16 * 1024;
 
-/// `None`: that code is gone.
-fn diff_query(code: &RequestCode) -> Option<String> {
+/// One question, or several when the names of the files are too long for one. `None`: that code
+/// is gone.
+fn diff_queries(code: &RequestCode) -> Option<Vec<String>> {
     let from = code.from.as_deref().filter(|_| !code.gone)?;
     let mut query = format!("from={}&repo={}", segment(from), segment(&code.repo));
     if let Some(to) = &code.to {
@@ -170,18 +171,29 @@ fn diff_query(code: &RequestCode) -> Option<String> {
     // Naming the files leaves out what was changed by hand meanwhile. When some are not in the
     // list, all the changes are better than a part of them.
     if code.more_files > 0 {
-        return Some(query);
+        return Some(vec![query]);
     }
-    let paths = code.files.iter().flat_map(|file| {
+    let mut queries = vec![query.clone()];
+    let mut named = false;
+    for file in &code.files {
+        // Both names of a renamed file in the same question, or Git sees two files.
         let former = file.from.as_ref();
         let former = former.filter(|_| file.change == FileChange::Renamed);
-        former.into_iter().chain([&file.path])
-    });
-    let paths: String = paths.map(|p| format!("&path={}", segment(p))).collect();
-    if query.len() + paths.len() <= MAX_QUERY {
-        query.push_str(&paths);
+        let names = former.into_iter().chain([&file.path]);
+        let names: String = names.map(|p| format!("&path={}", segment(p))).collect();
+        if named
+            && queries
+                .last()
+                .is_some_and(|q| q.len() + names.len() > MAX_QUERY)
+        {
+            queries.push(query.clone());
+        }
+        if let Some(last) = queries.last_mut() {
+            last.push_str(&names);
+        }
+        named = true;
     }
-    Some(query)
+    Some(queries)
 }
 
 /// A service that has nothing to say, or an older one, answers without a body.
@@ -210,12 +222,17 @@ impl GuideClient for HttpClient {
     }
 
     fn request_diff(&self, execution: &ExecutionId, code: &RequestCode) -> ClientResult<DiffData> {
-        let query = diff_query(code).ok_or_else(|| ClientError::Api {
+        let queries = diff_queries(code).ok_or_else(|| ClientError::Api {
             code: "code_gone".into(),
             message: "the code of that time is gone".into(),
         })?;
-        let path = format!("/executions/{}/diff?{query}", segment(execution.as_str()));
-        Ok(api::parse_diff(&self.send(Method::GET, &path, None)?))
+        let mut whole = DiffData::default();
+        for query in queries {
+            let path = format!("/executions/{}/diff?{query}", segment(execution.as_str()));
+            let part = api::parse_diff(&self.send(Method::GET, &path, None)?);
+            whole.files.extend(part.files);
+        }
+        Ok(whole)
     }
 
     fn approve_review(
@@ -379,23 +396,47 @@ mod tests {
             ..RequestCode::default()
         };
         assert_eq!(
-            diff_query(&code).unwrap(),
-            "from=refs%2Fa&repo=web%20app&to=refs%2Fb&path=src%2Fa%26b.rs&path=old.rs&path=new.rs"
+            diff_queries(&code).unwrap(),
+            [
+                "from=refs%2Fa&repo=web%20app&to=refs%2Fb&path=src%2Fa%26b.rs&path=old.rs&path=new.rs"
+            ]
         );
-        // Files are missing from the list, or it is too long: no file is named.
+        // Files are missing from the list: no file is named.
         let whole = "from=refs%2Fa&repo=web%20app&to=refs%2Fb";
         let more = RequestCode {
             more_files: 1,
             ..code.clone()
         };
-        assert_eq!(diff_query(&more).unwrap(), whole);
-        let long = RequestCode {
-            files: vec![file(&"long".repeat(200), None); 60],
-            ..code.clone()
-        };
-        assert_eq!(diff_query(&long).unwrap(), whole);
+        assert_eq!(diff_queries(&more).unwrap(), [whole]);
         let gone = RequestCode { gone: true, ..code };
-        assert_eq!(diff_query(&gone), None);
+        assert_eq!(diff_queries(&gone), None);
+    }
+
+    #[test]
+    fn a_long_list_of_files_is_asked_in_parts_that_name_them_all() {
+        let folder = "long".repeat(100);
+        let name = |n: usize, side: &str| format!("{folder}/{side}{n}.rs");
+        let files = (0..60).map(|n| file(&name(n, "new"), Some(&name(n, "old"))));
+        let code = RequestCode {
+            repo: "web".into(),
+            from: Some("a".into()),
+            files: files.collect(),
+            ..RequestCode::default()
+        };
+        let queries = diff_queries(&code).unwrap();
+        assert!(queries.len() > 1);
+        for query in &queries {
+            assert!(query.len() <= MAX_QUERY && query.starts_with("from=a&repo=web&path="));
+        }
+        for n in 0..60 {
+            let pair = format!(
+                "&path={}&path={}",
+                segment(&name(n, "old")),
+                segment(&name(n, "new"))
+            );
+            let asked = queries.iter().filter(|q| q.contains(&pair)).count();
+            assert_eq!(asked, 1, "file {n}");
+        }
     }
 
     #[test]

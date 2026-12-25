@@ -51,6 +51,10 @@ pub fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 }
 
 /// The service said the concierge changed: read it again, quietly (what is typed stays).
+pub fn is_loaded(shell: &Shell) -> bool {
+    shell.concierge_page.synced
+}
+
 pub fn reload_quietly(shell: &mut Shell) {
     if let Some(view) = shell
         .store

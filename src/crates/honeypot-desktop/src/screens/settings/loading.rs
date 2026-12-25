@@ -32,6 +32,15 @@ pub fn enter(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     }
 }
 
+/// Reads the open project again without touching what is edited. `false`: none was read before.
+pub fn come_back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> bool {
+    let loaded = (shell.settings.detail.as_ref()).is_some_and(|d| d.file.is_some());
+    if loaded {
+        read_project(shell, false, window, cx);
+    }
+    loaded
+}
+
 /// Reads again, now and then, what may have changed outside (called with every live reload).
 pub fn refresh(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let st = &shell.settings;

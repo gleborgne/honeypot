@@ -1,6 +1,6 @@
 //! What the agents obtained: the tests, the points handled, the documents.
 
-use honeypot_core::projection::{FactKind, TaskGlance, TestResult};
+use honeypot_core::projection::{FactKind, FileCount, TaskGlance, TestResult};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
@@ -12,7 +12,7 @@ use crate::thread::excerpt;
 /// nothing any more.
 pub(crate) fn last_result(glance: &TaskGlance) -> Option<(Timestamp, Say)> {
     let tests = glance.tests.as_ref().filter(|t| t.changes_since == 0);
-    let tests = tests.map(|t| (t.at, tests_say(t, pass_again(glance, t))));
+    let tests = tests.map(|t| (t.at, tests_say(t, pass_again(glance, t), glance.files)));
     let point = glance.facts.iter().find_map(|fact| match &fact.kind {
         FactKind::PointDone { number, text } => {
             let text = full_stop(&point_text(*number, text));
@@ -37,13 +37,18 @@ fn pass_again(glance: &TaskGlance, tests: &TestResult) -> bool {
     tests.passed && before.next() == Some(true)
 }
 
-fn tests_say(tests: &TestResult, again: bool) -> Say {
+/// Nothing was changed: there is no last change to speak of.
+fn no_change(files: Option<FileCount>) -> bool {
+    files.is_some_and(|files| files.exact && files.count == 0)
+}
+
+fn tests_say(tests: &TestResult, again: bool, files: Option<FileCount>) -> Say {
     let short = match tests.count.filter(|_| again) {
         Some(count) => full_stop(&trn("ui.glance.tests.again", count)),
         None if again => full_stop(&tr("ui.glance.tests.again_plain")),
         None => full_stop(&tests_text(tests)),
     };
-    let text = if !tests.passed {
+    let text = if !tests.passed || no_change(files) {
         short.clone()
     } else {
         full_stop(&trf(
@@ -93,9 +98,10 @@ pub(crate) fn tests_text(tests: &TestResult) -> String {
     }
 }
 
-/// Whether it still holds: "3 changes since".
-pub(super) fn tests_note(tests: &TestResult) -> Option<String> {
+/// Whether it still holds: "3 changes since". `files`: those said to be changed next to it.
+pub(super) fn tests_note(tests: &TestResult, files: Option<FileCount>) -> Option<String> {
     match (tests.changes_since, tests.passed) {
+        (0, true) if no_change(files) => None,
         (0, true) => Some(tr("ui.glance.tests.fresh")),
         (0, false) => None,
         (n, _) => Some(trn("ui.glance.tests.changes", n)),
@@ -103,12 +109,12 @@ pub(super) fn tests_note(tests: &TestResult) -> Option<String> {
 }
 
 /// The same in one text: "212 tests passed, 3 changes since".
-pub(crate) fn tests_standing(tests: &TestResult) -> String {
+pub(crate) fn tests_standing(tests: &TestResult, files: Option<FileCount>) -> String {
     let words = tests_text(tests);
-    if tests.passed && tests.changes_since == 0 {
+    if tests.passed && tests.changes_since == 0 && !no_change(files) {
         return trf("ui.glance.tests.after_last_change", &[("tests", words)]);
     }
-    match tests_note(tests) {
+    match tests_note(tests, files) {
         Some(note) => format!("{words}, {note}"),
         None => words,
     }

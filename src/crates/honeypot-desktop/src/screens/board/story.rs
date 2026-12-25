@@ -143,7 +143,7 @@ pub(super) fn view(told: Told, cx: &mut Context<Shell>) -> Div {
 }
 
 /// A task of the text opens; the view only makes a link of the ones the Board knows.
-fn open_link(
+pub(super) fn open_link(
     weak: WeakEntity<Shell>,
 ) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
     move |url, _, window, cx| {

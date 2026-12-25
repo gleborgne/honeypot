@@ -29,14 +29,11 @@ pub fn glance(
     glance
 }
 
-/// The last change of the task, or the end of the run that says where it stands: "Finished at",
-/// "Stopped at" and what is new since the last visit are read from it.
-pub fn last_change(core: &Core, record: &TaskRecord, leading: Option<&ExecutionId>) -> Timestamp {
-    let ended = leading.and_then(|execution| {
-        core.read_exec(execution, |state| {
-            let over = state.is_finished() || state.lifecycle == ExecutionStatus::Interrupted;
-            state.updated_at.filter(|_| over)
-        })
-    });
-    record.updated_at.max(ended.flatten().unwrap_or_default())
+/// The end of the run that says where the task stands: "Finished at", "Stopped at" and what is
+/// new since the last visit are read from it. `None` while it goes on.
+pub fn ended_at(core: &Core, leading: Option<&ExecutionId>) -> Option<Timestamp> {
+    core.read_exec(leading?, |state| {
+        let over = state.is_finished() || state.lifecycle == ExecutionStatus::Interrupted;
+        state.updated_at.filter(|_| over)
+    })?
 }

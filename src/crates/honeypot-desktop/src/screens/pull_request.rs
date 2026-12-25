@@ -3,6 +3,7 @@
 //! concierge then writes it better (`honeypot-view/src/pull_request.rs` says what is shown).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use gpui_kit::*;
@@ -25,7 +26,12 @@ const SMALL: f32 = 32.;
 /// Looks at the logbook while its first answer is on its way.
 const LOOKS: usize = 40;
 
+/// The next number of a dialog.
+static SERIAL: AtomicU64 = AtomicU64::new(1);
+
 pub struct PullRequestDialog {
+    /// An answer asked by another dialog, on the same task even, is not for this one.
+    serial: u64,
     task: TaskId,
     /// The project whose language is remembered; empty: a task without one.
     project: String,
@@ -50,6 +56,7 @@ fn show(shell: &mut Shell, task: &TaskId) -> bool {
     let project = row.projects.first().map_or("", |id| id.as_str()).to_owned();
     let book = shell.store.at(task).client.logbook(task);
     shell.pull_request = Some(PullRequestDialog {
+        serial: SERIAL.fetch_add(1, Ordering::Relaxed),
         task: task.clone(),
         known: Known::of(row, &book.unwrap_or_default()),
         draft: Draft::default(),
@@ -61,7 +68,8 @@ fn show(shell: &mut Shell, task: &TaskId) -> bool {
 
 /// The first answer of the logbook may come after the dialog.
 fn read_logbook(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let Some(task) = shell.pull_request.as_ref().map(|d| d.task.clone()) else {
+    let dialog = shell.pull_request.as_ref();
+    let Some((task, serial)) = dialog.map(|d| (d.task.clone(), d.serial)) else {
         return;
     };
     let asked = task.clone();
@@ -78,7 +86,7 @@ fn read_logbook(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>)
     description::spawn_on(client, window, cx, job, move |shell, book, _, cx| {
         let known = book.and_then(|book| Some(Known::of(shell.store.board_task(&task)?, &book)));
         let dialog = shell.pull_request.as_mut();
-        let dialog = dialog.filter(|d| d.task == task && !d.draft.copied);
+        let dialog = dialog.filter(|d| d.serial == serial && !d.draft.copied);
         if let (Some(dialog), Some(known)) = (dialog, known) {
             dialog.known = known;
             cx.notify();
@@ -106,7 +114,7 @@ fn send(shell: &mut Shell, asked: Question, window: &mut Window, cx: &mut Contex
     let Some(dialog) = shell.pull_request.as_ref() else {
         return;
     };
-    let task = dialog.task.clone();
+    let (task, serial) = (dialog.task.clone(), dialog.serial);
     let (sent, wanted) = (task.clone(), asked.clone());
     description::spawn_on(
         Arc::clone(&shell.store.at(&task).client),
@@ -114,7 +122,8 @@ fn send(shell: &mut Shell, asked: Question, window: &mut Window, cx: &mut Contex
         cx,
         move |client| client.pull_request_text(&sent, &wanted.language, wanted.again),
         move |shell, text, _, cx| {
-            if let Some(dialog) = shell.pull_request.as_mut().filter(|d| d.task == task) {
+            let dialog = shell.pull_request.as_mut();
+            if let Some(dialog) = dialog.filter(|d| d.serial == serial) {
                 dialog.draft.answer(&asked, text.ok());
                 cx.notify();
             }

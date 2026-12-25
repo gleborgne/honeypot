@@ -1,10 +1,11 @@
 //! Two versions of a file side by side, and what the human can do of them.
 
+use honeypot_client::WhichVersions;
 use honeypot_core::team_view::{TeamMember, TeamView, VersionAction, VersionSide, VersionsView};
 use honeypot_core::{RequestId, VersionChoice};
 use honeypot_i18n::{tr, trf};
 
-use super::names::{member_name, say_named, say_of};
+use super::names::{member_name, name_of, say_named, say_of};
 use super::shared::leads;
 use super::versions::{same_lines, title};
 use crate::board::{agent_name, upper_first};
@@ -31,6 +32,15 @@ pub struct Side {
     pub lines: Vec<CodeLine>,
     /// Why there is no text, or not all of it.
     pub note: Option<String>,
+    /// The versions of the other agents that change the file, to read in its place.
+    pub instead: Vec<Instead>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Instead {
+    /// "Version of Textes".
+    pub label: String,
+    pub which: WhichVersions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +93,7 @@ pub fn comparison(versions: &VersionsView, view: Option<&TeamView>, opened: bool
     let names = [&versions.left, &versions.right].map(author);
     let settle = settle(versions, &names, opened);
     let [left, right] = names.clone();
+    let [left_instead, right_instead] = instead(versions, view);
     Comparison {
         title: match &settle {
             Some(_) => title(&versions.path),
@@ -93,8 +104,8 @@ pub fn comparison(versions: &VersionsView, view: Option<&TeamView>, opened: bool
             None => tr("ui.team.compare.detail"),
         },
         read_only: (settle.is_none()).then(|| read_only(versions, &names, view)),
-        left: side(&versions.left, names[0].as_deref()),
-        right: side(&versions.right, names[1].as_deref()),
+        left: side(&versions.left, names[0].as_deref(), left_instead),
+        right: side(&versions.right, names[1].as_deref(), right_instead),
         settle,
     }
 }
@@ -105,7 +116,39 @@ fn author(side: &VersionSide) -> Option<String> {
     Some(agent_name(side.label.as_deref(), id))
 }
 
-fn side(side: &VersionSide, author: Option<&str>) -> Side {
+/// What each side can show in its place. Only while reading: the human settles the two versions
+/// they are asked about.
+fn instead(versions: &VersionsView, view: Option<&TeamView>) -> [Vec<Instead>; 2] {
+    let (Some(left), Some(right)) = (&versions.left.agent, &versions.right.agent) else {
+        return Default::default();
+    };
+    let Some(view) = view.filter(|_| versions.request.is_none()) else {
+        return Default::default();
+    };
+    let shared = view.shared.iter().map(|shared| &shared.file);
+    let mut shared = shared.filter(|f| f.repo == versions.repo && f.path == versions.path);
+    let agents = shared.next().map(|f| f.agents.as_slice());
+    let agents = agents.unwrap_or_default().iter();
+    let others: Vec<&String> = agents.filter(|id| *id != left && *id != right).collect();
+    let show = |between: &dyn Fn(&str) -> (String, String)| -> Vec<Instead> {
+        let choice = |id: &&String| Instead {
+            label: say_named("ui.team.compare.version", &name_of(view, id)),
+            which: WhichVersions::Shared {
+                execution: versions.execution.clone(),
+                repo: versions.repo.clone(),
+                path: versions.path.clone(),
+                between: Some(between(id)),
+            },
+        };
+        others.iter().map(choice).collect()
+    };
+    [
+        show(&|other| (other.to_owned(), right.clone())),
+        show(&|other| (left.clone(), other.to_owned())),
+    ]
+}
+
+fn side(side: &VersionSide, author: Option<&str>, instead: Vec<Instead>) -> Side {
     let added = |line: u32| side.added.iter().any(|r| (r.from..=r.to).contains(&line));
     let lines = side.text.as_deref().unwrap_or_default().lines();
     let lines: Vec<CodeLine> = (1u32..)
@@ -136,6 +179,7 @@ fn side(side: &VersionSide, author: Option<&str>) -> Side {
             .map(str::to_owned),
         lines,
         note: note.map(tr),
+        instead,
     }
 }
 

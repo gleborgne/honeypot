@@ -7,7 +7,6 @@ use honeypot_core::PointPlace;
 use super::document_state::{self, Sheet};
 use super::{document_links, document_page, document_passage, document_text, open_tab, reload};
 use crate::app::Shell;
-use honeypot_view::documents::Target;
 use honeypot_view::tabs::Tab;
 
 /// How many draws a document may take to be on screen.
@@ -56,14 +55,15 @@ pub fn terminal_selection(shell: &Shell, window: &Window, cx: &App) -> Option<St
     screen.read(cx).selected()
 }
 
+/// `repo`: the repository it is in, when the task has several.
 pub fn open_file(
     shell: &mut Shell,
+    repo: Option<String>,
     path: String,
     line: Option<u32>,
-    window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    document_links::open(shell, Target::File { path, line }, window, cx);
+    document_links::open_in(shell, repo, path, line, cx);
 }
 
 /// The name of a message among the places of the conversation.

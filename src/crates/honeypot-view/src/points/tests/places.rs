@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use honeypot_client::board::DocumentName;
+use honeypot_client::places::{PlaceKind, TaskPlace};
 use honeypot_core::{NoteSide, PlaceLines, PointPlace, Relocated};
 
 use super::sample::*;
@@ -97,4 +98,28 @@ fn a_row_uses_the_place_the_screen_found() {
     };
     let place = both(|| point_row(&sight, &task.points[4]).place.unwrap().text);
     assert_eq!(place[0], "menu.tsx, ligne 50 (ligne 48 au départ)");
+}
+
+#[test]
+fn a_point_opens_the_file_of_its_own_repository() {
+    let place = |id: &str, name: &str, path: &str| TaskPlace {
+        id: id.into(),
+        kind: PlaceKind::Worktree,
+        name: name.into(),
+        project: None,
+        path: path.into(),
+        git: None,
+    };
+    let places = [
+        place("a", "Site / web", "C:\\work\\t1\\web"),
+        place("b", "Site / api", "C:\\work\\t1\\api\\"),
+    ];
+    let found = |repo: Option<&str>| -> Vec<&str> {
+        let folders = folders_of(&places, repo);
+        folders.into_iter().map(|place| place.id.as_str()).collect()
+    };
+    assert_eq!(found(Some("api")), ["b"]);
+    // Not said, or unknown: everywhere, as before.
+    assert_eq!(found(None), ["a", "b"]);
+    assert_eq!(found(Some("mobile")), ["a", "b"]);
 }

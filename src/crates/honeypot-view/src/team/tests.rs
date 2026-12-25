@@ -464,3 +464,70 @@ fn the_requests_of_a_team_are_recognised_in_each_language() {
     };
     assert_eq!(team_ask(&step), None);
 }
+
+#[test]
+fn the_queue_says_two_versions_like_the_page_of_the_team() {
+    let inbox = scene("team-versions").inbox().unwrap();
+    let mut own = inbox.into_iter().filter(|d| d.task == story());
+    let decision = own.next().unwrap();
+    let [fr, en] = both(|| versions_asked(&decision).unwrap());
+    let card = both(|| versions_card(&view("team-versions")).unwrap());
+    assert_eq!([&fr.title, &en.title], [&card[0].title, &card[1].title]);
+    assert_eq!(
+        (fr.which, fr.kept),
+        (card[0].which.clone(), card[0].kept.clone())
+    );
+    let mut other = decision;
+    other.body = DecisionBody::Question {
+        text: "Deux versions de l'API ?".into(),
+        options: Vec::new(),
+    };
+    assert_eq!(versions_asked(&other), None);
+}
+
+#[test]
+fn a_file_of_three_agents_lets_the_human_pick_the_two_versions() {
+    let client = scene("team-three");
+    let view = client.team(&story(), None).unwrap().unwrap();
+    let shared = shared_cards(&view);
+    let which = shared[0].compare.as_ref().unwrap().which.clone();
+    let read = |which: &WhichVersions| {
+        let versions = client.versions(&story(), which).unwrap();
+        comparison(&versions, Some(&view), false)
+    };
+    let labels = |side: &Side| -> Vec<String> {
+        side.instead
+            .iter()
+            .map(|other| other.label.clone())
+            .collect()
+    };
+    let first = read(&which);
+    assert_eq!(
+        (labels(&first.left).len(), labels(&first.right).len()),
+        (1, 1)
+    );
+    let third = labels(&first.left)[0].clone();
+    // In the place of the right one: the left one stays, and the other comes back as a choice.
+    let then = read(&first.right.instead[0].which);
+    assert_eq!(
+        (&then.left.title, &then.right.title),
+        (&first.left.title, &third)
+    );
+    assert_eq!(labels(&then.right), [first.right.title]);
+    // Two agents: nothing else to show.
+    let client = scene("team");
+    let view = client.team(&story(), None).unwrap().unwrap();
+    let which = shared_cards(&view)[0]
+        .compare
+        .as_ref()
+        .unwrap()
+        .which
+        .clone();
+    let versions = client.versions(&story(), &which).unwrap();
+    assert!(
+        comparison(&versions, Some(&view), false)
+            .left
+            .instead
+            .is_empty()
+    );
+}

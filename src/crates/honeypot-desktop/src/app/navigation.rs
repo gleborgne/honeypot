@@ -100,6 +100,17 @@ impl Shell {
         }
     }
 
+    /// The service is back: reads what the screen shows, and keeps what the person is writing.
+    pub(super) fn come_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.route.clone() {
+            Route::Settings if settings::come_back(self, window, cx) => {}
+            Route::Concierge if concierge::is_loaded(self) => concierge::reload_quietly(self),
+            Route::Review(task) if self.review.is_of(task) => {}
+            Route::Decisions | Route::Appearance | Route::Dictation => {}
+            _ => self.enter_route(window, cx),
+        }
+    }
+
     /// The Thread section shows the first task of the list until the human chooses one.
     pub(super) fn open_first_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.cockpit.selected.is_none()

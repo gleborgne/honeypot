@@ -282,3 +282,13 @@ fn an_old_version_shows_its_items_then_or_today() {
     detail.shown_version = 3;
     assert_eq!(tracked_items(&detail, Tracking::AsPublished).len(), 2);
 }
+
+#[test]
+fn a_document_written_anew_is_compared_at_once() {
+    let text = |side: &str| -> String { (0..5000).map(|n| format!("{side}{n}\n\n")).collect() };
+    let (old, new) = (text("old"), text("new"));
+    let started = std::time::Instant::now();
+    let changes = compare(&old, &new);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert!(changes.changes >= 5000);
+}

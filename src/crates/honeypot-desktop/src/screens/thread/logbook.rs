@@ -148,7 +148,7 @@ pub(super) fn card(
     let latest = at + 1 == book.cards.len();
     let home = shell.thread.home();
     let open = (home.folds.get(&card.batch).copied()).unwrap_or(card.open);
-    let editing = home.edit.as_ref().is_some_and(|e| e.batch == card.batch);
+    let editing = home.edits.contains_key(&card.batch);
     let spot = spot(shell, &card.batch, cx);
     if let Some(folded) = card.folded.as_ref().filter(|_| !open && !editing) {
         return self::folded(card, folded, cx)
@@ -157,9 +157,9 @@ pub(super) fn card(
     }
     let id = card.batch.to_string();
     let body = if editing {
-        logbook_edit::form(shell, card, cx)
+        logbook_edit::form(shell, card, cx).into_any_element()
     } else {
-        text(shell, book, card, latest, cx)
+        text(shell, book, card, latest, cx).into_any_element()
     };
     let facts = facts(&id, &card.facts, cx);
     let foot = (!facts.is_empty()).then(|| {

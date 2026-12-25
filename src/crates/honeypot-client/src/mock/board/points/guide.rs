@@ -44,6 +44,12 @@ pub enum MockGuide {
     Again,
     /// The code of a request is no longer kept, and a file was changed by hand.
     Gone,
+    /// The reviewing agent asks for changes.
+    Changes,
+    /// The first draft written is refused.
+    Unsaved,
+    /// A draft takes a long time to be kept: an answer waits for it.
+    Slow,
 }
 
 impl MockGuide {
@@ -57,6 +63,9 @@ impl MockGuide {
             "review-guide-no-points" => Self::WithoutPoints,
             "review-guide-again" => Self::Again,
             "review-guide-gone" => Self::Gone,
+            "review-guide-changes" => Self::Changes,
+            "review-guide-unsaved" => Self::Unsaved,
+            "review-guide-held" => Self::Slow,
             _ => return None,
         })
     }
@@ -287,6 +296,24 @@ impl MockClient {
         self.lock().code_moved = true;
     }
 
+    /// What becomes of a draft in the demos where keeping it does not go well.
+    pub(super) fn keeps_draft(&self) -> ClientResult<()> {
+        let mut state = self.lock();
+        match state.guide {
+            // Trying again works.
+            Some(MockGuide::Unsaved) => {
+                state.guide = Some(MockGuide::First);
+                Err(client::refused("draft_too_long"))
+            }
+            Some(MockGuide::Slow) => {
+                drop(state);
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// A demo with the task of the guided review, in the state of a mockup.
     pub fn with_guide(self, case: MockGuide) -> Self {
         let mut state = self.lock();
@@ -328,7 +355,7 @@ impl MockClient {
                     summary: text.cloned().collect(),
                     files: 9,
                     last_step: true,
-                    verdict: Some(verdict()),
+                    verdict: Some(verdict(case)),
                 },
                 overdue: false,
                 concierge_until: None,
@@ -356,15 +383,16 @@ impl MockClient {
     /// The parts of its review the guide does not hold.
     pub(in crate::mock) fn guide_review(&self, task: &TaskId, view: ReviewView) -> ReviewView {
         let state = self.lock();
-        if state.guide.is_none() || task.as_str() != TASK {
+        let Some(case) = state.guide.filter(|_| task.as_str() == TASK) else {
             return view;
-        }
+        };
+        let verdict = verdict(case);
         let entry = state.logbooks.get(task).and_then(|l| l.entries.last());
         let text = entry.and_then(|e| e.note.as_ref()?.note.done.first().cloned());
         ReviewView {
             summary_md: text.unwrap_or_default(),
-            criteria: verdict().criteria,
-            verdict: Some(verdict()),
+            criteria: verdict.criteria.clone(),
+            verdict: Some(verdict),
             worktrees: vec![Worktree {
                 repo: story::REPO.into(),
                 branch: Some("honeypot/menu-telephone".into()),
@@ -376,7 +404,8 @@ impl MockClient {
     }
 }
 
-fn verdict() -> VerdictView {
+fn verdict(case: MockGuide) -> VerdictView {
+    let blocks = case == MockGuide::Changes;
     let criterion = |(text, _): (&str, &[u64])| CriterionView {
         text: text.into(),
         proof: Proof::VerifiedBy(story::REVIEWER.into()),
@@ -384,9 +413,15 @@ fn verdict() -> VerdictView {
         comment: None,
     };
     VerdictView {
-        kind: VerdictKind::Approved,
+        kind: match blocks {
+            true => VerdictKind::ChangesRequested,
+            false => VerdictKind::Approved,
+        },
         agent: story::REVIEWER.into(),
-        points: Vec::new(),
+        points: match blocks {
+            true => vec!["Le menu reste ouvert quand on tourne le téléphone.".into()],
+            false => Vec::new(),
+        },
         criteria: story::CRITERIA.into_iter().map(criterion).collect(),
     }
 }

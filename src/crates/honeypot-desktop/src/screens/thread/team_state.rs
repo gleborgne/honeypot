@@ -60,6 +60,16 @@ pub(super) struct Compare {
     pub(super) scrolls: [UniformListScrollHandle; 2],
 }
 
+impl Compare {
+    /// For a screen reader: the file, or that it is being read.
+    pub(super) fn name(&self) -> SharedString {
+        match &self.read {
+            Some(read) => model::comparison(read, None, false).title.into(),
+            None => tr("ui.team.compare.reading"),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct TeamData {
     pub(super) proposal: Option<TeamProposal>,
@@ -99,9 +109,11 @@ impl TeamData {
     }
 
     /// The field keeps its hint from its creation.
-    pub(super) fn forget_fields(&mut self) {
+    pub(super) fn forget_example(&mut self, cx: &App) {
         if let Some(compare) = &mut self.compare {
-            compare.words = None;
+            compare
+                .words
+                .take_if(|words| words.read(cx).value().is_empty());
         }
     }
 
@@ -238,6 +250,39 @@ pub(super) fn open_compare(
         scrolls: Default::default(),
     });
     read_versions(shell, window, cx);
+}
+
+/// Other versions of the same file, in the place of those on screen, which stay until the new
+/// ones are read.
+pub(super) fn compare_instead(
+    shell: &mut Shell,
+    which: WhichVersions,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let Some(compare) = &mut shell.thread.team_mut().compare else {
+        return;
+    };
+    compare.which = which;
+    compare.reading = false;
+    compare.scrolls = Default::default();
+    // The button pressed goes away with its version.
+    compare.focus.focus(window, cx);
+    read_versions(shell, window, cx);
+}
+
+/// Opens the comparison from another screen: the task, its team, then the two versions.
+pub(crate) fn go_compare(
+    shell: &mut Shell,
+    task: &TaskId,
+    which: WhichVersions,
+    from: SharedString,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    shell.open_task(task, window, cx);
+    super::open_tab(shell, Tab::Team, cx);
+    open_compare(shell, which, from, window, cx);
 }
 
 /// Back to the team, the keyboard on the button that opened the comparison. The page of the task

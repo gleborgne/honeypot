@@ -103,6 +103,7 @@ pub use points_places::{
 };
 pub use state::{ThreadState, reach, send};
 pub use task_list::next_to;
+pub(crate) use team_state::go_compare;
 pub use terminal::{
     Leave, let_go, may_leave, quit_dialog, runs_in, set_demo as set_demo_terminals, stop_all,
     terminal_has_keyboard,
@@ -191,6 +192,18 @@ pub fn open_tab(shell: &mut Shell, tab: Tab, cx: &mut Context<Shell>) {
 }
 
 /// Opens an agent with the keyboard in its message box.
+/// Opens a task on the conversation of one of its agents, the keyboard in the message.
+pub fn open_to_write(
+    shell: &mut Shell,
+    task: &TaskId,
+    agent: &AgentRef,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    shell.open_task(task, window, cx);
+    write_to(shell, agent, window, cx);
+}
+
 fn write_to(shell: &mut Shell, agent: &AgentRef, window: &mut Window, cx: &mut Context<Shell>) {
     let tab = Tab::Agent(agent.clone());
     open_tab(shell, tab.clone(), cx);

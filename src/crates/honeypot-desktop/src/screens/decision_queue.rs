@@ -169,7 +169,7 @@ pub fn waiting(shell: &Shell) -> usize {
     if shell.queue.is_open() || NavTarget::of(&shell.route) == NavTarget::Config {
         return 0;
     }
-    task_filter::filtered(shell).your_turn.len()
+    board::visible(shell).your_turn.len()
 }
 
 /// Another item is on screen: at its top, with the keyboard on its title.

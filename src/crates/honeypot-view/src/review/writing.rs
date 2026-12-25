@@ -13,6 +13,7 @@ use honeypot_core::review_guide::{RequestState, ReviewGuide};
 use honeypot_core::{FileClass, RequestId, ReviewDraft};
 use honeypot_i18n::{tr, trf};
 
+use crate::board::{full_stop, upper_first};
 use crate::points;
 use crate::review_comments::ReviewComments;
 
@@ -209,8 +210,9 @@ impl Writing {
     pub fn failure(&self) -> Option<NotSaved> {
         let refused = self.refused.as_ref();
         let refused = refused.filter(|r| self.mine(&r.draft) && !self.is_saved())?;
+        let why = full_stop(&upper_first(&refused.error.to_string()));
         Some(NotSaved {
-            text: trf("ui.guided.not_saved", &[("why", refused.error.to_string())]),
+            text: trf("ui.guided.not_saved", &[("why", why)]),
             again: tr("ui.guided.not_saved.again"),
         })
     }
