@@ -141,13 +141,13 @@ mod tests {
             point.item.status = status;
             PointView::new(&point, |_| true)
         };
-        let (done, todo) = (ItemStatus::Verified, ItemStatus::Todo);
+        let (done, todo) = (ItemStatus::Dropped, ItemStatus::Todo);
         task.points = vec![point(1, done), point(2, todo), point(3, todo)];
         assert_eq!(
             both(|| points_count(&task)),
             ["reste 2 sur 3", "2 left of 3"]
         );
-        task.points = [1, 2, 3].map(|id| point(id, ItemStatus::Verified)).into();
+        task.points = [1, 2, 3].map(|id| point(id, done)).into();
         assert_eq!(both(|| points_count(&task)), ["3 traités", "3 handled"]);
     }
 }
