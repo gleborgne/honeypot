@@ -14,7 +14,8 @@
 //! # Permissions
 //!
 //! Codex decides **when** to ask: its `approval_policy`, `approvals_reviewer` and `sandbox_mode`
-//! are those of the user's `config.toml`, never changed here. What it asks goes to the
+//! are those of the user's `config.toml`, changed only for a session that must write nothing or
+//! have no built-in tool. What it asks goes to the
 //! permission policy of HoneyPot, in the words that policy knows (`approvals.rs`).
 //!
 //! # Agent options
@@ -23,7 +24,7 @@
 //! |---|---|---|
 //! | `mcp_servers` | yes | `config.mcp_servers`, after HoneyPot's own; they add to the user's |
 //! | `tools.deny` | partly | only the built-in tools Codex can switch off: `WebSearch` → `web_search = "disabled"`, `Bash`/`shell` → `features.shell_tool = false`, `view_image` → `features.view_image = false` ([`codex_tool_switch`](honeypot_core::capabilities::codex_tool_switch)) |
-//! | `tools.allow` | no | Codex has no allow list of tools |
+//! | `tools.allow` | only `[]` | Codex has no allow list of tools; an empty one takes them all away (`no_tools.rs`) |
 //! | `skills` | no | Codex only loads skills from `<cwd>/.agents/skills` (up to the repo root), `$HOME/.agents/skills` and `/etc/codex/skills`; no option adds a directory, and HoneyPot never writes to the repository or the home folder |
 //! | `user_settings: false` | no | moving `CODEX_HOME` would also lose the login (`auth.json`) |
 //!
@@ -40,6 +41,7 @@ mod handshake;
 mod incoming;
 mod items;
 mod limits;
+mod no_tools;
 mod params;
 mod session;
 mod turns;
@@ -81,7 +83,7 @@ impl CodexHarness {
     /// A process that said hello, without a conversation.
     async fn launch(&self, spec: &SessionSpec) -> Result<CodexSession, HarnessError> {
         let (child, stdin, stdout) = json_rpc::spawn(&self.program, &self.args, spec)?;
-        CodexSession::connect(stdout, stdin, child, &spec.workdir).await
+        CodexSession::connect(stdout, stdin, child, spec).await
     }
 }
 
@@ -91,10 +93,10 @@ impl Harness for CodexHarness {
         HarnessKind::Codex
     }
 
-    fn own_means(&self, _tools: &ToolSelection) -> OwnMeans {
-        // Its plan is a tool of its own, that no setting takes away.
+    fn own_means(&self, tools: &ToolSelection) -> OwnMeans {
         OwnMeans {
-            plan: true,
+            // Its plan is a tool of its own, that goes only with all the others.
+            plan: !tools.allow.as_ref().is_some_and(Vec::is_empty),
             permissions: true,
         }
     }

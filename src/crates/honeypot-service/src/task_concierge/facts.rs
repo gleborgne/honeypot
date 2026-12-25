@@ -16,7 +16,7 @@ const TARGET_CHARS: usize = 100;
 pub(crate) fn facts(state: &ExecutionState, agent: &str, now: Timestamp) -> Option<String> {
     let track = state.agents.get(agent)?;
     let requests = state.requests_to(agent);
-    if !track.status.is_live() || state.is_finished() {
+    if !track.status.is_live() {
         return (requests.lost > 0)
             .then(|| format!("ended without receiving {} request(s)", requests.lost));
     }
@@ -79,7 +79,7 @@ pub(crate) fn seen(state: &ExecutionState, now: Timestamp) -> (Vec<String>, usiz
     let mut live: Vec<_> = state
         .agents
         .iter()
-        .filter(|(_, track)| track.status.is_live() && !state.is_finished())
+        .filter(|(_, track)| track.status.is_live())
         .map(|(id, track)| {
             let rank = match state.agent_wait(id).map(|w| w.reason) {
                 Some(WaitReason::Human | WaitReason::Permission | WaitReason::SignIn) => 0,
@@ -214,6 +214,19 @@ mod tests {
             "{lines:?}"
         );
         assert!(!lines.iter().any(|l| l.starts_with("dev-3:")), "{lines:?}");
+    }
+
+    #[test]
+    fn an_agent_back_at_work_after_the_end_of_the_run_is_told() {
+        let mut events = started();
+        events.push(json!({ "type": "status_changed", "status": "succeeded" }));
+        assert!(seen(&state(events.clone()), at(9)).0.is_empty());
+        // The human goes on with it.
+        events.push(json!({ "type": "agent_status_changed", "step": "work", "agent": "dev-1", "status": "running" }));
+        let state = state(events);
+        assert!(state.is_finished());
+        assert!(facts(&state, "dev-1", at(9)).is_some_and(|f| f.contains("last sign")));
+        assert_eq!(seen(&state, at(9)).0.len(), 1);
     }
 
     #[test]

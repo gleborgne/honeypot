@@ -183,10 +183,10 @@ impl HarnessKind {
     }
 
     /// Whether the concierge can run on this harness. It reads untrusted text, so it has no
-    /// built-in tool (spec §17): Antigravity does not start without one, HoneyPot cannot take
-    /// them away from an ACP agent, and Codex keeps some with the MCP servers of the person.
+    /// built-in tool (spec §17): Antigravity does not start without one, and HoneyPot cannot
+    /// take them away from an ACP agent. Codex keeps names of tools that can do nothing.
     pub fn runs_concierge(self) -> bool {
-        !matches!(self, Self::Antigravity | Self::Acp | Self::Codex)
+        !matches!(self, Self::Antigravity | Self::Acp)
     }
 }
 
@@ -332,8 +332,6 @@ mod tests {
         assert!(!kind.supports(AgentOption::Skills));
         assert!(!kind.supports(AgentOption::NoUserSettings));
         assert!(!kind.runs_concierge() && HarnessKind::Claude.runs_concierge());
-        // It only takes a list of tools to leave out.
-        assert!(!HarnessKind::Codex.runs_concierge());
 
         assert_eq!(antigravity_tool("Bash"), Some("run_command"));
         assert_eq!(antigravity_tool("edit_file"), Some("edit_file"));

@@ -292,7 +292,7 @@ Internal model: HoneyPot speaks an internal format inspired by **ACP** (Agent Cl
 | **Pi** | **In-house connector** on `pi --mode rpc` (JSON lines over stdio). Pi has no ACP mode of its own. | Yes | Yes: Pi does not ask, an extension HoneyPot loads for the session asks before every tool. The session does not start without it | `--session-id` |
 | **Any other ACP agent** (`acp`) | The agent file gives the `command` that starts it (`goose acp`, `gemini --acp`…). | No: delivered at the end of the turn | Only when the agent asks: how much it asks is its own setting | If the agent has it |
 
-The concierge cannot run on the `acp` harness, nor on Codex: HoneyPot could not limit what it may use.
+The concierge cannot run on the `acp` harness: HoneyPot could not limit what it may use.
 
 Gemini CLI has no connector of its own: it no longer serves consumer subscribers since June 2026 (replaced by Antigravity). It can run through `acp`.
 
@@ -1075,10 +1075,10 @@ The rest of this section describes the concierge of the whole installation: dail
 
 ### Definition
 - The concierge is a YAML agent like the others: `agents/concierge.yaml` in the root folder (harness + light model + instructions). It therefore stays neutral regarding the provider (Haiku, a small GPT model…).
-- **Configurable harness and model**: `harness`, `model` and `effort` are chosen by hand in the YAML **or** from the Settings › Concierge page, which writes to this same file (§4, "Editing from the interface": validation before writing, no silent overwrite). All harnesses that can work without built-in tools are allowed: not Antigravity, which does not start without one, nor `acp`, whose tools HoneyPot cannot take away, nor Codex, which keeps some tools and the MCP servers of the person whatever HoneyPot asks. The service refuses to start the concierge there, as a replacement too. The change applies at the **next wake-up**: a wake-up in progress keeps its harness and model.
+- **Configurable harness and model**: `harness`, `model` and `effort` are chosen by hand in the YAML **or** from the Settings › Concierge page, which writes to this same file (§4, "Editing from the interface": validation before writing, no silent overwrite). All harnesses that can work without built-in tools are allowed: not Antigravity, which does not start without one, nor `acp`, whose tools HoneyPot cannot take away. The service refuses to start the concierge there, as a replacement too. The change applies at the **next wake-up**: a wake-up in progress keeps its harness and model.
 - **Replacement**: the `fallback` field (§5) also works for the concierge. If its harness's quota is exhausted and it has no replacement, the concierge goes to `inform` mode without LLM until the quota returns (as for the daily budget).
 - **Absent = disabled.** Without an `agents/concierge.yaml` file, no concierge function calls an LLM. The detection rules (below) still work. On the Settings page, "Enable the concierge" creates the file with the chosen harness and model, and default instructions supplied by HoneyPot.
-- **No built-in tool**: it does not read repositories, does not run commands, does not write files. It only has the MCP tools of its role (`concierge`, dedicated session token, §10). `honeypot validate` refuses a `concierge` agent whose `tools.allow` is not empty.
+- **No built-in tool**: it does not read repositories, does not run commands, does not write files. It only has the MCP tools of its role (`concierge`, dedicated session token, §10). `honeypot validate` refuses a `concierge` agent whose `tools.allow` is not empty. **On Codex**, which has no list of allowed tools, HoneyPot switches off its tools and the MCP servers of the person for the session, and gives it no place to work in. Depending on the model, the names of a few tools stay (`apply_patch`, the resources of the MCP servers of the session, a script without files or network, the time): none can read or write a file, run a command or reach the network. If Codex uses another built-in tool, or asks for a permission, the session ends with an error.
 - **Short sessions**: each wake-up opens a new session, which ends after its answer. No permanently running process. Continuity goes through a **notebook** (a short notes file the concierge re-reads and rewrites at each wake-up).
 
 ### What it sees
