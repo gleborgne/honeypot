@@ -16,6 +16,7 @@ pub mod config;
 pub mod core;
 pub mod error;
 mod file_count;
+mod folder_marks;
 pub mod mobile;
 mod online;
 mod orphans;

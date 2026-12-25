@@ -119,6 +119,25 @@ impl Puppet {
         }
     }
 
+    /// It starts a command, which ends with [`Puppet::ran`].
+    #[allow(dead_code)] // not every test binary makes them work
+    pub fn runs(&self, command: &str) {
+        let _ = self.events.send(HarnessEvent::ToolCall {
+            id: format!("bash-{command}"),
+            name: "Bash".to_owned(),
+            input: json!({ "command": command }),
+        });
+    }
+
+    #[allow(dead_code)] // not every test binary makes them work
+    pub fn ran(&self, command: &str) {
+        let _ = self.events.send(HarnessEvent::ToolResult {
+            id: format!("bash-{command}"),
+            output: json!("ok"),
+            is_error: false,
+        });
+    }
+
     /// It wrote the file, and its harness says so.
     pub fn writes(&self, path: &str) {
         let id = format!("write-{path}");

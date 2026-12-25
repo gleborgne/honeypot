@@ -15,6 +15,7 @@ pub(crate) struct Git {
     cmd: Command,
     args: Vec<OsString>,
     stdin: Option<Vec<u8>>,
+    limit: Option<Duration>,
 }
 
 impl Git {
@@ -41,7 +42,13 @@ impl Git {
             cmd,
             args: Vec::new(),
             stdin: None,
+            limit: None,
         }
+    }
+
+    pub(crate) fn limited(mut self, limit: Option<Duration>) -> Self {
+        self.limit = limit;
+        self
     }
 
     pub(crate) fn arg(mut self, a: impl AsRef<OsStr>) -> Self {
@@ -81,6 +88,9 @@ impl Git {
 
     /// Runs the command and returns its output whatever the exit status.
     pub(crate) fn output(mut self) -> Result<Output> {
+        if let Some(limit) = self.limit {
+            return self.output_within(limit)?.ok_or(GitError::TimedOut(limit));
+        }
         self.cmd
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

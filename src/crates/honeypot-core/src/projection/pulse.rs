@@ -56,6 +56,24 @@ impl Activity {
             _ => Self::Unknown,
         }
     }
+
+    /// Whether a call of this tool may change files: all those not known to leave them alone.
+    pub(crate) fn may_write(tool: &str) -> bool {
+        bare(tool) == "integrate_worktree"
+            || matches!(
+                Self::of_tool(tool),
+                Self::Editing | Self::Checking | Self::Unknown
+            )
+    }
+
+    /// Whether the call runs a command: what that one writes is not told.
+    pub(crate) fn is_command(tool: &str, input: &Value) -> bool {
+        match Self::of_tool(tool) {
+            Self::Checking => true,
+            Self::Unknown => input.get("command").is_some(),
+            _ => false,
+        }
+    }
 }
 
 /// The name of a tool of HoneyPot without the prefix of its MCP server. The tools of the other

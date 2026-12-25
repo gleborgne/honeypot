@@ -3,14 +3,15 @@
 //!
 //! Each event of a run is only a reason to look again, once nothing moved for a while. What is
 //! written comes from the journals alone: a missed event, a stop or a crash changes nothing, and
-//! the same end is never written twice. The note of a batch is asked for afterwards
+//! the same end is never written twice. Git adds the files that commands wrote
+//! ([`crate::folder_marks`]). The note of a batch is asked for afterwards
 //! ([`crate::task_concierge::batch_closed`]); nothing here waits for it.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use honeypot_core::batch::{ASKED_CHARS, Family, at_rest, cut};
+use honeypot_core::batch::{ASKED_CHARS, Family, Move, at_rest, cut, moves};
 use honeypot_core::projection::{BatchEntry, TaskState};
 use honeypot_core::{
     BatchClosed, BatchId, EventEnvelope, ExecutionEvent, ExecutionId, TaskEvent, TaskId, WorkMode,
@@ -20,6 +21,7 @@ use tokio::time::Instant;
 
 use crate::core::{Core, TaskRuntime, lock};
 use crate::error::{ApiError, ApiResult};
+use crate::folder_marks::{self, Folders};
 
 /// Runs older than this are not looked at when the service starts.
 const LOOK_BACK: SignedDuration = SignedDuration::from_hours(7 * 24);
@@ -104,7 +106,7 @@ impl Batches {
         None
     }
 
-    fn grouped(&self) -> SignedDuration {
+    pub fn grouped(&self) -> SignedDuration {
         SignedDuration::try_from(self.group).unwrap_or(SignedDuration::MAX)
     }
 }
@@ -117,7 +119,12 @@ pub(crate) fn on_execution_event(core: &Arc<Core>, execution: &ExecutionId) {
     let Ok(runtime) = core.task(&exec.task) else {
         return;
     };
-    watch(core, &exec.task, runtime.read(|s| s.main_run(execution)));
+    let main = runtime.read(|s| s.main_run(execution));
+    let family = family_of(&runtime, &main);
+    let quiet = |run| core.read_exec(run, |state| at_rest([state])) != Some(false);
+    let at_rest = family.iter().all(quiet);
+    folder_marks::on_execution_event(core, &exec.task, &main, family, at_rest);
+    watch(core, &exec.task, main);
 }
 
 /// Events were lost on the way: any run may have ended a batch.
@@ -147,7 +154,7 @@ fn watch(core: &Arc<Core>, task: &TaskId, main: ExecutionId) {
         }
         let at = Arc::clone(&core);
         let closing = tokio::task::spawn_blocking(move || {
-            if let Some(batch) = close(&at, &task, &main) {
+            if let Some(batch) = close(&at, &task, &main, true) {
                 crate::task_concierge::batch_closed(&at, &task, batch);
             }
         });
@@ -158,31 +165,63 @@ fn watch(core: &Arc<Core>, task: &TaskId, main: ExecutionId) {
 }
 
 /// Writes down the batches of this run that are over. Returns the last one, to be noted.
-fn close(core: &Core, task: &TaskId, main: &ExecutionId) -> Option<BatchId> {
-    let written = try_close(core, task, main);
+/// `look`: Git may read the folders, which takes seconds in a large repository.
+fn close(core: &Core, task: &TaskId, main: &ExecutionId, look: bool) -> Option<BatchId> {
+    let written = try_close(core, task, main, look);
     written.unwrap_or_else(|e| {
         tracing::warn!(%task, execution = %main, error = %e.message, "cannot close a batch");
         None
     })
 }
 
-fn try_close(core: &Core, task: &TaskId, main: &ExecutionId) -> ApiResult<Option<BatchId>> {
+fn try_close(
+    core: &Core,
+    task: &TaskId,
+    main: &ExecutionId,
+    look: bool,
+) -> ApiResult<Option<BatchId>> {
     let runtime = core.task(task)?;
     // Not worth reading the journals while an agent works: its end makes another event.
-    let states = family_of(&runtime, main)
-        .into_iter()
-        .filter_map(|run| core.exec_state(&run))
-        .collect::<Vec<_>>();
+    let family = family_of(&runtime, main);
+    let states = family.iter().filter_map(|run| core.exec_state(run));
+    let states = states.collect::<Vec<_>>();
     if states.is_empty() || !at_rest(&states) {
         return Ok(None);
     }
-    let journals = Journals::read(&runtime, main)?;
+    let mut journals = Journals::read(&runtime, main)?;
+    let Some(record) = &journals.state.record else {
+        return Ok(None);
+    };
     let after = journals.state.batches_until.get(main).copied();
+    let folders = Folders::of(core, record, &family);
+    let mut moves = journals.moves();
+    let new = moves.last().is_some_and(|m| after.is_none_or(|a| m.at > a));
+    if look && new && folder_marks::wanted(core, &runtime, main, &folders, &moves) {
+        folder_marks::read_now(core, &runtime, main, &folders);
+        // The agents may have gone on meanwhile.
+        journals = Journals::read(&runtime, main)?;
+        moves = journals.moves();
+    }
     let mut found = journals.cut(core.batches.grouped(), after, ASKED_CHARS);
     if let [only] = found.as_mut_slice() {
         count_exactly(core, task, &journals.state, only);
     }
+    for batch in found.iter_mut().filter(|_| look) {
+        if !batch.facts.files.is_some_and(|f| f.exact) {
+            folder_marks::complete(core, &runtime, &folders, &journals.runs, &moves, batch);
+        }
+    }
+    if !look {
+        // Commands may have changed files in this one: it is for the next look, and those
+        // after it too, or it would never be written.
+        let unsure = |b: &BatchClosed| b.facts.is_empty() && moved(&moves, b);
+        let sure = found.iter().position(unsure).unwrap_or(found.len());
+        found.truncate(sure);
+    }
     found.retain(|batch| !batch.facts.is_empty());
+    if look && !found.is_empty() {
+        add_orphans(core, task, main, &mut found);
+    }
     let _one_writer = core.batches.write();
     let until = runtime.read(|state| state.batches_until.get(main).copied());
     // Written by somebody else meanwhile.
@@ -196,6 +235,29 @@ fn try_close(core: &Core, task: &TaskId, main: &ExecutionId) -> ApiResult<Option
         core.append_task(task, TaskEvent::BatchClosed(Box::new(batch)))?;
     }
     Ok(last)
+}
+
+/// The files nobody published, each in the batch that last wrote it. A folder that cannot be read
+/// takes nothing from the entry.
+fn add_orphans(core: &Core, task: &TaskId, main: &ExecutionId, found: &mut [BatchClosed]) {
+    let files = match crate::orphans::find_dated(core, task, main) {
+        Ok(files) => files,
+        Err(e) => {
+            tracing::warn!(%task, execution = %main, error = %e.message, "unpublished files");
+            return;
+        }
+    };
+    for (path, at) in files {
+        let mut batches = found.iter_mut();
+        if let Some(batch) = batches.find(|b| b.started_at <= at && at <= b.ended_at) {
+            batch.facts.orphans.push(path);
+        }
+    }
+}
+
+fn moved(moves: &[Move], batch: &BatchClosed) -> bool {
+    let mut at = moves.iter().map(|m| m.at);
+    at.any(|at| batch.started_at <= at && at <= batch.ended_at)
 }
 
 /// The run of the human, then those its agents started.
@@ -247,16 +309,22 @@ impl Journals {
         after: Option<Timestamp>,
         asked_chars: usize,
     ) -> Vec<BatchClosed> {
-        let Some(record) = &self.state.record else {
-            return Vec::new();
-        };
-        let family = Family {
-            record,
+        let family = self.family(asked_chars);
+        family.map_or_else(Vec::new, |family| cut(&family, group, after))
+    }
+
+    fn moves(&self) -> Vec<Move> {
+        let family = self.family(0);
+        family.map_or_else(Vec::new, |family| moves(&family))
+    }
+
+    fn family(&self, asked_chars: usize) -> Option<Family<'_>> {
+        Some(Family {
+            record: self.state.record.as_ref()?,
             task: &self.task,
             runs: &self.runs,
             asked_chars,
-        };
-        cut(&family, group, after)
+        })
     }
 
     /// The requests of a batch already in the logbook, longer than it keeps them.
@@ -275,7 +343,8 @@ impl Journals {
 }
 
 /// At startup, before anything can launch or resume a run: the stop of the service ended the
-/// batches of the runs it cut.
+/// batches of the runs it cut. Without Git, everything waits for this one: [`close_forgotten`]
+/// writes, a moment later, those where only commands may have changed files.
 pub(crate) async fn close_interrupted(core: &Arc<Core>) {
     let core = Arc::clone(core);
     let closing = tokio::task::spawn_blocking(move || {
@@ -289,7 +358,7 @@ pub(crate) async fn close_interrupted(core: &Arc<Core>) {
             }
         }
         for (task, main) in mains {
-            close_late(&core, &task, &main);
+            close_late(&core, &task, &main, false);
         }
     });
     if let Err(e) = closing.await {
@@ -312,7 +381,7 @@ pub(crate) async fn close_forgotten(core: Arc<Core>) {
                 let until = runtime.read(|state| state.batches_until.get(main).copied());
                 let recent = ended.is_some_and(|at| now.duration_since(at) < LOOK_BACK);
                 if recent && until.is_none_or(|until| ended > Some(until)) {
-                    close_late(&core, task, main);
+                    close_late(&core, task, main, true);
                 }
             }
         }
@@ -322,8 +391,8 @@ pub(crate) async fn close_forgotten(core: Arc<Core>) {
     }
 }
 
-fn close_late(core: &Arc<Core>, task: &TaskId, main: &ExecutionId) {
-    let Some(batch) = close(core, task, main) else {
+fn close_late(core: &Arc<Core>, task: &TaskId, main: &ExecutionId, look: bool) {
+    let Some(batch) = close(core, task, main, look) else {
         return;
     };
     let ended = core

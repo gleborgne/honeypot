@@ -8,9 +8,11 @@ use crate::{DocumentKind, ExecutionId};
 
 mod cut;
 mod facts;
+mod marks;
 mod words;
 
 pub use cut::{Family, at_rest, cut};
+pub use marks::{FolderMark, Move, around, moves};
 pub use words::{Word, words};
 
 /// Longest request kept in a batch, in characters.

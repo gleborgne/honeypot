@@ -19,6 +19,7 @@ use crate::api::ChatDigest;
 use crate::batches::Batches;
 use crate::config::{Clock, SnapshotPolicy};
 use crate::file_count::FileCounts;
+use crate::folder_marks::FolderMarks;
 use crate::online::OnlineDesk;
 use crate::task_concierge::{Desks, Kept};
 
@@ -87,6 +88,7 @@ pub struct Core {
     pub(crate) desks: Desks,
     pub(crate) visit: Mutex<VisitStore>,
     pub(crate) files: FileCounts,
+    pub(crate) folder_marks: FolderMarks,
     pub(crate) batches: Batches,
     /// The texts the small jobs wrote for a screen.
     pub(crate) kept: Kept,

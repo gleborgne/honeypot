@@ -57,6 +57,17 @@ impl Repo {
         Ok(changes)
     }
 
+    /// Whether the content `rev` names (a commit, a tree) is still there: Git removes, weeks later,
+    /// what [`Repo::working_tree_id`] wrote.
+    pub fn holds_tree(&self, rev: &str) -> Result<bool> {
+        let git = self.git().args(["rev-parse", "--verify", "--quiet"]);
+        Ok(git
+            .arg(format!("{rev}^{{tree}}"))
+            .output()?
+            .status
+            .success())
+    }
+
     /// The commits HEAD has and `base` does not, `most` of them described. `base` is `None`
     /// when there was no commit yet.
     pub fn commits_since(&self, base: Option<&str>, most: usize) -> Result<CommitsSince> {

@@ -1,6 +1,6 @@
 use super::*;
-use crate::projection::test_util::envelopes;
 use crate::Actor;
+use crate::projection::test_util::envelopes;
 
 fn created() -> TaskEvent {
     TaskEvent::TaskCreated {

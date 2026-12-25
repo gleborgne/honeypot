@@ -14,6 +14,9 @@ use jiff::tz::TimeZone;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
+mod orphans;
+mod shell;
+
 const LEAD: &str = "name: lead\nharness: fake\ninstructions: You lead the work.\n";
 const CONCIERGE: &str =
     "name: concierge\nharness: fake\ntools:\n  allow: []\ninstructions: Write the digest.\n";
@@ -81,10 +84,14 @@ async fn start_with(env: &Env, concierge: bool, change: fn(&mut ServiceConfig)) 
 }
 
 async fn launch(service: &Running, task: &str) -> String {
+    launch_in(service, task, "worktree").await
+}
+
+async fn launch_in(service: &Running, task: &str, mode: &str) -> String {
     let run = service
         .post(
             &format!("/projects/{PROJECT}/tasks/{task}/executions"),
-            json!({ "orchestration": "team", "mode": "worktree" }),
+            json!({ "orchestration": "team", "mode": mode }),
         )
         .await;
     run["id"].as_str().unwrap().to_owned()

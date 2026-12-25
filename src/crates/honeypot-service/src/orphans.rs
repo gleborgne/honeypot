@@ -12,6 +12,7 @@ use honeypot_core::{AgentRef, ExecutionId, TaskId};
 use honeypot_engine::documents::{MAX_DOCUMENT_BYTES, describe, document_name};
 use honeypot_engine::{DocumentCaller, NewDocument, Published};
 use honeypot_git::Repo;
+use jiff::Timestamp;
 
 use crate::api::{document_texts, is_same_text, publish_as, unknown_task};
 use crate::core::{Core, lock};
@@ -29,11 +30,23 @@ struct Candidate {
     folder: PathBuf,
     file: PathBuf,
     by: AgentRef,
+    /// Its last change by an agent.
+    at: Timestamp,
 }
 
 /// The files to propose for `execution` and the runs below it, by their paths. Empty when the
 /// folders of the run are gone.
 pub(crate) fn find(core: &Core, task: &TaskId, execution: &ExecutionId) -> ApiResult<Vec<String>> {
+    let dated = find_dated(core, task, execution)?;
+    Ok(dated.into_iter().map(|(path, _)| path).collect())
+}
+
+/// Same as [`find`], with the time an agent last wrote each file.
+pub(crate) fn find_dated(
+    core: &Core,
+    task: &TaskId,
+    execution: &ExecutionId,
+) -> ApiResult<Vec<(String, Timestamp)>> {
     let candidates = candidates(core, task, execution)?;
     if candidates.is_empty() {
         return Ok(Vec::new());
@@ -71,7 +84,12 @@ pub(crate) fn find(core: &Core, task: &TaskId, execution: &ExecutionId) -> ApiRe
             })
         })
         .collect();
-    Ok(orphans(&written, &ignored))
+    let proposed = orphans(&written, &ignored);
+    let at = |path: &String| candidates.iter().find(|c| c.path == *path).map(|c| c.at);
+    let dated = proposed
+        .into_iter()
+        .filter_map(|path| at(&path).map(|at| (path, at)));
+    Ok(dated.collect())
 }
 
 /// Publishes a copy of `path` in the task, for the agent that wrote it. The file stays.
@@ -209,7 +227,7 @@ fn candidates(core: &Core, task: &TaskId, execution: &ExecutionId) -> ApiResult<
     written.sort_by(|(_, _, a), (_, _, b)| b.cmp(a));
     let mut found: BTreeMap<String, Candidate> = BTreeMap::new();
     let mut order = Vec::new();
-    for (path, by, _) in written {
+    for (path, by, at) in written {
         let Some((repo, folder, file, inside)) = locate(&roots, &path) else {
             continue;
         };
@@ -226,6 +244,7 @@ fn candidates(core: &Core, task: &TaskId, execution: &ExecutionId) -> ApiResult<
                 folder,
                 file,
                 by,
+                at,
             }
         });
     }
@@ -241,10 +260,7 @@ fn folders_of(state: &ExecutionState) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-fn markdown_of(
-    run: &ExecutionId,
-    state: &ExecutionState,
-) -> Vec<(String, AgentRef, jiff::Timestamp)> {
+fn markdown_of(run: &ExecutionId, state: &ExecutionState) -> Vec<(String, AgentRef, Timestamp)> {
     let written = state.work.written.values();
     written
         .filter(|w| is_markdown(&w.path))

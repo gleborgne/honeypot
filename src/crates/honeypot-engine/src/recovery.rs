@@ -1,8 +1,11 @@
 //! Recovery at service start: executions whose journal does not end with a final
 //! status were cut by a stop of the service. They become `Interrupted` (spec §3);
-//! resuming one is an explicit user action.
+//! resuming one is an explicit user action. In a finished one, an agent the human wrote to
+//! may have been at work: it failed, and the execution stays as it is.
 
-use honeypot_core::{ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, Projection};
+use honeypot_core::{
+    AgentRunStatus, ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, Projection,
+};
 use honeypot_store::{EventLog, TaskLayout};
 
 use crate::error::EngineError;
@@ -28,6 +31,13 @@ pub fn mark_interrupted(
         let (mut log, existing) = EventLog::<ExecutionEvent>::open(folder.run_events(&id))?;
         let state = ExecutionState::replay(&existing);
         if state.is_finished() || state.lifecycle == ExecutionStatus::Interrupted {
+            for (agent, track) in state.agents.iter().filter(|(_, a)| a.status.is_live()) {
+                log.append(ExecutionEvent::AgentStatusChanged {
+                    step: track.step.clone(),
+                    agent: agent.clone(),
+                    status: AgentRunStatus::Failed,
+                })?;
+            }
             continue;
         }
         log.append(ExecutionEvent::StatusChanged {
