@@ -8,11 +8,11 @@ use honeypot_core::roles::RoleModel;
 use crate::app::Shell;
 use crate::screens::menu_keys::MenuFocus;
 use crate::screens::pickers::{self, Menu};
-use honeypot_client::{ClientError, ClientResult, RolesView, ServiceClient};
+use honeypot_client::{ClientError, RolesView};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::roles::{RoleRow, RolesPage as Words, roles_page};
+use honeypot_view::roles::{Picked, RoleQueue, RoleRow, RolesPage as Words, roles_page};
 
 const PAGE_WIDTH: f32 = 960.;
 /// The name of the role, then its model; what is said of the choice takes the rest.
@@ -26,8 +26,9 @@ pub struct RolesPage {
     view: Option<RolesView>,
     /// The service is older: it has no roles.
     unknown: bool,
-    busy: bool,
-    /// The last choice is kept.
+    /// The choices made faster than they are kept.
+    queue: RoleQueue,
+    /// Every choice is kept.
     saved: bool,
     failed: Option<SharedString>,
     /// The keyboard in the list of each role.
@@ -39,7 +40,7 @@ impl RolesPage {
         Self {
             view: None,
             unknown: false,
-            busy: false,
+            queue: RoleQueue::default(),
             saved: false,
             failed: None,
             menus: TeamRole::ALL.map(|role| (role, MenuFocus::new(cx))),
@@ -54,16 +55,32 @@ impl RolesPage {
 
 pub fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     shell.roles.saved = false;
-    ask(
-        shell,
+    // What is on its way brings the roles too.
+    if !shell.roles.queue.read() {
+        return;
+    }
+    shell.roles.failed = None;
+    shell.call(
         window,
         cx,
-        |client| client.roles(),
-        |page, view| {
-            page.unknown = view.is_none();
-            page.view = view;
+        |client| Ok(client.roles()),
+        |shell, result, window, cx| {
+            let page = &mut shell.roles;
+            match result {
+                Ok(view) => {
+                    page.unknown = view.is_none();
+                    page.view = view;
+                }
+                Err(error) => page.failed = Some(refused(error)),
+            }
+            if let Some(picked) = page.queue.finished() {
+                page.failed = None;
+                send(shell, picked, window, cx);
+            }
+            cx.notify();
         },
     );
+    cx.notify();
 }
 
 fn choose(
@@ -76,53 +93,47 @@ fn choose(
     shell.open_menu = None;
     let button = shell.roles.menu(role).button.clone();
     window.focus(&button, cx);
-    ask(
-        shell,
-        window,
-        cx,
-        move |client| client.choose_role(role, model.as_ref()),
-        |page, view| {
-            page.view = Some(view);
-            page.saved = true;
-        },
-    );
-}
-
-/// One call at a time, off the UI thread. A refusal is said on the page.
-fn ask<T: Send + 'static>(
-    shell: &mut Shell,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-    job: impl FnOnce(&dyn ServiceClient) -> ClientResult<T> + Send + 'static,
-    done: impl FnOnce(&mut RolesPage, T) + 'static,
-) {
-    if shell.roles.busy {
-        return;
-    }
-    shell.roles.busy = true;
     shell.roles.saved = false;
     shell.roles.failed = None;
+    if let Some(picked) = shell.roles.queue.choose(role, model) {
+        send(shell, picked, window, cx);
+    }
+    cx.notify();
+}
+
+/// Off the UI thread, then the choice made meanwhile. A refusal stays on the page until the human
+/// chooses again.
+fn send(shell: &mut Shell, (role, model): Picked, window: &mut Window, cx: &mut Context<Shell>) {
     shell.call(
         window,
         cx,
-        move |client| Ok(job(client)),
-        move |shell, result, _, cx| {
+        move |client| Ok(client.choose_role(role, model.as_ref())),
+        |shell, result, window, cx| {
             let page = &mut shell.roles;
-            page.busy = false;
             match result {
-                Ok(value) => done(page, value),
-                Err(ClientError::Loading) => page.failed = Some(tr("ui.sent.no_reply")),
-                Err(error) => page.failed = Some(error.to_string().into()),
+                Ok(view) => page.view = Some(view),
+                Err(error) => page.failed = Some(refused(error)),
+            }
+            match page.queue.finished() {
+                Some(picked) => send(shell, picked, window, cx),
+                None => page.saved = page.failed.is_none(),
             }
             cx.notify();
         },
     );
-    cx.notify();
+}
+
+fn refused(error: ClientError) -> SharedString {
+    match error {
+        ClientError::Loading => tr("ui.sent.no_reply"),
+        error => error.to_string().into(),
+    }
 }
 
 pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
     let state = &shell.roles;
-    let words = state.view.as_ref().map(roles_page);
+    let shown = state.view.as_ref().map(|view| state.queue.shown(view));
+    let words = shown.as_ref().map(roles_page);
     let mut head = div()
         .flex()
         .flex_wrap()
@@ -153,7 +164,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
     let body = match &words {
         Some(words) => Some(table(shell, words, cx)),
         None if state.unknown => Some(muted(tr("ui.roles.unknown"))),
-        None => state.busy.then(|| muted(tr("ui.project.loading"))),
+        None => (state.queue.is_running()).then(|| muted(tr("ui.project.loading"))),
     };
     let page = div()
         .flex()

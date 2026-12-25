@@ -27,7 +27,7 @@ pub(super) fn down(
     card: &DownCard,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let key = Key::Down(card.agent.clone());
+    let key = Key::down(card);
     let mut choices = buttons();
     for (ix, choice) in card.choices.iter().enumerate() {
         choices = choices.child(choose(shell, run, card, (ix, choice), cx));
@@ -58,8 +58,9 @@ fn choose(
         Weight::Quiet => BtnKind::Ghost,
     };
     let id = SharedString::from(format!("team-choice-{}-{ix}", card.agent));
-    let key = Key::Down(card.agent.clone());
+    let key = Key::down(card);
     let (run, agent, wanted) = (run.clone(), card.agent.clone(), choice.choice);
+    let failure = card.request.clone();
     let (asked, pressed) = (key.clone(), id.clone());
     team_state::gesture(
         shell,
@@ -67,13 +68,15 @@ fn choose(
         (id, choice.label.clone(), kind),
         cx,
         move |this, window, cx| {
-            let (run, agent) = (run.clone(), agent.clone());
+            let (run, agent, failure) = (run.clone(), agent.clone(), failure.clone());
             team_state::ask(
                 this,
                 (asked.clone(), pressed.clone()),
                 window,
                 cx,
-                move |client, task| client.choose_for_agent(task, &run, &agent, wanted),
+                move |client, task| {
+                    client.choose_for_agent(task, &run, &agent, failure.as_ref(), wanted)
+                },
                 |shell, _, (), _, _| reload(shell),
             );
         },

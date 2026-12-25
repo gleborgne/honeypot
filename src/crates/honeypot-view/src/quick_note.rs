@@ -9,8 +9,9 @@ mod choice;
 mod setting;
 
 pub use choice::{
-    ChoiceWords, Created, Destination, Mode, ProjectRow, Shelf, Spot, any_open, created,
-    destination, opening_mode, opening_reader, project_rows, proposed, shelf_trouble, words,
+    ChoiceWords, Created, Destination, LostTask, Mode, ProjectRow, Shelf, Spot, any_open, created,
+    destination, lost_task, opening_mode, opening_reader, project_rows, proposed, shelf_trouble,
+    spot_to_keep, words,
 };
 pub use setting::{
     GlobalShortcut, KeyRegistry, Setting, SystemRefusal, Tone, refusal_text, setting,

@@ -26,6 +26,10 @@ pub struct TeamAnswer {
     /// The parts whose model the human changed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<PartModel>,
+    /// [`TeamProposal::document`], the plan the human read. Another one is refused
+    /// (`team_plan_changed`): two plans can have the same version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<String>,
     /// [`TeamProposal::version`]: refused (`team_plan_changed`) when the plan changed since.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<u32>,
@@ -51,6 +55,13 @@ pub enum WhichVersions {
         /// The two agents; `None`: the first two.
         between: Option<(String, String)>,
     },
+}
+
+impl WhichVersions {
+    /// The answer to `request` is about these versions.
+    pub fn is_settled_by(&self, request: &RequestId) -> bool {
+        matches!(self, Self::Request(asked) if asked == request)
+    }
 }
 
 fn unknown<T>() -> ClientResult<T> {
@@ -79,22 +90,31 @@ pub trait TeamClient {
         let _ = (task, execution);
         unknown()
     }
-    /// What becomes of an agent that failed: one of [`MemberDown::choices`]. Refused
-    /// (`agent_not_down`) when somebody chose already.
+    /// What becomes of an agent that failed: one of [`MemberDown::choices`]. `request`: the
+    /// [`MemberDown::request`] the human read. Refused (`agent_not_down`) when somebody chose
+    /// already, or when the agent failed again since.
     ///
     /// [`MemberDown::choices`]: honeypot_core::team_view::MemberDown::choices
+    /// [`MemberDown::request`]: honeypot_core::team_view::MemberDown::request
     fn choose_for_agent(
         &self,
         task: &TaskId,
         execution: &ExecutionId,
         agent: &str,
+        request: Option<&RequestId>,
         choice: TeamChoice,
     ) -> ClientResult<()> {
-        let _ = (task, execution, agent, choice);
+        let _ = (task, execution, agent, request, choice);
         unknown()
     }
-    fn restart_supervisor(&self, task: &TaskId, execution: &ExecutionId) -> ClientResult<()> {
-        let _ = (task, execution);
+    /// `request`: as in [`TeamClient::choose_for_agent`].
+    fn restart_supervisor(
+        &self,
+        task: &TaskId,
+        execution: &ExecutionId,
+        request: Option<&RequestId>,
+    ) -> ClientResult<()> {
+        let _ = (task, execution, request);
         unknown()
     }
     fn versions(&self, task: &TaskId, which: &WhichVersions) -> ClientResult<VersionsView> {

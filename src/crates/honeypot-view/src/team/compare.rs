@@ -1,5 +1,7 @@
 //! Two versions of a file side by side, and what the human can do of them.
 
+use std::sync::Arc;
+
 use honeypot_client::WhichVersions;
 use honeypot_core::team_view::{TeamMember, TeamView, VersionAction, VersionSide, VersionsView};
 use honeypot_core::{RequestId, VersionChoice};
@@ -29,7 +31,10 @@ pub struct Side {
     pub title: String,
     /// What its author said it did.
     pub said: Option<String>,
-    pub lines: Vec<CodeLine>,
+    /// Shared: a file may be long, and the screen draws often.
+    pub lines: Arc<[CodeLine]>,
+    /// The place of the widest line. `None`: no line.
+    pub widest: Option<usize>,
     /// Why there is no text, or not all of it.
     pub note: Option<String>,
     /// The versions of the other agents that change the file, to read in its place.
@@ -88,8 +93,56 @@ pub struct Unite {
     pub on_phone: String,
 }
 
-/// `view`: the team, to say who still works. `opened`: the human opened the marked file.
+/// Two versions as the service sent them, with their lines worked out: once, off the UI thread.
+/// What the screen says of them is cheap to ask again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadVersions {
+    versions: VersionsView,
+    lines: [Lines; 2],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Lines {
+    all: Arc<[CodeLine]>,
+    widest: Option<usize>,
+}
+
+impl ReadVersions {
+    pub fn new(versions: VersionsView) -> Self {
+        Self {
+            lines: [lines_of(&versions.left), lines_of(&versions.right)],
+            versions,
+        }
+    }
+
+    /// The request these versions wait for. `None`: they are only read.
+    pub fn request(&self) -> Option<&RequestId> {
+        self.versions.request.as_ref()
+    }
+
+    /// [`Comparison::title`] alone.
+    pub fn title(&self) -> String {
+        self.comparison(None, false).title
+    }
+
+    /// `view`: the team, to say who still works. `opened`: the human opened the marked file.
+    pub fn comparison(&self, view: Option<&TeamView>, opened: bool) -> Comparison {
+        told(&self.versions, self.lines.clone(), view, opened)
+    }
+}
+
+/// [`ReadVersions::comparison`], for who asks once.
 pub fn comparison(versions: &VersionsView, view: Option<&TeamView>, opened: bool) -> Comparison {
+    let lines = [lines_of(&versions.left), lines_of(&versions.right)];
+    told(versions, lines, view, opened)
+}
+
+fn told(
+    versions: &VersionsView,
+    [left_lines, right_lines]: [Lines; 2],
+    view: Option<&TeamView>,
+    opened: bool,
+) -> Comparison {
     let names = [&versions.left, &versions.right].map(author);
     let settle = settle(versions, &names, opened);
     let [left, right] = names.clone();
@@ -104,8 +157,18 @@ pub fn comparison(versions: &VersionsView, view: Option<&TeamView>, opened: bool
             None => tr("ui.team.compare.detail"),
         },
         read_only: (settle.is_none()).then(|| read_only(versions, &names, view)),
-        left: side(&versions.left, names[0].as_deref(), left_instead),
-        right: side(&versions.right, names[1].as_deref(), right_instead),
+        left: side(
+            &versions.left,
+            left_lines,
+            names[0].as_deref(),
+            left_instead,
+        ),
+        right: side(
+            &versions.right,
+            right_lines,
+            names[1].as_deref(),
+            right_instead,
+        ),
         settle,
     }
 }
@@ -148,23 +211,39 @@ fn instead(versions: &VersionsView, view: Option<&TeamView>) -> [Vec<Instead>; 2
     ]
 }
 
-fn side(side: &VersionSide, author: Option<&str>, instead: Vec<Instead>) -> Side {
-    let added = |line: u32| side.added.iter().any(|r| (r.from..=r.to).contains(&line));
+/// The lines and the ranges are walked together: a long file has many of both.
+fn lines_of(side: &VersionSide) -> Lines {
+    let mut added: Vec<(u32, u32)> = side.added.iter().map(|r| (r.from, r.to)).collect();
+    added.sort_unstable();
+    let mut added = added.into_iter().peekable();
+    let mut is_added = |line: u32| {
+        while added.next_if(|(_, to)| *to < line).is_some() {}
+        added.peek().is_some_and(|(from, _)| *from <= line)
+    };
     let lines = side.text.as_deref().unwrap_or_default().lines();
     let lines: Vec<CodeLine> = (1u32..)
         .zip(lines)
         .map(|(number, text)| CodeLine {
             text: text.to_owned(),
-            added: added(number),
+            added: is_added(number),
         })
         .collect();
+    let widest = lines.iter().enumerate();
+    let widest = widest.max_by_key(|(_, line)| line.text.chars().count());
+    Lines {
+        widest: widest.map(|(ix, _)| ix),
+        all: lines.into(),
+    }
+}
+
+fn side(side: &VersionSide, lines: Lines, author: Option<&str>, instead: Vec<Instead>) -> Side {
     let note = if side.binary {
         Some("ui.team.compare.binary")
     } else if side.text.is_none() {
         Some("ui.team.compare.missing")
     } else if side.cut {
         Some("ui.team.compare.cut")
-    } else if lines.is_empty() {
+    } else if lines.all.is_empty() {
         Some("ui.team.compare.empty")
     } else {
         None
@@ -177,7 +256,8 @@ fn side(side: &VersionSide, author: Option<&str>, instead: Vec<Instead>) -> Side
         said: (side.said.as_deref().map(str::trim))
             .filter(|said| !said.is_empty())
             .map(str::to_owned),
-        lines,
+        lines: lines.all,
+        widest: lines.widest,
         note: note.map(tr),
         instead,
     }

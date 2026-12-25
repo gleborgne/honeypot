@@ -69,16 +69,20 @@ impl TeamClient for CachedClient {
         task: &TaskId,
         execution: &ExecutionId,
         agent: &str,
+        request: Option<&RequestId>,
         choice: TeamChoice,
     ) -> ClientResult<()> {
-        self.wrote(
-            self.inner()
-                .choose_for_agent(task, execution, agent, choice),
-        )
+        let inner = self.inner();
+        self.wrote(inner.choose_for_agent(task, execution, agent, request, choice))
     }
 
-    fn restart_supervisor(&self, task: &TaskId, execution: &ExecutionId) -> ClientResult<()> {
-        self.wrote(self.inner().restart_supervisor(task, execution))
+    fn restart_supervisor(
+        &self,
+        task: &TaskId,
+        execution: &ExecutionId,
+        request: Option<&RequestId>,
+    ) -> ClientResult<()> {
+        self.wrote(self.inner().restart_supervisor(task, execution, request))
     }
 
     fn versions(&self, task: &TaskId, which: &WhichVersions) -> ClientResult<VersionsView> {

@@ -15,11 +15,17 @@ mod names;
 mod offer;
 mod phone;
 mod shared;
+mod steer;
 mod timeline;
 mod versions;
 
-pub use asked::{TeamAsk, offer_sentence, offered, team_ask, team_sentence};
-pub use compare::{CodeLine, Comparison, Instead, Keep, Say, Settle, Side, Unite, comparison};
+pub use asked::{
+    Leads, TeamAsk, is_offered_beside, offer_notes_stay, offer_sentence, offered, team_ask,
+    team_sentence, what_leads,
+};
+pub use compare::{
+    CodeLine, Comparison, Instead, Keep, ReadVersions, Say, Settle, Side, Unite, comparison,
+};
 pub use down::{Choice, DownCard, Weight, down_cards};
 pub use hand_back::{HandBackCard, HandBackLine, hand_backs};
 pub use head::{TeamHead, offer_head, team_head};
@@ -27,6 +33,7 @@ pub use names::{names_list, short_model};
 pub use offer::{ModelChoice, Offer, OfferPart, Picks, answer, model_choices, offer};
 pub use phone::{AgentCard, AgentGroup, AgentState, team_groups};
 pub use shared::{Compare, SharedCard, shared_cards};
+pub use steer::{Steer, steer};
 pub use timeline::{HourMark, Lane, LaneKind, MIN_SEGMENT, NOW_AT, Segment, Timeline, timeline};
 pub use versions::{VersionsAsked, VersionsCard, versions_asked, versions_card};
 

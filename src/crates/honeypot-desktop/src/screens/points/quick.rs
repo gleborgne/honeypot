@@ -174,6 +174,9 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let (task, project) = (card.id.clone(), project_of(card));
     let of = task.clone();
     shell.points.busy = true;
+    if let Some(note) = shell.points.note.as_mut() {
+        note.field.leaves();
+    }
     description::spawn_on(
         Arc::clone(&shell.store.at(&task).client),
         window,
@@ -189,7 +192,7 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 }
                 Err(error) => {
                     if let Some(note) = shell.points.note.as_mut() {
-                        note.field.error = Some(error);
+                        note.field.comes_back(Some(error), window, cx);
                     }
                 }
             }
@@ -297,9 +300,12 @@ fn head(form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
             IconBtnKind::Ghost,
         )
         .on_click(cx.listener(|shell, _, window, cx| {
-            let pick = pick::open(window, cx);
-            if let Some(note) = shell.points.note.as_mut() {
-                note.pick = Some(pick);
+            let written = |note: &Note| !note.field.is_sending();
+            if shell.points.note.as_ref().is_some_and(written) {
+                let pick = pick::open(window, cx);
+                if let Some(note) = shell.points.note.as_mut() {
+                    note.pick = Some(pick);
+                }
             }
             cx.notify();
         }))
@@ -352,7 +358,8 @@ fn tools(form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
                 )
                 .child(form.remove_place.clone())
                 .on_click(cx.listener(|shell, _, window, cx| {
-                    if let Some(note) = shell.points.note.as_mut() {
+                    let note = shell.points.note.as_mut();
+                    if let Some(note) = note.filter(|note| !note.field.is_sending()) {
                         note.place = None;
                         note.field.focus(window, cx);
                     }
@@ -373,18 +380,14 @@ fn tools(form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
         .gap_1()
         .children(place)
         .child(div().flex_1())
-        .child(Field::paperclip(
-            "point-picture",
-            &form.picture,
-            receive,
-            cx,
-        ))
+        .child(note.field.clip("point-picture", &form.picture, receive, cx))
         .child(note.field.microphone("point-dictate", cx))
         .child(larger)
 }
 
 fn foot(shell: &Shell, form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
-    let choice = keep_choice(form, cx, |shell: &mut Shell, keep, window, cx| {
+    let sending = note.field.is_sending();
+    let choice = keep_choice(form, sending, cx, |shell: &mut Shell, keep, window, cx| {
         if let Some(note) = shell.points.note.as_mut() {
             note.keep = keep;
             note.field.focus(window, cx);
@@ -415,9 +418,11 @@ fn foot(shell: &Shell, form: &NoteForm, note: &Note, cx: &mut Context<Shell>) ->
         .child(row::meta(form.foot.clone()).flex_initial())
 }
 
-/// "Share with the task" or "Keep for myself". The choice is proposed again next time.
+/// "Share with the task" or "Keep for myself". The choice is proposed again next time. `sending`:
+/// the note left with the choice shown.
 pub(super) fn keep_choice<V: 'static>(
     form: &NoteForm,
+    sending: bool,
     cx: &mut Context<V>,
     on_pick: impl Fn(&mut V, For, &mut Window, &mut Context<V>) + Clone + 'static,
 ) -> Div {
@@ -436,6 +441,9 @@ pub(super) fn keep_choice<V: 'static>(
         &choices,
         cx,
         move |view, keep, window, cx| {
+            if sending {
+                return;
+            }
             prefs::set_note_private(keep == For::Me);
             on_pick(view, keep, window, cx);
         },

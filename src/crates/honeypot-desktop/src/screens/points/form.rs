@@ -177,6 +177,9 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     };
     shell.points.busy = true;
+    if let Some(form) = shell.points.form.as_mut() {
+        form.field.leaves();
+    }
     let of = task.clone();
     let before = match &subject {
         Subject::Shared(of) => Some(of.1.clone()),
@@ -224,7 +227,7 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 }
                 Err(error) => {
                     if let Some(form) = shell.points.form.as_mut() {
-                        form.field.error = Some(error);
+                        form.field.comes_back(Some(error), window, cx);
                     }
                 }
             }
@@ -297,7 +300,7 @@ pub fn render(
         }),
     );
     let clip = (words.picture.as_ref())
-        .map(|words| Field::paperclip("point-form-picture", words, receive, cx));
+        .map(|words| (form.field).clip("point-form-picture", words, receive, cx));
     let microphone = form.field.microphone("point-form-dictate", cx);
     let foot = div()
         .text_size(theme::text_meta())

@@ -1,15 +1,15 @@
 //! What is being written, on the disk: the words are there again after the app was closed, even
-//! with the window open. The pictures and a project picked by hand last as long as the app.
+//! with the window open, with what they were to become. The pictures last as long as the app.
 
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use honeypot_core::TaskId;
+use honeypot_core::{MachineId, ProjectId, TaskId};
 
 use super::{Draft, NoteWindow};
-use crate::prefs::{self, NoteDraft};
+use crate::prefs::{self, KeptSpot, NoteDraft};
 use honeypot_view::points::For;
-use honeypot_view::quick_note::Mode;
+use honeypot_view::quick_note::{Mode, Spot};
 
 /// Between two writings while the human types.
 const PACE: Duration = Duration::from_secs(1);
@@ -26,30 +26,71 @@ pub(super) fn last_run() -> Option<Draft> {
             true => For::Me,
             false => For::Task,
         },
-        spot: None,
+        spot: kept.spot.map(|spot| Spot {
+            machine: spot.machine.map(MachineId::from),
+            project: spot.project.map(ProjectId::from),
+        }),
         text: kept.text,
         pictures: Vec::new(),
     })
 }
 
-/// Keeps the words of `draft`, or forgets them once they were sent.
-pub(super) fn write(draft: Option<&Draft>) {
-    let words = draft.filter(|draft| !draft.text.trim().is_empty());
-    prefs::set_note_draft(words.map(|draft| NoteDraft {
-        text: draft.text.clone(),
-        new_task: draft.mode == Mode::Task,
-        task: draft.task.as_ref().map(ToString::to_string),
-        private: draft.keep == For::Me,
-    }));
-}
-
 impl NoteWindow {
-    /// Called often: writes only what changed.
-    pub(super) fn keep_words(&mut self, cx: &App) {
+    /// `None`: nothing is written, or it was sent.
+    fn words_to_keep(&self, cx: &App) -> Option<NoteDraft> {
+        let text = self.field.input.read(cx).value().to_string();
+        let written = self.done.is_none() && !text.trim().is_empty();
+        written.then(|| NoteDraft {
+            text,
+            new_task: self.mode == Mode::Task,
+            task: self.task.as_ref().map(ToString::to_string),
+            private: self.keep == For::Me,
+            spot: self.spot_to_keep().map(|spot| KeptSpot {
+                machine: spot.machine.map(|id| id.to_string()),
+                project: spot.project.map(|id| id.to_string()),
+            }),
+        })
+    }
+
+    /// Called often: writes only what changed, off the UI thread, and again what was refused.
+    pub(super) fn keep_words(&mut self, cx: &mut Context<Self>) {
         if self.kept_at.elapsed() < PACE {
             return;
         }
         self.kept_at = Instant::now();
-        write(self.unsent(cx).as_ref());
+        if !prefs::set_note_draft(self.words_to_keep(cx)) {
+            self.say_unsaved(false, cx);
+            return;
+        }
+        if self.writing {
+            return;
+        }
+        self.writing = true;
+        let running = cx.background_executor().spawn(async { prefs::flush() });
+        cx.spawn(async move |this, cx| {
+            let result = running.await;
+            let _ = this.update(cx, |this, cx| {
+                this.writing = false;
+                this.say_unsaved(result.is_err(), cx);
+            });
+        })
+        .detach();
+    }
+
+    fn say_unsaved(&mut self, unsaved: bool, cx: &mut Context<Self>) {
+        if self.unsaved != unsaved {
+            self.unsaved = unsaved;
+            cx.notify();
+        }
+    }
+
+    /// The window closes. `false`: the words are not on the disk and nobody was told.
+    pub(super) fn keep_now(&mut self, cx: &mut Context<Self>) -> bool {
+        let words = self.words_to_keep(cx);
+        let any = words.is_some();
+        prefs::set_note_draft(words);
+        let told = self.unsaved;
+        self.say_unsaved(prefs::flush().is_err() && any, cx);
+        told || !self.unsaved
     }
 }

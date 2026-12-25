@@ -35,6 +35,8 @@ pub struct Field {
     /// Pictures added here.
     files: Vec<Added>,
     pub error: Option<SharedString>,
+    /// The words are on their way: they stay as they were sent, until the answer.
+    sending: bool,
 }
 
 /// A picture added to the words.
@@ -120,7 +122,25 @@ impl Field {
             kept,
             files: Vec::new(),
             error: None,
+            sending: false,
         }
+    }
+
+    pub fn is_sending(&self) -> bool {
+        self.sending
+    }
+
+    /// The words leave: nothing is added to them or taken from them, it would be lost.
+    pub fn leaves(&mut self) {
+        self.sending = true;
+        self.error = None;
+    }
+
+    /// They were not taken: they can be written again.
+    pub fn comes_back(&mut self, why: Option<SharedString>, window: &mut Window, cx: &mut App) {
+        self.sending = false;
+        self.error = why;
+        self.focus(window, cx);
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -155,6 +175,9 @@ impl Field {
 
     /// Pictures pasted, dropped or picked. The other files have nothing to do in a point.
     pub fn receive(&mut self, files: Vec<Incoming>) {
+        if self.sending {
+            return;
+        }
         self.error = None;
         for file in files {
             let taken: Vec<String> = self.files.iter().map(|f| f.name.clone()).collect();
@@ -182,6 +205,9 @@ impl Field {
     }
 
     fn remove(&mut self, file: &str) {
+        if self.sending {
+            return;
+        }
         self.kept.retain(|kept| kept != file);
         self.files.retain(|added| added.name != file);
     }
@@ -199,7 +225,26 @@ impl Field {
         )
     }
 
+    /// The same, off while the words are on their way.
+    pub fn clip(
+        &self,
+        id: &'static str,
+        words: &PictureWords,
+        receive: Receive,
+        cx: &mut Context<Shell>,
+    ) -> Stateful<Div> {
+        if self.sending {
+            let add = words.add.clone();
+            return disabled(icon_button(id, AppIcon::Attach, add, IconBtnKind::Ghost));
+        }
+        Self::paperclip(id, words, receive, cx)
+    }
+
     pub fn microphone(&self, id: &'static str, cx: &mut Context<Shell>) -> Stateful<Div> {
+        if self.sending {
+            let start = tr("ui.dictation.start");
+            return disabled(icon_button(id, AppIcon::Mic, start, IconBtnKind::Ghost));
+        }
         dictation::button(id, self.input.clone(), cx)
     }
 
@@ -208,7 +253,17 @@ impl Field {
         Textarea::new(&self.input)
             .appearance(false)
             .bordered(false)
+            .disabled(self.sending)
             .aria_label(SharedString::from(label.to_owned()))
+    }
+
+    /// The frame around the editor, weaker while the words are on their way: the editor fades them.
+    pub fn frame_now(&self) -> Div {
+        let frame = Self::frame();
+        if self.sending {
+            return frame.border_color(c(theme::BORDER));
+        }
+        frame
     }
 
     /// The frame around the editor.
@@ -247,25 +302,26 @@ impl Field {
             let name = trf("ui.points.picture", &[("n", n.to_string())]);
             let gone = file.to_owned();
             let remove = format!("{} ({name})", words.remove);
-            description::file_chip(
+            let remove = icon_button(
+                SharedString::from(format!("point-picture-remove-{n}")),
+                AppIcon::Close,
+                remove,
+                IconBtnKind::Ghost,
+            );
+            let chip = description::file_chip(
                 SharedString::from(format!("point-picture-{n}")),
                 &name,
                 image,
-            )
-            .child(
-                icon_button(
-                    SharedString::from(format!("point-picture-remove-{n}")),
-                    AppIcon::Close,
-                    remove,
-                    IconBtnKind::Ghost,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    if let Some(field) = find(view) {
-                        field.remove(&gone);
-                    }
-                    cx.notify();
-                })),
-            )
+            );
+            if self.sending {
+                return chip.child(disabled(remove));
+            }
+            chip.child(remove.on_click(cx.listener(move |view, _, _, cx| {
+                if let Some(field) = find(view) {
+                    field.remove(&gone);
+                }
+                cx.notify();
+            })))
         };
         let kept = (self.kept.iter()).map(|file| (file.as_str(), seen.get(file).cloned()));
         let added = (self.files.iter()).map(|added| (added.name.as_str(), added.preview.clone()));
@@ -304,7 +360,7 @@ impl Field {
             .w_full()
             .min_w_0()
             .child(
-                Self::frame()
+                self.frame_now()
                     .on_drop(
                         cx.listener(move |shell, paths: &ExternalPaths, window, cx| {
                             cx.stop_propagation();

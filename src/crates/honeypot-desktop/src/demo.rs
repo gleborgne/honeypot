@@ -300,6 +300,7 @@ const OWN: &[(&str, &str)] = &[
     ("points-note-quick", "thread"),
     // The team of a task, from the offer to the end.
     ("team-proposal", "thread"),
+    ("team-proposal-idle", "thread"),
     ("team", "thread"),
     ("team-three", "thread"),
     ("team-failed", "thread"),

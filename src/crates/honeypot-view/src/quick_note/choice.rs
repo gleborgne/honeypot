@@ -4,7 +4,7 @@ use honeypot_client::Links;
 use honeypot_client::api::NO_PROJECT;
 use honeypot_client::board::BoardTask;
 use honeypot_client::link::LinkView;
-use honeypot_core::{MachineId, ProjectId};
+use honeypot_core::{MachineId, ProjectId, TaskId};
 use honeypot_i18n::{tr, trf};
 use jiff::Timestamp;
 
@@ -47,6 +47,29 @@ pub fn opening_reader(draft: Option<For>, last_private: bool) -> For {
     draft.unwrap_or(match last_private {
         true => For::Me,
         false => For::Task,
+    })
+}
+
+/// The task of a note cannot take it any more. It is never replaced by another one without a word:
+/// the human chooses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LostTask {
+    /// In place of its name: "Choose a task".
+    pub ask: String,
+    pub why: String,
+}
+
+/// `None`: the task is open, or the tasks are not read yet.
+pub fn lost_task(tasks: &[BoardTask], task: Option<&TaskId>) -> Option<LostTask> {
+    let task = task.filter(|_| !tasks.is_empty())?;
+    let why = match tasks.iter().find(|one| one.id == *task) {
+        Some(one) if one.closed_at.is_none() => return None,
+        Some(_) => "ui.quick_note.lost.closed",
+        None => "ui.quick_note.lost.missing",
+    };
+    Some(LostTask {
+        ask: tr("ui.quick_note.lost.ask"),
+        why: tr(why),
     })
 }
 
@@ -95,11 +118,25 @@ pub fn shelf_trouble(view: &LinkView, now: Timestamp) -> Option<String> {
     }
 }
 
-/// The project proposed: the one picked by hand, else the main one of the task shown on the side
+/// The project kept with the words of a new task: the one picked by hand, else the one on screen,
+/// which could be another one at the next start. `task_known`: the task it comes from was read, or
+/// there is none. `None`: nothing is known yet, it is proposed again.
+pub fn spot_to_keep(
+    picked: Option<&Spot>,
+    on_screen: &Spot,
+    shelves: &[Shelf],
+    task_known: bool,
+) -> Option<Spot> {
+    let read = task_known && shelves.iter().any(|s| !s.projects.is_empty());
+    picked.or(read.then_some(on_screen)).cloned()
+}
+
+/// The project proposed: the one picked by hand, even when it is not there ([`destination`] says
+/// it: a note never goes elsewhere without a word), else the main one of the task shown on the side
 /// of the points, else the only one there is.
 pub fn proposed(picked: Option<&Spot>, shown: Option<Spot>, shelves: &[Shelf]) -> Spot {
     let there = |spot: &Spot| spot.project.is_none() || shelves.iter().any(|s| s.has(spot));
-    if let Some(spot) = picked.filter(|spot| there(spot)) {
+    if let Some(spot) = picked {
         return spot.clone();
     }
     if let Some(spot) = shown {
@@ -135,9 +172,11 @@ pub struct Destination {
     /// The other machine it is on.
     pub machine: Option<String>,
     pub project: bool,
+    /// The project chosen is not there: another one is to be chosen.
+    pub gone: bool,
     /// There is a list to open.
     pub pickable: bool,
-    /// "Office PC · Not answering": nothing can be made there now.
+    /// "Office PC · Not answering", or the project is gone: nothing can be made there now.
     pub trouble: Option<String>,
 }
 
@@ -151,17 +190,23 @@ pub fn destination(spot: &Spot, shelves: &[Shelf]) -> Destination {
             .next()
     });
     let away = shelf.filter(|s| s.machine.is_some());
+    let gone = spot.project.is_some() && found.is_none();
+    let silent = away.and_then(|s| {
+        let why = s.trouble.as_ref()?;
+        Some(format!("{} · {why}", s.name))
+    });
     Destination {
-        name: found
-            .cloned()
-            .unwrap_or_else(|| tr("ui.quick_note.no_project")),
+        name: found.cloned().unwrap_or_else(|| {
+            tr(match gone {
+                true => "ui.quick_note.project.gone",
+                false => "ui.quick_note.no_project",
+            })
+        }),
         machine: away.map(|s| s.name.clone()),
         project: found.is_some(),
-        pickable: shelves.iter().any(|s| !s.projects.is_empty()),
-        trouble: away.and_then(|s| {
-            let why = s.trouble.as_ref()?;
-            Some(format!("{} · {why}", s.name))
-        }),
+        gone,
+        pickable: gone || shelves.iter().any(|s| !s.projects.is_empty()),
+        trouble: silent.or_else(|| gone.then(|| tr("ui.quick_note.project.gone.why"))),
     }
 }
 
@@ -248,6 +293,8 @@ pub struct ChoiceWords {
     pub no_task: String,
     /// Nothing matches the search.
     pub no_match: String,
+    /// The words could not be written on the disk.
+    pub unsaved: String,
 }
 
 pub fn words() -> ChoiceWords {
@@ -265,6 +312,7 @@ pub fn words() -> ChoiceWords {
         foot: tr("ui.quick_note.task.foot"),
         no_task: tr("ui.quick_note.no_task"),
         no_match: tr("ui.quick_note.project.none"),
+        unsaved: tr("ui.quick_note.unsaved"),
     }
 }
 

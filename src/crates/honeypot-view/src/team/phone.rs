@@ -77,6 +77,12 @@ pub fn team_groups(view: &TeamView) -> Vec<AgentGroup> {
         .collect()
 }
 
+/// It does something now, as its row in the timeline says. One that waits for another agent, a
+/// permission or a quota is alive, and not at work.
+pub(super) fn is_at_work(member: &TeamMember) -> bool {
+    member.status.is_live() && state(member) == AgentState::Works
+}
+
 /// One that did not start yet waits.
 fn state(member: &TeamMember) -> AgentState {
     match member.spans.last().map(|span| &span.state) {

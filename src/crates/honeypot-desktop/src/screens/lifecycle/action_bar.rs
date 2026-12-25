@@ -13,6 +13,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::pull_request;
+use honeypot_view::team::Leads;
 use honeypot_view::viewmodel::{self, PrimaryAction};
 
 /// Where the actions are shown.
@@ -20,9 +21,8 @@ use honeypot_view::viewmodel::{self, PrimaryAction};
 pub enum BarLook {
     /// The technical page: with their labels, and the tools that open the worktree.
     Page,
-    /// The head of the task: icons in squares. `asks`: nothing goes on without an answer of the
-    /// human; the dark button is then on what is asked, not here.
-    Head { asks: bool },
+    /// The head of the task: icons in squares. `leads`: what has the dark button of the page.
+    Head { leads: Leads },
 }
 
 /// Side of the squares in the head of a task.
@@ -98,11 +98,14 @@ pub fn action_bar(
 ) -> Div {
     let status = exec.status;
     let compact = look != BarLook::Page;
-    let asks = look == BarLook::Head { asks: true };
-    let main = if asks {
-        BtnKind::Secondary
-    } else {
-        BtnKind::Primary
+    let (asks, main) = match look {
+        BarLook::Page | BarLook::Head { leads: Leads::Head } => (false, BtnKind::Primary),
+        BarLook::Head {
+            leads: Leads::Offer,
+        } => (false, BtnKind::Secondary),
+        BarLook::Head {
+            leads: Leads::Asked,
+        } => (true, BtnKind::Secondary),
     };
     let sized = |b: Stateful<Div>| if compact { b.h(px(SQUARE)) } else { b };
     let mut bar = div().flex().flex_wrap().items_center().gap_2();

@@ -199,6 +199,7 @@ pub fn answer(proposal: &TeamProposal, picks: &Picks, start: bool) -> TeamAnswer
     TeamAnswer {
         start,
         parts: changed.collect(),
+        document: Some(proposal.document.clone()),
         version: Some(proposal.version),
     }
 }

@@ -39,6 +39,15 @@ fn versions_query(which: &WhichVersions) -> String {
     }
 }
 
+/// `request`: the failure the human read, when the service names it.
+fn about(execution: &ExecutionId, request: Option<&RequestId>) -> Value {
+    let mut body = json!({ "execution": execution });
+    if let Some(request) = request {
+        body["request"] = json!(request);
+    }
+    body
+}
+
 #[derive(Deserialize)]
 struct Started {
     execution: ExecutionId,
@@ -84,21 +93,24 @@ impl TeamClient for HttpClient {
         task: &TaskId,
         execution: &ExecutionId,
         agent: &str,
+        request: Option<&RequestId>,
         choice: TeamChoice,
     ) -> ClientResult<()> {
         let path = of_task(task, &format!("team/{}", segment(agent)));
-        let body = json!({ "action": choice, "execution": execution });
+        let mut body = about(execution, request);
+        body["action"] = json!(choice);
         self.send(Method::POST, &path, Some(&body))?;
         Ok(())
     }
 
-    fn restart_supervisor(&self, task: &TaskId, execution: &ExecutionId) -> ClientResult<()> {
+    fn restart_supervisor(
+        &self,
+        task: &TaskId,
+        execution: &ExecutionId,
+        request: Option<&RequestId>,
+    ) -> ClientResult<()> {
         let path = of_task(task, "team/supervisor/restart");
-        self.send(
-            Method::POST,
-            &path,
-            Some(&json!({ "execution": execution })),
-        )?;
+        self.send(Method::POST, &path, Some(&about(execution, request)))?;
         Ok(())
     }
 

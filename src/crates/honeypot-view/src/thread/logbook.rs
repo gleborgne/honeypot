@@ -462,14 +462,17 @@ fn name_files(facts: &mut Vec<BatchFact>, paths: &[String]) {
 }
 
 /// The place of the task that holds a file an agent named, and its path there. `None`: out of
-/// the task, or in several places without a sign of which one.
+/// the task, or in several places without a sign of which one: the first one could be the file of
+/// another repository.
 pub fn file_in(places: &[TaskPlace], path: &str) -> Option<(String, String)> {
     let within = |place: &TaskPlace| {
         let inside = relative_to(path, &place.path);
         let known = inside != relative_to(path, "");
         known.then(|| (place.id.clone(), inside))
     };
-    if let Some(found) = places.iter().find_map(within) {
+    // A copy may be inside the folder of the project: the closest folder is the one.
+    let found = places.iter().filter_map(within);
+    if let Some(found) = found.min_by_key(|(_, inside)| inside.len()) {
         return Some(found);
     }
     let path = relative_to(path, "");
@@ -482,7 +485,10 @@ pub fn file_in(places: &[TaskPlace], path: &str) -> Option<(String, String)> {
     };
     let place = match places {
         [alone] => Some(alone),
-        _ => places.iter().find(changed),
+        _ => {
+            let mut changed = places.iter().filter(changed);
+            changed.next().filter(|_| changed.next().is_none())
+        }
     };
     place.map(|place| (place.id.clone(), path))
 }

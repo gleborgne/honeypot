@@ -49,6 +49,8 @@ impl NoteWindow {
             "quick-note-projects",
             "quick-note-machines",
             "quick-note-machine-away",
+            "quick-note-project-gone",
+            "quick-note-sending",
             "quick-note-created",
             "quick-note-missing",
         ]
@@ -76,6 +78,18 @@ impl NoteWindow {
                     machine: Some(MachineId::from("demo-macbook")),
                     project: Some(ProjectId::from("site-web")),
                 });
+            }
+            "quick-note-project-gone" => {
+                self.spot = Some(Spot {
+                    machine: None,
+                    project: Some(ProjectId::from("gone")),
+                });
+            }
+            "quick-note-task-gone" => self.task = Some("gone".into()),
+            "quick-note-unsaved" => crate::prefs::write_nowhere(),
+            "quick-note-sending" => {
+                self.busy = true;
+                self.field.leaves();
             }
             "quick-note-failed" => {
                 let away =

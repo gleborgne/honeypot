@@ -4,7 +4,11 @@ import type { TeamPartView } from "./TeamPartView";
 
 export type TeamOfferView = { 
 /**
- * The version of the plan it is about, sent back with [`AnswerTeamBody`].
+ * The name of the plan it is about, sent back with [`AnswerTeamBody`].
+ */
+document: string, 
+/**
+ * The version of that plan, sent back too.
  */
 version: number, 
 /**

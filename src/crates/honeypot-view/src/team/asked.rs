@@ -6,6 +6,7 @@
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_core::ExecutionStatus;
+use honeypot_core::team_view::TeamProposal;
 use honeypot_i18n::{supported_locales, tr, translate_in, trf, trn};
 
 /// What a team asks the human.
@@ -43,6 +44,51 @@ impl TeamAsk {
 pub fn offered(task: &BoardTask) -> Option<u32> {
     let waits = task.status == Some(ExecutionStatus::WaitingReview);
     task.glance.team_offered.filter(|_| waits)
+}
+
+/// The offer is a card of the usual page of this task: nothing runs there and nothing waits for the
+/// human, so the plan is not reviewed any more, and only its page says it can be shared out.
+/// `proposal`: what the service offers now.
+pub fn is_offered_beside(task: &BoardTask, proposal: Option<&TeamProposal>) -> bool {
+    let idle = matches!(
+        task.status,
+        Some(
+            ExecutionStatus::Succeeded
+                | ExecutionStatus::Failed
+                | ExecutionStatus::Cancelled
+                | ExecutionStatus::Interrupted
+        )
+    );
+    proposal.is_some() && idle && task.closed_at.is_none()
+}
+
+/// What has the dark button of the page of a task: there is only one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leads {
+    /// The head, with the likely next move of the run.
+    Head,
+    /// What the human is asked. The head then says that it goes on without the answer.
+    Asked,
+    /// The offer of a team, which holds nothing: the head keeps its words, not its dark button.
+    Offer,
+}
+
+/// `asks`: something on the page asks first. `offered`: see `is_offered_beside`.
+pub fn what_leads(asks: bool, offered: bool) -> Leads {
+    match (asks, offered) {
+        (true, _) => Leads::Asked,
+        (false, true) => Leads::Offer,
+        (false, false) => Leads::Head,
+    }
+}
+
+/// Under this height of the window, what is said under the parts of an offer scrolls with them:
+/// its title and its buttons leave room for the parts.
+const LOW_WINDOW: f32 = 900.;
+
+/// The words under the parts of the offer stay in sight with the buttons.
+pub fn offer_notes_stay(window_height: f32) -> bool {
+    window_height >= LOW_WINDOW
 }
 
 /// "Start 3 agents?": the line of a task whose plan can be shared out.

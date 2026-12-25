@@ -46,7 +46,9 @@ pub struct TeamPageView {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct TeamOfferView {
-    /// The version of the plan it is about, sent back with [`AnswerTeamBody`].
+    /// The name of the plan it is about, sent back with [`AnswerTeamBody`].
+    pub document: String,
+    /// The version of that plan, sent back too.
     pub version: u32,
     /// "3 parts of the plan can move at the same time. Start 3 agents? …"
     pub lead: String,
@@ -250,8 +252,10 @@ pub struct SettleView {
 #[ts(export)]
 pub struct AnswerTeamBody {
     pub key: String,
-    /// [`TeamOfferView::version`] as it was shown. No longer the one of the PC: 409
+    /// [`TeamOfferView::document`] as it was shown. No longer the one of the PC: 409
     /// `state_changed`, and nothing starts.
+    pub document: String,
+    /// [`TeamOfferView::version`], in the same way.
     pub version: u32,
     /// `false`: a single agent.
     pub start: bool,

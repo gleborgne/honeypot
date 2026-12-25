@@ -77,7 +77,8 @@
 //!   `thread-points-drop`, `thread-points-send` (two ticked), `thread-points-ways` (its menu),
 //!   `thread-points-handled`, `thread-points-private`, `thread-points-empty`; the quick note:
 //!   `points-note` (on lines of code), `points-note-quick` (no place, no task).
-//! - The team of a task: `team-proposal` (offered with the plan), `team` (at work), `team-three`
+//! - The team of a task: `team-proposal` (offered with the plan), `team-proposal-idle` (the same,
+//!   nothing runs any more), `team` (at work), `team-three`
 //!   (three agents in a file), `team-failed`,
 //!   `team-supervisor` (the one that leads failed), `team-versions` (two versions of a file),
 //!   `team-alone` (nobody leads: the human unites the file), `team-over` (its tab), `team-none`.
@@ -86,7 +87,9 @@
 //!   `quick-note-failed`, `quick-note-done`; the note as a new task: `quick-note-task`,
 //!   `quick-note-projects`, `quick-note-machines` (the projects of several machines),
 //!   `quick-note-machine-away` (a project of a silent machine), `quick-note-created`,
-//!   `quick-note-missing` (created, files missing). That shortcut in the settings: `keys-off`,
+//!   `quick-note-missing` (created, files missing); a note kept that comes back:
+//!   `quick-note-task-gone`, `quick-note-project-gone`; `quick-note-sending` (on its way),
+//!   `quick-note-unsaved` (the disk refuses it). That shortcut in the settings: `keys-off`,
 //!   `keys-recording`, `keys-on`, `keys-refused`, `keys-taken`, `keys-inactive`,
 //!   `keys-unavailable`.
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.

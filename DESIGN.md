@@ -152,6 +152,10 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
   small grey, and the cross. The text and the pasted pictures stay when the choice changes. The choice is
   never remembered: the window opens on the point, except for a draft not sent, which reopens in its choice
   with its project, and with no open task, where it opens on the new task. No dictation there.
+- A draft whose task or project is no longer there keeps its words and asks for another ("Choose a task",
+  "Project not found"), its button off: it never goes elsewhere without a word. While a note is on its way,
+  its words fade and nothing in it can change. When the disk refuses the words, a red line says that they
+  are lost if the app quits; a close that finds that line not shown yet shows it and stays open.
 - **Point on a task**: the task opened last, changeable with the search of tasks, the text, who reads it,
   Enter. With no open task, the list says to choose "New task".
 - **New task**: the field above the text is the project: that of the task shown on the point side until one
@@ -522,7 +526,12 @@ Several agents share a plan, a supervisor leads them. The words, counts and choi
 
 - **The offer** takes the place of the welcome tab when a plan can be shared out: one row per part,
   with its model. A click on the model picks another one of the same harness. "Start the 3 agents"
-  leads, "Start a single agent" stays plain.
+  leads, "Start a single agent" stays plain. The title and the two buttons are always in sight: only
+  the parts scroll between them, with a scroll bar as soon as one is out of sight. In a low window
+  (under 900px), the words under the parts scroll with them.
+- **The same offer on an idle task** (its plan is no longer asked about) is a card above the rest of its
+  usual page, with a plain edge. "Relaunch" in the head is then a light button: the start of the team
+  is the only dark one of the page.
 - **The timeline** fills the page while the team works: one row per agent, from the start to now.
   Blue is work, a dashed line is a wait, the end is a green or red mark. The tooltip of a wait says
   for whom and how long. A click on a row opens the conversation of the agent. In a narrow window,

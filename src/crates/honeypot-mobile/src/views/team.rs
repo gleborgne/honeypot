@@ -127,6 +127,7 @@ fn confirm_start(pc: &Pc<'_>, plan: Option<&Decision>) -> Option<Confirm> {
 fn offer_view(proposal: &TeamProposal, confirm: Option<Confirm>) -> TeamOfferView {
     let offer = model::offer(proposal, &Picks::new());
     TeamOfferView {
+        document: proposal.document.clone(),
         version: proposal.version,
         lead: format!("{}. {}", offer.title, offer.question),
         parts: (offer.parts.into_iter())
@@ -301,7 +302,7 @@ pub(crate) fn answer(pc: &Pc<'_>, id: &TaskId, body: &AnswerTeamBody) -> Answer<
     if model::offered(&task).is_none() {
         return Err(already());
     }
-    if proposal.version != body.version {
+    if (&proposal.document, proposal.version) != (&body.document, body.version) {
         return Err(changed());
     }
     if !body.confirmed && confirm_start(pc, plan_of(pc, id)?.as_ref()).is_some() {
@@ -356,7 +357,7 @@ pub(crate) fn choose(
     if !body.confirmed && confirm_choice(wanted, &effects).is_some() {
         return Err(Refusal::conflict("confirmation_required"));
     }
-    match pc.choose_for_agent(id, &team.execution, agent, wanted) {
+    match pc.choose_for_agent(id, &team.execution, agent, Some(&asked), wanted) {
         Ok(()) => Ok(()),
         Err(error) if is_code(&error, "agent_not_down") => {
             Err(Refusal::already_answered(already_done()))
@@ -406,13 +407,13 @@ pub(crate) fn versions(pc: &Pc<'_>, id: &TaskId, name: &str) -> Answer<VersionsP
 
 fn version_view(side: Side) -> VersionView {
     let mut cut = side.lines.len() > VERSION_LINES;
-    let lines = side.lines.into_iter().take(VERSION_LINES).map(|line| {
+    let lines = side.lines.iter().take(VERSION_LINES).map(|line| {
         let text = match line.text.char_indices().nth(LINE_CHARS) {
             Some((end, _)) => {
                 cut = true;
                 format!("{}…", &line.text[..end])
             }
-            None => line.text,
+            None => line.text.clone(),
         };
         VersionLine {
             text,

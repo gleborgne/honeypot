@@ -1,8 +1,11 @@
+use std::sync::Arc;
+
+use honeypot_client::board::BoardClient;
 use honeypot_client::mock::{MockClient, MockTeam};
 use honeypot_client::{DecisionBody, ServiceClient, TeamClient, WhichVersions};
-use honeypot_core::projection::{LaneSpan, LaneState};
+use honeypot_core::projection::{LaneSpan, LaneState, WaitReason};
 use honeypot_core::roles::{FallbackReason, RoleFallback, RoleModel, TeamRole};
-use honeypot_core::team_view::{TeamProposal, TokenRange, VersionAction, VersionsView};
+use honeypot_core::team_view::{LineRange, TeamProposal, TokenRange, VersionAction, VersionsView};
 use honeypot_core::{HarnessKind, TaskId, TeamChoice, VersionChoice};
 
 use super::*;
@@ -32,9 +35,13 @@ fn versions(name: &str) -> VersionsView {
     scene(name).versions(&story(), &which).unwrap()
 }
 
-/// The hours depend on the machine that runs the test.
+/// The hours depend on the machine that runs the test, and the day on when it runs: just after
+/// midnight, what the demo did a few minutes ago was yesterday.
 fn no_hour(text: &str) -> String {
     let words = text.replace(" h ", ":");
+    let words = words
+        .replace("hier à ", "à ")
+        .replace("yesterday at ", "at ");
     let is_hour = |word: &str| word.contains(':') && word.starts_with(|c: char| c.is_ascii_digit());
     let words = words.split(' ').map(|word| {
         let end = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == ':');
@@ -70,7 +77,10 @@ fn a_plan_offers_its_parts() {
     );
     assert_eq!(en.parts[1].detail, "Step 1. Planned files: api/speakers.cs");
     assert_eq!(fr.fallback, None);
-    assert!(fr.cost.starts_with("Coût : inconnu."), "{}", fr.cost);
+    // Nothing says why it is not known: not that there was no team before.
+    let cost = "Coût : inconnu. Chaque agent relit le projet, donc compte plus qu'avec un seul.";
+    assert_eq!(fr.cost, cost);
+    assert!(!en.cost.contains("team"), "{}", en.cost);
     let heads = both(offer_head);
     assert_eq!(heads[0].title, "À toi");
     assert_eq!(heads[1].beside.as_deref(), Some("The plan is ready"));
@@ -112,6 +122,7 @@ fn only_the_models_that_changed_are_sent() {
     assert_eq!(part.model, "Opus");
     let sent = answer(&proposal, &picks, true);
     assert_eq!((sent.start, sent.version), (true, Some(1)));
+    assert_eq!(sent.document.as_ref(), Some(&proposal.document));
     assert_eq!(sent.parts.len(), 1);
     assert_eq!(sent.parts[0].id, "1");
     assert!(answer(&proposal, &picks, false).parts.is_empty());
@@ -239,6 +250,111 @@ fn an_agent_that_failed_has_three_choices() {
 }
 
 #[test]
+fn a_plan_is_offered_on_the_page_of_an_idle_task() {
+    let client = scene("team-proposal-idle");
+    let mut task = client.board_task(&story()).unwrap();
+    let plan = client.team_proposal(&story()).unwrap();
+    assert!(plan.is_some());
+    // No request holds the task, so the offer does not fill the page.
+    let asked = client.inbox().unwrap();
+    assert!(!asked.iter().any(|d| d.task == story()));
+    assert_eq!(offered(&task), None);
+    assert!(is_offered_beside(&task, plan.as_ref()));
+    assert!(!is_offered_beside(&task, None));
+    task.status = Some(honeypot_core::ExecutionStatus::Running);
+    assert!(!is_offered_beside(&task, plan.as_ref()));
+    // There the offer is the question of the page.
+    let held = scene("team-proposal").board_task(&story()).unwrap();
+    assert!(offered(&held).is_some() && !is_offered_beside(&held, plan.as_ref()));
+    let mut closed = client.board_task(&story()).unwrap();
+    closed.closed_at = Some(view("team").now);
+    assert!(!is_offered_beside(&closed, plan.as_ref()));
+}
+
+#[test]
+fn one_thing_leads_the_page_of_a_task() {
+    let client = scene("team-proposal-idle");
+    let task = client.board_task(&story()).unwrap();
+    let plan = client.team_proposal(&story()).unwrap();
+    // The start of the team is the dark button, not "Relaunch".
+    let offered = is_offered_beside(&task, plan.as_ref());
+    assert_eq!(what_leads(false, offered), Leads::Offer);
+    // Without an offer, nothing changes.
+    let offered = is_offered_beside(&task, None);
+    assert_eq!(what_leads(false, offered), Leads::Head);
+    assert_eq!(what_leads(true, offered), Leads::Asked);
+    // What holds the task comes before what is only offered.
+    assert_eq!(what_leads(true, true), Leads::Asked);
+}
+
+#[test]
+fn a_low_window_keeps_room_for_the_parts_of_an_offer() {
+    assert!(offer_notes_stay(1000.));
+    assert!(!offer_notes_stay(700.));
+}
+
+#[test]
+fn a_team_is_steered_by_its_own_run() {
+    use honeypot_core::ExecutionStatus::{Paused, Running, Succeeded};
+    let mut team = view("team");
+    let run = team.execution.clone();
+    let both = |can_pause| Steer::Team {
+        run: run.clone(),
+        can_pause,
+    };
+    assert_eq!(steer(&team, &run, Running), both(true));
+    // Its own run is paused: the usual actions say how to go on.
+    assert_eq!(steer(&team, &run, Paused), Steer::Usual);
+    // The human reads an older run of the task: the buttons are still about the team.
+    let older = "older".into();
+    assert_eq!(steer(&team, &older, Succeeded), both(true));
+    assert_eq!(steer(&team, &older, Paused), both(true));
+    let now = team.now;
+    for member in &mut team.agents {
+        member.spans.push(LaneSpan {
+            state: LaneState::Waiting {
+                reason: WaitReason::Paused,
+                on: Vec::new(),
+            },
+            from: now,
+            to: None,
+        });
+    }
+    assert_eq!(steer(&team, &older, Succeeded), both(false));
+}
+
+#[test]
+fn an_agent_that_waits_does_not_go_on() {
+    let waits = |view: &mut TeamView, id: &str, reason| {
+        let member = view.agents.iter_mut().find(|m| m.id == id).unwrap();
+        // The status of the agent comes later than its wait, or stays "running" for a permission.
+        member.status = honeypot_core::AgentRunStatus::Running;
+        member.spans.push(LaneSpan {
+            state: LaneState::Waiting {
+                reason,
+                on: Vec::new(),
+            },
+            from: view.now,
+            to: None,
+        });
+    };
+    let mut failed = view("team-failed");
+    waits(&mut failed, "dev-2", WaitReason::Permission);
+    let [fr, _] = both(|| down_cards(&failed).remove(0));
+    assert!(!fr.text.contains("Écran continue"), "{}", fr.text);
+    assert!(fr.text.contains("Textes a fini"), "{}", fr.text);
+    let [fr, _] = both(|| team_head(&failed).unwrap());
+    assert_eq!(fr.beside.as_deref(), Some("Textes a fini"));
+
+    let mut team = view("team");
+    waits(&mut team, "dev-2", WaitReason::Permission);
+    let [fr, _] = both(|| team_head(&team).unwrap());
+    assert_eq!(fr.title, "1 agent au travail");
+    waits(&mut team, "dev-3", WaitReason::Quota);
+    assert_eq!(team_head(&team), None);
+}
+
+#[test]
 fn a_supervisor_that_failed_has_two_choices() {
     let view = view("team-supervisor");
     let [fr, en] = both(|| down_cards(&view).remove(0));
@@ -247,8 +363,9 @@ fn a_supervisor_that_failed_has_two_choices() {
     assert_eq!(fr.choices.len(), 2);
     assert_eq!(
         fr.choices[1].does,
-        "Sans lui : personne ne réunira les copies, tu le feras toi-même."
+        "Sans lui : HoneyPot réunit les copies quand les autres agents ont fini. Il te demande de choisir seulement si deux versions se contredisent."
     );
+    assert!(en.choices[1].does.contains("HoneyPot unites the copies"));
     let [fr, _] = both(|| shared_cards(&view).remove(0));
     assert!(fr.detail.ends_with("Les deux versions restent à réunir."));
 }
@@ -256,9 +373,16 @@ fn a_supervisor_that_failed_has_two_choices() {
 #[test]
 fn a_choice_that_was_made_leaves_no_card() {
     let client = scene("team-failed");
-    let run = view("team-failed").execution;
+    let shown = view("team-failed");
+    let (run, card) = (&shown.execution, down_cards(&shown).remove(0));
     client
-        .choose_for_agent(&story(), &run, "dev-3", TeamChoice::Restart)
+        .choose_for_agent(
+            &story(),
+            run,
+            &card.agent,
+            card.request.as_ref(),
+            TeamChoice::Restart,
+        )
         .unwrap();
     let view = client.team(&story(), None).unwrap().unwrap();
     assert!(team_page(&view).down.is_empty());
@@ -406,6 +530,49 @@ fn a_side_without_text_says_why() {
         assert!(said.left.note.is_some() && said.right.note.is_some());
         assert!(said.left.lines.is_empty());
     }
+}
+
+#[test]
+fn the_added_lines_are_marked_whatever_the_order_of_their_ranges() {
+    let mut read = versions("team-versions");
+    read.left.text = Some((1..=12).map(|n| format!("{n}\n")).collect());
+    let range = |from, to| LineRange { from, to };
+    // Out of order, one inside another, one that is empty, one after the end.
+    read.left.added = vec![
+        range(9, 9),
+        range(2, 5),
+        range(3, 3),
+        range(8, 7),
+        range(12, 40),
+    ];
+    let told = ReadVersions::new(read).comparison(None, false);
+    let lines = told.left.lines.iter().filter(|line| line.added);
+    let added: Vec<&str> = lines.map(|line| &*line.text).collect();
+    assert_eq!(added, ["2", "3", "4", "5", "9", "12"]);
+    // The last of those of the same width.
+    assert_eq!(told.left.widest, Some(11));
+}
+
+/// Every range was read for every line: such a file took minutes.
+#[test]
+fn a_long_file_with_many_changes_is_read_at_once() {
+    const CHANGES: u32 = 60_000;
+    let mut read = versions("team-versions");
+    read.left.text = Some("x\n".repeat(2 * CHANGES as usize));
+    read.left.added = (0..CHANGES)
+        .map(|n| LineRange {
+            from: 2 * n + 1,
+            to: 2 * n + 1,
+        })
+        .collect();
+    let read = ReadVersions::new(read);
+    let told = read.comparison(None, false);
+    let added = told.left.lines.iter().filter(|line| line.added).count();
+    assert_eq!(added, CHANGES as usize);
+    assert!(told.left.lines[0].added && !told.left.lines[1].added);
+    // The screen asks at each draw: the lines are those already worked out.
+    let again = read.comparison(None, true);
+    assert!(Arc::ptr_eq(&told.left.lines, &again.left.lines));
 }
 
 #[test]

@@ -178,7 +178,7 @@ function Page({ view, fresh }: { view: TeamPageView; fresh: boolean }) {
   const guard = useShiftGuard(team?.down.map((down) => down.request) ?? []);
   const answer = (start: boolean) => {
     if (!offer) return;
-    const asked = { version: offer.version, start };
+    const asked = { document: offer.document, version: offer.version, start };
     void acting.act({
       what: asked,
       label: start ? offer.start : offer.alone,

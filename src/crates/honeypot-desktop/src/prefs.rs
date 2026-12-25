@@ -3,11 +3,9 @@
 //! root folder, spec §14).
 //!
 //! Never an error for the user: when the file cannot be read or written the choice only lasts
-//! until the app closes. In `--mock` mode nothing is written ([`keep_in_memory`]).
+//! until the app closes. The words of a quick note are the exception: [`flush`] says it. In `--mock` mode nothing is written ([`keep_in_memory`]).
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use honeypot_dictation::Choice;
 use honeypot_view::appearance::Appearance;
@@ -16,6 +14,22 @@ use honeypot_view::dependents::Sort;
 use honeypot_view::machines::Profile;
 use honeypot_view::thread::{ReadingWidth, Side};
 use serde::{Deserialize, Serialize};
+
+mod writing;
+
+pub use writing::{flush, write_nowhere};
+use writing::{load, save, state};
+
+/// The project of a new task being written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptSpot {
+    /// `None`: this computer.
+    #[serde(default)]
+    pub machine: Option<String>,
+    /// `None`: in no project.
+    #[serde(default)]
+    pub project: Option<String>,
+}
 
 /// What was being written in the quick note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +43,9 @@ pub struct NoteDraft {
     /// Written for the human alone: it must not come back as words an agent reads.
     #[serde(default)]
     pub private: bool,
+    /// Where the new task goes. `None`: not known when the words were kept.
+    #[serde(default)]
+    pub spot: Option<KeptSpot>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -118,52 +135,11 @@ impl Default for Prefs {
     }
 }
 
-struct State {
-    prefs: Prefs,
-    /// `None`: nothing is written (mock mode).
-    path: Option<PathBuf>,
-    loaded: bool,
-}
-
-fn state() -> MutexGuard<'static, State> {
-    static STATE: OnceLock<Mutex<State>> = OnceLock::new();
-    STATE
-        .get_or_init(|| {
-            Mutex::new(State {
-                prefs: Prefs::default(),
-                path: crate::service_process::data_layout()
-                    .map(|layout| layout.root().join("desktop-prefs.json")),
-                loaded: false,
-            })
-        })
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-}
-
-fn load(st: &mut State) {
-    if st.loaded {
-        return;
-    }
-    st.loaded = true;
-    st.prefs = st
-        .path
-        .as_ref()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
-}
-
 /// Mock mode: choices last for the run only, the user's data folder is left alone.
 pub fn keep_in_memory() {
     let mut st = state();
     st.path = None;
     st.loaded = true;
-}
-
-fn save(st: &State) {
-    if let (Some(path), Ok(text)) = (&st.path, serde_json::to_string(&st.prefs)) {
-        let _ = std::fs::write(path, text);
-    }
 }
 
 pub fn appearance() -> Appearance {
@@ -176,7 +152,7 @@ pub fn set_appearance(choice: Appearance) {
     let mut st = state();
     load(&mut st);
     st.prefs.appearance = choice;
-    save(&st);
+    save(st);
 }
 
 pub fn point_pin() -> Option<String> {
@@ -188,7 +164,7 @@ pub fn pin_point(task: Option<String>) {
     let mut st = state();
     load(&mut st);
     st.prefs.point_pin = task;
-    save(&st);
+    save(st);
 }
 pub fn note_private() -> bool {
     let mut st = state();
@@ -199,7 +175,7 @@ pub fn set_note_private(on: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.note_private = on;
-    save(&st);
+    save(st);
 }
 
 pub fn note_draft() -> Option<NoteDraft> {
@@ -208,14 +184,15 @@ pub fn note_draft() -> Option<NoteDraft> {
     st.prefs.note_draft.clone()
 }
 
-/// Writes nothing when it is known already.
-pub fn set_note_draft(draft: Option<NoteDraft>) {
+/// Not on the disk yet: `true` when there is something to write, which [`flush`] does.
+pub fn set_note_draft(draft: Option<NoteDraft>) -> bool {
     let mut st = state();
     load(&mut st);
     if st.prefs.note_draft != draft {
         st.prefs.note_draft = draft;
-        save(&st);
+        st.touch();
     }
+    st.is_unwritten()
 }
 
 pub fn quick_note() -> String {
@@ -228,7 +205,7 @@ pub fn set_quick_note(keys: String) {
     let mut st = state();
     load(&mut st);
     st.prefs.quick_note = keys;
-    save(&st);
+    save(st);
 }
 
 pub fn last_task() -> Option<String> {
@@ -241,7 +218,7 @@ pub fn set_last_task(task: &str) {
     let mut st = state();
     load(&mut st);
     st.prefs.last_task = Some(task.to_owned());
-    save(&st);
+    save(st);
 }
 
 pub fn shortcuts() -> BTreeMap<String, String> {
@@ -253,7 +230,7 @@ pub fn set_shortcuts(map: BTreeMap<String, String>) {
     let mut st = state();
     load(&mut st);
     st.prefs.shortcuts = map;
-    save(&st);
+    save(st);
 }
 
 pub fn dictation() -> Choice {
@@ -266,7 +243,7 @@ pub fn set_dictation(choice: Choice) {
     let mut st = state();
     load(&mut st);
     st.prefs.dictation = choice;
-    save(&st);
+    save(st);
 }
 
 pub fn board_list() -> bool {
@@ -279,7 +256,7 @@ pub fn set_board_list(list: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.board_list = list;
-    save(&st);
+    save(st);
 }
 
 /// The filter the list of the Board was left with.
@@ -293,7 +270,7 @@ pub fn set_list_filter(filter: Option<Filter>) {
     let mut st = state();
     load(&mut st);
     st.prefs.list_filter = filter;
-    save(&st);
+    save(st);
 }
 
 pub fn yesterday_open() -> bool {
@@ -306,7 +283,7 @@ pub fn set_yesterday_open(open: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.yesterday_folded = !open;
-    save(&st);
+    save(st);
 }
 
 /// The language chosen last for this project; `None`: the one of the app.
@@ -321,7 +298,7 @@ pub fn set_pull_request_language(project: &str, language: &str) {
     load(&mut st);
     let languages = &mut st.prefs.pull_request_language;
     languages.insert(project.to_owned(), language.to_owned());
-    save(&st);
+    save(st);
 }
 
 pub fn machines() -> Vec<Profile> {
@@ -334,7 +311,7 @@ pub fn set_machines(machines: Vec<Profile>) {
     let mut st = state();
     load(&mut st);
     st.prefs.machines = machines;
-    save(&st);
+    save(st);
 }
 
 pub fn last_recipe() -> Option<String> {
@@ -347,7 +324,7 @@ pub fn set_last_recipe(name: &str) {
     let mut st = state();
     load(&mut st);
     st.prefs.last_recipe = Some(name.to_owned());
-    save(&st);
+    save(st);
 }
 
 pub fn agents_inbox() -> bool {
@@ -360,7 +337,7 @@ pub fn set_agents_inbox(inbox: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.agents_inbox = inbox;
-    save(&st);
+    save(st);
 }
 
 pub fn tasks_folded() -> Option<bool> {
@@ -373,7 +350,7 @@ pub fn set_tasks_folded(folded: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.tasks_folded = Some(folded);
-    save(&st);
+    save(st);
 }
 
 pub fn column_folded() -> Option<bool> {
@@ -386,7 +363,7 @@ pub fn set_column_folded(folded: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.column_folded = Some(folded);
-    save(&st);
+    save(st);
 }
 
 /// Is this section of the column of a task open?
@@ -405,7 +382,7 @@ pub fn set_drawer_open(ix: usize, open: bool) {
     } else if st.prefs.drawer == Some(ix) {
         st.prefs.drawer = None;
     }
-    save(&st);
+    save(st);
 }
 
 /// How wide the human wants this column.
@@ -434,7 +411,7 @@ pub fn set_side_width(side: Side, width: f32) {
 
 /// Writes the widths, once the mouse let the edge go.
 pub fn keep_side_widths() {
-    save(&state());
+    save(state());
 }
 
 pub fn reading_width() -> ReadingWidth {
@@ -447,7 +424,7 @@ pub fn set_reading_width(width: ReadingWidth) {
     let mut st = state();
     load(&mut st);
     st.prefs.reading_width = width;
-    save(&st);
+    save(st);
 }
 
 pub fn your_turn_sort() -> Sort {
@@ -460,7 +437,7 @@ pub fn set_your_turn_sort(sort: Sort) {
     let mut st = state();
     load(&mut st);
     st.prefs.your_turn_sort = sort;
-    save(&st);
+    save(st);
 }
 
 /// Agents whose last place read is kept.
@@ -484,7 +461,7 @@ pub fn set_last_seen(agent: &str, at: u64) {
     seen.push((agent.to_owned(), at));
     let extra = seen.len().saturating_sub(SEEN_AGENTS);
     seen.drain(..extra);
-    save(&st);
+    save(st);
 }
 
 fn folded_at_first(group: Group) -> bool {
@@ -510,7 +487,7 @@ pub fn set_group_open(group: Group, open: bool) {
     let known = folds.len().min(Group::ALL.len());
     folds.extend(Group::ALL[known..].iter().map(|g| folded_at_first(*g)));
     folds[group_place(group)] = !open;
-    save(&st);
+    save(st);
 }
 
 /// The lines of the Projects view that were folded or unfolded by hand.
@@ -524,7 +501,7 @@ pub fn set_tree_open(lines: impl IntoIterator<Item = (String, bool)>) {
     let mut st = state();
     load(&mut st);
     st.prefs.tree_open.extend(lines);
-    save(&st);
+    save(st);
 }
 
 #[cfg(test)]
@@ -582,11 +559,18 @@ mod tests {
             new_task: false,
             task: Some("task-1".into()),
             private: true,
+            spot: Some(KeptSpot {
+                machine: Some("office".into()),
+                project: Some("shop".into()),
+            }),
         };
         set_note_draft(Some(draft.clone()));
         let written = serde_json::to_string(&state().prefs).unwrap();
         let read: Prefs = serde_json::from_str(&written).unwrap();
         assert_eq!(read.note_draft, Some(draft));
+        // A note kept before its project was.
+        let old: NoteDraft = serde_json::from_str(r#"{"text":"Menu","new_task":true}"#).unwrap();
+        assert_eq!(old.spot, None);
         set_note_draft(None);
         assert_eq!(note_draft(), None);
     }
