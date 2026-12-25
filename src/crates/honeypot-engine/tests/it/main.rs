@@ -28,6 +28,8 @@ mod messages;
 mod on_error;
 mod other_harness;
 mod permissions;
+mod planned_choices;
+mod planned_restart;
 mod planned_team;
 mod point_marks;
 mod quota;

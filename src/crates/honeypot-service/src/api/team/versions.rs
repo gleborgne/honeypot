@@ -109,14 +109,15 @@ impl Found {
     fn view(&self) -> VersionsView {
         let v = self.versions();
         let git = repo_of(&self.state, &v.repo);
-        let bytes = |rev: &str| git.as_ref().and_then(|g| g.file_in(rev, &v.path).ok()?);
-        let base = v.base.as_deref().and_then(bytes).unwrap_or_default();
-        let side = |version: &FileVersion| {
-            let mut side = side(&self.state, version.agent.as_deref(), bytes(&version.rev));
+        let texts = git.as_ref().and_then(|g| texts_of(g, v).ok());
+        let [base, left, right] = texts.unwrap_or_default();
+        let base = base.unwrap_or_default();
+        let side = |version: &FileVersion, bytes: Option<Vec<u8>>| {
+            let mut side = side(&self.state, version.agent.as_deref(), bytes);
             mark_added(&mut side, git.as_ref(), &base);
             side
         };
-        let (left, right) = (side(&v.left), side(&v.right));
+        let (left, right) = (side(&v.left, left), side(&v.right, right));
         let open = is_open(&self.state, &self.record);
         let texts = left.text.is_some() && right.text.is_some();
         VersionsView {
@@ -151,11 +152,10 @@ impl Found {
         }
         let v = self.versions();
         let git = repo_of(&self.state, &v.repo).ok_or_else(unknown_versions)?;
-        let bytes = |rev: &str| git.file_in(rev, &v.path).map_err(ApiError::internal);
-        let (Some(left), Some(right)) = (bytes(&v.left.rev)?, bytes(&v.right.rev)?) else {
+        let [base, left, right] = texts_of(&git, v).map_err(ApiError::internal)?;
+        let (Some(left), Some(right)) = (left, right) else {
             return Err(cannot_unite());
         };
-        let base = v.base.as_deref().map(bytes).transpose()?.flatten();
         let names = [&v.left.agent, &v.right.agent].map(|agent| {
             let called = agent.as_deref().map(|a| called(&self.state, a));
             called.unwrap_or_else(|| translate("team.version_of_run", &[]))
@@ -193,6 +193,19 @@ impl Found {
         let blob = git.store_blob(&v.path, bytes).map_err(ApiError::internal)?;
         Ok(VersionChoice::United { blob })
     }
+}
+
+/// The texts Git compared: where both come from, the left one, the right one. One side may have
+/// the file under the name it had before the other moved it.
+fn texts_of(git: &Repo, v: &Versions) -> honeypot_git::Result<[Option<Vec<u8>>; 3]> {
+    let (left, right) = (&v.left.rev, &v.right.rev);
+    if let Some(stages) = git.merge_stops(left, right)?.remove(&v.path) {
+        let read = |id: Option<String>| id.map(|id| git.read_blob(&id)).transpose();
+        return Ok([read(stages.base)?, read(stages.ours)?, read(stages.theirs)?]);
+    }
+    let read = |rev: &String| git.file_in(rev, &v.path);
+    let base = v.base.as_ref().map(read).transpose()?.flatten();
+    Ok([base, read(left)?, read(right)?])
 }
 
 fn cannot_unite() -> ApiError {
@@ -409,4 +422,55 @@ fn side(state: &ExecutionState, agent: Option<&str>, bytes: Option<Vec<u8>>) -> 
 fn called(state: &ExecutionState, agent: &str) -> String {
     let label = state.agents.get(agent).and_then(|a| a.label.clone());
     label.unwrap_or_else(|| agent.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::*;
+
+    #[test]
+    fn a_file_one_agent_moved_is_shown_with_both_texts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let git = |args: &[&str]| {
+            let mut git = Command::new("git");
+            git.arg("-C").arg(dir);
+            for setting in [
+                "user.name=T",
+                "user.email=t@example.com",
+                "commit.gpgsign=false",
+                "core.autocrlf=false",
+            ] {
+                git.args(["-c", setting]);
+            }
+            let out = git.args(args).output().unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        let text = |line: &str| format!("1\n2\n3\n4\n5\n6\n{line}\n");
+        let commit = |file: &str, line: &str| {
+            std::fs::write(dir.join(file), text(line)).unwrap();
+            git(&["add", "-A"]);
+            git(&["commit", "-q", "-m", "x"]);
+            git(&["rev-parse", "HEAD"])
+        };
+        git(&["init", "-q", "-b", "main"]);
+        let base = commit("old.txt", "first");
+        git(&["checkout", "-q", "-b", "other"]);
+        let right = commit("old.txt", "right");
+        git(&["checkout", "-q", "main"]);
+        git(&["mv", "old.txt", "new.txt"]);
+        let left = commit("new.txt", "left");
+
+        let versions: Versions = serde_json::from_value(serde_json::json!({
+            "request": "r1", "repo": "app", "path": "new.txt", "worktree": "screen",
+            "left": { "rev": left }, "right": { "rev": right }, "base": base,
+        }))
+        .unwrap();
+        let texts = texts_of(&Repo::open(dir).unwrap(), &versions).unwrap();
+        let texts = texts.map(|t| String::from_utf8(t.unwrap()).unwrap());
+        assert_eq!(texts, ["first", "left", "right"].map(text));
+    }
 }

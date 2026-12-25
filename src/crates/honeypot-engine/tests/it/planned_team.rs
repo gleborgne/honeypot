@@ -44,7 +44,7 @@ steps:
 ";
 
 /// Sleeps, then merges the three copies and ends the step.
-const LEAD: &str = r#"
+pub(crate) const LEAD: &str = r#"
 turns:
   - events: [{ type: message, text: "They are at work." }]
   - events:
@@ -55,7 +55,7 @@ turns:
 "#;
 
 /// The same, where only the first and the last copies are merged.
-const LEAD_OF_TWO: &str = r#"
+pub(crate) const LEAD_OF_TWO: &str = r#"
 turns:
   - events: [{ type: message, text: "They are at work." }]
   - events:
@@ -64,7 +64,7 @@ turns:
       - { type: tool_call, id: c1, name: complete_step, input: { summary: "United." } }
 "#;
 
-const FAILS: &str = r#"
+pub(crate) const FAILS: &str = r#"
 turns:
   - events:
       - { type: message, text: "I start." }
@@ -72,7 +72,7 @@ turns:
 "#;
 
 /// Changes `file`, waits for a permission, reads its messages, hands its work back.
-fn worker(file: &str) -> String {
+pub(crate) fn worker(file: &str) -> String {
     format!(
         r#"
 turns:
@@ -88,17 +88,20 @@ turns:
     )
 }
 
-fn fixture(lead: &str, service: &str) -> Fixture {
+pub(crate) fn fixture(lead: &str, service: &str) -> Fixture {
     let agents = [("lead", ""), ("screen", ""), ("service", ""), ("words", "")];
     let f = Fixture::new(&agents, &[("team", TEAM), ("read", READ)], None);
     f.router.script("lead", lead);
     f.router.script("screen", &worker("screen.txt"));
-    f.router.script("service", service);
+    // Without one, its session does not even start.
+    if !service.is_empty() {
+        f.router.script("service", service);
+    }
     f.router.script("words", &worker("words.txt"));
     f
 }
 
-fn seat(name: &str) -> ResolvedSeat {
+pub(crate) fn seat(name: &str) -> ResolvedSeat {
     ResolvedSeat {
         key: name.to_owned(),
         label: format!("The {name}"),
@@ -112,16 +115,20 @@ fn seat(name: &str) -> ResolvedSeat {
     }
 }
 
-fn start(f: &Fixture) -> ExecutionHandle {
+pub(crate) fn start(f: &Fixture) -> ExecutionHandle {
     start_recipe(f, "team")
 }
 
 fn start_recipe(f: &Fixture, recipe: &str) -> ExecutionHandle {
+    start_seats(f, recipe, ["screen", "service", "words"].map(seat).to_vec())
+}
+
+pub(crate) fn start_seats(f: &Fixture, recipe: &str, seats: Vec<ResolvedSeat>) -> ExecutionHandle {
     let mut resolved = f.resolve(recipe);
     let ResolvedStep::Supervised(step) = &mut resolved.root.steps[0] else {
         panic!("a supervised step");
     };
-    step.seats = ["screen", "service", "words"].map(seat).to_vec();
+    step.seats = seats;
     let task = TaskSpec::new("Add a greeting");
     f.engine
         .start(StartRequest {
@@ -136,7 +143,7 @@ fn start_recipe(f: &Fixture, recipe: &str) -> ExecutionHandle {
         .unwrap()
 }
 
-async fn soon<T>(what: &str, f: impl Fn() -> Option<T>) -> T {
+pub(crate) async fn soon<T>(what: &str, f: impl Fn() -> Option<T>) -> T {
     for _ in 0..6000 {
         if let Some(found) = f() {
             return found;
@@ -147,7 +154,7 @@ async fn soon<T>(what: &str, f: impl Fn() -> Option<T>) -> T {
 }
 
 /// The permission `agent` waits for.
-async fn blocked(h: &ExecutionHandle, agent: &str) -> RequestId {
+pub(crate) async fn blocked(h: &ExecutionHandle, agent: &str) -> RequestId {
     soon(&format!("{agent} asks"), || {
         let state = h.state();
         let mut pending = state.pending.iter();
@@ -160,7 +167,10 @@ async fn blocked(h: &ExecutionHandle, agent: &str) -> RequestId {
 }
 
 /// What `agent` asks the human.
-async fn asked(h: &ExecutionHandle, agent: &str) -> (RequestId, HumanRequestKind, String) {
+pub(crate) async fn asked(
+    h: &ExecutionHandle,
+    agent: &str,
+) -> (RequestId, HumanRequestKind, String) {
     soon(&format!("{agent} asks the human"), || {
         let state = h.state();
         let mut pending = state.pending.iter();
@@ -177,7 +187,7 @@ async fn asked(h: &ExecutionHandle, agent: &str) -> (RequestId, HumanRequestKind
     .await
 }
 
-async fn is(h: &ExecutionHandle, agent: &str, status: AgentRunStatus) {
+pub(crate) async fn is(h: &ExecutionHandle, agent: &str, status: AgentRunStatus) {
     soon(&format!("{agent} is {status:?}"), || {
         let state = h.state();
         let found = state.agents.get(agent)?;
@@ -186,23 +196,30 @@ async fn is(h: &ExecutionHandle, agent: &str, status: AgentRunStatus) {
     .await;
 }
 
-fn copy(f: &Fixture, id: &ExecutionId, name: &str) -> PathBuf {
+pub(crate) fn copy(f: &Fixture, id: &ExecutionId, name: &str) -> PathBuf {
     f.folder_of(id).worktree(name).join("app")
 }
 
-fn commit(dir: &Path, file: &str, text: &str) {
+pub(crate) fn commit(dir: &Path, file: &str, text: &str) {
     std::fs::write(dir.join(file), text).unwrap();
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", file]);
 }
 
-fn read(dir: &Path, file: &str) -> String {
+pub(crate) fn read(dir: &Path, file: &str) -> String {
     let text = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
     text.replace("\r\n", "\n")
 }
 
 /// `agent` writes `file` in its copy, commits it and finishes.
-async fn does(f: &Fixture, e: &Engine, h: &ExecutionHandle, agent: &str, file: &str, text: &str) {
+pub(crate) async fn does(
+    f: &Fixture,
+    e: &Engine,
+    h: &ExecutionHandle,
+    agent: &str,
+    file: &str,
+    text: &str,
+) {
     let request = blocked(h, agent).await;
     let name = agent.split('-').next().unwrap();
     commit(&copy(f, h.id(), name), file, text);
@@ -211,12 +228,12 @@ async fn does(f: &Fixture, e: &Engine, h: &ExecutionHandle, agent: &str, file: &
     is(h, agent, AgentRunStatus::Succeeded).await;
 }
 
-fn choice_of(state: &ExecutionState, agent: &str) -> Option<TeamChoice> {
+pub(crate) fn choice_of(state: &ExecutionState, agent: &str) -> Option<TeamChoice> {
     state.team.down.get(agent).and_then(|d| d.choice)
 }
 
 /// What the supervisor was told, all at once.
-fn told(f: &Fixture, agent: &str) -> String {
+pub(crate) fn told(f: &Fixture, agent: &str) -> String {
     let sessions = f.router.sessions_of(agent);
     let prompts = sessions.iter().flat_map(|s| s.prompts.clone());
     prompts.collect::<Vec<_>>().join("\n---\n")
@@ -296,7 +313,7 @@ turns:
 }
 
 /// Starts a team whose second agent fails, the two others being over.
-async fn service_fails(f: &Fixture) -> (ExecutionHandle, RequestId) {
+pub(crate) async fn service_fails(f: &Fixture) -> (ExecutionHandle, RequestId) {
     let h = start(f);
     let (request, kind, prompt) = asked(&h, "service-3").await;
     assert_eq!(kind, HumanRequestKind::StepFailure);
@@ -414,7 +431,7 @@ async fn two_agents_on_one_file_are_told_once() {
 }
 
 /// Merges, asks the human about the second copy, and ends the step.
-const LEAD_ASKS: &str = r#"
+pub(crate) const LEAD_ASKS: &str = r#"
 turns:
   - events: [{ type: message, text: "They are at work." }]
   - events:
@@ -426,7 +443,7 @@ turns:
 "#;
 
 /// The run, once the human must choose between two versions of `screen.txt`.
-async fn two_versions(f: &Fixture) -> (ExecutionHandle, RequestId) {
+pub(crate) async fn two_versions(f: &Fixture) -> (ExecutionHandle, RequestId) {
     let h = start(f);
     does(f, &f.engine, &h, "screen-2", "screen.txt", "one\n").await;
     does(f, &f.engine, &h, "service-3", "screen.txt", "two\n").await;
@@ -558,18 +575,23 @@ async fn without_a_supervisor_honeypot_unites_and_the_human_settles_the_rest() {
 }
 
 /// Stops the service and starts another one, where the run goes on.
-async fn restarted(f: &Fixture, h: ExecutionHandle) -> (Engine, ExecutionHandle) {
+pub(crate) async fn restarted(f: &Fixture, h: ExecutionHandle) -> (Engine, ExecutionHandle) {
     let id = h.id().clone();
     f.engine.shut_down().await;
     drop(h);
+    goes_on(f, &id)
+}
+
+/// Another service starts, and the run `id` goes on there.
+pub(crate) fn goes_on(f: &Fixture, id: &ExecutionId) -> (Engine, ExecutionHandle) {
     let mut harnesses = HarnessRegistry::new();
     harnesses.register_bridged(HarnessKind::Fake, Arc::new(f.router.clone()));
     let engine = Engine::new(EngineConfig::new(f.layout.clone(), harnesses));
-    let folder = f.folder_of(&id);
+    let folder = f.folder_of(id);
     engine.recover_interrupted(&folder).unwrap();
     let task = TaskSpec::new("Add a greeting");
     let h = engine
-        .resume_interrupted(&f.project(), &id, &folder, task)
+        .resume_interrupted(&f.project(), id, &folder, task)
         .unwrap();
     (engine, h)
 }

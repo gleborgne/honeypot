@@ -9,7 +9,7 @@ use honeypot_core::{
     ExecutionEvent, FileVersion, HumanAnswer, HumanRequestKind, RequestId, StepId, TeamEvent,
     VersionChoice, Versions,
 };
-use honeypot_git::{Keep, Repo};
+use honeypot_git::{Keep, Repo, Stages};
 use honeypot_i18n::translate;
 
 use crate::error::EngineError;
@@ -84,11 +84,13 @@ pub(crate) async fn integrate(
             let RepoMerge::Conflict { files } = merge else {
                 continue;
             };
+            let commits = commits(ctx, asker, repo, &done.branch).await?;
             for file in files {
-                let (versions, choice) = decide(ctx, asker, name, repo, file, &done.branch).await?;
+                let (versions, choice) = decide(ctx, asker, name, repo, file, &commits).await?;
+                let [left, right] = names(ctx, &versions);
                 let what = match choice {
-                    VersionChoice::Left => format!("keep {}", side(ctx, &versions.left)),
-                    VersionChoice::Right => format!("keep {}", side(ctx, &versions.right)),
+                    VersionChoice::Left => format!("keep {}", side(left)),
+                    VersionChoice::Right => format!("keep {}", side(right)),
                     VersionChoice::United { .. } => "the human united it already".to_owned(),
                     VersionChoice::Say { text } => {
                         spoke = true;
@@ -108,11 +110,57 @@ pub(crate) async fn integrate(
     }
 }
 
-fn side(ctx: &ExecutionCtx, version: &FileVersion) -> String {
-    match &version.agent {
-        Some(agent) => format!("the version of {}", called(ctx, &AgentId::from(&**agent))),
+/// What the two versions are called, never the same way. `None`: the code of the run.
+fn names(ctx: &ExecutionCtx, versions: &Versions) -> [Option<String>; 2] {
+    let of = |version: &FileVersion| {
+        let agent = version.agent.clone()?;
+        let name = called(ctx, &AgentId::from(&*agent)).trim().to_owned();
+        Some((name, agent))
+    };
+    let tree = || (versions.worktree.clone(), versions.worktree.clone());
+    let right = of(&versions.right).unwrap_or_else(tree);
+    // What an agent wrote is merged already, and the same one wrote again.
+    let left = of(&versions.left).filter(|(_, agent)| *agent != right.1);
+    if left.as_ref().is_none_or(|(name, _)| *name != right.0) {
+        return [left.map(|(name, _)| name), Some(right.0)];
+    }
+    [left, Some(right)].map(|of| of.map(|(name, id)| format!("{name} ({id})")))
+}
+
+fn side(name: Option<String>) -> String {
+    match name {
+        Some(name) => format!("the version of {name}"),
         None => "the version you already have".to_owned(),
     }
+}
+
+/// The two commits a merge stopped between, and where they come from.
+struct Commits {
+    left: String,
+    right: String,
+    base: Option<String>,
+}
+
+async fn commits(
+    ctx: &ExecutionCtx,
+    asker: &Asker<'_>,
+    repo: &str,
+    branch: &str,
+) -> Result<Commits, ToolError> {
+    let into = ctx
+        .with_agent(asker.agent, |e| Arc::clone(&e.place.workspace))
+        .ok_or_else(|| ToolError::not_found(format!("agent {}", asker.agent)))?;
+    let workdir = into.repo(repo)?.workdir.clone();
+    let branch = format!("refs/heads/{branch}");
+    let read = move || {
+        let git = Repo::open(&workdir)?;
+        let left = git.head()?.unwrap_or_default();
+        let right = git.resolve(&branch)?.unwrap_or_default();
+        let base = git.common_commit(&left, &right)?;
+        Ok::<_, honeypot_git::GitError>(Commits { left, right, base })
+    };
+    let read = tokio::task::spawn_blocking(read).await;
+    read.map_err(internal)?.map_err(internal)
 }
 
 /// Asks the human which version of `path` to keep.
@@ -122,18 +170,8 @@ async fn decide(
     worktree: &str,
     repo: &str,
     path: &str,
-    branch: &str,
+    commits: &Commits,
 ) -> Result<(Versions, VersionChoice), ToolError> {
-    let into = ctx
-        .with_agent(asker.agent, |e| Arc::clone(&e.place.workspace))
-        .ok_or_else(|| ToolError::not_found(format!("agent {}", asker.agent)))?;
-    let git = Repo::open(&into.repo(repo)?.workdir).map_err(internal)?;
-    let left = git.head().map_err(internal)?.unwrap_or_default();
-    let right = git
-        .resolve(&format!("refs/heads/{branch}"))
-        .map_err(internal)?
-        .unwrap_or_default();
-    let base = git.common_commit(&left, &right).map_err(internal)?;
     let (left_agent, right_agent) = ctx.authors(worktree, repo, path);
     let versions = Versions {
         request: RequestId::new(),
@@ -142,13 +180,13 @@ async fn decide(
         worktree: worktree.to_owned(),
         left: FileVersion {
             agent: left_agent,
-            rev: left,
+            rev: commits.left.clone(),
         },
         right: FileVersion {
             agent: right_agent,
-            rev: right,
+            rev: commits.right.clone(),
         },
-        base,
+        base: commits.base.clone(),
         alone: asker.alone,
     };
     ctx.append(ExecutionEvent::Team(TeamEvent::VersionsFound(
@@ -157,7 +195,7 @@ async fn decide(
     let question = Question {
         kind: HumanRequestKind::AskHuman,
         prompt: translate("engine.human.versions", &[("path", path.to_owned())]),
-        options: vec![keep_of(ctx, &versions.left), keep_of(ctx, &versions.right)],
+        options: names(ctx, &versions).map(keep_of).to_vec(),
         missing: Vec::new(),
     };
     let request = versions.request.clone();
@@ -183,11 +221,10 @@ async fn decide(
 }
 
 /// The button that keeps a version.
-fn keep_of(ctx: &ExecutionCtx, version: &FileVersion) -> String {
-    let Some(agent) = &version.agent else {
+fn keep_of(name: Option<String>) -> String {
+    let Some(agent) = name else {
         return translate("engine.human.keep_run", &[]);
     };
-    let agent = called(ctx, &AgentId::from(&**agent));
     // French: « la version d'Écran », « la version de Service ».
     let vowel = agent
         .chars()
@@ -227,15 +264,50 @@ pub(crate) fn keeps(
             .collect()
     });
     let mut out = BTreeMap::new();
+    if chosen.is_empty() {
+        return Ok(out);
+    }
+    let now = (
+        target.head()?.unwrap_or_default(),
+        target.resolve(branch)?.unwrap_or_default(),
+    );
+    // What each pair of commits stops at: the files of a merge share theirs.
+    let mut stops = BTreeMap::new();
     for (versions, keep) in chosen {
-        let path = &versions.path;
-        let same = target.file_in("HEAD", path)? == target.file_in(&versions.left.rev, path)?
-            && target.file_in(branch, path)? == target.file_in(&versions.right.rev, path)?;
+        let seen = (versions.left.rev, versions.right.rev);
+        let same = seen == now || {
+            for pair in [&seen, &now] {
+                if !stops.contains_key(pair) {
+                    stops.insert(pair.clone(), target.merge_stops(&pair.0, &pair.1)?);
+                }
+            }
+            sides(target, &stops, &seen, &versions.path)?
+                == sides(target, &stops, &now, &versions.path)?
+        };
         if same {
             out.insert(versions.path, keep);
         }
     }
     Ok(out)
+}
+
+type Pair = (String, String);
+
+/// The two texts of `path` that a merge between `commits` compares. One side may have the file
+/// under another name.
+fn sides(
+    git: &Repo,
+    stops: &BTreeMap<Pair, BTreeMap<String, Stages>>,
+    commits: &Pair,
+    path: &str,
+) -> Result<(Option<String>, Option<String>), honeypot_git::GitError> {
+    match stops.get(commits).and_then(|s| s.get(path)) {
+        Some(stages) => Ok((stages.ours.clone(), stages.theirs.clone())),
+        None => Ok((
+            git.blob_in(&commits.0, path)?,
+            git.blob_in(&commits.1, path)?,
+        )),
+    }
 }
 
 impl ExecutionCtx {
@@ -264,52 +336,67 @@ impl ExecutionCtx {
     }
 
     /// The human answers `request`: when it is about two versions, what they chose goes to the
-    /// journal before the answer. Refused when it chooses nothing.
+    /// journal before the answer. `picked`: from the comparison; else it is in the words of the
+    /// answer. Refused when it chooses nothing. The caller holds the pending requests: of two
+    /// answers, the second finds the request gone.
     pub(crate) fn note_version(
         &self,
         request: &RequestId,
         answer: &HumanAnswer,
+        picked: Option<VersionChoice>,
     ) -> Result<(), EngineError> {
-        let open = self.journal.with_state(|state| {
+        let known = self.journal.with_state(|state| {
             let mut found = state.team.versions.iter().rev();
             let known = found.find(|v| v.versions.request == *request)?;
-            if known.choice.is_some() {
-                return None;
-            }
             let options = match state.pending.get(request).map(|p| &p.kind) {
                 Some(PendingKind::Human { options, .. }) => options.clone(),
                 _ => Vec::new(),
             };
-            Some((known.versions.alone, options))
+            Some((known.versions.alone, options, known.choice.clone()))
         });
-        let Some((alone, options)) = open else {
+        let Some((alone, options, noted)) = known else {
+            return match picked {
+                Some(_) => Err(EngineError::UnknownRequest(request.clone())),
+                None => Ok(()),
+            };
+        };
+        let choice = match picked {
+            Some(VersionChoice::Say { .. }) if alone => {
+                return Err(EngineError::Invalid(
+                    "no agent works any more: choose one of the two versions".to_owned(),
+                ));
+            }
+            Some(choice) => choice,
+            None => read_choice(alone, &options, answer)?,
+        };
+        // Noted already: the answer itself could not be written.
+        if noted.as_ref() == Some(&choice) {
             return Ok(());
-        };
-        let refused =
-            || EngineError::Invalid("choose one of the two versions of the file".to_owned());
-        let HumanAnswer::Reply { text } = answer else {
-            return Err(refused());
-        };
-        let text = text.trim();
-        let choice = match options.iter().position(|o| o == text) {
-            Some(0) => VersionChoice::Left,
-            Some(_) => VersionChoice::Right,
-            None if alone || text.is_empty() => return Err(refused()),
-            None => VersionChoice::Say {
-                text: text.to_owned(),
-            },
-        };
-        self.version_chosen(request, choice)
-    }
-
-    pub(crate) fn version_chosen(
-        &self,
-        request: &RequestId,
-        choice: VersionChoice,
-    ) -> Result<(), EngineError> {
+        }
         self.append(ExecutionEvent::Team(TeamEvent::VersionChosen {
             request: request.clone(),
             choice,
         }))
+    }
+}
+
+/// What an answer in words chooses.
+fn read_choice(
+    alone: bool,
+    options: &[String],
+    answer: &HumanAnswer,
+) -> Result<VersionChoice, EngineError> {
+    let refused = || EngineError::Invalid("choose one of the two versions of the file".to_owned());
+    let HumanAnswer::Reply { text } = answer else {
+        return Err(refused());
+    };
+    let text = text.trim();
+    match options.iter().position(|o| o.trim() == text) {
+        Some(0) => Ok(VersionChoice::Left),
+        Some(_) => Ok(VersionChoice::Right),
+        None if alone || text.is_empty() => Err(refused()),
+        None => Ok(VersionChoice::Say {
+            text: text.to_owned(),
+        }),
     }
 }

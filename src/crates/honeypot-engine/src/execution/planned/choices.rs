@@ -3,7 +3,10 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use honeypot_core::{ExecutionEvent, HumanAnswer, HumanRequestKind, TeamChoice, TeamEvent};
+use honeypot_core::projection::PendingKind;
+use honeypot_core::{
+    ExecutionEvent, HumanAnswer, HumanRequestKind, RequestId, TeamChoice, TeamEvent,
+};
 use honeypot_i18n::translate;
 
 use crate::error::EngineError;
@@ -41,6 +44,7 @@ pub(crate) async fn play_seat(
     let Some(supervisor) = supervisor else {
         return run_with_fallback(ctx, run, None).await;
     };
+    let lead = ctx.with_agent(&supervisor, |e| Arc::clone(&e.team));
     loop {
         let (reason, decided) = match left_down(run) {
             Some(down) => down,
@@ -55,6 +59,13 @@ pub(crate) async fn play_seat(
         let choice = match decided {
             Some(choice) => choice,
             None => match ask(ctx, run, &reason, false).await {
+                Ok(HumanAnswer::Abort | HumanAnswer::Reject { .. }) => {
+                    // The step is the supervisor's: it ends there.
+                    if let Some(lead) = &lead {
+                        lead.give_up(reason.clone());
+                    }
+                    return Ok(AgentOutcome::Failed(reason));
+                }
                 Ok(answer) => {
                     let led = !ctx
                         .journal
@@ -71,27 +82,84 @@ pub(crate) async fn play_seat(
                 Err(_) => return Ok(AgentOutcome::Failed(reason)),
             },
         };
-        let told = match choice {
-            TeamChoice::Restart => {
-                again(ctx, run, &reason, String::new());
-                continue;
-            }
-            TeamChoice::LetSupervisor => format!(
-                "{reason}\n\nThe human leaves it to you: take over what it had left, or create \
-                 another agent for it with `worktree: <its worktree>`."
-            ),
-            TeamChoice::WithoutIt => format!(
-                "{reason}\n\nThe human decided to go on without it: what it had left will not be \
-                 done. Do not do it, and do not merge its worktree."
-            ),
-        };
-        return Ok(AgentOutcome::Failed(told));
+        if choice == TeamChoice::Restart {
+            again(ctx, run, &reason, String::new());
+            continue;
+        }
+        return Ok(AgentOutcome::Failed(told(&reason, choice)));
+    }
+}
+
+/// What the supervisor reads of an agent that does not go on.
+pub(crate) fn told(reason: &str, choice: TeamChoice) -> String {
+    match choice {
+        TeamChoice::Restart => reason.to_owned(),
+        TeamChoice::LetSupervisor => format!(
+            "{reason}\n\nThe human leaves it to you: take over what it had left, or create \
+             another agent for it with `worktree: <its worktree>`."
+        ),
+        TeamChoice::WithoutIt => format!(
+            "{reason}\n\nThe human decided to go on without it: what it had left will not be \
+             done. Do not do it, and do not merge its worktree."
+        ),
+    }
+}
+
+/// What an agent the human puts back to work reads first.
+pub(crate) fn asked_to_go_on(reason: &str) -> String {
+    format!(
+        "You had stopped ({reason}). The human asks you to go on. The files are as you left \
+         them, and what you were doing may be half done: check before you do it again."
+    )
+}
+
+impl ExecutionCtx {
+    /// "Leave it to the supervisor" needs one that works: neither the supervisor itself nor an
+    /// agent whose supervisor is out can be answered so.
+    pub(crate) fn check_team_answer(
+        &self,
+        request: &RequestId,
+        answer: &HumanAnswer,
+    ) -> Result<(), EngineError> {
+        if !matches!(answer, HumanAnswer::Reply { .. }) {
+            return Ok(());
+        }
+        let nobody = self.journal.with_state(|state| {
+            let Some(PendingKind::Human {
+                kind: HumanRequestKind::StepFailure,
+                agent: Some(agent),
+                ..
+            }) = state.pending.get(request).map(|p| &p.kind)
+            else {
+                return false;
+            };
+            let parent = state.agents.get(agent).and_then(|a| a.parent.as_deref());
+            parent.is_none_or(|p| state.team.is_out(p))
+        });
+        match nobody {
+            true => Err(EngineError::Invalid(
+                "no supervisor works to take this over: start the agent again, go on without \
+                 it, or stop"
+                    .to_owned(),
+            )),
+            false => Ok(()),
+        }
     }
 }
 
 /// Runs the supervisor of the team to the end of the step. When it fails its agents go on, and
-/// the human decides: it starts again, or HoneyPot unites the work without it.
+/// the human decides: it starts again, or HoneyPot unites the work without it. The human may
+/// also stop everything from the question about one of the agents.
 pub(crate) async fn lead(ctx: &Arc<ExecutionCtx>, run: &mut AgentRun) -> Result<Led, EngineError> {
+    let team = Arc::clone(&run.team);
+    tokio::select! {
+        biased;
+        reason = team.given_up() => Ok(Led::Aborted(reason)),
+        led = lead_on(ctx, run) => led,
+    }
+}
+
+async fn lead_on(ctx: &Arc<ExecutionCtx>, run: &mut AgentRun) -> Result<Led, EngineError> {
     loop {
         let (reason, decided) = match left_down(run) {
             Some(down) => down,
@@ -206,10 +274,7 @@ fn again(ctx: &ExecutionCtx, run: &mut AgentRun, reason: &str, facts: String) {
         unanswered: None,
         messages: Vec::new(),
         down: None,
-        again: Some(format!(
-            "You had stopped ({reason}). The human asks you to go on. The files are as you left \
-             them, and what you were doing may be half done: check before you do it again."
-        )),
+        again: Some(asked_to_go_on(reason)),
     });
 }
 

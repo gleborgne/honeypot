@@ -179,6 +179,43 @@ async fn cancelling_the_step_withdraws_its_requests_and_follows_on_error() {
     assert_eq!(f.replay(&id), state);
 }
 
+/// A second click, or a phone: whoever is told that the run is cancelled finds it so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_cancelled_several_times_at_once_ends_once() {
+    let f = Fixture::new(&[("dev", "")], &[("single-dev", SINGLE_DEV)], None);
+    f.router.script("dev", DEV_ASKS_PERMISSION);
+    let mut rx = f.engine.subscribe();
+    let handle = f.start("single-dev", WorkspaceMode::Worktree);
+    let id = handle.id().clone();
+    next_journal(&mut rx, &id, |e| match e {
+        ExecutionEvent::PermissionRequested { .. } => Some(()),
+        _ => None,
+    })
+    .await;
+    let clicks: Vec<_> = (0..4)
+        .map(|_| {
+            let (engine, id) = (f.engine.clone(), id.clone());
+            tokio::spawn(async move {
+                let done = engine.cancel(&id).await;
+                (done, engine.open_executions())
+            })
+        })
+        .collect();
+    for click in clicks {
+        let (done, open) = click.await.unwrap();
+        assert!(
+            matches!(done, Ok(()) | Err(EngineError::UnknownExecution(_))),
+            "{done:?}"
+        );
+        assert!(open.is_empty(), "still stopping");
+    }
+    drop(handle);
+    assert_eq!(
+        statuses(&f, &id),
+        [ExecutionStatus::Running, ExecutionStatus::Cancelled]
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn going_back_restores_the_checkpoint_and_runs_again() {
     let f = Fixture::new(&[("dev", "")], &[("rewind", REWIND)], None);

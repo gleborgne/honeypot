@@ -15,7 +15,7 @@ use crate::tools::AgentId;
 
 use super::ctx::ExecutionCtx;
 
-pub(crate) use choices::{Led, lead, play_seat};
+pub(crate) use choices::{Led, asked_to_go_on, lead, play_seat, told};
 pub(crate) use notices::tell_same_file;
 pub(crate) use seats::{instructions, open_seats};
 pub(crate) use versions::{Asker, integrate, keeps};
