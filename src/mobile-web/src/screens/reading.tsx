@@ -53,7 +53,7 @@ function File({ file, open }: { file: DiffFileView; open: boolean }) {
   );
 }
 
-function Files({ view }: { view: DiffView }) {
+export function Files({ view }: { view: DiffView }) {
   const { t } = useWords();
   if (view.files.length === 0) return <Empty title={t('diff.empty')} />;
   return (

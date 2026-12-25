@@ -12,4 +12,8 @@ keep: Array<string> | null,
 /**
  * New ones for the note.
  */
-images: Array<ImageBody>, };
+images: Array<ImageBody>, 
+/**
+ * The code on the screen, from a guided review: what was judged.
+ */
+seen: string | null, };

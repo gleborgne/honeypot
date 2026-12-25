@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::review_guide::{RequestCode, ReviewGuide};
 use honeypot_core::{ExecutionId, FileChange, OpenChoice, RequestId, TaskId};
 use reqwest::Method;
@@ -15,6 +16,7 @@ use serde_json::{Value, json};
 use crate::api;
 use crate::cache::CachedClient;
 use crate::http::{HttpClient, segment};
+use crate::remote::signed;
 use crate::{ClientError, ClientResult, DiffData, ReleasedLine, ReviewWords};
 
 /// What goes with the answer to a guided review.
@@ -131,6 +133,28 @@ pub trait GuideClient {
         let _ = (task, request, points, decision);
         unknown()
     }
+    /// [`Self::approve_review`], recorded as the answer of `device`.
+    fn approve_review_from(
+        &self,
+        device: &DeviceRef,
+        request: &RequestId,
+        decision: &ReviewDecision,
+    ) -> ClientResult<Decided> {
+        let _ = device;
+        self.approve_review(request, decision)
+    }
+    /// [`Self::ask_corrections`], recorded as the answer of `device`.
+    fn ask_corrections_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        request: &RequestId,
+        points: Option<&[u64]>,
+        decision: &ReviewDecision,
+    ) -> ClientResult<()> {
+        let _ = device;
+        self.ask_corrections(task, request, points, decision)
+    }
 }
 
 /// Longer addresses are refused on the way: the paths are left out then.
@@ -230,6 +254,34 @@ impl GuideClient for HttpClient {
         self.send(Method::POST, &path, Some(&decision.body(body)))?;
         Ok(())
     }
+
+    fn approve_review_from(
+        &self,
+        device: &DeviceRef,
+        request: &RequestId,
+        decision: &ReviewDecision,
+    ) -> ClientResult<Decided> {
+        let path = format!("/inbox/{}/answer", segment(request.as_str()));
+        let body = decision.body(signed(json!({ "kind": "approve" }), device));
+        decided(&self.send(Method::POST, &path, Some(&body))?)
+    }
+
+    fn ask_corrections_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        request: &RequestId,
+        points: Option<&[u64]>,
+        decision: &ReviewDecision,
+    ) -> ClientResult<()> {
+        let path = format!("/tasks/{}/points/review", segment(task.as_str()));
+        let mut body = signed(json!({ "request": request }), device);
+        if let Some(points) = points {
+            body["points"] = json!(points);
+        }
+        self.send(Method::POST, &path, Some(&decision.body(body)))?;
+        Ok(())
+    }
 }
 
 impl GuideClient for CachedClient {
@@ -272,6 +324,29 @@ impl GuideClient for CachedClient {
         self.wrote(
             self.inner()
                 .ask_corrections(task, request, points, decision),
+        )
+    }
+
+    fn approve_review_from(
+        &self,
+        device: &DeviceRef,
+        request: &RequestId,
+        decision: &ReviewDecision,
+    ) -> ClientResult<Decided> {
+        self.wrote(self.inner().approve_review_from(device, request, decision))
+    }
+
+    fn ask_corrections_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        request: &RequestId,
+        points: Option<&[u64]>,
+        decision: &ReviewDecision,
+    ) -> ClientResult<()> {
+        self.wrote(
+            self.inner()
+                .ask_corrections_from(device, task, request, points, decision),
         )
     }
 }

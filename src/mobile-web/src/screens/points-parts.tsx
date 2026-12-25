@@ -8,11 +8,11 @@ import type { PointFormView } from '../api/types/PointFormView';
 import type { PointMark } from '../api/types/PointMark';
 import type { PointRowView } from '../api/types/PointRowView';
 import { useWords } from '../i18n/strings';
-import { blank } from '../state/draft';
+import { blank, edit, type Draft } from '../state/draft';
 import { refused, said, say } from '../state/points-done';
 import { refresh } from '../state/resource';
 import { href } from '../state/router';
-import { useStore } from '../state/store';
+import { useStore, type Store } from '../state/store';
 import { Button, IconButton, Notice } from '../ui/controls';
 import { Icon, type IconName } from '../ui/icons';
 import { useOnline } from '../ui/layout';
@@ -237,18 +237,26 @@ export interface Written {
 }
 
 /** "Do again", or a change of the text. `add`: new photos can be taken. */
-export function FormSheet({ form, add = false, busy, problem, done, onClose }: {
+export function FormSheet({ form, add = false, keepIn = null, busy, problem, done, onClose }: {
   form: PointFormView;
+  /** Where the words and the photos stay when the sheet is closed before they left. */
+  keepIn?: Store<Draft> | null;
   add?: boolean;
   busy: boolean;
   problem: string | null;
   done: (written: Written) => void;
   onClose: () => void;
 }) {
-  const [text, setText] = useState(form.text);
+  const [own] = useState(blank);
+  const store = keepIn ?? own;
+  const { images, pending, text: typed } = useStore(store);
+  const [local, setLocal] = useState(keepIn && typed !== '' ? typed : form.text);
   const [kept, setKept] = useState(form.pictures);
-  const [store] = useState(blank);
-  const { images, pending } = useStore(store);
+  const text = local;
+  const setText = (next: string) => {
+    setLocal(next);
+    if (keepIn) edit(keepIn, { text: next });
+  };
   const written = (): Written => ({ text, keep: kept.map((picture) => picture.file), images: images.map((picture) => picture.body) });
   return (
     <PointSheet

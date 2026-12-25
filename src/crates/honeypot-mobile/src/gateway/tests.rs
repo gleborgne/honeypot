@@ -17,6 +17,7 @@ mod credential;
 mod late;
 mod point_pictures;
 mod points;
+mod review;
 
 const LAN: &str = "192.168.1.20:7422";
 const TAILNET: &str = "pc.example.ts.net:7443";
@@ -126,11 +127,13 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
-const READS: [&str; 20] = [
+const READS: [&str; 22] = [
     "/api/session",
     "/api/board",
     "/api/requests/req-perm",
     "/api/requests/req-diff/diff",
+    "/api/requests/req-diff/review",
+    "/api/requests/req-diff/review/diff/core",
     "/api/tasks/t-vague",
     "/api/tasks/t-vague/thread",
     "/api/tasks/t-vague/documents/plan-lots",
@@ -148,9 +151,12 @@ const READS: [&str; 20] = [
     "/api/tasks/t-mails/points/1",
     "/api/tasks/t-vague/private-points/private-1",
 ];
-const WRITES: [&str; 31] = [
+const WRITES: [&str; 34] = [
     "/api/unpair",
     "/api/requests/req-perm/answer",
+    "/api/requests/req-diff/review/draft",
+    "/api/requests/req-diff/review/approve",
+    "/api/requests/req-diff/review/corrections",
     "/api/tasks",
     "/api/tasks/t-vague/messages",
     "/api/tasks/t-vague/control",
@@ -188,8 +194,12 @@ impl Site {
     }
 
     fn with(devices: Devices) -> Self {
+        Self::on(devices, MockClient::new())
+    }
+
+    fn on(devices: Devices, client: MockClient) -> Self {
         let written = Written::default();
-        let client = Arc::new(MockClient::new());
+        let client = Arc::new(client);
         let gateway = Gateway::new(client.clone(), devices, Box::new(written.clone()), "test");
         let (stop, closing) = watch::channel(false);
         let door = Door::lan(LAN.parse().expect("address"));

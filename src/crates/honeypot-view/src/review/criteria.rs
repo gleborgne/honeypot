@@ -27,7 +27,8 @@ pub struct CriterionRow {
     pub said: String,
     /// Markdown, as the agent wrote it.
     pub note: Option<String>,
-    /// "Points 11 and 14", and their ids to open them.
+    /// "Points 11 and 14", and their ids to open them. On the screen of a request, only the
+    /// other points.
     pub points: Option<(String, Vec<u64>)>,
 }
 

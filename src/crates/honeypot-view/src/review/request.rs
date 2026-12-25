@@ -170,7 +170,14 @@ pub fn open_request(review: &Review<'_>) -> Option<OpenRequest> {
         proof: (request.proof.clone()).map(|proof| (tr("ui.points.proof"), proof)),
         shown: text.map(pictures).unwrap_or_default(),
         agent: opinion_of_agent(review, request),
-        criteria: criteria.map(|c| row(review, c)).collect(),
+        // The request on screen is not one to open: only the other points are named.
+        criteria: criteria
+            .map(|criterion| {
+                let mut others = criterion.clone();
+                others.points.retain(|point| *point != id);
+                row(review, &others)
+            })
+            .collect(),
         opinion: opinion(review, state, point),
         form,
         main,

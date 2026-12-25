@@ -7,6 +7,12 @@ export type Route =
   | { name: 'board'; only?: FilterView }
   | { name: 'request'; id: string }
   | { name: 'request-diff'; id: string }
+  /** One request of a guided review. */
+  | { name: 'review-point'; id: string; point: number }
+  /** A part of the rest of the code of a guided review. */
+  | { name: 'review-part'; id: string; part: string }
+  /** The changes of one of them: a point, or a part. */
+  | { name: 'review-diff'; id: string; what: string }
   | { name: 'task'; id: string; tab: 'thread' | 'progress' }
   /** `version` null: the newest one. */
   | { name: 'document'; id: string; document: string; version: number | null }
@@ -42,7 +48,14 @@ export function parseRoute(hash: string): Route {
   }
   const [head, id, sub, rest, part, number] = parts;
   if (head === 'only' && id && Object.hasOwn(FILTERS, id)) return { name: 'board', only: id as FilterView };
-  if (head === 'requests' && id) return { name: sub === 'diff' ? 'request-diff' : 'request', id };
+  if (head === 'requests' && id) {
+    if (sub === 'review') {
+      if (rest === 'diff' && part) return { name: 'review-diff', id, what: part };
+      if (rest === 'code' && part) return { name: 'review-part', id, part };
+      if (/^[1-9]\d{0,8}$/.test(rest ?? '')) return { name: 'review-point', id, point: Number(rest) };
+    }
+    return { name: sub === 'diff' ? 'request-diff' : 'request', id };
+  }
   if (head === 'tasks' && id) {
     if (sub === 'diff') return { name: 'diff', id };
     if (sub === 'points') {

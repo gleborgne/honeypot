@@ -410,6 +410,9 @@ pub struct JudgePointBody {
     /// New ones for the note.
     #[serde(default)]
     pub images: Vec<ImageBody>,
+    /// The code on the screen, from a guided review: what was judged.
+    #[serde(default)]
+    pub seen: Option<String>,
 }
 
 /// `POST …/points/{point}/act`: a gesture without words.

@@ -36,9 +36,9 @@ const TEXTS: [(&str, &str); 17] = [
     ),
     ("Le compteur de tâches ne bouge pas", ""),
     (
-        "Le menu reste ouvert après un choix\n\nquand je choisis une page, le menu doit se \
+        "Le menu reste ouvert après un choix\n\nQuand je choisis une page, le menu doit se \
          fermer.\n\n![capture 1](attachments/capture-1.png)",
-        "le choix de la langue ferme aussi le menu.\n\nTest « ferme après la langue »",
+        "Le choix de la langue ferme aussi le menu.\n\nTest « ferme après la langue »",
     ),
     ("Le titre est coupé sur petit écran", ""),
     (

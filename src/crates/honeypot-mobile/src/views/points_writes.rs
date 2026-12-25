@@ -86,14 +86,14 @@ pub(crate) fn judge(
     let says = match body.good {
         // "It is good" has no note to show a picture in.
         true if !body.images.is_empty() => return Err(Refusal::bad_request()),
-        true => model::good(None),
+        true => model::good(body.seen),
         false => {
             let given = model::redo_form(before, RedoIn::List).text;
             let mut files = pictures::kept(id, &given, body.keep)?;
             added = pictures::store(pc, &task, body.images, files.len())?;
             files.extend(added.iter().cloned());
             let note = body.note.as_deref().unwrap_or_default();
-            model::redo(&pictures::linked(note, &files), None)
+            model::redo(&pictures::linked(note, &files), body.seen)
         }
     };
     if let Err(error) = pc.judge_point(id, before.id, &says) {
