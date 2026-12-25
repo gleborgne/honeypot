@@ -117,7 +117,7 @@ fn row(
     let state = model::state_word(point.state);
     let said = Said {
         title: format!("{}. {}", point.number, excerpt(&point.item.title)).into(),
-        when: state,
+        when: state.into(),
         ..Said::default()
     };
     let head = side_rows::opening(

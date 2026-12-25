@@ -66,6 +66,9 @@
 //!   `new-task-machines-menu` (where a task goes), `new-task-machines-code`, `new-task-machines-branch`,
 //!   `new-task-machines-refused`, `new-task-machines-repos` (the commit it starts from),
 //!   `projects-machines`, `thread-machine`, `thread-machine-silent`.
+//! - A document of a task: `document`, `document-passage` (the four gestures), `document-write` (a
+//!   question about the passage), `document-compare`, `document-old`, `document-edit`,
+//!   `document-edit-conflict`, `document-notes`.
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the

@@ -3,7 +3,7 @@
 use gpui_kit::*;
 
 use super::{
-    agent, agent_search, documents, file_editor, file_page, home, open_tab, reload, tab_bar,
+    agent, agent_search, document_page, file_editor, file_page, home, open_tab, reload, tab_bar,
     terminal, terminal_screen,
 };
 use crate::app::{Shell, primary};
@@ -123,7 +123,7 @@ fn pane_view(
     let page = match &tab {
         Tab::Home => home::render(shell, row, width, window, cx),
         Tab::Agent(agent) => agent::render(shell, row, agent, window, cx),
-        Tab::Document(name) => documents::document(shell, row, name, cx),
+        Tab::Document(name) => document_page::document(shell, row, name, width, window, cx),
         Tab::File { place, path } => {
             file_editor::follow(shell, &tab, window, cx);
             let closed = row.task.closed_at.is_some();

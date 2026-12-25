@@ -35,8 +35,18 @@ mod agent_waiting;
 mod agent_width;
 mod ask_card;
 mod circles_card;
-// Its list of documents has given way to the short one of `home_documents`.
-#[allow(dead_code)]
+mod document_answers;
+mod document_compare;
+mod document_demo;
+mod document_items;
+mod document_links;
+mod document_notes;
+mod document_page;
+mod document_passage;
+mod document_popup;
+mod document_state;
+mod document_text;
+mod document_top;
 mod documents;
 mod drawers;
 mod file_editor;
@@ -73,6 +83,8 @@ mod terminal_screen;
 mod terminal_search;
 mod waits;
 
+pub use document_notes::{close as close_notes, dialog as notes_dialog};
+pub use document_passage::close as close_passage;
 use drawers::Drawer;
 pub use file_editor::leave_dialog;
 pub use state::{ThreadState, reach, send};
@@ -136,11 +148,7 @@ pub fn reload(shell: &mut Shell) {
                     }
                 }
             }
-            Tab::Document(name) => {
-                if let Some(document) = shell.store.keep(client.document(&task, name)) {
-                    st.page_mut(&tab).document = Some(document);
-                }
-            }
+            Tab::Document(name) => document_state::read(shell, &task, &tab, name),
             Tab::File { place, path } => file_page::read(shell, &task, &tab, place, path),
             Tab::Terminal { .. } => {}
         }
@@ -152,6 +160,8 @@ pub fn reload(shell: &mut Shell) {
     if Drawer::Files.is_open() {
         files_drawer::read(shell, &task);
     }
+    document_links::resume(shell);
+    document_notes::read(shell, &task);
 }
 
 /// Opens a part of the task: its tab when it has one, else a new tab.
@@ -350,17 +360,18 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
         "thread-document" => open_tab(shell, document, cx),
         "thread-report" => {
             open_tab(shell, document.clone(), cx);
-            shell.thread.page_mut(&document).report = true;
+            let paper = &mut shell.thread.page_mut(&document).paper;
+            paper.go_to(document_text::title_place(0));
         }
         "thread-item" => {
             open_tab(shell, document.clone(), cx);
-            let page = shell.thread.page_mut(&document);
-            page.open_item = page
-                .document
-                .as_ref()
-                .and_then(|d| d.items.first())
-                .map(|i| i.id.clone());
+            let read = shell.thread.page(&document).document.as_ref();
+            let item = read.and_then(|d| d.items.first()).map(|i| i.id.clone());
+            if let Some(item) = item {
+                document_items::show(shell, &document, &item, window, cx);
+            }
         }
+        name if name.starts_with("document") => document_demo::demo(shell, name, window, cx),
         _ => {}
     }
 }

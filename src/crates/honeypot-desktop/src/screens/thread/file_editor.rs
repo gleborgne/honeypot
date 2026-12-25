@@ -1,5 +1,5 @@
-//! Writing a Markdown file in its tab: the editor, its preview, Ctrl+S, and what happens when an
-//! agent changed the file meanwhile. What is written stays in the tab until it is saved or
+//! Writing a Markdown file or a document in its tab: the editor, its preview, Ctrl+S, and what
+//! happens when an agent changed the text meanwhile. What is written stays in the tab until it is saved or
 //! dropped on purpose: closing the tab asks first.
 
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use super::panes::change;
 use super::terminal;
 use crate::app::{Shell, primary};
 use crate::screens::description::{spawn_on, unsaved_dot};
-use honeypot_client::{ClientError, FileContent};
+use honeypot_client::{ClientError, DocumentEdit, FileContent};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
@@ -30,13 +30,42 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
     vec![KeyBinding::new(primary!("s"), SaveFile, Some(KEY_CONTEXT))]
 }
 
-/// A file being written.
+/// The text a draft starts from.
+pub(super) struct Original {
+    pub(super) text: String,
+    /// Of a document: its version.
+    pub(super) version: Option<u32>,
+}
+
+/// What the tab holds now, without the draft. `Some(None)`: no text any more; `None`: not read.
+fn now(shell: &Shell, tab: &Tab) -> Option<Option<Original>> {
+    let page = shell.thread.page(tab);
+    if let Tab::Document(_) = tab {
+        // The last version, even when an older one is on screen.
+        let document = page.document.as_ref()?;
+        return Some(Some(Original {
+            text: document.text.clone(),
+            version: Some(document.summary.version),
+        }));
+    }
+    Some(match page.source.content()? {
+        FileContent::Text { text } => Some(Original {
+            text: text.clone(),
+            version: None,
+        }),
+        _ => None,
+    })
+}
+
+/// A file or a document being written.
 pub struct Draft {
     editor: Entity<EditorState>,
     /// The text of the file the draft started from.
     base: String,
     /// The text the last save replaced: the service may still answer it for a moment.
     before: Option<String>,
+    /// Of a document: the version `base` is.
+    version: Option<u32>,
     preview: bool,
     saving: bool,
     /// The service refused to save over a text the human did not see.
@@ -54,13 +83,10 @@ impl Draft {
     }
 
     /// Someone else changed the file since the draft started.
-    fn is_behind(&self, content: &FileContent) -> bool {
-        match content {
-            FileContent::Text { text } => {
-                self.refused || (*text != self.base && Some(text) != self.before.as_ref())
-            }
-            _ => true,
-        }
+    fn is_behind(&self, now: Option<&Original>) -> bool {
+        now.is_none_or(|now| {
+            self.refused || (now.text != self.base && Some(&now.text) != self.before.as_ref())
+        })
     }
 }
 
@@ -92,7 +118,7 @@ pub(super) fn preview(draft: &Draft, cx: &App) -> Option<String> {
 
 /// Opens the editor on the text of the file.
 pub(super) fn start(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut Context<Shell>) {
-    let Some(text) = shell.thread.page(tab).source.text().map(str::to_owned) else {
+    let Some(Some(Original { text, version })) = now(shell, tab) else {
         return;
     };
     let shown = for_editor(&text);
@@ -115,6 +141,7 @@ pub(super) fn start(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut 
         editor,
         base: text,
         before: None,
+        version,
         preview: false,
         saving: false,
         refused: false,
@@ -124,7 +151,7 @@ pub(super) fn start(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut 
 
 /// Puts the text of the file in the editor, in place of what was there.
 fn take_new(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut Context<Shell>) {
-    let Some(text) = shell.thread.page(tab).source.text().map(str::to_owned) else {
+    let Some(Some(Original { text, version })) = now(shell, tab) else {
         return;
     };
     let Some(draft) = draft_mut(shell, tab) else {
@@ -132,6 +159,7 @@ fn take_new(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut Context<
     };
     let shown = for_editor(&text);
     draft.base = text;
+    draft.version = version;
     draft.before = None;
     draft.refused = false;
     draft
@@ -142,25 +170,26 @@ fn take_new(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut Context<
 
 /// The file changed and nothing is written yet: the editor follows it.
 pub(super) fn follow(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut Context<Shell>) {
-    let page = shell.thread.page(tab);
-    let (Some(draft), Some(content @ FileContent::Text { .. })) =
-        (&page.draft, page.source.content())
-    else {
+    let Some(draft) = draft(shell, tab) else {
         return;
     };
-    if !draft.saving && draft.is_behind(content) && !draft.is_dirty(cx) {
+    let Some(Some(now)) = now(shell, tab) else {
+        return;
+    };
+    if !draft.saving && draft.is_behind(Some(&now)) && !draft.is_dirty(cx) {
         take_new(shell, tab, window, cx);
     }
 }
 
 /// Saves over the version the human has seen now, whatever it holds.
 fn keep_mine(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut Context<Shell>) {
-    let Some(text) = shell.thread.page(tab).source.text().map(str::to_owned) else {
+    let Some(Some(Original { text, version })) = now(shell, tab) else {
         return;
     };
     if let Some(draft) = draft_mut(shell, tab) {
         // The text of the editor stays; only what it is compared with changes.
         draft.base = text;
+        draft.version = version;
         draft.before = None;
         draft.refused = false;
         save(shell, tab, None, window, cx);
@@ -175,25 +204,47 @@ fn save(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let (Some(task), Tab::File { place, path }) = (shell.thread.task.clone(), tab) else {
+    let Some(task) = shell.thread.task.clone() else {
         return;
     };
+    // The same text under a newer number: its title changed, or a point of it.
+    let now = now(shell, tab).flatten();
     let Some(draft) = draft_mut(shell, tab) else {
         return;
     };
+    if let Some(now) = now.filter(|now| now.text == draft.base) {
+        draft.version = now.version;
+    }
     if draft.saving || !draft.is_dirty(cx) {
         return;
     }
     draft.saving = true;
     cx.notify();
     let (was, text) = (draft.base.clone(), draft.text(cx));
-    let (sent, place, path) = (text.clone(), place.clone(), path.clone());
+    let (sent, based_on) = (text.clone(), draft.version);
     let (to, tab) = (task.clone(), tab.clone());
     spawn_on(
         Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
-        move |client| client.save_file(&to, &place, &path, &was, &sent),
+        {
+            let tab = tab.clone();
+            move |client| match &tab {
+                Tab::File { place, path } => client
+                    .save_file(&to, place, path, &was, &sent)
+                    .map(|()| None),
+                Tab::Document(name) => {
+                    let edit = DocumentEdit {
+                        content: sent,
+                        based_on,
+                        ..DocumentEdit::default()
+                    };
+                    let saved = client.write_document(&to, name, &edit)?;
+                    Ok(Some(saved.summary.version))
+                }
+                _ => Ok(None),
+            }
+        },
         move |shell, result, _, cx| saved(shell, &task, &tab, text, then, result, cx),
     );
 }
@@ -204,7 +255,7 @@ fn saved(
     tab: &Tab,
     text: String,
     then: Option<bool>,
-    result: Result<(), ClientError>,
+    result: Result<Option<u32>, ClientError>,
     cx: &mut Context<Shell>,
 ) {
     cx.notify();
@@ -222,7 +273,8 @@ fn saved(
     };
     draft.saving = false;
     match result {
-        Ok(()) => {
+        Ok(version) => {
+            draft.version = version;
             draft.before = Some(std::mem::replace(&mut draft.base, text));
             // Typed while saving: the editor stays open on the newer text.
             if let Some(close) = then
@@ -232,7 +284,11 @@ fn saved(
                 leave(shell, tab, close, cx);
             }
         }
-        Err(ClientError::Api { code, .. }) if code == "file_changed" => draft.refused = true,
+        Err(ClientError::Api { code, .. })
+            if matches!(code.as_str(), "file_changed" | "document_changed") =>
+        {
+            draft.refused = true;
+        }
         Err(error) => shell.store.error = Some(error.into()),
     }
 }
@@ -282,15 +338,25 @@ fn write_on(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut Context<
 /// "Save this file?" over the window.
 pub fn leave_dialog(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let Leaving { tab, close } = shell.thread.leaving.as_ref()?;
-    let Tab::File { path, .. } = tab else {
-        return None;
+    let title = match tab {
+        Tab::File { path, .. } => {
+            let name = path.rsplit('/').next().unwrap_or(path).to_owned();
+            trf("ui.thread.file.leave.title", &[("name", name)])
+        }
+        Tab::Document(name) => {
+            let mut documents = shell.thread.documents.iter();
+            let title = documents
+                .find(|d| d.name == *name)
+                .map_or_else(|| name.clone(), |d| d.title.clone());
+            trf("ui.document.leave.title", &[("name", title)])
+        }
+        _ => return None,
     };
-    let name = path.rsplit('/').next().unwrap_or(path).to_owned();
     let (crossed, stayed) = (tab.clone(), tab.clone());
     let (dropped, kept, close) = (tab.clone(), tab.clone(), *close);
     let panel = modal_panel(520.)
         .child(dialog_title(
-            trf("ui.thread.file.leave.title", &[("name", name)]),
+            title,
             dialog_close("file-leave-x", true).on_click(
                 cx.listener(move |this, _, window, cx| write_on(this, &crossed, window, cx)),
             ),
@@ -404,12 +470,13 @@ pub(super) fn controls(tab: &Tab, draft: &Draft, cx: &mut Context<Shell>) -> Vec
 
 /// Someone changed the file meanwhile: which text wins?
 pub(super) fn conflict(
+    shell: &Shell,
     tab: &Tab,
     draft: &Draft,
-    content: &FileContent,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
-    if draft.saving || !draft.is_behind(content) {
+    let now = now(shell, tab)?;
+    if draft.saving || !draft.is_behind(now.as_ref()) {
         return None;
     }
     let bar = div()
@@ -425,30 +492,31 @@ pub(super) fn conflict(
         .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
         .child(icon(AppIcon::CircleAlert, ICON));
     let say = |key| div().flex_1().min_w(px(240.)).child(tr(key));
-    if !matches!(content, FileContent::Text { .. }) {
+    if now.is_none() {
         return Some(bar.child(say("ui.thread.file.conflict_gone")));
     }
     let (new, mine) = (tab.clone(), tab.clone());
     Some(
-        bar.child(say("ui.thread.file.conflict"))
-            .child(
-                button(
-                    "file-take-new",
-                    tr("ui.thread.file.take_new"),
-                    BtnKind::Secondary,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| take_new(this, &new, window, cx))),
+        bar.child(say(match tab {
+            Tab::Document(_) => "ui.document.conflict",
+            _ => "ui.thread.file.conflict",
+        }))
+        .child(
+            button(
+                "file-take-new",
+                tr("ui.thread.file.take_new"),
+                BtnKind::Secondary,
             )
-            .child(
-                button(
-                    "file-keep-mine",
-                    tr("ui.thread.file.keep_mine"),
-                    BtnKind::Secondary,
-                )
-                .on_click(
-                    cx.listener(move |this, _, window, cx| keep_mine(this, &mine, window, cx)),
-                ),
-            ),
+            .on_click(cx.listener(move |this, _, window, cx| take_new(this, &new, window, cx))),
+        )
+        .child(
+            button(
+                "file-keep-mine",
+                tr("ui.thread.file.keep_mine"),
+                BtnKind::Secondary,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| keep_mine(this, &mine, window, cx))),
+        ),
     )
 }
 
@@ -501,19 +569,30 @@ pub(super) fn demo_conflict(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let (Some(task), Tab::File { place, path }) = (shell.thread.task.clone(), tab) else {
+    let Some(task) = shell.thread.task.clone() else {
         return;
     };
-    let Some(was) = draft(shell, tab).map(|draft| draft.base.clone()) else {
+    let Some((was, based_on)) = draft(shell, tab).map(|d| (d.base.clone(), d.version)) else {
         return;
     };
-    let (place, path) = (place.clone(), path.clone());
-    let text = was.replace("0,4 s", "0,3 s");
+    let tab = tab.clone();
+    let text = was.replace("0,4 s", "0,3 s").replace("4,2 Mo", "4,1 Mo");
     spawn_on(
         Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
-        move |client| client.save_file(&task, &place, &path, &was, &text),
+        move |client| match &tab {
+            Tab::File { place, path } => client.save_file(&task, place, path, &was, &text),
+            Tab::Document(name) => {
+                let edit = DocumentEdit {
+                    content: text,
+                    based_on,
+                    ..DocumentEdit::default()
+                };
+                client.write_document(&task, name, &edit).map(|_| ())
+            }
+            _ => Ok(()),
+        },
         |_, _, _, cx| cx.notify(),
     );
 }

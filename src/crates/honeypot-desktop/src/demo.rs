@@ -262,6 +262,16 @@ const OWN: &[(&str, &str)] = &[
     ("thread-document", "thread"),
     ("thread-report", "thread"),
     ("thread-item", "thread"),
+    // A document: a passage picked, a question being written about it, two versions compared, an
+    // old one, its text being written, a newer version meanwhile, the private notes.
+    ("document", "thread"),
+    ("document-passage", "thread"),
+    ("document-write", "thread"),
+    ("document-compare", "thread"),
+    ("document-old", "thread"),
+    ("document-edit", "thread"),
+    ("document-edit-conflict", "thread"),
+    ("document-notes", "thread"),
     ("thread-simple", "thread"),
     ("thread-done", "thread"),
     ("thread-tabs", "thread"),
@@ -470,7 +480,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             shell.set_project(Some("honeypot".into()), window, cx);
             shell.filter.write("zzz", window, cx)
         }
-        name if name.starts_with("thread-") => {
+        name if name.starts_with("thread-") || name.starts_with("document") => {
             crate::screens::thread::demo(shell, name, window, cx)
         }
         name if name.starts_with("queue") => {
