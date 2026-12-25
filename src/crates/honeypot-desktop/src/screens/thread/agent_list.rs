@@ -3,7 +3,7 @@
 use gpui_kit::*;
 use jiff::Timestamp;
 
-use super::{drawers, open_tab};
+use super::{drawers, open_tab, show_review};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::mono_label;
@@ -150,6 +150,7 @@ pub(super) fn state_icon(row: &AgentRow, still: bool, held: bool) -> AnyElement 
             .into_any_element(),
         AgentState::Queued => sign(AppIcon::CircleTodo, theme::TEXT_SUBTLE),
         AgentState::Done => sign(AppIcon::Check, theme::SUCCESS),
+        AgentState::Failed if row.reviewer => sign(AppIcon::CircleX, theme::DANGER),
         AgentState::Failed => sign(AppIcon::CircleAlert, theme::DANGER),
     }
 }
@@ -178,6 +179,7 @@ fn agent_item(
         Some(last) if prefs::agents_inbox() && !asks => last.clone(),
         _ => row.line.clone(),
     };
+    let reviewer = row.reviewer;
     let mut item = focusable(
         div()
             .id(SharedString::from(format!(
@@ -196,8 +198,9 @@ fn agent_item(
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(row.title.clone())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                open_tab(this, Tab::Agent(agent.clone()), cx);
+            .on_click(cx.listener(move |this, _, _, cx| match reviewer {
+                true => show_review(this, cx),
+                false => open_tab(this, Tab::Agent(agent.clone()), cx),
             })),
     )
     .child(div().flex_none().mt(px(3.5)).child(sign))
@@ -243,6 +246,9 @@ fn agent_item(
             }))
             .children(worktree.map(mono_label)),
     );
+    if reviewer {
+        item = with_tooltip(item, tr("ui.agent_review.agent.open"));
+    }
     if amber {
         item = item.bg(c(theme::YOUR_TURN_BG));
     } else if !selected {

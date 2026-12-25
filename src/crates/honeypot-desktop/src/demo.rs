@@ -413,6 +413,9 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 crate::screens::launch_checks::demo_branches(shell, window, cx);
             }
         }
+        name if name.starts_with("agent-review-") => {
+            crate::screens::agent_review::demo(shell, name, window, cx);
+        }
         "thread-machine" => shell.open_task(&TaskId::from(BIG_TASK), window, cx),
         "thread-machine-silent" => {
             shell.open_task(&TaskId::from(crate::machines::demo::SILENT), window, cx);

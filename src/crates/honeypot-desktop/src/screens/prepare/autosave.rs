@@ -125,6 +125,7 @@ pub(super) fn sync(
         st.launcher = None;
         st.mode = WorkMode::Worktree;
         st.without.clear();
+        st.agent_review = None;
         st.options_open = false;
         st.notice = None;
         for input in [&st.when, &st.dep_search] {

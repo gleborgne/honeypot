@@ -356,6 +356,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let open = launch_checks::may_start(shell, subject.as_ref()).is_some();
     let trouble = place::trouble(shell);
     let how = options::section(shell, &scope, cx);
+    let review = options::review(shell, &scope, cx);
     let links = link_picker::chips(shell, Place::NewTask, &st.links, set_links, cx).flex_1();
     let links = links.children(place::no_project(shell));
     let picker =
@@ -437,6 +438,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .overflow_y_scroll()
         .children(trouble.map(Div::flex_none))
         .children(checks.map(Div::flex_none))
+        .children(review)
         .child(how.flex_none());
     let foot = div().flex().flex_none().flex_wrap().gap(px(10.));
     // Several machines: a row says what is worked on, where and by whom, before what it means.

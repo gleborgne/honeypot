@@ -66,6 +66,9 @@ app_icons! {
     Tests => FlaskConical,
     NextBatch => ListEnd,
     InReview => MessageSquareReply,
+    // A review by an agent: ask for one, and the page of the roles.
+    AskReview => ScanEye,
+    Team => Users,
     // Row actions.
     OpenTask => SquareArrowOutUpRight,
     Ide => CodeXml,

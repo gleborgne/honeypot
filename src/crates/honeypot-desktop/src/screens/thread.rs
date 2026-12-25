@@ -11,6 +11,7 @@ use honeypot_core::{AgentRef, TaskId};
 
 use crate::app::Shell;
 use crate::prefs;
+use crate::screens::agent_review;
 use crate::screens::pickers::Menu;
 use crate::screens::points;
 use crate::screens::side_edge;
@@ -69,6 +70,7 @@ mod page_parts;
 mod panes;
 mod points_places;
 mod reading;
+mod review_page;
 mod search_bar;
 mod side_rows;
 mod spoken;
@@ -190,6 +192,21 @@ fn write_to(shell: &mut Shell, agent: &AgentRef, window: &mut Window, cx: &mut C
     }
 }
 
+/// The conversation of the open task, when its review took its place.
+fn show_talk(shell: &mut Shell, cx: &mut Context<Shell>) {
+    if let Some(task) = shell.thread.task.clone() {
+        agent_review::show_talk(shell, &task, true, cx);
+    }
+}
+
+/// The review of the open task: its agent has no conversation to open.
+fn show_review(shell: &mut Shell, cx: &mut Context<Shell>) {
+    open_tab(shell, Tab::Home, cx);
+    if let Some(task) = shell.thread.task.clone() {
+        agent_review::show_talk(shell, &task, false, cx);
+    }
+}
+
 /// Opens the first page of the task on what was asked.
 pub fn open_description(shell: &mut Shell, cx: &mut Context<Shell>) {
     open_tab(shell, Tab::Home, cx);
@@ -201,6 +218,7 @@ pub fn open_description(shell: &mut Shell, cx: &mut Context<Shell>) {
     // its end, which is the request too.
     page.side_scroll
         .scroll_to_top_of_item(home_status::Place::REQUEST);
+    show_talk(shell, cx);
     reload(shell);
 }
 

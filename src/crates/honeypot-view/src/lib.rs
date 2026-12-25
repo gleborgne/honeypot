@@ -3,6 +3,7 @@
 //! compiles fast.
 
 pub mod accounts;
+pub mod agent_review;
 mod alignment;
 pub mod appearance;
 pub mod board;
@@ -53,6 +54,7 @@ pub mod review;
 pub mod review_comments;
 pub mod review_places;
 pub mod review_selection;
+pub mod roles;
 pub mod row_actions;
 pub mod safety_mode;
 pub mod source;

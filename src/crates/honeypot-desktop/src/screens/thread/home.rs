@@ -1,7 +1,8 @@
 //! The first tab of a task: its progress on top, then one to four columns: what was asked
 //! (`home_request`), the conversation with the cards of the logbook and a box to write, where it
 //! stands (`home_status`). In one column, where it stands is a band (`standing_band`). What waits
-//! for the human is above what scrolls.
+//! for the human is above what scrolls. While its review is on screen (`review_page`), the report
+//! and the review take the place of the columns.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -12,11 +13,11 @@ use super::home_status::{self, Place};
 use super::page_parts::{PAGE_SIDE, SIDE, column, older};
 use super::points_places::message_place;
 use super::state::message_box;
-use super::{document_state, home_request, logbook, standing_band, talk, waits};
+use super::{document_state, home_request, logbook, review_page, standing_band, talk, waits};
 use crate::app::Shell;
 use crate::screens::account_choice;
 use crate::screens::{
-    cockpit, conversation, cut_notice, lifecycle, machine_notice, points, prepare,
+    agent_review, cockpit, conversation, cut_notice, lifecycle, machine_notice, points, prepare,
 };
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -42,9 +43,22 @@ pub(super) fn render(
     }
     let layout = home_layout(width);
     let mut told = home_state::told(shell, row);
-    let waits = std::mem::take(&mut told.waits);
+    let mut waits = std::mem::take(&mut told.waits);
+    let pane = agent_review::pane(shell, &row.task)
+        .filter(|_| !agent_review::shows_talk(shell, &row.task.id));
+    if pane.is_some() {
+        waits = waits.beside_the_review(&shell.store.inbox);
+    }
     let on_lines = has_room_for_lines(width);
     let cards = waits::cards(shell, row, waits, on_lines, window, cx);
+    if let Some(pane) = pane {
+        // Its own page from the first draw, for the place it is scrolled to.
+        shell.thread.page_mut(&Tab::Home);
+        return page(shell, row, cx)
+            .children(waiting(shell, cards, PAGE_SIDE, 0.45))
+            .child(review_page::page(shell, &row.task, &told, &pane, width, cx))
+            .into_any_element();
+    }
     let mut columns = div().flex().flex_1().min_h_0().w_full();
     match layout {
         HomeLayout::One => {
@@ -118,14 +132,17 @@ pub(super) fn render(
             }
         }
     }
+    page(shell, row, cx).child(columns).into_any_element()
+}
+
+/// What is above the columns, whatever they are.
+fn page(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     div()
         .flex()
         .flex_col()
         .size_full()
         .children(lifecycle::error_line(shell, cx))
         .child(head_bar(shell, row, cx))
-        .child(columns)
-        .into_any_element()
 }
 
 /// A column beside the conversation.

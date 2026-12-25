@@ -420,6 +420,7 @@ impl ServiceClient for MockClient {
             code,
         };
         drop(s);
+        let view = super::agent_review::code::review_view(view);
         Ok(self.guide_review(task, view))
     }
 

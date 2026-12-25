@@ -66,6 +66,8 @@ pub struct Page {
     pub(super) details_scroll: ScrollHandle,
     /// Home tab: what waits for the human, above what scrolls.
     pub(super) waiting_scroll: ScrollHandle,
+    /// Home tab: the report and the review, in place of the conversation.
+    pub(super) review_scroll: ScrollHandle,
     /// Home tab: the blocks of the last draw, to notice the new ones.
     pub(super) seen: usize,
 }

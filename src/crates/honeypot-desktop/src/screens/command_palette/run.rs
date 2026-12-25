@@ -243,6 +243,7 @@ fn route(page: Page) -> Route {
         Page::Projects => Route::Projects,
         Page::Settings => Route::Settings,
         Page::Agents => Route::Agents,
+        Page::Roles => Route::Roles,
         Page::Orchestrations => Route::Orchestrations,
         Page::Chats => Route::Chats,
         Page::Accounts => Route::Accounts,

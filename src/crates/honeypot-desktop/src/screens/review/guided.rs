@@ -102,12 +102,12 @@ pub(super) struct GuidedState {
     /// A save of the draft is planned.
     planned: bool,
     /// The open request is brought on screen.
-    reveal: bool,
+    pub(super) reveal: bool,
     /// The words of the agent that reviewed are unfolded.
     verdict: bool,
     /// An approval given elsewhere left points open: the choices show once the guide is read.
     choose: bool,
-    scroll: ScrollHandle,
+    pub(super) scroll: ScrollHandle,
 }
 
 impl GuidedState {

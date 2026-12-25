@@ -249,6 +249,9 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
   at most when open. It holds the tasks not started (the last line written in them, how long ago,
   a launch icon), then the tasks the agents propose. The age reads "just now" or "5 min ago", never
   a bare count of seconds: nothing runs, so nothing must look like a stopwatch.
+- **A review by an agent** is one phrase on the card, the same in the list, the head of the task and the
+  notices: "Review in progress" (among the tasks that move without you), "To review, 3 remarks from the review",
+  "To review, the review failed". The words are in `honeypot_view::agent_review`.
 - Tasks stopped together offer one "resume all" button.
 - The heading of **Your turn** ends with the order of the cards (two choices, only when a task holds
   others) and the primary button "Work through N tasks".
@@ -481,6 +484,35 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
   - Writing: a newer version never replaces the words being written. The conflict is shown, and the
     person chooses. Words not sent stay with the page when the person leaves it.
 
+## Review by an agent
+
+A second agent reads the request and the changed code, changes nothing, and gives its opinion. In French
+"revue" is always the one of an agent and "relecture" the one of the human.
+
+- **Ask for a review** is in the head of a task to review, beside **Review**: a light button, because reading
+  the work yourself stays the first answer. It opens a small window under it, not a dialog: the agent
+  and its model, the whole task or only the last batch, what the last reviews cost, or "Cost: unknown".
+  When the model of the role cannot be used now, one line says which one replaces it.
+- **While it runs**, the head says "Review in progress", since when, with a stop button. The task moves
+  without you: no amber. **Review** stays there: nothing has to wait for the reviewer.
+- **The page** has the report of the agent at the left and the remarks at the right from
+  1080px of width on, one above the other under it. It takes the place of the conversation, which one link
+  brings back. The two columns (`agent_review::side_by_side`) are made for any "report left, opinion
+  right" page.
+- **A remark** has a box, a number, a title, a sentence, a weight (serious, medium, minor) and its place.
+  Serious and medium are ticked at first. A click on the place opens the line in the changes, or the
+  criterion in the guided review. A remark without a place says so.
+- **Three gestures** act on the ticked ones: **Have N remarks fixed**, **Keep as points**, **Dismiss**, which asks
+  for a reason without requiring it. A line says which ones stay. With nothing ticked the three are off, and
+  **Review** becomes the dark button. Once handled, a remark loses its box and says what became of it,
+  with a link to its point.
+- **A failure** is one red sentence in the head, with **Start the review again**. It never blocks the review of
+  the human.
+- **At a launch** (New task, Prepare, Launch), "Ask for a review at the end" is a box above the folded
+  options, with the model and, once ticked, the cost. It starts as at the last launch of the project.
+- In the guided review the opinion is the first card of the left column, with the same boxes. Its first gesture
+  is a light button there: the decision keeps the dark one.
+
 ## New task, preparation, deletion
 
 - **Links**: a task is linked to projects, to groups, or to both. Each is a chip (a folder icon marks
@@ -660,6 +692,7 @@ reviews, the other decisions, and a service too old to give the guide keep the s
 | Configuration: chats | Free chats | `Chat.dc.html` |
 | Configuration: orchestrations | Browse and edit orchestrations | `Orchestrations.dc.html` |
 | Configuration: projects | List of the projects, then one project: only what is its own (name, limit, repos, instructions, its own agents, permissions learned for it), with a back arrow to the list | `Projet.dc.html` |
+| Configuration: team | The model of each role: supervisor, developers, reviewer, small jobs. 960px at most, each choice saved at once, "Saved" beside the title, the recommended model at the right | none |
 | Configuration: appearance | Choose the theme, import, export and delete one | none |
 | Header | Logo, Board/Thread/Projects switch, settings, "New task" | `Header.dc.html` (older) |
 
@@ -828,6 +861,9 @@ The values of HoneyPot's own themes; an imported one may change them.
   palette and Alt+D to dictate (a terminal that has the keyboard keeps both), Alt+N for point
   capture. One more, off by default, works from any program (Points → From anywhere). Use Cmd for Ctrl on macOS. Esc closes
   the top dialog. Text editing and screen-specific commands keep their local bindings.
+- **A menu without a search** is drawn last, so Tab from its button would go through the page first.
+  `screens/menu_keys.rs` gives the keyboard to its chosen line at the opening, Up and Down move
+  inside, and its button has the keyboard again after a choice or Esc.
 - **What covers the page** (dialog, confirmation, drawer with a scrim, picture enlarged) is a layer,
   made with `components::modal` or, for another place or shape, `layers::over`. Never a scrim by
   hand: a test of `honeypot-ui` refuses it. A layer has all this without a line of its own:
@@ -872,7 +908,7 @@ The values of HoneyPot's own themes; an imported one may change them.
   row. Destructive actions keep their confirmation dialog.
 - **Same icon, same meaning.** Clock with an arrow: since the last visit. Crossed turning arrows: goes
   in circles. Checked list: points. Dashed circle: forgotten points. Double check: all seen. Crossed
-  cloud: no answer. Pin and crossed pin: keep and release a preview. Flask: test files.
+  cloud: no answer. An eye in a frame: review by an agent. Pin and crossed pin: keep and release a preview. Flask: test files.
 - **Leading icons.** Only where they help scanning: decision and step kinds, tool chips, file
   rows, section headings of side panels, criteria states. Not on every label.
 
