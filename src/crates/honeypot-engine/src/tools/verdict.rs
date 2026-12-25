@@ -19,6 +19,19 @@ pub(super) struct Given {
     pub remarks: Vec<serde_json::Value>,
 }
 
+/// A review says something of every criterion, by its number, and once.
+fn each_judged_once(criteria: &[CriterionVerdict], known: usize) -> Result<(), ToolError> {
+    let mut given: Vec<Option<u32>> = criteria.iter().map(|c| c.id).collect();
+    given.sort_unstable();
+    if given.into_iter().eq((1..).map(Some).take(known)) {
+        return Ok(());
+    }
+    Err(ToolError::invalid(match known {
+        0 => "this task has no success criterion: leave `criteria` out".to_owned(),
+        last => format!("`criteria` must hold each success criterion once, from `id` 1 to {last}"),
+    }))
+}
+
 fn record_of(
     ctx: &ExecutionCtx,
     caller: &CallerView,
@@ -28,6 +41,9 @@ fn record_of(
     let mut criteria = given.criteria;
     for criterion in &mut criteria {
         criterion.named_by(known)?;
+    }
+    if ctx.resolved.read_only {
+        each_judged_once(&criteria, known.len())?;
     }
     let me = &caller.info;
     let step = me.step.as_str();

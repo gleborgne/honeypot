@@ -250,6 +250,25 @@ async fn agents_follow_the_points_of_the_human() {
     assert!(error.contains("update_item"), "{error}");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_planned_file_has_a_path_of_a_sensible_length() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let plan = |file: String| {
+        json!({
+            "name": "plan", "kind": "plan", "title": "Plan", "summary": "One part.",
+            "content": "# Plan",
+            "items": [{ "id": "1", "title": "Queries", "files": [file] }],
+        })
+    };
+    let error = lead.refused("publish_document", plan("a".repeat(1001)));
+    let error = error.await;
+    assert!(error.contains("1000 characters"), "{error}");
+    lead.ok("publish_document", plan("a".repeat(1000))).await;
+    s.service.shutdown();
+}
+
 fn audit_v2(what: &str) -> Value {
     let mut new = audit();
     new["content"] = json!(format!("{AUDIT}\nMore: {what}.\n"));

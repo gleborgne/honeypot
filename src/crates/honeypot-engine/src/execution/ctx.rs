@@ -181,6 +181,8 @@ pub(crate) struct ExecutionCtx {
     /// The snapshots of the points not taken yet.
     point_queue: point_marks::PointQueue,
     learned: Mutex<HashMap<String, Learned>>,
+    /// Where a reviewer went with its shell.
+    reached: Mutex<crate::permissions::read_only::Reached>,
     agents: Mutex<BTreeMap<AgentId, AgentEntry>>,
     /// Messages the human took back from agents that were not registered again yet. Only used
     /// under the lock of `agents`.
@@ -241,6 +243,7 @@ impl ExecutionCtx {
             gate_hold: Mutex::new(()),
             point_queue: point_marks::PointQueue::default(),
             learned: Mutex::new(HashMap::new()),
+            reached: Mutex::default(),
             agents: Mutex::new(BTreeMap::new()),
             taken_back: Mutex::default(),
             next_agent: AtomicU64::new(1),

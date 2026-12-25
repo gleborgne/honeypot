@@ -65,7 +65,7 @@ pub(super) fn checked_questions(
         }
         match current
             .and_then(|d| d.question(id))
-            .filter(|q| !q.is_open())
+            .filter(|q| !q.needs_answer())
         {
             // Published again with its new version: the answer stands.
             Some(answered) if answered.question.text == question.text => {}

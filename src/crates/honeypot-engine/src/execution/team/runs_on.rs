@@ -56,6 +56,11 @@ pub(crate) fn apply(
         agent.effort = None;
         agent.fallback = None;
     }
+    if crew.planned && wanted.harness.is_some() {
+        // The human chose the whole of it: nothing named is the default of the harness.
+        agent.model = None;
+        agent.effort = None;
+    }
     if let Some(model) = &wanted.model {
         agent.model = Some(model.clone());
     }
@@ -145,6 +150,24 @@ mod tests {
             (agent.effort, agent.fallback),
             (dev().effort, dev().fallback)
         );
+    }
+
+    #[test]
+    fn a_seat_on_the_default_model_leaves_the_one_of_the_profile() {
+        let crew = Crew {
+            recipe: true,
+            planned: true,
+            ..Crew::default()
+        };
+        let mut agent = dev();
+        apply(
+            &on(Some(HarnessKind::Claude), None),
+            &mut agent,
+            &crew,
+            None,
+        )
+        .unwrap();
+        assert_eq!((agent.model, agent.effort), (None, None));
     }
 
     #[test]

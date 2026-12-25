@@ -42,7 +42,7 @@ Results and documents add: 404 `unknown_execution`, `unknown_document_version`, 
 422 `invalid_answer`, `invalid_reaction`.
 
 The review by an agent and the roles add: 404 `no_review`; 409 `agent_working`, `review_running`,
-`no_review_running`, `nothing_to_review`, `no_last_batch`, `no_reviewer`, `review_gone`,
+`no_review_running`, `nothing_to_review`, `no_last_batch`, `no_reviewer`, `reviewer_tools`, `review_gone`,
 `remarks_handled`, `task_closed`, `open_points`; 422 `invalid_remarks`, `invalid_role_model`.
 
 Points and private drafts add: 404 `unknown_point`, `unknown_private_point`; 409 `point_received` (an agent
@@ -728,7 +728,7 @@ the human. The task routes also exist under `/projects/{p}/tasks/{t}/`.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/tasks/{t}/agent-review` | what can be asked now: `{refused, reviewed, files: {all, last_batch}, reviewer, fallback, cost, models: [{harness, model?, effort?, recommended, cost}]}`. `refused`: the code of the error a `POST` would give, else `null`. `files`: how many files each scope has; `last_batch: null` = not known |
-| POST | `/tasks/{t}/agent-review` | `{model?: {harness, model?, effort?}, scope?: "all"\|"last_batch"}` -> 201 the review. A `model` that cannot work is refused (409 `no_reviewer`), never replaced; without it, the role `reviewer` is used, with its fallback. 409 `agent_working`, `review_running`, `nothing_to_review`, `no_last_batch` |
+| POST | `/tasks/{t}/agent-review` | `{model?: {harness, model?, effort?}, scope?: "all"\|"last_batch"}` -> 201 the review. A `model` that cannot work is refused (409 `no_reviewer`), never replaced, and 409 `reviewer_tools` when the agent file limits its tools and is for another harness; without it, the role `reviewer` is used, with its fallback. 409 `agent_working`, `review_running`, `nothing_to_review`, `no_last_batch` |
 | DELETE | `/tasks/{t}/agent-review` | stops it -> the review; 409 `no_review_running` |
 | POST | `/tasks/{t}/agent-review/remarks` | `{ids, action: "fix"\|"keep_as_points"\|"dismiss", reason?}` -> `{review, points, sent, execution}`. All of them, or none: 422 `invalid_remarks`, 409 `remarks_handled`. A remark whose point was already made before a stop keeps it: no second one, and it is sent only if it still waits |
 | GET | `/tasks/{t}/agent-review/cost?harness=&model=` | `{low, high, samples}` in tokens, or `null` |

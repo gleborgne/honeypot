@@ -512,6 +512,47 @@ fn work_done_after_the_clock_went_back_is_in_the_logbook() {
     assert_eq!(task.cut_after(vec![run], Some(second.ended_at)), []);
 }
 
+/// A logbook of one batch, and the run that made it; the clock is right until then.
+fn one_batch() -> (Task, Journal, Timestamp) {
+    let mut task = one_run();
+    let mut run = Journal::started("a", 5000, &["dev-1"]);
+    run.writes(5010, "dev-1", "a");
+    run.is(5020, "dev-1", Agent::Succeeded);
+    run.run(5020, Run::Paused);
+    let first = task.cut(vec![run.copy()], None).remove(0);
+    let ended = first.ended_at;
+    task.add(5060, TaskEvent::BatchClosed(Box::new(first)));
+    (task, run, ended)
+}
+
+#[test]
+fn many_items_done_at_once_after_the_clock_went_back_all_count() {
+    let (mut task, mut run, ended) = one_batch();
+    run.told(1400, "dev-1", "And this");
+    run.is(1400, "dev-1", Agent::Running);
+    for item in 0..50 {
+        task.item(1400, "plan", &format!("i{item}"), "a", ItemStatus::Done);
+    }
+    run.is(1400, "dev-1", Agent::Succeeded);
+    let found = task.cut_after(vec![run], Some(ended));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].facts.items[0].count, 50);
+}
+
+#[test]
+fn a_clock_set_back_in_the_middle_of_the_work_loses_no_item() {
+    let (mut task, mut run, ended) = one_batch();
+    run.told(5100, "dev-1", "And this");
+    run.is(5100, "dev-1", Agent::Running);
+    for item in 0..50 {
+        task.item(1400, "plan", &format!("i{item}"), "a", ItemStatus::Done);
+    }
+    run.is(1400, "dev-1", Agent::Succeeded);
+    let found = task.cut_after(vec![run], Some(ended));
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].facts.items[0].count, 50);
+}
+
 #[test]
 fn a_batch_written_before_it_said_what_it_counts_still_ends_at_its_time() {
     let mut task = one_run();

@@ -507,6 +507,26 @@ fn the_agent_that_had_a_point_does_not_answer_for_the_one_that_has_it_now() {
 }
 
 #[test]
+fn a_point_the_human_wants_again_is_theirs_until_they_send_it() {
+    let mut events = journal(&["One"]);
+    events.push(submitted(&[2], "run"));
+    events.push(says(2, ItemStatus::Done, dev("run"), "Done"));
+    assert_eq!(entrusted(&events, "run"), [2]);
+    events.push(redo(2, "No"));
+    assert!(entrusted(&events, "run").is_empty(), "the note is not sent");
+    let before = read(&events).points;
+    events.push(says(2, ItemStatus::Done, dev("run"), "Done again"));
+    assert_eq!(read(&events).points, before);
+
+    events.extend(sent(&[2], "a"));
+    events.push(received(&[2]));
+    assert_eq!(entrusted(&events, "run"), [2]);
+    events.push(says(2, ItemStatus::Done, dev("run"), "Done again"));
+    let point = read(&events).points.remove(0);
+    assert_eq!((word(&point), point.rounds.len()), (PointState::ToCheck, 2));
+}
+
+#[test]
 fn an_agent_may_answer_before_the_journal_says_it_read_the_message() {
     let mut events = handed_over();
     events.push(says(2, ItemStatus::Doing, dev("run"), ""));

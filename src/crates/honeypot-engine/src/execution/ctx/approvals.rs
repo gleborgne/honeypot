@@ -53,7 +53,8 @@ impl ExecutionCtx {
         };
         if self.resolved.read_only {
             // Whatever its file, its mode or its habits say.
-            return permissions::read_only::decide(tool, input, &dirs);
+            let mut reached = lock(&self.reached);
+            return permissions::read_only::decide(tool, input, &dirs, &mut reached);
         }
         let verdicts: Vec<PolicyVerdict> = std::iter::once(policy)
             .chain(self.bounding_policies(agent))

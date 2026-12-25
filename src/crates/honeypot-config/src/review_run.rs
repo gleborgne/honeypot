@@ -54,16 +54,17 @@ pub fn built_in_reviewer(harness: HarnessKind) -> ResolvedAgent {
     }
 }
 
-/// `agent` on what a role says. Another harness leaves behind the model, the effort and the
-/// command of the file: they mean nothing there.
+/// `agent` on what a role says. A choice that names its harness is whole: without a model or an
+/// effort, those of the harness, never those of the file. What the agent may do stays, even on
+/// another harness: the callers refuse one where the limits on the tools would mean nothing.
 pub fn put_on(agent: &mut ResolvedAgent, choice: &RunsOn) {
-    if let Some(harness) = choice.harness.filter(|h| *h != agent.harness) {
+    if let Some(harness) = choice.harness {
+        if harness != agent.harness {
+            agent.command = None;
+        }
         agent.harness = harness;
         agent.model = None;
         agent.effort = None;
-        agent.command = None;
-        // The names of the tools are those of the other harness.
-        agent.tools = ToolSelection::default();
     }
     if choice.model.is_some() {
         agent.model.clone_from(&choice.model);
@@ -124,6 +125,31 @@ pub fn review_run(project: ResolvedProject, mut agent: ResolvedAgent) -> Resolve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_role_is_taken_whole_and_never_gives_a_tool() {
+        let mut agent = built_in_reviewer(HarnessKind::Claude);
+        agent.model = Some("opus".to_owned());
+        agent.effort = Effort::new("high").ok();
+        agent.tools.allow = Some(Vec::new());
+        let on = |harness, model: Option<&str>| RunsOn {
+            harness,
+            model: model.map(str::to_owned),
+            effort: None,
+        };
+        let mut default = agent.clone();
+        put_on(&mut default, &on(Some(HarnessKind::Claude), None));
+        assert_eq!((&default.model, &default.effort), (&None, &None));
+
+        // Only a model: the rest of the file stays.
+        let mut other = agent.clone();
+        put_on(&mut other, &on(None, Some("sonnet")));
+        assert_eq!(other.model.as_deref(), Some("sonnet"));
+        assert_eq!(other.effort, agent.effort);
+
+        put_on(&mut agent, &on(Some(HarnessKind::Codex), None));
+        assert_eq!(agent.tools.allow, Some(Vec::new()));
+    }
 
     #[test]
     fn whatever_the_file_says_the_reviewer_only_reads() {

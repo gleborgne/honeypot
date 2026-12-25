@@ -56,6 +56,49 @@ async fn a_role_is_saved_checked_and_kept_by_the_other_settings() {
     service.shutdown();
 }
 
+/// The limits on the tools of an agent file mean nothing on another harness: neither the role nor
+/// a choice by hand takes them away.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_limits_of_a_reviewer_hold_whatever_the_human_chooses() {
+    let env = Env::new();
+    std::fs::write(env.root.join("orchestrations/worked.yaml"), FLOW).unwrap();
+    let reviewer = "name: reviewer\nharness: fake\ntools: { allow: [] }\n";
+    std::fs::write(env.root.join("agents/reviewer.yaml"), reviewer).unwrap();
+    let puppets = Puppets::default();
+    let mut config = env.config();
+    let mut registry = HarnessRegistry::new();
+    registry.register(HarnessKind::Fake, Arc::new(puppets.clone()));
+    registry.register(HarnessKind::Codex, Arc::new(puppets.clone()));
+    config.harnesses = HarnessSetup::Custom(registry);
+    let service = Running::start(config);
+    let task = service.new_task("Greeting").await;
+    let runs = format!("/projects/{PROJECT}/tasks/{task}/executions");
+    let run = service.post(&runs, json!({ "orchestration": "worked" }));
+    let run = run.await["id"].as_str().unwrap().to_owned();
+    let agent = puppets.wait("fake-analyst", 0).await;
+    std::fs::write(env.worktree_of(&run).join("hello.txt"), "hello\n").unwrap();
+    agent.end_turn();
+    service.wait_for_status(&run, "waiting_review").await;
+    let path = format!("/tasks/{task}/agent-review");
+
+    let codex = json!({ "harness": "codex" });
+    let (status, _) = service
+        .call(Method::PUT, "/roles/reviewer", Some(codex.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let offer = service.get(&path).await;
+    assert_eq!(offer["reviewer"]["harness"], "fake", "{offer}");
+    assert_eq!(offer["fallback"]["reason"], "tool_limits");
+    let models = offer["models"].as_array().unwrap();
+    assert!(models.iter().all(|m| m["harness"] != "codex"), "{offer}");
+
+    let asked = json!({ "model": codex });
+    let (status, error) = service.call(Method::POST, &path, Some(asked)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["error"]["code"], "reviewer_tools");
+    service.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_reviewer_can_be_of_another_provider_and_falls_back() {
     let env = Env::new();

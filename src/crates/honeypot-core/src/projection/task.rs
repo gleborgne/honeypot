@@ -307,7 +307,9 @@ impl Projection for TaskState {
     /// run.
     /// Version 13: the answers on their way to another agent, where a point comes from, and the
     /// promise of a point meant for the review.
-    const STATE_VERSION: u32 = 13;
+    /// Version 14: the promise of a point whose mark changed, a point the human judged belongs to
+    /// no agent, and a question whose answer was taken back may be asked otherwise.
+    const STATE_VERSION: u32 = 14;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;

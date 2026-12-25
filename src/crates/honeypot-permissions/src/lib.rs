@@ -26,6 +26,7 @@
 
 pub mod access;
 pub mod commands;
+mod contained;
 pub mod folders;
 pub mod launches;
 pub mod learning;
