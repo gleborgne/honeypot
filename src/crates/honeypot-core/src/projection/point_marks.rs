@@ -21,6 +21,9 @@ pub struct PointSpan {
     /// `None`: the folder of the run.
     #[serde(default)]
     pub worktree: Option<String>,
+    /// The other folders where an agent went on with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    elsewhere: Vec<Option<String>>,
     #[serde(default)]
     pub start: Option<MarkedAt>,
     #[serde(default)]
@@ -62,6 +65,19 @@ impl PointSpan {
 }
 
 impl PointMarks {
+    /// Whether the folder of `span` holds all its work now. Not while a part of it is in another
+    /// folder, `also` included, that did not come back with a merge: what the folder shows is
+    /// the code of something else.
+    pub fn is_whole(&self, span: &PointSpan, also: Option<&str>) -> bool {
+        let since = span.start.as_ref().map_or(0, |start| start.seq);
+        let came_back = |name: &str| {
+            let mut merged = self.merged.iter();
+            span.worktree.is_none() && merged.any(|(seq, tree)| *seq > since && tree == name)
+        };
+        let mut folders = (span.elsewhere.iter().map(Option::as_deref)).chain(also.map(Some));
+        folders.all(|folder| folder == span.worktree.as_deref() || folder.is_some_and(came_back))
+    }
+
     pub fn span(&self, point: u64, round: u32) -> Option<&PointSpan> {
         let mut spans = self.spans.iter();
         spans.find(|s| s.point == point && s.round == round)
@@ -153,6 +169,7 @@ impl PointMarks {
                 point: mark.point,
                 round: mark.round,
                 worktree: mark.worktree.clone(),
+                elsewhere: Vec::new(),
                 start: None,
                 end: None,
                 mixed_with: Vec::new(),
@@ -166,6 +183,9 @@ impl PointMarks {
         };
         match mark.edge {
             PointEdge::Start => {
+                if mark.worktree != span.worktree && !span.elsewhere.contains(&mark.worktree) {
+                    span.elsewhere.push(mark.worktree.clone());
+                }
                 span.start.get_or_insert(here);
             }
             PointEdge::End => {
@@ -243,6 +263,25 @@ mod tests {
         assert_eq!(span.start.as_ref().unwrap().repos[0].git_ref, "step");
         assert!(span.holds(5) && !span.holds(3) && !span.holds(9));
         assert_eq!(marks.last(None).unwrap().seq, 8);
+    }
+
+    #[test]
+    fn a_point_that_goes_on_in_another_folder_is_whole_once_that_one_is_merged() {
+        use PointEdge::Start;
+        let mut marks = PointMarks::default();
+        marks.marked(2, &mark(1, Start, None));
+        let whole = |marks: &PointMarks, also| marks.is_whole(marks.span(1, 1).unwrap(), also);
+        assert!(whole(&marks, None));
+        assert!(!whole(&marks, Some("copy")));
+        marks.marked(4, &mark(1, Start, Some("copy")));
+        assert!(!whole(&marks, None));
+        marks.merged(6, "copy");
+        assert!(whole(&marks, None) && whole(&marks, Some("copy")));
+
+        // The other way round, nothing brings the folder of the run into a worktree.
+        marks.marked(8, &mark(2, Start, Some("copy")));
+        marks.marked(9, &mark(2, Start, None));
+        assert!(!marks.is_whole(marks.span(2, 1).unwrap(), None));
     }
 
     #[test]

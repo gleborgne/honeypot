@@ -1,5 +1,8 @@
 use super::*;
-use crate::event::{EventEnvelope, ExecutionEvent, RunOrigin, TaskEvent};
+use crate::event::{
+    AnswerDelivery, DocumentAnswerDelivery, DocumentQuestionAnswered, EventEnvelope,
+    ExecutionEvent, RunOrigin, TaskEvent,
+};
 use crate::projection::Projection;
 use crate::projection::test_util::{Agents, agent_journal, envelopes};
 use crate::{AgentRef, DocumentQuestion};
@@ -324,4 +327,71 @@ fn the_questions_of_the_other_variant_are_not_counted() {
     let runs = [("a", works(5)), ("b", works(6))];
     assert_eq!(facts(&state, Some("a"), &runs).questions.open, 2);
     assert_eq!(facts(&state, Some("b"), &runs).questions.open, 1);
+}
+
+fn said(minutes: i64, state: Task, event: TaskEvent) -> Task {
+    let mut state = state;
+    state.0.push((minutes, event));
+    state
+}
+
+#[test]
+fn an_answer_taken_back_leaves_its_question_open() {
+    let asked = Task::new().launched(1, "a", None).asking(
+        5,
+        "one",
+        DocumentKind::Report,
+        1,
+        "a/chief",
+        &["q1"],
+    );
+    let answered = said(
+        6,
+        asked,
+        TaskEvent::DocumentQuestionAnswered(DocumentQuestionAnswered {
+            document: "one".into(),
+            question: "q1".into(),
+            option: None,
+            text: Some("Blue".into()),
+            by: Actor::Human,
+        }),
+    );
+    let removed = said(
+        7,
+        answered,
+        TaskEvent::DocumentAnswerDelivery(DocumentAnswerDelivery {
+            document: "one".into(),
+            question: "q1".into(),
+            to: AgentRef {
+                execution: "a".into(),
+                agent: "chief".into(),
+            },
+            message: "m".into(),
+            status: AnswerDelivery::Removed,
+        }),
+    );
+    let state = removed.state();
+    let count = facts(&state, Some("a"), &[("a", works(5))]).questions;
+    assert_eq!((count.open, count.answered), (1, 0));
+    assert_eq!(state.documents["one"].open_questions().count(), 1);
+}
+
+#[test]
+fn a_run_keeps_its_result_and_its_questions_however_long_the_document_lives() {
+    let mut task = Task::new()
+        .launched(1, "a", None)
+        .launched(1, "b", None)
+        .asking(5, "one", DocumentKind::Report, 1, "a/chief", &["q1"]);
+    for version in 2..=260 {
+        let by = "b/chief";
+        task = task.asking(6, "one", DocumentKind::Report, version, by, &["q1"]);
+    }
+    let state = task.state();
+    let runs = [("a", works(5)), ("b", works(6))];
+    let first = facts(&state, Some("a"), &runs);
+    assert_eq!(shown(&first), Some(("one", 1)));
+    assert_eq!(first.questions.open, 1);
+    assert_eq!(facts(&state, Some("b"), &runs).questions.open, 0);
+    let kept = &state.documents["one"].versions;
+    assert_eq!((kept.len(), kept[1].version), (200, 62));
 }

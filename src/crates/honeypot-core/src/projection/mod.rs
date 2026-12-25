@@ -11,6 +11,7 @@
 mod account;
 mod agent_review;
 mod board;
+mod entrusted;
 mod execution;
 mod gates;
 mod global;
@@ -57,7 +58,7 @@ pub use lanes::{AgentLane, lanes};
 pub use logbook::{BatchEntry, MAX_BATCHES, NoteRecord, Standing};
 pub use mail::{Coordination, MailRecord, RequestCount};
 pub use point_marks::{LastMark, MarkedAt, PointMarks, PointSpan};
-pub use point_rounds::{PointAnswer, PointOpinion, PointRound, PointUndo, SentTo};
+pub use point_rounds::{BeforeSending, PointAnswer, PointOpinion, PointRound, PointUndo, SentTo};
 pub use point_state::{PointState, PointView, point_state};
 pub use point_words::{before_points, holds_point, points_for_agent};
 pub use project::{ChatRecord, ProjectState};

@@ -292,7 +292,7 @@ Internal model: HoneyPot speaks an internal format inspired by **ACP** (Agent Cl
 | **Pi** | **In-house connector** on `pi --mode rpc` (JSON lines over stdio). Pi has no ACP mode of its own. | Yes | Yes: Pi does not ask, an extension HoneyPot loads for the session asks before every tool. The session does not start without it | `--session-id` |
 | **Any other ACP agent** (`acp`) | The agent file gives the `command` that starts it (`goose acp`, `gemini --acp`…). | No: delivered at the end of the turn | Only when the agent asks: how much it asks is its own setting | If the agent has it |
 
-The concierge cannot run on the `acp` harness: HoneyPot could not limit what it may use.
+The concierge cannot run on the `acp` harness, nor on Codex: HoneyPot could not limit what it may use.
 
 Gemini CLI has no connector of its own: it no longer serves consumer subscribers since June 2026 (replaced by Antigravity). It can run through `acp`.
 
@@ -627,6 +627,7 @@ Problem: an audit written in the middle of a conversation is lost, and nobody ca
   - **Leaving**: with a launch, with a correction request, or as a message to an agent at work. A point can also be **promised** to the next batch or to the next review: it leaves by itself then. Adding one during the work needs no message.
   - **Changing one's mind**: until an agent read it, a point can be changed, taken back or deleted, and the message on its way follows: the agent gets the last text or nothing. After that it can only be dropped, and the agent that has it is told.
   - **Opinion**: the human finds an answer good or asks for it again, with a note. Asking again starts no agent, and the earlier answer stays. An agent never says "good" for the human.
+  - **The human decides last**: only the run that has a point now can say where it is. What a late agent says of a point found good, dropped, moved or sent to another run since changes nothing.
   - **Never lost**: a point whose agent stopped without an answer goes back to the human, "to resume". One its agent never read is promised to the next batch.
   - **A task of its own**: points can become a new task, with their place. The first one says where they went.
   - **Private**: a point or a correction request being written is kept outside the journal (`private/` in the folder of the task), without a number, counted nowhere, never given to an agent, to the concierge or in a prompt, until the human shares it.
@@ -738,7 +739,7 @@ Both start from a message the human picks in the conversation of an agent, or in
 **Implemented in the service and the client; the screens follow.** A review is read by what the human asked for, not by file.
 
 - **The code of a point**: when an agent starts a point and when it is done with it (or drops it), HoneyPot keeps the code of the folder it works in, in hidden Git references. It happens in the background, one at a time for each folder, and touches neither the files nor the index. A point answered without having been started counts from the last mark of the run. The marks of the last 3 rounds of a point are kept; all go with the task.
-- **Never a wrong diff**: when a mark is lost, the review says that the code of that time is gone. When several points advanced in the same folder at once, each says which ones its changes are mixed with. What was changed by hand while a review waited is given to no point.
+- **Never a wrong diff**: when a mark is lost, the review says that the code of that time is gone. It says the same when the point went on in another folder than the one it started in, until that folder is merged. When several points advanced in the same folder at once, each says which ones its changes are mixed with. What was changed by hand while a review waited is given to no point.
 - **The rest**: the changed files that no point explains are listed apart: the code, the tests, and the generated files (lock files, snapshots, schemas…).
 - **Second pass**: a point found good stays so only while none of its files changed. Else it is to check again, with these files only. The points that did not move come last.
 - **Asking for corrections** sends the points to do again with their notes, the points promised to the review, the comments and the message: all of it, or nothing.
@@ -1074,7 +1075,7 @@ The rest of this section describes the concierge of the whole installation: dail
 
 ### Definition
 - The concierge is a YAML agent like the others: `agents/concierge.yaml` in the root folder (harness + light model + instructions). It therefore stays neutral regarding the provider (Haiku, a small GPT model…).
-- **Configurable harness and model**: `harness`, `model` and `effort` are chosen by hand in the YAML **or** from the Settings › Concierge page, which writes to this same file (§4, "Editing from the interface": validation before writing, no silent overwrite). All harnesses that can work without built-in tools are allowed: not Antigravity, which does not start without one, nor `acp`, whose tools HoneyPot cannot take away. The change applies at the **next wake-up**: a wake-up in progress keeps its harness and model.
+- **Configurable harness and model**: `harness`, `model` and `effort` are chosen by hand in the YAML **or** from the Settings › Concierge page, which writes to this same file (§4, "Editing from the interface": validation before writing, no silent overwrite). All harnesses that can work without built-in tools are allowed: not Antigravity, which does not start without one, nor `acp`, whose tools HoneyPot cannot take away, nor Codex, which keeps some tools and the MCP servers of the person whatever HoneyPot asks. The service refuses to start the concierge there, as a replacement too. The change applies at the **next wake-up**: a wake-up in progress keeps its harness and model.
 - **Replacement**: the `fallback` field (§5) also works for the concierge. If its harness's quota is exhausted and it has no replacement, the concierge goes to `inform` mode without LLM until the quota returns (as for the daily budget).
 - **Absent = disabled.** Without an `agents/concierge.yaml` file, no concierge function calls an LLM. The detection rules (below) still work. On the Settings page, "Enable the concierge" creates the file with the chosen harness and model, and default instructions supplied by HoneyPot.
 - **No built-in tool**: it does not read repositories, does not run commands, does not write files. It only has the MCP tools of its role (`concierge`, dedicated session token, §10). `honeypot validate` refuses a `concierge` agent whose `tools.allow` is not empty.

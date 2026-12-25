@@ -7,12 +7,13 @@
 //! after enters the code of a point.
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use honeypot_core::{ExecutionEvent, PointEdge, PointMark, RepoMark};
 use honeypot_workspace::marks::{self, Place};
 use honeypot_workspace::point_marks::{forget_old_rounds, keep, point_checkpoint};
+use tokio::sync::watch;
 
 use crate::error::EngineError;
 use crate::sync::lock;
@@ -33,31 +34,34 @@ struct Asked {
     edge: PointEdge,
 }
 
-#[derive(Default)]
-struct Queue {
-    asked: VecDeque<Asked>,
-    /// Somebody takes them out, one after the other.
-    at_work: bool,
-}
-
 /// The snapshots asked for and not taken yet.
 #[derive(Default)]
 pub(crate) struct PointQueue {
-    queue: Mutex<Queue>,
-    idle: Condvar,
+    asked: Mutex<VecDeque<Asked>>,
+    /// Somebody takes them out, one after the other. Only changes under the lock of `asked`.
+    at_work: watch::Sender<bool>,
+}
+
+impl PointQueue {
+    /// Waits until nothing is left to take. `false`: it takes too long.
+    async fn settled(&self) -> bool {
+        let mut at_work = self.at_work.subscribe();
+        let idle = at_work.wait_for(|at_work| !at_work);
+        tokio::time::timeout(LONGEST_WAIT, idle).await.is_ok()
+    }
 }
 
 impl ExecutionCtx {
     /// `agent` starts a point or finished it. Returns at once.
     pub fn ask_point_mark(self: &Arc<Self>, agent: &str, point: u64, round: u32, edge: PointEdge) {
-        let mut queue = lock(&self.point_queue.queue);
-        queue.asked.push_back(Asked {
+        let mut queue = lock(&self.point_queue.asked);
+        queue.push_back(Asked {
             agent: agent.to_owned(),
             point,
             round,
             edge,
         });
-        if queue.at_work {
+        if *self.point_queue.at_work.borrow() {
             return;
         }
         let ctx = Arc::clone(self);
@@ -65,10 +69,12 @@ impl ExecutionCtx {
             .name("point-marks".to_owned())
             .spawn(move || ctx.take_point_marks());
         match worker {
-            Ok(_) => queue.at_work = true,
+            Ok(_) => {
+                self.point_queue.at_work.send_replace(true);
+            }
             // The points stay without code: the review says so.
             Err(e) => {
-                queue.asked.clear();
+                queue.clear();
                 tracing::warn!(execution = %self.id, error = %e, "no thread for the code of the points");
             }
         }
@@ -77,10 +83,9 @@ impl ExecutionCtx {
     fn take_point_marks(&self) {
         loop {
             let asked = {
-                let mut queue = lock(&self.point_queue.queue);
-                let Some(asked) = queue.asked.pop_front() else {
-                    queue.at_work = false;
-                    self.point_queue.idle.notify_all();
+                let mut queue = lock(&self.point_queue.asked);
+                let Some(asked) = queue.pop_front() else {
+                    self.point_queue.at_work.send_replace(false);
                     return;
                 };
                 asked
@@ -92,13 +97,8 @@ impl ExecutionCtx {
     }
 
     /// Waits until the snapshots already asked for are taken.
-    pub fn settle_point_marks(&self) {
-        let queue = lock(&self.point_queue.queue);
-        let waited = self
-            .point_queue
-            .idle
-            .wait_timeout_while(queue, LONGEST_WAIT, |queue| queue.at_work);
-        if waited.is_ok_and(|(_, timeout)| timeout.timed_out()) {
+    pub async fn settle_point_marks(&self) {
+        if !self.point_queue.settled().await {
             tracing::warn!(execution = %self.id, "the code of a point takes too long");
         }
     }
@@ -109,23 +109,46 @@ impl ExecutionCtx {
             .journal
             .with_state(|state| state.point_marks.span(point, round).cloned());
         let started = known.as_ref().and_then(|span| span.start.as_ref());
-        if asked.edge == PointEdge::Start && known.is_some() {
+        let works_in = self.with_agent(&AgentId::from(asked.agent.as_str()), |e| {
+            e.place.worktree.clone()
+        });
+        if let Some(span) = &known
+            && asked.edge == PointEdge::Start
+        {
+            // It goes on somewhere else: said, for its end to know. The first start stays.
+            if let Some(worktree) = works_in.filter(|worktree| *worktree != span.worktree) {
+                self.append(ExecutionEvent::PointMarked(PointMark {
+                    point,
+                    round,
+                    edge: PointEdge::Start,
+                    worktree,
+                    repos: Vec::new(),
+                    from: Vec::new(),
+                    mixed_with: Vec::new(),
+                }))?;
+            }
             return Ok(());
         }
         // It ends where it started, whoever says that it is done.
         let worktree = match &known {
             Some(span) => span.worktree.clone(),
-            None => self
-                .with_agent(&AgentId::from(asked.agent.as_str()), |e| {
-                    e.place.worktree.clone()
-                })
-                .flatten(),
+            None => works_in.clone().flatten(),
         };
+        // Never the code of another folder: without the work itself, there is nothing to show.
+        let whole = known.as_ref().is_none_or(|span| {
+            let also = works_in.flatten();
+            let is_whole = |state: &honeypot_core::ExecutionState| {
+                state.point_marks.is_whole(span, also.as_deref())
+            };
+            self.journal.with_state(is_whole)
+        });
         let name = point_checkpoint(point, round, asked.edge);
         // The folder may be gone, or Git not answer: the point ends all the same, without code.
-        let taken = self
-            .places_of(worktree.as_deref())
-            .and_then(|places| Ok((marks::mark(&places, self.id.as_str(), &name)?, places)));
+        let taken = match whole {
+            true => self.places_of(worktree.as_deref()),
+            false => Err(EngineError::Invalid("done in another folder".to_owned())),
+        }
+        .and_then(|places| Ok((marks::mark(&places, self.id.as_str(), &name)?, places)));
         let (repos, places) = taken.unwrap_or_else(|e| {
             tracing::warn!(execution = %self.id, point, error = %e, "the code of a point is lost");
             (Vec::new(), Vec::new())
@@ -154,7 +177,8 @@ impl ExecutionCtx {
                 marks.since(point, mark.worktree.as_deref(), since)
             });
         }
-        self.append_while_here(ExecutionEvent::PointMarked(mark))?;
+        // The run may have left the memory: whoever opens its journal then shares it.
+        self.append(ExecutionEvent::PointMarked(mark))?;
         forget_old_rounds(&places, self.id.as_str(), point, round)?;
         Ok(())
     }
@@ -189,16 +213,21 @@ impl ExecutionCtx {
             .map_err(|e| EngineError::Invalid(e.message))?;
         Ok(place.workspace.places())
     }
+}
 
-    /// Writes in the journal unless the run left the memory: another one may write in it then.
-    fn append_while_here(&self, event: ExecutionEvent) -> Result<(), EngineError> {
-        let executions = lock(&self.services.executions);
-        let here = executions
-            .get(&self.id)
-            .is_some_and(|ctx| std::ptr::eq(Arc::as_ptr(ctx), self));
-        if here {
-            self.append(event)?;
-        }
-        Ok(())
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On one thread: a wait that blocks it would never see the end of the snapshots.
+    #[tokio::test]
+    async fn what_waits_for_the_snapshots_leaves_the_others_work() {
+        let queue = PointQueue::default();
+        assert!(queue.settled().await);
+        queue.at_work.send_replace(true);
+        let (settled, ()) = tokio::join!(queue.settled(), async {
+            queue.at_work.send_replace(false);
+        });
+        assert!(settled);
     }
 }

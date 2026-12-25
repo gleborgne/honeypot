@@ -244,7 +244,7 @@ async fn play(
                 if let Some(step) = restore
                     && !ctx.rollback_blocked()
                 {
-                    ctx.restore(step)?;
+                    ctx.restore_settled(step).await?;
                 }
                 ctx.set_step(
                     &run.step,
@@ -278,7 +278,7 @@ async fn play(
                 if let Some(step) = restore
                     && !ctx.rollback_blocked()
                 {
-                    ctx.restore(step)?;
+                    ctx.restore_settled(step).await?;
                 }
             }
         }

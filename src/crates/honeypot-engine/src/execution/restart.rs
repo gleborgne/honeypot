@@ -4,6 +4,7 @@
 //! same parents and the same files. Those that had not finished resume their harness
 //! session; the results of the others are still there to read. Nothing is rolled back.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
@@ -43,8 +44,9 @@ pub(crate) struct Restart {
     pub heard: bool,
     /// What its harness, signed out or without credit, left without an answer.
     pub unanswered: Option<Outgoing>,
-    /// Human messages it never read.
-    pub messages: Vec<InboxMessage>,
+    /// Ids of the human messages it never read. They wait in its mailbox since it is registered,
+    /// where the human can still change them.
+    pub messages: Vec<String>,
     /// It had failed, for this reason, and what the human chose if they did (see `planned`).
     pub down: Option<(String, Option<TeamChoice>)>,
     /// The human puts it back to work: what it is told instead of the restart of the service.
@@ -112,6 +114,14 @@ impl Interrupted {
 }
 
 impl Saved {
+    /// The human messages that wait for it, when it goes on: with their images from `dir`.
+    pub fn unread(&self, dir: &Path) -> Vec<InboxMessage> {
+        match self.status.is_live() {
+            true => self.sent.unread(dir),
+            false => Vec::new(),
+        }
+    }
+
     /// The same agent, which does not work: whatever it was doing was cut.
     pub fn over(&self) -> Self {
         let mut saved = self.clone();
@@ -411,6 +421,7 @@ fn restart_of(ctx: &ExecutionCtx, saved: &Saved, agents: &str) -> Restart {
         facts.push_str(&format!("\n{runs}"));
     }
     let dir = ctx.folder.run_attachments(&ctx.id);
+    let unread = saved.sent.unread(&dir);
     Restart {
         session: saved.session.clone(),
         account: saved.account.clone(),
@@ -430,7 +441,7 @@ fn restart_of(ctx: &ExecutionCtx, saved: &Saved, agents: &str) -> Restart {
                 attachments: attachments.clone(),
                 humans: Vec::new(),
             }),
-        messages: saved.sent.unread(&dir),
+        messages: unread.into_iter().map(|m| m.id).collect(),
         down: saved.down.clone(),
         again: None,
     }

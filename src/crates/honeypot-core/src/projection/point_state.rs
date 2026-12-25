@@ -5,7 +5,7 @@ use std::ops::Deref;
 
 use serde::{Deserialize, Serialize};
 
-use super::{ExecutionState, TaskPoint, TaskRecord};
+use super::{ExecutionState, TaskPoint};
 use crate::{ExecutionId, ExecutionStatus, ItemStatus};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -107,37 +107,6 @@ impl From<SentPoint> for PointView {
                 .unwrap_or_else(|| point_state(&sent.point, |_| true)),
             point: sent.point,
         }
-    }
-}
-
-impl TaskRecord {
-    /// The points `execution` was given: sent to it, or to a run above it, or taken by one of its
-    /// agents. The others are not its business.
-    pub fn entrusted_to(&self, execution: &ExecutionId) -> Vec<&TaskPoint> {
-        let mut family = vec![execution.clone()];
-        while let Some(origin) = family
-            .last()
-            .and_then(|run| self.execution(run)?.origin.as_ref())
-            .filter(|origin| !family.contains(&origin.execution))
-        {
-            family.push(origin.execution.clone());
-        }
-        let ours = |run: &ExecutionId| family.contains(run);
-        self.points
-            .iter()
-            .filter(|point| {
-                point
-                    .item
-                    .agent
-                    .as_ref()
-                    .is_some_and(|a| ours(&a.execution))
-                    || point.rounds.iter().any(|round| {
-                        let worker = round.worker.as_ref().map(|w| &w.execution);
-                        round.received_at.is_some()
-                            && round.execution.iter().chain(worker).any(ours)
-                    })
-            })
-            .collect()
     }
 }
 

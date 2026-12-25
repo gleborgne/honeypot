@@ -3,12 +3,12 @@
 //! resuming one is an explicit user action. In a finished one, an agent the human wrote to
 //! may have been at work: it failed, and the execution stays as it is.
 
-use honeypot_core::{
-    AgentRunStatus, ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, Projection,
-};
-use honeypot_store::{EventLog, TaskLayout};
+use honeypot_core::{AgentRunStatus, ExecutionEvent, ExecutionId, ExecutionStatus};
+use honeypot_store::TaskLayout;
 
 use crate::error::EngineError;
+use crate::journal::Writer;
+use crate::sync::lock;
 
 /// Reason journaled with `Interrupted` (developer-facing; the UI shows the status).
 pub const INTERRUPTED_REASON: &str = "the service stopped during the execution";
@@ -28,15 +28,20 @@ pub fn mark_interrupted(
         if live.contains(&id) {
             continue;
         }
-        let (mut log, existing) = EventLog::<ExecutionEvent>::open(folder.run_events(&id))?;
-        let state = ExecutionState::replay(&existing);
+        let writer = Writer::of(&folder.run_events(&id))?;
+        let mut log = lock(&writer);
+        let state = &log.state;
         if state.is_finished() || state.lifecycle == ExecutionStatus::Interrupted {
-            for (agent, track) in state.agents.iter().filter(|(_, a)| a.status.is_live()) {
-                log.append(ExecutionEvent::AgentStatusChanged {
+            let cut: Vec<ExecutionEvent> = (state.agents.iter())
+                .filter(|(_, a)| a.status.is_live())
+                .map(|(agent, track)| ExecutionEvent::AgentStatusChanged {
                     step: track.step.clone(),
                     agent: agent.clone(),
                     status: AgentRunStatus::Failed,
-                })?;
+                })
+                .collect();
+            for event in cut {
+                log.append(event)?;
             }
             continue;
         }

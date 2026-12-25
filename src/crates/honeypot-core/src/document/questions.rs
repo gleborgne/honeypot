@@ -4,6 +4,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::{Actor, AgentRef, DocumentRecord};
+use crate::ExecutionId;
 use crate::event::{
     AnswerDelivery, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered,
 };
@@ -14,6 +15,9 @@ pub struct QuestionRecord {
     pub question: DocumentQuestion,
     /// The version that asked it first.
     pub version: u32,
+    /// The run of that version, which may be forgotten before the question is.
+    #[serde(default)]
+    pub execution: Option<ExecutionId>,
     pub asked_at: Timestamp,
     #[serde(default)]
     pub answer: Option<AnswerRecord>,
@@ -91,13 +95,20 @@ impl DocumentRecord {
         self.questions.iter().find(|q| q.question.id == id)
     }
 
+    /// Those the human still has to answer.
     pub fn open_questions(&self) -> impl Iterator<Item = &QuestionRecord> {
-        self.questions.iter().filter(|q| q.is_open())
+        self.questions.iter().filter(|q| q.needs_answer())
     }
 
     /// The questions the version `version` asks: `asked` is the whole list of those still open.
     /// An answered one stays as it was asked, whatever the new text says.
-    pub(super) fn ask(&mut self, at: Timestamp, version: u32, asked: &[DocumentQuestion]) {
+    pub(super) fn ask(
+        &mut self,
+        at: Timestamp,
+        version: u32,
+        execution: Option<&ExecutionId>,
+        asked: &[DocumentQuestion],
+    ) {
         self.questions.retain_mut(|known| {
             if !known.is_open() {
                 return true;
@@ -113,6 +124,7 @@ impl DocumentRecord {
                 self.questions.push(QuestionRecord {
                     question: question.clone(),
                     version,
+                    execution: execution.cloned(),
                     asked_at: at,
                     answer: None,
                 });
