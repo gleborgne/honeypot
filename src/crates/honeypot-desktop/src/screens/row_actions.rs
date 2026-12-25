@@ -56,7 +56,7 @@ fn point(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     small(row, "point", AppIcon::ToTask, "ui.points.add").on_click(cx.listener(
         move |this, _, w, cx| {
             cx.stop_propagation();
-            super::points::open(this, Some(id.clone()), w, cx)
+            super::points::note_at(this, Some(id.clone()), None, w, cx)
         },
     ))
 }

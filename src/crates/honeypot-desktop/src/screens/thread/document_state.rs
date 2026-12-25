@@ -323,7 +323,8 @@ pub(super) fn marked(shell: &Shell, tab: &Tab, place: String) -> impl IntoElemen
     canvas(note, |_, (), _, _| {}).absolute().inset_0()
 }
 
-fn go(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut Context<Shell>) {
+/// Scrolls to the place asked for, once it was drawn.
+pub(super) fn go(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut Context<Shell>) {
     let page = shell.thread.page_mut(tab);
     let Some((place, left)) = page.paper.going.take() else {
         return;

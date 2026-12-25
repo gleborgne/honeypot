@@ -84,7 +84,7 @@ pub fn place_words(task: &BoardTask, place: &PointPlace, now: Option<Relocated>)
                 line,
             };
             let text = code_text(path, *side, *lines, now);
-            (AppIcon::FileRead, text, Some(opens), Some(hint))
+            (AppIcon::CodePlace, text, Some(opens), Some(hint))
         }
         PointPlace::Message { entry, .. } => (
             AppIcon::Chat,

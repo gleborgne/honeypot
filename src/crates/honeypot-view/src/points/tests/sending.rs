@@ -115,6 +115,10 @@ fn a_sending_is_undone_only_while_nothing_read_it() {
     let undo = end[1].undo.clone().unwrap();
     assert_eq!(undo.call, Undoing::TakeBack(vec![12, 17]));
     assert_eq!(undo.undone, "The points are available again");
+    let mut unnamed = route(When::EndOfTurn);
+    unnamed.to.label = "dev-1".into();
+    let end = both(|| sent(&[12, 17], &unnamed));
+    assert_eq!(end[0].text, "2 points envoyés à Dev");
     let now = both(|| sent(&[12], &route(When::Now)));
     assert_eq!(
         (&*now[0].text, &now[0].undo),

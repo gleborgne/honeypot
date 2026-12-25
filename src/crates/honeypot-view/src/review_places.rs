@@ -4,7 +4,7 @@
 //! A place on screen is a "flat" index: a line of `viewmodel::flatten_diff`.
 
 use honeypot_client::{DiffData, DiffFile, DiffKind, DiffLine, RepoSince, ReviewBase};
-use honeypot_core::{NoteLines, NoteSide};
+use honeypot_core::{NoteLines, NoteSide, PlaceLines, PointPlace};
 
 /// What a comment is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +125,25 @@ impl Changes {
         Some((anchor(Some(lines)), line.text.clone()))
     }
 
+    /// The same place for a point: its repository apart from its path. `None` for a whole file.
+    pub fn point_place(
+        &self,
+        anchor: &Anchor,
+        excerpt: String,
+        revision: Option<String>,
+    ) -> Option<PointPlace> {
+        let (_, file) = self.file_of(&anchor.path)?;
+        let NoteLines { side, start, end } = anchor.lines?;
+        Some(PointPlace::Code {
+            repo: (!file.repo.is_empty()).then(|| file.repo.clone()),
+            path: file.path.clone(),
+            revision,
+            side,
+            lines: PlaceLines { start, end },
+            excerpt,
+        })
+    }
+
     /// The line the comment on this place is shown under: the last one of its lines, when these
     /// changes have it.
     pub fn flat_line(&self, anchor: &Anchor) -> Option<usize> {
@@ -239,6 +258,32 @@ pub(crate) mod tests {
             path: path.into(),
             lines: None,
         }
+    }
+
+    #[test]
+    fn a_point_keeps_the_repository_apart_from_the_path() {
+        let mut diff = two_files();
+        diff.files[1].repo = "web".into();
+        let changes = Changes::all(diff);
+        let place = |path: &str| {
+            let anchor = on(path, NoteSide::New, 5, 6);
+            changes.point_place(&anchor, "  new\n  more".into(), None)
+        };
+        let expected = |repo: Option<&str>, path: &str| {
+            Some(PointPlace::Code {
+                repo: repo.map(str::to_owned),
+                path: path.into(),
+                revision: None,
+                side: NoteSide::New,
+                lines: PlaceLines { start: 5, end: 6 },
+                excerpt: "  new\n  more".into(),
+            })
+        };
+        assert_eq!(place("src/a.rs"), expected(None, "src/a.rs"));
+        assert_eq!(place("web/src/b.rs"), expected(Some("web"), "src/b.rs"));
+        assert_eq!(place("gone.rs"), None);
+        let whole = on_file("src/a.rs");
+        assert_eq!(changes.point_place(&whole, String::new(), None), None);
     }
 
     #[test]

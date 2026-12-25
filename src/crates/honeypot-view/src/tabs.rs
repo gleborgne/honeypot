@@ -13,6 +13,8 @@ pub const MAX_PANES: usize = 4;
 pub enum Tab {
     /// The task itself: progress, description, conversation.
     Home,
+    /// The points the human noted on it.
+    Points,
     Agent(AgentRef),
     /// A document of the task, by name.
     Document(String),

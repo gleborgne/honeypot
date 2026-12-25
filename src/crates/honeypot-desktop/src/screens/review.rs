@@ -44,6 +44,7 @@ use answers::{on_key, pending_request};
 use comments::{CommentState, comment_list};
 use diff_view::DiffView;
 use previous::previous_list;
+pub use selection::selected_place;
 use verdict_and_files::verdict_banner;
 
 /// The keys of the review, and those of its changes.
@@ -89,7 +90,7 @@ pub struct ReviewState {
     /// The A key met a blocker: the action bar explains it and waits for "Approve anyway".
     pub confirm_override: bool,
     /// Why "Request changes" did not go through.
-    message_error: Option<String>,
+    pub(in crate::screens) message_error: Option<String>,
     /// "Ask for changes" opened the message field in the action bar.
     pub asking_changes: bool,
     /// Keyboard focus of the screen (A / R answer the review).
@@ -167,19 +168,6 @@ impl ReviewState {
         };
         if !draft.comments.is_empty() || !draft.message.trim().is_empty() {
             self.drafts.insert(task, draft);
-        }
-    }
-
-    /// Message and line comments included in a batch preview.
-    pub(super) fn feedback(&mut self, task: &TaskId, cx: &App) -> String {
-        if self.task.as_ref() == Some(task) {
-            self.keep_comment(cx);
-            self.comments.list.message(&self.comment.read(cx).value())
-        } else {
-            self.drafts
-                .get(task)
-                .map(|d| d.comments.message(&d.message))
-                .unwrap_or_default()
         }
     }
 

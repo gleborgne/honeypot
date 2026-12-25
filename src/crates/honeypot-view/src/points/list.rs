@@ -36,6 +36,8 @@ pub struct Sight<'a> {
     pub route: Option<&'a PointsRoute>,
     /// Where the places are in the files of today, for those the screen looked at.
     pub found: Option<&'a HashMap<PointKey, Relocated>>,
+    /// The tasks the screen knows: the name of the one that took a point.
+    pub tasks: &'a [BoardTask],
     pub now: Timestamp,
 }
 
@@ -46,8 +48,19 @@ impl<'a> Sight<'a> {
             private: &[],
             route: None,
             found: None,
+            tasks: &[],
             now,
         }
+    }
+
+    /// "Moved to “Check the addresses”"; "Moved to another task" when its name is not known.
+    pub(super) fn moved(&self, point: &PointView) -> Option<String> {
+        let to = point.moved_to.as_ref()?;
+        let task = self.tasks.iter().find(|task| &task.id == to);
+        Some(match task {
+            Some(task) => trf("ui.points.moved.to", &[("task", task.title.clone())]),
+            None => tr("ui.points.moved"),
+        })
     }
 
     pub(super) fn relocated(&self, key: &PointKey) -> Option<Relocated> {
@@ -365,10 +378,9 @@ fn line(sight: &Sight<'_>, point: &PointView) -> Option<String> {
             let who = some_agent(task, last);
             Some(trf("ui.points.received", &[("who", who)]))
         }
-        PointState::Dropped if point.moved_to.is_some() => Some(tr("ui.points.moved")),
-        PointState::Dropped => {
+        PointState::Dropped => sight.moved(point).or_else(|| {
             drop_reason(point).map(|why| trf("ui.points.dropped.said", &[("text", excerpt(why))]))
-        }
+        }),
         PointState::Doing | PointState::Available | PointState::Good => None,
     }
 }

@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 struct Prefs {
     point_pin: Option<String>,
+    /// The last point written was kept for oneself.
+    note_private: bool,
     shortcuts: BTreeMap<String, String>,
     /// The look of the app.
     appearance: Appearance,
@@ -68,6 +70,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             point_pin: None,
+            note_private: false,
             shortcuts: BTreeMap::new(),
             appearance: Appearance::default(),
             last_recipe: None,
@@ -163,6 +166,17 @@ pub fn pin_point(task: Option<String>) {
     let mut st = state();
     load(&mut st);
     st.prefs.point_pin = task;
+    save(&st);
+}
+pub fn note_private() -> bool {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.note_private
+}
+pub fn set_note_private(on: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.note_private = on;
     save(&st);
 }
 pub fn shortcuts() -> BTreeMap<String, String> {
