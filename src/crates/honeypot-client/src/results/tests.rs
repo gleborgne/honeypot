@@ -90,6 +90,28 @@ fn an_answer_is_an_option_or_words() {
     );
 }
 
+#[test]
+fn an_answer_names_the_question_the_human_saw() {
+    let reply = QuestionReply::Option("no".into());
+    for (mark, expected) in [
+        (Some("a1b2"), json!({ "option": "no", "mark": "a1b2" })),
+        (None, json!({ "option": "no" })),
+    ] {
+        let refused = r#"{"error":{"code":"question_changed","message":"changed"}}"#;
+        let (client, server) = serve("409 Conflict", refused);
+        let answer = client.answer_question_seen(&"t1".into(), "plan", ("q1", mark), &reply);
+        let Err(ClientError::Api { code, .. }) = answer else {
+            panic!("{answer:?}");
+        };
+        assert_eq!(code, "question_changed");
+        let asked = server.join().unwrap();
+        let (line, sent) = asked.split_once('\n').unwrap();
+        assert!(line.contains("/tasks/t1/documents/plan/questions/q1/answer "));
+        let sent: serde_json::Value = serde_json::from_str(sent).unwrap();
+        assert_eq!(sent, expected);
+    }
+}
+
 /// Asks again until the cache has it.
 fn read<T>(ask: impl Fn() -> ClientResult<T>) -> T {
     let start = Instant::now();

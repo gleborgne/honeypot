@@ -1,8 +1,9 @@
 //! What the answer to a review does of the points: three choices for those still open, the ones
 //! nobody looked at accepted by an approval, and corrections that leave together or not at all.
 
+use crate::document_answers::heard;
 use crate::points::{add, cut, id, points};
-use crate::points_sending::{at, point};
+use crate::points_sending::{at, point, send, wait_state};
 use crate::review_guide::{Reviewed, of, reviewed};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -103,6 +104,28 @@ async fn open_points_sent_back_keep_the_task_open() {
     assert_eq!(point(&r.s, r.ids[1]).await["state"], "doing");
 }
 
+/// The last open point was found good on another screen just before: the choice means nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_choice_for_open_points_never_approves_when_none_is_open() {
+    let r = one_refused().await;
+    r.judge(r.ids[1], true, None).await;
+    let close = format!("/tasks/{}/approve-and-close", r.s.task);
+    for choice in ["send_back", "new_task"] {
+        let (status, error) = approve(&r, Some(choice)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["error"]["code"], "nothing_open", "{error}");
+        let body = json!({ "request": r.guide().await["request"], "open": choice });
+        let (status, error) = r.s.service.call(Method::POST, &close, Some(body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["error"]["code"], "nothing_open", "{error}");
+    }
+    assert_eq!(point(&r.s, r.ids[0]).await["state"], "to_check");
+    // To approve without them says the same as a plain approval.
+    let (status, decided) = approve(&r, Some("accept")).await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    assert_eq!(decided, json!({ "accepted": 1 }));
+}
+
 /// The service stops between the approval and what it does of the points.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_after_the_approval_does_the_rest_once() {
@@ -185,6 +208,39 @@ async fn corrections_leave_together_or_not_at_all() {
     assert_eq!(point(&r.s, later).await["state"], "available");
     // Not looked at: still to check, never accepted.
     assert_eq!(point(&r.s, r.ids[0]).await["state"], "to_check");
+}
+
+/// A point waits in the messages of the lead, that works again while the review waits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn corrections_that_are_refused_leave_the_points_with_their_agent() {
+    let r = reviewed(&["Menu"]).await;
+    r.does(r.ids[0], "menu.ts", "open\n").await;
+    r.completes().await;
+    let request = r.guide().await["request"].as_str().unwrap().to_owned();
+    r.s.puppets.queue_messages();
+    let sessions = format!("/executions/{}/sessions", r.s.run);
+    let agent = r.s.service.get(&sessions).await[0]["agent"].clone();
+    let talk = format!("{sessions}/{}/messages", agent.as_str().unwrap());
+    let before = r.s.puppets.count("lead");
+    r.s.service
+        .post(&talk, json!({ "text": "Tell me more" }))
+        .await;
+    // It comes back to work while the review waits.
+    let lead = r.s.puppets.wait("lead", before).await;
+    add(&r.s.service, &r.s.task, "Bigger logo", None).await;
+    let waits = id(points(&r.s.service, &r.s.task).await.last().unwrap());
+    assert_eq!(send(&r.s, &[waits]).await.0, StatusCode::OK);
+    assert_eq!(point(&r.s, waits).await["state"], "sent");
+    let path = format!("/executions/{}/requests/{request}/answer", r.s.run);
+    let body = json!({ "kind": "approve", "open": "send_back", "message": "Go on.", "draft": 7 });
+    let (status, error) = r.s.service.call(Method::POST, &path, Some(body)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["error"]["code"], "draft_changed", "{error}");
+    let now = point(&r.s, waits).await;
+    assert_eq!(now["state"], "sent", "{now}");
+    lead.end_turn();
+    wait_state(&r.s, waits, "doing").await;
+    assert_eq!(heard(&lead, "Bigger logo"), 1, "{:?}", lead.prompts());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

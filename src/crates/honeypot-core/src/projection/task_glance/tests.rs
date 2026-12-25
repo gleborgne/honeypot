@@ -124,6 +124,7 @@ fn point(text: &str) -> TaskEvent {
         review: false,
         replaces: None,
         place: None,
+        came_from: None,
     }
 }
 
@@ -482,6 +483,7 @@ fn sent(document: &str, question: &str, status: AnswerDelivery) -> TaskEvent {
         },
         message: "m1".into(),
         status,
+        moving: false,
     })
 }
 

@@ -79,6 +79,32 @@ async fn a_private_point_has_no_number_until_it_is_shared() {
     service.shutdown();
 }
 
+/// Changed on one device while another one shares it: the change is shared, or refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_change_is_never_lost_in_a_share() {
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("Points").await;
+    let path = format!("/tasks/{task}/private-points");
+    for turn in 0..40 {
+        let one = service.post(&path, json!({ "text": "Before" })).await;
+        let one = format!("{path}/{}", one["id"].as_str().unwrap());
+        let share = format!("{one}/share");
+        let after = format!("After {turn}");
+        let (shared, changed) = tokio::join!(
+            service.call(Method::POST, &share, Some(json!({}))),
+            service.call(Method::PUT, &one, Some(json!({ "text": after }))),
+        );
+        assert_eq!(shared.0, StatusCode::CREATED, "{}", shared.1);
+        let expected = match changed.0 {
+            StatusCode::OK => after.as_str(),
+            _ => "Before",
+        };
+        assert_eq!(shared.1["text"], expected, "{turn}: {}", changed.1);
+    }
+    service.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_review_draft_is_not_written_over_by_another_device() {
     let env = Env::new();

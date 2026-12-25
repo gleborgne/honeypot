@@ -45,6 +45,9 @@ pub struct TaskPoint {
     /// The task that took it: it is dropped here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved_to: Option<TaskId>,
+    /// Its id in the task this one follows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub came_from: Option<u64>,
     /// What the human may still undo, latest last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub undo: Vec<PointUndo>,
@@ -79,9 +82,11 @@ impl TaskPoint {
             submitted: None,
             item: ItemRecord::new(&spec, at),
             place: None,
-            promised: None,
+            // One written for the review leaves with it, without being chosen again.
+            promised: review.then_some(PointPromise::Review),
             rounds: Vec::new(),
             moved_to: None,
+            came_from: None,
             undo: Vec::new(),
             before: None,
         }
@@ -161,25 +166,25 @@ impl TaskRecord {
         review: bool,
         replaces: Option<u64>,
         place: Option<&PointPlace>,
-    ) {
+    ) -> &mut TaskPoint {
         let next = 1 + self.numbers().max().unwrap_or_default();
-        let point = match replaces.and_then(|id| self.point_mut(&id.to_string())) {
-            Some(point) => {
-                point.edit(seq, at, text, review);
-                point
-            }
-            None => {
-                let point = TaskPoint::new(seq, at, text, review);
-                self.points.push(TaskPoint {
-                    number: next,
-                    ..point
-                });
-                self.points.last_mut().expect("just added")
-            }
-        };
+        let known = replaces.and_then(|id| self.points.iter().position(|p| p.is(id)));
+        let index = known.unwrap_or(self.points.len());
+        if known.is_none() {
+            let point = TaskPoint::new(seq, at, text, review);
+            self.points.push(TaskPoint {
+                number: next,
+                ..point
+            });
+        }
+        let point = &mut self.points[index];
+        if known.is_some() {
+            point.edit(seq, at, text, review);
+        }
         if let Some(place) = place {
             point.place = Some(place.clone());
         }
+        point
     }
 
     fn numbers(&self) -> impl Iterator<Item = u32> {
@@ -298,6 +303,7 @@ mod tests {
             review: false,
             replaces: None,
             place: None,
+            came_from: None,
         }
     }
 
@@ -370,6 +376,7 @@ mod tests {
             review: true,
             replaces: Some(id),
             place: None,
+            came_from: None,
         }
     }
 

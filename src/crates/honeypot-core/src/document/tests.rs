@@ -107,6 +107,7 @@ fn sent(question: &str, status: AnswerDelivery) -> TaskEvent {
         to: agent("dev-1"),
         message: "m1".into(),
         status,
+        moving: false,
     })
 }
 

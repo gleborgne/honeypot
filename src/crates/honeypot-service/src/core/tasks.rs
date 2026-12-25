@@ -186,6 +186,7 @@ impl Core {
 
     /// Forgets a task whose folder is gone.
     pub(crate) fn drop_task(&self, id: &TaskId) {
+        self.issued.forget(id);
         let Some(runtime) = lock(&self.tasks).remove(id) else {
             return;
         };

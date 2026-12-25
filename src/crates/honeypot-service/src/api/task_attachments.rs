@@ -5,7 +5,7 @@
 //! journal); the folder is the list. The description refers to them as
 //! `attachments/<file>`, and the engine copies them next to `task.md` for the agents.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path as FsPath, PathBuf};
 
@@ -14,12 +14,13 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
+use honeypot_core::projection::TaskRecord;
 use honeypot_engine::messages;
 use serde::{Deserialize, Serialize};
 
 use super::tasks::TaskPath;
 use crate::AppState;
-use crate::core::Core;
+use crate::core::{Core, TaskRuntime, lock};
 use crate::error::{ApiError, ApiResult};
 
 /// Largest attachment of a task, in bytes.
@@ -52,7 +53,7 @@ pub struct AttachmentView {
     size: u64,
     /// Relative link to use in the Markdown: `attachments/<file>`.
     path: String,
-    /// The current description contains `path`. Absent from the upload answer.
+    /// The description or something the human wrote shows it. Absent from the upload answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     referenced: Option<bool>,
 }
@@ -301,17 +302,52 @@ pub async fn list(
     let core = &state.core;
     let board = path.board(core)?;
     let record = path.find(&board)?;
-    let dir = core.task(&path.task)?.folder.files();
-    let attachments = stored_files(&dir)
+    let runtime = core.task(&path.task)?;
+    let shown = {
+        let _guard = lock(&runtime.documents);
+        shown(&runtime, record)?
+    };
+    let attachments = stored_files(&runtime.folder.files())
         .into_iter()
         .map(|(file, size)| {
-            let link = format!("attachments/{file}");
-            let referenced = record.description.contains(&link)
-                || record.points.iter().any(|p| p.text.contains(&link));
+            let referenced = shown.contains(&file) || names(&record.description).any(|n| n == file);
             view(&file, media_type_of(&file), size, Some(referenced))
         })
         .collect();
     Ok(Json(AttachmentList { attachments }))
+}
+
+/// The files a text shows, as `attachments/<file>`.
+fn names(text: &str) -> impl Iterator<Item = &str> {
+    text.split("attachments/").skip(1).map(|after| {
+        let of_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
+        let end = after.find(|c| !of_name(c)).unwrap_or(after.len());
+        // No name ends with a dot: that one ends the sentence.
+        after[..end].trim_end_matches('.')
+    })
+}
+
+/// The files that something the human wrote shows, beside the description: their points, also the
+/// ones they took back or keep for themselves, what they said of the answers, the review they are
+/// writing, their notes. The caller holds the documents of the task.
+fn shown(runtime: &TaskRuntime, record: &TaskRecord) -> ApiResult<BTreeSet<String>> {
+    let folder = &runtime.folder;
+    let mine = honeypot_store::private_points(folder).map_err(ApiError::internal)?;
+    let draft = honeypot_store::review_draft(folder).map_err(ApiError::internal)?;
+    let notes = honeypot_store::private_notes(folder).map_err(ApiError::internal)?;
+    let points = record.points.iter();
+    let points = points.chain(record.withdrawn.iter().map(|w| &w.point));
+    let said = points.flat_map(|point| {
+        let opinions = point.rounds.iter().filter_map(|r| r.opinion.as_ref());
+        let notes = opinions.filter_map(|opinion| opinion.note.as_ref());
+        std::iter::once(&point.text).chain(notes)
+    });
+    let texts = said
+        .chain(mine.iter().map(|point| &point.text))
+        .chain(std::iter::once(&draft.message))
+        .chain(draft.comments.iter().map(|comment| &comment.text))
+        .chain(notes.iter().map(|note| &note.text));
+    Ok(texts.flat_map(|t| names(t)).map(str::to_owned).collect())
 }
 
 /// `GET /tasks/{t}/attachments/{file}`: the bytes. Anything but an image is sent as a
@@ -353,16 +389,13 @@ pub async fn remove(
 ) -> ApiResult<StatusCode> {
     let core = &state.core;
     let runtime = core.task(&path.task)?;
-    let _guard = runtime.gate.lock().await;
-    if path
-        .find(&*path.board(core)?)?
-        .points
-        .iter()
-        .any(|p| p.text.contains(&format!("attachments/{file})")))
-    {
+    let _gate = runtime.gate.lock().await;
+    // The private texts are written with this lock only.
+    let _guard = lock(&runtime.documents);
+    if shown(&runtime, path.find(&*path.board(core)?)?)?.contains(&file) {
         return Err(ApiError::conflict(
             "attachment_in_point",
-            "a point references this file",
+            "a point, an opinion or a draft shows this file",
         ));
     }
     ensure_open(core, &path)?;

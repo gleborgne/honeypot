@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::common::puppet::{Puppet, Puppets};
 use crate::common::*;
 use crate::documents::{Setup, audit, start};
+use crate::points::cut;
 use honeypot_core::HarnessKind;
 use honeypot_engine::HarnessRegistry;
 use honeypot_service::HarnessSetup;
@@ -232,6 +233,118 @@ async fn a_stop_never_sends_an_answer_twice() {
     wait_state(&s, "q1", "delivered").await;
     assert_eq!(heard(&lead, "Yes, remove it"), 1, "{:?}", lead.prompts());
     assert_eq!(heard(&lead, "No, keep it"), 0, "{:?}", lead.prompts());
+    s.service.shutdown();
+}
+
+/// The service dies while an answer goes from an agent that left to the next one: before the next
+/// one gets it, or before the task knows it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_never_loses_an_answer_that_changes_hands() {
+    for given in [false, true] {
+        let env = Env::new();
+        let mut s = start(&env).await;
+        let lead = s.puppets.wait("lead", 0).await;
+        lead.ok("publish_document", asking(questions())).await;
+        answered(&s, "q1", json!({ "option": "no" })).await;
+        let cancel = format!("/executions/{}/cancel", s.run);
+        s.service.post(&cancel, json!({})).await;
+        s.service.wait_for_status(&s.run, "cancelled").await;
+        let next = s
+            .service
+            .post(
+                &format!("/projects/{PROJECT}/tasks/{}/executions", s.task),
+                json!({ "orchestration": "team" }),
+            )
+            .await;
+        let next = next["id"].as_str().unwrap().to_owned();
+        s.puppets.wait("lead", 1).await;
+        wait_for("the next agent to have it", || async {
+            let q1 = question(&s, "q1").await;
+            (q1["answer"]["to"]["execution"] == next.as_str()).then_some(())
+        })
+        .await;
+        s.service.crash();
+        let folder = env.task_folder(&s.task);
+        cut(&folder.events(), |event| {
+            event["type"] == "document_answer_delivery" && event["to"]["execution"] == next.as_str()
+        });
+        if !given {
+            let run = folder.run_events(&next.as_str().into());
+            cut(&run, |event| event["type"] == "human_message");
+        }
+
+        s.service = again(&env, &s.puppets);
+        let state = if given { "waiting" } else { "kept" };
+        let q1 = question(&s, "q1").await;
+        assert_eq!(q1["answer"]["state"], state, "{q1}");
+        let resume = format!("/executions/{next}/resume");
+        s.service.post(&resume, json!({})).await;
+        let last = s.puppets.wait("lead", 2).await;
+        if !given {
+            // Given before the stop, it is in the first words of the agent that comes back.
+            wait_state(&s, "q1", "waiting").await;
+            last.end_turn();
+        }
+        wait_state(&s, "q1", "delivered").await;
+        assert_eq!(heard(&last, "No, keep it"), 1, "{:?}", last.prompts());
+        s.service.shutdown();
+    }
+}
+
+/// An answer goes to the question the human read, or nowhere.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_never_goes_to_a_question_that_changed() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    lead.ok("publish_document", asking(questions())).await;
+    let seen = question(&s, "q1").await["mark"].clone();
+    assert!(seen.is_string(), "{seen}");
+    let all = s.service.get(&format!("/tasks/{}/questions", s.task)).await;
+    assert_eq!(all[0]["mark"], seen, "{all}");
+
+    let mut other = questions();
+    other[0]["text"] = json!("Keep the old cache?");
+    lead.ok("publish_document", asking(other)).await;
+    let body = json!({ "option": "yes", "mark": seen });
+    assert_eq!(refused(&s, "q1", body).await, "question_changed");
+    let q1 = question(&s, "q1").await;
+    assert_eq!(q1["answer"], Value::Null, "{q1}");
+    let q1 = answered(&s, "q1", json!({ "option": "yes", "mark": q1["mark"] })).await;
+    assert_eq!(q1["answer"]["option"], "yes");
+    // Without a mark, as before.
+    answered(&s, "q2", json!({ "text": "Two days" })).await;
+
+    s.service.shutdown();
+}
+
+/// Published while the answer arrives: what was accepted is there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_that_was_accepted_is_kept_whatever_is_published() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    for turn in 0..30 {
+        let id = format!("r{turn}");
+        let mut asked = questions();
+        asked[1]["id"] = json!(id);
+        asked.as_array_mut().unwrap().remove(0);
+        lead.ok("publish_document", asking(asked)).await;
+        let (reply, _) = tokio::join!(
+            answer(&s, &id, json!({ "text": "Two days" })),
+            lead.tool("publish_document", audit()),
+        );
+        let (status, document) = reply;
+        if status.is_success() {
+            assert_eq!(find(&document, &id)["answer"]["text"], "Two days");
+        } else {
+            let code = document["error"]["code"].as_str().unwrap();
+            assert!(
+                ["question_changed", "unknown_question"].contains(&code),
+                "{code}"
+            );
+        }
+    }
     s.service.shutdown();
 }
 

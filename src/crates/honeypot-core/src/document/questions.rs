@@ -42,6 +42,9 @@ pub struct SentAnswer {
     pub message: String,
     pub status: AnswerDelivery,
     pub at: Timestamp,
+    /// On its way to another agent: see [`DocumentAnswerDelivery::moving`].
+    #[serde(default)]
+    pub moving: bool,
 }
 
 /// The same words, whatever the capitals, the spaces and the mark at the end: the question of a
@@ -152,6 +155,7 @@ impl DocumentRecord {
                 message: delivery.message.clone(),
                 status: delivery.status,
                 at,
+                moving: delivery.moving,
             });
         }
     }

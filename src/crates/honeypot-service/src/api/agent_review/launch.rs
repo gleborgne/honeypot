@@ -1,4 +1,4 @@
-//! The start of a review. The caller holds the gate of the task.
+//! The start of a review: its changes are read first, then it starts with the gate of the task.
 
 use std::sync::Arc;
 
@@ -26,7 +26,24 @@ struct Ready {
     automatic: bool,
 }
 
-/// The human asks for it now.
+impl Ready {
+    /// The changes were read without the gate of the task, which Git could hold for as long as it
+    /// wants. The caller holds it now: whether they are still those of the work that waits.
+    fn check(&self, core: &Core, task: &TaskId) -> ApiResult<()> {
+        let board = core.board();
+        let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+        let now = target::ready(core, record)?;
+        if now.run != self.target.run || now.request() != self.target.request() {
+            return Err(ApiError::conflict(
+                "agent_working",
+                "the work moved while its changes were read",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The human asks for it now. Takes the gate of the task.
 pub(super) async fn start_now(
     core: &Arc<Core>,
     task: &TaskId,
@@ -55,10 +72,14 @@ pub(super) async fn start_now(
         ApiResult::Ok((ready, reviewer))
     });
     let (ready, reviewer) = read.await.map_err(ApiError::internal)??;
+    let runtime = core.task(task)?;
+    let _gate = runtime.gate.lock().await;
+    ready.check(core, task)?;
     start(core, task, ready, reviewer).await
 }
 
 /// The one the human asked for when they launched `run`. Nothing to read yet: it still waits.
+/// Takes the gate of the task.
 pub(super) async fn start_asked(
     core: &Arc<Core>,
     task: &TaskId,
@@ -85,6 +106,17 @@ pub(super) async fn start_asked(
     let Some((ready, reviewer)) = read.await.map_err(ApiError::internal)? else {
         return Ok(());
     };
+    let runtime = core.task(task)?;
+    let _gate = runtime.gate.lock().await;
+    let board = core.board();
+    let asked = board
+        .tasks
+        .get(task)
+        .and_then(|r| r.agent_review_asked.as_ref());
+    // What moved the work or started the review meanwhile brings its own look.
+    if core.is_stopping() || asked != Some(&ready.target.run) || ready.check(core, task).is_err() {
+        return Ok(());
+    }
     match reviewer {
         Ok(reviewer) => start(core, task, ready, reviewer).await,
         Err(refused) => {

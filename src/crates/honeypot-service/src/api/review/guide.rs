@@ -117,7 +117,7 @@ fn guide(core: &Core, id: &ExecutionId, asked: Option<&RequestId>) -> ApiResult<
     });
     let by_hand_now = gate.map(|gate| gate.edits.repos).unwrap_or_default();
     let (rest, rest_gone) = rest(&codes.run, &state, last, &by_hand_now, &linked)?;
-    Ok(ReviewGuide {
+    let guide = ReviewGuide {
         open_points: match &waits {
             Some(_) => super::decision::left_behind(core, record, id, &state),
             None => Vec::new(),
@@ -129,7 +129,17 @@ fn guide(core: &Core, id: &ExecutionId, asked: Option<&RequestId>) -> ApiResult<
         rest,
         rest_gone,
         criteria,
-    })
+    };
+    core.issued.note_guide(&exec.task, &guide, &trees.now);
+    Ok(guide)
+}
+
+/// The points of the run the guide asks the human to look at. The caller holds the gate of the
+/// task.
+pub(super) fn to_check(core: &Core, id: &ExecutionId) -> ApiResult<Vec<u64>> {
+    let requests = guide(core, id, None)?.requests.into_iter();
+    let asked = requests.filter(|request| request.state == RequestState::ToCheck);
+    Ok(asked.map(|request| request.point).collect())
 }
 
 /// The files the requests explain: the repository of each one, and what its point did of it.

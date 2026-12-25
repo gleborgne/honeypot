@@ -169,6 +169,7 @@ impl PointsClient for MockClient {
                 review: edit.review.unwrap_or(point.review),
                 replaces: Some(point.id),
                 place: placed(edit.place.clone())?.map(Box::new),
+                came_from: None,
             };
             t.points.write(Timestamp::now(), edited);
             t.view(id)

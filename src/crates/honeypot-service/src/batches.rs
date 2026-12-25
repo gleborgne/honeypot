@@ -201,13 +201,17 @@ fn try_close(
     let folders = Folders::of(core, record, &family);
     let mut moves = journals.moves();
     let new = moves.last().is_some_and(|m| after.is_none_or(|a| m.at > a));
-    if look && new && folder_marks::wanted(core, &runtime, main, &folders, &moves) {
+    let read = look && new && folder_marks::wanted(core, &runtime, main, &folders, &moves);
+    if read {
         folder_marks::read_now(core, &runtime, main, &folders);
         // The agents may have gone on meanwhile.
         journals = Journals::read(&runtime, main)?;
         moves = journals.moves();
     }
     let mut found = journals.cut(core.batches.grouped(), after, ASKED_CHARS);
+    if read {
+        still_grouping(&mut found, core.batches.grouped(), Timestamp::now());
+    }
     if let [only] = found.as_mut_slice() {
         count_exactly(core, task, &journals.state, only);
     }
@@ -240,6 +244,12 @@ fn try_close(
         core.append_task(task, TaskEvent::BatchClosed(Box::new(batch)))?;
     }
     Ok(last)
+}
+
+/// Git took its time, and a batch may have ended meanwhile: what comes next within `group` still
+/// belongs to it. Its own events bring the next look.
+fn still_grouping(found: &mut Vec<BatchClosed>, group: SignedDuration, now: Timestamp) {
+    found.pop_if(|last| now.duration_since(last.ended_at) < group);
 }
 
 /// The files nobody published, each in the batch that last wrote it. A folder that cannot be read
@@ -437,4 +447,35 @@ fn close_late(core: &Arc<Core>, task: &TaskId, main: &ExecutionId, look: bool) {
 
 pub(crate) fn unknown_batch(batch: &BatchId) -> ApiError {
     ApiError::not_found("unknown_batch", format!("no batch {batch} in the logbook"))
+}
+
+#[cfg(test)]
+mod tests {
+    use honeypot_core::batch::{BatchFacts, BatchOutcome};
+
+    use super::*;
+
+    #[test]
+    fn a_batch_that_ended_while_git_was_read_waits_for_what_comes_next() {
+        let start: Timestamp = "2026-01-05T10:00:00Z".parse().unwrap();
+        let at = |seconds| start + SignedDuration::from_secs(seconds);
+        let batch = |seq, end| BatchClosed {
+            batch: BatchId::new(&"20260105-100000-run0".into(), seq),
+            number: 0,
+            asked: Vec::new(),
+            started_at: start,
+            ended_at: at(end),
+            outcome: BatchOutcome::Ended,
+            facts: BatchFacts::default(),
+            last_words: None,
+        };
+        let group = SignedDuration::from_secs(60);
+        let mut found = vec![batch(1, 10), batch(9, 100)];
+        still_grouping(&mut found, group, at(130));
+        assert_eq!(found, [batch(1, 10)]);
+
+        let mut over = vec![batch(1, 10), batch(9, 100)];
+        still_grouping(&mut over, group, at(160));
+        assert_eq!(over.len(), 2);
+    }
 }

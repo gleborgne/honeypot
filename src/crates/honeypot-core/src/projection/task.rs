@@ -305,7 +305,9 @@ impl Projection for TaskState {
     /// Version 10: the review by an agent. Version 11: the answers to the teams offered.
     /// Version 12: an agent that comes late changes nothing to a point, and a question knows its
     /// run.
-    const STATE_VERSION: u32 = 12;
+    /// Version 13: the answers on their way to another agent, where a point comes from, and the
+    /// promise of a point meant for the review.
+    const STATE_VERSION: u32 = 13;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -348,10 +350,13 @@ impl Projection for TaskState {
                 review,
                 replaces,
                 place,
+                came_from,
             } => {
                 if let Some(record) = self.record.as_mut() {
                     let place = place.as_deref();
-                    record.write_point(envelope.seq, ts, text, *review, *replaces, place);
+                    let point =
+                        record.write_point(envelope.seq, ts, text, *review, *replaces, place);
+                    point.came_from = point.came_from.or(*came_from);
                 }
             }
             TaskEvent::PointRemoved { id } => self.remove_point(ts, *id),

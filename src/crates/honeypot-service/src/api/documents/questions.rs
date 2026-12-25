@@ -11,6 +11,7 @@ use honeypot_core::{
 };
 use jiff::Timestamp;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 use super::{ActorView, Names, clean, refused, with_documents};
 use crate::AppState;
@@ -20,6 +21,18 @@ use crate::error::{ApiError, ApiResult};
 const MAX_ID_CHARS: usize = 64;
 const MAX_QUESTION_CHARS: usize = 500;
 const MAX_LABEL_CHARS: usize = 200;
+const MARK_BYTES: usize = 6;
+
+/// A short fingerprint of what the human reads before they answer: the text and the options. An
+/// answer may give it back, so that it never goes to a question the author changed meanwhile.
+pub(super) fn mark_of(question: &DocumentQuestion) -> String {
+    let seen = serde_json::json!([question.text, question.options]);
+    let hash = Sha256::digest(seen.to_string());
+    hash.iter()
+        .take(MARK_BYTES)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
 
 /// The questions of `record` nobody answered yet.
 pub(super) fn still_open(record: &DocumentRecord) -> Vec<DocumentQuestion> {
@@ -133,6 +146,8 @@ fn check_words(what: &str, text: &str, max: usize) -> Result<(), String> {
 pub struct QuestionView {
     #[serde(flatten)]
     question: DocumentQuestion,
+    /// See [`mark_of`].
+    mark: String,
     /// The version that asked it first.
     version: u32,
     asked_at: Timestamp,
@@ -167,6 +182,7 @@ impl QuestionView {
     fn new(names: &mut Names<'_>, asked: &QuestionRecord) -> Self {
         Self {
             question: asked.question.clone(),
+            mark: mark_of(&asked.question),
             version: asked.version,
             asked_at: asked.asked_at,
             answer: asked.answer.as_ref().map(|a| AnswerView::new(names, a)),
@@ -176,7 +192,8 @@ impl QuestionView {
 
 impl AnswerView {
     fn new(names: &mut Names<'_>, answer: &AnswerRecord) -> Self {
-        let sent = answer.sent.as_ref();
+        // On its way to another agent, it is nowhere: nobody has it yet.
+        let sent = answer.sent.as_ref().filter(|s| !s.moving);
         Self {
             option: answer.option.clone(),
             text: answer.text.clone(),
@@ -251,6 +268,21 @@ mod tests {
             }],
             recommended: Some("yes".into()),
         }
+    }
+
+    #[test]
+    fn a_mark_follows_what_the_human_reads() {
+        let mark = |change: fn(&mut DocumentQuestion)| {
+            let mut changed = question("q1");
+            change(&mut changed);
+            mark_of(&changed)
+        };
+        let seen = mark_of(&question("q1"));
+        assert_eq!(seen.len(), 2 * MARK_BYTES);
+        assert_eq!(mark(|q| q.recommended = None), seen);
+        assert_ne!(mark(|q| q.text = "Keep the new cache?".into()), seen);
+        assert_ne!(mark(|q| q.options[0].label = "No".into()), seen);
+        assert_ne!(mark(|q| q.options.clear()), seen);
     }
 
     #[test]

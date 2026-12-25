@@ -65,6 +65,10 @@ pub struct DocumentAnswerDelivery {
     /// The message, in the run of `to`.
     pub message: String,
     pub status: AnswerDelivery,
+    /// The answer is about to leave `to`, which did not read it, for another agent. Written
+    /// before its message is taken back: that removal is then not the human's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub moving: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

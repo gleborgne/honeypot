@@ -6,6 +6,7 @@ use std::sync::Arc;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::*;
 
+use super::document_state::shown;
 use crate::app::Shell;
 use crate::screens::cut_notice::{writing, writing_main};
 use crate::screens::description::spawn_on;
@@ -139,13 +140,21 @@ fn send(
     state.failed = None;
     cx.notify();
     let (to, name, asked) = (task.clone(), name.clone(), question.to_owned());
+    // Of the question on screen now.
+    let mark = shown(shell, tab).and_then(|detail| {
+        let mut on_screen = detail.questions.iter();
+        on_screen.find(|q| q.question.id == asked)?.mark.clone()
+    });
     let (tab, question) = (tab.clone(), asked.clone());
     let free = matches!(reply, QuestionReply::Text(_));
     spawn_on(
         Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
-        move |client| client.answer_question(&to, &name, &asked, &reply),
+        move |client| {
+            let asked = (asked.as_str(), mark.as_deref());
+            client.answer_question_seen(&to, &name, asked, &reply)
+        },
         move |shell, result, window, cx| {
             let failed = match result {
                 Ok(_) => None,

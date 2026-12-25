@@ -93,6 +93,9 @@ async fn each_reaction_makes_one_thing_and_takes_it_back() {
     let points = || async { s.service.get(&format!("/tasks/{}", s.task)).await["points"].clone() };
     let now = points().await;
     assert_eq!(now[0]["review"], true, "{now}");
+    // It leaves with the next corrections, without being chosen again.
+    assert_eq!(now[0]["promised"], "review", "{now}");
+    assert_eq!(now[1].get("promised"), None, "{now}");
     assert_eq!(now[1]["text"], "Add the index", "{now}");
     let place = &now[1]["place"];
     assert_eq!(place["kind"], "document", "{place}");

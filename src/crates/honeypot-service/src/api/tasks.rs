@@ -258,7 +258,7 @@ impl ExecutionSummary {
 
 /// `/tasks/{task}/…`, or `/projects/{project}/tasks/{task}/…`: the same task, which must then
 /// be linked to that project.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct TaskPath {
     #[serde(default)]
     project: Option<ProjectId>,

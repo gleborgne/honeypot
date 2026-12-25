@@ -229,6 +229,7 @@ impl Points {
             review,
             replaces: None,
             place: place.map(Box::new),
+            came_from: None,
         };
         self.write(at, added)
     }

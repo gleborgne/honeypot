@@ -116,6 +116,17 @@ impl ResultsClient for CachedClient {
         )
     }
 
+    fn answer_question_seen(
+        &self,
+        task: &TaskId,
+        document: &str,
+        asked: (&str, Option<&str>),
+        reply: &QuestionReply,
+    ) -> ClientResult<DocumentDetail> {
+        let inner = self.inner();
+        self.wrote(inner.answer_question_seen(task, document, asked, reply))
+    }
+
     fn react(&self, task: &TaskId, document: &str, reaction: &Reaction) -> ClientResult<Reacted> {
         self.wrote(self.inner().react(task, document, reaction))
     }

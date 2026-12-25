@@ -85,13 +85,17 @@ fn outcome(
     }
     let folder = core.exec_ref(run)?.folder;
     let path = folder.run_artifacts(run).join(VERDICT);
-    if let Ok(text) = std::fs::read(path) {
-        return Some(match serde_json::from_slice::<VerdictRecord>(&text) {
-            Ok(verdict) => AgentReviewChange::Done(Box::new(done(record, state, verdict))),
-            Err(e) => failed(ReviewFailure::Error {
-                message: e.to_string(),
-            }),
-        });
+    let error = |message| failed(ReviewFailure::Error { message });
+    match std::fs::read(path) {
+        Ok(text) => {
+            return Some(match serde_json::from_slice::<VerdictRecord>(&text) {
+                Ok(verdict) => AgentReviewChange::Done(Box::new(done(record, state, verdict))),
+                Err(e) => error(e.to_string()),
+            });
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        // It gave an opinion, and the disk refuses it: never "no opinion".
+        Err(e) => return Some(error(e.to_string())),
     }
     if status == S::Cancelled {
         return Some(AgentReviewChange::Stopped);

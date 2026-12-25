@@ -60,6 +60,9 @@ pub struct AskedQuestion {
     /// The version that asked it first.
     pub version: u32,
     pub asked_at: Timestamp,
+    /// What the human reads of it, in short. An answer that carries it never goes to another text.
+    #[serde(default)]
+    pub mark: Option<String>,
     #[serde(default)]
     pub answer: Option<GivenAnswer>,
 }
@@ -247,6 +250,18 @@ pub trait ResultsClient {
     ) -> ClientResult<DocumentDetail> {
         let _ = (task, document, question, reply);
         older_service()
+    }
+    /// The same, to the question the human saw: refused with `question_changed` when its `mark`
+    /// is not that one any more.
+    fn answer_question_seen(
+        &self,
+        task: &TaskId,
+        document: &str,
+        (question, mark): (&str, Option<&str>),
+        reply: &QuestionReply,
+    ) -> ClientResult<DocumentDetail> {
+        let _ = mark;
+        self.answer_question(task, document, question, reply)
     }
 
     fn react(&self, task: &TaskId, document: &str, reaction: &Reaction) -> ClientResult<Reacted> {
