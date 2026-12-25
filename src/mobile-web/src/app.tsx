@@ -7,6 +7,7 @@ import { useWords } from './i18n/strings';
 import { Live, type SocketLike } from './live/socket';
 import { markPaired, markUnpaired, pairing, wasPaired } from './state/connection';
 import { forgetDrafts } from './state/draft';
+import { forgetPointWords } from './state/points-done';
 import { forgetRequests } from './state/request-memory';
 import { forgetData, invalidate, refresh } from './state/resource';
 import { useRoute, type Route } from './state/router';
@@ -17,6 +18,8 @@ import { Compare } from './screens/compare';
 import { Document } from './screens/document';
 import { NewTask } from './screens/new-task';
 import { Pairing, Revoked } from './screens/pairing';
+import { Point, PrivatePoint } from './screens/point';
+import { Points } from './screens/points';
 import { Diff, RequestDiff } from './screens/reading';
 import { Request } from './screens/request';
 import { Settings } from './screens/settings';
@@ -113,6 +116,12 @@ export function screenFor(route: Route) {
       return <RequestDiff key={route.id} id={route.id} />;
     case 'diff':
       return <Diff id={route.id} />;
+    case 'points':
+      return <Points key={route.id} id={route.id} />;
+    case 'point':
+      return <Point key={`${route.id}/${route.point}`} id={route.id} point={route.point} />;
+    case 'private-point':
+      return <PrivatePoint key={`${route.id}/${route.point}`} id={route.id} point={route.point} />;
     case 'chats':
       return <Chats />;
     case 'chat':
@@ -164,6 +173,7 @@ export function App() {
       forgetData();
       forgetDrafts();
       forgetRequests();
+      forgetPointWords();
     }
   }, [state]);
   useLive(state === 'paired');

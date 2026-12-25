@@ -11,6 +11,7 @@ use honeypot_client::board::{
 };
 use honeypot_client::concierge::ConciergeView;
 use honeypot_client::logbook::{Logbook, WhatHappened};
+use honeypot_client::points::{Judgement, NewPoint, PointEdit, PointsRoute};
 use honeypot_client::results::{
     DocumentVersion, Made, QuestionReply, Reacted, Reaction, TaskQuestion, TaskResult,
 };
@@ -22,8 +23,12 @@ use honeypot_client::{
     TaskFields, TaskPlace, UploadedAttachment,
 };
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
-use honeypot_core::projection::ResultTarget;
-use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId, Visit};
+use honeypot_core::document::AgentRef;
+use honeypot_core::projection::{PointView, ResultTarget};
+use honeypot_core::{
+    ChatId, ExecutionId, PointPlace, PointPromise, PrivatePoint, ProjectId, RequestId, TaskId,
+    Visit,
+};
 use jiff::Timestamp;
 
 /// The code of a phone that is not welcome, or no longer.
@@ -124,6 +129,8 @@ reads! {
     fn launch_preview(question: &LaunchQuestion) -> LaunchPreview;
     fn logbook(task: &TaskId) -> Logbook;
     fn places(task: &TaskId) -> Vec<TaskPlace>;
+    fn points_route(task: &TaskId) -> Option<PointsRoute>;
+    fn private_points(task: &TaskId) -> Vec<PrivatePoint>;
     fn projects() -> Vec<ProjectSummary>;
     fn result(target: &ResultTarget) -> TaskResult;
     fn review(task: &TaskId) -> ReviewView;
@@ -140,6 +147,7 @@ reads! {
 
 // Everything else, and what has the concierge write: it costs.
 writes! {
+    fn add_private_point(task: &TaskId, text: &str, place: Option<&PointPlace>) -> PrivatePoint;
     fn add_task(new: NewTask) -> TaskId;
     fn answer_chat_from(device: &DeviceRef, chat: &ChatId, request: &RequestId, allow: bool) -> ();
     fn answer_question(
@@ -149,18 +157,33 @@ writes! {
     fn cancel_execution(execution: &ExecutionId) -> ();
     fn control(execution: &ExecutionId, action: ControlAction) -> ();
     fn create_chat(project: &ProjectId, options: NewChat) -> ChatId;
+    fn delete_point(task: &TaskId, id: u64) -> ();
+    fn delete_private_point(task: &TaskId, id: &str) -> ();
     fn dismiss_alert(alert: &RequestId) -> ();
+    fn drop_point(task: &TaskId, id: u64, why: Option<&str>) -> ();
+    fn edit_point(task: &TaskId, id: u64, edit: &PointEdit) -> PointView;
+    fn edit_private_point(
+        task: &TaskId, id: &str, text: &str, place: Option<&PointPlace>
+    ) -> PrivatePoint;
     fn explain_versions(task: &TaskId, document: &str, from: u32, to: u32) -> Option<String>;
+    fn judge_point(task: &TaskId, id: u64, says: &Judgement) -> PointView;
     fn mark_read(task: &TaskId, name: &str, version: u32) -> ();
+    fn new_point(task: &TaskId, new: &NewPoint) -> PointView;
+    fn points_to_task(task: &TaskId, ids: &[u64], title: Option<&str>) -> TaskId;
     fn present() -> ();
+    fn promise_points(task: &TaskId, ids: &[u64], to: Option<PointPromise>) -> ();
     fn put_visit(mark: Timestamp) -> ();
     fn react(task: &TaskId, document: &str, reaction: &Reaction) -> Reacted;
+    fn restore_point(task: &TaskId, id: u64) -> PointView;
     fn seen() -> Option<Timestamp>;
     fn send_chat(chat: &ChatId, message: OutgoingMessage) -> MessageDelivery;
+    fn send_points(task: &TaskId, ids: &[u64], to: Option<&AgentRef>) -> PointsRoute;
     fn set_task_description(project: &ProjectId, task: &TaskId, description: &str) -> ();
+    fn share_private_point(task: &TaskId, id: &str, review: bool) -> PointView;
     fn start_shown(task: &TaskId, options: LaunchOptions, revision: &str) -> ExecutionId;
     fn stop_chat(chat: &ChatId) -> ();
     fn stop_turn(conversation: &ConversationRef) -> ();
+    fn take_back_point(task: &TaskId, id: u64) -> ();
     fn task_opened(task: &TaskId) -> ();
     fn undo_reaction(task: &TaskId, made: &Made) -> ();
     fn upload_task_attachment(
@@ -329,6 +352,20 @@ mod tests {
             pc.upload_task_attachment(&project, &task, "a.png", "image/png", Vec::new())
                 .err(),
             pc.write_to_task_from(&pc.device, &task, message()).err(),
+            pc.add_private_point(&task, "x", None).err(),
+            pc.delete_point(&task, 1).err(),
+            pc.delete_private_point(&task, "private-1").err(),
+            pc.drop_point(&task, 1, None).err(),
+            pc.edit_point(&task, 1, &PointEdit::default()).err(),
+            pc.edit_private_point(&task, "private-1", "x", None).err(),
+            pc.judge_point(&task, 1, &Judgement::default()).err(),
+            pc.new_point(&task, &NewPoint::default()).err(),
+            pc.points_to_task(&task, &[1], None).err(),
+            pc.promise_points(&task, &[1], None).err(),
+            pc.restore_point(&task, 1).err(),
+            pc.send_points(&task, &[1], None).err(),
+            pc.share_private_point(&task, "private-1", false).err(),
+            pc.take_back_point(&task, 1).err(),
         ];
         assert_eq!(asked.get(), refused.len());
         for error in refused {

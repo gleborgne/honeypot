@@ -122,7 +122,7 @@ pub(crate) fn create(pc: &Pc<'_>, body: NewTaskBody) -> Answer<Created> {
     let failed = match attach(pc, project.as_ref(), &task, text, images) {
         Err(refusal) => Some(("mobile_gateway.new_task.images_lost", refusal)),
         Ok(()) => match (&start, &project) {
-            (Some(runner), Some(project)) => launch(pc, &task, project, runner)
+            (Some(runner), Some(project)) => launch(pc, &task, project, runner, &[])
                 .err()
                 .map(|refusal| ("mobile_gateway.new_task.not_started", refusal)),
             _ => None,
@@ -192,7 +192,7 @@ pub(crate) fn start(pc: &Pc<'_>, id: &TaskId, body: &StartBody) -> Answer<()> {
     }
     let offered = runners(pc.task_launch_effects(id)?);
     let runner = allowed_runner(offered, runner, body.revision.as_deref(), body.confirmed)?;
-    launch(pc, id, project, &runner)
+    launch(pc, id, project, &runner, &body.points)
 }
 
 /// Only what the form offers, as it was shown, and only with the yes of the human when it sends
@@ -216,7 +216,13 @@ fn allowed_runner(
 
 /// The service compares the revision again with what it really starts: the recipe may change
 /// until then.
-fn launch(pc: &Pc<'_>, task: &TaskId, project: &ProjectId, runner: &RunnerChoice) -> Answer<()> {
+fn launch(
+    pc: &Pc<'_>,
+    task: &TaskId,
+    project: &ProjectId,
+    runner: &RunnerChoice,
+    points: &[u64],
+) -> Answer<()> {
     let projects = match pc.board_task(task) {
         Ok(task) if !task.projects.is_empty() => task.projects,
         _ => vec![project.clone()],
@@ -237,6 +243,7 @@ fn launch(pc: &Pc<'_>, task: &TaskId, project: &ProjectId, runner: &RunnerChoice
     }
     let options = LaunchOptions {
         orchestration: runner.id.clone(),
+        points: points.to_vec(),
         ..LaunchOptions::default()
     };
     pc.start_shown(task, options, &runner.revision)?;

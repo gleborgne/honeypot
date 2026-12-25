@@ -3938,6 +3938,8 @@ mobile:
     forget_title: "Forget this phone?"
     forget_text: "It will no longer see or answer anything. To use it again, pair it again from the PC."
     forget_button: "Forget this phone"
+  points:
+    no_launch: "This task cannot be started from the phone right now. Choose another way to hand over the points."
   task:
     back: "Back to the tasks"
     views: "Views of the task"

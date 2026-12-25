@@ -3938,6 +3938,8 @@ mobile:
     forget_title: "Oublier ce téléphone ?"
     forget_text: "Il ne verra plus rien et ne pourra plus répondre. Pour le réutiliser, relie-le à nouveau depuis le PC."
     forget_button: "Oublier ce téléphone"
+  points:
+    no_launch: "La tâche ne se lance pas depuis le téléphone pour l'instant. Choisis une autre façon de confier les points."
   task:
     back: "Revenir aux tâches"
     views: "Vues de la tâche"

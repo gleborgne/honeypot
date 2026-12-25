@@ -1,0 +1,243 @@
+/* The points: rows of a card, the band that sends them, one point alone. */
+
+.card.pt-card {
+  padding: 0 1rem;
+}
+.pt-card ul {
+  border-top: 1px solid var(--hp-border);
+}
+.pt {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  column-gap: 0.625rem;
+  align-items: start;
+  border-top: 1px solid var(--hp-border);
+}
+.pt:first-child {
+  border-top: 0;
+}
+.pt-mark,
+.pt-box {
+  padding-top: 0.8125rem;
+  display: flex;
+  justify-content: center;
+}
+.pt-mark {
+  color: var(--hp-text-subtle);
+}
+.pt-to_check {
+  color: var(--hp-text-strong-muted);
+}
+.pt-doing {
+  color: var(--hp-running);
+}
+.pt-good {
+  color: var(--hp-success-text);
+}
+.pt-doing .icon {
+  animation: spin 1.2s linear infinite;
+}
+.lost .pt-doing .icon {
+  animation: none;
+}
+/* A box of 20px, in the room of a finger. */
+.pt-box {
+  position: relative;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.pt-box input {
+  position: absolute;
+  inset: 0 -0.625rem;
+  opacity: 0;
+  margin: 0;
+}
+.pt-box > span {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 0.375rem;
+  border: 1.5px solid var(--hp-border-strong);
+  display: grid;
+  place-items: center;
+}
+.pt-box input:checked + span {
+  background: var(--hp-text);
+  border-color: var(--hp-text);
+  color: var(--hp-surface);
+}
+.pt-box input:focus-visible + span {
+  outline: 2px solid var(--hp-running);
+  outline-offset: 2px;
+}
+.pt-open {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  min-height: 3rem;
+  padding: 0.75rem 0;
+  color: inherit;
+}
+.pt-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
+}
+.pt-number {
+  margin-right: 0.5rem;
+  color: var(--hp-text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.pt-side {
+  flex: none;
+  max-width: 35%;
+  text-align: right;
+}
+.pt-leaves {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  margin-top: -0.5rem;
+  padding-bottom: 0.25rem;
+}
+.pt-leaves .link-btn {
+  min-height: 2.75rem;
+}
+.pt-fold {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+/* The band that sends */
+.pt-send {
+  display: flex;
+  gap: 0.625rem;
+}
+.pt-other {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  min-height: 3rem;
+  border: 1px solid var(--hp-border-strong);
+  border-radius: 0.6875rem;
+  background: var(--hp-surface);
+}
+.pt-choices button {
+  display: block;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.625rem 0;
+  border: 0;
+  border-top: 1px solid var(--hp-border);
+  background: none;
+  text-align: left;
+}
+.pt-choices button:first-child {
+  border-top: 0;
+}
+.lost .pt-send button,
+.lost .pt-main button {
+  opacity: 0.45;
+}
+
+/* Share with the task, or keep for me */
+.seg {
+  display: flex;
+  padding: 3px;
+  border-radius: 0.75rem;
+  background: var(--hp-surface-muted);
+}
+.seg button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: none;
+  font-size: 0.875rem;
+  color: var(--hp-text-subtle);
+}
+.seg button[aria-pressed='true'] {
+  background: var(--hp-surface);
+  color: var(--hp-text);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--hp-border);
+}
+
+/* The headers of the points: the title beside the way back, as drawn. */
+.screen.points .page-head h1 {
+  flex: 1;
+  text-align: left;
+}
+.screen.points .page-head .spacer {
+  display: none;
+}
+
+/* One point */
+.pt-title {
+  font-size: 1.125rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.pt-story {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  margin: 0;
+}
+.pt-part {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.pt-part dt {
+  color: var(--hp-text-subtle);
+  font-size: 0.8125rem;
+}
+.pt-part dd {
+  margin: 0;
+  min-width: 0;
+}
+.pt-head {
+  display: block;
+  font-weight: 600;
+  font-size: 0.8125rem;
+}
+.pt-proof {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin-top: 0.25rem;
+}
+.pt-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+}
+a.pt-place {
+  min-height: 2.75rem;
+  color: var(--hp-link);
+}
+.pt-main {
+  display: flex;
+  gap: 0.625rem;
+}
+.pt-main .btn {
+  flex: 1;
+}

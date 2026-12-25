@@ -11,6 +11,8 @@ mod links;
 mod logbook;
 pub(crate) mod new_task;
 pub(crate) mod permission;
+pub(crate) mod points;
+pub(crate) mod points_writes;
 pub(crate) mod request;
 pub(crate) mod story;
 pub(crate) mod task;

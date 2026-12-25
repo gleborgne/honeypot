@@ -271,6 +271,16 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
           ))}
         </section>
       ) : null}
+      {task.points ? (
+        <a className="row-card" href={href('tasks', task.id, 'points')}>
+          <Icon name="list-checks" />
+          <span className="stack grow">
+            <span>{task.points.title}</span>
+            <span className="subtle">{task.points.detail}</span>
+          </span>
+          <Icon name="chevron-right" size={18} />
+        </a>
+      ) : null}
       <a className="row-card" href={href('tasks', task.id, 'diff')}>
         <Icon name="file-pen" />
         <span className="grow">{t('task.changes')}</span>

@@ -16,7 +16,7 @@ import { useOnline } from '../ui/layout';
 import { Sheet, useConfirm } from '../ui/sheet';
 import { failure } from './failure';
 
-function Runners({ task, start }: { task: TaskView; start: (runner: RunnerChoice) => void }) {
+export function Runners({ task, start }: { task: TaskView; start: (runner: RunnerChoice) => void }) {
   const { t } = useWords();
   // Read for this task: what would run covers the projects linked to it.
   const runners = useResource(`runners:${task.id}`, () => api.taskRunners(task.id));
@@ -114,7 +114,7 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
       try {
         // The project on screen: the runners may already be those of another one.
         const { id, revision } = runner;
-        await api.startTask(task.id, { key: kept.key, runner: id, revision, project: task.project_id, confirmed });
+        await api.startTask(task.id, { key: kept.key, runner: id, revision, project: task.project_id, confirmed, points: [] });
       } catch (error) {
         if (error instanceof ApiError) keys.current.delete(name);
         throw error;
