@@ -420,6 +420,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         name if name.starts_with("machines-") => {
             crate::screens::machines::demo(shell, name, window, cx);
         }
+        name if name.starts_with("keys-") => crate::screens::shortcuts::demo(shell, name, cx),
         "gauge" => crate::app::status_bar::demo(shell),
         "board-story"
         | "board-told"

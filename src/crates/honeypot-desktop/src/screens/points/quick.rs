@@ -19,7 +19,7 @@ use honeypot_ui::layers::{self, Shade};
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch;
-use honeypot_view::points::{self as model, For, NoteForm, Noting, PointDraft};
+use honeypot_view::points::{self as model, For, NoteForm, PointDraft};
 
 const WIDTH: f32 = 500.;
 const LARGE: f32 = 700.;
@@ -178,17 +178,7 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
-        move |client| {
-            field::store(client, (&project, &of), written, |text| match noting {
-                Noting::Shared(mut point) => {
-                    point.text = text.to_owned();
-                    client.new_point(&of, &point).map(|p| model::noted(&p))
-                }
-                Noting::Private { place, .. } => client
-                    .add_private_point(&of, text, place.as_ref())
-                    .map(|p| model::noted_private(&p)),
-            })
-        },
+        move |client| field::store_note(client, (&project, &of), written, noting),
         move |shell, result, window, cx| {
             shell.points.busy = false;
             match result {
@@ -394,29 +384,13 @@ fn tools(form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
 }
 
 fn foot(shell: &Shell, form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
-    let choices: Vec<_> = (form.choices.iter())
-        .map(|(keep, label)| {
-            let sign = match keep {
-                For::Task => AppIcon::Points,
-                For::Me => AppIcon::Private,
-            };
-            (*keep, sign, SharedString::from(label.clone()))
-        })
-        .collect();
-    let choice = view_switch::segmented(
-        "point-keep",
-        form.keep,
-        &choices,
-        cx,
-        |shell, keep, window, cx| {
-            prefs::set_note_private(keep == For::Me);
-            if let Some(note) = shell.points.note.as_mut() {
-                note.keep = keep;
-                note.field.focus(window, cx);
-            }
-            cx.notify();
-        },
-    );
+    let choice = keep_choice(form, cx, |shell: &mut Shell, keep, window, cx| {
+        if let Some(note) = shell.points.note.as_mut() {
+            note.keep = keep;
+            note.field.focus(window, cx);
+        }
+        cx.notify();
+    });
     let save = button("point-save", form.save.clone(), BtnKind::Primary);
     let save = if shell.points.busy || note.field.is_empty(cx) {
         disabled_primary(save)
@@ -439,6 +413,33 @@ fn foot(shell: &Shell, form: &NoteForm, note: &Note, cx: &mut Context<Shell>) ->
                 .child(save),
         )
         .child(row::meta(form.foot.clone()).flex_initial())
+}
+
+/// "Share with the task" or "Keep for myself". The choice is proposed again next time.
+pub(super) fn keep_choice<V: 'static>(
+    form: &NoteForm,
+    cx: &mut Context<V>,
+    on_pick: impl Fn(&mut V, For, &mut Window, &mut Context<V>) + Clone + 'static,
+) -> Div {
+    let choices: Vec<_> = (form.choices.iter())
+        .map(|(keep, label)| {
+            let sign = match keep {
+                For::Task => AppIcon::Points,
+                For::Me => AppIcon::Private,
+            };
+            (*keep, sign, SharedString::from(label.clone()))
+        })
+        .collect();
+    view_switch::segmented(
+        "point-keep",
+        form.keep,
+        &choices,
+        cx,
+        move |view, keep, window, cx| {
+            prefs::set_note_private(keep == For::Me);
+            on_pick(view, keep, window, cx);
+        },
+    )
 }
 
 /// `--screen points-note`: on a line of code.

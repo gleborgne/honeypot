@@ -287,7 +287,7 @@ try {
         if ($null -eq $vk) { "UNKNOWN KEY: $rest"; break }
         [byte[]]$codes = @($held | ForEach-Object { $modifiers[$_] })
         $scan = [WinF]::MapVirtualKey([uint32]$vk, 0)   # MAPVK_VK_TO_VSC
-        if (-not [WinF]::Press($main, $codes, $vk, $scan)) { "ACTION REFUSED: $rest"; break }
+        if (-not [WinF]::Press($hwnd, $codes, $vk, $scan)) { "ACTION REFUSED: $rest"; break }
         "key: $($rest.ToLowerInvariant())"
       }
       'focused' {
@@ -299,13 +299,13 @@ try {
         for ($n = 0; $n -lt 80; $n++) {
           $b = Focused
           if ($b -and $b.Current.Name -like $rest) { break }
-          [void][WinF]::Press($main, [byte[]]@(), 0x09, [WinF]::MapVirtualKey(0x09, 0))
+          [void][WinF]::Press($hwnd, [byte[]]@(), 0x09, [WinF]::MapVirtualKey(0x09, 0))
         }
         if ($n -lt 80) { "tab $n times to: $($b.Current.Name)" } else { "NOT FOUND: $rest (with Tab)" }
       }
       'type' {
         foreach ($char in $rest.ToCharArray()) {
-          [void][WinF]::PostMessage($main, 0x0102, [IntPtr][int]$char, [IntPtr]1)   # WM_CHAR
+          [void][WinF]::PostMessage($hwnd, 0x0102, [IntPtr][int]$char, [IntPtr]1)   # WM_CHAR
           Start-Sleep -Milliseconds 10
         }
         "typed: $rest"

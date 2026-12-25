@@ -38,6 +38,7 @@ mod review;
 mod row;
 mod tab;
 mod to_task;
+mod window;
 
 pub use across::render as to_check;
 pub use demo::demo;
@@ -49,6 +50,7 @@ pub use quick::{note_at, note_here, render as note};
 pub use review::{leaving, send as send_review, submit_seen};
 pub use tab::render as page;
 pub use to_task::render as to_task;
+pub use window::{demo as demo_window, open as open_window};
 
 /// What was read of the points of a task, beside the task itself.
 #[derive(Default)]
