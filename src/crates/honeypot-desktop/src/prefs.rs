@@ -17,12 +17,27 @@ use honeypot_view::machines::Profile;
 use honeypot_view::thread::{ReadingWidth, Side};
 use serde::{Deserialize, Serialize};
 
+/// What was being written in the quick note.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteDraft {
+    pub text: String,
+    /// For a new task, not a point.
+    #[serde(default)]
+    pub new_task: bool,
+    #[serde(default)]
+    pub task: Option<String>,
+    /// Written for the human alone: it must not come back as words an agent reads.
+    #[serde(default)]
+    pub private: bool,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Prefs {
     point_pin: Option<String>,
     /// The last point written was kept for oneself.
     note_private: bool,
+    note_draft: Option<NoteDraft>,
     /// The keys that open the note window from any program; empty: none.
     quick_note: String,
     /// The task whose page was opened last.
@@ -75,6 +90,7 @@ impl Default for Prefs {
         Self {
             point_pin: None,
             note_private: false,
+            note_draft: None,
             quick_note: String::new(),
             last_task: None,
             shortcuts: BTreeMap::new(),
@@ -185,6 +201,23 @@ pub fn set_note_private(on: bool) {
     st.prefs.note_private = on;
     save(&st);
 }
+
+pub fn note_draft() -> Option<NoteDraft> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.note_draft.clone()
+}
+
+/// Writes nothing when it is known already.
+pub fn set_note_draft(draft: Option<NoteDraft>) {
+    let mut st = state();
+    load(&mut st);
+    if st.prefs.note_draft != draft {
+        st.prefs.note_draft = draft;
+        save(&st);
+    }
+}
+
 pub fn quick_note() -> String {
     let mut st = state();
     load(&mut st);
@@ -539,6 +572,23 @@ mod tests {
         assert_eq!(read.pull_request_language["shop"], "en");
         set_board_list(false);
         set_list_filter(None);
+    }
+
+    #[test]
+    fn a_note_not_sent_comes_back_at_the_next_start() {
+        keep_in_memory();
+        let draft = NoteDraft {
+            text: "The menu stays open".into(),
+            new_task: false,
+            task: Some("task-1".into()),
+            private: true,
+        };
+        set_note_draft(Some(draft.clone()));
+        let written = serde_json::to_string(&state().prefs).unwrap();
+        let read: Prefs = serde_json::from_str(&written).unwrap();
+        assert_eq!(read.note_draft, Some(draft));
+        set_note_draft(None);
+        assert_eq!(note_draft(), None);
     }
 
     #[test]

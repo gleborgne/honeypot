@@ -69,7 +69,7 @@ pub(crate) fn batch_closed(core: &Arc<Core>, task: &TaskId, batch: BatchId) {
     }
     let (core, task) = (Arc::clone(core), task.clone());
     tokio::spawn(async move {
-        if let Err(e) = write(&core, &task, &batch, true).await {
+        if let Err(e) = write(&core, &task, &batch, ByHand::Kept, true).await {
             tracing::info!(%task, %batch, error = %e, "this batch has no note");
         }
     });
@@ -101,11 +101,27 @@ impl Drop for Writing<'_> {
     }
 }
 
+/// What becomes of a note the human wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ByHand {
+    Kept,
+    /// The human asked for another one in its place.
+    Replaced,
+}
+
+impl ByHand {
+    /// Whether the note the work starts from forbids it.
+    fn forbids(self, before: Option<&NoteRecord>) -> bool {
+        self == Self::Kept && before.is_some_and(|note| note.by == Actor::Human)
+    }
+}
+
 /// Writes the note of a batch, over the one it has. `background`: nobody waits for it.
 pub(crate) async fn write(
     core: &Arc<Core>,
     task: &TaskId,
     batch: &BatchId,
+    by_hand: ByHand,
     background: bool,
 ) -> ApiResult<()> {
     // Before the journals are read: this text must not even be prepared.
@@ -117,6 +133,11 @@ pub(crate) async fn write(
         let (core, task, batch) = (Arc::clone(core), task.clone(), batch.clone());
         reading(move || source(&core, &task, &batch)).await?
     };
+    // Checked on the note [`save`] compares with, and not on an earlier reading: what the human
+    // writes from now on is another note.
+    if by_hand.forbids(source.before.as_ref()) {
+        return Err(edited_by_human());
+    }
     let answer: Answer = ask(
         core,
         Ask {
@@ -192,4 +213,23 @@ fn save(
 
 pub(crate) fn edited_by_human() -> ApiError {
     ApiError::conflict("edited_by_human", "the human wrote this note")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_human_who_asks_replaces_the_note_of_a_human() {
+        let note = |by| NoteRecord {
+            note: BatchNote::default(),
+            by,
+            at: jiff::Timestamp::UNIX_EPOCH,
+        };
+        let (human, concierge) = (note(Actor::Human), note(Actor::Concierge));
+        assert!(ByHand::Kept.forbids(Some(&human)));
+        assert!(!ByHand::Replaced.forbids(Some(&human)));
+        assert!(!ByHand::Kept.forbids(Some(&concierge)));
+        assert!(!ByHand::Kept.forbids(None));
+    }
 }

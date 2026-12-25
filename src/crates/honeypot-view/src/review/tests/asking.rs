@@ -101,6 +101,43 @@ fn the_buttons_are_short_on_a_phone_and_wait_for_the_opinion_on_its_way() {
 }
 
 #[test]
+fn an_agent_that_asks_for_changes_is_heard_before_the_approval() {
+    let mut shown = Shown::new(MockGuide::WithoutPoints);
+    let verdict = shown.verdict.clone().unwrap_or_else(|| {
+        let inbox = shown.client.inbox().unwrap();
+        let verdicts = inbox.into_iter().find_map(|d| match d.body {
+            DecisionBody::DiffReview { verdict, .. } => verdict,
+            _ => None,
+        });
+        verdicts.expect("a verdict in the demo")
+    });
+    shown.verdict = Some(VerdictView {
+        kind: honeypot_client::VerdictKind::ChangesRequested,
+        points: vec!["Le menu perd le focus".into()],
+        ..verdict.clone()
+    });
+    let [fr, en] = shown.both(foot);
+    let notice = fr.notice.unwrap();
+    assert!(notice.contains("Le menu perd le focus"), "{notice}");
+    assert_eq!(fr.approve.label, "Approuver quand même");
+    assert_eq!(en.approve.label, "Approve anyway");
+    assert_eq!(looks(&shown), (BtnKind::Secondary, BtnKind::Primary));
+
+    shown.verdict = Some(VerdictView {
+        kind: honeypot_client::VerdictKind::Approved,
+        ..verdict
+    });
+    let [fr, _] = shown.both(foot);
+    assert_eq!((fr.notice, fr.approve.label), (None, "Approuver".into()));
+
+    shown.verdict = None;
+    let [fr, en] = shown.both(foot);
+    assert_eq!(fr.notice.as_deref(), Some("Aucun avis de revue."));
+    assert_eq!(en.approve.label, "Approve");
+    assert_eq!(looks(&shown).0, BtnKind::Primary);
+}
+
+#[test]
 fn the_menu_holds_the_other_gestures() {
     let shown = Shown::new(MockGuide::First);
     let [fr, _] = shown.both(|review| foot(review).menu);

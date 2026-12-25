@@ -32,10 +32,11 @@ pub fn reason_panel(shell: &Shell, exec: &ExecutionView, cx: &mut Context<Shell>
             c(theme::ACCENT_TEXT_ON_SOFT),
         )
     };
-    let reason = exec
-        .reason
-        .clone()
-        .unwrap_or_else(|| tr("ui.lifecycle.reason.none").to_string());
+    // The one of an interruption is for developers, in English: the title says it.
+    let reason = (exec.status != ExecutionStatus::Interrupted).then(|| {
+        let reason = exec.reason.clone();
+        reason.unwrap_or_else(|| tr("ui.lifecycle.reason.none").to_string())
+    });
     let mut panel = div()
         .flex()
         .flex_col()
@@ -54,12 +55,12 @@ pub fn reason_panel(shell: &Shell, exec: &ExecutionView, cx: &mut Context<Shell>
                 .text_color(fg)
                 .child(tr(title)),
         )
-        .child(
+        .children(reason.map(|reason| {
             div()
                 .text_size(theme::text_secondary())
                 .font_family(theme::mono())
-                .child(reason),
-        );
+                .child(reason)
+        }));
     if let Some(help) = help {
         panel = panel.child(
             div()

@@ -88,8 +88,6 @@ impl Drop for Talk {
         }
         ctx.release_all_claims(agent);
         ctx.set_agent_status(agent, self.before);
-        // The run may leave the memory: what it still has to write is written first.
-        ctx.settle_point_marks();
         let mut executions = lock(&ctx.services.executions);
         let mut talks = lock(&ctx.talks);
         talks.open.remove(agent);

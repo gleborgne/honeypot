@@ -1,13 +1,13 @@
 //! Saying hello to `codex app-server`, then opening or resuming a conversation.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::Path;
 
 use honeypot_process::SupervisedChild;
 use serde_json::{Value, json};
 use tokio::process::{ChildStdin, ChildStdout};
 use tokio::sync::mpsc;
 
+use super::no_tools::{self, NoTools};
 use super::params;
 use super::session::CodexSession;
 use super::turns::Turn;
@@ -19,7 +19,7 @@ impl CodexSession {
         stdout: ChildStdout,
         stdin: ChildStdin,
         child: SupervisedChild,
-        workdir: &Path,
+        spec: &SessionSpec,
     ) -> Result<Self, HarnessError> {
         let (tx, rx) = mpsc::unbounded_channel();
         let mut session = Self {
@@ -27,7 +27,8 @@ impl CodexSession {
             rx,
             reader_task: tokio::spawn(read_loop(stdout, tx)),
             child,
-            workdir: workdir.to_owned(),
+            workdir: spec.workdir.clone(),
+            no_tools: NoTools::of(spec),
             thread_id: String::new(),
             next_id: 1,
             events: VecDeque::new(),
@@ -46,9 +47,12 @@ impl CodexSession {
             closed: false,
         };
         let client = json!({"name": "honeypot", "version": env!("CARGO_PKG_VERSION")});
-        session
-            .request("initialize", json!({"clientInfo": client}))
-            .await?;
+        let mut hello = json!({"clientInfo": client});
+        if session.no_tools.is_some() {
+            // For the `environments` of its turns.
+            hello["capabilities"] = json!({"experimentalApi": true});
+        }
+        session.request("initialize", hello).await?;
         session.write(&json!({"method": "initialized"})).await?;
         Ok(session)
     }
@@ -65,7 +69,15 @@ impl CodexSession {
             Some(_) => "thread/resume",
             None => "thread/start",
         };
-        let opened = self.request(method, params::thread(spec, &user)).await?;
+        let params = params::thread(spec, &user);
+        let opened = match self.request(method, params.clone()).await {
+            Err(error) if self.no_tools.is_some() && !self.closed => {
+                tracing::debug!(%error, "opening again without the recent settings");
+                let params = no_tools::without_recent_settings(params);
+                self.request(method, params).await?
+            }
+            opened => opened?,
+        };
         self.thread_id = opened["thread"]["id"]
             .as_str()
             .ok_or_else(|| HarnessError::Spawn(format!("{method} returned no thread id")))?

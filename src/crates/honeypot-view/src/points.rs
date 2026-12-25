@@ -42,7 +42,7 @@ pub use sending::{
 pub use to_check::{TaskToCheck, ToCheck, to_check};
 pub use to_task::{ToTaskForm, moved_to_task, task_title, to_task_form};
 pub use words::{Picture, note, pictures, point_name, private_word, state_icon, state_word, title};
-pub(crate) use words::{numbers, who, worded};
+pub(crate) use words::{human_words, numbers, who, worded};
 
 /// The open tasks a new point can go to, the last one used first, then the pinned one.
 pub fn destinations<'a>(

@@ -36,6 +36,7 @@ adds: 409 `sign_in_running`, `sign_in_external`, `no_sign_in`; 422 `sign_in_unsu
 
 Results and documents add: 404 `unknown_execution`, `unknown_document_version`, `unknown_question`,
 `unknown_note`, `unknown_orphan`; 409 `answer_delivered` (the author already has the answer),
+`question_changed` (the question is not the one whose `mark` came with the answer),
 `answer_message` (a waiting message that carries an answer: change the answer, not the message),
 `task_closed`, `nobody_to_write_to`, `message_delivered`, `stale_points`, `too_many_notes` (500 in a task);
 422 `invalid_answer`, `invalid_reaction`.
@@ -46,7 +47,7 @@ The review by an agent and the roles add: 404 `no_review`; 409 `agent_working`, 
 
 Points and private drafts add: 404 `unknown_point`, `unknown_private_point`; 409 `point_received` (an agent
 already read it: drop it, or write another one), `stale_points` (it is not where the caller thinks any
-more), `nobody_at_work`, `nothing_to_restore`, `nothing_to_judge`, `task_closed`, `review_stops`,
+more), `nobody_at_work`, `nothing_open`, `nothing_to_restore`, `nothing_to_judge`, `task_closed`, `review_stops`,
 `draft_changed` (with the draft as it is now in `error.draft`), `too_many_points` (500 private points in
 a task); 422 `empty_point`, `invalid_points` (none, one named twice, or an unknown one), `invalid_place`,
 `draft_too_long` (20,000 characters a text, 500 comments).
@@ -150,9 +151,9 @@ the project of the path, else of the main project: without any (an empty group t
 | PATCH | `/projects/{p}/tasks/{t}` | `{title?, description?, success_criteria?}` |
 | DELETE | `/projects/{p}/tasks/{t}` | as `DELETE /tasks/{t}`: the whole task goes, not only its link to `p` |
 | POST | `/projects/{p}/tasks/{t}/attachments?name=` | a file attached to the task (pasted image, spec, `.pdf`, `.docx`...): body = raw bytes, max 20 MiB (413 `attachment_too_large`), empty body -> 400 `empty_attachment`. `name` is cleaned: base name, anything outside `[A-Za-z0-9._-]` becomes `-`; leading or final dot, `..`, over 200 characters or a Windows device name (`con`, `nul.txt`, `com1`...) -> 400 `invalid_attachment_name`. With `Content-Type` `image/png`, `image/jpeg`, `image/gif` or `image/webp`: the extension must match the type (same 400); `name` optional, default `capture-<n>.<ext>`, smallest free `n`. With any other `Content-Type` or none: `name` required, no extension needed, image extensions (`png, jpg, jpeg, gif, webp`) refused (same 400); `media_type` comes from the extension: `text/markdown` (md), `text/plain` (txt), `text/csv` (csv), `application/json` (json), `application/pdf` (pdf), else `application/octet-stream`. Existing name -> 409 `attachment_exists`; closed task -> 409 `task_closed`. 201 `{id, file, media_type, size, path}` where `path` is `attachments/<file>`, the link to put in the Markdown |
-| GET | `/projects/{p}/tasks/{t}/attachments` | `{attachments: [{id, file, media_type, size, path, referenced}]}`, by file name; `referenced`: the description contains `path`. Every regular file of the folder whose name does not start with a dot |
+| GET | `/projects/{p}/tasks/{t}/attachments` | `{attachments: [{id, file, media_type, size, path, referenced}]}`, by file name; `referenced`: the description shows it, or something that keeps it from being deleted. Every regular file of the folder whose name does not start with a dot |
 | GET | `/projects/{p}/tasks/{t}/attachments/{file}` | the file, with its media type; anything but an image also gets `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment`; 404 `unknown_attachment` (also for a name with a path separator, `..` or a leading dot) |
-| DELETE | `/projects/{p}/tasks/{t}/attachments/{file}` | 204; 404 `unknown_attachment`; 409 `task_closed` |
+| DELETE | `/projects/{p}/tasks/{t}/attachments/{file}` | 204; 404 `unknown_attachment`; 409 `task_closed`, `attachment_in_point`: a text of the human still shows it (a point, also one taken back; a note on an answer; a private point; the review draft; a private note) |
 | POST | `/tasks/{t}/approve-and-close` | `{request}`: approves the review that ends the run (`last_step: true` in the inbox), waits for the end of the run, then answers as `close`. 409 `steps_left` (nothing approved), `execution_active`, or `still_finishing` (approved, not closed yet: send it again). With points still open: "Guided review" |
 | PUT / DELETE | `/projects/{p}/tasks/{t}/dependencies/{d}` | "t waits for d"; cycles refused |
 | GET | `/projects/{p}/kanban` | `{project, columns: [{column, tasks}]}`, the 9 columns in order: `todo, in_progress, waiting_answer, to_review, done, failed, cancelled, paused_quota, interrupted` |
@@ -164,7 +165,8 @@ depends_on, blocked, column, latest_execution, status, created_at, updated_at, t
 scheduled, closed_at, documents, document_names, branches, progress, agents, worktrees, doing, glance, agent_review`. `agent_review`: see "A review by an agent"; `agents`: how many work now (those
 waiting for an answer count); `worktrees`: how many the task still holds; `doing`: `{execution, agent,
 text}`, the current step told by an agent, the one in charge first, else `null`. `glance`: see "The glance of a task"; `document_names`: `[{name, title, published_at}]` (last
-publication); `branches`: every branch its
+publication); `updated_at`: the last change of the task, or the end of the run that says where it stands when it came
+later; `branches`: every branch its
 runs worked on, also once it is closed (what the app searches a task by). In each column, tasks with a `todo_rank` come first (in that order), then the others by
 creation date. A paused execution (`status: paused`) stays in `in_progress`.
 
@@ -308,7 +310,7 @@ Which document is the result of which run is decided here only (`result_for`), n
 | GET | `/tasks/{t}/documents/{d}/versions` | every version, last first: `[{version, at, by, kind, title, summary, execution, step, code}]` (`code`: the commit or tree the document speaks of) |
 | POST | `/tasks/{t}/documents/{d}/read` | `{version}`: the human read it. 204; never goes back. 404 `unknown_document_version` |
 | GET | `/tasks/{t}/questions` | the questions of all the documents, open ones first: `[{document, title, ...question}]` |
-| POST | `/tasks/{t}/documents/{d}/questions/{q}/answer` | `{option}` or `{text}`; answers the document. It goes to the author at its next turn, else it is kept until an agent takes it. Until then the same route changes it; after, 409 `answer_delivered`. 404 `unknown_question`, 422 `invalid_answer` |
+| POST | `/tasks/{t}/documents/{d}/questions/{q}/answer` | `{option, mark?}` or `{text, mark?}`; answers the document. `mark`: the one of the question the human saw; 409 `question_changed` when the question is not that one any more, and nothing is written. Without it, nothing is compared. It goes to the author at its next turn, else it is kept until an agent takes it. Until then the same route changes it; after, 409 `answer_delivered`. 404 `unknown_question`, 422 `invalid_answer` |
 | POST | `/tasks/{t}/documents/{d}/reactions` | `{kind: note\|ask\|review\|point, version, quote, text?}`: `quote` 2,000 characters at most, `text` 4,000, needed for `ask`. 201 `{made, can_undo, number?, to?}`; `made`: `{kind: note, id}`, `{kind: message, execution, agent, id}` or `{kind: point, id}` |
 | POST | `/tasks/{t}/reactions/undo` | the `made` of a reaction: removes it while it is unsent. 204; 409 `message_delivered`, `stale_points`; 404 `unknown_note` |
 | GET | `/tasks/{t}/private-notes` | the private notes of the human, last first |
@@ -322,7 +324,8 @@ Which document is the result of which run is decided here only (`result_for`), n
   read_version, orphans?}`. `document`: `{name, version, last_version, kind, title, summary, at, by,
   execution, code}` or `null`. `stale`: how many files of code were surely written after the document, `null`
   without one. `failure`: `{step, reason, checkpoint}`. `orphans` is there once the run is finished.
-- A question: `{id, text, why, options: [{id, label}], recommended, version, asked_at, answer}`;
+- A question: `{id, text, why, options: [{id, label}], recommended, version, asked_at, mark, answer}`;
+  `mark` is short and changes with what the human reads of it (text and options): send it with the answer.
   `answer`: `{option, text, by, at, state, to, can_change}` or `null`. `state`: `kept` (no agent to
   take it), `waiting` (sent, not read yet), `delivered`, `removed` (taken back: answer again).
 - A private note is in no journal: no agent, no concierge and no prompt ever gets it.
@@ -345,13 +348,13 @@ happened after it was opened. Kept in `visit.json`; at the first start the mark 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/tasks/{t}/points` | the points, in the order of the human: `[point]`, the same as `points` of the task view |
-| POST | `/tasks/{t}/points` | `{text, review?, place?, replaces?}` -> 201 point. `review`: it is meant for the next review. `replaces`: the same as `PATCH`, for older clients |
+| POST | `/tasks/{t}/points` | `{text, review?, place?, replaces?}` -> 201 point. `review`: it leaves by itself with the next correction request, as with `points/promise`. `replaces`: the same as `PATCH`, for older clients |
 | PATCH | `/tasks/{t}/points/{id}` | `{text, review?, place?}` -> point, until an agent read it: a message on its way then carries the new text. After: 409 `point_received` |
 | DELETE | `/tasks/{t}/points/{id}` | 204: as if it was never asked, until an agent read it. After: 409 `point_received`, drop it instead |
 | POST | `/tasks/{t}/points/{id}/take-back` | 204: a `sent` point leaves its message and is `available` again |
 | POST | `/tasks/{t}/points/{id}/drop` | `{reason?}` -> 204, whoever has it. An agent at work on it is told to stop |
 | POST | `/tasks/{t}/points/{id}/restore` | undoes the last deletion, drop or opinion -> point |
-| POST | `/tasks/{t}/points/{id}/judge` | `{good, note?, seen?}` -> point, once an agent answered. `good: false` puts it back to `to_resume` with the note; no agent starts. `seen`: the version of the work the human had before them; the service fills it in for a `good` without a usable one |
+| POST | `/tasks/{t}/points/{id}/judge` | `{good, note?, seen?}` -> point, once an agent answered. `good: false` puts it back to `to_resume` with the note; no agent starts. `seen`: the version of the work the human had before them; the service fills it in for a `good` without a usable one. A version the service never showed for this task is not kept. 409 `stale_points`: another answer came while the code was read |
 | PUT | `/tasks/{t}/points/order` | `{ids}` -> 204: these first, the others after them as they were |
 | PUT | `/tasks/{t}/points/promise` | `{ids, to: next_batch\|review\|null}` -> 204: they leave by themselves with the next launch or message (`next_batch`) or with the next correction request (`review`); `null` cancels |
 | GET | `/tasks/{t}/points/route` | who would get points sent now: `{to: {execution, agent, label}, when: now\|end_of_turn}`, or `null` when nobody works |
@@ -360,7 +363,7 @@ happened after it was opened. Kept in `visit.json`; at the first start the mark 
 | POST | `/tasks/{t}/points/review` | `{request, points?: [id], comment?, seen?, message?, comments?, documents?, draft?, device?}` submits the selected points, those promised to the review, and the global and line comments as one correction request. Without `points`: every point of the run the human wants done again. Without `comment`, the agents read `message` and `comments`. All of it leaves or nothing does. 204; 422 `invalid_points` when there is nothing to correct |
 
 A point: `{id, number, created_at, text, review, submitted, item, state, place?, promised?, rounds?,
-moved_to?, undo?}`. `id` is the sequence of the addition in the task journal; the sequence of each edit
+moved_to?, came_from?, undo?}`. `came_from`: the point of the other task it was moved from. `id` is the sequence of the addition in the task journal; the sequence of each edit
 is another name of it, listed in `item.aliases`, and every route accepts any of them. `number` is the one
 the human reads: it never changes and is never given again. Saving points changes neither the original
 request, the status of the task nor its runs.
@@ -390,8 +393,8 @@ count, no prompt, no tool of an agent, no search, and not in the task view. Dele
 |---|---|---|
 | GET | `/tasks/{t}/private-points` | `[{id, at, text, place?}]` |
 | POST | `/tasks/{t}/private-points` | `{text, place?}` -> 201, the private point |
-| PUT | `/tasks/{t}/private-points/{id}` | `{text, place?}` -> the private point |
-| DELETE | `/tasks/{t}/private-points/{id}` | 204 |
+| PUT | `/tasks/{t}/private-points/{id}` | `{text, place?}` -> the private point; 404 `unknown_private_point`, also once it is shared |
+| DELETE | `/tasks/{t}/private-points/{id}` | 204; 404 `unknown_private_point`, also once it is shared |
 | POST | `/tasks/{t}/private-points/{id}/share` | `{review?}` -> 201 point: it becomes a point of the task, with a number, and leaves the private ones |
 | GET | `/tasks/{t}/review-draft` | `{revision, at?, request?, message, comments}`: the correction request being written; revision 0 when there is none |
 | PUT | `/tasks/{t}/review-draft` | the draft, with the `revision` it was read at -> the draft with its new one. 409 `draft_changed` when another screen saved meanwhile |
@@ -680,7 +683,8 @@ is not the review that waits any more.
 `GET /executions/{e}/diff?from=&to=&repo=&path=`: the changes between two moments, `path` repeated for
 each file. Name the files: without `path`, what was changed by hand meanwhile is in it too. 422
 `invalid_query` (`from` missing or not one of this run, unknown repository, or none named when there are
-several), 409 `code_gone`.
+several), 409 `code_gone`: the code of that time is lost, or `from` or `to` is a version the service never
+showed for this task.
 
 The answer to a review (`/inbox/{request}/answer`, `/executions/{e}/requests/{request}/answer`,
 `approve-and-close`) also takes:
@@ -693,8 +697,11 @@ The answer to a review (`/inbox/{request}/answer`, `/executions/{e}/requests/{re
   correction request), `new_task` (approved, and a new task gets them) or `accept` (approved, and they
   are dropped with a reason). Without it, 409 `open_points` with `open_points: [ids]` in the error, and
   nothing is answered. This holds for every client, on the review that ends a run the human started.
+  When no point is open any more, `send_back` and `new_task` are refused with 409 `nothing_open` and
+  nothing is answered: read the review again. `accept` then says the same as a plain approval.
 
-An approval accepts the points of the run that were left to check. It answers 204 when there is nothing
+An approval accepts the points of the run that were left to check, also those found good before whose
+files changed since. It answers 204 when there is nothing
 to say, else 200 `{accepted?, open?, follow_up?}`: how many were accepted that way, the choice, and the
 new task. `approve-and-close` adds the same fields to its answer; with `open: "send_back"` the task is
 not closed.

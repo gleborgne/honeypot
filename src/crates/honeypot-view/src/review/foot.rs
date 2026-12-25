@@ -6,12 +6,15 @@ use super::Review;
 use super::open_points::open_title;
 use crate::board::full_stop;
 use crate::style::{AppIcon, BtnKind};
+use crate::viewmodel::{QuickReview, quick_review};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Foot {
+    /// What the reviewing agent asks to fix, or that no agent gave its opinion.
+    pub notice: Option<String>,
     /// "3 requests are left to review. Approving accepts them." `None` without any request.
     pub text: Option<String>,
-    /// [`super::approve`].
+    /// [`super::approve`]. "Approve anyway" over an agent that asks for changes.
     pub approve: Button,
     /// Opens [`super::corrections_panel`].
     pub corrections: Button,
@@ -57,6 +60,8 @@ pub fn foot(review: &Review<'_>) -> Foot {
         false => BtnKind::Secondary,
     };
     let stops = review.writing.stops();
+    let opinion = quick_review(review.verdict);
+    let blocked = opinion.is_blocked();
     let mut menu = vec![MenuLine {
         kind: FootGesture::CopyAsText,
         icon: AppIcon::CopyAsText,
@@ -70,10 +75,14 @@ pub fn foot(review: &Review<'_>) -> Foot {
         danger: true,
     }));
     Foot {
+        notice: notice(review, &opinion),
         text: text(review),
         approve: Button {
-            label: tr("ui.guided.approve"),
-            look: dark(tally.to_check == 0 && (!redo || stops)),
+            label: tr(match blocked {
+                true => "ui.review.approve_anyway",
+                false => "ui.guided.approve",
+            }),
+            look: dark(tally.to_check == 0 && !blocked && (!redo || stops)),
             enabled: ready,
             why: None,
         },
@@ -82,13 +91,20 @@ pub fn foot(review: &Review<'_>) -> Foot {
                 true => "ui.guided.corrections.short",
                 false => "ui.review.request_changes",
             }),
-            look: dark(redo && !stops),
+            look: dark((redo || blocked && tally.to_check == 0) && !stops),
             enabled: ready && !stops,
             why: stops.then(|| tr("ui.guided.refused.stops")),
         },
         other: tr("ui.guided.other"),
         menu,
     }
+}
+
+fn notice(review: &Review<'_>, opinion: &QuickReview) -> Option<String> {
+    let absent = matches!(opinion, QuickReview::NoVerdict);
+    // The review the human asked an agent for is an opinion too.
+    let given = absent && crate::agent_review::in_guided_review(review.task).is_some();
+    opinion.notice().filter(|_| !given)
 }
 
 fn text(review: &Review<'_>) -> Option<String> {

@@ -51,7 +51,7 @@ pub(super) fn spawn(core: &Arc<Core>, task: TaskId, review: Option<ExecutionId>)
 
 async fn follow(core: &Arc<Core>, task: &TaskId) -> ApiResult<()> {
     let runtime = core.task(task)?;
-    let _gate = runtime.gate.lock().await;
+    let gate = runtime.gate.lock().await;
     if core.is_stopping() {
         return Ok(());
     }
@@ -72,6 +72,7 @@ async fn follow(core: &Arc<Core>, task: &TaskId) -> ApiResult<()> {
         core.exec_status(asked),
         Some(ExecutionStatus::WaitingReview | ExecutionStatus::Succeeded)
     );
+    drop(gate);
     if ready {
         launch::start_asked(core, task, asked).await?;
     }

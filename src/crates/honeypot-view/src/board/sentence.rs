@@ -22,7 +22,7 @@ use super::{Group, Row, Scene, Tone, at_work};
 use crate::agent_review::{self, Standing};
 use crate::request_summary::{irreversible, permission_question};
 use crate::team::team_sentence;
-use crate::viewmodel;
+use crate::viewmodel::{self, quick_review};
 
 /// The agent spoke this long after the last result: what it says is fresher.
 const RESULT_KEEPS_MINUTES: i64 = 10;
@@ -240,7 +240,10 @@ fn decision_say(decision: &Decision) -> Say {
                     let short = join(tr("ui.glance.review.approved"));
                     (join_summary(&short, summary), short)
                 }
-                (None, _) => (join_summary(&ask, summary), ask.clone()),
+                (None, _) => {
+                    let short = quick_review(None).notice().map_or(ask.clone(), join);
+                    (join_summary(&short, summary), short)
+                }
             }
         }
         _ => {

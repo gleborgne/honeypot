@@ -149,6 +149,36 @@ async fn open_points_get_one_of_the_three_choices() {
 }
 
 #[tokio::test]
+async fn code_that_moves_under_an_answer_is_said_with_its_ways_out() {
+    for what in ["approve", "corrections"] {
+        let case = match what {
+            "approve" => MockGuide::Approve,
+            _ => MockGuide::Redo,
+        };
+        let (site, pass) = site(case).await;
+        let shown = view(&site, &pass).await;
+        let sent = |key: &str| {
+            let mut body = answer(&shown, key, "");
+            if what == "approve" {
+                body["open"] = json!("accept");
+            }
+            body
+        };
+        // The gateway read the code as the phone knows it; the service finds it changed.
+        site.client.move_code();
+        let refused = send_to(&site, &pass, what, sent("a")).await;
+        assert_eq!(ways(&refused), ["look", "send_anyway"], "{refused}");
+        assert!(refused["refused"]["text"].is_string(), "{refused}");
+        assert!(refused["done"].is_null(), "{refused}");
+        // Nothing was answered: the review waits, and "anyway" is another answer.
+        let still = view(&site, &pass).await;
+        assert_eq!(still["draft"]["revision"], shown["draft"]["revision"]);
+        let done = send_to(&site, &pass, what, sent("b")).await;
+        assert!(done["done"]["text"].is_string(), "{done}");
+    }
+}
+
+#[tokio::test]
 async fn lost_code_and_a_review_without_points_are_said() {
     let (gone, pass) = site(MockGuide::Gone).await;
     let read = view(&gone, &pass).await;

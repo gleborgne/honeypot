@@ -11,6 +11,7 @@ use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
 use super::{agent_title, one_line, stamp};
+use crate::points::human_words;
 use crate::viewmodel;
 
 /// One block of the thread, oldest first.
@@ -166,7 +167,9 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                         _ => ("ui.thread.event.interrupted", true),
                     };
                     let mut text = trf(key, &[("time", stamp())]).to_string();
-                    if let Some(reason) = reason.as_ref().filter(|r| alert && !r.trim().is_empty())
+                    // The one of an interruption is for developers, in English.
+                    let failed = *status == ExecutionStatus::Failed;
+                    if let Some(reason) = reason.as_ref().filter(|r| failed && !r.trim().is_empty())
                     {
                         text = format!("{text} · {}", one_line(reason));
                     }
@@ -201,7 +204,7 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                     ..
                 } => Block::Human {
                     id,
-                    text: text.trim().to_owned(),
+                    text: human_words(text),
                     stamp: stamp(),
                     files: attachments.clone(),
                     execution: to.as_ref().map(|to| to.execution.clone()),
@@ -347,8 +350,8 @@ fn request_text(ask: HumanRequestKind, prompt: &str) -> String {
 pub(super) fn answer_text(answer: &HumanAnswer) -> String {
     let with = |key: &str, more: &str| {
         let head = tr(key);
-        match more.trim() {
-            "" => head.to_string(),
+        match human_words(more) {
+            more if more.is_empty() => head,
             more => format!("{head} · {more}"),
         }
     };

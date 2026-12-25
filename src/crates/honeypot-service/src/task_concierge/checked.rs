@@ -62,8 +62,7 @@ impl Ground {
         if percents.iter().any(|p| !self.percents.contains(p)) {
             return Some("a percentage that is not in the source");
         }
-        let long = numbers.iter().filter(|n| n.len() > 1);
-        if long.into_iter().any(|n| !self.numbers.contains(n)) {
+        if numbers.iter().any(|n| !self.numbers.contains(n)) {
             return Some("a number that is not in the source");
         }
         let files = words(text).filter(|word| is_file(word));
@@ -198,7 +197,7 @@ mod tests {
             "Le fichier cache.rs est prêt.",
             "SRC\\cache.rs is ready",
             "Version 2.15.",
-            "Deux pages et/ou 3 images, e.g. the logo.",
+            "Deux pages et/ou 14 images, e.g. the logo.",
             "C'est fini.Reste la page.",
         ] {
             assert_eq!(why(line), None, "{line}");
@@ -210,6 +209,8 @@ mod tests {
         for (line, reason) in [
             ("Les 16 pages sont en cache.", "a number"),
             ("4 pages, 140 images.", "a number"),
+            ("9 tests passed.", "a number"),
+            ("Version 2.4.", "a number"),
             ("14 % plus rapide.", "a percentage"),
             ("5 percent faster", "a percentage"),
             ("Le fichier pages.rs est prêt.", "a file"),

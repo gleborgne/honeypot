@@ -122,6 +122,7 @@ impl Core {
             batches: Batches::new(concierge_timings.group),
             kept: Default::default(),
             online: Default::default(),
+            issued: Default::default(),
         };
 
         let added: Vec<ProjectId> = lock(&core.global)

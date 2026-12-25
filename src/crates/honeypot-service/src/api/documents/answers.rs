@@ -14,11 +14,13 @@ use honeypot_core::projection::{TaskRecord, TaskState};
 use honeypot_core::{
     Actor, AgentRef, AnswerDelivery, AnswerRecord, DocumentAnswerDelivery,
     DocumentQuestionAnswered, DocumentRecord, EventEnvelope, ExecutionEvent, ExecutionId,
-    ExecutionStatus, MessageDelivery, QuestionRecord, TaskEvent, TaskId,
+    ExecutionStatus, MessageDelivery, QuestionRecord, SentAnswer, TaskEvent, TaskId,
 };
 use honeypot_harness::UserMessage;
+use jiff::Timestamp;
 use serde::Deserialize;
 
+use super::questions::mark_of;
 use super::{DocumentDetail, clean, detail, document, is_live, line_of, name_of, with_documents};
 use crate::AppState;
 use crate::api::thread::reachable;
@@ -35,6 +37,9 @@ pub struct AnswerBody {
     option: Option<String>,
     #[serde(default)]
     text: Option<String>,
+    /// The `mark` of the question the human had before them. Absent: not compared.
+    #[serde(default)]
+    mark: Option<String>,
 }
 
 /// `POST /tasks/{t}/documents/{name}/questions/{question}/answer`.
@@ -66,6 +71,10 @@ fn answer(core: &Core, task: &TaskId, name: &str, id: &str, body: AnswerBody) ->
         return Err(ApiError::conflict("task_closed", "reopen the task first"));
     }
     let asked = question(document(&state, name)?, id)?;
+    let seen = mark_of(&asked.question);
+    if body.mark.as_ref().is_some_and(|mark| *mark != seen) {
+        return Err(question_changed(id));
+    }
     let (option, text) = checked(asked, body)?;
     if let Some(before) = &asked.answer {
         let sent = before.sent.as_ref();
@@ -75,7 +84,7 @@ fn answer(core: &Core, task: &TaskId, name: &str, id: &str, body: AnswerBody) ->
         }
         let waiting = sent.filter(|s| s.status == AnswerDelivery::Waiting);
         let too_late = match waiting {
-            Some(sent) => !take_back(core, &sent.to, &sent.message)?,
+            Some(sent) => !leaves(core, task, sent)?,
             None => before.is_delivered(),
         };
         if too_late {
@@ -93,12 +102,26 @@ fn answer(core: &Core, task: &TaskId, name: &str, id: &str, body: AnswerBody) ->
         text,
         by: Actor::Human,
     });
-    core.append_task(task, event)?;
+    // An agent may have published meanwhile. Nobody can until this is written.
+    with_documents(core, task, |_, state| {
+        let now = document(state, name)?.question(id);
+        match now.is_some_and(|now| mark_of(&now.question) == seen) {
+            true => Ok(core.append_task(task, event)?),
+            false => Err(question_changed(id)),
+        }
+    })?;
     // The answer is safe: what remains is done again at the next occasion.
     if let Err(e) = send_kept(core, task) {
         tracing::warn!(task = %task, error = %e.message, "an answer is kept for later");
     }
     Ok(())
+}
+
+fn question_changed(id: &str) -> ApiError {
+    ApiError::conflict(
+        "question_changed",
+        format!("the document does not ask `{id}` in these words any more: read it again"),
+    )
 }
 
 fn question<'a>(record: &'a DocumentRecord, id: &str) -> ApiResult<&'a QuestionRecord> {
@@ -143,6 +166,19 @@ pub(in crate::api) fn take_back(core: &Core, to: &AgentRef, message: &str) -> Ap
         .take_back_message(&to.execution, &run.folder, &to.agent, message)?;
     core.forget_settled(&to.execution);
     Ok(taken)
+}
+
+/// Takes the answer out of the mailbox it waits in. `false`: it was read.
+fn leaves(core: &Core, task: &TaskId, sent: &SentAnswer) -> ApiResult<bool> {
+    if sent.moving {
+        // A stop may have come after it was taken out.
+        let journal = core.task(task)?.folder.run_events(&sent.to.execution);
+        let events = honeypot_store::read_from(journal, 1)?;
+        if outcome(&events, &sent.message) == Some(AnswerDelivery::Removed) {
+            return Ok(true);
+        }
+    }
+    take_back(core, &sent.to, &sent.message)
 }
 
 /// The message as its agent reads it. Always the same for the same answer: after a stop, it is
@@ -210,13 +246,26 @@ fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<()> {
         if let Some(known) = journals.get(run) {
             return Ok(known.clone());
         }
-        let path = runtime.folder.run_events(run);
-        let events = match path.exists() {
-            true => honeypot_store::read_from(path, 1)?,
-            false => Vec::new(),
-        };
+        let events = honeypot_store::read_from(runtime.folder.run_events(run), 1)?;
         journals.insert(run.clone(), events.clone());
         Ok(events)
+    };
+    // The message that carries an answer nobody noted.
+    let mut unnoted = |name: &str, asked: &QuestionRecord, since: Timestamp| -> ApiResult<_> {
+        let runs = state.record.iter().flat_map(|r| &r.executions);
+        let text = words(name, asked).unwrap_or_default();
+        for run in runs {
+            let events = read(&run.execution)?;
+            let Some((agent, message)) = sent_since(&events, &text, since) else {
+                continue;
+            };
+            let to = AgentRef {
+                execution: run.execution.clone(),
+                agent,
+            };
+            return Ok(outcome(&events, &message).map(|status| (to, message, status)));
+        }
+        Ok(None)
     };
     let mut news = Vec::new();
     for (name, _, asked, answer) in answers(&state) {
@@ -224,29 +273,18 @@ fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<()> {
             Some(sent)
                 if sent.status == AnswerDelivery::Waiting || stopped.contains(&sent.message) =>
             {
-                outcome(&read(&sent.to.execution)?, &sent.message)
-                    .filter(|status| *status != sent.status)
-                    .map(|status| (sent.to.clone(), sent.message.clone(), status))
+                let journal = runtime.folder.run_events(&sent.to.execution);
+                let status = outcome(&honeypot_store::read_from(journal, 1)?, &sent.message);
+                match status {
+                    // Taken out for another agent, which may have it: it is still to give.
+                    Some(AnswerDelivery::Removed) if sent.moving => unnoted(name, asked, sent.at)?,
+                    status => status
+                        .filter(|status| *status != sent.status)
+                        .map(|status| (sent.to.clone(), sent.message.clone(), status)),
+                }
             }
             Some(_) => None,
-            None => {
-                let runs = state.record.iter().flat_map(|r| &r.executions);
-                let text = words(name, asked).unwrap_or_default();
-                let mut found = None;
-                for run in runs {
-                    let events = read(&run.execution)?;
-                    let Some((agent, message)) = sent_since(&events, &text, answer) else {
-                        continue;
-                    };
-                    let to = AgentRef {
-                        execution: run.execution.clone(),
-                        agent,
-                    };
-                    found = outcome(&events, &message).map(|status| (to, message, status));
-                    break;
-                }
-                found
-            }
+            None => unnoted(name, asked, answer.at)?,
         };
         if let Some((to, message, status)) = found {
             news.push(DocumentAnswerDelivery {
@@ -255,6 +293,7 @@ fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<()> {
                 to,
                 message,
                 status,
+                moving: false,
             });
         }
     }
@@ -264,11 +303,11 @@ fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<()> {
     Ok(())
 }
 
-/// The message of the human with these words, written after the answer.
+/// The message of the human with these words, written since then.
 fn sent_since(
     events: &[EventEnvelope<ExecutionEvent>],
     words: &str,
-    answer: &AnswerRecord,
+    since: Timestamp,
 ) -> Option<(String, String)> {
     events.iter().find_map(|e| match &e.event {
         ExecutionEvent::HumanMessage {
@@ -277,7 +316,7 @@ fn sent_since(
             text,
             by: Actor::Human,
             ..
-        } if text == words && e.ts >= answer.at => Some((agent.clone(), id.clone())),
+        } if text == words && e.ts >= since => Some((agent.clone(), id.clone())),
         _ => None,
     })
 }
@@ -332,7 +371,8 @@ fn send_kept(core: &Core, task: &TaskId) -> ApiResult<()> {
     }
     for (name, document, asked, answer) in answers(&state).filter(|(.., a)| is_unsettled(a)) {
         // It waits for an agent that is still there.
-        if answer.sent.as_ref().is_some_and(|s| is_live(core, &s.to)) {
+        let stays = |s: &SentAnswer| !s.moving && is_live(core, &s.to);
+        if answer.sent.as_ref().is_some_and(stays) {
             continue;
         }
         let takers = takers(core, task, record, document, asked, &live);
@@ -340,10 +380,21 @@ fn send_kept(core: &Core, task: &TaskId) -> ApiResult<()> {
             continue;
         };
         // Its agent left before it read it, and may come back: it must not get it too.
-        if let Some(sent) = &answer.sent
-            && !take_back(core, &sent.to, &sent.message)?
-        {
-            continue;
+        if let Some(sent) = &answer.sent {
+            if !sent.moving {
+                let moving = DocumentAnswerDelivery {
+                    document: name.clone(),
+                    question: asked.question.id.clone(),
+                    to: sent.to.clone(),
+                    message: sent.message.clone(),
+                    status: AnswerDelivery::Waiting,
+                    moving: true,
+                };
+                core.append_task(task, TaskEvent::DocumentAnswerDelivery(moving))?;
+            }
+            if !leaves(core, task, sent)? {
+                continue;
+            }
         }
         for to in takers {
             let message = UserMessage::text(text.clone());
@@ -366,6 +417,7 @@ fn send_kept(core: &Core, task: &TaskId) -> ApiResult<()> {
                     MessageDelivery::Immediate => AnswerDelivery::Delivered,
                     MessageDelivery::NextTurn => AnswerDelivery::Waiting,
                 },
+                moving: false,
             };
             core.append_task(task, TaskEvent::DocumentAnswerDelivery(delivery))?;
             break;
@@ -462,7 +514,7 @@ pub(crate) fn on_execution_event(
     // Without the gate: an answer is journaled before it is sent, so none is missed.
     let concerned = runtime.read(|state| {
         answers(state).any(|(.., answer)| {
-            let given_back = |s: &honeypot_core::SentAnswer| stopped.contains(&s.message);
+            let given_back = |s: &SentAnswer| stopped.contains(&s.message);
             is_unsettled(answer) || answer.sent.as_ref().is_some_and(given_back)
         })
     });

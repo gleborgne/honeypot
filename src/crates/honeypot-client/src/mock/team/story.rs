@@ -99,6 +99,7 @@ fn decision(id: &str, minutes_ago: u32, body: DecisionBody) -> Decision {
         project_name: "HoneyPot".into(),
         step: "implementation".into(),
         minutes_ago,
+        asked_at: None,
         body,
         overdue: false,
         concierge_until: None,

@@ -336,6 +336,13 @@ impl Fixture {
         })
     }
 
+    /// Another service opens the same folder.
+    pub fn engine_again(&self) -> Engine {
+        let mut harnesses = HarnessRegistry::new();
+        harnesses.register_bridged(HarnessKind::Fake, Arc::new(self.router.clone()));
+        Engine::new(EngineConfig::new(self.layout.clone(), harnesses))
+    }
+
     /// Same configuration root, with the engine built by `build` (harnesses,
     /// limits, MCP server…).
     pub fn custom(

@@ -31,6 +31,7 @@ fn added(text: &str) -> TaskEvent {
         review: false,
         replaces: None,
         place: None,
+        came_from: None,
     }
 }
 
@@ -362,6 +363,7 @@ fn a_number_is_for_life() {
         review: false,
         replaces: Some(4),
         place: None,
+        came_from: None,
     });
     assert_eq!(numbers(&events), [2, 3, 1, 4]);
 }
@@ -447,6 +449,7 @@ fn a_point_keeps_the_place_it_was_written_at() {
         review: false,
         replaces,
         place: at.map(Box::new),
+        came_from: None,
     };
     let mut events = journal(&[]);
     events.push(write(None, Some(place("error"))));
@@ -454,4 +457,125 @@ fn a_point_keeps_the_place_it_was_written_at() {
     assert_eq!(read(&events).points[0].place, Some(place("error")));
     events.push(write(Some(2), Some(place("other"))));
     assert_eq!(read(&events).points[0].place, Some(place("other")));
+}
+
+fn entrusted(events: &[TaskEvent], run: &str) -> Vec<u64> {
+    let record = read(events);
+    let points = record.entrusted_to(&run.into());
+    points.iter().map(|p| p.id).collect()
+}
+
+/// `a` answered, the human wants it again and sends it to `dev-1` of `run`.
+fn handed_over() -> Vec<TaskEvent> {
+    let mut events = journal(&["One"]);
+    events.push(submitted(&[2], "a"));
+    events.push(TaskEvent::ItemUpdated {
+        document: TASK_POINTS.into(),
+        item: "2".into(),
+        status: ItemStatus::Done,
+        by: dev("a"),
+        note: Some("Done".into()),
+        agent: dev("a").agent().cloned(),
+    });
+    events.push(redo(2, "No"));
+    events.extend(sent(&[2], "b"));
+    events
+}
+
+#[test]
+fn the_agent_that_had_a_point_does_not_answer_for_the_one_that_has_it_now() {
+    let mut events = handed_over();
+    assert!(entrusted(&events, "a").is_empty());
+    let late = || says(2, ItemStatus::Done, dev("a"), "Done, I said");
+    let before = read(&events).points;
+    events.push(late());
+    assert_eq!(read(&events).points, before, "nobody read the message yet");
+
+    events.push(received(&[2]));
+    assert!(entrusted(&events, "a").is_empty());
+    assert_eq!(entrusted(&events, "run"), [2]);
+    let before = read(&events).points;
+    events.push(late());
+    assert_eq!(read(&events).points, before);
+    events.push(says(2, ItemStatus::Done, dev("run"), "Cached now."));
+    let point = read(&events).points.remove(0);
+    assert_eq!(word(&point), PointState::ToCheck);
+    assert_eq!(point.rounds[1].answer.as_ref().unwrap().by, dev("run"));
+}
+
+#[test]
+fn an_agent_may_answer_before_the_journal_says_it_read_the_message() {
+    let mut events = handed_over();
+    events.push(says(2, ItemStatus::Doing, dev("run"), ""));
+    assert_eq!(words(&events)[0].1, PointState::Doing);
+}
+
+#[test]
+fn a_late_agent_changes_nothing_to_what_the_human_closed() {
+    let moved = || PointChange::MovedTo {
+        task: "next".into(),
+    };
+    let closings = [
+        change(2, PointChange::Dropped { reason: None }),
+        change(2, moved()),
+        good(2),
+        // As the older versions wrote it.
+        says(2, ItemStatus::Dropped, Actor::Human, "Too late"),
+        says(2, ItemStatus::Verified, Actor::Human, "Nice"),
+    ];
+    for closing in closings {
+        let mut events = journal(&["One"]);
+        events.push(submitted(&[2], "run"));
+        events.push(says(2, ItemStatus::Done, dev("run"), "Done"));
+        events.push(closing);
+        assert!(entrusted(&events, "run").is_empty());
+        let before = read(&events).points;
+        for status in [ItemStatus::Doing, ItemStatus::Done, ItemStatus::Verified] {
+            events.push(says(2, status, dev("run"), "Done again"));
+        }
+        assert_eq!(read(&events).points, before);
+    }
+
+    // A point an agent dropped is not a decision of the human.
+    let mut events = journal(&["One"]);
+    events.push(submitted(&[2], "run"));
+    events.push(says(2, ItemStatus::Dropped, dev("run"), "Too big"));
+    events.push(says(
+        2,
+        ItemStatus::Done,
+        dev("run"),
+        "Smaller than I thought",
+    ));
+    assert_eq!(words(&events)[0].1, PointState::ToCheck);
+}
+
+#[test]
+fn a_sending_taken_back_gives_back_what_the_human_could_undo() {
+    let mut events = handed_over();
+    assert!(
+        read(&events).points[0].undo.is_empty(),
+        "not while it leaves"
+    );
+    events.push(change(2, PointChange::TakenBack));
+    let cancelled = read(&events).points.remove(0);
+    events.truncate(events.len() - 3);
+    assert_eq!(cancelled, read(&events).points[0], "it leaves no trace");
+
+    events.push(change(2, PointChange::Restored));
+    assert_eq!(words(&events)[0].1, PointState::ToCheck);
+
+    // Dropped on its way, then taken back: undone one by one.
+    let mut events = handed_over();
+    events.push(change(2, PointChange::Dropped { reason: None }));
+    events.push(change(2, PointChange::TakenBack));
+    events.push(change(2, PointChange::Restored));
+    assert_eq!(words(&events)[0].1, PointState::ToResume);
+    events.push(change(2, PointChange::Restored));
+    assert_eq!(words(&events)[0].1, PointState::ToCheck);
+
+    // Read: what came before is over.
+    let mut events = handed_over();
+    events.push(received(&[2]));
+    events.push(change(2, PointChange::Restored));
+    assert_eq!(words(&events)[0].1, PointState::Doing);
 }

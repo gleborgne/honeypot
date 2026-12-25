@@ -9,7 +9,9 @@ use honeypot_core::projection::ResultTarget;
 use honeypot_core::{ExecutionId, ExecutionStatus, StepState as RunStep, TaskId};
 use honeypot_i18n::{tr, trf, trn};
 use honeypot_view::thread::{Page, Waits};
-use honeypot_view::viewmodel::{can_cancel_execution, is_live, proof_text, step_meta};
+use honeypot_view::viewmodel::{
+    can_cancel_execution, can_start as can_start_run, is_live, proof_text, step_meta,
+};
 
 use super::board::project_of;
 use super::glance;
@@ -93,8 +95,7 @@ pub(crate) fn branches(pc: &Pc<'_>, id: &TaskId) -> Answer<BranchesView> {
 }
 
 pub(super) fn can_start(task: &BoardTask, status: Option<ExecutionStatus>) -> bool {
-    let over = status.is_none_or(|s| !is_live(s) && s != ExecutionStatus::Interrupted);
-    over && task.closed_at.is_none() && task.project().is_some()
+    can_start_run(status) && task.closed_at.is_none() && task.project().is_some()
 }
 
 fn allows(action: ControlKind, status: ExecutionStatus) -> bool {

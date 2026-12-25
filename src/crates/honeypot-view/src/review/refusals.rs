@@ -79,6 +79,11 @@ pub fn refusal(review: &Review<'_>, asked: Answering, error: &ClientError) -> Re
             "ui.guided.refused.open",
             &[(Way::Choose, "ui.guided.refused.choose")],
         ),
+        // What the choice was about is settled: the way on is the review as it is now.
+        Some("nothing_open") => say(
+            "ui.guided.refused.settled",
+            &[(Way::Look, "ui.review.fresh.look")],
+        ),
         Some("draft_changed") => say(
             "ui.guided.conflict",
             &[

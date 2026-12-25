@@ -320,13 +320,9 @@ fn questions(
     let mut count = QuestionCount::default();
     for record in documents.values() {
         for question in &record.questions {
-            let asked = record
-                .versions
-                .iter()
-                .find(|v| v.version == question.version);
-            let run = asked.and_then(|v| v.execution.as_ref());
+            let run = question.execution.as_ref();
             if all || run.is_some_and(|run| family.contains(run)) {
-                *match question.is_open() {
+                *match question.needs_answer() {
                     true => &mut count.open,
                     false => &mut count.answered,
                 } += 1;

@@ -6,6 +6,8 @@ use crate::{NoteSide, PointPlace};
 
 /// How a list of points begins in what an agent reads.
 const INTRO: &str = "Points the human entrusts to you (items of `task-points`):";
+/// What comes before the number the human knows, in the list of the points.
+const CALLED: &str = " (the human calls it point ";
 /// Longest line kept of the answer before, in characters.
 const ANSWER_CHARS: usize = 200;
 
@@ -44,7 +46,7 @@ pub fn points_for_agent(points: &[&TaskPoint]) -> String {
     let mut text = format!("{INTRO}\n");
     for point in points {
         text.push_str(&format!(
-            "\n- `{TASK_POINTS}#{}` (the human calls it point {}): {}",
+            "\n- `{TASK_POINTS}#{}`{CALLED}{}): {}",
             point.id, point.number, point.item.title
         ));
     }
@@ -63,6 +65,18 @@ pub fn holds_point(text: &str, id: u64) -> bool {
 /// What was written before the points, when a text gives some to an agent.
 pub fn before_points(text: &str) -> Option<&str> {
     text.split_once(INTRO).map(|(words, _)| words.trim())
+}
+
+/// The points a text gives to an agent, by the numbers and the titles the human knows.
+pub fn points_given(text: &str) -> Option<Vec<(u32, &str)>> {
+    let (_, given) = text.split_once(INTRO)?;
+    let list = given.lines().skip_while(|line| line.trim().is_empty());
+    let list = list.map_while(|line| {
+        let (_, rest) = line.strip_prefix("- `")?.split_once(CALLED)?;
+        let (number, title) = rest.split_once("):")?;
+        Some((number.parse().ok()?, title.trim()))
+    });
+    Some(list.collect())
 }
 
 fn heading(id: u64) -> String {
@@ -176,5 +190,7 @@ mod tests {
         assert!(holds_point(&text, 30) && !holds_point(&text, 3));
         assert_eq!(before_points(&format!("Hello\n\n{text}")), Some("Hello"));
         assert_eq!(before_points("Hello"), None);
+        assert_eq!(points_given(&text), Some(vec![(4, "The menu is slow")]));
+        assert_eq!(points_given("Hello"), None);
     }
 }

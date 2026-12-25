@@ -243,6 +243,11 @@ impl ReviewState {
     pub fn reload(&mut self, task: &TaskId, store: &mut Store, cx: &App) {
         let result = store.at(task).client.review(task);
         let review = store.keep(result);
+        self.show(review, cx);
+    }
+
+    /// Puts a review that was just read on the screen.
+    fn show(&mut self, review: Option<ReviewView>, cx: &App) {
         if self.review.as_deref() == review.as_ref() {
             return;
         }

@@ -413,7 +413,8 @@ pub fn decision_body(
                 format!("diff-summary-{}", decision.id),
                 summary.clone(),
             ))
-            .child(muted(trn("ui.inbox.diff.files", files)))
+            // The service does not count them for a decision: 0 is "not known".
+            .children((*files > 0).then(|| muted(trn("ui.inbox.diff.files", *files))))
             .child(choice_row(shell, decision, None, cx)),
         DecisionBody::StepFailure { agent, error } => {
             // No empty line above the error when the agent is unknown.
@@ -691,6 +692,7 @@ mod tests {
             project_name: String::new(),
             step: "s1".into(),
             minutes_ago: 3,
+            asked_at: None,
             body,
             overdue: false,
             concierge_until: None,

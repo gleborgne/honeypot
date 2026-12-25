@@ -35,24 +35,31 @@ pub(super) async fn gate_step(
     }
     let (written, missing): (Vec<&str>, Vec<&str>) =
         names.iter().partition(|n| scope.artifacts.exists(n));
-    let listing = if written.is_empty() {
-        "-".to_owned()
-    } else {
-        written
-            .iter()
-            .map(|n| scope.artifacts.path(n).display().to_string())
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
+    let listing: Vec<String> = written
+        .iter()
+        .map(|n| scope.artifacts.path(n).display().to_string())
+        .collect();
     let missing: Vec<String> = missing.into_iter().map(str::to_owned).collect();
-    let (kind, key) = match gate.kind {
-        GateKind::Review => (HumanRequestKind::Review, "engine.human.review"),
-        GateKind::Question => (HumanRequestKind::Question, "engine.human.question"),
+    let (kind, key, nothing) = match gate.kind {
+        GateKind::Review => (
+            HumanRequestKind::Review,
+            "engine.human.review",
+            "engine.human.review_nothing",
+        ),
+        GateKind::Question => (
+            HumanRequestKind::Question,
+            "engine.human.question",
+            "engine.human.question_nothing",
+        ),
     };
-    let prompt = translate(key, &[("step", id.to_string()), ("artifacts", listing)]);
+    let step = ("step", id.to_string());
+    let prompt = match listing.is_empty() {
+        true => translate(nothing, &[step]),
+        false => translate(key, &[step, ("artifacts", listing.join(", "))]),
+    };
     loop {
         ctx.set_step(id, StepState::WaitingHuman, None)?;
-        ctx.wait_at_gate(id).map_err(Halt::Fatal)?;
+        ctx.wait_at_gate(id).await.map_err(Halt::Fatal)?;
         let question = Question {
             kind,
             prompt: prompt.clone(),
@@ -89,7 +96,7 @@ pub(super) async fn gate_step(
                             if ctx.rollback_blocked() {
                                 tracing::warn!(execution = %ctx.id, step = %id, "rollback refused: other executions share the branch");
                             } else {
-                                ctx.restore(&target_id).map_err(Halt::Fatal)?;
+                                ctx.restore_settled(&target_id).await.map_err(Halt::Fatal)?;
                             }
                         }
                         ctx.set_feedback_target(target_id);

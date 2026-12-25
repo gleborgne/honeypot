@@ -43,7 +43,7 @@ impl Shown {
         let panel = open.writing.panel;
         let corrections =
             (panel == Some(Panel::Corrections)).then(|| view::corrections_panel(&review));
-        let asks = panel == Some(Panel::OpenPoints);
+        let asks = matches!(panel, Some(Panel::OpenPoints { .. }));
         let open_points = asks.then(|| view::open_points_panel(&review)).flatten();
         let refusal = open.refused.as_ref().map(|(asked, error)| {
             let of = answering(*asked);

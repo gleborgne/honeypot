@@ -85,6 +85,7 @@ pub struct ApiJson<T>(pub T);
 pub struct ApiQuery<T>(pub T);
 
 pub use deletion::finish_deletions;
+pub use review::Issued;
 
 pub fn routes() -> Router<AppState> {
     Router::new()

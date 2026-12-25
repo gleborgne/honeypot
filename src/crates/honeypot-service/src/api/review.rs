@@ -30,9 +30,11 @@ use crate::error::{ApiError, ApiResult};
 
 pub mod decision;
 pub mod guide;
+pub(in crate::api) mod issued;
 mod request_diff;
 mod words;
 
+pub use issued::Issued;
 pub use words::Words;
 
 #[derive(Serialize)]
@@ -109,6 +111,9 @@ pub async fn get(
     };
     let shared = gate.as_ref().is_some_and(|gate| gate.shared);
     let revision = gate.as_ref().map(|gate| gate.edits.revision.clone());
+    if let Some(revision) = &revision {
+        core.issued.note_revision(&exec.task, revision);
+    }
     let hand_edits = gate.map(|gate| gate.edits.repos).unwrap_or_default();
     Ok(Json(ReviewView {
         request: asked.map(|(request, _)| request),

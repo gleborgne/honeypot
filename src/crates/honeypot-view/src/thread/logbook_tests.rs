@@ -1,4 +1,6 @@
+use honeypot_client::places::{ChangedFile, FileChange, PlaceGit, PlaceKind, TaskPlace};
 use honeypot_core::batch::{BatchDocument, BatchItems, BatchOutcome};
+use honeypot_core::projection::FileCount;
 use honeypot_core::{Actor, DocumentKind, ExecutionStatus};
 use serde_json::json;
 
@@ -175,6 +177,15 @@ fn an_interrupted_batch_says_why() {
     let open = Open::idle(ExecutionStatus::Failed).batches([cut()]);
     let [fr, _] = stopped(open.says(40, ended));
     assert_eq!(fr, "Arrêté avant la fin : the disk is full.");
+    // But for a stop of the service: these words are for developers.
+    let ended = json!({ "kind": "run_ended", "execution": "x-1", "status": "interrupted",
+        "reason": "the service stopped during the execution" });
+    let open = Open::idle(ExecutionStatus::Interrupted).batches([cut()]);
+    let [fr, _] = stopped(open.says(40, ended));
+    assert_eq!(
+        fr,
+        "Arrêté avant la fin : HoneyPot s'est arrêté pendant le travail."
+    );
     let [fr, _] = last(&Open::idle(ExecutionStatus::Paused).batches([cut()]));
     assert_eq!(fr.when, format!("20 min, arrêté {}", at(40)));
     // The state of today is not the reason of an older batch.
@@ -232,6 +243,59 @@ fn each_fact_says_what_it_opens() {
     open.logbook.entries[0].facts.tests = Some(stale);
     let [fr, _] = last(&open);
     assert!(!facts(&fr)[1].contains("à la fin"));
+}
+
+#[test]
+fn the_files_of_a_batch_are_named_and_found_in_their_place() {
+    let mut entry = batch(1, "Fix the menu", 60, 40);
+    let at = entry.ended_at;
+    entry.facts.files = Some(FileCount {
+        count: 5,
+        exact: false,
+        at,
+    });
+    let paths = ["src/a.ts", "C:\\w\\app\\src\\b.ts", "c.ts", "d.ts", "e.ts"];
+    entry.facts.paths = paths.map(str::to_owned).to_vec();
+    let id = entry.batch.clone();
+    let [fr, _] = last(&succeeded().batches([entry]));
+    let named = [
+        "Au moins 5 fichiers dans ce lot",
+        "a.ts",
+        "b.ts",
+        "c.ts",
+        "d.ts",
+    ];
+    assert_eq!(facts(&fr), named);
+    assert_eq!(fr.facts[0].opens, Some(Opens::BatchFiles(id)));
+    assert_eq!(fr.facts[2].opens, Some(Opens::File(paths[1].to_owned())));
+
+    let place = |id: &str, path: &str, changed: &str| TaskPlace {
+        id: id.into(),
+        kind: PlaceKind::Worktree,
+        name: id.into(),
+        project: None,
+        path: path.into(),
+        git: Some(PlaceGit {
+            files: vec![ChangedFile {
+                path: changed.into(),
+                change: FileChange::Modified,
+                added: 1,
+                removed: 0,
+            }],
+            ..Default::default()
+        }),
+    };
+    let two = [
+        place("one", "C:/w/site", "x.ts"),
+        place("two", "C:/w/app", "src/a.ts"),
+    ];
+    let found = |places: &[TaskPlace], path: &str| file_in(places, path);
+    let at = |place: &str, path: &str| Some((place.to_owned(), path.to_owned()));
+    assert_eq!(found(&two, paths[1]), at("two", "src/b.ts"));
+    assert_eq!(found(&two, "src/a.ts"), at("two", "src/a.ts"));
+    assert_eq!(found(&two, "c.ts"), None);
+    assert_eq!(found(&two[..1], "c.ts"), at("one", "c.ts"));
+    assert_eq!(found(&two[..1], "D:/other/c.ts"), None);
 }
 
 #[test]

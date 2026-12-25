@@ -62,7 +62,7 @@ async fn settle(ctx: &ExecutionCtx, id: &StepId, interrupt: Interrupt) -> Result
                 forced,
             })?;
             if forced || !ctx.rollback_blocked() {
-                ctx.restore(&to)?;
+                ctx.restore_settled(&to).await?;
             } else {
                 tracing::warn!(execution = %ctx.id, step = %to, "rewind without rollback: other executions share the branch");
             }
@@ -99,6 +99,7 @@ pub(super) async fn run_step(
             ctx.wait_resumed().await;
             if take_checkpoint {
                 ctx.checkpoint(&id)
+                    .await
                     .map_err(|e| StepFail::Halt(Halt::Fatal(e)))?;
             }
             ctx.set_step(&id, StepState::Running, None)
@@ -145,7 +146,7 @@ pub(super) async fn run_step(
         match on_error(step) {
             OnError::Retry(n) if retries < *n => {
                 retries += 1;
-                restore_for_retry(ctx, &id)?;
+                restore_for_retry(ctx, &id).await?;
                 continue;
             }
             OnError::Goto(target) => return Ok(Flow::Goto(target.clone())),
@@ -172,7 +173,7 @@ pub(super) async fn run_step(
         frame.set_cancellable(true);
         match answer {
             HumanAnswer::Retry => {
-                restore_for_retry(ctx, &id)?;
+                restore_for_retry(ctx, &id).await?;
             }
             // "Have the agents fix it": an agent gets the failure (and the human's words) and
             // works on top of what the failed attempt left, so nothing is rolled back.
@@ -190,7 +191,7 @@ pub(super) async fn run_step(
                         return Ok(Flow::Goto(local.to_owned()));
                     }
                 }
-                None => restore_for_retry(ctx, &id)?,
+                None => restore_for_retry(ctx, &id).await?,
             },
             HumanAnswer::Skip | HumanAnswer::Approve { .. } => {
                 ctx.set_step(&id, StepState::Skipped, Some(reason))?;
@@ -236,10 +237,10 @@ fn fix_markdown(step: &StepId, reason: &str, text: &str) -> String {
 }
 
 /// A retry starts again from the checkpoint taken before the step.
-fn restore_for_retry(ctx: &ExecutionCtx, step: &StepId) -> Result<(), EngineError> {
+async fn restore_for_retry(ctx: &ExecutionCtx, step: &StepId) -> Result<(), EngineError> {
     if ctx.rollback_blocked() {
         tracing::warn!(execution = %ctx.id, %step, "retry without rollback: other executions share the branch");
         return Ok(());
     }
-    ctx.restore(step)
+    ctx.restore_settled(step).await
 }

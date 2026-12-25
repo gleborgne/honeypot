@@ -160,30 +160,32 @@ fn said(text: String) -> Div {
         .child(text)
 }
 
+/// The sign of a state, the same everywhere. `id`: of its movement, while an agent works on it.
+pub fn state_sign(id: impl Into<ElementId>, state: S) -> AnyElement {
+    let color = match state {
+        S::Doing => {
+            let sign = div().text_color(c(theme::RUNNING)).child(spinner(id));
+            return sign.into_any_element();
+        }
+        S::ToCheck => theme::TEXT,
+        S::Good => theme::SUCCESS,
+        _ => theme::TEXT_SUBTLE,
+    };
+    icon_colored(model::state_icon(state), ICON, color).into_any_element()
+}
+
 /// The box of a point that can leave, else the sign of its state.
 fn sign(shell: &Shell, sight: &Sight<'_>, row: &PointRow, cx: &mut Context<Shell>) -> Div {
     let place = div().flex().flex_none().w(px(SIGN)).pt(px(3.));
     let (PointKey::Shared(id), Some(label)) = (&row.key, &row.tick) else {
         let state = |id: u64| sight.task.points.iter().find(|p| p.id == id);
-        let icon = match &row.key {
-            PointKey::Shared(id) => state(*id).map(|p| (model::state_icon(p.state), p.state)),
+        let state = match &row.key {
+            PointKey::Shared(id) => state(*id).map(|p| p.state),
             PointKey::Private(_) => None,
         };
-        let sign = match icon {
-            Some((_, S::Doing)) => {
-                return place
-                    .text_color(c(theme::RUNNING))
-                    .child(spinner(part("point-doing", &row.key)));
-            }
-            Some((icon, state)) => {
-                let color = match state {
-                    S::ToCheck => theme::TEXT,
-                    S::Good => theme::SUCCESS,
-                    _ => theme::TEXT_SUBTLE,
-                };
-                icon_colored(icon, ICON, color)
-            }
-            None => icon_colored(AppIcon::Private, ICON, theme::TEXT_SUBTLE),
+        let sign = match state {
+            Some(state) => state_sign(part("point-doing", &row.key), state),
+            None => icon_colored(AppIcon::Private, ICON, theme::TEXT_SUBTLE).into_any_element(),
         };
         return place.child(sign);
     };

@@ -117,14 +117,12 @@ pub fn rounds(
     let task = &sight.task.id;
     let place = (open.place.as_ref()).map(|place| row::place(task, key, place, cx));
     let shown = row::pictures(shell, sight, "asked", key, &open.pictures, cx);
+    let text = (!open.titled).then(|| {
+        let id = part("point-asked", key);
+        words(shell, sight, id, &open.text, cx)
+    });
     let asked = div()
-        .child(words(
-            shell,
-            sight,
-            part("point-asked", key),
-            &open.text,
-            cx,
-        ))
+        .children(text)
         .children(signs(place.into_iter().chain(shown).collect()))
         .children(open.place.as_ref().and_then(|place| excerpt(place, key)))
         .child(meta(open.asked_at.clone()));

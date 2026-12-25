@@ -19,6 +19,7 @@ use honeypot_core::code::{CodeAnswer, CodeHereQuestion, CodeQuestion, ProjectOri
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 
 use super::*;
+mod now;
 
 /// How long a value is shown without being fetched again (events refresh it sooner).
 pub const TTL: Duration = Duration::from_secs(5);
@@ -481,10 +482,14 @@ fn work(shared: &Shared, client: &dyn ServiceClient) {
                 state = shared.work.wait(state).unwrap_or_else(|p| p.into_inner());
             }
         };
+        let asked = Instant::now();
         let value = fetch(client, &key);
         let changed = {
             let mut state = shared.state();
             state.queued.remove(&key);
+            if state.entries.get(&key).is_some_and(|e| e.fetched > asked) {
+                continue;
+            }
             let away = matches!(value, Err(ClientError::Unavailable(_)));
             let silent = away || matches!(value, Err(ClientError::Unauthorized));
             // The last visit known says what is new, with or without the service.

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 
 use super::{BatchDocument, BatchFacts, BatchItems, MAX_LISTED};
-use crate::projection::{FileCount, TASK_POINTS, TaskRecord, TestResult};
+use crate::projection::{FileCount, TASK_POINTS, TaskRecord, TestResult, Written};
 use crate::{Actor, EventEnvelope, ExecutionId, ExecutionState, TaskEvent};
 
 /// The time a batch lasted, both ends included.
@@ -21,22 +21,25 @@ impl Span {
     }
 }
 
-/// `runs`: the runs of the batch as they are at its end. `agents`: those that acted.
+/// `runs`: the runs of the batch as they are at its end. `agents`: those that acted. `task`: what
+/// the agents did in the task, with its time.
 pub(super) fn facts(
     runs: &BTreeMap<ExecutionId, ExecutionState>,
     agents: &[(ExecutionId, String)],
     record: &TaskRecord,
-    task: &[EventEnvelope<TaskEvent>],
+    task: &[(Timestamp, &EventEnvelope<TaskEvent>)],
     span: Span,
 ) -> BatchFacts {
-    let written: Vec<(&String, Timestamp)> = runs
+    let mut seen: Vec<(&String, &Written)> = runs
         .values()
         .flat_map(|state| &state.work.written)
         .filter(|(_, w)| span.holds(w.at))
-        .map(|(key, w)| (key, w.at))
         .collect();
+    seen.sort_by_key(|(_, w)| w.at);
+    let written: Vec<_> = seen.iter().map(|(key, w)| (*key, w.at)).collect();
     let mut facts = BatchFacts {
         files: files(&written),
+        paths: paths(&seen),
         tests: tests(runs, &written, span),
         agents: names(runs, agents),
         ..BatchFacts::default()
@@ -54,6 +57,13 @@ fn files(written: &[(&String, Timestamp)]) -> Option<FileCount> {
         exact: false,
         at,
     })
+}
+
+/// Two runs may have written the same file: it is named once.
+fn paths(written: &[(&String, &Written)]) -> Vec<String> {
+    let mut named = BTreeSet::new();
+    let once = written.iter().filter(|(key, _)| named.insert(*key));
+    once.take(MAX_LISTED).map(|(_, w)| w.path.clone()).collect()
 }
 
 fn tests(
@@ -96,14 +106,14 @@ fn changes(
     facts: &mut BatchFacts,
     runs: &BTreeMap<ExecutionId, ExecutionState>,
     record: &TaskRecord,
-    task: &[EventEnvelope<TaskEvent>],
+    task: &[(Timestamp, &EventEnvelope<TaskEvent>)],
     span: Span,
 ) {
     let ours = |by: &Actor| matches!(by, Actor::Agent(a) if runs.contains_key(&a.execution));
     let mut documents: BTreeMap<&str, BatchDocument> = BTreeMap::new();
     // Whether the last word of the agents about the item is that it is closed.
     let mut closed: BTreeMap<(&str, &str), bool> = BTreeMap::new();
-    for envelope in task.iter().filter(|e| span.holds(e.ts)) {
+    for (_, envelope) in task.iter().filter(|(at, _)| span.holds(*at)) {
         match &envelope.event {
             TaskEvent::DocumentPublished {
                 document,

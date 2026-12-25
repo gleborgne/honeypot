@@ -184,7 +184,7 @@ impl HarnessKind {
 
     /// Whether the concierge can run on this harness. It reads untrusted text, so it has no
     /// built-in tool (spec §17): Antigravity does not start without one, and HoneyPot cannot
-    /// take them away from an ACP agent.
+    /// take them away from an ACP agent. Codex keeps names of tools that can do nothing.
     pub fn runs_concierge(self) -> bool {
         !matches!(self, Self::Antigravity | Self::Acp)
     }

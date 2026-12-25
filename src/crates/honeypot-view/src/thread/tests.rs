@@ -5,7 +5,7 @@ use honeypot_client::board::TaskThread;
 use honeypot_client::mock::MockClient;
 use honeypot_client::mock::board::BIG_TASK;
 use honeypot_core::projection::ThreadItem;
-use honeypot_core::{AgentRef, ExecutionId, ItemStatus, TaskId, TaskUpdateKind};
+use honeypot_core::{AgentRef, ExecutionId, ItemCounts, ItemStatus, TaskId, TaskUpdateKind};
 
 fn big() -> (MockClient, TaskId) {
     (MockClient::new(), TaskId::from(BIG_TASK))
@@ -272,4 +272,36 @@ fn an_agent_without_a_label_has_a_readable_name() {
     assert_eq!(agent.title(), "Code review 2");
     agent.id = "lot-11".into();
     assert_eq!(agent.title(), "Lot 11");
+}
+
+#[test]
+fn the_counts_of_a_document_say_only_what_there_is() {
+    let mut counts = ItemCounts {
+        total: 2,
+        todo: 2,
+        ..Default::default()
+    };
+    assert_eq!(counts_text(&counts), handled_text(&counts));
+    (counts.todo, counts.done) = (1, 1);
+    let words = counts_text(&counts);
+    assert!(words.starts_with(&format!("{}, ", handled_text(&counts))));
+    assert!(!words.ends_with(", "), "{words}");
+}
+
+#[test]
+fn corrections_with_points_say_them_as_the_human_knows_them() {
+    use crate::board::tests::sample::both;
+    use honeypot_core::HumanAnswer;
+    let at = "2026-12-01T08:00:00Z".parse().unwrap();
+    let mut point = honeypot_core::projection::TaskPoint::new(5, at, "Escape closes it", false);
+    point.number = 2;
+    let points = honeypot_core::projection::points_for_agent(&[&point]);
+    let reject = |feedback: String| super::blocks::answer_text(&HumanAnswer::Reject { feedback });
+    let [fr, _] = both(|| reject(format!("Only the search.\n\n{points}")));
+    assert_eq!(
+        fr,
+        "À revoir · Only the search.\n\nPoint 2 : Escape closes it"
+    );
+    let [alone, _] = both(|| reject(points.clone()));
+    assert_eq!(alone, "À revoir · Point 2 : Escape closes it");
 }

@@ -5,7 +5,7 @@ use gpui_kit::component::input::Textarea;
 use gpui_kit::*;
 
 use super::decide::{self, Asked};
-use super::foot::{frame, settling};
+use super::foot::{frame, is_sending, left, settling};
 use super::screen::{Shown, small_words};
 use super::{close, column};
 use crate::app::Shell;
@@ -14,7 +14,9 @@ use honeypot_core::review_guide::RequestState;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::review::{CorrectionsPanel, Leaving, OpenLine, OpenPointsPanel, state_icon};
+use honeypot_view::review::{
+    CorrectionsPanel, Leaving, OpenLine, OpenPointsPanel, Panel, state_icon,
+};
 
 pub(super) fn render(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) -> Div {
     let frame = frame().children(settling(shell, shown, cx));
@@ -85,7 +87,8 @@ fn corrections(
         panel.send.clone(),
         BtnKind::Primary,
     ));
-    let off = !panel.can_send || !shown.can_answer;
+    let busy = is_sending(shell);
+    let off = !panel.can_send || !shown.can_answer || busy;
     let send = if off {
         let why = panel.why.clone().unwrap_or_default();
         let send = disabled_primary(send);
@@ -103,11 +106,17 @@ fn corrections(
         "review-changes-cancel",
         tr("ui.review.cancel_changes"),
         BtnKind::Ghost,
-    ))
-    .on_click(cx.listener(|shell, _, window, cx| {
-        close(shell, window, cx);
-    }));
-    let message = Textarea::new(&shell.review.guided.message).aria_label(panel.placeholder.clone());
+    ));
+    // Once it left, nothing here takes it back.
+    let cancel = match left(shell) {
+        true => disabled(cancel),
+        false => cancel.on_click(cx.listener(|shell, _, window, cx| {
+            close(shell, window, cx);
+        })),
+    };
+    let message = Textarea::new(&shell.review.guided.message)
+        .aria_label(panel.placeholder.clone())
+        .disabled(busy);
     let room = (leaving.is_some() || edits.is_some()).then(|| {
         div()
             .id("review-corrections")
@@ -148,8 +157,9 @@ fn leaves(leaving: &Leaving) -> Div {
 
 fn choices(shown: &Shown, panel: &OpenPointsPanel, frame: Div, cx: &mut Context<Shell>) -> Div {
     let off = !shown.can_answer || shown.cut;
+    let closes = shown.panel.is_some_and(Panel::closes);
     let lines: Vec<_> = (panel.choices.iter())
-        .map(|line| choice(line, off, shown.cut, cx))
+        .map(|line| choice(line, closes, off, shown.cut, cx))
         .collect();
     frame
         .child(head(&panel.title, panel.back.clone(), cx))
@@ -157,7 +167,13 @@ fn choices(shown: &Shown, panel: &OpenPointsPanel, frame: Div, cx: &mut Context<
         .children(lines)
 }
 
-fn choice(line: &OpenLine, off: bool, cut: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn choice(
+    line: &OpenLine,
+    closes: bool,
+    off: bool,
+    cut: bool,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let choice = line.choice;
     let id = SharedString::from(format!("review-open-{choice:?}").to_lowercase());
     let made = focusable(
@@ -203,6 +219,10 @@ fn choice(line: &OpenLine, off: bool, cut: bool, cx: &mut Context<Shell>) -> Sta
     made.cursor_pointer()
         .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
         .on_click(cx.listener(move |shell, _, window, cx| {
-            decide::ask(shell, Asked::Approve(Some(choice)), window, cx);
+            let asked = Asked::Approve {
+                choice: Some(choice),
+                closes,
+            };
+            decide::ask(shell, asked, window, cx);
         }))
 }

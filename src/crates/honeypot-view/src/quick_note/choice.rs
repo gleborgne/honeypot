@@ -9,6 +9,7 @@ use honeypot_i18n::{tr, trf};
 use jiff::Timestamp;
 
 use crate::machines::{self, Look};
+use crate::points::For;
 
 /// The two choices. Never remembered from one note to the next.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -37,6 +38,15 @@ pub fn opening_mode(draft: Option<Mode>, tasks: &[BoardTask]) -> Mode {
         Mode::Point
     } else {
         Mode::Task
+    })
+}
+
+/// Who the note is for: words kept stay for whom they were written, whatever was chosen since for
+/// other notes.
+pub fn opening_reader(draft: Option<For>, last_private: bool) -> For {
+    draft.unwrap_or(match last_private {
+        true => For::Me,
+        false => For::Task,
     })
 }
 

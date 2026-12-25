@@ -125,7 +125,8 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
   "Cancel"; the launch panel and the review say it again under **Also leaving**.
 - **Redo** and **drop** open under the row, never in a dialog. Redo asks for a note and takes pictures; the
   reason of a drop is optional.
-- **A notice** at the bottom says what was done, with **Undo** for a few seconds. One at a time. A deleted
+- **A notice** at the bottom says what was done, with **Undo** for a few seconds. One at a time. It has its own
+  row between the page and the status bar, on every screen: it never covers a button. A deleted
   private point only leaves the disk when that time is over.
 - **Private points** have a lock and no number. No agent sees them until "Share".
 
@@ -625,6 +626,11 @@ reviews, the other decisions, and a service too old to give the guide keep the s
   gone, one line above it says so. Moving to another request keeps the code on screen until the new one is there.
 - **One dark button at a time.** "It is good" while requests are left, then the decision: "Request changes"
   as soon as one correction would leave, else "Approve".
+- **When the reviewing agent asks for changes**, the bottom says it above the buttons, "Approve" reads "Approve
+  anyway" and is never the dark one. `A` then opens the explanation; only the button approves. When no agent
+  gave an opinion, the bottom says so.
+- **What cannot be saved** is said at the bottom with "Try again", and stays written. An answer that waits for
+  the save can be cancelled until it leaves.
 - **Request changes** and **Approve** open a panel in place of the bottom, never a dialog. The first has the
   message and the list of what leaves with it. The second shows only when requests are still open, and gives three choices:
   approve and make a follow-up task, send them back, approve anyway.

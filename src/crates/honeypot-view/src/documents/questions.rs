@@ -15,6 +15,8 @@ pub struct QuestionCard {
     pub document: String,
     /// Of the question, in its document.
     pub id: String,
+    /// Of the text on this card: sent with the answer, so that it never goes to another text.
+    pub mark: Option<String>,
     /// Its title and its colour: never amber unless the same question holds the work.
     pub head: RequestHead,
     pub text: String,
@@ -98,6 +100,7 @@ pub fn question_card(
     QuestionCard {
         document: document.to_owned(),
         id: question.id.clone(),
+        mark: asked.mark.clone(),
         head: RequestHead::of(false),
         text: question.text.trim().to_owned(),
         why: Some(question.why.trim().to_owned()).filter(|why| !why.is_empty()),

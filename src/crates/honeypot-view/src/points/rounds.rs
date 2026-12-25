@@ -13,7 +13,7 @@ use super::list::{PointKey, Sight, leaves, stopped_words};
 use super::place::{PlaceWords, place_words};
 use super::words::{
     Picture, agent_of, drop_reason, pictures, point_name, private_word, said, some_agent,
-    state_word, who, worded,
+    state_word, title, who, worded,
 };
 use crate::board::{at_words, span_words};
 use crate::thread::excerpt;
@@ -32,6 +32,8 @@ pub struct OpenPoint {
     pub asked_at: String,
     /// Markdown, as it was written.
     pub text: String,
+    /// Its title, on the line above, is all of it: a screen that shows both says it once.
+    pub titled: bool,
     pub pictures: Vec<Picture>,
     pub place: Option<PlaceWords>,
     /// Oldest first. Empty: nobody received it yet.
@@ -95,6 +97,7 @@ pub fn open_point(sight: &Sight<'_>, point: &PointView) -> OpenPoint {
         asked: tr("ui.points.ask"),
         asked_at: signed(who(task, &Actor::Human), point.created_at, sight.now),
         text: point.text.clone(),
+        titled: title(&point.text) == point.text.trim(),
         pictures: pictures(&point.text),
         place: (point.place.as_ref()).map(|place| place_words(task, place, found)),
         rounds: rounds.iter().enumerate().map(of).collect(),
@@ -117,6 +120,7 @@ pub fn open_private(sight: &Sight<'_>, point: &PrivatePoint) -> OpenPoint {
         asked: private_word(),
         asked_at: signed(who(task, &Actor::Human), point.at, sight.now),
         text: point.text.clone(),
+        titled: title(&point.text) == point.text.trim(),
         pictures: pictures(&point.text),
         place: (point.place.as_ref()).map(|place| place_words(task, place, found)),
         rounds: Vec::new(),

@@ -6,11 +6,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use honeypot_client::ClientError;
 use honeypot_client::points::{DraftSaved, Judgement};
 use honeypot_core::projection::PointView;
 use honeypot_core::review_guide::{RequestState, ReviewGuide};
 use honeypot_core::{FileClass, RequestId, ReviewDraft};
-use honeypot_i18n::tr;
+use honeypot_i18n::{tr, trf};
 
 use crate::points;
 use crate::review_comments::ReviewComments;
@@ -27,7 +28,17 @@ pub enum Selected {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
     Corrections,
-    OpenPoints,
+    OpenPoints {
+        /// "Approve and close" was asked: once approved, the task is closed too.
+        closes: bool,
+    },
+}
+
+impl Panel {
+    /// The choice made here closes the task, unless it sends the points back.
+    pub fn closes(self) -> bool {
+        self == Panel::OpenPoints { closes: true }
+    }
 }
 
 /// A file as it was when it was opened: changed again, it is not seen any more.
@@ -45,6 +56,8 @@ struct Judged {
     note: String,
     /// The service did not answer yet.
     sending: bool,
+    /// The guide was asked for after that answer: it says the same.
+    in_guide: bool,
 }
 
 /// Another device wrote in the same draft.
@@ -56,6 +69,22 @@ pub struct Conflict {
     pub take: String,
     /// "Keep this one": [`Writing::keep_mine`].
     pub keep: String,
+}
+
+/// The service did not keep what was written here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotSaved {
+    /// "Your review is not saved. ..."
+    pub text: String,
+    /// "Try again": [`Writing::save_again`].
+    pub again: String,
+}
+
+/// A draft that could not be saved: it is not sent again as it is, all by itself.
+#[derive(Debug, Clone, PartialEq)]
+struct Refused {
+    draft: ReviewDraft,
+    error: ClientError,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -70,6 +99,7 @@ pub struct Writing {
     /// The service refused an answer because of the draft: the human chooses, even when nothing
     /// was written here since the last save.
     disputed: bool,
+    refused: Option<Refused>,
     pub selected: Option<Selected>,
     /// The requests that did not change since they were found good are shown.
     pub unfolded: bool,
@@ -99,10 +129,18 @@ impl Writing {
         writing
     }
 
-    /// The guide was read again, after the last answer of the service: what it says replaces what
-    /// was only known here. Another review starts from nothing, the draft put aside.
+    /// The guide is asked for now. Call it before each read: one that was on its way when the
+    /// human said something of a request does not know it, and would take it back on the screen.
+    pub fn asks(&mut self) {
+        for judged in self.judged.values_mut() {
+            judged.in_guide = !judged.sending;
+        }
+    }
+
+    /// The guide was read again: what it says replaces what was only known here when it was
+    /// asked for ([`Writing::asks`]). Another review starts from nothing, the draft put aside.
     pub fn settle(&mut self, guide: &ReviewGuide) {
-        self.judged.retain(|_, judged| judged.sending);
+        self.judged.retain(|_, judged| !judged.in_guide);
         if self.request != guide.request {
             self.request.clone_from(&guide.request);
             self.judged.clear();
@@ -135,10 +173,12 @@ impl Writing {
         draft.message == self.message && draft.comments == self.comments.notes()
     }
 
-    /// What to give to `save_review_draft`; `None` when nothing changed since the last time, or
-    /// while the human has not chosen between two versions.
+    /// What to give to `save_review_draft`; `None` when nothing changed since the last time,
+    /// when the last try failed on the same words, or while the human has not chosen between two
+    /// versions.
     pub fn to_save(&self) -> Option<ReviewDraft> {
-        if self.other.is_some() || self.mine(&self.kept) {
+        let failed = |refused: &Refused| self.mine(&refused.draft);
+        if self.other.is_some() || self.is_saved() || self.refused.as_ref().is_some_and(failed) {
             return None;
         }
         Some(ReviewDraft {
@@ -150,8 +190,46 @@ impl Writing {
         })
     }
 
+    /// The service holds what is written here.
+    pub fn is_saved(&self) -> bool {
+        self.mine(&self.kept)
+    }
+
+    /// `save_review_draft` failed on this draft. It is tried again when it changes, when the
+    /// human asks for it, or, if the service only could not be reached, at the next read.
+    pub fn not_saved(&mut self, draft: ReviewDraft, error: ClientError) {
+        self.refused = Some(Refused { draft, error });
+    }
+
+    pub fn save_again(&mut self) {
+        self.refused = None;
+    }
+
+    /// What to say while the words on the screen could not be saved.
+    pub fn failure(&self) -> Option<NotSaved> {
+        let refused = self.refused.as_ref();
+        let refused = refused.filter(|r| self.mine(&r.draft) && !self.is_saved())?;
+        Some(NotSaved {
+            text: trf("ui.guided.not_saved", &[("why", refused.error.to_string())]),
+            again: tr("ui.guided.not_saved.again"),
+        })
+    }
+
+    /// The human left something here that the service does not have.
+    pub fn is_unfinished(&self) -> bool {
+        !self.is_saved() || self.other.is_some() || !self.notes.is_empty() || self.is_judging()
+    }
+
+    /// Whether anything was done here: a review only looked at is forgotten when the human goes
+    /// elsewhere.
+    pub fn is_begun(&self) -> bool {
+        let words = !self.message.is_empty() || !self.comments.is_empty();
+        words || !self.seen.is_empty() || self.is_unfinished()
+    }
+
     /// The answer of `save_review_draft`. What was typed meanwhile is still to save.
     pub fn saved(&mut self, saved: DraftSaved) {
+        self.refused = None;
         match saved {
             DraftSaved::Saved(draft) => self.kept = draft,
             // What the service holds is right, whatever its revision.
@@ -162,6 +240,9 @@ impl Writing {
     /// The draft was read again. What another device wrote is taken when nothing was written
     /// here since the last save; else the human chooses ([`Writing::conflict`]).
     pub fn read(&mut self, draft: ReviewDraft) {
+        if self.refused.as_ref().is_some_and(|r| !r.error.is_refusal()) {
+            self.refused = None;
+        }
         if draft.revision > self.kept.revision {
             self.compare(draft);
         }
@@ -244,6 +325,7 @@ impl Writing {
             state,
             note,
             sending: true,
+            in_guide: false,
         };
         self.judged.insert(point, judged);
         self.notes.remove(&point);
@@ -282,6 +364,12 @@ impl Writing {
         }
     }
 
+    /// What was said of this point is on its way: nothing more is said of it before the service
+    /// has it, or the two could arrive in the wrong order.
+    pub fn is_sending(&self, point: u64) -> bool {
+        self.judged.get(&point).is_some_and(|judged| judged.sending)
+    }
+
     /// Something said is not in yet: a decision would not count it.
     pub fn is_judging(&self) -> bool {
         self.judged.values().any(|judged| judged.sending)
@@ -291,6 +379,9 @@ impl Writing {
 
     /// Opens the form, with the note already given.
     pub fn start_note(&mut self, point: &PointView) {
+        if self.is_sending(point.id) {
+            return;
+        }
         let given = point.opinion().filter(|opinion| !opinion.good);
         let given = given.and_then(|opinion| opinion.note.clone());
         let said = self.said(point.id).map(str::to_owned);
@@ -335,7 +426,7 @@ impl Writing {
     }
 
     /// Call it with each refusal of a decision, before [`super::refusal`].
-    pub fn refused(&mut self, error: &honeypot_client::ClientError) {
+    pub fn refused(&mut self, error: &ClientError) {
         match super::refusals::code(error) {
             Some("review_stops") => {
                 self.stops = true;

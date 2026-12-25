@@ -11,6 +11,7 @@
 mod account;
 mod agent_review;
 mod board;
+mod entrusted;
 mod execution;
 mod gates;
 mod global;
@@ -57,9 +58,9 @@ pub use lanes::{AgentLane, lanes};
 pub use logbook::{BatchEntry, MAX_BATCHES, NoteRecord, Standing};
 pub use mail::{Coordination, MailRecord, RequestCount};
 pub use point_marks::{LastMark, MarkedAt, PointMarks, PointSpan};
-pub use point_rounds::{PointAnswer, PointOpinion, PointRound, PointUndo, SentTo};
+pub use point_rounds::{BeforeSending, PointAnswer, PointOpinion, PointRound, PointUndo, SentTo};
 pub use point_state::{PointState, PointView, point_state};
-pub use point_words::{before_points, holds_point, points_for_agent};
+pub use point_words::{before_points, holds_point, points_for_agent, points_given};
 pub use project::{ChatRecord, ProjectState};
 pub use pulse::{
     Activity, AgentPulse, AgentWait, CheckResult, FileOutcome, OpenAction, PlanSource, PlanTrack,
@@ -92,7 +93,7 @@ pub use tokens::{TokenTotal, Tokens};
 pub use tracking::{Tracking, tells_progress};
 pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
 pub use work_seen::WorkSeen;
-pub(crate) use work_seen::{AgentWork, FailingCheck, MAX_ATTEMPTS, RewrittenFile};
+pub(crate) use work_seen::{AgentWork, FailingCheck, MAX_ATTEMPTS, RewrittenFile, Written};
 
 /// State computed from a journal of `Self::Event`.
 pub trait Projection: Default + Serialize + DeserializeOwned {

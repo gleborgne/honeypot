@@ -117,7 +117,7 @@ pub struct Ask {
     pub scope_label: String,
     /// One or two. With one there is nothing to choose.
     pub scopes: Vec<ScopeChoice>,
-    /// "Your last 6 reviews: 40 000 to 90 000 tokens.", or "Cost: unknown".
+    /// "Your last 6 reviews: 40,000 to 90,000 tokens.", or "Cost: unknown".
     pub cost: String,
     /// The model of the role cannot work now, and why.
     pub fallback: Option<String>,

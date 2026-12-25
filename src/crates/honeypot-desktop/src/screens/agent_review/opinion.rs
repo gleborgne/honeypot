@@ -368,14 +368,25 @@ pub(super) fn open_reason(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let Some(ticks) = ticks(shell, task).filter(|ticks| !ticks.is_empty()) else {
+    let Some(field) = reason_field(shell, task, "", window, cx) else {
         return;
     };
-    let hint = model::dismiss_form(&ticks).placeholder;
-    let field = Field::new("", &hint, (1, 4), dismiss, window, cx);
     field.focus(window, cx);
     shell.agent_review.of_mut(task).reason = Some(field);
     cx.notify();
+}
+
+/// `None`: nothing is ticked, so there is nothing to give a reason for.
+pub(super) fn reason_field(
+    shell: &Shell,
+    task: &TaskId,
+    text: &str,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Option<Field> {
+    let ticks = ticks(shell, task).filter(|ticks| !ticks.is_empty())?;
+    let hint = model::dismiss_form(&ticks).placeholder;
+    Some(Field::new(text, &hint, (1, 4), dismiss, window, cx))
 }
 
 /// In place of the three gestures: what is set aside, and why.
@@ -391,7 +402,8 @@ fn dismissing(
         words.save.clone(),
         BtnKind::Secondary,
     ));
-    let save = if state_of(shell, &task.id, Act::Decide).0 {
+    let sending = state_of(shell, &task.id, Act::Decide).0;
+    let save = if sending {
         disabled(save)
     } else {
         save.on_click(cx.listener(|shell, _, window, cx| dismiss(shell, window, cx)))
@@ -400,8 +412,12 @@ fn dismissing(
         "remarks-dismiss-cancel",
         words.cancel.clone(),
         BtnKind::Ghost,
-    ))
-    .on_click(cx.listener(|shell, _, window, cx| leave_reason(shell, window, cx)));
+    ));
+    let cancel = if sending {
+        disabled(cancel)
+    } else {
+        cancel.on_click(cx.listener(|shell, _, window, cx| leave_reason(shell, window, cx)))
+    };
     let form = div()
         .flex()
         .flex_col()

@@ -153,7 +153,7 @@ fn fact_view(fact: &BatchFact, tests: bool, passed: bool) -> FactView {
     };
     view.kind = match &fact.opens {
         // The phone has the changes of a run, not those of one batch: only words.
-        Some(Opens::BatchFiles(_)) => FactKind::Files,
+        Some(Opens::BatchFiles(_) | Opens::File(_)) => FactKind::Files,
         Some(Opens::TaskFiles) => {
             view.changes = true;
             FactKind::Files
@@ -251,7 +251,9 @@ fn batch_view(card: BatchCard, page: &Page<'_>) -> BatchView {
             })
             .collect(),
         author: card.author,
+        // The phone has no page for a file: the count is enough.
         facts: (card.facts.iter())
+            .filter(|fact| !matches!(fact.opens, Some(Opens::File(_))))
             .map(|fact| fact_view(fact, true, passed))
             .collect(),
         writing: card.writing,

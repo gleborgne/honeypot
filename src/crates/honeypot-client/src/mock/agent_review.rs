@@ -496,6 +496,7 @@ impl State {
             project_name: "Inwink Front".into(),
             step: StepId::from("relecture-humaine"),
             minutes_ago: 9,
+            asked_at: None,
             body: DecisionBody::DiffReview {
                 summary:
                     "La page montre les intervenants. La recherche marche par nom et par société."

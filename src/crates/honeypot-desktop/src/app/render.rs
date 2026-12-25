@@ -133,9 +133,9 @@ impl Render for Shell {
                 .flex_1()
                 .min_h_0()
                 .child(body)
-                .children(new_task::said(self, cx))
-                .children(points::notice(self, cx)),
+                .children(new_task::said(self, cx)),
         );
+        root = root.children(points::notice(self, cx));
         if !self.startup.ready {
             root = root.children(super::status_bar::render(self, cx));
             root = root.children(super::status_bar::details(self, window, cx));

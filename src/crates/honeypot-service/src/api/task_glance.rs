@@ -2,7 +2,8 @@
 //! asked in the background (`crate::file_count`).
 
 use honeypot_core::projection::{RunGlance, TaskGlance, TaskRecord};
-use honeypot_core::{ExecutionId, TaskId};
+use honeypot_core::{ExecutionId, ExecutionStatus, TaskId};
+use jiff::Timestamp;
 
 use crate::core::Core;
 
@@ -26,4 +27,16 @@ pub fn glance(
         task.read(|state| TaskGlance::of(record, &state.documents, runs, leading, files));
     glance.team_offered = super::team::offered(core, id, record);
     glance
+}
+
+/// The last change of the task, or the end of the run that says where it stands: "Finished at",
+/// "Stopped at" and what is new since the last visit are read from it.
+pub fn last_change(core: &Core, record: &TaskRecord, leading: Option<&ExecutionId>) -> Timestamp {
+    let ended = leading.and_then(|execution| {
+        core.read_exec(execution, |state| {
+            let over = state.is_finished() || state.lifecycle == ExecutionStatus::Interrupted;
+            state.updated_at.filter(|_| over)
+        })
+    });
+    record.updated_at.max(ended.flatten().unwrap_or_default())
 }

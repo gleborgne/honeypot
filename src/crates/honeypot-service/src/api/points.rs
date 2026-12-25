@@ -37,7 +37,7 @@ pub(super) use carried::{check_no_points, note_received, on_execution_event, rec
 pub(super) use commands::{stopped, withdraw};
 pub(super) use send::{give_to_lead, with_promised};
 pub(crate) use sending::settle_all;
-pub(super) use sending::{announce, closed, settle};
+pub(super) use sending::{announce, closed, settle, unplanned};
 pub(super) use to_task::follow_up;
 
 pub fn routes() -> Router<AppState> {
@@ -178,6 +178,7 @@ pub(super) fn add_one(
         review,
         replaces: None,
         place: placed(place)?,
+        came_from: None,
     };
     Ok(core.append_task(task, added)?.seq)
 }
@@ -254,7 +255,10 @@ pub(super) fn restore(record: &TaskRecord, execution: &ExecutionId, text: &mut S
         let ids: Vec<String> = handled.iter().map(|p| format!("#{}", p.id)).collect();
         write_after(
             text,
-            &format!("Points already handled: {}.", ids.join(", ")),
+            &format!(
+                "Points already handled when this run started again: {}.",
+                ids.join(", ")
+            ),
         );
     }
     if !open.is_empty() {
@@ -275,6 +279,7 @@ mod tests {
             review: false,
             replaces: None,
             place: None,
+            came_from: None,
         };
         let status = |item: &str, status| TaskEvent::ItemUpdated {
             document: TASK_POINTS.into(),
@@ -328,7 +333,8 @@ mod tests {
         assert_eq!(
             text,
             format!(
-                "Request.\n\nPoints already handled: #2, #5.\n\n{}",
+                "Request.\n\nPoints already handled when this run started again: \
+                 #2, #5.\n\n{}",
                 points_for_agent(&open)
             )
         );

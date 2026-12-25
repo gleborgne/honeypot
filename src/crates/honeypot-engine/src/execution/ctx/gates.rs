@@ -79,7 +79,6 @@ impl ExecutionCtx {
         if known {
             return Ok(());
         }
-        self.settle_point_marks();
         let repos = self.mark_code()?;
         self.append(ExecutionEvent::GateOpened(GateOpened {
             step: step.clone(),
@@ -89,7 +88,8 @@ impl ExecutionCtx {
 
     /// The run reaches the gate `step`. An agent the human talks to may still be at work: the
     /// gate looks at the code once it is done.
-    pub fn wait_at_gate(&self, step: &StepId) -> Result<(), EngineError> {
+    pub async fn wait_at_gate(&self, step: &StepId) -> Result<(), EngineError> {
+        self.settle_point_marks().await;
         let hold = self.hold_gate();
         self.open_gate(&hold, step)?;
         if self.talking().is_empty() {
@@ -144,7 +144,8 @@ impl ExecutionCtx {
         }))
     }
 
-    /// An agent finished working for the human: the gate that waits starts again from there.
+    /// An agent finished working for the human: the gate that waits starts again from there. The
+    /// caller settled the code of the points.
     pub fn reopen_gate(&self) -> Result<(), EngineError> {
         self.wake_gate(&self.hold_gate())
     }

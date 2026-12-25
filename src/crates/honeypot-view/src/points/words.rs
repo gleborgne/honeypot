@@ -3,7 +3,9 @@
 use honeypot_client::board::BoardTask;
 use honeypot_client::description::referenced_files;
 use honeypot_core::Actor;
-use honeypot_core::projection::{PointRound, PointState, PointView, TaskPoint};
+use honeypot_core::projection::{
+    PointRound, PointState, PointView, TaskPoint, before_points, points_given,
+};
 use honeypot_i18n::{tr, trf, trn};
 
 use crate::board::agent_label;
@@ -55,6 +57,25 @@ pub fn title(text: &str) -> String {
         0 => tr("ui.points.wordless"),
         n => trn("ui.points.picture_only", n),
     }
+}
+
+/// What the human said in a message. One that gives points to an agent names them as the human
+/// knows them, one per line, without what HoneyPot wrote for the agent.
+pub(crate) fn human_words(text: &str) -> String {
+    let (Some(before), Some(points)) = (before_points(text), points_given(text)) else {
+        return text.trim().to_owned();
+    };
+    let points = points.iter();
+    let points = points.map(|(number, words)| match title(words) {
+        // Only pictures: the point has them.
+        words if words == "…" => point_name(*number),
+        words => said(point_name(*number), words),
+    });
+    let mut words: Vec<String> = points.collect();
+    if !before.is_empty() {
+        words.insert(0, format!("{before}\n"));
+    }
+    words.join("\n")
 }
 
 /// A picture of the task that a text shows.

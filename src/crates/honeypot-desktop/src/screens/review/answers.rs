@@ -198,7 +198,7 @@ pub(super) fn on_key(
     if shell.review.is_guided() {
         return match answer {
             Answer::RequestChanges => guided::press_corrections(shell, window, cx),
-            _ => guided::press_approve(shell, window, cx),
+            _ => guided::key_approve(shell, window, cx),
         };
     }
     if matches!(answer, Answer::RequestChanges) {

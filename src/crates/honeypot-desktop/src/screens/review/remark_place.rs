@@ -130,7 +130,7 @@ fn show_line(
         true => of_line,
         false => Anchor { path, lines: None },
     };
-    shell.review.go_to(&anchor, split, cx);
+    shell.review.go_to(&anchor, "", split, cx);
     let view = &mut shell.review.changes;
     let Some(flat) = view.shown().flat_line(&anchor) else {
         return true;

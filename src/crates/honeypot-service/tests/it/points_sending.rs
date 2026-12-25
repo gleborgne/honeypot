@@ -147,6 +147,35 @@ async fn a_message_that_carries_points_follows_them() {
     s.service.shutdown();
 }
 
+/// For a moment the disk refuses the journal of the run: nobody knows whether the agent has the
+/// message, so the point is not given back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_journal_that_cannot_be_read_never_frees_a_point() {
+    let env = Env::new();
+    let (s, lead, first, second) = queued(&env).await;
+    send(&s, &[first]).await;
+    let journal = env.folder_of(&s.run).run_events(&s.run.as_str().into());
+    let aside = journal.with_extension("aside");
+    std::fs::rename(&journal, &aside).unwrap();
+    std::fs::create_dir(&journal).unwrap();
+
+    // Any command looks at what is on its way.
+    let order = json!({ "ids": [second, first] });
+    let (status, error) = at(&s, Method::PUT, "/order", Some(order)).await;
+    assert!(status.is_success(), "{error}");
+    assert_eq!(point(&s, first).await["state"], "sent");
+    let (status, error) = send(&s, &[first]).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["error"]["code"], "stale_points");
+
+    std::fs::remove_dir(&journal).unwrap();
+    std::fs::rename(&aside, &journal).unwrap();
+    lead.end_turn();
+    wait_state(&s, first, "doing").await;
+    assert_eq!(heard(&lead, "Blue button"), 1, "{:?}", lead.prompts());
+    s.service.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_sendings_at_once_give_the_point_once() {
     let env = Env::new();

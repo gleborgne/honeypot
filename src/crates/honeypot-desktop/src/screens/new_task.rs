@@ -435,6 +435,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .min_h_0()
         .gap_2()
         .max_h(window.viewport_size().height * OPTIONS_SHARE)
+        // What scrolls is cut at its edge: room for the ring of the keyboard.
+        .mx(px(-6.))
+        .px(px(6.))
         .overflow_y_scroll()
         .children(trouble.map(Div::flex_none))
         .children(checks.map(Div::flex_none))

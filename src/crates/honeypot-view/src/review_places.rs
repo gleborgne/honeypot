@@ -6,6 +6,9 @@
 use honeypot_client::{DiffData, DiffFile, DiffKind, DiffLine, RepoSince, ReviewBase};
 use honeypot_core::{NoteLines, NoteSide, PlaceLines, PointPlace};
 
+/// How much code a comment quotes.
+pub(crate) const QUOTED_LINES: usize = 40;
+
 /// What a comment is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Anchor {
@@ -157,6 +160,30 @@ impl Changes {
             .iter()
             .position(|line| number(line, version) == Some(lines.end))?;
         Some(start + 1 + at)
+    }
+
+    /// The code of these lines, as a comment on them quotes it.
+    fn code_of(&self, anchor: &Anchor) -> Option<String> {
+        let (_, file) = self.file_of(&anchor.path)?;
+        let Some(lines) = anchor.lines else {
+            return Some(String::new());
+        };
+        let version = self.version_of(file, lines.side)?;
+        let there = |line: &&DiffLine| {
+            number(line, version).is_some_and(|n| (lines.start..=lines.end).contains(&n))
+        };
+        let code: Vec<&str> = (file.lines.iter().filter(there))
+            .map(|line| line.text.as_str())
+            .take(QUOTED_LINES)
+            .collect();
+        Some(code.join("\n"))
+    }
+
+    /// Like [`Changes::flat_line`], for a comment written on this code: the same line number of
+    /// another state of the file is another place.
+    pub fn line_of(&self, anchor: &Anchor, code: &str) -> Option<usize> {
+        let same = || self.code_of(anchor).is_some_and(|there| there == code);
+        self.flat_line(anchor).filter(|_| code.is_empty() || same())
     }
 
     /// Whether these lines are drawn on this flat line and side.
