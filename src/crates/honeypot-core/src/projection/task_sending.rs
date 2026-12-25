@@ -119,6 +119,7 @@ mod tests {
                 replaces: None,
                 place: None,
                 came_from: None,
+                remark: None,
             },
             launch("a"),
         ];

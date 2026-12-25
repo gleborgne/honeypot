@@ -362,7 +362,7 @@ happened after it was opened. Kept in `visit.json`; at the first start the mark 
 | POST | `/tasks/{t}/points/review` | `{request, points?: [id], comment?, seen?, message?, comments?, documents?, draft?, device?}` submits the selected points, those promised to the review, and the global and line comments as one correction request. Without `points`: every point of the run the human wants done again. Without `comment`, the agents read `message` and `comments`. All of it leaves or nothing does. 204; 422 `invalid_points` when there is nothing to correct |
 
 A point: `{id, number, created_at, text, review, submitted, item, state, place?, promised?, rounds?,
-moved_to?, came_from?, undo?}`. `came_from`: the point of the other task it was moved from. `id` is the sequence of the addition in the task journal; the sequence of each edit
+moved_to?, came_from?, remark?, undo?}`. `came_from`: the point of the other task it was moved from. `remark`: `{review, id}`, the remark of a reviewer it was made from. `id` is the sequence of the addition in the task journal; the sequence of each edit
 is another name of it, listed in `item.aliases`, and every route accepts any of them. `number` is the one
 the human reads: it never changes and is never given again. Saving points changes neither the original
 request, the status of the task nor its runs.
@@ -714,7 +714,7 @@ the human. The task routes also exist under `/projects/{p}/tasks/{t}/`.
 | GET | `/tasks/{t}/agent-review` | what can be asked now: `{refused, reviewed, files: {all, last_batch}, reviewer, fallback, cost, models: [{harness, model?, effort?, recommended, cost}]}`. `refused`: the code of the error a `POST` would give, else `null`. `files`: how many files each scope has; `last_batch: null` = not known |
 | POST | `/tasks/{t}/agent-review` | `{model?: {harness, model?, effort?}, scope?: "all"\|"last_batch"}` -> 201 the review. A `model` that cannot work is refused (409 `no_reviewer`), never replaced; without it, the role `reviewer` is used, with its fallback. 409 `agent_working`, `review_running`, `nothing_to_review`, `no_last_batch` |
 | DELETE | `/tasks/{t}/agent-review` | stops it -> the review; 409 `no_review_running` |
-| POST | `/tasks/{t}/agent-review/remarks` | `{ids, action: "fix"\|"keep_as_points"\|"dismiss", reason?}` -> `{review, points, sent, execution}`. All of them, or none: 422 `invalid_remarks`, 409 `remarks_handled` |
+| POST | `/tasks/{t}/agent-review/remarks` | `{ids, action: "fix"\|"keep_as_points"\|"dismiss", reason?}` -> `{review, points, sent, execution}`. All of them, or none: 422 `invalid_remarks`, 409 `remarks_handled`. A remark whose point was already made before a stop keeps it: no second one, and it is sent only if it still waits |
 | GET | `/tasks/{t}/agent-review/cost?harness=&model=` | `{low, high, samples}` in tokens, or `null` |
 | GET | `/projects/{p}/agent-review` | the option at launch: `{on, reviewer, fallback, cost}`; `on` is the last choice made in this project |
 

@@ -8,8 +8,9 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::{Path, State};
 use honeypot_config::ResolvedOrchestration;
-use honeypot_core::agent_review::{AgentReview, Remark, RemarkOutcome};
+use honeypot_core::agent_review::{AgentReview, Remark, RemarkOutcome, RemarkRef};
 use honeypot_core::event::{AgentReviewChange, DecidedRemark};
+use honeypot_core::projection::{PointState, TaskPoint};
 use honeypot_core::{ExecutionId, ProjectId, TaskId, WorkMode};
 use honeypot_engine::WorkspaceMode;
 use honeypot_git::Repo;
@@ -19,8 +20,7 @@ use super::{current, journal};
 use crate::AppState;
 use crate::api::ApiJson;
 use crate::api::executions::{StartBody, launch};
-use crate::api::points::add_one;
-use crate::api::points::{corrections, give_to_lead, locked};
+use crate::api::points::{add_one, can_leave, corrections, give_to_lead, locked, state_of};
 use crate::api::tasks::{TaskPath, unknown_task};
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
@@ -74,7 +74,8 @@ pub struct Decided {
 /// What the lock of the task left to do.
 enum Next {
     Over(Option<Sent>, Option<ExecutionId>),
-    Launch(Box<Again>),
+    /// With these points.
+    Launch(Box<Again>, Vec<u64>),
 }
 
 /// A launch like the one of the work reviewed.
@@ -103,8 +104,8 @@ pub async fn decide(
         let core = &state.core;
         let (sent, execution) = match next {
             Next::Over(sent, execution) => (sent, execution),
-            Next::Launch(again) => {
-                let run = again.launch(core, &task, points.clone()).await?;
+            Next::Launch(again, points) => {
+                let run = again.launch(core, &task, points).await?;
                 (Some(Sent::Launch), Some(run))
             }
         };
@@ -177,10 +178,20 @@ fn apply(
         None
     };
     for remark in remarks {
-        let (text, place) = remark.as_point();
-        let point = add_one(core, task, text, false, place)?;
+        let made_from = RemarkRef {
+            review: review.execution.clone(),
+            id: remark.id,
+        };
+        let point = match already_made(core, task, &made_from) {
+            Some(point) => point,
+            None => {
+                let (text, place) = remark.as_point();
+                add_one(core, task, text, false, place, Some(made_from))?
+            }
+        };
         points.push(point);
-        // One by one: a stop in between leaves no point without its remark.
+        // One by one: a stop in between leaves one point at most without its remark, and the
+        // next decision finds it.
         handled(vec![DecidedRemark {
             id: remark.id,
             outcome: RemarkOutcome::Point { point },
@@ -188,9 +199,30 @@ fn apply(
     }
     let next = match route {
         None => Next::Over(None, None),
-        Some(route) => route.send(core, task, &review, &points)?,
+        Some(route) => {
+            // One made before a stop may have left since.
+            let board = core.board();
+            let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+            let waits = |id: &u64| record.point(*id).is_some_and(|p| can_leave(core, p));
+            let leaving: Vec<u64> = points.iter().copied().filter(waits).collect();
+            match leaving.is_empty() {
+                true => Next::Over(None, None),
+                false => route.send(core, task, &review, &leaving)?,
+            }
+        }
     };
     Ok((points, next))
+}
+
+/// The point of this remark, when the service stopped before it could say so. One the human gave
+/// up since is not brought back.
+fn already_made(core: &Core, task: &TaskId, remark: &RemarkRef) -> Option<u64> {
+    let board = core.board();
+    let mut points = board.tasks.get(task)?.points.iter();
+    let is = |point: &&TaskPoint| {
+        point.remark.as_ref() == Some(remark) && state_of(core, point) != PointState::Dropped
+    };
+    points.find(is).map(|point| point.id)
 }
 
 /// How the points can go to whoever corrects.
@@ -232,9 +264,10 @@ impl Route {
                     return Ok(Next::Over(Some(Sent::Agent), None));
                 }
                 // It left meanwhile.
-                Ok(Next::Launch(Box::new(Again::of(core, &review.reviewed)?)))
+                let again = Again::of(core, &review.reviewed)?;
+                Ok(Next::Launch(Box::new(again), points.to_vec()))
             }
-            Self::Launch(again) => Ok(Next::Launch(again)),
+            Self::Launch(again) => Ok(Next::Launch(again, points.to_vec())),
         }
     }
 }

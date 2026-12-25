@@ -4,6 +4,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::{PointRound, PointUndo, TaskRecord, TaskState};
+use crate::agent_review::RemarkRef;
 use crate::{
     Actor, DocumentRecord, ExecutionId, ItemRecord, ItemSpec, ItemStatus, PointChange,
     PointChanged, PointPlace, PointPromise, PointsPromised, TaskId,
@@ -48,6 +49,9 @@ pub struct TaskPoint {
     /// Its id in the task this one follows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub came_from: Option<u64>,
+    /// The remark of a reviewer it was made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remark: Option<RemarkRef>,
     /// What the human may still undo, latest last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub undo: Vec<PointUndo>,
@@ -84,6 +88,7 @@ impl TaskPoint {
             rounds: Vec::new(),
             moved_to: None,
             came_from: None,
+            remark: None,
             undo: Vec::new(),
         }
     }
@@ -300,6 +305,7 @@ mod tests {
             replaces: None,
             place: None,
             came_from: None,
+            remark: None,
         }
     }
 
@@ -373,6 +379,7 @@ mod tests {
             replaces: Some(id),
             place: None,
             came_from: None,
+            remark: None,
         }
     }
 

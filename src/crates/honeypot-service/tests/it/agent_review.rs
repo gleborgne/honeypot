@@ -3,7 +3,8 @@
 
 use crate::common::puppet::Puppet;
 use crate::common::*;
-use crate::points::{add, id, points};
+use crate::document_answers::again;
+use crate::points::{add, cut, id, points};
 use crate::points_sending::{point, wait_state};
 use crate::review_guide::{Reviewed, reviewed};
 use honeypot_harness::TokenUsage;
@@ -268,6 +269,42 @@ async fn a_remark_kept_waits_and_one_fixed_after_the_end_starts_from_the_work() 
     assert!(lead.prompts().join("\n").contains("Accents"));
     let file = r.env.worktree_of(run).join("src/search.ts");
     assert_eq!(std::fs::read_to_string(file).unwrap().trim(), "find");
+}
+
+/// The service stops between the point and what says the remark became one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_remark_cut_after_its_point_makes_no_second_one() {
+    let r = reviewed(&[]).await;
+    r.is_ready().await;
+    let (_, reviewer) = r.asks(json!({})).await;
+    answers(&reviewer, 10_000).await;
+    let review = r.ends("done").await;
+    let ids = [remark(&review, "Accents"), remark(&review, "A name")];
+    let keep = json!({ "ids": [ids[0]], "action": "keep_as_points" });
+    let (_, kept) = r.decides(keep).await;
+    let kept = kept["points"][0].as_u64().unwrap();
+    let Reviewed { env, mut s, .. } = r;
+    s.service.crash();
+    cut(&env.task_folder(&s.task).events(), |event| {
+        event.to_string().contains("\"handled\"")
+    });
+
+    s.service = again(&env, &s.puppets);
+    let task = format!("/tasks/{}", s.task);
+    let handled = s.service.get(&task).await["agent_review"]["handled"].clone();
+    assert_eq!(handled, json!([]));
+    // Its words changed meanwhile: it is still the point of this remark.
+    add(&s.service, &s.task, "Accents, everywhere", Some(kept)).await;
+    let fix = json!({ "ids": ids, "action": "fix" });
+    let path = format!("{task}/agent-review/remarks");
+    let (status, decided) = s.service.call(Method::POST, &path, Some(fix)).await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    assert_eq!(decided["points"][0], kept, "{decided}");
+    assert_eq!(decided["sent"], "review");
+    assert_eq!(points(&s.service, &s.task).await.len(), 2);
+    let outcome = &decided["review"]["handled"][0]["outcome"];
+    assert_eq!(*outcome, json!({ "kind": "point", "point": kept }));
+    s.service.shutdown();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

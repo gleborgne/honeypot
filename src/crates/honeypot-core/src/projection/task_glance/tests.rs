@@ -125,6 +125,7 @@ fn point(text: &str) -> TaskEvent {
         replaces: None,
         place: None,
         came_from: None,
+        remark: None,
     }
 }
 

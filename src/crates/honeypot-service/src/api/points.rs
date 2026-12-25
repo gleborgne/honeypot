@@ -18,6 +18,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
+use honeypot_core::agent_review::RemarkRef;
 use honeypot_core::projection::{
     PointState, PointView, TaskPoint, TaskRecord, point_state, points_for_agent,
 };
@@ -146,7 +147,7 @@ pub async fn add(
                 let review = Some(body.review);
                 commands::edit(core, task, record, id, body.text, review, body.place)?
             }
-            None => add_one(core, task, body.text, body.review, body.place)?,
+            None => add_one(core, task, body.text, body.review, body.place, None)?,
         };
         view(core, task, id)
     });
@@ -161,6 +162,7 @@ pub(super) fn add_one(
     text: String,
     review: bool,
     place: Option<PointPlace>,
+    remark: Option<RemarkRef>,
 ) -> ApiResult<u64> {
     let board = core.board();
     let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
@@ -179,6 +181,7 @@ pub(super) fn add_one(
         replaces: None,
         place: placed(place)?,
         came_from: None,
+        remark,
     };
     Ok(core.append_task(task, added)?.seq)
 }
@@ -277,6 +280,7 @@ mod tests {
             replaces: None,
             place: None,
             came_from: None,
+            remark: None,
         };
         let status = |item: &str, status| TaskEvent::ItemUpdated {
             document: TASK_POINTS.into(),

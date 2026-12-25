@@ -129,6 +129,7 @@ pub(super) fn edit(
         replaces: Some(point.id),
         place,
         came_from: None,
+        remark: None,
     };
     core.append_task(task, edited)?;
     Ok(point.id)
