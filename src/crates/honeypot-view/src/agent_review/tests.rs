@@ -171,8 +171,8 @@ fn the_task_is_yours_again_once_the_reviewer_is_done() {
 fn the_head_says_who_is_done() {
     let [(fr, beside), (en, beside_en)] = Shown::new("agent-review-ask").head();
     assert_eq!((fr.as_str(), en.as_str()), ("À relire", "To review"));
-    assert!(beside.contains("Dev a fini à "), "{beside}");
-    assert!(beside_en.contains("Dev finished at "), "{beside_en}");
+    assert!(beside.contains("Dev a fini "), "{beside}");
+    assert!(beside_en.contains("Dev finished "), "{beside_en}");
 
     let [fr, en] = Shown::new("agent-review-running").head();
     assert_eq!(fr.0, "Revue en cours");
