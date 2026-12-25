@@ -1,5 +1,7 @@
 //! What waits for the human, and the answers sent back.
 
+/// What shows that an agent goes in circles, and one of its tries, as the service sends them.
+pub use honeypot_core::{CirclesCause, StallAttempt};
 use honeypot_core::{ExecutionId, ProjectId, RequestId, StepId, TaskId};
 use jiff::Timestamp;
 
@@ -68,6 +70,8 @@ pub enum StallRule {
     RepeatedError,
     /// A loop starts its last allowed turn without an `approved` verdict.
     LoopNearMax,
+    /// An agent works and gets nowhere: the same check fails, the same file is written again…
+    GoesInCircles,
 }
 
 /// What the rule saw; only the keys of the rule are set.
@@ -80,6 +84,12 @@ pub struct StallDetails {
     pub error: Option<String>,
     pub iteration: Option<u32>,
     pub max_iterations: Option<u32>,
+    /// `GoesInCircles`: what shows it. `None` for a cause a newer service invented.
+    pub cause: Option<CirclesCause>,
+    /// `GoesInCircles`: the last tries, oldest first. `count` says how many there were.
+    pub attempts: Vec<StallAttempt>,
+    /// `GoesInCircles`: the check or the file.
+    pub subject: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

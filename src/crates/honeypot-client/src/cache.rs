@@ -50,6 +50,7 @@ pub(super) enum Key {
     LaunchPreview(LaunchQuestion),
     TaskAttachments(ProjectId, TaskId),
     Board,
+    Visit,
     BoardTask(TaskId),
     Thread(TaskId),
     TaskAgents(TaskId),
@@ -90,6 +91,7 @@ pub(super) enum Value {
     LaunchPreview(Box<LaunchPreview>),
     TaskAttachments(Vec<TaskAttachment>),
     Board(Vec<board::BoardTask>),
+    Visit(Option<honeypot_core::Visit>),
     BoardTask(Box<board::BoardTask>),
     Thread(Box<board::TaskThread>),
     TaskAgents(Vec<board::RunAgents>),
@@ -141,6 +143,7 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
             Value::TaskAttachments(client.task_attachments(project, task)?)
         }
         Key::Board => Value::Board(client.board()?),
+        Key::Visit => Value::Visit(client.visit()?),
         Key::BoardTask(task) => Value::BoardTask(Box::new(client.board_task(task)?)),
         Key::Thread(task) => Value::Thread(Box::new(client.thread(task)?)),
         Key::TaskAgents(task) => Value::TaskAgents(client.task_agents(task)?),
@@ -290,6 +293,18 @@ impl CachedClient {
         if result.is_ok() {
             self.shared.invalidate();
             self.shared.broadcast(ServiceEvent::Changed);
+        }
+        result
+    }
+
+    /// A write that changed one value only: the rest of the snapshot stays fresh.
+    pub(super) fn wrote_only<T>(&self, key: Key, result: ClientResult<T>) -> ClientResult<T> {
+        if result.is_ok() {
+            let mut state = self.shared.state();
+            if state.queued.insert(key.clone()) {
+                state.queue.push_back(key);
+                self.shared.work.notify_one();
+            }
         }
         result
     }
@@ -449,7 +464,9 @@ fn work(shared: &Shared, client: &dyn ServiceClient) {
                 value,
                 Err(ClientError::Unavailable(_) | ClientError::Unauthorized)
             );
-            if shared.keeps && silent {
+            // The last visit known says what is new, with or without the service.
+            let keeps = shared.keeps || key == Key::Visit;
+            if keeps && silent {
                 if let Some(old) = state.entries.get_mut(&key) {
                     old.fetched = Instant::now();
                     old.generation = generation;

@@ -1,0 +1,294 @@
+//! Around the sentence: the chips, the preview, the head of the task, the service that is cut.
+
+use honeypot_core::ExecutionStatus;
+use honeypot_core::projection::{Activity, FactKind, NextPoint, PlanKind, WaitReason};
+use jiff::SignedDuration;
+
+use super::sample::*;
+use super::*;
+
+fn chip_texts(one: &One) -> [Vec<String>; 2] {
+    one.both(|row, scene| {
+        let said = sentence(row, scene).kind;
+        let chips = chips(row, scene, said);
+        chips.into_iter().map(|c| c.text).collect()
+    })
+}
+
+/// Two agents at work, a question, points, a plan of each.
+fn busy() -> One {
+    let mut one = One::running().asks(question("Garder l'ancien raccourci ?"));
+    let glance = one.glance();
+    glance.agents.push(agent("lot-2", "Lot 2"));
+    glance.said = Some(said("Le menu arrive.", 1));
+    glance.action = Some(action("Edit", Activity::Editing, "src/menu.tsx", 2));
+    glance.agents[0].action = glance.action.clone();
+    (glance.points.todo, glance.points.to_check) = (4, 1);
+    glance.points.next = vec![
+        NextPoint {
+            id: 7,
+            number: 13,
+            text: "Le contraste".into(),
+        },
+        NextPoint {
+            id: 9,
+            number: 15,
+            text: "Les pages :".into(),
+        },
+    ];
+    glance.files = Some(files(9, true));
+    glance.plans = vec![plan(PlanKind::Plan, 1, 3), plan(PlanKind::Audit, 4, 9)];
+    glance.plans[0].current = Some("Lecteur d'écran".into());
+    one
+}
+
+#[test]
+fn the_chips_start_with_what_asks_for_something() {
+    let [fr, en] = chip_texts(&busy());
+    assert_eq!(
+        fr,
+        [
+            "1 à décider",
+            "4 points à faire",
+            "1 point à vérifier",
+            "Modifie menu.tsx, 2 min",
+            "9 fichiers",
+            "2 au travail",
+            "Audit : 4 traités sur 9",
+        ]
+    );
+    assert_eq!(
+        en,
+        [
+            "1 to decide",
+            "4 points to do",
+            "1 point to review",
+            "Changes menu.tsx, 2 min",
+            "9 files",
+            "2 at work",
+            "Audit: 4 of 9 handled",
+        ]
+    );
+}
+
+#[test]
+fn no_chip_repeats_the_sentence() {
+    let mut one = busy();
+    one.glance().said = None;
+    assert_eq!(one.say().kind, SayKind::Action);
+    let [fr, _] = chip_texts(&one);
+    assert!(!fr.iter().any(|c| c.starts_with("Modifie")), "{fr:?}");
+    let mut left = busy();
+    left.inbox.clear();
+    let left = left.idle(ExecutionStatus::Interrupted);
+    assert_eq!(left.say().kind, SayKind::Wait);
+    let [fr, _] = chip_texts(&left);
+    assert_eq!(fr[0], "1 point à vérifier");
+}
+
+#[test]
+fn files_not_counted_with_git_are_at_least() {
+    let text = |count, exact| {
+        let mut one = One::running();
+        one.glance().plans = vec![plan(PlanKind::Plan, 1, 3)];
+        one.glance().files = Some(files(count, exact));
+        let [fr, en] = chip_texts(&one);
+        (fr.first().cloned(), en.first().cloned())
+    };
+    let some = |fr: &str, en: &str| (Some(fr.to_owned()), Some(en.to_owned()));
+    assert_eq!(text(1, true), some("1 fichier", "1 file"));
+    assert_eq!(
+        text(6, false),
+        some("Au moins 6 fichiers", "At least 6 files")
+    );
+    assert_eq!(
+        text(0, true),
+        some("Aucun fichier modifié", "No file changed")
+    );
+    // Nothing written as far as the agents say: that proves nothing.
+    assert_eq!(text(0, false), (None, None));
+}
+
+#[test]
+fn a_finished_task_shows_its_result() {
+    let mut one = One::running().idle(ExecutionStatus::Succeeded);
+    one.glance().files = Some(files(5, true));
+    one.glance().tests = Some(passed(1, 3));
+    let [fr, en] = chip_texts(&one);
+    assert_eq!(fr, ["5 fichiers", "1 test réussi"]);
+    assert_eq!(en, ["5 files", "1 test passed"]);
+    one.glance().tests.as_mut().unwrap().changes_since = 1;
+    assert_eq!(chip_texts(&one)[0], ["5 fichiers"]);
+}
+
+#[test]
+fn the_preview_tells_each_agent_the_points_and_the_facts() {
+    let mut one = busy();
+    let glance = one.glance();
+    glance
+        .agents
+        .insert(0, waits("chief", "Chef", WaitReason::Children));
+    glance.agents[0].wait_for = vec!["dev".into(), "lot-2".into()];
+    glance
+        .agents
+        .push(waits("lot-3", "Lot 3", WaitReason::Human));
+    glance.more_agents = 3;
+    glance.tests = Some(passed(212, 24));
+    glance.tests.as_mut().unwrap().changes_since = 3;
+    glance.facts = vec![
+        fact(FactKind::TestsPassed { count: Some(212) }, 24),
+        fact(
+            FactKind::DocumentPublished {
+                name: "summary".into(),
+                title: "Résumé".into(),
+            },
+            40,
+        ),
+        fact(FactKind::Unknown, 50),
+        fact(
+            FactKind::StepDone {
+                text: "Lire".into(),
+            },
+            24 * 60,
+        ),
+    ];
+    let [fr, en] = one.both(preview);
+    let agents = |p: &Preview| p.agents.iter().map(|a| a.text.clone()).collect::<Vec<_>>();
+    assert_eq!(
+        agents(&fr),
+        [
+            "Chef attend Dev et Lot 2",
+            "Dev modifie menu.tsx",
+            "Lot 2 travaille",
+            "Lot 3 attend ta réponse"
+        ]
+    );
+    assert_eq!(
+        agents(&en),
+        [
+            "Chef waits for Dev and Lot 2",
+            "Dev changes menu.tsx",
+            "Lot 2 works",
+            "Lot 3 waits for your answer"
+        ]
+    );
+    let working: Vec<bool> = fr.agents.iter().map(|a| a.working).collect();
+    assert_eq!(working, [false, true, true, false]);
+    assert_eq!(fr.agents[1].since.as_deref(), Some("2 min"));
+    assert!(fr.more_agents.is_some());
+
+    assert_eq!(fr.current.as_deref(), Some("En cours : Lecteur d'écran"));
+    assert_eq!(
+        fr.to_decide.as_deref(),
+        Some("À décider : Garder l'ancien raccourci ?")
+    );
+    assert_eq!(
+        fr.points.as_deref(),
+        Some("Points à faire : 13. Le contraste. 15. Les pages. et 2 autres")
+    );
+    assert_eq!(
+        fr.quote, None,
+        "the sentence is already the words of the agent"
+    );
+
+    let facts = |p: &Preview| p.facts.iter().map(|f| f.text.clone()).collect::<Vec<_>>();
+    assert_eq!(
+        facts(&fr),
+        [
+            "212 tests réussis, 3 modifications depuis",
+            "Résumé",
+            "Lire"
+        ]
+    );
+    assert_eq!(
+        facts(&en),
+        ["212 tests passed, 3 changes since", "Résumé", "Lire"]
+    );
+    assert_eq!(
+        (fr.facts[0].when.as_str(), en.facts[0].when.as_str()),
+        ("11 h 36", "11:36")
+    );
+    assert_eq!(fr.facts[1].document.as_deref(), Some("summary"));
+    assert!(fr.facts[2].when.starts_with("hier"), "{}", fr.facts[2].when);
+}
+
+#[test]
+fn the_words_of_an_agent_for_its_command_stay_its_own() {
+    let mut one = busy();
+    let action = one.glance().agents[0].action.as_mut().unwrap();
+    action.purpose = Some("Compter les écrans".into());
+    let [fr, en] = one.both(|row, scene| preview(row, scene).agents[0].text.clone());
+    assert_eq!(
+        [fr, en],
+        ["Dev : Compter les écrans", "Dev: Compter les écrans"]
+    );
+}
+
+#[test]
+fn the_title_of_a_request_says_whether_it_stops_the_work() {
+    let head = |one: &One| one.both(|row, _| request_head(row).unwrap());
+    let [fr, en] = head(&busy());
+    assert_eq!((fr.title.as_str(), fr.mood), ("À décider", Mood::Plain));
+    assert_eq!(fr.detail, "Ne bloque pas le travail");
+    assert_eq!(en.detail, "Does not hold up the work");
+    let mut held = busy();
+    held.glance().agents.clear();
+    held.task.agents = 0;
+    let [fr, en] = head(&held);
+    assert_eq!((fr.title.as_str(), fr.mood), ("À toi", Mood::Yours));
+    assert_eq!(fr.detail, "Rien n'avance sans ta réponse");
+    assert_eq!(
+        (en.title.as_str(), en.detail.as_str()),
+        ("Your turn", "Nothing moves without your answer")
+    );
+    assert_eq!(One::running().on(|row, _| request_head(row)), None);
+}
+
+#[test]
+fn beside_the_count_where_the_task_stands() {
+    let standing = |one: &One| one.both(|row, scene| standing(row, scene).unwrap_or_default());
+    assert_eq!(
+        standing(&busy()),
+        ["Lecteur d'écran en cours", "Lecteur d'écran in progress"]
+    );
+    let mut stopped = One::running().idle(ExecutionStatus::Interrupted);
+    stopped.task.updated_at = ago(24 * 60);
+    assert_eq!(
+        standing(&stopped),
+        ["arrêtée hier à 12 h 00", "stopped yesterday at 12:00"]
+    );
+    let over = One::running().idle(ExecutionStatus::Succeeded);
+    assert_eq!(standing(&over), ["Finie", "Finished"]);
+    assert_eq!(standing(&One::running()), ["", ""]);
+}
+
+#[test]
+fn a_cut_service_keeps_the_last_state_and_its_hour() {
+    let one = busy();
+    let known = KnownState { at: one.now };
+    let later = one.now + SignedDuration::from_mins(90);
+    let bands = both(|| known.band(later));
+    assert_eq!(
+        bands,
+        [
+            "HoneyPot ne répond plus. Tu vois le dernier état connu, à 12 h 00.",
+            "HoneyPot no longer answers. You see the last known state, at 12:00."
+        ]
+    );
+    assert_eq!(both(|| known.hour(later)), ["à 12 h 00", "at 12:00"]);
+    // The scene keeps the hour of that state: "1 min ago" does not grow into a lie.
+    let who = one.both(|row, scene| {
+        assert_eq!(scene.now, known.at);
+        sentence(row, scene).quoted.unwrap().words
+    });
+    assert_eq!(who, ["Dev, il y a 1 min", "Dev, 1 min ago"]);
+    for text in both(|| {
+        [
+            KnownState::hint(),
+            KnownState::short(),
+            KnownState::refused(),
+        ]
+    }) {
+        assert!(text.iter().all(|t| !t.starts_with("ui.")), "{text:?}");
+    }
+}

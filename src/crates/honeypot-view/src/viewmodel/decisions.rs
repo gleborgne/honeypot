@@ -2,7 +2,7 @@
 
 use honeypot_client::*;
 
-use super::quick_review;
+use super::{circles_reason_with, quick_review};
 
 /// Longest error excerpt in the one-line reason of a stuck-task alert.
 const STALL_ERROR_CHARS: usize = 100;
@@ -18,7 +18,7 @@ fn error_excerpt(error: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-type TranslateFn<'a> = dyn Fn(&str, &[(&str, String)]) -> String + 'a;
+pub(super) type TranslateFn<'a> = dyn Fn(&str, &[(&str, String)]) -> String + 'a;
 
 /// The one sentence of a stall alert, in the language `translate` speaks. A detail the service
 /// did not send falls back to a sentence without it.
@@ -63,6 +63,10 @@ pub fn stall_sentence_with(
             ),
             _ => translate("ui.stall.loop_near_max_plain", &[]),
         },
+        StallRule::GoesInCircles => {
+            let reason = circles_reason_with(translate, details, true);
+            translate("ui.stall.circles", &[("reason", reason)])
+        }
     }
 }
 

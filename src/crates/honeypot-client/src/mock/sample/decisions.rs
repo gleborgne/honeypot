@@ -288,9 +288,43 @@ pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
                 ..StallDetails::default()
             },
         ),
+        stuck(
+            "alert-azure-circles",
+            "t-azure",
+            "Import des tickets Azure DevOps",
+            "honeypot",
+            "implementation",
+            Some("dev-1"),
+            3,
+            StallRule::GoesInCircles,
+            StallDetails {
+                count: Some(4),
+                cause: Some(CirclesCause::SameCheck),
+                subject: Some("lit un ticket sans titre".into()),
+                attempts: azure_attempts(),
+                ..StallDetails::default()
+            },
+        ),
     ];
     alerts.append(&mut decisions);
     alerts
+}
+
+/// The four tries of the agent that goes in circles, oldest first: the first one changed nothing.
+fn azure_attempts() -> Vec<StallAttempt> {
+    [
+        (29, &[][..]),
+        (20, &["src/ticket.rs", "tests/ticket.rs"]),
+        (11, &["src/ticket.rs"]),
+        (3, &["src/ticket.rs"]),
+    ]
+    .into_iter()
+    .map(|(minutes, files)| StallAttempt {
+        at: mock_ago(minutes * 60),
+        text: "expected field `fields.System.Title`".into(),
+        files: files.iter().map(|f| (*f).to_owned()).collect(),
+    })
+    .collect()
 }
 
 /// The reviewer agent of the demo found a blocker in the dark theme.
