@@ -707,3 +707,49 @@ async fn a_pull_request_is_written_from_the_logbook() {
     assert!(body.contains("14 pages changed."), "{body}");
     s.service.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pull_request_is_kept_by_language_and_written_again_when_asked() {
+    let env = Env::new();
+    let s = start(&env, true).await;
+    let path = s.path("pull-request-text");
+    s.first_batch().await;
+    let job = s.puppets.wait(JOB, 0).await;
+    job.answers(&note("14 pages changed."));
+    s.noted(0).await;
+    let answer = |title: &str| {
+        json!({ "title": title, "changes": ["14 pages changed."], "left": [] }).to_string()
+    };
+    let french = json!({ "language": "fr" });
+    let english = json!({ "language": "en", "again": false });
+    let (_, text) = s.asks(1, &path, french.clone(), &answer("Un cache")).await;
+    assert_eq!(text["title"], "Un cache", "{text}");
+    let (_, text) = s.asks(2, &path, english.clone(), &answer("A cache")).await;
+    assert_eq!(text["title"], "A cache", "{text}");
+    let kept = async |body: &Value| s.service.post(&path, body.clone()).await["title"].clone();
+    assert_eq!(kept(&french).await, "Un cache");
+    assert_eq!(s.puppets.count(JOB), 3);
+
+    // Again: a new job, whose text takes the place of the first in its language only.
+    let again = json!({ "language": "fr", "again": true });
+    let (status, text) = s
+        .asks(3, &path, again.clone(), &answer("Le cache des pages"))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(kept(&french).await, "Le cache des pages");
+    assert_eq!(kept(&english).await, "A cache");
+
+    // An answer that cannot be used, then no budget: the text already there stays.
+    let (status, error) = s.asks(4, &path, again.clone(), "Sorry.").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["error"]["reason"], "unusable_answer", "{error}");
+    assert_eq!(kept(&french).await, "Le cache des pages");
+    s.no_budget().await;
+    s.unavailable(&path, again, "budget").await;
+    assert_eq!(kept(&french).await, "Le cache des pages");
+    assert_eq!(s.puppets.count(JOB), 5);
+    let other = json!({ "language": "xx" });
+    let (status, _) = s.service.call(Method::POST, &path, Some(other)).await;
+    assert!(status.is_client_error(), "{status}");
+    s.service.shutdown();
+}

@@ -43,7 +43,6 @@ pub(super) enum Step {
 pub(super) enum Part {
     StepsDone,
     StepsToDo,
-    PointsDone,
     Notes,
     Criteria,
 }

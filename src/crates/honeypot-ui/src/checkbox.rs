@@ -12,6 +12,17 @@ pub fn checkbox(
     on: bool,
 ) -> Stateful<Div> {
     let label = label.into();
+    base(id.into(), label.clone(), on)
+        .px_1()
+        .child(div().min_w_0().child(label))
+}
+
+/// Alone at the head of a row that already says what it is about. The caller adds `.on_click(..)`.
+pub fn tick(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+    base(id.into(), label.into(), on)
+}
+
+fn base(id: ElementId, label: SharedString, on: bool) -> Stateful<Div> {
     let (edge, fill) = if on {
         (theme::TEXT, theme::TEXT)
     } else {
@@ -35,14 +46,12 @@ pub fn checkbox(
             .flex()
             .items_center()
             .gap_2()
-            .px_1()
             .py(px(3.))
             .rounded(theme::radius_small())
             .cursor_pointer()
             .role(Role::CheckBox)
-            .aria_label(label.clone())
+            .aria_label(label)
             .aria_toggled(if on { Toggled::True } else { Toggled::False }),
     )
     .child(square)
-    .child(div().min_w_0().child(label))
 }

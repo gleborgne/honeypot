@@ -1,0 +1,461 @@
+//! A point noted from anywhere: what the human had selected is already its place. Enter keeps it,
+//! no agent starts.
+
+use std::sync::Arc;
+
+use gpui_kit::*;
+use honeypot_core::{PointPlace, TaskId};
+
+use super::field::{self, Act, Field, Hold};
+use super::notice::{Told, tell};
+use super::pick::{self, Pick};
+use super::{places, row};
+use crate::app::Shell;
+use crate::prefs;
+use crate::screens::close_task::project_of;
+use crate::screens::description::{self, Incoming};
+use honeypot_ui::components::*;
+use honeypot_ui::layers::{self, Shade};
+use honeypot_ui::layout::viewport_width;
+use honeypot_ui::theme::{self, c};
+use honeypot_ui::view_switch;
+use honeypot_view::points::{self as model, For, NoteForm, Noting, PointDraft};
+
+const WIDTH: f32 = 500.;
+const LARGE: f32 = 700.;
+/// From the edges of the window.
+const MARGIN: f32 = 16.;
+
+pub struct Note {
+    task: Option<TaskId>,
+    place: Option<PointPlace>,
+    keep: For,
+    field: Field,
+    /// Where the mouse was: the card opens beside what was selected.
+    at: Option<Point<Pixels>>,
+    large: bool,
+    /// The task is being chosen.
+    pub(super) pick: Option<Pick>,
+}
+
+fn new_field(
+    text: &str,
+    placeholder: &str,
+    large: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Field {
+    let lines = if large { (10, 24) } else { (3, 10) };
+    let save: Act = save;
+    Field::new(text, placeholder, lines, save, window, cx)
+}
+
+/// Opens it with what is selected on the page on screen.
+pub fn note_here(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let (task, place) = places::here(shell, window, cx);
+    note_at(shell, task, place, window, cx);
+    crate::screens::thread::leave_passage(shell, cx);
+}
+
+/// Opens it for this task and this place. The one entry of every "Add a point".
+pub fn note_at(
+    shell: &mut Shell,
+    task: Option<TaskId>,
+    place: Option<PointPlace>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    if shell.points.busy
+        || shell.points.note.is_some()
+        || shell.startup.ready
+        || shell.new_task.is_open()
+    {
+        return;
+    }
+    shell.shortcuts.cancel();
+    let open = |id: &TaskId| {
+        let task = shell.store.board_task(id);
+        task.is_some_and(|task| task.closed_at.is_none())
+    };
+    let task = task.filter(open);
+    // The place is on another task than the one that will be chosen.
+    let place = place.filter(|_| task.is_some());
+    let keep = if prefs::note_private() {
+        For::Me
+    } else {
+        For::Task
+    };
+    let words = model::note_form(&PointDraft::default(), None);
+    let field = new_field("", &words.placeholder, false, window, cx);
+    let at = place.as_ref().map(|_| window.mouse_position());
+    let pick = task.is_none().then(|| pick::open(window, cx));
+    if pick.is_none() {
+        field.focus(window, cx);
+    }
+    shell.points.note = Some(Note {
+        task,
+        place,
+        keep,
+        field,
+        at,
+        large: false,
+        pick,
+    });
+    cx.notify();
+}
+
+/// The task was chosen.
+pub(super) fn into(shell: &mut Shell, task: TaskId, window: &mut Window, cx: &mut Context<Shell>) {
+    if let Some(note) = shell.points.note.as_mut() {
+        // What was selected belongs to the page of the first task.
+        if note.task.as_ref() != Some(&task) {
+            note.place = None;
+        }
+        note.task = Some(task);
+        note.pick = None;
+        note.field.focus(window, cx);
+        cx.notify();
+    }
+}
+
+/// Leaves the list of the tasks for the note, when one is already chosen.
+pub(super) fn back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> bool {
+    let Some(note) = shell.points.note.as_mut() else {
+        return false;
+    };
+    let back = note.task.is_some() && note.pick.take().is_some();
+    if back {
+        note.field.focus(window, cx);
+        cx.notify();
+    }
+    back
+}
+
+fn receive(shell: &mut Shell, files: Vec<Incoming>, _: &mut Window, cx: &mut Context<Shell>) {
+    if let Some(note) = shell.points.note.as_mut() {
+        note.field.receive(files);
+        cx.notify();
+    }
+}
+
+fn find(shell: &mut Shell) -> Option<&mut Field> {
+    shell.points.note.as_mut().map(|note| &mut note.field)
+}
+
+fn draft(note: &Note, cx: &App) -> PointDraft {
+    PointDraft {
+        text: note.field.written(cx).text,
+        place: note.place.clone(),
+        keep: note.keep,
+    }
+}
+
+fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    if shell.points.busy {
+        return;
+    }
+    let Some(note) = &shell.points.note else {
+        return;
+    };
+    let card = note.task.as_ref().and_then(|id| shell.store.board_task(id));
+    let ready = draft(note, cx).ready(card);
+    let written = note.field.written(cx);
+    let (noting, card) = match (ready, card) {
+        (Ok(noting), Some(card)) => (noting, card),
+        (Err(why), _) => {
+            if let Some(note) = shell.points.note.as_mut() {
+                note.field.error = Some(why.into());
+            }
+            cx.notify();
+            return;
+        }
+        (Ok(_), None) => return,
+    };
+    let (task, project) = (card.id.clone(), project_of(card));
+    let of = task.clone();
+    shell.points.busy = true;
+    description::spawn_on(
+        Arc::clone(&shell.store.at(&task).client),
+        window,
+        cx,
+        move |client| {
+            field::store(client, (&project, &of), written, |text| match noting {
+                Noting::Shared(mut point) => {
+                    point.text = text.to_owned();
+                    client.new_point(&of, &point).map(|p| model::noted(&p))
+                }
+                Noting::Private { place, .. } => client
+                    .add_private_point(&of, text, place.as_ref())
+                    .map(|p| model::noted_private(&p)),
+            })
+        },
+        move |shell, result, window, cx| {
+            shell.points.busy = false;
+            match result {
+                Ok(done) => {
+                    shell.points.note = None;
+                    shell.points.last = Some(task.clone());
+                    tell(shell, Told::new(&task, done), window, cx);
+                }
+                Err(error) => {
+                    if let Some(note) = shell.points.note.as_mut() {
+                        note.field.error = Some(error);
+                    }
+                }
+            }
+            cx.notify();
+        },
+    );
+    cx.notify();
+}
+
+/// The same words in a field of the other height.
+fn resize(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(note) = shell.points.note.as_mut() else {
+        return;
+    };
+    note.large = !note.large;
+    let lines = if note.large { (10, 24) } else { (3, 10) };
+    note.field.input.update(cx, |input, cx| {
+        input.set_auto_grow(lines.0, lines.1, cx);
+    });
+    note.field.focus(window, cx);
+    cx.notify();
+}
+
+pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let note = shell.points.note.as_ref()?;
+    let card = note.task.as_ref().and_then(|id| shell.store.board_task(id));
+    let form = model::note_form(&draft(note, cx), card);
+    let wanted = if note.large { LARGE } else { WIDTH };
+    let panel = div()
+        .id("point-note")
+        .occlude()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .w(px(wanted.min(viewport_width(window) - 2. * MARGIN)))
+        .px_4()
+        .py(px(14.))
+        .rounded(theme::radius_section())
+        .border_1()
+        .border_color(c(theme::BORDER))
+        .bg(c(theme::SURFACE))
+        .shadow(theme::shadow_floating())
+        .child(head(&form, note, cx));
+    let panel = if let Some(pick) = &note.pick {
+        panel.child(pick::render(shell, pick, cx))
+    } else {
+        let label = form.placeholder.clone();
+        let place = card.map(|card| (project_of(card), card.id.clone()));
+        let place = place.as_ref().map(|(project, task)| (project, task));
+        let hold = Hold { receive, find };
+        let field = (note.field).view(shell, &label, place, &form.picture, hold, cx);
+        panel
+            .child(field)
+            .child(tools(&form, note, cx))
+            .child(foot(shell, &form, note, cx))
+    };
+    let at = note.at;
+    Some(layers::over(
+        "point-note-layer",
+        Shade::None,
+        move |layer| {
+            let layer = layer.on_click(cx.listener(|shell, _, _, cx| {
+                // A click beside does not lose what is written.
+                let empty = |note: &Note| note.field.is_empty(cx);
+                if shell.points.note.as_ref().is_some_and(empty) {
+                    shell.points.close();
+                    cx.notify();
+                }
+            }));
+            match at {
+                Some(at) => layer.child(
+                    anchored()
+                        .position(at + point(px(0.), px(14.)))
+                        .snap_to_window_with_margin(px(MARGIN))
+                        .child(panel),
+                ),
+                None => layer
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .pt(px(110.))
+                    .child(panel),
+            }
+        },
+    ))
+}
+
+fn head(form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
+    let known = form.task.is_some();
+    let title = if known {
+        &form.title
+    } else {
+        &form.quick_title
+    };
+    let title = div()
+        .flex_none()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(title.clone());
+    let task = (form.task.clone()).map(|task| row::meta(task).flex_initial().min_w_0().truncate());
+    let change = (known && note.pick.is_none()).then(|| {
+        icon_button(
+            "point-task",
+            AppIcon::UnfoldAll,
+            form.change_task.clone(),
+            IconBtnKind::Ghost,
+        )
+        .on_click(cx.listener(|shell, _, window, cx| {
+            let pick = pick::open(window, cx);
+            if let Some(note) = shell.points.note.as_mut() {
+                note.pick = Some(pick);
+            }
+            cx.notify();
+        }))
+    });
+    let close = icon_button(
+        "point-close",
+        AppIcon::Close,
+        form.close.clone(),
+        IconBtnKind::Ghost,
+    )
+    .on_click(cx.listener(|shell, _, _, cx| {
+        shell.points.close();
+        cx.notify();
+    }));
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(title)
+        .children(task)
+        .children(change)
+        .child(div().flex_1())
+        .child(close)
+}
+
+/// Its place, then what adds to the text.
+fn tools(form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
+    let place = form.place.as_ref().map(|place| {
+        div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .min_w_0()
+            .text_size(theme::text_secondary())
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(icon(place.icon, ICON_SMALL))
+            .child(div().min_w_0().truncate().child(place.text.clone()))
+            .child(
+                focusable(
+                    div()
+                        .id("point-place-remove")
+                        .flex_none()
+                        .ml_1()
+                        .cursor_pointer()
+                        .rounded(theme::radius_tiny())
+                        .role(Role::Button)
+                        .aria_label(form.remove_place.clone())
+                        .underline()
+                        .hover(|s| s.text_color(c(theme::TEXT))),
+                )
+                .child(form.remove_place.clone())
+                .on_click(cx.listener(|shell, _, window, cx| {
+                    if let Some(note) = shell.points.note.as_mut() {
+                        note.place = None;
+                        note.field.focus(window, cx);
+                    }
+                    cx.notify();
+                })),
+            )
+    });
+    let larger = icon_button(
+        "point-larger",
+        AppIcon::Longer,
+        form.longer.clone(),
+        IconBtnKind::Ghost,
+    )
+    .on_click(cx.listener(|shell, _, window, cx| resize(shell, window, cx)));
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .children(place)
+        .child(div().flex_1())
+        .child(Field::paperclip(
+            "point-picture",
+            &form.picture,
+            receive,
+            cx,
+        ))
+        .child(note.field.microphone("point-dictate", cx))
+        .child(larger)
+}
+
+fn foot(shell: &Shell, form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
+    let choices: Vec<_> = (form.choices.iter())
+        .map(|(keep, label)| {
+            let sign = match keep {
+                For::Task => AppIcon::Points,
+                For::Me => AppIcon::Private,
+            };
+            (*keep, sign, SharedString::from(label.clone()))
+        })
+        .collect();
+    let choice = view_switch::segmented(
+        "point-keep",
+        form.keep,
+        &choices,
+        cx,
+        |shell, keep, window, cx| {
+            prefs::set_note_private(keep == For::Me);
+            if let Some(note) = shell.points.note.as_mut() {
+                note.keep = keep;
+                note.field.focus(window, cx);
+            }
+            cx.notify();
+        },
+    );
+    let save = button("point-save", form.save.clone(), BtnKind::Primary);
+    let save = if shell.points.busy || note.field.is_empty(cx) {
+        disabled_primary(save)
+    } else {
+        save.on_click(cx.listener(|shell, _, window, cx| self::save(shell, window, cx)))
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(choice)
+                .child(div().flex_1())
+                .child(row::meta(form.save_key.clone()))
+                .child(save),
+        )
+        .child(row::meta(form.foot.clone()).flex_initial())
+}
+
+/// `--screen points-note`: on a line of code.
+pub(super) fn demo(
+    shell: &mut Shell,
+    task: &TaskId,
+    place: PointPlace,
+    text: &str,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    note_at(shell, Some(task.clone()), Some(place), window, cx);
+    if let Some(note) = shell.points.note.as_mut() {
+        note.at = None;
+        let text = text.to_owned();
+        note.field.input.update(cx, |input, cx| {
+            input.set_value(text, window, cx);
+        });
+    }
+}

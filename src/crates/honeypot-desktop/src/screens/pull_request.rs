@@ -16,7 +16,7 @@ use honeypot_client::{ClientError, ServiceClient};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::pull_request::{self, Author, Description, Draft, Known};
+use honeypot_view::pull_request::{self, Author, Description, Draft, Known, Question};
 
 /// Height of what is around the text, for a low window.
 const AROUND: f32 = 300.;
@@ -38,7 +38,7 @@ pub struct PullRequestDialog {
 pub fn open(shell: &mut Shell, task: &TaskId, window: &mut Window, cx: &mut Context<Shell>) {
     if show(shell, task) {
         read_logbook(shell, window, cx);
-        write(shell, window, cx);
+        write(shell, false, window, cx);
     }
     cx.notify();
 }
@@ -86,22 +86,36 @@ fn read_logbook(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>)
     });
 }
 
-/// One call to the concierge.
-fn write(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let Some(dialog) = shell.pull_request.as_mut() else {
+/// Asks for a text in the language of the dialog. `again`: another one than the service keeps.
+fn write(shell: &mut Shell, again: bool, window: &mut Window, cx: &mut Context<Shell>) {
+    if let Some(dialog) = shell.pull_request.as_mut() {
+        let asked = dialog.draft.ask(&dialog.language, again);
+        send(shell, asked, window, cx);
+    }
+}
+
+/// The question that failed, once more.
+fn retry(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    if let Some(dialog) = shell.pull_request.as_mut() {
+        let asked = dialog.draft.retry();
+        send(shell, asked, window, cx);
+    }
+}
+
+fn send(shell: &mut Shell, asked: Question, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(dialog) = shell.pull_request.as_ref() else {
         return;
     };
-    let asked = dialog.draft.ask();
     let task = dialog.task.clone();
-    let sent = task.clone();
+    let (sent, wanted) = (task.clone(), asked.clone());
     description::spawn_on(
         Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
-        move |client| client.pull_request_text(&sent),
+        move |client| client.pull_request_text(&sent, &wanted.language, wanted.again),
         move |shell, text, _, cx| {
             if let Some(dialog) = shell.pull_request.as_mut().filter(|d| d.task == task) {
-                dialog.draft.answer(asked, text.ok());
+                dialog.draft.answer(&asked, text.ok());
                 cx.notify();
             }
         },
@@ -281,7 +295,7 @@ fn language_line(
         if let Some(dialog) = changed {
             dialog.language.clone_from(&code);
             prefs::set_pull_request_language(&dialog.project, &code);
-            write(this, window, cx);
+            write(this, false, window, cx);
         }
         cx.notify();
     }))
@@ -297,7 +311,7 @@ fn author_line(draft: &Draft, cx: &mut Context<Shell>) -> Div {
         Author::Writing => line.child(spinner("pull-request-writing")).child(words),
         Author::Failed => line.child(words).child(
             button("pull-request-retry", tr("ui.pr.retry"), BtnKind::Secondary)
-                .on_click(cx.listener(|this, _, window, cx| write(this, window, cx))),
+                .on_click(cx.listener(|this, _, window, cx| retry(this, window, cx))),
         ),
         Author::Concierge | Author::Kept => line.child(words),
     }
@@ -306,7 +320,7 @@ fn author_line(draft: &Draft, cx: &mut Context<Shell>) -> Div {
 pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let dialog = shell.pull_request.as_ref()?;
     let draft = &dialog.draft;
-    let text = pull_request::describe(&dialog.known, draft.written.as_ref(), &dialog.language);
+    let text = draft.describe(&dialog.known, &dialog.language);
     let copied = text.markdown();
     let (sign, label) = if draft.copied {
         (AppIcon::Check, tr("ui.pr.copied"))
@@ -341,7 +355,7 @@ pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option
                 tr("ui.pr.rewrite"),
                 IconBtnKind::Ghost,
             )
-            .on_click(cx.listener(|this, _, window, cx| write(this, window, cx))),
+            .on_click(cx.listener(|this, _, window, cx| write(this, true, window, cx))),
         )
         .child(
             dialog_close("pull-request-x", true).on_click(cx.listener(|this, _, _, cx| {
@@ -368,7 +382,8 @@ pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option
     Some(modal("pull-request", panel))
 }
 
-/// `--screen pull-request…`: written, while it is being written, and when that failed.
+/// `--screen pull-request…`: written, while it is being written, when that failed, and when writing
+/// it again failed.
 pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
     let task = TaskId::from("t-webhook");
     shell.open_task(&task, window, cx);
@@ -377,11 +392,22 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
     }
     show(shell, &task);
     read_logbook(shell, window, cx);
+    let written = (name == "pull-request-kept")
+        .then(|| shell.pull_request.as_ref().map(|d| d.language.clone()))
+        .flatten()
+        .and_then(|language| {
+            let client = &shell.store.at(&task).client;
+            client.pull_request_text(&task, &language, false).ok()
+        });
     if let Some(dialog) = shell.pull_request.as_mut()
-        && name == "pull-request-failed"
+        && name != "pull-request-writing"
     {
-        let asked = dialog.draft.ask();
-        dialog.draft.answer(asked, None);
+        if written.is_some() {
+            let asked = dialog.draft.ask(&dialog.language, false);
+            dialog.draft.answer(&asked, written);
+        }
+        let asked = dialog.draft.ask(&dialog.language, true);
+        dialog.draft.answer(&asked, None);
     }
     cx.notify();
 }

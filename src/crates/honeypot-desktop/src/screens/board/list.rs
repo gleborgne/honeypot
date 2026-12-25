@@ -1,6 +1,9 @@
 //! The compact list: the same Board with one line for each task, for a day with many of them. Its
 //! filters are never hidden, and the arrows go from line to line. The sections, the counts and the
-//! words of a line come from `honeypot_view::board::list`.
+//! words of a line come from `honeypot_view::board::list`. Only the lines in view are drawn
+//! (`list::in_view`): each frame of a scroll draws the page again.
+
+use std::rc::Rc;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::FluentBuilder;
@@ -18,6 +21,7 @@ use crate::screens::{cut_notice, decision_queue, group_actions, machine_notice, 
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::board::list::in_view::{self, Heights, Piece};
 use honeypot_view::board::list::{self, FilterCount, Line, Part, Section};
 use honeypot_view::board::{self, Board, Filter, Group, Mood, Row, Sign, sign};
 
@@ -89,21 +93,23 @@ fn set_shown(shell: &mut Shell, part: Part, open: bool) {
 }
 
 /// The tasks on screen, in order.
-fn listed(shell: &Shell) -> Vec<TaskId> {
-    let all = task_filter::filtered(shell);
-    let kept = super::narrowed(shell, all.clone());
-    let sections = sections(shell, &all, &kept).into_iter();
-    sections
-        .filter(|section| shows(shell, &kept, section.part))
-        .flat_map(|section| section.rows)
-        .map(|row| row.task.id)
-        .collect()
+fn listed(shell: &Shell, sections: &[Section], kept: &Board) -> Vec<TaskId> {
+    let open = sections.iter();
+    let open = open.filter(|section| shows(shell, kept, section.part));
+    let rows = open.flat_map(|section| &section.rows);
+    rows.map(|row| row.task.id.clone()).collect()
 }
 
 /// Before the list is drawn: one line is always the one Tab reaches, and the keyboard that comes
 /// back from the queue lands on it.
-pub(super) fn prepare(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let listed = listed(shell);
+pub(super) fn prepare(
+    shell: &mut Shell,
+    sections: &[Section],
+    kept: &Board,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let listed = listed(shell, sections, kept);
     if shell.queue.back_focus.is_focused(window)
         && let Some(back) = shell.queue.back_on.take()
     {
@@ -142,7 +148,10 @@ pub(in crate::screens) fn step(
     let state = &shell.board.preview;
     let held = state.card_focus.contains_focused(window, cx);
     let from = state.on_card.clone().filter(|_| held);
-    if let Some(task) = list::step(&listed(shell), from.as_ref(), up) {
+    let all = task_filter::filtered(shell);
+    let kept = super::narrowed(shell, all.clone());
+    let shown = listed(shell, &sections(shell, &all, &kept), &kept);
+    if let Some(task) = list::step(&shown, from.as_ref(), up) {
         choose(shell, task, window, cx);
     }
 }
@@ -220,10 +229,81 @@ fn new_dot() -> Div {
 
 // ---------------------------------------------------------------- table
 
+/// Where the lines were at the last drawing.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Measured {
+    /// The top of the list in the page.
+    top: f32,
+    heading: Option<f32>,
+    line: Option<f32>,
+}
+
+/// Which height a drawn part of the list tells.
+#[derive(Clone, Copy)]
+enum Told {
+    Top,
+    Heading,
+    Line,
+}
+
+/// Laid over a part of the list: keeps its place for the next drawing.
+fn tells(what: Told, shell: &Shell) -> impl IntoElement + use<> {
+    let (measured, scroll) = (Rc::clone(&shell.board.measured), shell.board.scroll.clone());
+    canvas(
+        move |bounds, _, _| {
+            let mut now: Measured = measured.get();
+            let height = Some(f32::from(bounds.size.height));
+            match what {
+                Told::Top => {
+                    now.top = f32::from(bounds.top() - scroll.bounds().top() - scroll.offset().y);
+                }
+                Told::Heading => now.heading = height,
+                Told::Line => now.line = height,
+            }
+            measured.set(now);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// The lines to draw, and the height of the others.
+fn pieces(shell: &Shell, sections: &[Section], open: &[bool]) -> (Vec<Piece>, f32) {
+    let shown = sections.iter().zip(open);
+    let shown: Vec<usize> = shown
+        .map(|(section, open)| if *open { section.rows.len() } else { 0 })
+        .collect();
+    let measured = shell.board.measured.get();
+    let tall = f32::from(shell.board.scroll.bounds().size.height);
+    let Some(line) = measured.line else {
+        return (in_view::all(&shown), 0.);
+    };
+    let top = -f32::from(shell.board.scroll.offset().y) - measured.top;
+    let state = &shell.board.preview;
+    let back = shell.queue.back_on.as_ref();
+    let keeps = |section: usize, line: usize| {
+        let id = Some(&sections[section].rows[line].task.id);
+        [
+            state.on_card.as_ref(),
+            state.hovered.as_ref(),
+            state.floating(),
+            back,
+        ]
+        .contains(&id)
+    };
+    // The first heading alone tells nothing: it has no rule over it.
+    let heading = measured.heading.unwrap_or(line);
+    let heights = Heights { heading, line };
+    let pieces = in_view::pieces(&shown, heights, &(top..top + tall), keeps);
+    (pieces, line)
+}
+
 pub(super) fn table(
     drawn: &Drawn,
     all: &Board,
     kept: &Board,
+    sections: &[Section],
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
@@ -239,30 +319,57 @@ pub(super) fn table(
     if let Some(text) = list::nothing(all, shell.board.filter, &drawn.scene, drawn.visit) {
         return Some(card.child(nothing(text, cx)));
     }
-    let sections = sections(shell, all, kept);
     if sections.is_empty() {
         return None;
     }
     let held = shell.board.preview.card_focus.contains_focused(window, cx);
-    let mut lines: Vec<Stateful<Div>> = Vec::new();
-    for section in &sections {
-        let open = shows(shell, kept, section.part);
-        lines.push(heading(drawn, section, open, cx));
-        if open {
-            let rows = section.rows.iter();
-            lines.extend(rows.map(|row| line(drawn, row, held, cx)));
-        }
-    }
+    let open: Vec<bool> = sections
+        .iter()
+        .map(|s| shows(shell, kept, s.part))
+        .collect();
+    let (pieces, tall) = pieces(shell, sections, &open);
     // The card does not cut the ground of its lines at its round corners: the first and the last
     // follow them.
-    let (last, round) = (lines.len() - 1, theme::radius_section() - px(1.));
-    let lines = lines.into_iter().enumerate().map(|(ix, line)| {
+    let (last, round) = (pieces.len() - 1, theme::radius_section() - px(1.));
+    let mut lines: Vec<Div> = Vec::new();
+    for (ix, piece) in pieces.into_iter().enumerate() {
+        let (line, told) = match piece {
+            Piece::Room(count) => {
+                lines.push(div().flex_none().h(px(tall * count as f32)));
+                continue;
+            }
+            // The first one has no line above it.
+            Piece::Heading(at) => {
+                let told = (ix > 0).then_some(Told::Heading);
+                (heading(drawn, &sections[at], open[at], cx), told)
+            }
+            Piece::Line(at, nth) => {
+                let row = &sections[at].rows[nth];
+                let state = &shell.board.preview;
+                let id = Some(&row.task.id);
+                // That one may be higher, with its buttons.
+                let plain = state.on_card.as_ref() != id && state.hovered.as_ref() != id;
+                (line(drawn, row, held, cx), plain.then_some(Told::Line))
+            }
+        };
         let line = line
             .when(ix == 0, |line| line.rounded_t(round))
             .when(ix == last, |line| line.rounded_b(round));
-        super::divided(div().flex_none().child(line), ix > 0)
-    });
-    Some(card.children(lines.collect::<Vec<_>>()))
+        // The rule counts in the height.
+        let line = super::divided(div().child(line), ix > 0);
+        lines.push(
+            div()
+                .relative()
+                .flex_none()
+                .child(line)
+                .children(told.map(|told| tells(told, shell))),
+        );
+    }
+    Some(
+        card.relative()
+            .children(lines)
+            .child(tells(Told::Top, shell)),
+    )
 }
 
 fn nothing(text: String, cx: &mut Context<Shell>) -> Div {

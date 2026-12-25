@@ -163,27 +163,44 @@ impl Description {
     }
 }
 
-/// Who wrote the text on screen.
+/// Who wrote the text on screen, and what the concierge does meanwhile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Author {
-    /// HoneyPot, while the concierge writes.
+    /// The concierge writes. The text is the one it wrote before, else that of HoneyPot.
     Writing,
     Concierge,
-    /// HoneyPot: the concierge did not answer.
+    /// The concierge did not answer. The text is the same as while it was writing.
     Failed,
     /// HoneyPot: the person copied it before the concierge answered.
     Kept,
 }
 
-/// The text of the dialog over time. An answer that comes after a copy changes nothing: what is
-/// read is what was copied.
+/// A text of the concierge, and the language it was asked in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Written {
+    pub text: PullRequestText,
+    pub language: String,
+}
+
+/// What the concierge is asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    /// To answer with.
+    pub number: u32,
+    pub language: String,
+    /// Another text than the one it wrote already.
+    pub again: bool,
+}
+
+/// The text of the dialog over time. A text of the concierge stays until it wrote another one. An
+/// answer that comes after a copy changes nothing: what is read is what was copied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Draft {
     pub author: Author,
-    pub written: Option<PullRequestText>,
+    pub written: Option<Written>,
     pub copied: bool,
     /// The question whose answer counts.
-    asked: u32,
+    asked: Question,
 }
 
 impl Default for Draft {
@@ -192,37 +209,68 @@ impl Default for Draft {
             author: Author::Writing,
             written: None,
             copied: false,
-            asked: 0,
+            asked: Question {
+                number: 0,
+                language: String::new(),
+                again: false,
+            },
         }
     }
 }
 
 impl Draft {
-    /// The person asks for a text. Gives the number to answer with.
-    pub fn ask(&mut self) -> u32 {
+    /// The person asks for a text.
+    pub fn ask(&mut self, language: &str, again: bool) -> Question {
         self.author = Author::Writing;
-        self.written = None;
         self.copied = false;
-        self.asked += 1;
-        self.asked
+        self.asked = Question {
+            number: self.asked.number + 1,
+            language: language.to_owned(),
+            again,
+        };
+        self.asked.clone()
+    }
+
+    /// The last question once more.
+    pub fn retry(&mut self) -> Question {
+        let Question {
+            language, again, ..
+        } = self.asked.clone();
+        self.ask(&language, again)
     }
 
     /// `None`: the concierge could not write.
-    pub fn answer(&mut self, asked: u32, text: Option<PullRequestText>) {
-        if asked != self.asked || self.author != Author::Writing {
+    pub fn answer(&mut self, asked: &Question, text: Option<PullRequestText>) {
+        if asked.number != self.asked.number || self.author != Author::Writing {
             return;
         }
-        self.author = match text {
-            Some(_) => Author::Concierge,
-            None => Author::Failed,
+        let Some(text) = text else {
+            self.author = Author::Failed;
+            return;
         };
-        self.written = text;
+        self.author = Author::Concierge;
+        self.written = Some(Written {
+            text,
+            language: asked.language.clone(),
+        });
     }
 
     pub fn copy(&mut self) {
         self.copied = true;
         if self.author == Author::Writing {
-            self.author = Author::Kept;
+            self.author = match self.written {
+                Some(_) => Author::Concierge,
+                None => Author::Kept,
+            };
+        }
+    }
+
+    /// The text on screen. One of the concierge stays whole in its language, `language` is for
+    /// that of HoneyPot.
+    pub fn describe(&self, known: &Known, language: &str) -> Description {
+        match &self.written {
+            Some(written) => describe(known, Some(&written.text), &written.language),
+            None => describe(known, None, language),
         }
     }
 
@@ -231,6 +279,7 @@ impl Draft {
         tr(match self.author {
             Author::Writing => "ui.pr.writing",
             Author::Concierge => "ui.pr.written",
+            Author::Failed if self.written.is_some() => "ui.pr.failed_again",
             Author::Failed => "ui.pr.failed",
             Author::Kept => "ui.pr.kept",
         })

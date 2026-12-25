@@ -210,11 +210,11 @@ fn parse<T: DeserializeOwned>(answer: &str) -> Option<T> {
 /// The lines of a text, once they are written.
 type Text = Arc<OnceCell<Vec<String>>>;
 
-/// The texts already written, by what they were written from.
+/// Texts by what they are written from.
 #[derive(Default)]
-pub(crate) struct Kept(Mutex<VecDeque<(u64, Text)>>);
+struct Shelf(Mutex<VecDeque<(u64, Text)>>);
 
-impl Kept {
+impl Shelf {
     fn cell(&self, key: u64) -> Text {
         let mut kept = lock(&self.0);
         if let Some((_, cell)) = kept.iter().find(|(k, _)| *k == key) {
@@ -227,6 +227,44 @@ impl Kept {
         kept.push_back((key, Arc::clone(&cell)));
         cell
     }
+
+    fn remove(&self, key: u64) {
+        lock(&self.0).retain(|(k, _)| *k != key);
+    }
+}
+
+/// The texts already written, and those being written again.
+#[derive(Default)]
+pub(crate) struct Kept {
+    texts: Shelf,
+    again: Shelf,
+}
+
+impl Kept {
+    /// `lines` take the place of the text of `key`.
+    fn replace(&self, key: u64, lines: &[String]) {
+        self.texts.remove(key);
+        // Never written yet: the cell is new.
+        let _ = self.texts.cell(key).set(lines.to_vec());
+        self.again.remove(key);
+    }
+}
+
+fn key(question: &Ask) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (question.job, &question.system, &question.prompt).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Runs the job of `question` and checks its answer.
+async fn run<T, C>(core: &Arc<Core>, question: Ask, check: C) -> Result<Vec<String>, Unavailable>
+where
+    T: DeserializeOwned,
+    C: FnOnce(T, &str) -> Option<Vec<String>>,
+{
+    let prompt = question.prompt.clone();
+    let answer: T = ask(core, question).await?;
+    check(answer, &prompt).ok_or(Unavailable::Unusable)
 }
 
 /// The text of `ask`, written once: the same question again gives the same text, and two at the
@@ -236,16 +274,31 @@ where
     T: DeserializeOwned + Send + 'static,
     C: FnOnce(T, &str) -> Option<Vec<String>> + Send + 'static,
 {
-    let mut hasher = DefaultHasher::new();
-    (question.job, &question.system, &question.prompt).hash(&mut hasher);
-    let cell = core.kept.cell(hasher.finish());
+    let cell = core.kept.texts.cell(key(&question));
     // On its own: a client that leaves does not cut a session half way.
     let core = Arc::clone(core);
     let work = tokio::spawn(async move {
+        let write = || run(&core, question, check);
+        cell.get_or_try_init(write).await.cloned()
+    });
+    Ok(work.await.map_err(ApiError::internal)??)
+}
+
+/// The text of `ask`, written again whatever is kept, then kept in its place. A failure leaves the
+/// text that was there. Two at the same time share one job.
+async fn again<T, C>(core: &Arc<Core>, question: Ask, check: C) -> ApiResult<Vec<String>>
+where
+    T: DeserializeOwned + Send + 'static,
+    C: FnOnce(T, &str) -> Option<Vec<String>> + Send + 'static,
+{
+    let key = key(&question);
+    let cell = core.kept.again.cell(key);
+    let core = Arc::clone(core);
+    let work = tokio::spawn(async move {
         let write = || async {
-            let prompt = question.prompt.clone();
-            let answer: T = ask(&core, question).await?;
-            check(answer, &prompt).ok_or(Unavailable::Unusable)
+            let lines = run(&core, question, check).await?;
+            core.kept.replace(key, &lines);
+            Ok::<_, Unavailable>(lines)
         };
         cell.get_or_try_init(write).await.cloned()
     });
@@ -284,11 +337,24 @@ mod tests {
 
     #[test]
     fn the_kept_texts_are_bounded() {
-        let kept = Kept::default();
+        let kept = Shelf::default();
         for key in 0..500 {
             kept.cell(key);
         }
         assert_eq!(lock(&kept.0).len(), MAX_KEPT);
         assert!(Arc::ptr_eq(&kept.cell(499), &kept.cell(499)));
+    }
+
+    #[test]
+    fn a_text_written_again_takes_the_place_of_the_first() {
+        let kept = Kept::default();
+        let first = kept.texts.cell(1);
+        first.set(vec!["old".into()]).unwrap();
+        let redo = kept.again.cell(1);
+        assert_eq!(kept.texts.cell(1).get(), first.get());
+        kept.replace(1, &["new".into()]);
+        assert_eq!(kept.texts.cell(1).get().unwrap(), &["new"]);
+        // The next one is another job.
+        assert!(!Arc::ptr_eq(&kept.again.cell(1), &redo));
     }
 }

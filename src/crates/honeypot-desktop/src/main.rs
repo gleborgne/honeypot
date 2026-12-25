@@ -40,7 +40,7 @@
 //! - Board, each state: `board-cases` (one card of each kind), `board-told` (what the concierge
 //!   tells; `board-story` is accepted too), `board-told-refused` (it has nothing left for today), `board-quiet` (nothing new), `board-finished` (filtered on what finished),
 //!   `board-preview` (its card must be in view: scroll to it in a low window), `board-pinned`,
-//!   `board-cut`, `thread-cut` (the service no longer answers, for a few seconds).
+//!   `board-points` (the points to check of every task), `board-cut`, `thread-cut` (the service no longer answers, for a few seconds).
 //! - The Board as a list: `board-list`, `board-list-blocked` (filtered), `board-list-empty` (a filter
 //!   that keeps nothing), `board-list-machines`.
 //! - Board: `board` (the sample tasks; `home` and `kanban` are accepted too), `home-empty`
@@ -72,6 +72,10 @@
 //! - A document of a task: `document`, `document-passage` (the four gestures), `document-write` (a
 //!   question about the passage), `document-compare`, `document-old`, `document-edit`,
 //!   `document-edit-conflict`, `document-notes`.
+//! - Points of a task: `thread-points`, `thread-points-open` (one unfolded), `thread-points-redo`,
+//!   `thread-points-drop`, `thread-points-send` (two ticked), `thread-points-ways` (its menu),
+//!   `thread-points-handled`, `thread-points-private`, `thread-points-empty`; the quick note:
+//!   `points-note` (on lines of code), `points-note-quick` (no place, no task).
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the
@@ -113,6 +117,7 @@ mod demo;
 mod dictation;
 mod editor;
 mod focus;
+mod frames;
 mod harness_check;
 mod harness_models;
 mod identity;
@@ -216,6 +221,11 @@ fn parse_args() -> Args {
             "--screen" => args.screen = it.next(),
             "--task" => args.task = it.next(),
             "--execution" => args.execution = it.next(),
+            "--frames" => {
+                if let Some(file) = it.next() {
+                    frames::measure_into(file);
+                }
+            }
             "--window" => match it.next().as_deref().and_then(parse_window_size) {
                 Some(window) => args.window = Some(window),
                 None => eprintln!("honeypot-desktop: `--window` expects <W>x<H>, e.g. 1280x760"),
@@ -353,6 +363,8 @@ fn main() {
         let mock = match args.screen.as_deref() {
             Some("home-empty") => mock.without_waiting(),
             Some("board-cases") => mock.with_cases(),
+            Some("board-40" | "board-list-40") => mock.with_many_tasks(40),
+            Some("board-120" | "board-list-120") => mock.with_many_tasks(120),
             Some(name) if MockPhones::of_screen(name).is_some() => {
                 mock.with_phones(MockPhones::of_screen(name).expect("just read"))
             }

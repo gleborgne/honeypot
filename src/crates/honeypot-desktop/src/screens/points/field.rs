@@ -1,0 +1,265 @@
+//! The text of a point being written, with its pictures: beside the words, not as links in them.
+//! The pictures go to the service when the text does.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::*;
+use honeypot_core::{ProjectId, TaskId};
+
+use crate::app::Shell;
+use crate::dictation;
+use crate::screens::description::{self, Incoming, Receive};
+use honeypot_client::description as links;
+use honeypot_client::{ClientResult, ServiceClient};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::points::{PictureWords, PointDraft, pictures};
+
+pub type Act = fn(&mut Shell, &mut Window, &mut Context<Shell>);
+
+/// How a field on screen is reached again: where its pictures go, and where it is held.
+#[derive(Clone, Copy)]
+pub struct Hold {
+    pub receive: Receive,
+    pub find: fn(&mut Shell) -> Option<&mut Field>,
+}
+
+pub struct Field {
+    pub input: Entity<TextareaState>,
+    /// Pictures the text had before.
+    kept: Vec<String>,
+    /// Pictures added here, under the name they will have.
+    files: Vec<(String, Incoming)>,
+    pub error: Option<SharedString>,
+}
+
+/// What to store: the text with its links, and the files to send first.
+#[derive(Clone)]
+pub struct Written {
+    pub text: String,
+    files: Vec<(String, Incoming)>,
+}
+
+impl Field {
+    /// Enter calls `save`; Shift+Enter goes to the next line.
+    pub fn new(
+        text: &str,
+        placeholder: &str,
+        lines: (usize, usize),
+        save: Act,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) -> Self {
+        let kept: Vec<String> = pictures(text).into_iter().map(|p| p.file).collect();
+        let words = (kept.iter()).fold(text.to_owned(), |text, file| {
+            links::remove_link_lines(&text, file)
+        });
+        let placeholder = placeholder.to_owned();
+        let input = cx.new(|cx| {
+            let mut input = TextareaState::new(window, cx)
+                .auto_grow(lines.0, lines.1)
+                .submit_on_enter(true)
+                .placeholder(placeholder);
+            input.set_value(words.trim().to_owned(), window, cx);
+            input
+        });
+        cx.subscribe_in(
+            &input,
+            window,
+            move |shell: &mut Shell, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { shift: false, .. } => save(shell, window, cx),
+                InputEvent::Change => cx.notify(),
+                _ => {}
+            },
+        )
+        .detach();
+        Self {
+            input,
+            kept,
+            files: Vec::new(),
+            error: None,
+        }
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut Context<Shell>) {
+        self.input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    pub fn written(&self, cx: &App) -> Written {
+        let mut draft = PointDraft {
+            text: self.input.read(cx).value().trim().to_owned(),
+            ..PointDraft::default()
+        };
+        let added = self.files.iter().map(|(name, _)| name);
+        for file in self.kept.iter().chain(added) {
+            draft.add_picture(file);
+        }
+        Written {
+            text: draft.text,
+            files: self.files.clone(),
+        }
+    }
+
+    pub fn is_empty(&self, cx: &App) -> bool {
+        self.written(cx).text.trim().is_empty()
+    }
+
+    /// Pictures pasted, dropped or picked. The other files have nothing to do in a point.
+    pub fn receive(&mut self, files: Vec<Incoming>) {
+        self.error = None;
+        for file in files {
+            let taken: Vec<String> = self.files.iter().map(|(name, _)| name.clone()).collect();
+            let name = file.name(&taken).filter(|_| file.is_image());
+            let Some(name) = name else {
+                self.error = Some(tr("ui.description.error.type"));
+                continue;
+            };
+            // Free on the service too, whatever the other points already have.
+            let stamp = jiff::Timestamp::now().as_nanosecond();
+            self.files.push((format!("hp-point-{stamp}-{name}"), file));
+        }
+    }
+
+    fn remove(&mut self, file: &str) {
+        self.kept.retain(|kept| kept != file);
+        self.files.retain(|(name, _)| name != file);
+    }
+
+    pub fn paperclip(
+        id: &'static str,
+        words: &PictureWords,
+        receive: Receive,
+        cx: &mut Context<Shell>,
+    ) -> Stateful<Div> {
+        icon_button(id, AppIcon::Attach, words.add.clone(), IconBtnKind::Ghost).on_click(
+            cx.listener(move |_, _, window, cx| {
+                description::pick_files(receive, window, cx);
+            }),
+        )
+    }
+
+    pub fn microphone(&self, id: &'static str, cx: &mut Context<Shell>) -> Stateful<Div> {
+        dictation::button(id, self.input.clone(), cx)
+    }
+
+    /// The box to write in. `place`: whose pictures those already there are.
+    pub fn view(
+        &self,
+        shell: &Shell,
+        label: &str,
+        place: Option<(&ProjectId, &TaskId)>,
+        words: &PictureWords,
+        hold: Hold,
+        cx: &mut Context<Shell>,
+    ) -> Div {
+        let Hold { receive, find } = hold;
+        let seen = place.map_or_else(HashMap::new, |(project, task)| {
+            let kept = self.kept.iter().map(|file| links::image_link(file));
+            let text: Vec<String> = kept.collect();
+            description::pictures(shell, project, task, &text.join("\n"))
+        });
+        let chip = |file: &str, n: usize, image: Option<Arc<Image>>, cx: &mut Context<Shell>| {
+            let name = trf("ui.points.picture", &[("n", n.to_string())]);
+            let gone = file.to_owned();
+            let remove = format!("{} ({name})", words.remove);
+            description::file_chip(
+                SharedString::from(format!("point-picture-{n}")),
+                &name,
+                image,
+            )
+            .child(
+                icon_button(
+                    SharedString::from(format!("point-picture-remove-{n}")),
+                    AppIcon::Close,
+                    remove,
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    if let Some(field) = find(shell) {
+                        field.remove(&gone);
+                    }
+                    cx.notify();
+                })),
+            )
+        };
+        let kept = (self.kept.iter()).map(|file| (file.as_str(), seen.get(file).cloned()));
+        let added = (self.files.iter()).map(|(name, file)| (name.as_str(), file.preview_image()));
+        let chips: Vec<_> = (kept.chain(added).enumerate())
+            .map(|(ix, (file, image))| chip(file, ix + 1, image, cx))
+            .collect();
+        let paste = description::on_paste(receive, cx);
+        let editor = Textarea::new(&self.input)
+            .appearance(false)
+            .bordered(false)
+            .aria_label(SharedString::from(label.to_owned()))
+            .on_paste(move |item, window, app| paste(item, window, app));
+        let error = self.error.clone().map(|error| {
+            div()
+                .text_size(theme::text_meta())
+                .text_color(c(theme::DANGER))
+                .child(error)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .w_full()
+            .min_w_0()
+            .child(
+                div()
+                    .w_full()
+                    .min_h(px(44.))
+                    .px(px(6.))
+                    .py_1()
+                    .rounded(theme::radius_small())
+                    .border(px(1.5))
+                    .border_color(c(theme::FOCUS_RING))
+                    .bg(c(theme::SURFACE))
+                    .on_drop(
+                        cx.listener(move |shell, paths: &ExternalPaths, window, cx| {
+                            cx.stop_propagation();
+                            description::take_drop(shell, paths, receive, window, cx);
+                        }),
+                    )
+                    .child(editor),
+            )
+            .children((!chips.is_empty()).then(|| div().flex().flex_wrap().gap_2().children(chips)))
+            .children(error)
+    }
+}
+
+/// Sends the pictures, then the text that shows them. Blocks: call it off the UI thread. The
+/// pictures do not stay behind when the text is refused.
+pub fn store<T>(
+    client: &dyn ServiceClient,
+    (project, task): (&ProjectId, &TaskId),
+    written: Written,
+    call: impl FnOnce(&str) -> ClientResult<T>,
+) -> Result<T, SharedString> {
+    let mut text = written.text;
+    let mut sent: Vec<String> = Vec::new();
+    let clean = |sent: &[String]| {
+        for name in sent {
+            let _ = client.delete_task_attachment(project, task, name);
+        }
+    };
+    for (name, file) in written.files {
+        match description::upload(client, project, task, &name, file) {
+            Ok(stored) => {
+                text = links::rename_link(&text, &name, &stored);
+                sent.push(stored);
+            }
+            Err(key) => {
+                clean(&sent);
+                return Err(tr(key));
+            }
+        }
+    }
+    call(&text).map_err(|error| {
+        clean(&sent);
+        error.to_string().into()
+    })
+}

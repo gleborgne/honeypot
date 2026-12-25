@@ -33,7 +33,7 @@ pub fn to_task_form(task: &BoardTask, ids: &[u64]) -> Option<ToTaskForm> {
         placeholder: title(&first.text),
         detail: trn("ui.points.task.detail", points.len()),
         create: tr("ui.points.task.create"),
-        cancel: tr("ui.points.undo"),
+        cancel: tr("ui.points.cancel"),
         ids: points.iter().map(|p| p.id).collect(),
     })
 }

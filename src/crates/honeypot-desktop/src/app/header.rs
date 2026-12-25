@@ -211,7 +211,7 @@ impl Shell {
                 )
                 .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                 .on_click(cx.listener(|this, _, window, cx| {
-                    crate::screens::points::open(this, None, window, cx)
+                    crate::screens::points::note_here(this, window, cx)
                 })),
             )
             .child(add);
