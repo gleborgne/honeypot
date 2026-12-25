@@ -31,6 +31,7 @@ mod drafts;
 mod guard;
 mod list;
 mod loading;
+mod on_machines;
 mod saving;
 
 use create::render_create;
@@ -183,10 +184,15 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     } else {
         render_list(shell, cx)
     };
+    let width = if list::wide(shell) {
+        list::WIDE
+    } else {
+        PAGE_WIDTH
+    };
     // The Configuration sub-navigation (`screens/config.rs`) goes to "This machine".
     let page = div()
         .w_full()
-        .max_w(px(PAGE_WIDTH))
+        .max_w(px(width))
         .flex()
         .flex_col()
         .child(page.pt_6());

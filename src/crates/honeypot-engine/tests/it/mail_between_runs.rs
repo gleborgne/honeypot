@@ -63,6 +63,7 @@ impl Pair {
                     mode: WorkspaceMode::Worktree,
                     repos: None,
                     start_from: Vec::new(),
+                    commits: Default::default(),
                 })
                 .unwrap();
             let asks = async {

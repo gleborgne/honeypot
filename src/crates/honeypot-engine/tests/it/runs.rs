@@ -77,6 +77,7 @@ impl RunHost for Host {
                 mode: WorkspaceMode::Worktree,
                 repos: None,
                 start_from: request.start_from,
+                commits: Default::default(),
             })
             .map_err(|e| ToolError::refused(e.to_string()))?;
         started.push((request.origin, handle.id().clone()));
@@ -117,6 +118,7 @@ fn start(f: &Fixture, host: &Host) -> honeypot_engine::ExecutionHandle {
             mode: WorkspaceMode::Worktree,
             repos: None,
             start_from: Vec::new(),
+            commits: Default::default(),
         })
         .unwrap()
 }
@@ -442,6 +444,7 @@ async fn a_run_that_was_interrupted_finds_what_became_of_its_request() {
             mode: WorkspaceMode::Worktree,
             repos: None,
             start_from: Vec::new(),
+            commits: Default::default(),
         };
         let handle = f.engine.start(request).unwrap();
         permission(&mut rx, handle.id()).await;

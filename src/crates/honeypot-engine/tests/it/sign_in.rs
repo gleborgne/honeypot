@@ -240,6 +240,7 @@ async fn start(f: &Fixture, service: &Service) -> (TaskSpec, ExecutionId) {
         mode: WorkspaceMode::Worktree,
         repos: None,
         start_from: Vec::new(),
+        commits: Default::default(),
     };
     let engine = service.engine.clone();
     let id = service

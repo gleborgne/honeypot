@@ -17,6 +17,39 @@ pub fn seconds_since(from: jiff::Timestamp, now: jiff::Timestamp) -> u64 {
     u64::try_from(now.as_second() - from.as_second()).unwrap_or(0)
 }
 
+/// The day of something of the past, as the end of a sentence: "3 h ago", "yesterday", "4 d ago",
+/// then "on December 18", with the year when it is another one.
+pub fn day_words(at: jiff::Timestamp, now: jiff::Timestamp) -> String {
+    day_words_in(at, now, &jiff::tz::TimeZone::system())
+}
+
+fn day_words_in(at: jiff::Timestamp, now: jiff::Timestamp, tz: &jiff::tz::TimeZone) -> String {
+    let date = at.to_zoned_datetime(tz.clone()).date();
+    let today = now.to_zoned_datetime(tz.clone()).date();
+    let days = (today - date).get_days();
+    match days {
+        ..=0 => format_age_seconds(seconds_since(at, now)),
+        1 => tr("ui.time.yesterday"),
+        2..=6 => trn("ui.time.days_ago", days),
+        _ => {
+            let key = if date.year() == today.year() {
+                "ui.time.on_day"
+            } else {
+                "ui.time.on_day_of_year"
+            };
+            let month = tr(&format!("ui.time.full_month.{}", date.month()));
+            trf(
+                key,
+                &[
+                    ("day", date.day().to_string()),
+                    ("month", month),
+                    ("year", date.year().to_string()),
+                ],
+            )
+        }
+    }
+}
+
 /// Like [`format_age`], to the second under a minute: "just now", "12 s ago", "5 min ago".
 pub fn format_age_seconds(seconds: u64) -> String {
     match seconds {

@@ -9,6 +9,8 @@
 //! * **Worktrees** and **diffs** support the "worktree" execution mode.
 //! * **Places**: what git says about a directory where a task works ([`WorkState`]), its
 //!   files, and what a human does there: commit, push, merge ([`ActionError`]).
+//! * **Online**: a copy next to its online repository ([`LocalCopy`]): what is only here, what is
+//!   missing, and bringing or sending one branch.
 //!
 //! Every command is run as `git -C <repo> ...`.
 
@@ -17,6 +19,7 @@ mod changes;
 mod cmd;
 mod error;
 mod files;
+mod online;
 mod work_state;
 
 use std::fs;
@@ -30,6 +33,7 @@ pub use actions::ActionError;
 pub use changes::{CommitsSince, PathChange};
 use cmd::Git;
 pub use error::{GitError, Result};
+pub use online::{Asked, Branch, LocalCopy, Online, Tip};
 pub use work_state::{Change, ChangedPath, OwnCommit, WorkState};
 
 /// Namespace of every hidden ref created by HoneyPot.

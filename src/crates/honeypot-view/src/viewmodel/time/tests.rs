@@ -43,3 +43,19 @@ fn clock_time_is_hours_and_minutes() {
     assert_eq!(text.len(), 5);
     assert_eq!(&text[2..3], ":");
 }
+
+#[test]
+fn a_day_of_the_past_is_worded_by_how_far_it_is() {
+    honeypot_i18n::set_locale("en");
+    let tz = jiff::tz::TimeZone::UTC;
+    let t = |s: &str| s.parse::<jiff::Timestamp>().unwrap();
+    let now = t("2026-12-25T10:00:00Z");
+    let day = |s: &str| day_words_in(t(s), now, &tz);
+    assert_eq!(day("2026-12-25T07:00:00Z"), "3 h ago");
+    assert_eq!(day("2026-12-24T23:00:00Z"), "yesterday");
+    assert_eq!(day("2026-12-21T10:00:00Z"), "4 d ago");
+    assert_eq!(day("2026-12-18T10:00:00Z"), "on December 18");
+    assert_eq!(day("2025-12-18T10:00:00Z"), "on December 18, 2025");
+    // The clocks of two computers are never quite the same.
+    assert_eq!(day("2026-12-26T01:00:00Z"), "just now");
+}

@@ -6,12 +6,12 @@ use std::collections::HashSet;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_config::single_agent;
-use honeypot_core::{LaunchEnd, ProjectId};
+use honeypot_core::ProjectId;
 
 use crate::app::Shell;
 use crate::screens::engine_fields::{ModelPlace, effort_field, model_field, offers};
 use crate::screens::launch;
-use crate::screens::launch_checks::Subject;
+use crate::screens::launch_checks::{Start, Subject};
 use crate::screens::pickers::Place;
 use crate::screens::project_form::text_input;
 use crate::screens::repo_choice;
@@ -86,7 +86,7 @@ impl Options {
         &self,
         orchestration: String,
         repos: &[String],
-        end: Option<LaunchEnd>,
+        start: &Start,
         cx: &App,
     ) -> LaunchOptions {
         let model = self.model.read(cx).value();
@@ -97,7 +97,8 @@ impl Options {
             mode: self.mode,
             repos: launch::repos_kept(repos, &self.without),
             engine: agent.and_then(|a| engine_of_launch(&a.engine, &model, self.effort.as_deref())),
-            end,
+            end: start.end.clone(),
+            code: start.code(),
         }
     }
 }

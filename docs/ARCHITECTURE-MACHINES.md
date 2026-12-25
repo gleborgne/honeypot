@@ -385,7 +385,7 @@ at once what breaks, and how slow the Board is. Keep the tunnel open first, beca
 |---|---|---|---|
 | **1. Safe attachment** (done on 2026-12-24) | `machine_id`, `name`, `os`, `api` in `/info`; the app checks `api`; an "attached" connection that never starts, restarts or stops a service; client ping; `SIGTERM` | **M** | `store`, `service`, `client`, `desktop`, `i18n` |
 | **2. First useful slice** (done on 2026-12-25) | One extra machine declared by hand (name, address, token), tunnel opened by the person. Its tasks and decisions in the Board and the inbox, with a badge. Open the task, answer, stop. Create and start a task there. Local-only actions hidden | **L** | `client`, `view`, `desktop`, `i18n` |
-| **3. Right code** | Fetch and starting branch per repository; warning for work not pushed; projects matched by Git remote | **M** | `git`, `workspace`, `engine`, `service`, `client`, `view`, `desktop` |
+| **3. Right code** (done on 2026-12-25) | Fetch and starting branch per repository; warning for work not pushed; projects matched by Git remote | **M** | `git`, `workspace`, `engine`, `service`, `client`, `view`, `desktop` |
 | **4. Tunnel by the app** | SSH profiles, supervised `ssh`, clear errors, reconnection; several machines | **M** | `client` or a new crate, `process`, `desktop` |
 | **5. Real network** | One route for the Board; finer invalidation; request key for create and start; unknown values accepted | **M** | `service`, `client`, `core` |
 | **6. Installed service** | `honeypot service install` (systemd, launchd, Windows), `PATH`, server package, macOS build | **M** | `cli`, `service`, scripts, CI |
@@ -395,8 +395,6 @@ at once what breaks, and how slow the Board is. Keep the tunnel open first, beca
 The smallest thing that is *useful* is steps 1 and 2 together. Step 1 alone shows nothing, and step 2 without
 step 1 can start a wrong service or stop a remote one. If step 2 must be cut, keep the remote Board, the
 decisions and the start; leave out projects, settings and the concierge of the remote machine.
-
-Until step 3, the start dialog must say which commit the run starts from.
 
 ### What step 2 does
 
@@ -411,10 +409,34 @@ Until step 3, the start dialog must say which commit the run starts from.
 Known limits, on purpose:
 
 - What a machine said is kept in memory only: when the app starts while the machine is silent, its tasks are not shown.
-- The project filter matches project ids. Two different projects with the same id on two machines show together until
-  step 3.
+- The project filter of the Board matches project ids. Two different projects with the same id on two machines still
+  show together there, and one project with two ids shows apart.
 - A chosen account named "Compte de cette machine" means the account of the machine that runs the task.
 - Tried from Windows to a Linux service on the same computer. Not tried: a real SSH tunnel to another computer, macOS.
+
+### What step 3 does
+
+The machines exchange Git information only: addresses, branches, commits. The code goes through the online repository.
+
+- `honeypot-git/src/online.rs` compares a copy with its online repository, brings one commit, and pushes a branch up to
+  a given commit. It never touches a working tree, a local branch or `HEAD`.
+- `honeypot-service/src/api/code.rs` has four routes (`/origins`, `/code`, `/code/here`, `/code/push`, see `API.md`).
+  A launch or a planned launch takes `code`: the branch and the commit of each repository.
+- `honeypot-view/src/code_start.rs` puts both answers side by side and works out the choices. Under the form of a
+  launch, the app shows the branch and the commit, the commits only this PC has (send them first, or start without
+  them; never sent without the choice), and the changed files, which stay.
+- When the other machine cannot reach the online repository, the launch waits: the person repairs the access, or ticks
+  "start anyway from the code already there", with its age and what is missing.
+- `honeypot-view/src/machine_projects.rs`: two projects with the same online repositories are the same one, whatever
+  their names and ids. The page of the projects has one line for each, with its machines.
+
+Known limits, on purpose:
+
+- A project must already be on the other machine: nothing is cloned.
+- A repository without an online one, or whose remote is a folder, starts from the copy already there. The app says so.
+- The work of the agent comes back when it is pushed, as before.
+- Tried between Windows and Linux on one computer, with a repository served by `git daemon`. Not tried: GitHub or Azure
+  DevOps from two computers.
 
 ## 11. Risks, by importance
 

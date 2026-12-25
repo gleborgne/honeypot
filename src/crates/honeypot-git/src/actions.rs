@@ -33,6 +33,8 @@ pub enum ActionError {
     PushRejected(String),
     #[error("the push failed: {0}")]
     PushFailed(String),
+    #[error("the online repository did not give the commits: {0}")]
+    FetchFailed(String),
     #[error("git did not finish in {} s", .0.as_secs())]
     TimedOut(Duration),
     #[error("some changes are not committed")]
@@ -83,18 +85,35 @@ impl Repo {
         self.push_within(PUSH_LIMIT)
     }
 
+    /// Pushes `commit` to `branch`, and has the local branch follow the one of the remote.
+    pub(crate) fn push_ref(&self, branch: &str, commit: &str) -> ActionResult<()> {
+        let remote = self.remote_of(branch)?.ok_or(ActionError::NoRemote)?;
+        self.push(
+            &remote,
+            &format!("{commit}:refs/heads/{branch}"),
+            PUSH_LIMIT,
+        )?;
+        // A comfort for later: the commits are online whatever it answers.
+        let _ = self
+            .git()
+            .args(["branch", "--quiet", "--set-upstream-to"])
+            .args([&format!("{remote}/{branch}"), branch])
+            .output()?;
+        Ok(())
+    }
+
     fn push_within(&self, limit: Duration) -> ActionResult<()> {
         let branch = self.current_branch()?.ok_or(ActionError::DetachedHead)?;
         let remote = self.remote_of(&branch)?.ok_or(ActionError::NoRemote)?;
+        let refs = format!("refs/heads/{branch}:refs/heads/{branch}");
+        self.push(&remote, &refs, limit)
+    }
+
+    fn push(&self, remote: &str, refs: &str, limit: Duration) -> ActionResult<()> {
         let out = self
-            .git()
-            // Nobody is there to answer a question.
-            .env("GIT_ASKPASS", "")
-            .env("SSH_ASKPASS_REQUIRE", "never")
-            .env("GCM_INTERACTIVE", "never")
+            .without_questions()
             .args(["push", "--porcelain", "--set-upstream"])
-            .arg(remote)
-            .arg(format!("refs/heads/{branch}:refs/heads/{branch}"))
+            .args([remote, refs])
             .output_within(limit)?
             .ok_or(ActionError::TimedOut(limit))?;
         if out.status.success() {
