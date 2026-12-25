@@ -185,6 +185,9 @@ impl DataLayout {
 ///     .versions/<name>/<n>.md
 ///   notes/                   working notes between agents, one file per topic
 ///   private-notes.json       what the human noted for themselves
+///   private/                 what they prepare alone, never read by an agent
+///     points.json
+///     review.json            the review they are writing
 ///   ignored-files.json       unpublished files they do not want to hear about
 ///   runs/<run>/
 ///     events.jsonl           journal of the run
@@ -258,6 +261,19 @@ impl TaskLayout {
     /// What the human noted for themselves. No agent is ever told about it.
     pub fn private_notes(&self) -> PathBuf {
         self.dir.join("private-notes.json")
+    }
+
+    /// What the human prepares alone.
+    pub fn private_dir(&self) -> PathBuf {
+        self.dir.join("private")
+    }
+
+    pub fn private_points(&self) -> PathBuf {
+        self.private_dir().join("points.json")
+    }
+
+    pub fn review_draft(&self) -> PathBuf {
+        self.private_dir().join("review.json")
     }
 
     /// The unpublished files the human does not want to hear about.

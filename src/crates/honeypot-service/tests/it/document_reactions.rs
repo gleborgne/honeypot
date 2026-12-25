@@ -37,7 +37,7 @@ async fn notes(s: &Setup) -> Vec<Value> {
 }
 
 /// The files under `dir` that hold `words`.
-fn holding(dir: &Path, words: &str, found: &mut Vec<String>) {
+pub fn holding(dir: &Path, words: &str, found: &mut Vec<String>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
@@ -93,16 +93,22 @@ async fn each_reaction_makes_one_thing_and_takes_it_back() {
     let points = || async { s.service.get(&format!("/tasks/{}", s.task)).await["points"].clone() };
     let now = points().await;
     assert_eq!(now[0]["review"], true, "{now}");
-    let text = now[1]["text"].as_str().unwrap();
-    assert!(text.starts_with("Add the index\n\n> An index"), "{text}");
-    assert!(text.contains("document `audit`, version 1"), "{text}");
+    assert_eq!(now[1]["text"], "Add the index", "{now}");
+    let place = &now[1]["place"];
+    assert_eq!(place["kind"], "document", "{place}");
+    assert_eq!(
+        (&place["name"], &place["version"]),
+        (&json!("audit"), &json!(1))
+    );
+    assert_eq!(place["excerpt"], QUOTE);
     let (status, error) = undo(&s, &review["made"]).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{error}");
     let now = points().await;
     // The one after it keeps its number.
-    assert_eq!(now[0]["item"]["status"], "dropped", "{now}");
+    assert_eq!(now.as_array().unwrap().len(), 1, "{now}");
+    assert_eq!(now[0]["number"], 2, "{now}");
     assert_eq!(undo(&s, &point["made"]).await.0, StatusCode::NO_CONTENT);
-    assert_eq!(points().await.as_array().unwrap().len(), 1);
+    assert_eq!(points().await, json!([]));
     assert!(undo(&s, &review["made"]).await.0.is_client_error());
 
     let note = reacted(&s, "note", Some("Ask the team")).await;

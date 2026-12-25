@@ -80,7 +80,7 @@ pub fn list(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<
     for (n, point) in pending.enumerate() {
         let (id, key) = (task.id.clone(), point.id);
         let on = ticked.contains(&key);
-        let label = trn("ui.points.number", n + 1);
+        let label = trn("ui.points.number", point.number);
         let tick = checkbox(SharedString::from(format!("take-point-{key}")), label, on).on_click(
             cx.listener(move |this, _, _, cx| {
                 toggle(this, &id, key);

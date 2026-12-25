@@ -31,6 +31,8 @@ pub struct RunGlance {
     pub(super) execution: ExecutionId,
     /// None of its agents is at work.
     pub(super) over: bool,
+    /// One of its agents may still answer ([`ExecutionState::may_answer`]).
+    pub(super) live: bool,
     /// Those that are not over.
     pub(super) agents: Vec<SeenAgent>,
     /// The lists of its agents: those in charge first.
@@ -68,6 +70,7 @@ impl RunGlance {
         Self {
             execution: execution.clone(),
             over,
+            live: state.may_answer(),
             agents,
             lists: lists(state, over),
             recipe: recipe(state),

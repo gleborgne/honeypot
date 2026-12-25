@@ -5,9 +5,8 @@
 //! demo changes them.
 
 use honeypot_core::projection::{
-    Activity, FactKind, FileCount, GlanceAction, GlanceAgent, GlanceFact, LeadAgent, NextPoint,
-    PlanCount, PlanKind, PointCount, Said, TaskGlance, TaskPoint, TestResult, TestSource,
-    WaitReason,
+    Activity, FactKind, FileCount, GlanceAction, GlanceAgent, GlanceFact, LeadAgent, PlanCount,
+    PlanKind, Said, TaskGlance, TestResult, TestSource, WaitReason, count_points,
 };
 use honeypot_core::{AgentRunStatus, ExecutionStatus, ItemCounts, ItemStatus};
 use jiff::Timestamp;
@@ -350,29 +349,6 @@ fn facts_of(state: &State, card: &TaskCard) -> Facts {
     }
 }
 
-fn count_points(points: &[TaskPoint]) -> PointCount {
-    let mut count = PointCount::default();
-    for (number, point) in (1..).zip(points) {
-        match point.item.status {
-            ItemStatus::Todo => {
-                count.todo += 1;
-                count.next.push(NextPoint {
-                    id: point.id,
-                    number,
-                    text: point.item.title.clone(),
-                });
-            }
-            ItemStatus::Doing => count.doing += 1,
-            ItemStatus::Done => count.to_check += 1,
-            ItemStatus::Verified | ItemStatus::Dropped => count.closed += 1,
-        }
-    }
-    count
-        .next
-        .truncate(honeypot_core::projection::MAX_NEXT_POINTS);
-    count
-}
-
 /// Why an agent does not work, and who it waits for.
 fn wait_of(state: &State, card: &TaskCard, agent: &TaskAgent) -> Option<(WaitReason, Vec<String>)> {
     let asked = |permission: bool| {
@@ -406,7 +382,7 @@ fn wait_of(state: &State, card: &TaskCard, agent: &TaskAgent) -> Option<(WaitRea
 
 pub(super) fn glance(state: &State, card: &TaskCard) -> TaskGlance {
     let facts = facts_of(state, card);
-    let points = state.points.get(&card.id).map_or(&[][..], Vec::as_slice);
+    let points = state.points.get(&card.id).map_or(&[][..], Points::all);
     let execution = exec_id(card.id.as_str());
     let runs = runs_of(state, card);
     let known: Vec<&TaskAgent> = runs.iter().flat_map(|run| &run.agents).collect();
@@ -459,7 +435,7 @@ pub(super) fn glance(state: &State, card: &TaskCard) -> TaskGlance {
         }),
         tests: facts.tests,
         plans: facts.plans,
-        points: count_points(points),
+        points: count_points(points, |run| points::live(card, run)),
         files: facts.files.map(|count| FileCount {
             count,
             exact: true,

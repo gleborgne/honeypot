@@ -3,7 +3,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::TaskState;
+use super::{SentTo, TaskState};
 use crate::{ExecutionId, PointsSending, PointsTo, ProjectId};
 
 /// An intention nothing settled: the points went out, or the service stopped before.
@@ -25,9 +25,9 @@ impl TaskState {
         sending: Option<&PointsSending>,
         settles: Option<&String>,
     ) {
-        if let Some(key) = settles {
-            self.sending.retain(|s| s.intent.key != *key);
-        }
+        let settled = settles
+            .and_then(|key| self.sending.iter().position(|s| s.intent.key == *key))
+            .map(|at| self.sending.remove(at).intent.to);
         if let Some(intent) = sending {
             self.sending.push(OpenSending {
                 intent: intent.clone(),
@@ -38,9 +38,15 @@ impl TaskState {
         let Some(record) = self.record.as_mut() else {
             return;
         };
+        let message = match &settled {
+            Some(PointsTo::Agent { agent, message, .. }) => {
+                Some((agent.as_str(), message.as_str()))
+            }
+            _ => None,
+        };
         for id in ids {
             if let Some(point) = record.point_mut(&id.to_string()) {
-                point.submitted = Some(execution.clone());
+                point.send(at, SentTo { execution, message });
             }
         }
     }
@@ -111,6 +117,7 @@ mod tests {
                 text: "Blue".into(),
                 review: false,
                 replaces: None,
+                place: None,
             },
             launch("a"),
         ];

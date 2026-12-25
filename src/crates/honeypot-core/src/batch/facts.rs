@@ -144,8 +144,7 @@ fn changes(
             continue;
         }
         let id = item.parse().ok().and_then(|id| record.point(id));
-        let place = id.and_then(|p| record.points.iter().position(|q| q.id == p.id));
-        points.extend(place.map(|at| at as u32 + 1));
+        points.extend(id.map(|p| p.number));
     }
     facts.points = points.into_iter().collect();
     facts.items = items

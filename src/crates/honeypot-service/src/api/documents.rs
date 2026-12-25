@@ -21,7 +21,7 @@ mod store;
 mod versions;
 mod views;
 
-pub(super) use answers::check_no_answer;
+pub(super) use answers::{check_no_answer, take_back};
 pub(crate) use answers::{look_all as settle_answers, on_execution_event};
 
 pub(crate) use host::{install, part, text, versions};

@@ -1,4 +1,10 @@
-//! Human additions stay on a task until an explicit launch or review uses them.
+//! The points the human adds to a task (spec §8): they stay there until something takes them to an
+//! agent, once. The journal says each step; [`honeypot_core::projection::point_state`] says where
+//! a point is.
+//!
+//! Every command holds the gate of the task and first settles what a stop left on its way, so
+//! that what it reads is what happened.
+
 use super::{
     ApiJson,
     tasks::{TaskPath, unknown_task},
@@ -10,37 +16,142 @@ use crate::{
 };
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::routing::{get, patch, post, put};
+use axum::{Json, Router};
 use honeypot_config::{ResolvedOrchestration, model::OnReject, resolve::ResolvedStep};
-use honeypot_core::projection::{TaskPoint, TaskRecord};
+use honeypot_core::projection::{
+    PointState, PointView, TaskPoint, TaskRecord, point_state, points_for_agent,
+};
 use honeypot_core::{
-    ExecutionId, ExecutionStatus, HumanAnswer, PointsTo, RequestId, TaskEvent, TaskId,
+    ExecutionId, ExecutionStatus, HumanAnswer, PointPlace, PointPromise, PointsTo, RequestId,
+    TaskEvent, TaskId,
 };
 use serde::Deserialize;
+use std::sync::Arc;
 
+mod carried;
+mod commands;
+mod send;
 mod sending;
+mod to_task;
 
+pub(super) use carried::{check_no_points, note_received, on_execution_event, reclaim};
+pub(super) use commands::withdraw;
+pub(super) use send::with_promised;
 pub(crate) use sending::settle_all;
 pub(super) use sending::{announce, closed, settle};
+
+pub fn routes() -> Router<AppState> {
+    Router::new().nest(
+        "/tasks/{task}/points",
+        Router::new()
+            .route("/", get(list).post(add))
+            .route("/review", post(review))
+            .route("/route", get(send::route))
+            .route("/send", post(send::send))
+            .route("/order", put(commands::order))
+            .route("/promise", put(commands::promise_all))
+            .route("/to-task", post(to_task::to_task))
+            .route("/{point}", patch(commands::patch).delete(commands::delete))
+            .route("/{point}/take-back", post(commands::take_back))
+            .route("/{point}/drop", post(commands::drop_one))
+            .route("/{point}/restore", post(commands::restore))
+            .route("/{point}/judge", post(commands::judge)),
+    )
+}
+
+pub(super) fn state_of(core: &Core, point: &TaskPoint) -> PointState {
+    point_state(point, |run| {
+        core.exec_state(run).is_some_and(|state| state.may_answer())
+    })
+}
+
+/// It waits for the human to give it to an agent.
+pub(super) fn can_leave(core: &Core, point: &TaskPoint) -> bool {
+    state_of(core, point).can_leave()
+}
+
+pub(super) fn views(core: &Core, record: &TaskRecord) -> Vec<PointView> {
+    let points = record.points.iter();
+    let view = |point: &TaskPoint| PointView {
+        point: point.clone(),
+        state: state_of(core, point),
+    };
+    points.map(view).collect()
+}
+
+/// The point as it is now.
+pub(super) fn view(core: &Core, task: &TaskId, id: u64) -> ApiResult<PointView> {
+    let board = core.board();
+    let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+    let point = record.point(id).ok_or_else(|| {
+        ApiError::not_found("unknown_point", format!("no point {id} in this task"))
+    })?;
+    Ok(PointView {
+        point: point.clone(),
+        state: state_of(core, point),
+    })
+}
+
+/// Runs `f` with the gate of the task, once what was on its way is settled. To its end, even when
+/// whoever asked hangs up.
+async fn locked<T: Send + 'static>(
+    state: &AppState,
+    path: TaskPath,
+    f: impl FnOnce(&Core, &TaskId, &TaskRecord) -> ApiResult<T> + Send + 'static,
+) -> ApiResult<T> {
+    let core = Arc::clone(&state.core);
+    // It reads the journals of the runs.
+    let done = tokio::task::spawn_blocking(move || {
+        let runtime = core.task(&path.task)?;
+        let _gate = runtime.gate.blocking_lock();
+        settle(&core, &path.task)?;
+        let board = path.board(&core)?;
+        f(&core, &path.task, path.find(&board)?)
+    });
+    done.await.map_err(ApiError::internal)?
+}
+
+/// `GET /tasks/{t}/points`, in the order of the human.
+async fn list(
+    State(state): State<AppState>,
+    Path(path): Path<TaskPath>,
+) -> ApiResult<Json<Vec<PointView>>> {
+    let core = &state.core;
+    let board = path.board(core)?;
+    Ok(Json(views(core, path.find(&board)?)))
+}
 
 #[derive(Deserialize)]
 pub struct AddPoint {
     text: String,
+    /// It leaves with the next review rather than with a launch.
+    #[serde(default)]
     review: bool,
+    /// The same as `PATCH …/points/{id}`, for the clients that do not know it.
+    #[serde(default)]
     replaces: Option<u64>,
+    #[serde(default)]
+    place: Option<PointPlace>,
 }
 
+/// `POST /tasks/{t}/points`.
 pub async fn add(
     State(state): State<AppState>,
     Path(path): Path<TaskPath>,
     ApiJson(body): ApiJson<AddPoint>,
-) -> ApiResult<StatusCode> {
-    let core = &state.core;
-    let runtime = core.task(&path.task)?;
-    let _guard = runtime.gate.lock().await;
-    settle(core, &path.task)?;
-    path.find(&*path.board(core)?)?;
-    add_one(core, &path.task, body.text, body.review, body.replaces)?;
-    Ok(StatusCode::CREATED)
+) -> ApiResult<(StatusCode, Json<PointView>)> {
+    let added = locked(&state, path, move |core, task, record| {
+        let id = match body.replaces {
+            Some(id) => {
+                let review = Some(body.review);
+                commands::edit(core, task, record, id, body.text, review, body.place)?
+            }
+            None => add_one(core, task, body.text, body.review, body.place)?,
+        };
+        view(core, task, id)
+    });
+    added.await.map(|point| (StatusCode::CREATED, Json(point)))
 }
 
 /// Adds a point, for a caller that holds the gate of the task and settled what was on its way.
@@ -50,7 +161,7 @@ pub(super) fn add_one(
     task: &TaskId,
     text: String,
     review: bool,
-    replaces: Option<u64>,
+    place: Option<PointPlace>,
 ) -> ApiResult<u64> {
     let board = core.board();
     let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
@@ -63,44 +174,35 @@ pub(super) fn add_one(
             "a point needs text or an image",
         ));
     }
-    let replaces = match replaces {
-        Some(id) => Some(pending(record, id)?.id),
-        None => None,
-    };
     let added = TaskEvent::PointAdded {
         text,
         review,
-        replaces,
+        replaces: None,
+        place: placed(place)?,
     };
-    let added = core.append_task(task, added)?;
-    Ok(replaces.unwrap_or(added.seq))
+    Ok(core.append_task(task, added)?.seq)
 }
 
-/// Removes a point nobody took yet. The caller is as for [`add_one`].
-pub(super) fn take_back(core: &Core, task: &TaskId, id: u64) -> ApiResult<()> {
-    let board = core.board();
-    let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
-    let id = pending(record, id)?.id;
-    core.append_task(task, TaskEvent::PointRemoved { id })?;
-    Ok(())
+/// A place the journal can keep.
+pub(super) fn placed(place: Option<PointPlace>) -> ApiResult<Option<Box<PointPlace>>> {
+    match place {
+        None => Ok(None),
+        Some(place) => match place.bounded() {
+            Some(place) => Ok(Some(Box::new(place))),
+            None => Err(ApiError::invalid(
+                "invalid_place",
+                "the place of the point says nothing",
+            )),
+        },
+    }
 }
 
-/// The point `id` names, by any of its ids, while nothing took it.
-fn pending(record: &TaskRecord, id: u64) -> ApiResult<&TaskPoint> {
-    record
-        .point(id)
-        .filter(|p| p.is_waiting())
-        .ok_or_else(|| ApiError::conflict("stale_points", "the selected points have changed"))
-}
-
-/// A point as agents read it, in a request or in a correction.
-fn block(point: &TaskPoint) -> String {
-    format!("\n\n### #{}\n\n{}", point.id, point.text)
-}
-
-/// Compose from the journal under the task gate. Never accept points already sent, nor the same
-/// one twice. Returns their first ids.
-pub(super) fn append(record: &TaskRecord, ids: &[u64], text: &mut String) -> ApiResult<Vec<u64>> {
+/// The points `ids` name, when all of them may leave. Never the same one twice.
+pub(super) fn chosen<'a>(
+    core: &Core,
+    record: &'a TaskRecord,
+    ids: &[u64],
+) -> ApiResult<Vec<&'a TaskPoint>> {
     if ids.is_empty() || ids.len() > record.points.len() {
         return Err(ApiError::invalid(
             "invalid_points",
@@ -111,10 +213,31 @@ pub(super) fn append(record: &TaskRecord, ids: &[u64], text: &mut String) -> Api
     if first.len() < ids.len() {
         return Err(ApiError::invalid("invalid_points", "duplicate point"));
     }
-    for &id in &first {
-        text.push_str(&block(pending(record, id)?));
+    let points = first.iter().map(|id| record.point(*id));
+    points
+        .map(|point| point.filter(|p| can_leave(core, p)))
+        .collect::<Option<_>>()
+        .ok_or_else(|| ApiError::conflict("stale_points", "the selected points have changed"))
+}
+
+/// Writes the points after the request of a run. Returns their first ids.
+pub(super) fn append(
+    core: &Core,
+    record: &TaskRecord,
+    ids: &[u64],
+    text: &mut String,
+) -> ApiResult<Vec<u64>> {
+    let points = chosen(core, record, ids)?;
+    write_after(text, &points_for_agent(&points));
+    Ok(points.iter().map(|p| p.id).collect())
+}
+
+/// The new task of moved points has no request but them.
+fn write_after(text: &mut String, points: &str) {
+    if !text.trim().is_empty() {
+        text.push_str("\n\n");
     }
-    Ok(first)
+    text.push_str(points);
 }
 
 #[derive(Deserialize)]
@@ -137,7 +260,14 @@ pub async fn review(
     let board = path.board(core)?;
     let record = path.find(&board)?;
     let mut feedback = body.comment;
-    let points = append(record, &body.points, &mut feedback)?;
+    let chosen = chosen(
+        core,
+        record,
+        &with_promised(core, record, &body.points, PointPromise::Review),
+    )?;
+    // The step that corrects copies the pictures its feedback names: their links stay as they are.
+    write_after(&mut feedback, &points_for_agent(&chosen));
+    let points = chosen.iter().map(|p| p.id).collect();
     let execution = record
         .executions
         .iter()
@@ -195,17 +325,25 @@ fn can_correct(steps: &[ResolvedStep], path: &str) -> bool {
 }
 
 /// What this run was given, for an agent that resumes: the points still open in full, and one line
-/// for the others, so that nobody does them again.
+/// for the others, so that nobody does them again. A point that waits for the human is not its
+/// business any more, and one no agent read yet comes in its own message.
 pub(super) fn restore(record: &TaskRecord, execution: &ExecutionId, text: &mut String) {
-    let sent = record.points.iter();
-    let sent = sent.filter(|p| p.submitted.as_ref() == Some(execution));
-    let (handled, open): (Vec<&TaskPoint>, Vec<_>) = sent.partition(|p| p.item.status.is_handled());
+    let given = record.points.iter().filter(|p| {
+        let last = p.rounds.last();
+        last.is_some_and(|r| r.received_at.is_some() && r.execution.as_ref() == Some(execution))
+            && p.opinion().is_none_or(|opinion| opinion.good)
+    });
+    let (handled, open): (Vec<&TaskPoint>, Vec<_>) =
+        given.partition(|p| p.item.status.is_handled());
     if !handled.is_empty() {
         let ids: Vec<String> = handled.iter().map(|p| format!("#{}", p.id)).collect();
-        text.push_str(&format!("\n\nPoints already handled: {}.", ids.join(", ")));
+        write_after(
+            text,
+            &format!("Points already handled: {}.", ids.join(", ")),
+        );
     }
-    for point in open {
-        text.push_str(&block(point));
+    if !open.is_empty() {
+        write_after(text, &points_for_agent(&open));
     }
 }
 
@@ -221,6 +359,7 @@ mod tests {
             text: text.into(),
             review: false,
             replaces: None,
+            place: None,
         };
         let status = |item: &str, status| TaskEvent::ItemUpdated {
             document: TASK_POINTS.into(),
@@ -270,16 +409,20 @@ mod tests {
         let mut record = state.record.unwrap();
         let mut text = "Request.".to_owned();
         restore(&record, &"run".into(), &mut text);
+        let open: Vec<&TaskPoint> = record.points[1..3].iter().collect();
         assert_eq!(
             text,
-            "Request.\n\nPoints already handled: #2, #5.\n\n### #3\n\nLogo\n\n### #4\n\nPrices"
+            format!(
+                "Request.\n\nPoints already handled: #2, #5.\n\n{}",
+                points_for_agent(&open)
+            )
         );
 
         // Nothing to say about points nobody handled, nor when none was sent.
         record.points.retain(|p| p.id == 4);
         let mut text = String::new();
         restore(&record, &"run".into(), &mut text);
-        assert_eq!(text, "\n\n### #4\n\nPrices");
+        assert!(text.ends_with("\n\n### #4\n\nPrices") && !text.contains("handled"));
         let mut text = String::new();
         restore(&record, &"unknown".into(), &mut text);
         assert_eq!(text, "");

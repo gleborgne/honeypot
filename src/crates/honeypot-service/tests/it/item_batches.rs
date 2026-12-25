@@ -17,6 +17,9 @@ async fn several_items_are_updated_at_once_and_each_refusal_is_said() {
     let point = s.service.get(&path).await["points"][0]["id"]
         .as_u64()
         .unwrap();
+    let send = json!({ "ids": [point] });
+    s.service.post(&format!("{points}/send"), send).await;
+    crate::points_sending::wait_state(&s, point, "doing").await;
     let point = format!("task-points#{point}");
 
     let changes = json!({ "items": [

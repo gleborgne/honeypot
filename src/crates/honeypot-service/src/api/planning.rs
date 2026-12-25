@@ -149,7 +149,8 @@ pub async fn schedule(
     let points = if body.points.is_empty() {
         Vec::new()
     } else {
-        super::points::append(record, &body.points, &mut String::new())?
+        let points = super::points::chosen(core, record, &body.points)?;
+        points.iter().map(|p| p.id).collect()
     };
     // Refuse at once what could never start; the configuration is frozen at launch.
     let catalog = core.catalog();
@@ -229,7 +230,8 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
             let record = board.tasks.get(task)?;
             let mut plan = plan.clone();
             // Those another run took meanwhile are done with.
-            let waits = |id: &u64| record.point(*id).is_some_and(|p| p.is_waiting());
+            let waits =
+                |id: &u64| (record.point(*id)).is_some_and(|p| super::points::can_leave(core, p));
             plan.points.retain(waits);
             Some((record.main_project()?.clone(), task.clone(), plan))
         })

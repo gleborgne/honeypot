@@ -118,6 +118,7 @@ fn point(text: &str) -> TaskEvent {
         text: text.into(),
         review: false,
         replaces: None,
+        place: None,
     }
 }
 
@@ -375,11 +376,13 @@ fn points_are_counted_by_what_is_left_to_do() {
     task.push(item(TASK_POINTS, &id(1), ItemStatus::Done, dev()));
     task.push(item(TASK_POINTS, &id(2), ItemStatus::Doing, dev()));
     task.push(item(TASK_POINTS, &id(3), ItemStatus::Dropped, Actor::Human));
-    let points = glance(task, &[]).points;
-    assert_eq!(
-        (points.todo, points.doing, points.to_check, points.closed),
-        (4, 1, 1, 1)
-    );
+    let count = |points: &PointCount| (points.todo, points.doing, points.to_check, points.closed);
+    // Nobody works: the point an agent had begun is to be given again.
+    let stopped = glance(task.clone(), &[]).points;
+    assert_eq!(count(&stopped), (5, 0, 1, 1));
+    let works = run(|j| j.agent("dev-1", None));
+    let points = glance(task, &[("e1", works)]).points;
+    assert_eq!(count(&points), (4, 1, 1, 1));
     let next: Vec<_> = points
         .next
         .iter()

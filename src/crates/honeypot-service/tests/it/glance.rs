@@ -108,6 +108,9 @@ async fn plans_points_and_documents() {
     lead.ok("publish_document", plan).await;
     let task = s.service.get(&format!("/tasks/{}", s.task)).await;
     let first = task["points"][0]["id"].as_u64().unwrap();
+    let send = json!({ "ids": [first] });
+    s.service.post(&format!("{points}/send"), send).await;
+    crate::points_sending::wait_state(&s, first, "doing").await;
     for (item, status) in [
         ("plan#1".to_owned(), "done"),
         ("plan#2".to_owned(), "doing"),

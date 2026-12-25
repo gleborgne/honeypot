@@ -16,6 +16,9 @@ mod global;
 mod lanes;
 mod logbook;
 mod mail;
+mod point_rounds;
+mod point_state;
+mod point_words;
 mod project;
 mod pulse;
 mod result_facts;
@@ -49,6 +52,9 @@ pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes};
 pub use logbook::{BatchEntry, MAX_BATCHES, NoteRecord, Standing};
 pub use mail::{Coordination, MailRecord, RequestCount};
+pub use point_rounds::{PointAnswer, PointOpinion, PointRound, PointUndo, SentTo};
+pub use point_state::{PointState, PointView, point_state};
+pub use point_words::{before_points, holds_point, points_for_agent};
 pub use project::{ChatRecord, ProjectState};
 pub use pulse::{
     Activity, AgentPulse, AgentWait, CheckResult, FileOutcome, OpenAction, PlanSource, PlanTrack,
@@ -66,9 +72,9 @@ pub use task::{
 pub use task_glance::{
     FactKind, FileCount, GlanceAction, GlanceAgent, GlanceFact, LeadAgent, MAX_FACTS,
     MAX_GLANCE_AGENTS, MAX_NEXT_POINTS, NextPoint, PlanCount, PlanKind, PointCount, RunGlance,
-    SAID_CHARS, Said, TaskGlance, TestResult, TestSource,
+    SAID_CHARS, Said, TaskGlance, TestResult, TestSource, count_points,
 };
-pub use task_point::{TASK_POINTS, TaskPoint};
+pub use task_point::{TASK_POINTS, TaskPoint, WithdrawnPoint};
 pub use task_sending::OpenSending;
 pub use thread::{
     ProposalResolution, QuestionAnswer, ThreadEntry, ThreadItem, run_thread, task_thread,

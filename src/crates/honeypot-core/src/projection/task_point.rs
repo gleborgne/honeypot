@@ -3,8 +3,11 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::{TaskRecord, TaskState};
-use crate::{Actor, DocumentRecord, ExecutionId, ItemRecord, ItemSpec, ItemStatus};
+use super::{PointRound, PointUndo, TaskRecord, TaskState};
+use crate::{
+    Actor, DocumentRecord, ExecutionId, ItemRecord, ItemSpec, ItemStatus, PointChange,
+    PointChanged, PointPlace, PointPromise, PointsPromised, TaskId,
+};
 
 /// The points as agents read and follow them: a document of the task nobody publishes, where
 /// each point is an item (`task-points#30`).
@@ -19,12 +22,40 @@ pub struct TaskPoint {
     /// The number of its first event. The numbers of its edits are in `item.aliases`: agents
     /// and screens may still name it by one of them.
     pub id: u64,
+    /// What the human calls it, from 1. It keeps it for life: the order, the points handled and
+    /// the ones withdrawn change nothing to it.
+    #[serde(default)]
+    pub number: u32,
     pub created_at: Timestamp,
     pub text: String,
     pub review: bool,
+    /// The run of its last sending, until the human asks for it again.
     pub submitted: Option<ExecutionId>,
     /// What the agents did with it. An agent may handle a point that no launch sent.
     pub item: ItemRecord,
+    /// What the human was looking at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<PointPlace>,
+    /// It leaves by itself at a later moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promised: Option<PointPromise>,
+    /// Oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rounds: Vec<PointRound>,
+    /// The task that took it: it is dropped here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_to: Option<TaskId>,
+    /// What the human may still undo, latest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undo: Vec<PointUndo>,
+}
+
+/// A point the human took back before anything read it. Kept only to give it back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WithdrawnPoint {
+    pub point: TaskPoint,
+    /// How many points were before it.
+    pub index: usize,
 }
 
 impl TaskPoint {
@@ -36,11 +67,17 @@ impl TaskPoint {
         };
         Self {
             id,
+            number: 0,
             created_at: at,
             text: text.to_owned(),
             review,
             submitted: None,
             item: ItemRecord::new(&spec, at),
+            place: None,
+            promised: None,
+            rounds: Vec::new(),
+            moved_to: None,
+            undo: Vec::new(),
         }
     }
 
@@ -58,7 +95,8 @@ impl TaskPoint {
         self.id == id || self.item.is(&id.to_string())
     }
 
-    /// Nobody works on it and no launch took it.
+    /// Nobody works on it and no sending took it. Says nothing of a point whose agent stopped:
+    /// see [`super::point_state`].
     pub fn is_waiting(&self) -> bool {
         self.submitted.is_none() && self.item.status == ItemStatus::Todo
     }
@@ -78,6 +116,15 @@ fn title(text: &str) -> String {
 }
 
 impl TaskRecord {
+    /// A point the human withdrew comes back where it was.
+    fn give_back(&mut self, id: u64) {
+        let Some(at) = self.withdrawn.iter().position(|w| w.point.is(id)) else {
+            return;
+        };
+        let WithdrawnPoint { point, index } = self.withdrawn.remove(at);
+        self.points.insert(index.min(self.points.len()), point);
+    }
+
     /// The point `id` names, by any of its ids.
     pub fn point(&self, id: u64) -> Option<&TaskPoint> {
         self.points.iter().find(|p| p.is(id))
@@ -107,22 +154,60 @@ impl TaskRecord {
         text: &str,
         review: bool,
         replaces: Option<u64>,
+        place: Option<&PointPlace>,
     ) {
-        match replaces.and_then(|id| self.point_mut(&id.to_string())) {
-            Some(point) => point.edit(seq, at, text, review),
-            None => self.points.push(TaskPoint::new(seq, at, text, review)),
+        let next = 1 + self.numbers().max().unwrap_or_default();
+        let point = match replaces.and_then(|id| self.point_mut(&id.to_string())) {
+            Some(point) => {
+                point.edit(seq, at, text, review);
+                point
+            }
+            None => {
+                let point = TaskPoint::new(seq, at, text, review);
+                self.points.push(TaskPoint {
+                    number: next,
+                    ..point
+                });
+                self.points.last_mut().expect("just added")
+            }
+        };
+        if let Some(place) = place {
+            point.place = Some(place.clone());
         }
     }
 
-    /// The points as a document, with its text. `None` without any point.
-    pub fn points_document(&self) -> Option<(DocumentRecord, String)> {
-        let first = self.points.first()?;
+    fn numbers(&self) -> impl Iterator<Item = u32> {
+        let withdrawn = self.withdrawn.iter().map(|w| w.point.number);
+        self.points.iter().map(|p| p.number).chain(withdrawn)
+    }
+
+    /// The points left out keep their order, after `ids`.
+    pub(super) fn order_points(&mut self, ids: &[u64]) {
+        let ids = self.point_ids(ids);
+        let rank = |p: &TaskPoint| ids.iter().position(|id| *id == p.id);
+        self.points.sort_by_key(|p| rank(p).unwrap_or(ids.len()));
+    }
+
+    pub(super) fn promise_points(&mut self, promised: &PointsPromised) {
+        for id in &promised.ids {
+            if let Some(point) = self.point_mut(&id.to_string()) {
+                point.promised = promised.to;
+            }
+        }
+    }
+
+    /// `points` as a document, with its text. `None` without any point.
+    pub fn points_document<'a>(
+        points: impl IntoIterator<Item = &'a TaskPoint>,
+    ) -> Option<(DocumentRecord, String)> {
+        let points: Vec<&TaskPoint> = points.into_iter().collect();
+        let first = points.first()?;
         let mut record = DocumentRecord::new(first.created_at, &Actor::Human);
         record.title = "Points added by the human".to_owned();
         record.version = 1;
         let mut text = String::new();
-        for point in &self.points {
-            text.push_str(&format!("# {}\n\n{}\n\n", point.id, point.text.trim()));
+        for point in points {
+            text.push_str(&format!("# {}\n\n{}\n\n", point.id, point.for_agent()));
             record.updated_at = record.updated_at.max(point.item.updated_at);
             record.items.push(point.item.clone());
         }
@@ -131,6 +216,44 @@ impl TaskRecord {
 }
 
 impl TaskState {
+    pub(super) fn change_point(&mut self, at: Timestamp, changed: &PointChanged) {
+        let Some(record) = self.record.as_mut() else {
+            return;
+        };
+        let Some(index) = record.points.iter().position(|p| p.is(changed.id)) else {
+            if changed.change == PointChange::Restored {
+                record.give_back(changed.id);
+            }
+            return;
+        };
+        let point = &mut record.points[index];
+        match &changed.change {
+            PointChange::Judged { good, note, seen } => {
+                return point.judge(at, *good, note.clone(), seen.clone());
+            }
+            PointChange::Restored => return point.restore(at),
+            PointChange::TakenBack => return point.take_back(),
+            PointChange::Withdrawn => {
+                if point.was_received() {
+                    return;
+                }
+                point.take_back();
+                point.promised = None;
+                let point = record.points.remove(index);
+                record.withdrawn.push(WithdrawnPoint { point, index });
+            }
+            PointChange::Dropped { reason } => point.drop_it(at, reason.clone()),
+            PointChange::MovedTo { task } => {
+                point.drop_it(at, None);
+                point.moved_to = Some(task.clone());
+            }
+        }
+        // It does not leave with the planned launch any more.
+        if let Some(launch) = self.scheduled.as_mut() {
+            launch.points.retain(|p| *p != changed.id);
+        }
+    }
+
     /// Takes back a point nobody took. The last one leaves; another one is dropped, so that those
     /// after it keep their number.
     pub(super) fn remove_point(&mut self, at: Timestamp, id: u64) {
@@ -168,6 +291,7 @@ mod tests {
             text: text.into(),
             review: false,
             replaces: None,
+            place: None,
         }
     }
 
@@ -216,7 +340,7 @@ mod tests {
         let record = TaskState::replay(&envelopes(events)).record.unwrap();
         assert_eq!(record.points[0].item.status, ItemStatus::Done);
         assert!(!record.points[0].is_waiting() && record.points[1].is_waiting());
-        let (document, text) = record.points_document().unwrap();
+        let (document, text) = TaskRecord::points_document(&record.points).unwrap();
         assert_eq!((document.counts().done, document.counts().total), (1, 2));
         assert!(text.contains(&format!("# {}\n\nThe menu is slow", first.id)));
     }
@@ -239,6 +363,7 @@ mod tests {
             text: text.into(),
             review: true,
             replaces: Some(id),
+            place: None,
         }
     }
 

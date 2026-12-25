@@ -197,9 +197,10 @@ pub struct StoredDocument {
 /// Stores the documents of the tasks and enforces who may do what. Implemented by the service,
 /// injected with [`crate::Engine::set_document_host`].
 pub trait DocumentHost: Send + Sync {
-    fn list(&self, task: &TaskId) -> Vec<DocumentBrief>;
+    /// What `by` may read. Of the points of the human: those entrusted to its run.
+    fn list(&self, by: &DocumentCaller) -> Vec<DocumentBrief>;
 
-    fn read(&self, task: &TaskId, name: &str) -> Result<StoredDocument, ToolError>;
+    fn read(&self, by: &DocumentCaller, name: &str) -> Result<StoredDocument, ToolError>;
 
     fn publish(&self, by: &DocumentCaller, new: NewDocument) -> Result<Published, ToolError>;
 
@@ -272,9 +273,10 @@ answer there, and you get the answer as a message. Give `recommended` only when 
 - Items you handle: `update_items` (several in one call; `update_item` for one) to `doing` when \
 you start one, then to `done` (with a short proof) or `dropped` (with the reason) before you \
 start the next one. Never all of them at the end: the human follows the work there.
-- The points the human adds to the task are the items of the document `task-points`, also when \
-they ask for them in a message. Read it, then follow each point the same way \
-(`update_items` with `task-points#<number>`): do not copy them in a plan of yours.
+- The points the human entrusts to you come in your task or in a message. They are items of the \
+document `task-points`: follow each one the same way (`update_items` with \
+`task-points#<number>`), do not copy them in a plan of yours. Never leave one without an answer: \
+the human checks each of them.
 - `write_note` for facts useful to the other agents. For the few things the person would want to \
 know before the end, add the audience `human` with a kind: `milestone`, `warning` or `finding`. \
 It is never required.
@@ -319,7 +321,8 @@ impl ExecutionCtx {
             return String::new();
         };
         let mut out = String::new();
-        let documents = host.list(&self.task.id);
+        // The agent has no id yet: what it may read is what its run may.
+        let documents = host.list(&self.document_caller(&AgentId::from("")));
         if !documents.is_empty() {
             out.push_str(
                 "## Documents of the task\n\nRead them with `read_document`: one section or one \

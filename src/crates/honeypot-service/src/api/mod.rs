@@ -27,6 +27,7 @@ mod places;
 mod planning;
 mod points;
 mod preflight;
+mod private_drafts;
 mod private_notes;
 mod projects;
 mod result;
@@ -104,8 +105,6 @@ pub fn routes() -> Router<AppState> {
                 .patch(tasks::update_any)
                 .delete(deletion::remove_task),
         )
-        .route("/tasks/{task}/points", post(points::add))
-        .route("/tasks/{task}/points/review", post(points::review))
         .route("/tasks/{task}/deletion", get(deletion::preview))
         .route("/tasks/{task}/projects", put(tasks::link_projects))
         // The conversation of the task, over all its runs
@@ -137,6 +136,8 @@ pub fn routes() -> Router<AppState> {
         .merge(logbook::routes())
         .merge(documents::reading_routes())
         .merge(private_notes::routes())
+        .merge(private_drafts::routes())
+        .merge(points::routes())
         .merge(result::routes())
         .merge(orphans::routes())
         .route(
