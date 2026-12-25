@@ -188,8 +188,8 @@ fn the_circles_come_before_the_other_alerts() {
     assert_eq!(
         shorts,
         [
-            "Tourne en rond : le même test échoue depuis 4 essais.",
-            "Going in circles: the same test has failed 4 times."
+            "Tourne en rond : même test, 4 essais",
+            "Going in circles: same test, 4 tries"
         ]
     );
 }

@@ -155,7 +155,7 @@ fn state(row: &Row) -> Say {
 }
 
 /// The reason of a failure comes from the engine, written to follow something else.
-pub(super) fn upper_first(text: &str) -> String {
+pub(crate) fn upper_first(text: &str) -> String {
     let mut chars = text.trim_start().chars();
     let first = chars.next().into_iter().flat_map(char::to_uppercase);
     first.chain(chars).collect()
@@ -253,11 +253,13 @@ fn alert(task: &BoardTask, scene: &Scene<'_>) -> Option<Say> {
         return None;
     };
     let say = if *rule == StallRule::GoesInCircles {
-        let reason = |whole| viewmodel::circles_reason(details, whole);
         Say {
             lead: Some(tr("ui.stall.circles.lead")),
-            short: trf("ui.stall.circles", &[("reason", reason(false))]),
-            ..Say::plain(SayKind::Alert, reason(true))
+            short: trf(
+                "ui.stall.circles",
+                &[("reason", viewmodel::circles_short(details))],
+            ),
+            ..Say::plain(SayKind::Alert, viewmodel::circles_reason(details, true))
         }
     } else {
         let text = full_stop(&viewmodel::stall_sentence(*rule, details));

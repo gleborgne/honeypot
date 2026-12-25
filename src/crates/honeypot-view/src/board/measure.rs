@@ -42,6 +42,16 @@ impl Measure {
             None => self.words.clone(),
         }
     }
+
+    /// What the bar draws: a piece and how many steps it stands for. Each step has its own
+    /// piece, up to `most`; past that, neighbours that look the same are one long piece.
+    pub fn pieces(&self, most: usize) -> Vec<(Segment, usize)> {
+        if self.segments.len() <= most {
+            return self.segments.iter().map(|segment| (*segment, 1)).collect();
+        }
+        let runs = self.segments.chunk_by(|a, b| a == b);
+        runs.map(|run| (run[0], run.len())).collect()
+    }
 }
 
 /// `None`: no plan, no point. No bar then.

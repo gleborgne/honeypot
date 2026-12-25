@@ -55,3 +55,37 @@ fn without_a_cause_nothing_is_claimed() {
     let reason = circles_reason(&details, true);
     assert_eq!(reason, "the agent works with no new result.");
 }
+
+#[test]
+fn the_card_names_the_agent_and_what_it_misses() {
+    let of = |cause, subject: &str| StallDetails {
+        count: Some(4),
+        cause: Some(cause),
+        subject: Some(subject.into()),
+        ..StallDetails::default()
+    };
+    let _fr = honeypot_i18n::use_locale_here("fr");
+    let says = |details| circles_sentence("Lire les tickets", &details);
+    assert_eq!(
+        says(of(CirclesCause::SameCheck, "lit un ticket")),
+        "Lire les tickets rate le même test depuis 4 essais : « lit un ticket »."
+    );
+    assert_eq!(
+        says(of(CirclesCause::SameCheck, "")),
+        "Lire les tickets rate le même test depuis 4 essais."
+    );
+    assert_eq!(
+        says(of(CirclesCause::SameFile, "src/a.rs")),
+        "Lire les tickets a modifié src/a.rs 4 fois, avec des échecs entre-temps."
+    );
+    assert_eq!(
+        says(of(CirclesCause::Compactions, "")),
+        "Lire les tickets a résumé sa conversation 4 fois, sans résultat nouveau."
+    );
+    assert_eq!(
+        says(StallDetails::default()),
+        "Lire les tickets travaille sans résultat nouveau."
+    );
+    let short = circles_short(&of(CirclesCause::SameFile, "src/a.rs"));
+    assert_eq!(short, "même fichier, modifié 4 fois");
+}

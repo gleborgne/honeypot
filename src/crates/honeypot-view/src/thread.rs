@@ -16,6 +16,7 @@ pub mod session;
 mod side;
 mod talk;
 mod tool_line;
+mod waits;
 mod width;
 mod work;
 
@@ -27,20 +28,21 @@ use crate::viewmodel;
 
 pub use agents::{
     AgentGroup, AgentRow, AgentState, Place, agent_groups, agent_inbox, agent_places, agent_title,
-    find_agent, harness_title,
+    find_agent, harness_title, tell_agents,
 };
 pub use background::BackgroundLine;
 pub use blocks::{Block, blocks};
 pub use documents::{ItemFilter, author_name, handled_text, item_note, verified_text};
 pub use home::{HomeLayout, HomeTalk, changed_files, excerpt, home_layout, home_talk};
 pub use pieces::{Fold, Piece, open_for, pieces};
-pub use progress::{Segment, item_segments, step_segments, task_segments, task_summary};
+pub use progress::{Segment, item_segments, step_segments};
 pub use pulse::{Doing, Facts, at_work, tracking};
 pub use recap::{Recap, recap, summary_document, without_title};
 pub use session::Note;
 pub use side::{Side, fit, fit_files};
 pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, neighbours, talk};
 pub use tool_line::{Detail, Outcome, Picture, ToolLine, Verb, failures, tools_title};
+pub use waits::{WaitingCard, fits_one_line, holds_ask, question_parts, waiting_cards};
 pub use width::ReadingWidth;
 pub use work::Work;
 

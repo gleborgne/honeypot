@@ -9,6 +9,7 @@ use jiff::Timestamp;
 
 use super::pulse::{Facts, facts};
 use super::{age, one_line};
+use crate::board::{AgentWords, upper_first};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentState {
@@ -35,6 +36,8 @@ pub struct AgentRow {
     pub last: Option<String>,
     /// What its events show, when it is not over.
     pub facts: Facts,
+    /// It works and gets nowhere: see [`tell_agents`].
+    pub circles: bool,
     pub(super) at: Option<Timestamp>,
 }
 
@@ -166,6 +169,7 @@ fn agent_row(
         worktree: agent.worktree.clone(),
         last,
         facts: facts(run, agent, now),
+        circles: false,
         at: agent.last_activity_at,
         agent: id,
     }
@@ -244,6 +248,33 @@ pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> 
         ])
         .flatten()
         .collect()
+}
+
+/// Says under each agent what it does or waits for, in the words of the preview. What is over has
+/// nothing more to say, and what HoneyPot does not know keeps its line.
+pub fn tell_agents(groups: &mut [AgentGroup], told: &[AgentWords]) {
+    let rows = groups.iter_mut().flat_map(|group| &mut group.rows);
+    for row in rows.filter(|row| row.is_live()) {
+        let of_row =
+            |a: &&AgentWords| a.execution == row.agent.execution && a.id == row.agent.agent;
+        let found = told.iter().find(of_row);
+        row.line = match found.and_then(|a| a.words.clone()) {
+            Some(words) => words,
+            None => upper_first(&row.line),
+        };
+        if let Some(found) = found {
+            row.circles = found.circles;
+            // Its run is alive, but it only waits: nothing turns beside it.
+            row.state = match row.state {
+                AgentState::Working | AgentState::Asleep if found.asks => AgentState::Asks,
+                AgentState::Working if !found.working => AgentState::Asleep,
+                state => state,
+            };
+            if let Some(since) = &found.since {
+                row.age.clone_from(since);
+            }
+        }
+    }
 }
 
 /// The same agents as a mailbox: who waits for the human, then the latest activity first.

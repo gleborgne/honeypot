@@ -5,7 +5,7 @@ use honeypot_client::{Decision, DecisionBody, StallDetails};
 use honeypot_i18n::{trf, trn};
 
 use super::action::{action_chip, action_words};
-use super::preview::waiting_words;
+use super::agent_words::waiting_words;
 use super::results::{last_result, tests_standing};
 use super::scene::{agent_name, at_words, days_before, is_circles, is_working, span_words};
 use super::{Board, Group, Row, Say, SayKind, Scene, at_work, sentence};

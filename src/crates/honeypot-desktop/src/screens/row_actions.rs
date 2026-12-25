@@ -21,17 +21,6 @@ fn actions_of(shell: &Shell, row: &Row) -> Vec<RowAction> {
     row_actions(&row.task)
 }
 
-pub fn icons(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
-    let mut bar = div().flex().flex_none().items_center();
-    if row.task.closed_at.is_none() {
-        bar = bar.child(point(row, cx));
-    }
-    for action in actions_of(shell, row) {
-        bar = bar.child(action_icon(row, action, cx));
-    }
-    bar
-}
-
 /// The icons of a line that shows them only under the pointer (`group` is the hover group of the
 /// line), and how many there are. They stay in the tab order: the one that takes the focus shows.
 pub fn hover_icons(

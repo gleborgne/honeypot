@@ -33,6 +33,11 @@ pub(super) fn stall_card(view: &GlobalSettings, busy: bool, cx: &mut Context<She
     let s = view.settings.stall_alerts;
     let mut enabled = toggle("stall-enabled", s.enabled, !busy);
     let mut loop_near = toggle("stall-loop-near-max", s.loop_near_max, !busy && s.enabled);
+    let mut circles = toggle(
+        "stall-goes-in-circles",
+        s.goes_in_circles,
+        !busy && s.enabled,
+    );
     if !busy {
         enabled = enabled.on_click(cx.listener(|shell, _, window, cx| {
             save(shell, window, cx, |s| {
@@ -43,6 +48,11 @@ pub(super) fn stall_card(view: &GlobalSettings, busy: bool, cx: &mut Context<She
             loop_near = loop_near.on_click(cx.listener(|shell, _, window, cx| {
                 save(shell, window, cx, |s| {
                     s.stall_alerts.loop_near_max = !s.stall_alerts.loop_near_max
+                });
+            }));
+            circles = circles.on_click(cx.listener(|shell, _, window, cx| {
+                save(shell, window, cx, |s| {
+                    s.stall_alerts.goes_in_circles = !s.stall_alerts.goes_in_circles
                 });
             }));
         }
@@ -100,6 +110,11 @@ pub(super) fn stall_card(view: &GlobalSettings, busy: bool, cx: &mut Context<She
                 },
                 cx,
             ),
+        ))
+        .child(switch_row(
+            "ui.global.stall.goes_in_circles",
+            "ui.global.stall.goes_in_circles_help",
+            circles,
         ))
         .child(switch_row(
             "ui.global.stall.loop_near_max",

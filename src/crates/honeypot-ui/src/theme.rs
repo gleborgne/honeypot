@@ -39,6 +39,11 @@ fn shadow(color: Hsla, down: f32, blur: f32, spread: f32) -> BoxShadow {
     }
 }
 
+/// A line around a part whose border already says something else: this is the open one.
+pub fn outline(color: Color, width: f32) -> Vec<BoxShadow> {
+    vec![shadow(c(color), 0., 0., width)]
+}
+
 /// Under what floats: menus, dialogs, notices.
 pub fn shadow_floating() -> Vec<BoxShadow> {
     let color = c(SCRIM).alpha(active().shadows.floating);

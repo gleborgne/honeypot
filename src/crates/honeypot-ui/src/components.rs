@@ -96,6 +96,11 @@ pub fn tall(button: Stateful<Div>) -> Stateful<Div> {
         .font_weight(FontWeight::SEMIBOLD)
 }
 
+/// Makes a button as low as it can be: the answers inside a card.
+pub fn low(button: Stateful<Div>) -> Stateful<Div> {
+    button.h(px(28.)).px(px(10.))
+}
+
 /// A turning loader, 16 px, in the color of its parent.
 pub fn spinner(id: impl Into<ElementId>) -> impl IntoElement {
     icon(AppIcon::Spinner, ICON).with_animation(

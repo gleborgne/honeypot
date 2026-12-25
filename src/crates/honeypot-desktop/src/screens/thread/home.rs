@@ -6,22 +6,22 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use jiff::Timestamp;
 
-use super::page_parts::{SIDE, column, older, segment_line};
+use super::head_bar::head_bar;
+use super::page_parts::{PAGE_SIDE, SIDE, column, older};
 use super::state::message_box;
-use super::{home_request, home_status, talk};
-use crate::app::{Route, Shell};
+use super::{ask_card, circles_card, home_request, home_status, talk};
+use crate::app::Shell;
 use crate::screens::account_choice;
 use crate::screens::decisions::alerts_card;
-use crate::screens::{
-    close_task, cockpit, conversation, delete_task, lifecycle, machine_notice, prepare,
-};
+use crate::screens::{cockpit, conversation, lifecycle, machine_notice, prepare};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{self as model, Block, HomeLayout, HomeTalk, home_layout, home_talk};
-use honeypot_view::viewmodel;
+use honeypot_view::thread::{
+    self as model, Block, HomeLayout, HomeTalk, WaitingCard, home_layout, home_talk,
+};
 
 /// Space on both sides of a column beside the conversation.
 const COLUMN_SIDE: f32 = 28.;
@@ -48,13 +48,18 @@ pub(super) fn render(
         Vec::new()
     };
     let talk = home_talk(blocks, &shell.store.inbox, &row.task.id);
-    let cards = waiting_cards(shell, row, &talk, window, cx);
-    let said = talk.said;
+    let HomeTalk {
+        asks,
+        elsewhere,
+        said,
+    } = talk;
+    let waits = model::waiting_cards(&row.task, asks, elsewhere, &shell.store.inbox);
+    let cards = waiting_cards(shell, row, waits, layout == HomeLayout::One, window, cx);
     let mut columns = div().flex().flex_1().min_h_0().w_full();
     match layout {
         HomeLayout::One => {
-            let waiting = waiting(shell, cards, SIDE, 0.6)
-                .map(|(zone, cards)| zone.child(cards.max_w(px(column() + 2. * SIDE))));
+            let waiting =
+                waiting(shell, cards, PAGE_SIDE, 0.6).map(|(zone, cards)| zone.child(cards));
             let talk = talk_column(shell, row, said, true, window, cx);
             columns = columns.child(
                 div()
@@ -123,7 +128,7 @@ pub(super) fn render(
         .flex_col()
         .size_full()
         .children(lifecycle::error_line(shell, cx))
-        .child(progress(shell, row, cx))
+        .child(head_bar(shell, row, cx))
         .child(columns)
         .into_any_element()
 }
@@ -152,11 +157,12 @@ fn scrolled(id: &'static str, scroll: &ScrollHandle) -> Stateful<Div> {
         .track_scroll(scroll)
 }
 
-/// What waits for the human, one card each.
+/// What waits for the human, one card each. `alone`: over the conversation, in one column.
 fn waiting_cards(
     shell: &mut Shell,
     row: &Row,
-    talk: &HomeTalk,
+    waits: Vec<WaitingCard>,
+    alone: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
@@ -164,13 +170,17 @@ fn waiting_cards(
     if let Some(out) = account_choice::of_task(shell, cx) {
         cards.push(out.into_any_element());
     }
-    for ask in &talk.asks {
-        cards.push(talk::block_view(shell, row, ask.clone(), window, cx));
-    }
-    for group in viewmodel::decisions_by_card(&talk.elsewhere) {
-        cards.push(match group.as_slice() {
-            [decision] => talk::decision_view(shell, decision, window, cx),
-            alerts => alerts_card(alerts, cx).into_any_element(),
+    for card in waits {
+        cards.extend(match card {
+            WaitingCard::Ask { block, .. } => {
+                Some(talk::ask_view(shell, row, block, alone, window, cx))
+            }
+            WaitingCard::Request { decision, held } => {
+                Some(ask_card::decision_view(shell, &decision, held, window, cx))
+            }
+            WaitingCard::Circles(alert) => circles_card::circles_card(shell, &row.task, &alert, cx)
+                .map(IntoElement::into_any_element),
+            WaitingCard::Alerts(alerts) => Some(alerts_card(&alerts, cx).into_any_element()),
         });
     }
     cards
@@ -300,96 +310,6 @@ fn place(shell: &mut Shell, scroll: &ScrollHandle, blocks: usize, reading: bool)
     if (before == 0 && !reading) || (blocks > before && before > 0 && left < 60.) {
         scroll.scroll_to_bottom();
     }
-}
-
-/// Room for "step 3 of 7" and its pieces. With less, the buttons go on a line of their own.
-const STANDS_MIN: f32 = 200.;
-
-/// "≈ 55 %", the pieces, what they mean; at the right, what the human can do on the run.
-fn progress(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
-    let segments = model::task_segments(row);
-    let bar = if segments.is_empty() {
-        div()
-            .w(px(200.))
-            .child(progress_bar(row.done, theme::SUCCESS))
-    } else {
-        // The pieces get narrower before the buttons go under them.
-        segment_line(&segments, 34., false)
-            .flex_shrink_1()
-            .min_w_0()
-    };
-    let stands = div()
-        .flex()
-        .flex_1()
-        .min_w(px(STANDS_MIN))
-        .items_center()
-        .gap(px(18.))
-        .child(
-            div()
-                .flex_none()
-                .text_size(theme::text_title())
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(row.progress.clone()),
-        )
-        .children(row.task.progress.is_some().then_some(bar))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_color(c(theme::TEXT_STRONG_MUTED))
-                .child(model::task_summary(row)),
-        );
-    div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_x(px(18.))
-        .gap_y_2()
-        .flex_none()
-        .px(px(SIDE))
-        .py(px(12.))
-        .border_b_1()
-        .border_color(c(theme::BORDER))
-        .child(stands)
-        .children(actions(shell, row, cx))
-}
-
-/// What the human can do on the run, then "the technical details".
-fn actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
-    let mut bar = div().flex().flex_none().items_center().gap_2();
-    if row.task.closed_at.is_some() {
-        let (project, task) = (close_task::project_of(&row.task), row.task.id.clone());
-        return Some(
-            bar.child(
-                square_button(
-                    "reopen-task",
-                    AppIcon::Reopen,
-                    vec![tr("ui.icons.reopen")],
-                    SquareKind::Outline,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    close_task::reopen(this, project.clone(), task.clone(), window, cx);
-                })),
-            )
-            .child(delete_task::delete_icon(&row.task.id, &row.task.title, cx)),
-        );
-    }
-    let card = shell.store.task(&row.task.id)?;
-    if let Some(exec) = &shell.cockpit.exec {
-        bar = bar.child(lifecycle::action_bar(shell, card, exec, true, cx));
-    }
-    Some(
-        bar.child(
-            square_button(
-                "open-details",
-                AppIcon::PanelDetails,
-                vec![tr("ui.thread.details")],
-                SquareKind::Outline,
-            )
-            .on_click(cx.listener(|this, _, window, cx| this.go(Route::Cockpit, window, cx))),
-        ),
-    )
 }
 
 /// Above the message box of a closed task: what writing does.

@@ -1,11 +1,6 @@
-//! Progress of a task in pieces, and the sentence under its title.
-
-use std::cmp::Ordering;
+//! Progress of a document or of an agent, in pieces.
 
 use honeypot_core::{ItemCounts, PlanStatus, Progress};
-use honeypot_i18n::{trf, trn};
-
-use crate::board::{Group, Row};
 
 use super::agents::AgentState;
 
@@ -35,44 +30,6 @@ pub fn item_segments(counts: &ItemCounts) -> Vec<Segment> {
     .into_iter()
     .flat_map(|(segment, n)| std::iter::repeat_n(segment, n))
     .collect()
-}
-
-/// The progress of a task in pieces; empty when nothing counts it or when there are too many.
-/// The piece after the finished ones says whether the task moves or waits for the human.
-pub fn task_segments(row: &Row) -> Vec<Segment> {
-    let Some(progress) = row
-        .task
-        .progress
-        .as_ref()
-        .filter(|p| p.total > 0 && p.total <= MAX_SEGMENTS)
-    else {
-        return Vec::new();
-    };
-    let active = match row.group {
-        Group::YourTurn => Segment::Asking,
-        Group::Moving => Segment::Doing,
-        _ => Segment::Todo,
-    };
-    if progress.steps.len() == progress.total {
-        let is = |status| progress.steps.iter().position(|s| s.status == status);
-        let first = is(PlanStatus::InProgress).or_else(|| is(PlanStatus::Pending));
-        return (progress.steps.iter().enumerate())
-            .map(|(n, step)| match step.status {
-                PlanStatus::Completed => Segment::Done,
-                PlanStatus::InProgress => active,
-                PlanStatus::Pending if Some(n) == first => active,
-                PlanStatus::Pending => Segment::Todo,
-            })
-            .collect();
-    }
-    let done = progress.done.min(progress.total);
-    (0..progress.total)
-        .map(|n| match n.cmp(&done) {
-            Ordering::Less => Segment::Done,
-            Ordering::Equal => active,
-            Ordering::Greater => Segment::Todo,
-        })
-        .collect()
 }
 
 /// The steps an agent announced; empty when it did not say how many, or once it has finished: its
@@ -106,23 +63,4 @@ pub fn step_segments(progress: &Progress, state: Option<AgentState>) -> Vec<Segm
             }
         })
         .collect()
-}
-
-/// "4 done out of 7, one question for you": what the pieces mean, under the title of a task.
-pub fn task_summary(row: &Row) -> String {
-    let mut parts = Vec::new();
-    if let Some(p) = row.task.progress.as_ref().filter(|p| p.total > 0) {
-        parts.push(match &p.current {
-            Some(step) => step.clone(),
-            None => trf(
-                "ui.thread.done_of",
-                &[("done", p.done.to_string()), ("total", p.total.to_string())],
-            ),
-        });
-    }
-    let asked = usize::from(row.decision.is_some()) + row.more;
-    if asked > 0 {
-        parts.push(trn("ui.thread.asks_you", asked));
-    }
-    parts.join(", ")
 }

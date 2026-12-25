@@ -1,26 +1,15 @@
 //! What the pointer shows over a card, and what stays when it is pinned: one line for each
 //! agent, the points, and the last facts.
 
-use honeypot_core::AgentRunStatus;
-use honeypot_core::projection::{FactKind, GlanceAgent, WaitReason};
-use honeypot_i18n::{tr, trf, trn};
+use honeypot_core::projection::FactKind;
+use honeypot_i18n::{trf, trn};
 use jiff::Timestamp;
 
-use super::action::{action_words, is_quoted};
+use super::agent_words::{AgentLine, agent_line};
 use super::results::{fact_text, tests_standing};
-use super::scene::{agent_name, at_words, days_before, is_working, span_words};
+use super::scene::{at_words, days_before};
 use super::{Measure, Row, Say, SayKind, Scene, is_held_by_you, linked_text, measure, sentence};
 use crate::viewmodel;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentLine {
-    /// "Dev runs the tests", "Supervisor waits for Dev".
-    pub text: String,
-    /// "2 min"; `None` under one minute, or when it is not known.
-    pub since: Option<String>,
-    /// It works now: the sign beside it may turn.
-    pub working: bool,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FactLine {
@@ -108,72 +97,6 @@ fn points_text(row: &Row) -> Option<String> {
     }
     let list = [("list", named.join(" "))];
     Some(trf("ui.glance.points.list", &list))
-}
-
-// ---------------------------------------------------------------- the agents
-
-fn agent_line(agent: &GlanceAgent, all: &[GlanceAgent], now: Timestamp) -> AgentLine {
-    let who = agent_name(agent.label.as_deref(), &agent.id);
-    let working = is_working(agent);
-    let action = agent.action.as_ref().filter(|_| working);
-    let does = action.and_then(|action| Some((action_words(action)?, is_quoted(action))));
-    let since = action
-        .filter(|_| does.is_some())
-        .map(|a| a.started_at)
-        .or(agent.since);
-    let say = |key: &str, what: String| trf(key, &[("who", who.clone()), ("what", what)]);
-    let text = match does {
-        Some((act, true)) => say("ui.glance.agent.own_words", act),
-        Some((act, false)) => say("ui.glance.agent.does", lower_first(&act)),
-        None if working => say("ui.glance.agent.does", tr("ui.glance.agent.working")),
-        None => say("ui.glance.agent.does", waiting_words(agent, all)),
-    };
-    AgentLine {
-        text,
-        since: since.and_then(|at| span_words(at, now)),
-        working,
-    }
-}
-
-/// "waits for Dev", "waits for your answer".
-pub(super) fn waiting_words(agent: &GlanceAgent, all: &[GlanceAgent]) -> String {
-    let key = match (agent.wait, agent.status) {
-        (Some(WaitReason::Human), _) => "ui.glance.agent.wait.human",
-        (Some(WaitReason::Permission), _) => "ui.glance.agent.wait.permission",
-        (Some(WaitReason::Message), _) | (None, AgentRunStatus::WaitingMessage) => {
-            "ui.glance.agent.wait.message"
-        }
-        (Some(WaitReason::SignIn), _) | (None, AgentRunStatus::WaitingSignIn) => {
-            "ui.glance.agent.wait.sign_in"
-        }
-        (Some(WaitReason::Slot), _) | (None, AgentRunStatus::Queued) => "ui.glance.agent.wait.slot",
-        (Some(WaitReason::Quota), _) => "ui.glance.agent.wait.quota",
-        (Some(WaitReason::Paused), _) => "ui.glance.agent.wait.paused",
-        (Some(WaitReason::Children), _) | (None, AgentRunStatus::Asleep) => {
-            let names = agent.wait_for.iter().map(|id| {
-                let known = all.iter().find(|a| &a.id == id);
-                agent_name(known.and_then(|a| a.label.as_deref()), id)
-            });
-            let names: Vec<String> = names.collect();
-            match viewmodel::first_names(&names) {
-                Some(names) => return trf("ui.glance.agent.wait.named", &[("names", names)]),
-                None => "ui.glance.agent.wait.children",
-            }
-        }
-        (None, AgentRunStatus::Succeeded) => "ui.glance.agent.done",
-        (None, AgentRunStatus::Failed) => "ui.glance.agent.failed",
-        (None, AgentRunStatus::Running) => "ui.glance.agent.working",
-    };
-    tr(key)
-}
-
-/// The words of the app start like a sentence; after a name they go on.
-fn lower_first(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_lowercase().chain(chars).collect(),
-        None => String::new(),
-    }
 }
 
 // ---------------------------------------------------------------- the last facts

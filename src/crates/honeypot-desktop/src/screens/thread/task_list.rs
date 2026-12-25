@@ -31,14 +31,13 @@ pub fn key_bindings() -> Vec<KeyBinding> {
 
 /// The tasks on screen, from top to bottom.
 fn listed(shell: &Shell, window: &Window) -> Vec<TaskId> {
-    let board = task_filter::filtered(shell);
+    let board = task_filter::beside(shell);
     let rows = if tasks_folded(window) {
         in_rail(shell, &board)
     } else {
         GROUPS
             .into_iter()
-            .filter(|group| is_open(shell, &board, *group))
-            .flat_map(|group| board.rows(group).to_vec())
+            .flat_map(|group| shown(shell, &board, group).cloned().collect::<Vec<_>>())
             .collect()
     };
     rows.into_iter().map(|row| row.task.id).collect()
@@ -97,7 +96,15 @@ pub(super) fn in_rail(shell: &Shell, board: &Board) -> Vec<Row> {
     rows
 }
 
-/// Scrolls to the task just opened. A group the human folded stays folded.
+/// The tasks of a group on screen. A folded group keeps the open one: the human sees where they are.
+fn shown<'a>(shell: &Shell, board: &'a Board, group: Group) -> impl Iterator<Item = &'a Row> {
+    let open = is_open(shell, board, group);
+    let selected = shell.cockpit.selected.clone();
+    let rows = board.rows(group).iter();
+    rows.filter(move |row| open || selected.as_ref() == Some(&row.task.id))
+}
+
+/// Scrolls to the task just opened.
 fn reveal(shell: &mut Shell, board: &Board) {
     if !shell.thread.reveal {
         return;
@@ -106,12 +113,7 @@ fn reveal(shell: &mut Shell, board: &Board) {
         return;
     };
     shell.thread.reveal = false;
-    if !is_open(shell, board, row.group) {
-        return;
-    }
-    let at = board
-        .rows(row.group)
-        .iter()
+    let at = shown(shell, board, row.group)
         .position(|r| r.task.id == row.task.id)
         .unwrap_or(0);
     if row.group == Group::Later {
@@ -123,24 +125,80 @@ fn reveal(shell: &mut Shell, board: &Board) {
         .into_iter()
         .take_while(|group| *group != row.group)
         .filter(|group| !board.rows(*group).is_empty())
-        .map(|group| {
-            let rows = board.rows(group).len();
-            1 + if is_open(shell, board, group) {
-                rows
-            } else {
-                0
-            }
-        })
+        .map(|group| 1 + shown(shell, board, group).count())
         .sum();
     shell.thread.list_scroll.scroll_to_item(above + 1 + at);
 }
 
+/// The title of a group, quieter than the tasks under it. A click folds the group: the sign for it
+/// shows under the pointer, and stays while the group is folded.
+fn heading(
+    group: Group,
+    count: usize,
+    open: bool,
+    more: Option<Div>,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let title = tr(group.title_key());
+    let name = SharedString::from(format!("group-{group:?}"));
+    let sign = if open {
+        AppIcon::ChevronDown
+    } else {
+        AppIcon::ChevronRight
+    };
+    let sign = icon_colored(sign, ICON_SMALL, theme::TEXT_SUBTLE);
+    focusable(
+        div()
+            .id(name.clone())
+            .group(name.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(5.))
+            .h(px(24.))
+            .mt(px(2.))
+            .px(px(4.))
+            .rounded(theme::radius_small())
+            .text_size(theme::text_meta())
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(c(theme::TEXT_SUBTLE))
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(format!("{title} {count}"))
+            .aria_expanded(open)
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                task_filter::set_open(this, group, !open);
+                cx.notify();
+            })),
+    )
+    .child(title)
+    .child(count.to_string())
+    .child(div().flex_1())
+    .children(more)
+    .child(
+        div()
+            .when(open, |sign| sign.opacity(0.))
+            .group_hover(name, |s| s.opacity(1.))
+            .child(sign),
+    )
+}
+
 pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) -> Div {
-    let board = task_filter::filtered(shell);
+    let board = task_filter::beside(shell);
     reveal(shell, &board);
+    let projects = shell.project_filter(false, cx);
+    let shell = &*shell;
+    let scene = task_filter::scene(shell);
     let selected = shell.cockpit.selected.clone();
     let item = |row: &Row, cx: &mut Context<Shell>| {
-        task_item(shell, row, selected.as_ref() == Some(&row.task.id), cx)
+        task_item(
+            shell,
+            row,
+            &scene,
+            selected.as_ref() == Some(&row.task.id),
+            cx,
+        )
     };
     let mut list = div()
         .id("task-list")
@@ -149,39 +207,24 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
         .flex_1()
         .min_h_0()
         .w_full()
-        .gap_1()
+        .gap_2()
         .px_3()
+        // Room for the line around the open one.
+        .pt(px(2.))
         .pb_4()
         .overflow_y_scroll()
         .track_scroll(&shell.thread.list_scroll);
-    let mut above: Option<Group> = None;
     for group in GROUPS {
         let rows = board.rows(group);
         if group == Group::Later || rows.is_empty() {
             continue;
         }
-        // A line cuts what is in progress from what is over. It is part of the title: `reveal`
-        // counts one child per title.
-        let over = |group| matches!(group, Group::DoneToday | Group::DoneEarlier | Group::Closed);
-        let cut = over(group) && above.is_some_and(|above| !over(above));
+        // `reveal` counts one child per title and one per task.
         let open = is_open(shell, &board, group);
         let more = group_actions::more(shell, group, cx);
-        let title = div()
-            .flex_none()
-            .when(above.is_some(), |title| title.pt_2())
-            .when(cut, |title| {
-                title
-                    .mt_3()
-                    .border_t_1()
-                    .border_color(c(theme::BORDER_STRONG))
-            })
-            .child(list_heading(group, rows.len(), open, more, cx));
-        list = list.child(title);
-        above = Some(group);
-        if open {
-            for row in rows {
-                list = list.child(item(row, cx));
-            }
+        list = list.child(heading(group, rows.len(), open, more, cx));
+        for row in shown(shell, &board, group) {
+            list = list.child(item(row, cx));
         }
     }
     if shell.filter.is_on() && board == Board::default() {
@@ -199,8 +242,10 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
             .pb_3()
             .overflow_y_scroll()
             .track_scroll(&shell.thread.later_scroll);
-        for row in &board.later {
+        let mut any = false;
+        for row in shown(shell, &board, Group::Later) {
             drafts = drafts.child(item(row, cx));
+            any = true;
         }
         div()
             .flex()
@@ -215,7 +260,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                     .h(px(44.))
                     .px_4(),
             )
-            .children(open.then_some(drafts))
+            .children(any.then_some(drafts))
     });
     frame(shell, width, cx)
         .child(
@@ -228,7 +273,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                 .px_3()
                 .pt_4()
                 .pb_2()
-                .child(shell.project_filter(false, cx))
+                .child(projects)
                 .child(
                     square_button(
                         "tasks-fold",

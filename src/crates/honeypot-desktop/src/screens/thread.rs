@@ -13,7 +13,7 @@ use crate::app::Shell;
 use crate::prefs;
 use crate::screens::pickers::Menu;
 use crate::screens::side_edge;
-use crate::screens::task_filter::{board_of, scoped};
+use crate::screens::task_filter::{scene, scoped};
 use honeypot_client::OutgoingMessage;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -33,6 +33,8 @@ mod agent_talk;
 mod agent_tools;
 mod agent_waiting;
 mod agent_width;
+mod ask_card;
+mod circles_card;
 mod documents;
 mod drawers;
 mod file_editor;
@@ -40,11 +42,13 @@ mod file_page;
 mod files_drawer;
 mod git_actions;
 mod git_drawer;
+mod head_bar;
 mod home;
 mod home_points;
 mod home_recap;
 mod home_request;
 mod home_status;
+mod measure_bar;
 mod page_parts;
 mod panes;
 mod reading;
@@ -63,7 +67,6 @@ mod terminal_search;
 
 use drawers::Drawer;
 pub use file_editor::leave_dialog;
-use page_parts::agent_chip;
 pub use state::{ThreadState, reach, send};
 pub use task_list::next_to;
 pub use terminal::{
@@ -149,6 +152,16 @@ pub fn open_tab(shell: &mut Shell, tab: Tab, cx: &mut Context<Shell>) {
     shell.thread.change_tabs(|tabs| tabs.show(tab));
     reload(shell);
     cx.notify();
+}
+
+/// Opens an agent with the keyboard in its message box.
+fn write_to(shell: &mut Shell, agent: &AgentRef, window: &mut Window, cx: &mut Context<Shell>) {
+    let tab = Tab::Agent(agent.clone());
+    open_tab(shell, tab.clone(), cx);
+    state::message_box(shell, &tab, window, cx);
+    if let Some(message) = &shell.thread.page(&tab).message {
+        message.input.focus_handle(cx).focus(window, cx);
+    }
 }
 
 /// Opens the first page of the task on what was asked.
@@ -461,13 +474,13 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let width = viewport_width(window);
     let folds = Folds {
         tasks: tasks_folded(window),
-        column: prefs::column_folded().unwrap_or(width < 1000.),
+        column: prefs::column_folded().unwrap_or(width < 1100.),
     };
     let row: Option<Row> = shell
         .cockpit
         .selected
         .as_ref()
-        .and_then(|task| board_of(shell, None).find(task).cloned());
+        .and_then(|task| scene(shell).board(None).find(task).cloned());
     let side = |side, folded, narrow| {
         if folded {
             (narrow, false)
@@ -512,7 +525,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         files_drawer::prepare(shell, window, cx);
     }
     let column = if folds.column {
-        drawers::strip(shell, cx)
+        drawers::strip(shell, &row, cx)
     } else {
         let column = drawers::column(shell, &row, column_width, cx);
         side_edge::with_edge(Side::Task, column_width, column, cx)

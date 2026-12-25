@@ -59,4 +59,5 @@ pub mod theme;
 pub mod theme_file;
 pub mod theme_library;
 pub mod thread;
+pub mod undo;
 pub mod viewmodel;

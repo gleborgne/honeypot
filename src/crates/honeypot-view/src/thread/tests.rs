@@ -1,4 +1,5 @@
 use super::*;
+use crate::board::AgentWords;
 use honeypot_client::board::BoardClient;
 use honeypot_client::board::TaskThread;
 use honeypot_client::mock::MockClient;
@@ -50,6 +51,59 @@ fn agents_group_by_worktree_the_finished_ones_together() {
     assert_eq!(inbox[0].agent.agent, "lot-6");
     assert_eq!(inbox[0].state, AgentState::Asks);
     assert!(inbox.windows(2).skip(1).all(|w| w[0].at >= w[1].at));
+}
+
+#[test]
+fn each_agent_says_what_it_does_in_the_words_of_the_preview() {
+    let (mock, task) = big();
+    let runs = mock.task_agents(&task).unwrap();
+    let mut groups = agent_groups(&runs, &TaskThread::default(), Timestamp::now());
+    let (first, second) = (runs[0].agents[2].clone(), "lot-5");
+    let words = |id: &str, words: Option<&str>, since: Option<&str>, circles| AgentWords {
+        execution: runs[0].execution.clone(),
+        id: id.to_owned(),
+        words: words.map(str::to_owned),
+        since: since.map(str::to_owned),
+        working: since.is_none(),
+        asks: false,
+        circles,
+    };
+    let done = groups[0].rows[0].clone();
+    let told = [
+        words(&done.agent.agent, Some("Fini"), None, true),
+        words(&first.id, Some("Attend Dev"), Some("4 min"), false),
+        words(second, None, None, true),
+    ];
+    tell_agents(&mut groups, &told);
+    let find = |id: &str| {
+        let mut rows = groups.iter().flat_map(|g| &g.rows);
+        rows.find(|row| row.agent.agent == id).unwrap()
+    };
+    // What is over says nothing more.
+    assert_eq!(*find(&done.agent.agent), done);
+    let waits = find(&first.id);
+    assert_eq!(
+        (waits.line.as_str(), waits.age.as_str()),
+        ("Attend Dev", "4 min")
+    );
+    // Nothing known: its own progress stays.
+    assert!(find(second).circles && !find(second).line.is_empty());
+    // A run that is alive but only waits does not turn.
+    let mut told = [words(
+        second,
+        Some("Attend ta réponse"),
+        Some("4 min"),
+        false,
+    )];
+    tell_agents(&mut groups, &told);
+    let state = |groups: &[AgentGroup]| {
+        let mut rows = groups.iter().flat_map(|g| &g.rows);
+        rows.find(|row| row.agent.agent == second).unwrap().state
+    };
+    assert_eq!(state(&groups), AgentState::Asleep);
+    told[0].asks = true;
+    tell_agents(&mut groups, &told);
+    assert_eq!(state(&groups), AgentState::Asks);
 }
 
 #[test]

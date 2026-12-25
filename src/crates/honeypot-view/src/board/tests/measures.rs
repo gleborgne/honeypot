@@ -55,6 +55,14 @@ fn the_bar_has_one_part_for_each_step() {
 }
 
 #[test]
+fn a_long_plan_joins_the_steps_that_look_the_same() {
+    use Segment::{Doing, Done, Todo};
+    let measure = of(&with(vec![plan(PlanKind::Plan, 2, 6)]));
+    assert_eq!(measure.pieces(6).len(), 6);
+    assert_eq!(measure.pieces(5), [(Done, 2), (Doing, 1), (Todo, 3)]);
+}
+
+#[test]
 fn several_plans_are_named_and_never_added_up() {
     let mut service = plan(PlanKind::Agent, 2, 6);
     service.owner_label = Some("Service".into());

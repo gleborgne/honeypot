@@ -47,7 +47,17 @@ impl<'a> Scene<'a> {
     }
 }
 
-pub(super) fn is_circles(decision: &Decision) -> bool {
+impl Scene<'_> {
+    /// An agent of the task works and gets nowhere.
+    pub fn goes_in_circles(&self, task: &BoardTask) -> bool {
+        self.alerts(task)
+            .first()
+            .is_some_and(|alert| is_circles(alert))
+    }
+}
+
+/// The alert that says an agent works and gets nowhere.
+pub fn is_circles(decision: &Decision) -> bool {
     matches!(
         decision.body,
         DecisionBody::StuckAlert {
@@ -83,7 +93,8 @@ pub fn is_held_by_you(row: &Row) -> bool {
     decision.is_some_and(|decision| holds(&row.task, decision))
 }
 
-pub(super) fn holds(task: &BoardTask, decision: &Decision) -> bool {
+/// Nothing goes on in the task without the answer to this request.
+pub fn holds(task: &BoardTask, decision: &Decision) -> bool {
     matches!(decision.body, DecisionBody::StepFailure { .. }) || !somebody_works(task)
 }
 
@@ -122,6 +133,12 @@ pub fn forgotten_points(row: &Row) -> u32 {
     } else {
         0
     }
+}
+
+/// The name of an agent of the task, from its id.
+pub fn agent_label(task: &BoardTask, id: &str) -> String {
+    let known = task.glance.agents.iter().find(|agent| agent.id == id);
+    agent_name(known.and_then(|agent| agent.label.as_deref()), id)
 }
 
 /// What the screens call an agent: its label, else words made from its id.
