@@ -40,6 +40,10 @@ Results and documents add: 404 `unknown_execution`, `unknown_document_version`, 
 `task_closed`, `nobody_to_write_to`, `message_delivered`, `stale_points`, `too_many_notes` (500 in a task);
 422 `invalid_answer`, `invalid_reaction`.
 
+The review by an agent and the roles add: 404 `no_review`; 409 `agent_working`, `review_running`,
+`no_review_running`, `nothing_to_review`, `no_last_batch`, `no_reviewer`, `review_gone`,
+`remarks_handled`, `task_closed`, `open_points`; 422 `invalid_remarks`, `invalid_role_model`.
+
 Points and private drafts add: 404 `unknown_point`, `unknown_private_point`; 409 `point_received` (an agent
 already read it: drop it, or write another one), `stale_points` (it is not where the caller thinks any
 more), `nobody_at_work`, `nothing_to_restore`, `nothing_to_judge`, `task_closed`, `review_stops`,
@@ -157,7 +161,7 @@ the project of the path, else of the main project: without any (an empty group t
 Task view: `id, project` (the main one, `null` without project), `projects` (all those it covers, main one first),
 `own_projects` (linked one by one), `groups` and `group_names` (linked groups), `title, description, success_criteria, ticket_url, external_content,
 depends_on, blocked, column, latest_execution, status, created_at, updated_at, todo_rank,
-scheduled, closed_at, documents, document_names, branches, progress, agents, worktrees, doing, glance`. `agents`: how many work now (those
+scheduled, closed_at, documents, document_names, branches, progress, agents, worktrees, doing, glance, agent_review`. `agent_review`: see "A review by an agent"; `agents`: how many work now (those
 waiting for an answer count); `worktrees`: how many the task still holds; `doing`: `{execution, agent,
 text}`, the current step told by an agent, the one in charge first, else `null`. `glance`: see "The glance of a task"; `document_names`: `[{name, title, published_at}]` (last
 publication); `branches`: every branch its
@@ -372,7 +376,7 @@ fails otherwise.
 | GET | `/projects/{p}/todo-order` | `{project, tasks}`: the order set by the human (drag and drop) |
 | PUT | `/todo-order` | `{tasks: [ids]}` over every project -> 204 |
 | PUT | `/projects/{p}/todo-order` | `{tasks: [ids]}`, first = highest priority; tasks left out go after them; 404 `unknown_task` |
-| PUT | `/projects/{p}/tasks/{t}/schedule` | `{at: RFC 3339, orchestration, mode?, repos?, code?}`: launch at that time (replaces a previous plan); 404 `unknown_orchestration`; `code` as for `executions`, brought now; task view |
+| PUT | `/projects/{p}/tasks/{t}/schedule` | `{at: RFC 3339, orchestration, mode?, repos?, code?, agent_review?}`: launch at that time (replaces a previous plan); 404 `unknown_orchestration`; `code` as for `executions`, brought now; task view |
 | DELETE | `/projects/{p}/tasks/{t}/schedule` | cancels the plan (no-op without one); task view |
 
 A planned launch is `scheduled: {at, orchestration, mode, repos, code, scheduled_at}` in the task view.
@@ -406,7 +410,7 @@ from it. The repositories left out start from what their copy is on. 422 `code_n
 ### Executions
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by a human review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names], code?: [{repo, branch, commit}]}`; `code`: the commit of an online branch to start from, see below; freezes the configuration; starts beside the runs already at work; 201 execution view |
+| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by a human review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names], code?: [{repo, branch, commit}], agent_review?}`; `agent_review`: an agent reviews the result once it is ready ("A review by an agent"); `code`: the commit of an online branch to start from, see below; freezes the configuration; starts beside the runs already at work; 201 execution view |
 | GET | `/projects/{p}/tasks/{t}/executions` | executions of the task |
 | GET | `/executions/{e}` | execution view: `status, reason, live, steps, pending, artifacts, checkpoints, ...` (rebuilt from its journal when not live) |
 | POST | `/executions/{e}/cancel` | cancels the run and those its agents started; 409 `not_running` when it already ended |
@@ -482,6 +486,8 @@ by the execution's own task: the answer can come before their events.
 |---|---|---|
 | GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes, limits_warn_from, mobile: {tailscale, lan}, stall_alerts: {enabled, no_progress_minutes, repeated_error_count, loop_near_max, goes_in_circles, human_wait_hours}}` (`limits_warn_from`: percent, 1 to 100). `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
 | PUT | `/settings` | the whole `settings` object, except `mobile`, which is ignored (only `PUT /mobile` changes it); limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
+| GET | `/roles` | `{roles: [{role, choice, fallback, recommended}], models}`: the model of each role, `chief`, `developer`, `reviewer`, `small_jobs`. `choice`: `{harness, model?, effort?}`, `null` = like the agent (its file decides). `fallback`: `{wanted, reason: "no_account"\|"no_quota"}` when the choice cannot work now: the role then runs as if there were none. `recommended`: `null` when Claude Code cannot be used. `models`: what the agents of the root folder and of the projects run on |
+| PUT | `/roles/{role}` | `{harness, model?, effort?}` or `null`; same view; 422 `invalid_role_model`. `PUT /settings` keeps the roles as they are |
 | POST | `/shutdown` | stops the service cleanly (snapshots written); `{stopping: true}`. The desktop app uses it to restart on another root folder |
 
 Sign-in: `{harness, signed_in, external, can_sign_in, waiting_agents, flow: {state, url,
@@ -642,6 +648,48 @@ An approval accepts the points of the run that were left to check. It answers 20
 to say, else 200 `{accepted?, open?, follow_up?}`: how many were accepted that way, the choice, and the
 new task. `approve-and-close` adds the same fields to its answer; with `open: "send_back"` the task is
 not closed.
+
+### A review by an agent
+Another agent reads the work and gives its opinion (§8). Nothing starts and nothing is sent without
+the human. The task routes also exist under `/projects/{p}/tasks/{t}/`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/tasks/{t}/agent-review` | what can be asked now: `{refused, reviewed, files: {all, last_batch}, reviewer, fallback, cost, models: [{harness, model?, effort?, recommended, cost}]}`. `refused`: the code of the error a `POST` would give, else `null`. `files`: how many files each scope has; `last_batch: null` = not known |
+| POST | `/tasks/{t}/agent-review` | `{model?: {harness, model?, effort?}, scope?: "all"\|"last_batch"}` -> 201 the review. A `model` that cannot work is refused (409 `no_reviewer`), never replaced; without it, the role `reviewer` is used, with its fallback. 409 `agent_working`, `review_running`, `nothing_to_review`, `no_last_batch` |
+| DELETE | `/tasks/{t}/agent-review` | stops it -> the review; 409 `no_review_running` |
+| POST | `/tasks/{t}/agent-review/remarks` | `{ids, action: "fix"\|"keep_as_points"\|"dismiss", reason?}` -> `{review, points, sent, execution}`. All of them, or none: 422 `invalid_remarks`, 409 `remarks_handled` |
+| GET | `/tasks/{t}/agent-review/cost?harness=&model=` | `{low, high, samples}` in tokens, or `null` |
+| GET | `/projects/{p}/agent-review` | the option at launch: `{on, reviewer, fallback, cost}`; `on` is the last choice made in this project |
+
+The task view carries the last review in `agent_review`: `{execution, project, reviewed, request?,
+state, scope, started_at, ended_at?, agent, fallback?, automatic?, opinion?, summary?, criteria,
+remarks, handled}`.
+
+- `state`: `{kind: "running"}`, `done`, `stopped`, or `failed` with `reason: {kind, message?}`:
+  `no_verdict`, `invalid_answer` (asked again once), `interrupted` (the service stopped),
+  `out_of_quota`, `signed_out`, `error`. While it runs, `column` is `in_progress`; then the task goes
+  back where it was.
+- `execution` is the run of the reviewer. It is not in the executions of the task, and its work counts
+  neither as progress nor as a batch.
+- `remarks`: `[{id, severity: "grave"\|"medium"\|"light", title, text?, place?: {repo?, path, lines?},
+  criterion?, point?}]`, 30 at most, the gravest first. Without `place` nor `criterion`, nothing says
+  what it is about: show it as such.
+- `handled`: `[{id, at, outcome}]`, with `outcome` `{kind: "point", point}` or `{kind: "dismissed",
+  reason?}`. What happened next is read on the point.
+- `fix` makes points and sends them. `sent`: `review` (the review that waits is answered with a
+  correction request), `agent` (the agent in charge still listens) or `launch` (a new run starts from the
+  reviewed work, `execution`). When that launch fails, its error is returned and the points stay available.
+  409 `review_gone` when there is nothing left to start from.
+- `keep_as_points` makes available points. They are open points: an approval then asks what becomes of
+  them (409 `open_points`).
+- The cost comes from the finished reviews on the same model whose tokens are known, 3 at least. Else
+  `null`: never a guess.
+- `agent_review` in a launch or a plan: `true` or `false` is kept for the project; left out, there is no
+  review and nothing is kept. One review at most starts that way for a launch, once the work waits for
+  the human or is done. No account for it: the review is `failed`, and the task waits for the human.
+- A review stops by itself when the work it reads moves again, when its gate is answered, and when the
+  task is closed or deleted.
 
 ### Concierge (§17)
 | Method | Path | Notes |

@@ -442,6 +442,10 @@ pub(crate) fn on_execution_event(
     execution: &ExecutionId,
     event: &ExecutionEvent,
 ) {
+    if super::agent_review::on_execution_event(core, execution, event) {
+        // A review is not work of the task: no batch, no note, no point.
+        return;
+    }
     crate::task_concierge::on_execution_event(core, execution, event);
     crate::file_count::on_execution_event(core, execution, event);
     crate::batches::on_execution_event(core, execution);

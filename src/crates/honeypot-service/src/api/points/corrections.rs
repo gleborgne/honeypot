@@ -13,7 +13,7 @@ use honeypot_core::projection::{
 use honeypot_core::review_guide::points_of;
 use honeypot_core::{
     ExecutionId, ExecutionStatus, HumanAnswer, OpenChoice, OpenPoints, PointPromise, PointsTo,
-    RequestId,
+    RequestId, TaskId,
 };
 use serde::Deserialize;
 
@@ -99,6 +99,34 @@ fn asking(
         (status == ExecutionStatus::WaitingReview).then(|| (run.execution.clone(), state))
     });
     found.ok_or_else(|| ApiError::conflict("unknown_request", "this review is no longer waiting"))
+}
+
+/// The review `run` waits for, when a refusal has the work corrected.
+pub(in crate::api) fn correcting_gate(core: &Core, run: &ExecutionId) -> Option<RequestId> {
+    let state = core.engine.state(run)?;
+    let mut waiting = state.pending.iter();
+    let (request, _) = waiting.find(|(request, pending)| {
+        pending.kind.waiting_status() == ExecutionStatus::WaitingReview
+            && check_corrects(&state, request).is_ok()
+    })?;
+    Some(request.clone())
+}
+
+/// Asks for corrections with these points, and those promised for the review. The caller holds
+/// the gate of the task. A review draft of the human stays as it is.
+pub(in crate::api) fn refuse_with(
+    core: &Core,
+    task: &TaskId,
+    record: &TaskRecord,
+    (run, request): (&ExecutionId, &RequestId),
+    ids: &[u64],
+) -> ApiResult<()> {
+    let ids = with_promised(core, record, ids, PointPromise::Review);
+    let points = chosen(core, record, &ids)?;
+    let ids = points.iter().map(|p| p.id).collect();
+    let review = Review { task, run, request };
+    let words = (Words::default(), None);
+    send(core, review, (&points, ids), String::new(), None, words)
 }
 
 fn to_redo(core: &Core, record: &TaskRecord, run: &ExecutionId) -> Vec<u64> {

@@ -160,7 +160,7 @@ fn unknown_run(
 ) -> Option<ExecutionId> {
     let runs = folder.run_ids().unwrap_or_default();
     runs.into_iter()
-        .filter(|run| record.execution(run).is_none())
+        .filter(|run| record.execution(run).is_none() && !record.is_review(run))
         .find(|run| {
             let events = run_events(folder, run);
             let began = events.first().is_some_and(|e| e.ts >= open.at);

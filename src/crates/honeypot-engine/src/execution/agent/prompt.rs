@@ -111,8 +111,11 @@ pub(super) fn build_prompt(
             feedback.trim()
         ));
     }
-    out.push_str(&ctx.hand_edits_prompt());
-    if !outputs.is_empty() {
+    let reads_only = ctx.resolved.read_only;
+    if !reads_only {
+        out.push_str(&ctx.hand_edits_prompt());
+    }
+    if !outputs.is_empty() && !reads_only {
         out.push_str(
             "## Outputs\n\nWrite each of these artifacts with the `write_artifact` tool. \
              Pass the name exactly as written here, extension included:\n\n",
@@ -126,8 +129,10 @@ pub(super) fn build_prompt(
         out.push_str(COMMIT_NOTE);
         out.push_str("\n\n");
     }
-    out.push_str(&ctx.documents_prompt(shows_its_plan(ctx, agent)));
-    if let Some(crew) = crew {
+    if !reads_only {
+        out.push_str(&ctx.documents_prompt(shows_its_plan(ctx, agent)));
+    }
+    if let Some(crew) = crew.filter(|_| !reads_only) {
         out.push_str(&other_agents_note(crew));
     }
     if let Some(extra) = extra {

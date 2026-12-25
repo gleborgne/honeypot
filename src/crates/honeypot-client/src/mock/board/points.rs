@@ -323,6 +323,21 @@ impl Points {
         self.submitted(Timestamp::now(), ids, run);
     }
 
+    /// A run took these points and answered them all.
+    pub(in crate::mock) fn answered(&mut self, ids: &[u64], run: &ExecutionId) {
+        let now = Timestamp::now();
+        self.submitted(now, ids.to_vec(), run);
+        for id in ids {
+            self.says(
+                now,
+                *id,
+                (run, "dev-1"),
+                ItemStatus::Done,
+                "Corrigé, avec un test.",
+            );
+        }
+    }
+
     /// The human asks for corrections with these points.
     pub(super) fn corrections(&mut self, ids: &[u64], run: &ExecutionId) {
         let ids = self.with_promised(ids, PointPromise::Review);

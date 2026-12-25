@@ -78,7 +78,7 @@ impl ExecutionCtx {
             .collect();
         let others: Vec<Arc<ExecutionCtx>> = lock(&self.services.executions)
             .values()
-            .filter(|c| c.id != self.id)
+            .filter(|c| c.id != self.id && !c.resolved.read_only)
             .cloned()
             .collect();
         others.iter().any(|other| {

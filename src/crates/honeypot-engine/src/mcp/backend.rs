@@ -637,6 +637,7 @@ impl ToolBackend for McpBackend {
             points,
             criteria: req.criteria.into_iter().map(criterion_checked).collect(),
             checked: req.points.into_iter().map(point_checked).collect(),
+            remarks: req.remarks,
         };
         self.call_ack(caller, request).await
     }

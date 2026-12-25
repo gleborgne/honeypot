@@ -13,6 +13,7 @@ use crate::tools::{AgentStatus, Role, SubAgentResult};
 use crate::execution::ctx::{ExecutionCtx, NewAgent, Registered, Scope, min_limit};
 use crate::execution::flow::{StepFail, StepOutcome, StepResult};
 use crate::execution::restart::{self, Restart};
+use crate::execution::review::NO_VERDICT;
 use crate::execution::team::{Crew, Ending, Needs, Team};
 
 use super::outputs::{adopt_bare_outputs, missing_outputs};
@@ -124,6 +125,8 @@ pub(crate) async fn agent_step(
             let missing = missing_outputs(scope, &outputs);
             if missing.is_empty() {
                 Ok(StepOutcome::Done)
+            } else if ctx.resolved.read_only {
+                Err(StepFail::Failed(NO_VERDICT.to_owned()))
             } else {
                 Err(StepFail::Failed(format!(
                     "agent {} did not write: {}",

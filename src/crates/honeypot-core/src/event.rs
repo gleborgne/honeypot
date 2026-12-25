@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod account;
+mod agent_review;
 mod background;
 mod batches;
 mod document_questions;
@@ -39,6 +40,9 @@ mod review_seen;
 mod update;
 
 pub use account::{AccountSwitched, AgentOutOfCredit, SwitchCause};
+pub use agent_review::{
+    AgentReviewChange, AgentReviewEvent, DecidedRemark, ReviewDone, ReviewStarted,
+};
 pub use background::{
     BackgroundCommand, BackgroundCommandChanged, BackgroundKind, BackgroundStatus,
 };
@@ -202,6 +206,9 @@ pub enum TaskEvent {
         /// The points to add to the request.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         points: Vec<u64>,
+        /// An agent reviews the work when it is ready.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        agent_review: bool,
         /// The commits to start from; elsewhere, what the copy of this machine is on.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         code: Vec<CodeStart>,
@@ -317,6 +324,7 @@ pub enum TaskEvent {
     },
     BatchClosed(Box<BatchClosed>),
     BatchNoted(BatchNoted),
+    AgentReview(AgentReviewEvent),
 }
 
 /// Project journal: its free chats.
@@ -352,8 +360,9 @@ pub struct RunOrigin {
 }
 
 impl EventPayload for TaskEvent {
-    /// Version 2: the logbook ([`BatchClosed`], [`BatchNoted`]). Older lines did not change.
-    const SCHEMA_VERSION: u32 = 2;
+    /// Version 2: the logbook ([`BatchClosed`], [`BatchNoted`]). Version 3: the review by an
+    /// agent ([`AgentReviewEvent`]). Older lines did not change.
+    const SCHEMA_VERSION: u32 = 3;
 
     fn upgrade(from: u32, raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
         match from {

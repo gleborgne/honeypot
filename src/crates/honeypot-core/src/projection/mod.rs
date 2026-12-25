@@ -9,6 +9,7 @@
 //! a projection never fails, the journal is the source of truth.
 
 mod account;
+mod agent_review;
 mod board;
 mod execution;
 mod gates;

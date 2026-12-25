@@ -12,6 +12,7 @@ use crate::error::EngineError;
 
 use crate::execution::control::{Interrupt, InterruptKind, StepFrame};
 use crate::execution::ctx::{ExecutionCtx, Scope};
+use crate::execution::review::INVALID_ANSWER;
 
 use super::{Flow, Halt, StepFail, StepOutcome, run_once};
 
@@ -89,7 +90,7 @@ pub(super) async fn run_step(
             .collect(),
     );
     // A step that goes on after a restart keeps the checkpoint it already has.
-    let mut checkpoint = may_write(step) && !ctx.restarts_in_place(&id);
+    let mut checkpoint = may_write(step) && !ctx.resolved.read_only && !ctx.restarts_in_place(&id);
     let mut retries = 0u32;
     loop {
         let take_checkpoint = std::mem::take(&mut checkpoint);
@@ -133,6 +134,14 @@ pub(super) async fn run_step(
             Err(StepFail::Failed(reason)) => reason,
         };
         ctx.set_step(&id, StepState::Failed, Some(reason.clone()))?;
+        if ctx.resolved.read_only {
+            // Nobody waits for the human here: the one who asked for the review is told.
+            return Err(Halt::Failed(if ctx.gave_up_on_answer() {
+                INVALID_ANSWER.to_owned()
+            } else {
+                reason
+            }));
+        }
         match on_error(step) {
             OnError::Retry(n) if retries < *n => {
                 retries += 1;

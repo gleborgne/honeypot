@@ -56,7 +56,11 @@ fn config(spec: &SessionSpec, user: &Value) -> Value {
             config.insert(key.to_owned(), value);
         }
     }
-    if !spec.additional_dirs.is_empty() {
+    if spec.read_only {
+        // What the sandbox stops, Codex asks for: HoneyPot refuses.
+        config.insert("sandbox_mode".into(), json!("read-only"));
+        config.insert("approval_policy".into(), json!("on-request"));
+    } else if !spec.additional_dirs.is_empty() {
         let mut roots = user["sandbox_workspace_write"]["writable_roots"]
             .as_array()
             .cloned()
@@ -141,6 +145,19 @@ mod tests {
                     "features.shell_tool": false,
                 }
             })
+        );
+    }
+
+    #[test]
+    fn a_read_only_session_is_closed_by_the_sandbox() {
+        let spec = SessionSpec {
+            read_only: true,
+            additional_dirs: vec!["/a".into()],
+            ..SessionSpec::default()
+        };
+        assert_eq!(
+            thread(&spec, &Value::Null)["config"],
+            json!({"sandbox_mode": "read-only", "approval_policy": "on-request"})
         );
     }
 

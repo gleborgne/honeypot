@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     BatchEntry, OpenSending, Projection, Standing, TASK_POINTS, TaskPoint, WithdrawnPoint,
 };
+use crate::agent_review::{AgentReview, PastReview};
 use crate::code::CodeStart;
 use crate::document::Publication;
 use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
@@ -84,6 +85,8 @@ pub struct ScheduledLaunch {
     pub end: Option<LaunchEnd>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent_review: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub code: Vec<CodeStart>,
     pub scheduled_at: Timestamp,
@@ -122,6 +125,15 @@ pub struct TaskRecord {
     /// When the human closed the task (§8); `None` while it is open.
     #[serde(default)]
     pub closed_at: Option<Timestamp>,
+    /// The last review by an agent, running or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_review: Option<AgentReview>,
+    /// Every review by an agent, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_reviews: Vec<PastReview>,
+    /// The run an agent reviews as soon as its work is ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_review_asked: Option<ExecutionId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -278,8 +290,8 @@ impl TaskState {
 
 impl Projection for TaskState {
     type Event = TaskEvent;
-    /// Version 9: the number, the rounds and the place of a point.
-    const STATE_VERSION: u32 = 9;
+    /// Version 10: the review by an agent.
+    const STATE_VERSION: u32 = 10;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -312,6 +324,9 @@ impl Projection for TaskState {
                     created_at: ts,
                     updated_at: ts,
                     closed_at: None,
+                    agent_review: None,
+                    agent_reviews: Vec::new(),
+                    agent_review_asked: None,
                 });
             }
             TaskEvent::PointAdded {
@@ -430,6 +445,7 @@ impl Projection for TaskState {
                 repos,
                 end,
                 points,
+                agent_review,
                 code,
             } => {
                 let record = self.record.as_ref();
@@ -440,6 +456,7 @@ impl Projection for TaskState {
                     repos: repos.clone(),
                     end: end.clone(),
                     points: record.map_or_else(Vec::new, |r| r.point_ids(points)),
+                    agent_review: *agent_review,
                     code: code.clone(),
                     scheduled_at: ts,
                 });
@@ -573,6 +590,11 @@ impl Projection for TaskState {
             }
             TaskEvent::BatchClosed(closed) => self.batch_closed(closed),
             TaskEvent::BatchNoted(noted) => self.batch_noted(noted, ts),
+            TaskEvent::AgentReview(event) => {
+                if let Some(record) = self.record.as_mut() {
+                    record.agent_review_changed(ts, event);
+                }
+            }
         }
     }
 }

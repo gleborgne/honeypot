@@ -22,6 +22,7 @@ mod online;
 mod orphans;
 pub mod platform;
 mod private_data;
+mod roles;
 pub mod sign_in;
 pub mod task_concierge;
 mod watch;
@@ -209,6 +210,7 @@ impl Service {
         // Before anything can launch a run or answer a review.
         api::settle_points(&core);
         api::settle_answers(&core);
+        api::settle_reviews(&core);
         concierge::install(&core);
         task_concierge::restore(&core);
         batches::close_interrupted(&core).await;
@@ -216,6 +218,7 @@ impl Service {
         api::apply_machine_settings(&core);
         // Before the API answers: nobody sees these runs as interrupted.
         api::reopen_gates(&core).await;
+        api::start_asked_reviews(&core);
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));
         tokio::spawn(file_count::count_open_tasks(Arc::clone(&core)));

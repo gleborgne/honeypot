@@ -85,7 +85,7 @@ use task_reading::safe_relative;
 use wake::wake_prompt;
 
 pub use agent_file::{AgentFile, agent_file};
-pub(crate) use agent_file::{agent_now, is_on};
+pub(crate) use agent_file::{agent_now, is_on, small_jobs_agent};
 use agent_file::{enabled, resolved, usable};
 pub use journal::{ConciergeRuntime, JOB_PREFIX, WakeSession};
 use journal::{Fingerprint, LiveWake, published};

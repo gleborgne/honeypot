@@ -8,12 +8,13 @@
 //! The file is small and rewritten as a whole (temp file + rename): it is a settings file, not
 //! a journal.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use honeypot_core::limits::DEFAULT_WARN_FROM;
-use honeypot_core::{DigestTime, HarnessKind, StallThresholds};
+use honeypot_core::roles::{RoleModels, TeamRole};
+use honeypot_core::{DigestTime, HarnessKind, ProjectId, StallThresholds};
 use serde::{Deserialize, Serialize};
 
 use crate::DataLayout;
@@ -223,6 +224,11 @@ pub struct MachineSettings {
     pub mobile: MobileSettings,
     /// Share used of a subscription limit from which the app warns, in percent (spec §14).
     pub limits_warn_from: u8,
+    /// What each role of a team runs on (spec §4). Only `PUT /roles/{role}` changes it.
+    pub roles: RoleModels,
+    /// The projects whose last launch asked for a review by an agent (spec §8): what the next
+    /// one offers. Only a launch changes it.
+    pub agent_review: BTreeSet<ProjectId>,
 }
 
 impl Default for MachineSettings {
@@ -238,6 +244,8 @@ impl Default for MachineSettings {
             concierge: ConciergeSettings::default(),
             mobile: MobileSettings::default(),
             limits_warn_from: DEFAULT_WARN_FROM,
+            roles: RoleModels::default(),
+            agent_review: BTreeSet::new(),
         }
     }
 }
@@ -279,6 +287,8 @@ pub enum SettingsError {
     Concierge(String),
     #[error("the subscription warning must start between 1 and 100 percent")]
     LimitsWarnFrom,
+    #[error("the role {0:?} cannot run on this")]
+    Role(TeamRole),
 }
 
 impl SettingsError {
@@ -294,6 +304,7 @@ impl SettingsError {
             Self::StallAlerts(_) => "invalid_stall_alerts",
             Self::Concierge(_) => "invalid_concierge_settings",
             Self::LimitsWarnFrom => "invalid_limits_warn_from",
+            Self::Role(_) => "invalid_role_model",
         }
     }
 }
@@ -377,6 +388,11 @@ impl MachineSettings {
         }
         if !(1..=100).contains(&self.limits_warn_from) {
             return Err(SettingsError::LimitsWarnFrom);
+        }
+        for role in TeamRole::ALL {
+            if self.roles.get(role).is_some_and(|c| !c.suits(role)) {
+                return Err(SettingsError::Role(role));
+            }
         }
         self.stall_alerts.validate()?;
         self.concierge.validate()

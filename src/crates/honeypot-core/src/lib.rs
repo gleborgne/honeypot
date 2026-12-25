@@ -9,6 +9,7 @@
 pub const API_VERSION: u32 = 1;
 
 pub mod accounts;
+pub mod agent_review;
 pub mod answered;
 pub mod batch;
 pub mod capabilities;
@@ -35,6 +36,7 @@ pub mod private_draft;
 pub mod private_note;
 pub mod projection;
 pub mod review_guide;
+pub mod roles;
 pub mod runs_on;
 pub mod session;
 pub mod stall;
@@ -43,6 +45,7 @@ pub mod tokens;
 pub mod visit;
 
 pub use accounts::AccountRef;
+pub use agent_review::{AgentReview, AgentReviewState, ReviewFailure, ReviewScope};
 pub use batch::{BatchFacts, BatchId, BatchNote, BatchOutcome};
 pub use capabilities::{
     AgentOption, FOLDER_GRANT, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection,
@@ -57,15 +60,16 @@ pub use document::{
     ItemSpec, ItemStatus, Progress, QuestionRecord, SentAnswer, VersionRecord, same_question,
 };
 pub use event::{
-    AccountSwitched, AgentMailSent, AgentOutOfCredit, AnswerDelivery, AnswerSource, Attachment,
-    BackgroundCommand, BackgroundCommandChanged, BackgroundKind, BackgroundStatus, BatchClosed,
-    BatchNoted, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered, EditedFile,
-    EventEnvelope, EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened, GlobalEvent,
-    HandCommit, HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery,
-    NoteLines, NoteSide, OpenChoice, OpenPoints, PermissionDecision, PlaceLines, PointChange,
-    PointChanged, PointEdge, PointMark, PointPlace, PointPromise, PointsOrdered, PointsPromised,
-    PointsReceived, PointsSending, PointsTo, ProjectEvent, QuestionOption, RepoEdits, RepoMark,
-    ReviewNote, ReviewSeen, RunOrigin, SourceKind, SwitchCause, TaskEvent, TaskFollows, TaskUpdate,
+    AccountSwitched, AgentMailSent, AgentOutOfCredit, AgentReviewChange, AgentReviewEvent,
+    AnswerDelivery, AnswerSource, Attachment, BackgroundCommand, BackgroundCommandChanged,
+    BackgroundKind, BackgroundStatus, BatchClosed, BatchNoted, DocumentAnswerDelivery,
+    DocumentQuestion, DocumentQuestionAnswered, EditedFile, EventEnvelope, EventPayload,
+    ExecutionEvent, FileChange, GateAnswered, GateOpened, GlobalEvent, HandCommit, HandEdits,
+    HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery, NoteLines, NoteSide,
+    OpenChoice, OpenPoints, PermissionDecision, PlaceLines, PointChange, PointChanged, PointEdge,
+    PointMark, PointPlace, PointPromise, PointsOrdered, PointsPromised, PointsReceived,
+    PointsSending, PointsTo, ProjectEvent, QuestionOption, RepoEdits, RepoMark, ReviewNote,
+    ReviewSeen, RunOrigin, SourceKind, SwitchCause, TaskEvent, TaskFollows, TaskUpdate,
     TaskUpdateKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 pub use family::StateFamily;
@@ -82,6 +86,7 @@ pub use point_place::{Relocated, relocate};
 pub use private_draft::{PrivatePoint, ReviewDraft};
 pub use private_note::PrivateNote;
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
+pub use roles::{RoleFallback, RoleModel, RoleModels, TeamRole};
 pub use runs_on::RunsOn;
 pub use session::{AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange};
 pub use stall::{

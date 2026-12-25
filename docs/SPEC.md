@@ -195,6 +195,12 @@ The forms (agent, concierge, new chat) ask **the harness itself** for its models
 - Changing the harness puts the model back to its default, and the effort too when the new model does not offer it.
 - `effort` accepts any lowercase word. `honeypot validate` cannot tell a typo from a new level: the harness decides.
 
+### A model per role
+**Implemented in the service and the client; the screens follow.** A team has four roles: the **chief**, the **developers**, the **reviewer**, and the **small jobs** of the concierge. For each one, the settings of the machine say a harness, a model and an effort, or "like the agent": its file decides.
+- A role changes what an agent runs on, **never what it may do**: its rights stay those of its file.
+- A role whose account is missing, or has no quota left, falls back on what would have been used without it, and says why. A model the human asks for by hand is refused instead: it is not replaced behind their back.
+- With Claude Code, HoneyPot recommends Opus for the chief and the reviewer, Sonnet for the developers, Haiku for the small jobs. Nothing is chosen until the human does it.
+
 ### System prompt and skills
 HoneyPot **translates**: you write once (`AGENTS.md` + skills in `SKILL.md` format), and at launch HoneyPot generates the prompt and skills where each harness expects them (e.g. `CLAUDE.md` / `.claude/skills` for Claude, `AGENTS.md` for Codex…) **in the agent's session directory** (by copy or through dedicated CLI flags — no Windows symlinks, no write in the shared home folder nor in git repositories). So several agents with different skills can run in parallel on the same project without collision.
 
@@ -737,6 +743,19 @@ Both start from a message the human picks in the conversation of an agent, or in
 - **What was seen**: the answer keeps the revision of the code, the version of the documents and the judgement of each point the human had before them.
 - **Known limits**: an agent may write before the mark of its point is taken, and that change then counts as earlier. When an agent reports several points only at the end, the first one holds all their code. Two runs in the same folder are not told apart.
 
+#### A review by an agent
+
+**Implemented in the service and the client; the screens follow.** When the work is ready, the human can ask another agent to read it before they do. The words matter: a *review* ("revue") is done by an agent, the human *looks over* the work ("relecture"). The review never replaces the human's answer.
+
+- **Who starts it**: the human, with a click, or with an option at launch, remembered for each project. The option gives one review at most for a launch; a review never starts another one, and corrections never start one by themselves.
+- **What the reviewer gets**: the request, the success criteria, the points already sent to an agent, and the changes (the list of files and the patch, cut at 60,000 characters; the rest is named, to be read in the folder). Either all the changes or those of the last batch. It never gets the reasoning or the messages of the first agent, nor what is still private to the human: points not sent, review drafts.
+- **Read only**: it works in the folder of the run, and the permissions refuse every write whatever its agent file says: files, commands that are not known to only read, network, and the HoneyPot tools that change the task. The agent file `reviewer` gives its instructions and its model; without one, HoneyPot has its own.
+- **What it gives**: an opinion on the whole, on each criterion, and 30 remarks at most, each with a severity (grave, medium, light) and a place in the code or a criterion. An answer that cannot be read is asked again once; then the review has failed, and says why.
+- **What becomes of a remark** is the choice of the human: *fix* (it becomes a point, sent at once to the agents), *keep as points* (sent later), or *set aside*, with a reason if they want. Grave and medium remarks are proposed first. The review keeps what was decided, and the point says the rest: a corrected remark comes back to be checked like any other point.
+- **While it runs** the task moves forward without the human; then it comes back to them. It can be stopped. It stops by itself when the work moves again, when the human answers, or when the task is closed. It is never resumed after a stop of the service.
+- **Cost**: a range worked out from the finished reviews on the same model, when at least 3 are known. Else nothing is said.
+- **Known limits**: the review reads one run, the main one, not those that agents started. A harness of the generic ACP adapter cannot review. Codex can read files outside the folder: its sandbox stops writes only.
+
 #### Review by success criterion **[Later]**
 
 - **Implemented**: on the Board, in the Thread and in Review, the verdict of the current run and revision, its first blocking point before the summary, “See blocker” instead of quick approval when corrections are requested, “Approve anyway” only inside Review, and a missing verdict said explicitly. A fresh look is asked for when the reviewed files change (above).
@@ -813,7 +832,7 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `read_result` / `stop_agent` | On the caller's own descendants only: status and full report of an agent; stop an agent and everything below it. |
 | `complete_step` | Reserved for supervisors: declares the `supervised` step finished (refused while a sub-agent is running, or while a request or an answer of another agent waits to be read). |
 | `write_artifact` | Writes an artifact of the step (name + content or path), checked against its schema. |
-| `submit_verdict` | Structured verdict of a reviewer (loop exit condition), success criterion by criterion, and point by point of the human's. Shown as the agent's opinion, never as the human's. |
+| `submit_verdict` | Structured verdict of a reviewer (loop exit condition), success criterion by criterion, and point by point of the human's. In a review by an agent (§8), also its `remarks`. Shown as the agent's opinion, never as the human's. |
 | `propose_task` | Propose a new task (→ inbox). |
 | `create_worktree` | For **every agent**: a named copy of the code, one git worktree per repository, on its own branch. Parameters: `name`, `repos` (default: all), `base` (default: the caller's last commit). An existing name is returned as it is. Limit: 20 per run. They are freed or deleted with the task, like the run's own worktrees. |
 | `integrate_worktree` | For **every agent**: merges a named worktree into the caller's files, once the agents working in it have finished, then removes its folder. Refused while the caller has uncommitted changes. On a conflict nothing changes in that repository and the files to resolve are listed. |

@@ -234,6 +234,37 @@ pub(crate) fn complete(
     });
 }
 
+/// What the repositories of the run `main` held when the batch begun at `started` first moved, by
+/// name. `None` when one of them is not known: the changes would not be those of the batch.
+pub(crate) fn before(
+    core: &Core,
+    runtime: &TaskRuntime,
+    (main, folders): (&ExecutionId, &Folders),
+    runs: &[Journal],
+    moves: &[Move],
+    started: Timestamp,
+) -> Option<BTreeMap<String, String>> {
+    let mut stored = {
+        let _no_writer = lock(&core.folder_marks.file);
+        stored(runtime, main)
+    };
+    let mut found = BTreeMap::new();
+    for (folder, (run, place)) in folders.0.iter().filter(|(_, (run, _))| run == main) {
+        let born = born(runs, run, folder, &place.base)?;
+        let here = || moves.iter().filter(|m| m.at >= born);
+        let first = here().find(|m| m.at >= started)?.at;
+        let previous = here().rfind(|m| m.at < started);
+        let mut marks = stored.folders.remove(&key(folder)).unwrap_or_default();
+        marks.extend(first_mark(run, folder, &place.base, born));
+        let mark = marks
+            .into_iter()
+            .filter(|m| m.to <= first && previous.is_none_or(|p| p.at <= m.from))
+            .max_by_key(|m| m.to)?;
+        found.insert(place.repo.clone(), mark.tree);
+    }
+    (!found.is_empty()).then_some(found)
+}
+
 /// When the folder began to be the one of this run.
 fn born(runs: &[Journal], run: &ExecutionId, folder: &Path, base: &Base) -> Option<Timestamp> {
     let (_, events) = runs.iter().find(|(id, _)| id == run)?;

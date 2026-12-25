@@ -12,6 +12,7 @@ mod launch;
 mod live;
 pub(crate) mod mail;
 mod restart;
+mod review;
 mod task;
 pub(crate) mod team;
 pub(crate) mod worktrees;
@@ -40,6 +41,7 @@ pub use agent::Left;
 pub use at_rest::{AtRest, at_rest};
 pub use ctx::{GateEdits, ReviewWords};
 pub use launch::{ExecutionHandle, ExecutionOutcome, StartRequest};
+pub use review::{INVALID_ANSWER, NO_VERDICT, ReviewRequest};
 pub use task::{StartedRun, TaskSpec};
 
 /// Environment variables given to every agent session.

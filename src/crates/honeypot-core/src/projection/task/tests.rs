@@ -231,6 +231,7 @@ fn closing_withdraws_the_scheduled_launch() {
             repos: None,
             end: None,
             points: vec![],
+            agent_review: false,
             code: vec![],
         },
     ];

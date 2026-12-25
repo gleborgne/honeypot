@@ -144,6 +144,8 @@ pub(super) fn board_task(
         _ => None,
     });
     let agents = agent_count(state, card);
+    let runs = KanbanColumn::of_task(card.status, agents > 0);
+    let agent_review = state.agent_review.of(&card.id);
     let updated_at = card
         .activity
         .last_event_at
@@ -169,7 +171,8 @@ pub(super) fn board_task(
             .badges
             .iter()
             .any(|b| matches!(b, Badge::BlockedBy(n) if *n > 0)),
-        column: KanbanColumn::of_task(card.status, agents > 0),
+        column: agent_review.map_or(runs, |review| review.column(runs)),
+        agent_review: agent_review.cloned().map(Box::new),
         latest_execution: card.status.map(|_| exec_id(card.id.as_str())),
         status: card.status,
         created_at: card

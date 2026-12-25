@@ -94,7 +94,7 @@ pub(crate) fn reason_now(core: &Core, task: Option<&TaskId>) -> Option<Unavailab
     if core.concierge.task_wakeups_today(core.now()) >= max {
         return Some(Unavailable::Budget);
     }
-    concierge::agent_now(core)
+    concierge::small_jobs_agent(core)
         .is_none()
         .then_some(Unavailable::Quota)
 }
@@ -121,7 +121,7 @@ async fn ask<T: DeserializeOwned>(core: &Arc<Core>, ask: Ask) -> Result<T, Unava
     if let Some(why) = reason_now(core, ask.task.as_ref()) {
         return Err(why);
     }
-    let mut agent = concierge::agent_now(core).ok_or(Unavailable::Quota)?;
+    let mut agent = concierge::small_jobs_agent(core).ok_or(Unavailable::Quota)?;
     let at = core.now();
     // Another job may take the last one meanwhile.
     if !core.concierge.reserve_task_wake(at) {

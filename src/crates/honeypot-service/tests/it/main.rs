@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod accounts;
+mod agent_review;
 mod answered;
 mod api;
 mod close;
@@ -40,6 +41,7 @@ mod results;
 mod review;
 mod review_decision;
 mod review_guide;
+mod roles;
 mod runs;
 mod settings;
 mod several_accounts;

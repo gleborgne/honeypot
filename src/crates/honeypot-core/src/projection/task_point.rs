@@ -375,6 +375,7 @@ mod tests {
             repos: None,
             end: None,
             points,
+            agent_review: false,
             code: vec![],
         }
     }

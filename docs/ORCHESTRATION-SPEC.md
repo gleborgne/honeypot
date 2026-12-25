@@ -64,6 +64,17 @@ before the service stopped is handled again at the next start.
 - Messages between agents, requests, answers, late and lost ones and wake-ups counted per run:
   `honeypot task show`.
 
+**A review by an agent and a model per role** (`SPEC.md` §8 and §4) came later and use the same parts:
+
+- The run of a reviewer is a run of the engine with one agent, but the task does not list it: its
+  journal follows it with `agent_review` events (started, then done, failed or stopped, then what the
+  human decided of each remark). So it never counts as work, a batch or progress.
+- Its toolset is the reading tools and `submit_verdict`, which has `remarks` only there. Tools that change
+  the task are left out of the list **and** refused when called.
+- The engine asks again once, when the verdict is missing or cannot be read, then ends the run.
+- `role_choice(role)` gives the model of a role and why it fell back. The review and the small jobs of
+  the concierge use it.
+
 ### Differences with the design
 
 - Every child is needed by default (6.1), whether or not it has a declared deliverable.

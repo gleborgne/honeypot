@@ -22,11 +22,13 @@ mod remote;
 mod review;
 pub mod task_attachments;
 
+pub use agent_review::MockAgentReview;
 pub use board::MockGuide;
 pub use phones::{LAN_URL, MockPhones, TAILSCALE_URL};
 pub use review::MockReview;
 
 mod accounts;
+mod agent_review;
 mod code;
 mod concierge_calls;
 mod conversation_calls;
@@ -108,6 +110,7 @@ struct State {
     visit: honeypot_core::Visit,
     code: code::Demo,
     logbooks: logbook::Demo,
+    agent_review: agent_review::Demo,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -284,6 +287,7 @@ impl MockClient {
             visit: visit::sample_visit(),
             code: code::Demo::default(),
             logbooks: logbook::sample_logbooks(),
+            agent_review: agent_review::Demo::default(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);

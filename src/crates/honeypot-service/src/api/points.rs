@@ -35,7 +35,7 @@ mod to_task;
 
 pub(super) use carried::{check_no_points, note_received, on_execution_event, reclaim};
 pub(super) use commands::{stopped, withdraw};
-pub(super) use send::with_promised;
+pub(super) use send::{give_to_lead, with_promised};
 pub(crate) use sending::settle_all;
 pub(super) use sending::{announce, closed, settle};
 pub(super) use to_task::follow_up;
@@ -94,7 +94,7 @@ pub(super) fn view(core: &Core, task: &TaskId, id: u64) -> ApiResult<PointView> 
 
 /// Runs `f` with the gate of the task, once what was on its way is settled. To its end, even when
 /// whoever asked hangs up.
-async fn locked<T: Send + 'static>(
+pub(super) async fn locked<T: Send + 'static>(
     state: &AppState,
     path: TaskPath,
     f: impl FnOnce(&Core, &TaskId, &TaskRecord) -> ApiResult<T> + Send + 'static,

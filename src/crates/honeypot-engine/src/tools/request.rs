@@ -207,6 +207,9 @@ pub enum ToolRequest {
         /// See [`super::VerdictRecord::checked`].
         #[serde(default)]
         checked: Vec<PointVerdict>,
+        /// Read by `remarks`, which says what is wrong with them.
+        #[serde(default)]
+        remarks: Vec<serde_json::Value>,
     },
     ProposeTask {
         title: String,

@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use honeypot_core::agent_review::Remark;
 use honeypot_core::review_guide::PointVerdict;
 use honeypot_core::{AgentMailSent, ExecutionId, HarnessKind, Progress, StepId};
 use jiff::Timestamp;
@@ -146,6 +147,9 @@ pub struct VerdictRecord {
     /// What the agent thinks of the points of the human. Never the opinion of the human.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checked: Vec<PointVerdict>,
+    /// What is wrong, the gravest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remarks: Vec<Remark>,
     /// Name of the agent that gave it.
     pub agent: String,
     /// Step (journal id) and local id of the step, as written in its YAML.

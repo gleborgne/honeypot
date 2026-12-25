@@ -36,7 +36,8 @@ pub struct CallerIdentity {
     pub step: Option<String>,
     pub agent: String,
     pub role: Role,
-    /// Tools that are of no use to this session: not listed, for as long as it lives. This is
+    /// Tools, or arguments of a tool (`tool.argument`), that are of no use to this session: not
+    /// listed, for as long as it lives. This is
     /// not a right: a call is decided by the role, then by the backend.
     #[serde(default)]
     pub hidden: Vec<String>,

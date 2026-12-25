@@ -99,6 +99,7 @@ impl Options {
             engine: agent.and_then(|a| engine_of_launch(&a.engine, &model, self.effort.as_deref())),
             end: start.end.clone(),
             code: start.code(),
+            agent_review: None,
         }
     }
 }

@@ -7,6 +7,7 @@ mod accounts;
 mod afterword;
 mod agent_control;
 mod agent_mail;
+mod agent_review;
 mod chat;
 mod chat_control;
 mod child_failures;

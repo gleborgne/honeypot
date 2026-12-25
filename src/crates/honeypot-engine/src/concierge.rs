@@ -281,6 +281,7 @@ impl Engine {
                 allow: Some(Vec::new()),
                 deny: None,
             },
+            read_only: false,
         };
 
         // A bridged harness (the fake one) asks for its tools in its event stream.

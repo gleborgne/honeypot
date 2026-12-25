@@ -7,10 +7,11 @@
 //! ([`crate::folder_marks`]). The note of a batch is asked for afterwards
 //! ([`crate::task_concierge::batch_closed`]); nothing here waits for it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use honeypot_config::review_run::REVIEW_RUN;
 use honeypot_core::batch::{ASKED_CHARS, Family, Move, at_rest, cut, moves};
 use honeypot_core::projection::{BatchEntry, TaskState};
 use honeypot_core::{
@@ -119,6 +120,10 @@ pub(crate) fn on_execution_event(core: &Arc<Core>, execution: &ExecutionId) {
     let Ok(runtime) = core.task(&exec.task) else {
         return;
     };
+    if exec.orchestration == REVIEW_RUN {
+        // Not work of the task.
+        return;
+    }
     let main = runtime.read(|s| s.main_run(execution));
     let family = family_of(&runtime, &main);
     let quiet = |run| core.read_exec(run, |state| at_rest([state])) != Some(false);
@@ -253,6 +258,32 @@ fn add_orphans(core: &Core, task: &TaskId, main: &ExecutionId, found: &mut [Batc
             batch.facts.orphans.push(path);
         }
     }
+}
+
+/// What the repositories of `main` held before its last batch, by name. `None` when it is not
+/// known. Reads the journals and Git.
+pub(crate) fn before_last(
+    core: &Core,
+    task: &TaskId,
+    main: &ExecutionId,
+) -> Option<BTreeMap<String, String>> {
+    let runtime = core.task(task).ok()?;
+    let journals = Journals::read(&runtime, main)
+        .inspect_err(|e| tracing::warn!(%task, error = %e.message, "reading the last batch"))
+        .ok()?;
+    let state = &journals.state;
+    let after = state.batches_until.get(main).copied();
+    let open = journals.cut(core.batches.grouped(), after, 0).pop();
+    let started = open.map(|b| b.started_at).or_else(|| {
+        let mut closed = state.logbook.iter().rev();
+        closed
+            .find(|e| e.batch.execution() == *main)
+            .map(|e| e.started_at)
+    })?;
+    let folders = Folders::of(core, state.record.as_ref()?, &family_of(&runtime, main));
+    let moves = journals.moves();
+    let of_main = (main, &folders);
+    folder_marks::before(core, &runtime, of_main, &journals.runs, &moves, started)
 }
 
 fn moved(moves: &[Move], batch: &BatchClosed) -> bool {

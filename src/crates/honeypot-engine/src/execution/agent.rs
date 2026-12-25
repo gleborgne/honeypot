@@ -220,6 +220,13 @@ async fn play(
             humans,
         } = exhausted;
         let kind = run.agent.harness;
+        if ctx.resolved.read_only {
+            // A review does not wait for hours: the human asks for it again when they want.
+            return Ok(AgentOutcome::Failed(format!(
+                "nothing is left of {}",
+                account.label()
+            )));
+        }
         let scheduler = &ctx.services.scheduler;
         match run.agent.fallback.as_deref().cloned() {
             Some(fallback) => {

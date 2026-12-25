@@ -134,6 +134,7 @@ impl EngineTools {
                 points,
                 criteria: Vec::new(),
                 checked: Vec::new(),
+                remarks: Vec::new(),
             },
         )
         .await

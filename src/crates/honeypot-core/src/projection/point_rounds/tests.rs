@@ -376,6 +376,7 @@ fn a_withdrawn_point_leaves_the_planned_launch_and_its_unread_message() {
         repos: None,
         end: None,
         points: vec![2, 3],
+        agent_review: false,
         code: vec![],
     });
     events.push(change(2, PointChange::Withdrawn));

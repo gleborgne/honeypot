@@ -54,6 +54,9 @@ pub struct ResolvedOrchestration {
     /// is available, not what the orchestration runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<ResolvedAgent>,
+    /// The run only reads the worktree of another one ([`crate::review_run`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
 }
 
 impl ResolvedOrchestration {
@@ -440,6 +443,7 @@ pub fn resolve_with(
         },
         root,
         agents,
+        read_only: false,
     };
     resolved.hash = resolved.compute_hash();
     Ok(resolved)

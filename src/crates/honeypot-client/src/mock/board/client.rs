@@ -179,6 +179,8 @@ impl BoardClient for MockClient {
         card.badges.retain(|b| !matches!(b, Badge::Scheduled(_)));
         card.badges.push(Badge::Scheduled(at));
         card.orchestration = options.orchestration;
+        let project = card.project.clone();
+        s.agent_review.at_launch(&project, options.agent_review);
         s.changed();
         Ok(())
     }

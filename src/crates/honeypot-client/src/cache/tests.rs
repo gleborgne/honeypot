@@ -113,6 +113,8 @@ impl ResultsClient for MockDown {}
 impl crate::PointsClient for MockDown {}
 impl crate::GuideClient for MockDown {}
 impl LogbookClient for MockDown {}
+impl crate::AgentReviewClient for MockDown {}
+impl crate::RolesClient for MockDown {}
 impl crate::accounts::AccountsClient for MockDown {}
 impl ServiceClient for MockDown {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
