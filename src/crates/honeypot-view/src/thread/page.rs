@@ -68,7 +68,7 @@ pub(super) fn written_by(actor: &Actor, at: Timestamp, now: Timestamp) -> String
 }
 
 /// "12", "12 and 14", "9, 12 and 14".
-pub(super) fn listed(words: &[String]) -> String {
+pub(crate) fn listed(words: &[String]) -> String {
     match words {
         [first @ .., before, last] if !first.is_empty() => {
             let end = first_names(&[before.clone(), last.clone()]).unwrap_or_default();

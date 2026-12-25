@@ -62,7 +62,7 @@ pub fn steps_count(progress: &TaskProgress) -> String {
     trf("ui.home.steps.done_of", &[done, total])
 }
 
-/// "2 to do out of 5", "5 handled".
+/// "2 left of 5", "5 handled".
 pub fn points_count(task: &BoardTask) -> String {
     let (done, total) = handled(task);
     if done == total {
@@ -141,11 +141,11 @@ mod tests {
             point.item.status = status;
             PointView::new(&point, |_| true)
         };
-        let (done, todo) = (ItemStatus::Done, ItemStatus::Todo);
+        let (done, todo) = (ItemStatus::Verified, ItemStatus::Todo);
         task.points = vec![point(1, done), point(2, todo), point(3, todo)];
         assert_eq!(
             both(|| points_count(&task)),
-            ["2 à faire sur 3", "2 to do out of 3"]
+            ["reste 2 sur 3", "2 left of 3"]
         );
         task.points = [1, 2, 3].map(|id| point(id, ItemStatus::Verified)).into();
         assert_eq!(both(|| points_count(&task)), ["3 traités", "3 handled"]);
