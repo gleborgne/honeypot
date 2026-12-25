@@ -5,6 +5,7 @@ import type { PointHeldView } from "./PointHeldView";
 import type { PointKeyView } from "./PointKeyView";
 import type { PointLinkView } from "./PointLinkView";
 import type { PointMark } from "./PointMark";
+import type { PointPictureView } from "./PointPictureView";
 import type { PointPlaceView } from "./PointPlaceView";
 import type { PointRoundView } from "./PointRoundView";
 
@@ -23,7 +24,11 @@ title: string, task: string, mark: PointMark, state: string, asked: string, aske
 /**
  * Markdown.
  */
-text: string, place: PointPlaceView | null, rounds: Array<PointRoundView>, ended: string | null, moved_to: PointLinkView | null, leaves: string | null, 
+text: string, 
+/**
+ * Those of the request.
+ */
+pictures: Array<PointPictureView>, place: PointPlaceView | null, rounds: Array<PointRoundView>, ended: string | null, moved_to: PointLinkView | null, leaves: string | null, 
 /**
  * The buttons at the bottom.
  */

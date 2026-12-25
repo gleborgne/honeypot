@@ -18,13 +18,11 @@ use crate::views::{points, points_writes as writes};
 pub(crate) fn routes() -> Router<Phone> {
     Router::new()
         .route("/api/points", get(to_check))
-        .route("/api/tasks/{id}/points", get(list).post(note))
         .route("/api/tasks/{id}/points/undo", post(undo))
         .route("/api/tasks/{id}/points/send", post(send))
         .route("/api/tasks/{id}/points/task", post(to_task))
         .route("/api/tasks/{id}/points/band/{ids}", get(band))
         .route("/api/tasks/{id}/points/{point}", get(page))
-        .route("/api/tasks/{id}/points/{point}/judge", post(judge))
         .route("/api/tasks/{id}/points/{point}/act", post(act))
         .route("/api/tasks/{id}/points/{point}/edit", post(edit))
         .route("/api/tasks/{id}/private-points/{point}", get(private_page))
@@ -40,6 +38,13 @@ pub(crate) fn routes() -> Router<Phone> {
             "/api/tasks/{id}/private-points/{point}/delete",
             post(delete_private),
         )
+}
+
+/// Those a note with its photos goes by: the body is as large as that of a message.
+pub(crate) fn with_pictures() -> Router<Phone> {
+    Router::new()
+        .route("/api/tasks/{id}/points", get(list).post(note))
+        .route("/api/tasks/{id}/points/{point}/judge", post(judge))
 }
 
 /// The number of a point, as the address writes it.

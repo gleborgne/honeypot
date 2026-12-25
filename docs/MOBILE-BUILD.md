@@ -168,8 +168,15 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
     phone (an interrupted one is resumed, not started) keeps the other ways only.
   - What was judged, noted, sent or dropped can be taken back for a few seconds. Deleting a private point is held
     back that long: nothing is sent before, or before the page is left.
-  - A point can be noted from a passage of a document. A photo cannot be joined to a point from the phone yet.
+  - A point can be noted from a passage of a document.
   - A private point is read and changed only under its own task. No agent reads it.
+  - Photos join a new point (shared or private) and the note of "to do again": `images` of `NewPointBody` and
+    `JudgePointBody`, the same checks and limits as for a message (4 pictures, 5 MiB each, type read from the bytes;
+    the service sets no limit per point). They are stored as the desktop does: attachments `hp-point-…` of the task,
+    linked from the text, so an agent gets one only with a text that links it. `keep` of `JudgePointBody` and
+    `EditPointBody` names the pictures of the old text that stay (none named: all). A picture that only a private point
+    showed is deleted with the point, or when removed from it. A refused or cut sending writes nothing and the page
+    keeps the text and the photos. The list of points and the note take the larger request body.
 - Amber, and "your turn", only when nothing goes on without the human. A request or a question that does not hold up the work is
   "to decide", without amber.
 - The visit is one for all the screens of the person. The page says `present` when it comes on screen, then every

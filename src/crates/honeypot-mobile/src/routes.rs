@@ -52,6 +52,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/tasks/{id}/messages", post(write_to_task))
         .route("/api/chats", get(chats).post(create_chat))
         .route("/api/chats/{id}/messages", post(write_to_chat))
+        .merge(crate::point_routes::with_pictures())
         .layer(DefaultBodyLimit::max(WITH_IMAGES));
     let private = Router::new()
         .route("/api/session", get(entry::session))

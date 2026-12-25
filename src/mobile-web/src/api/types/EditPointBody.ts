@@ -3,4 +3,8 @@
 /**
  * `POST …/points/{point}/edit` and `POST …/private-points/{point}/edit`.
  */
-export type EditPointBody = { text: string, };
+export type EditPointBody = { text: string, 
+/**
+ * The pictures of the text that stay. `None`: all of them.
+ */
+keep: Array<string> | null, };

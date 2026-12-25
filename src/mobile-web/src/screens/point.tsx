@@ -14,8 +14,9 @@ import { Button, IconButton, Notice } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { Loaded, Screen, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
+import { Shots } from '../ui/point-photos';
 import { Sheet } from '../ui/sheet';
-import { FormSheet, useSaid, useSend } from './points-parts';
+import { FormSheet, useSaid, useSend, type Written } from './points-parts';
 import { Head } from './reading';
 
 function Round({ round, past }: { round: PointRoundView; past: boolean }) {
@@ -28,12 +29,14 @@ function Round({ round, past }: { round: PointRoundView; past: boolean }) {
         <dd className={past ? 'subtle' : undefined}>
           <span className="pt-head">{answer.head}</span>
           <Markdown text={answer.text} />
+          <Shots list={answer.pictures} />
           {answer.proof ? (
             <div className="pt-proof">
               <Icon name="circle-check" size={14} />
               <div className="grow">
                 <span className="meta">{answer.proof.title}</span>
                 <Markdown text={answer.proof.text} />
+                <Shots list={answer.proof.pictures} />
               </div>
             </div>
           ) : null}
@@ -45,6 +48,7 @@ function Round({ round, past }: { round: PointRoundView; past: boolean }) {
         <dd>
           {opinion.text}
           {opinion.note ? <Markdown text={opinion.note} /> : null}
+          <Shots list={opinion.pictures} />
         </dd>
       ) : null}
     </div>
@@ -72,11 +76,16 @@ function Body({ view }: { view: PointPageView }) {
             {view.asked} · {view.asked_at}
           </dt>
           {/* A request of one line is said by the title already. */}
-          {view.text.trim() === view.title ? null : (
+          {view.text.trim() === view.title || view.text === '' ? null : (
             <dd>
               <Markdown text={view.text} />
             </dd>
           )}
+          {view.pictures.length > 0 ? (
+            <dd>
+              <Shots list={view.pictures} />
+            </dd>
+          ) : null}
           {place ? (
             <dd>
               {place.href ? (
@@ -113,8 +122,8 @@ function Page({ task, point, run, redo, edit }: {
   task: string;
   point: Resource<PointPageView>;
   run: (view: PointPageView, gesture: PointGestureKind, key: string) => Promise<void>;
-  redo: (note: string, key: string) => Promise<void>;
-  edit: (text: string) => Promise<void>;
+  redo: (written: Written, key: string) => Promise<void>;
+  edit: (written: Written) => Promise<void>;
 }) {
   const { t } = useWords();
   const online = useOnline();
@@ -196,14 +205,15 @@ function Page({ task, point, run, redo, edit }: {
       {view?.redo && open?.sheet === 'redo' ? (
         <FormSheet
           form={view.redo}
+          add
           busy={busy}
           problem={problem}
-          done={(note) => written({ redo: note }, (key) => redo(note.trim(), key))}
+          done={(note) => written({ redo: note }, (key) => redo(note, key))}
           onClose={close}
         />
       ) : null}
       {view?.edit && open?.sheet === 'edit' ? (
-        <FormSheet form={view.edit} busy={busy} problem={problem} done={(text) => written({ edit: text }, () => edit(text))} onClose={close} />
+        <FormSheet form={view.edit} busy={busy} problem={problem} done={(changed) => written({ edit: changed }, () => edit(changed))} onClose={close} />
       ) : null}
     </Screen>
   );
@@ -211,8 +221,11 @@ function Page({ task, point, run, redo, edit }: {
 
 export function Point({ id, point }: { id: string; point: number }) {
   const read = useResource(`point:${id}:${point}`, () => api.point(id, point));
-  const judge = async (good: boolean, note: string | null, key: string) =>
-    sayDone(id, await api.judgePoint(id, point, { key, good, note }));
+  const judge = async (good: boolean, note: Written | null, key: string) => {
+    const text = note?.text.trim() ?? '';
+    const body = { key, good, note: text === '' ? null : text, keep: note?.keep ?? null, images: note?.images ?? [] };
+    sayDone(id, await api.judgePoint(id, point, body));
+  };
   return (
     <Page
       task={id}
@@ -224,8 +237,8 @@ export function Point({ id, point }: { id: string; point: number }) {
         // A deleted point has no page left.
         if (gesture === 'delete') go(href('tasks', id, 'points'), true);
       }}
-      redo={(note, key) => judge(false, note === '' ? null : note, key)}
-      edit={(text) => api.editPoint(id, point, text)}
+      redo={(note, key) => judge(false, note, key)}
+      edit={(changed) => api.editPoint(id, point, { text: changed.text, keep: changed.keep })}
     />
   );
 }
@@ -247,7 +260,7 @@ export function PrivatePoint({ id, point }: { id: string; point: string }) {
         }
       }}
       redo={async () => {}}
-      edit={(text) => api.editPrivatePoint(id, point, text)}
+      edit={(changed) => api.editPrivatePoint(id, point, { text: changed.text, keep: changed.keep })}
     />
   );
 }

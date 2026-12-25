@@ -15,6 +15,7 @@ use super::*;
 
 mod credential;
 mod late;
+mod point_pictures;
 mod points;
 
 const LAN: &str = "192.168.1.20:7422";
@@ -37,6 +38,8 @@ impl DeviceLog for Written {
 
 struct Site {
     gateway: Gateway,
+    /// The PC behind the gateway.
+    client: Arc<MockClient>,
     written: Written,
     /// Keeps the doors open.
     stop: watch::Sender<bool>,
@@ -186,18 +189,15 @@ impl Site {
 
     fn with(devices: Devices) -> Self {
         let written = Written::default();
-        let gateway = Gateway::new(
-            Arc::new(MockClient::new()),
-            devices,
-            Box::new(written.clone()),
-            "test",
-        );
+        let client = Arc::new(MockClient::new());
+        let gateway = Gateway::new(client.clone(), devices, Box::new(written.clone()), "test");
         let (stop, closing) = watch::channel(false);
         let door = Door::lan(LAN.parse().expect("address"));
         let lan = gateway.router(door, closing.clone());
         let tailnet = gateway.router(Door::tailscale(TAILNET), closing);
         Self {
             gateway,
+            client,
             written,
             stop,
             lan,

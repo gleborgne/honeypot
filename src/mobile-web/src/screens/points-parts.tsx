@@ -3,10 +3,12 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { newKey } from '../api/key';
+import type { ImageBody } from '../api/types/ImageBody';
 import type { PointFormView } from '../api/types/PointFormView';
 import type { PointMark } from '../api/types/PointMark';
 import type { PointRowView } from '../api/types/PointRowView';
 import { useWords } from '../i18n/strings';
+import { blank } from '../state/draft';
 import { refused, said, say } from '../state/points-done';
 import { refresh } from '../state/resource';
 import { href } from '../state/router';
@@ -14,6 +16,7 @@ import { useStore } from '../state/store';
 import { Button, IconButton, Notice } from '../ui/controls';
 import { Icon, type IconName } from '../ui/icons';
 import { useOnline } from '../ui/layout';
+import { PointPhotos } from '../ui/point-photos';
 import { Sheet } from '../ui/sheet';
 import { failure } from './failure';
 import { Undo } from './since';
@@ -157,7 +160,7 @@ export function useSend() {
 }
 
 /** A sheet with a few words to write, and its one dark button. */
-export function PointSheet({ title, placeholder, text, edit, foot, save, busy, problem, done, onClose, optional = false, children }: {
+export function PointSheet({ title, placeholder, text, edit, foot, save, busy, problem, done, onClose, optional = false, waiting = false, photos, children }: {
   title: string;
   placeholder: string;
   text: string;
@@ -170,13 +173,17 @@ export function PointSheet({ title, placeholder, text, edit, foot, save, busy, p
   onClose: () => void;
   /** It can go without a word. */
   optional?: boolean;
+  /** Something is not ready to go yet. */
+  waiting?: boolean;
+  /** Under the words. */
+  photos?: ReactNode;
   /** Between the words and what they become. */
   children?: ReactNode;
 }) {
   const { t } = useWords();
   const online = useOnline();
   const id = useId();
-  const ready = online && !busy && (optional || text.trim() !== '');
+  const ready = online && !busy && !waiting && (optional || text.trim() !== '');
   return (
     <Sheet labelledBy={id} onClose={onClose}>
       <form
@@ -200,6 +207,7 @@ export function PointSheet({ title, placeholder, text, edit, foot, save, busy, p
           readOnly={busy}
           onChange={(event) => edit(event.target.value)}
         />
+        {photos}
         {children}
         <p className="meta">{foot}</p>
         {online ? null : (
@@ -221,15 +229,27 @@ export function PointSheet({ title, placeholder, text, edit, foot, save, busy, p
   );
 }
 
-/** "Do again", or a change of the text. */
-export function FormSheet({ form, busy, problem, done, onClose }: {
+/** What a form sends: the words, the pictures it keeps and those it adds. */
+export interface Written {
+  text: string;
+  keep: string[];
+  images: ImageBody[];
+}
+
+/** "Do again", or a change of the text. `add`: new photos can be taken. */
+export function FormSheet({ form, add = false, busy, problem, done, onClose }: {
   form: PointFormView;
+  add?: boolean;
   busy: boolean;
   problem: string | null;
-  done: (text: string) => void;
+  done: (written: Written) => void;
   onClose: () => void;
 }) {
   const [text, setText] = useState(form.text);
+  const [kept, setKept] = useState(form.pictures);
+  const [store] = useState(blank);
+  const { images, pending } = useStore(store);
+  const written = (): Written => ({ text, keep: kept.map((picture) => picture.file), images: images.map((picture) => picture.body) });
   return (
     <PointSheet
       title={form.title}
@@ -240,8 +260,21 @@ export function FormSheet({ form, busy, problem, done, onClose }: {
       save={form.save}
       busy={busy}
       problem={problem}
-      done={() => done(text)}
+      done={() => done(written())}
       onClose={onClose}
+      // A picture alone says enough.
+      optional={add || kept.length + images.length > 0}
+      waiting={pending > 0}
+      photos={
+        <PointPhotos
+          store={store}
+          words={form.words}
+          kept={kept}
+          drop={(file) => setKept(kept.filter((picture) => picture.file !== file))}
+          add={add}
+          busy={busy}
+        />
+      }
     />
   );
 }

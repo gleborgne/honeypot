@@ -5,7 +5,10 @@ import { api } from '../api/client';
 import type { NoteWordsView } from '../api/types/NoteWordsView';
 import type { PointDoneView } from '../api/types/PointDoneView';
 import type { PointPassage } from '../api/types/PointPassage';
+import { blank } from '../state/draft';
+import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
+import { PointPhotos } from '../ui/point-photos';
 import { PointSheet, useSend } from './points-parts';
 
 /** The choice of the last point, proposed again. */
@@ -23,6 +26,8 @@ export function NewPoint({ task, words, passage = null, shared = null, noted, on
 }) {
   const [text, setText] = useState('');
   const [mine, setMine] = useState(kept);
+  const [store] = useState(blank);
+  const { images, pending } = useStore(store);
   const { busy, problem, send, forget } = useSend();
   const choose = (keep: boolean) => {
     kept = keep;
@@ -30,11 +35,12 @@ export function NewPoint({ task, words, passage = null, shared = null, noted, on
     forget();
   };
   const note = () => {
-    const point = { text: text.trim(), private: mine, passage };
+    const point = { text: text.trim(), private: mine, passage, images: images.map((picture) => picture.body) };
     void send(
       point,
       async (key) => {
-        if (!mine && shared) return shared(point.text, key);
+        // The other way takes words only.
+        if (!mine && shared && point.images.length === 0) return shared(point.text, key);
         noted(await api.notePoint(task, { key, ...point }));
       },
       true,
@@ -53,7 +59,9 @@ export function NewPoint({ task, words, passage = null, shared = null, noted, on
       done={note}
       onClose={onClose}
       // A passage says by itself what a shared point is about.
-      optional={passage !== null && !mine}
+      optional={images.length > 0 || (passage !== null && !mine)}
+      waiting={pending > 0}
+      photos={<PointPhotos store={store} words={words.pictures} kept={[]} drop={() => {}} add busy={busy} />}
     >
       {passage ? <blockquote className="writing-about">{passage.quote}</blockquote> : null}
       <div className="seg" role="group">

@@ -5,8 +5,11 @@ use axum::http::StatusCode;
 use honeypot_client::points::{Judgement, PointEdit};
 use honeypot_core::document::AgentRef;
 use honeypot_core::{PointPlace, PointPromise, TaskId};
-use honeypot_view::points::{self as model, Done, For, Noting, PointDraft, PointGesture, Undoing};
+use honeypot_view::points::{
+    self as model, Done, For, Noting, PointDraft, PointGesture, RedoIn, Undoing,
+};
 
+use super::point_pictures as pictures;
 use super::points::{point_of, private_of, task_of};
 use crate::caller::{Pc, is_name};
 use crate::dto::*;
@@ -42,15 +45,24 @@ pub(crate) fn note(pc: &Pc<'_>, id: &TaskId, body: NewPointBody) -> Answer<Point
         },
     };
     draft.text = body.text;
-    let noting = draft
+    let files = pictures::store(pc, &task, body.images, 0)?;
+    draft.text = pictures::linked(&draft.text, &files);
+    let noted = draft
         .ready(Some(&task))
-        .map_err(|why| Refusal::said(StatusCode::BAD_REQUEST, "empty_point", why))?;
-    Ok(done(match noting {
-        Noting::Shared(new) => model::noted(&pc.new_point(id, &new)?),
-        Noting::Private { text, place } => {
-            model::noted_private(&pc.add_private_point(id, &text, place.as_ref())?)
-        }
-    }))
+        .map_err(|why| Refusal::said(StatusCode::BAD_REQUEST, "empty_point", why))
+        .and_then(|noting| {
+            Ok(match noting {
+                Noting::Shared(new) => model::noted(&pc.new_point(id, &new)?),
+                Noting::Private { text, place } => {
+                    model::noted_private(&pc.add_private_point(id, &text, place.as_ref())?)
+                }
+            })
+        });
+    // Nothing was noted: its pictures do not stay.
+    if noted.is_err() {
+        pictures::discard(pc, &task, &files);
+    }
+    noted.map(done)
 }
 
 pub(crate) fn judge(
@@ -70,11 +82,24 @@ pub(crate) fn judge(
     .into_iter()
     .find(|kind| (*kind == PointGesture::Good) == body.good && offered.offers(*kind))
     .ok_or_else(changed_meanwhile)?;
+    let mut added = Vec::new();
     let says = match body.good {
+        // "It is good" has no note to show a picture in.
+        true if !body.images.is_empty() => return Err(Refusal::bad_request()),
         true => model::good(None),
-        false => model::redo(body.note.as_deref().unwrap_or_default(), None),
+        false => {
+            let given = model::redo_form(before, RedoIn::List).text;
+            let mut files = pictures::kept(id, &given, body.keep)?;
+            added = pictures::store(pc, &task, body.images, files.len())?;
+            files.extend(added.iter().cloned());
+            let note = body.note.as_deref().unwrap_or_default();
+            model::redo(&pictures::linked(note, &files), None)
+        }
     };
-    pc.judge_point(id, before.id, &says)?;
+    if let Err(error) = pc.judge_point(id, before.id, &says) {
+        pictures::discard(pc, &task, &added);
+        return Err(error.into());
+    }
     Ok(done(model::done(kind, before)))
 }
 
@@ -123,19 +148,25 @@ pub(crate) fn edit(pc: &Pc<'_>, id: &TaskId, point: u64, body: EditPointBody) ->
     if !model::gestures(&task, before).offers(PointGesture::Edit) {
         return Err(changed_meanwhile());
     }
-    if let Some(change) = changed(&before.text, &body.text)? {
+    if let Some(change) = changed(id, &before.text, body)? {
         pc.edit_point(id, before.id, &change)?;
     }
     Ok(())
 }
 
-/// `None`: nothing changed.
-fn changed(before: &str, text: &str) -> Answer<Option<PointEdit>> {
-    if text.trim().is_empty() {
+/// `None`: nothing changed. The form has the words and the pictures apart.
+fn changed(id: &TaskId, before: &str, body: EditPointBody) -> Answer<Option<PointEdit>> {
+    let (words, shown) = pictures::split(id, before);
+    let kept = pictures::kept(id, before, body.keep)?;
+    if body.text.trim() == words.trim() && kept.len() == shown.len() {
+        return Ok(None);
+    }
+    let text = pictures::linked(&body.text, &kept);
+    if text.is_empty() {
         let why = honeypot_i18n::tr("api.error.empty_point");
         return Err(Refusal::said(StatusCode::BAD_REQUEST, "empty_point", why));
     }
-    Ok(model::edited(before, text))
+    Ok(model::edited(before, &text))
 }
 
 pub(crate) fn edit_private(
@@ -144,11 +175,12 @@ pub(crate) fn edit_private(
     point: &str,
     body: EditPointBody,
 ) -> Answer<()> {
-    task_of(pc, id)?;
+    let task = task_of(pc, id)?;
     let before = private_of(pc, id, point)?;
-    if let Some(change) = changed(&before.text, &body.text)? {
+    if let Some(change) = changed(id, &before.text, body)? {
         let text = change.text;
         pc.edit_private_point(id, point, &text, None)?;
+        pictures::forget_private(pc, &task, &before.text);
     }
     Ok(())
 }
@@ -164,9 +196,11 @@ pub(crate) fn share_private(pc: &Pc<'_>, id: &TaskId, point: &str) -> Answer<Poi
 }
 
 pub(crate) fn delete_private(pc: &Pc<'_>, id: &TaskId, point: &str) -> Answer<()> {
-    task_of(pc, id)?;
-    private_of(pc, id, point)?;
-    Ok(pc.delete_private_point(id, point)?)
+    let task = task_of(pc, id)?;
+    let before = private_of(pc, id, point)?;
+    pc.delete_private_point(id, point)?;
+    pictures::forget_private(pc, &task, &before.text);
+    Ok(())
 }
 
 /// Takes a gesture back. The service refuses what can no longer be.
@@ -191,10 +225,7 @@ pub(crate) fn undo(pc: &Pc<'_>, id: &TaskId, call: PointUndoCall) -> Answer<()> 
         }
         PointUndoCall::Promise { ids, to } => pc.promise_points(id, &ids, to.map(promise))?,
         PointUndoCall::Delete { id: point } => pc.delete_point(id, point)?,
-        PointUndoCall::DeletePrivate { id: point } => {
-            private_of(pc, id, &point)?;
-            pc.delete_private_point(id, &point)?;
-        }
+        PointUndoCall::DeletePrivate { id: point } => delete_private(pc, id, &point)?,
     }
     Ok(())
 }

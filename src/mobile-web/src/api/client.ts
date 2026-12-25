@@ -1,6 +1,7 @@
 // The routes of the gateway (docs/MOBILE-BUILD.md), typed.
 
 import { get, post, setDeviceKey, tell } from './http';
+import type { EditPointBody } from './types/EditPointBody';
 import type { ActPointBody } from './types/ActPointBody';
 import type { AnswerBody } from './types/AnswerBody';
 import type { BoardView } from './types/BoardView';
@@ -94,8 +95,8 @@ export const api = {
   notePoint: (id: string, body: NewPointBody) => post<PointDoneView>(pointsPath(id), body),
   judgePoint: (id: string, point: number, body: JudgePointBody) => post<PointDoneView>(`${pointsPath(id)}/${point}/judge`, body),
   actPoint: (id: string, point: number, body: ActPointBody) => post<PointDoneView>(`${pointsPath(id)}/${point}/act`, body),
-  editPoint: (id: string, point: number, text: string) => post(`${pointsPath(id)}/${point}/edit`, { text }),
-  editPrivatePoint: (id: string, point: string, text: string) => post(`${privatePath(id, point)}/edit`, { text }),
+  editPoint: (id: string, point: number, body: EditPointBody) => post(`${pointsPath(id)}/${point}/edit`, body),
+  editPrivatePoint: (id: string, point: string, body: EditPointBody) => post(`${privatePath(id, point)}/edit`, body),
   sharePoint: (id: string, point: string, key: string) => post<PointDoneView>(`${privatePath(id, point)}/share`, { key }),
   deletePrivatePoint: (id: string, point: string) => post(`${privatePath(id, point)}/delete`),
   deletePrivatePointOnLeave: (id: string, point: string) => tell(`${privatePath(id, point)}/delete`),

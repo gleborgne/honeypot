@@ -159,6 +159,7 @@ writes! {
     fn create_chat(project: &ProjectId, options: NewChat) -> ChatId;
     fn delete_point(task: &TaskId, id: u64) -> ();
     fn delete_private_point(task: &TaskId, id: &str) -> ();
+    fn delete_task_attachment(project: &ProjectId, task: &TaskId, file: &str) -> ();
     fn dismiss_alert(alert: &RequestId) -> ();
     fn drop_point(task: &TaskId, id: u64, why: Option<&str>) -> ();
     fn edit_point(task: &TaskId, id: u64, edit: &PointEdit) -> PointView;

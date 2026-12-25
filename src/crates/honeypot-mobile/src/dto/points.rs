@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::ImageBody;
+
 /// Where a point is; `private` for one only the human sees. It chooses the icon of the row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -83,6 +85,30 @@ pub struct EmptyPointsView {
     pub what: String,
 }
 
+/// A picture of the task a point shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct PointPictureView {
+    /// What a form sends back to keep it.
+    pub file: String,
+    /// "picture 1".
+    pub label: String,
+    /// Read with the key of the phone.
+    pub url: String,
+}
+
+/// The words around the pictures of a form.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct PictureWordsView {
+    /// "Photo".
+    pub photo: String,
+    /// "Another photo", once there is one.
+    pub other: String,
+    /// "Remove".
+    pub remove: String,
+}
+
 /// The words of the form of a new point.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
@@ -97,6 +123,7 @@ pub struct NoteWordsView {
     pub foot_keep: String,
     pub save: String,
     pub close: String,
+    pub pictures: PictureWordsView,
 }
 
 /// `GET /api/tasks/{id}/points`.
@@ -180,6 +207,7 @@ pub struct PointPlaceView {
 pub struct PointProofView {
     pub title: String,
     pub text: String,
+    pub pictures: Vec<PointPictureView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -188,6 +216,7 @@ pub struct PointAnswerView {
     /// "Dev, yesterday at 17:20".
     pub head: String,
     pub text: String,
+    pub pictures: Vec<PointPictureView>,
     pub proof: Option<PointProofView>,
     pub checked: Option<String>,
 }
@@ -198,6 +227,8 @@ pub struct PointOpinionView {
     pub good: bool,
     pub text: String,
     pub note: Option<String>,
+    /// Those of the note.
+    pub pictures: Vec<PointPictureView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -228,6 +259,9 @@ pub struct PointFormView {
     pub save: String,
     pub cancel: String,
     pub foot: String,
+    /// The pictures of the text the form starts from.
+    pub pictures: Vec<PointPictureView>,
+    pub words: PictureWordsView,
 }
 
 /// `GET /api/tasks/{id}/points/{point}` and `GET /api/tasks/{id}/private-points/{point}`.
@@ -246,6 +280,8 @@ pub struct PointPageView {
     pub asked_at: String,
     /// Markdown.
     pub text: String,
+    /// Those of the request.
+    pub pictures: Vec<PointPictureView>,
     pub place: Option<PointPlaceView>,
     pub rounds: Vec<PointRoundView>,
     pub ended: Option<String>,
@@ -355,6 +391,8 @@ pub struct NewPointBody {
     pub private: bool,
     #[serde(default)]
     pub passage: Option<PointPassage>,
+    #[serde(default)]
+    pub images: Vec<ImageBody>,
 }
 
 /// `POST …/points/{point}/judge`.
@@ -366,6 +404,12 @@ pub struct JudgePointBody {
     pub good: bool,
     #[serde(default)]
     pub note: Option<String>,
+    /// The pictures of the note given before that stay. `None`: all of them.
+    #[serde(default)]
+    pub keep: Option<Vec<String>>,
+    /// New ones for the note.
+    #[serde(default)]
+    pub images: Vec<ImageBody>,
 }
 
 /// `POST …/points/{point}/act`: a gesture without words.
@@ -383,6 +427,9 @@ pub struct ActPointBody {
 #[ts(export)]
 pub struct EditPointBody {
     pub text: String,
+    /// The pictures of the text that stay. `None`: all of them.
+    #[serde(default)]
+    pub keep: Option<Vec<String>>,
 }
 
 /// `POST …/private-points/{point}/share`.

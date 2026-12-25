@@ -10,6 +10,7 @@ use honeypot_view::points::{
 };
 
 use super::links::document_text;
+use super::point_pictures as pictures;
 use crate::caller::{Pc, is_name};
 use crate::dto::*;
 use crate::paths::without_folders;
@@ -72,6 +73,7 @@ pub(crate) fn list(pc: &Pc<'_>, id: &TaskId) -> Answer<PointsView> {
             foot_keep: kept.foot,
             save: shared.save,
             close: shared.close,
+            pictures: pictures::words(),
         },
         groups: (list.groups.iter())
             .map(|group| {
@@ -136,15 +138,22 @@ pub(crate) fn page(pc: &Pc<'_>, id: &TaskId, point: u64) -> Answer<PointPageView
     let form = model::redo_form(point, RedoIn::List);
     let redo = (open.gestures.offers(PointGesture::Redo)
         || open.gestures.offers(PointGesture::Complete))
-    .then_some(PointFormView {
-        title: form.title,
-        text: form.text,
-        placeholder: form.placeholder,
-        save: form.save,
-        cancel: form.cancel,
-        foot: form.foot,
+    .then(|| {
+        form_view(
+            id,
+            model::EditForm {
+                title: form.title,
+                text: form.text,
+                placeholder: form.placeholder,
+                picture: form.picture,
+                save: form.save,
+                cancel: form.cancel,
+                foot: form.foot,
+            },
+        )
     });
-    let edit = (open.gestures.offers(PointGesture::Edit)).then(|| edit(model::edit_form(point)));
+    let edit =
+        (open.gestures.offers(PointGesture::Edit)).then(|| form_view(id, model::edit_form(point)));
     let mut view = opened(&task, open, mark(point.state));
     (view.redo, view.edit) = (redo, edit);
     Ok(view)
@@ -155,7 +164,7 @@ pub(crate) fn private_page(pc: &Pc<'_>, id: &TaskId, point: &str) -> Answer<Poin
     let point = private_of(pc, id, point)?;
     let open = model::open_private(&Sight::new(&task, pc.now), &point);
     let form = open.gestures.offers(PointGesture::Edit);
-    let form = form.then(|| edit(model::edit_private_form(&point)));
+    let form = form.then(|| form_view(id, model::edit_private_form(&point)));
     let held = model::done_private(PointGesture::Delete, None);
     let mut view = opened(&task, open, PointMark::Private);
     view.edit = form;
@@ -167,10 +176,13 @@ pub(crate) fn private_page(pc: &Pc<'_>, id: &TaskId, point: &str) -> Answer<Poin
     Ok(view)
 }
 
-fn edit(form: model::EditForm) -> PointFormView {
+fn form_view(task: &TaskId, form: model::EditForm) -> PointFormView {
+    let (text, kept) = pictures::split(task, &form.text);
     PointFormView {
+        pictures: kept,
+        words: pictures::words(),
         title: form.title,
-        text: form.text,
+        text,
         placeholder: form.placeholder,
         save: form.save,
         cancel: form.cancel,
@@ -183,6 +195,12 @@ fn opened(task: &BoardTask, open: OpenPoint, mark: PointMark) -> PointPageView {
         .map(|document| document.name.as_str())
         .collect();
     let safe = |text: &str| without_folders(&document_text(&task.id, "", &names, text));
+    // The pictures are shown beside the words.
+    let apart = |text: &str| {
+        let (words, pictures) = pictures::split(&task.id, text);
+        (safe(&words), pictures)
+    };
+    let (text, shown) = apart(&open.text);
     let gestures = |list: &[model::Gesture]| {
         (list.iter())
             .filter_map(|gesture| {
@@ -207,26 +225,40 @@ fn opened(task: &BoardTask, open: OpenPoint, mark: PointMark) -> PointPageView {
         state: open.state,
         asked: open.asked,
         asked_at: open.asked_at,
-        text: safe(&open.text),
+        text,
+        pictures: shown,
         place: open.place.map(|place| place_view(task, place)),
         rounds: (open.rounds.into_iter())
             .map(|round| PointRoundView {
                 title: round.title,
                 sent: round.sent,
-                answer: round.answer.map(|answer| PointAnswerView {
-                    head: answer.head,
-                    text: safe(&answer.text),
-                    proof: answer.proof.map(|(title, text)| PointProofView {
-                        title,
-                        text: safe(&text),
-                    }),
-                    checked: answer.checked,
+                answer: round.answer.map(|answer| {
+                    let (text, pictures) = apart(&answer.text);
+                    PointAnswerView {
+                        head: answer.head,
+                        text,
+                        pictures,
+                        proof: answer.proof.map(|(title, text)| {
+                            let (text, pictures) = apart(&text);
+                            PointProofView {
+                                title,
+                                text,
+                                pictures,
+                            }
+                        }),
+                        checked: answer.checked,
+                    }
                 }),
                 waiting: round.waiting.map(|text| without_folders(&text)),
-                opinion: round.opinion.map(|opinion| PointOpinionView {
-                    good: opinion.good,
-                    text: opinion.text,
-                    note: opinion.note.map(|note| safe(&note)),
+                opinion: round.opinion.map(|opinion| {
+                    let note = opinion.note.map(|note| apart(&note));
+                    let (note, pictures) = note.unzip();
+                    PointOpinionView {
+                        good: opinion.good,
+                        text: opinion.text,
+                        note: note.filter(|note| !note.is_empty()),
+                        pictures: pictures.unwrap_or_default(),
+                    }
                 }),
             })
             .collect(),
