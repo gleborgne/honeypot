@@ -11,6 +11,7 @@ use crate::agent_review;
 use crate::agent_review::Standing;
 use crate::decision_queue::requests_of;
 use crate::request_summary::irreversible;
+use crate::team::team_sentence;
 use crate::viewmodel::{self, TaskState};
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody, api};
@@ -62,7 +63,7 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
             }
             _ => Tone::Plain,
         };
-        let said = reviewed.map(|(_, phrase)| phrase);
+        let said = team_sentence(task, first).or(reviewed.map(|(_, phrase)| phrase));
         let said = said.unwrap_or_else(|| decision_text(first));
         (Group::YourTurn, said, tone)
     } else if let Some((standing, phrase)) = reviewed.filter(|_| !finished) {

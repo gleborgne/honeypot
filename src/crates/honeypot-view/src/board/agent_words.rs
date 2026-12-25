@@ -126,32 +126,38 @@ fn does(agent: &GlanceAgent, all: &[GlanceAgent], now: Timestamp) -> Does {
 
 /// "waits for Dev", "waits for your answer".
 pub(super) fn waiting_words(agent: &GlanceAgent, all: &[GlanceAgent]) -> String {
-    let key = match (agent.wait, agent.status) {
-        (Some(WaitReason::Human), _) => "ui.glance.agent.wait.human",
-        (Some(WaitReason::Permission), _) => "ui.glance.agent.wait.permission",
-        (Some(WaitReason::Message), _) | (None, AgentRunStatus::WaitingMessage) => {
-            "ui.glance.agent.wait.message"
-        }
-        (Some(WaitReason::SignIn), _) | (None, AgentRunStatus::WaitingSignIn) => {
-            "ui.glance.agent.wait.sign_in"
-        }
-        (Some(WaitReason::Slot), _) | (None, AgentRunStatus::Queued) => "ui.glance.agent.wait.slot",
-        (Some(WaitReason::Quota), _) => "ui.glance.agent.wait.quota",
-        (Some(WaitReason::Paused), _) => "ui.glance.agent.wait.paused",
-        (Some(WaitReason::Children), _) | (None, AgentRunStatus::Asleep) => {
-            let names = agent.wait_for.iter().map(|id| {
-                let known = all.iter().find(|a| &a.id == id);
-                agent_name(known.and_then(|a| a.label.as_deref()), id)
-            });
-            let names: Vec<String> = names.collect();
-            match viewmodel::first_names(&names) {
-                Some(names) => return trf("ui.glance.agent.wait.named", &[("names", names)]),
-                None => "ui.glance.agent.wait.children",
-            }
-        }
-        (None, AgentRunStatus::Succeeded) => "ui.glance.agent.done",
-        (None, AgentRunStatus::Failed) => "ui.glance.agent.failed",
-        (None, AgentRunStatus::Running) => "ui.glance.agent.working",
+    let reason = match (agent.wait, agent.status) {
+        (Some(reason), _) => reason,
+        (None, AgentRunStatus::WaitingMessage) => WaitReason::Message,
+        (None, AgentRunStatus::WaitingSignIn) => WaitReason::SignIn,
+        (None, AgentRunStatus::Queued) => WaitReason::Slot,
+        (None, AgentRunStatus::Asleep) => WaitReason::Children,
+        (None, AgentRunStatus::Succeeded) => return tr("ui.glance.agent.done"),
+        (None, AgentRunStatus::Failed) => return tr("ui.glance.agent.failed"),
+        (None, AgentRunStatus::Running) => return tr("ui.glance.agent.working"),
+    };
+    let names = agent.wait_for.iter().map(|id| {
+        let known = all.iter().find(|a| &a.id == id);
+        agent_name(known.and_then(|a| a.label.as_deref()), id)
+    });
+    let names: Vec<String> = names.collect();
+    wait_words(reason, viewmodel::first_names(&names))
+}
+
+/// Why an agent waits. `names`: the agents it waits for.
+pub(crate) fn wait_words(reason: WaitReason, names: Option<String>) -> String {
+    let key = match reason {
+        WaitReason::Human => "ui.glance.agent.wait.human",
+        WaitReason::Permission => "ui.glance.agent.wait.permission",
+        WaitReason::Message => "ui.glance.agent.wait.message",
+        WaitReason::SignIn => "ui.glance.agent.wait.sign_in",
+        WaitReason::Slot => "ui.glance.agent.wait.slot",
+        WaitReason::Quota => "ui.glance.agent.wait.quota",
+        WaitReason::Paused => "ui.glance.agent.wait.paused",
+        WaitReason::Children => match names {
+            Some(names) => return trf("ui.glance.agent.wait.named", &[("names", names)]),
+            None => "ui.glance.agent.wait.children",
+        },
     };
     tr(key)
 }

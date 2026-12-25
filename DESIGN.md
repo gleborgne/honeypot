@@ -513,6 +513,28 @@ A second agent reads the request and the changed code, changes nothing, and give
 - In the guided review the opinion is the first card of the left column, with the same boxes. Its first gesture
   is a light button there: the decision keeps the dark one.
 
+## Team
+
+Several agents share a plan, a supervisor leads them. The words, counts and choices come from
+`honeypot_view::team`: the app and the phone page say the same.
+
+- **The offer** takes the place of the welcome tab when a plan can be shared out: one row per part,
+  with its model. A click on the model picks another one of the same harness. "Start the 3 agents"
+  leads, "Start a single agent" stays plain.
+- **The timeline** fills the page while the team works: one row per agent, from the start to now.
+  Blue is work, a dashed line is a wait, the end is a green or red mark. The tooltip of a wait says
+  for whom and how long. A click on a row opens the conversation of the agent. In a narrow window,
+  the name and the words go above the bar.
+- **Amber cards come first**, and only when nothing goes on without the human: an agent failed, the
+  supervisor failed, two versions of a file change the same lines. Each choice says what it does.
+  The task is then in "Your turn", and its Board card says the same words.
+- **A file in two copies** is not amber: HoneyPot told the agents, the supervisor unites them.
+- **The comparison** covers the page: both versions side by side, the lines each one adds in green,
+  then the choices. Esc closes it and the focus goes back to its button. While the agents still
+  write, it is only read, and it says why.
+- **What an agent gave back** (done, left, risks, files) is under the timeline, last one first.
+- **Once over**, the task has its usual page again and the team moves to a "Team" tab.
+
 ## New task, preparation, deletion
 
 - **Links**: a task is linked to projects, to groups, or to both. Each is a chip (a folder icon marks

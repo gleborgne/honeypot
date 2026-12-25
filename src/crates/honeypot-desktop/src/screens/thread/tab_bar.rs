@@ -153,6 +153,7 @@ fn face(shell: &Shell, row: &Row, tab: &Tab, cx: &App) -> (AppIcon, String, Opti
     match tab {
         Tab::Home => (AppIcon::Home, tr("ui.thread.tabs.home").into(), None),
         Tab::Points => (AppIcon::Points, tr("ui.points.tab").into(), None),
+        Tab::Team => (AppIcon::Supervised, tr("ui.team.tab").into(), None),
         Tab::Agent(agent) => {
             let dot = match told_agent(shell, row, agent).map(|a| a.state) {
                 Some(AgentState::Asks) if is_held_by_you(row) => Some(theme::ACCENT),
@@ -210,6 +211,12 @@ fn open_tab_view(
             label
         })
         .children(dot.map(|color| status_dot(Some(color))))
+        .on_click(shows(tab, cx));
+    // The team of a task stays with it.
+    if *tab == Tab::Team {
+        return with_tooltip(view.pr(px(12.)), name.into());
+    }
+    let view = view
         .child(
             square_button(
                 SharedString::from(format!("close-{id}")),
@@ -226,8 +233,7 @@ fn open_tab_view(
         .on_mouse_down(
             MouseButton::Middle,
             cx.listener(move |this, _, _, cx| close_tab(this, &middle, cx)),
-        )
-        .on_click(shows(tab, cx));
+        );
     let tip = terminal::face(shell, tab, cx).map_or_else(|| name.into(), |(_, tip, _)| tip);
     with_tooltip(view, tip)
 }

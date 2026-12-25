@@ -29,13 +29,14 @@ mod told;
 pub mod visits;
 
 pub use crate::dependents::{Sort as Order, held_text};
-pub(crate) use agent_words::agent_line;
 pub use agent_words::{AgentLine, AgentWords, agent_words};
+pub(crate) use agent_words::{agent_line, wait_words};
 pub(crate) use chips::files_text;
 pub use chips::{Chip, ChipKind, chips};
 pub use groups::{Board, Group, Row, Tone, board};
 pub use head::{RequestHead, TaskHead, request_head, standing, task_head};
 pub use known_state::KnownState;
+pub(crate) use measure::done_words;
 pub use measure::{Measure, Segment, measure};
 pub use moment::moment;
 pub use names::{initials, launcher_name, linked_text};

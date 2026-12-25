@@ -52,8 +52,12 @@ impl MockClient {
     pub(super) fn demo_sessions(&self, execution: &ExecutionId) -> ClientResult<Vec<AgentSession>> {
         let task = task_of_exec(execution);
         let s = self.lock();
-        if task.as_str() == board::BIG_TASK {
-            let mut sessions = board::sessions(&s);
+        let team = s.team_run(execution);
+        if task.as_str() == board::BIG_TASK || team.is_some() {
+            let mut sessions = match team {
+                Some(agents) => board::sessions_of(&s, agents),
+                None => board::sessions(&s),
+            };
             for session in &mut sessions {
                 let quota = s.quota_of(execution.as_str(), &session.harness);
                 session.conversation.quota = Some(quota);

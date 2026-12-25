@@ -93,7 +93,7 @@ impl HomeData {
 }
 
 /// An older service knows nothing of these: the page then shows less, not an error.
-fn known<T: Default>(shell: &mut Shell, read: ClientResult<T>) -> Option<T> {
+pub(super) fn known<T: Default>(shell: &mut Shell, read: ClientResult<T>) -> Option<T> {
     match read {
         Err(ClientError::NotFound(_)) => Some(T::default()),
         read => shell.store.keep(read),

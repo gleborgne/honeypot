@@ -32,7 +32,7 @@ pub(super) struct OldVersion {
 
 pub(super) struct Results {
     /// Those of every task but [`BIG_TASK`], besides the summaries of the finished ones.
-    documents: Vec<(TaskId, DocumentDetail)>,
+    pub(super) documents: Vec<(TaskId, DocumentDetail)>,
     old: Vec<OldVersion>,
     notes: Vec<(TaskId, PrivateNote)>,
     orphans: Vec<(TaskId, String)>,

@@ -99,6 +99,7 @@ app_icons! {
     FileRead,
     FileWrite,
     FileNew,
+    Files,
     Web,
     Tool,
     Home,

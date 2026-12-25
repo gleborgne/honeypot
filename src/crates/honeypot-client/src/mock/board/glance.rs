@@ -17,7 +17,7 @@ use crate::results::AnswerState;
 
 /// The facts of one demo task that its card does not hold. Times in minutes ago.
 #[derive(Default)]
-pub(super) struct Facts {
+pub(in crate::mock) struct Facts {
     /// `(agent, text, minutes)`
     pub said: Option<(&'static str, &'static str, i64)>,
     /// `(agent, action)`: what each agent does.
@@ -32,7 +32,12 @@ fn ago(minutes: i64) -> Timestamp {
     mock_ago(minutes * 60)
 }
 
-pub(super) fn action(tool: &str, activity: Activity, target: &str, minutes: i64) -> GlanceAction {
+pub(in crate::mock) fn action(
+    tool: &str,
+    activity: Activity,
+    target: &str,
+    minutes: i64,
+) -> GlanceAction {
     GlanceAction {
         tool: tool.into(),
         activity,
@@ -64,7 +69,7 @@ fn failed(failed: u32, count: u32, minutes: i64) -> Option<TestResult> {
 }
 
 /// The to-do list of the only agent, or of the chief.
-pub(super) fn plan(done: u32, total: u32, current: &str) -> PlanCount {
+pub(in crate::mock) fn plan(done: u32, total: u32, current: &str) -> PlanCount {
     PlanCount {
         kind: PlanKind::Agent,
         owner: None,
@@ -77,7 +82,7 @@ pub(super) fn plan(done: u32, total: u32, current: &str) -> PlanCount {
     }
 }
 
-pub(super) fn fact(minutes: i64, kind: FactKind) -> GlanceFact {
+pub(in crate::mock) fn fact(minutes: i64, kind: FactKind) -> GlanceFact {
     GlanceFact {
         at: ago(minutes),
         kind,
@@ -346,6 +351,7 @@ fn facts_of(state: &State, card: &TaskCard) -> Facts {
             ],
             ..Facts::default()
         },
+        crate::mock::team::TASK if state.team.is_some() => state.team_facts(),
         id => cases::facts_of(id),
     }
 }
@@ -374,6 +380,8 @@ fn wait_of(state: &State, card: &TaskCard, agent: &TaskAgent) -> Option<(WaitRea
             return Some((WaitReason::Children, vec!["dev-1".into(), "dev-2".into()]));
         }
         (BIG_TASK | "t-azure", _) => return None,
+        // The team says itself who waits.
+        _ if state.team_agents(card).is_some() => return None,
         _ if asked(true) => WaitReason::Permission,
         _ if asked(false) => WaitReason::Human,
         _ => return None,
