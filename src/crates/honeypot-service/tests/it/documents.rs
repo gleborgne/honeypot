@@ -40,6 +40,10 @@ pub async fn start(env: &Env) -> Setup {
 }
 
 pub async fn start_with(env: &Env, orchestration: &str) -> Setup {
+    launch(env, json!({ "orchestration": orchestration })).await
+}
+
+pub async fn launch(env: &Env, body: Value) -> Setup {
     std::fs::write(env.root.join("agents/lead.yaml"), LEAD).unwrap();
     std::fs::write(env.root.join("orchestrations/team.yaml"), TEAM).unwrap();
     let puppets = Puppets::default();
@@ -52,7 +56,7 @@ pub async fn start_with(env: &Env, orchestration: &str) -> Setup {
     let run = service
         .post(
             &format!("/projects/{PROJECT}/tasks/{task}/executions"),
-            json!({ "orchestration": orchestration }),
+            body,
         )
         .await;
     Setup {

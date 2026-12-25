@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::common::puppet::Puppet;
 use crate::common::*;
 use crate::document_answers::again;
-use crate::documents::{Setup, start_with, update};
+use crate::documents::{Setup, launch, update};
 
 fn plan(service_file: &str) -> Value {
     json!({
@@ -29,7 +29,11 @@ fn plan(service_file: &str) -> Value {
 
 /// A task whose plan was written, and waits for the human to read it.
 async fn planned(env: &Env) -> Setup {
-    let s = start_with(env, "agent:lead").await;
+    planned_by(env, json!({ "orchestration": "agent:lead" })).await
+}
+
+async fn planned_by(env: &Env, body: Value) -> Setup {
+    let s = launch(env, body).await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", plan("service.txt")).await;
     assert_eq!(offer(&s).await, Value::Null, "its author still works");
@@ -244,6 +248,24 @@ async fn the_human_starts_the_team_with_the_models_they_chose() {
     let hand_back = member(&s, "Words").await["hand_back"].clone();
     assert_eq!(hand_back["done"][0], "Wrote Words.", "{hand_back}");
     assert_eq!(hand_back["risks"][0], "Read it again.");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_review_asked_with_the_plan_reads_the_work() {
+    let env = Env::new();
+    let body = json!({ "orchestration": "agent:lead", "agent_review": true });
+    let s = planned_by(&env, body).await;
+    let (status, run) = answer(&s, json!({ "start": false })).await;
+    assert_eq!(status, StatusCode::CREATED, "{run}");
+    let run = run["execution"].as_str().unwrap();
+    let alone = s.puppets.wait("lead", 1).await;
+    assert_eq!(s.puppets.count("reviewer"), 0, "nothing to read yet");
+    std::fs::write(env.worktree_of(run).join("hello.txt"), "hello\n").unwrap();
+    alone.end_turn();
+    s.puppets.wait("reviewer", 0).await;
+    let task = s.service.get(&format!("/tasks/{}", s.task)).await;
+    assert_eq!(task["agent_review"]["reviewed"], run, "{task}");
     s.service.shutdown();
 }
 

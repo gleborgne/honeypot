@@ -226,10 +226,15 @@ async fn begin(core: &Arc<Core>, task: TaskId, body: AnswerBody) -> ApiResult<Ex
         version,
         device,
     } = body;
-    let offer = {
+    let (offer, review) = {
         let board = core.board();
         let record = board.tasks.get(&task).ok_or_else(|| unknown_task(&task))?;
-        offer(core, &task, record).ok_or_else(nothing_offered)?
+        let offer = offer(core, &task, record).ok_or_else(nothing_offered)?;
+        // Asked when the plan was launched: it is about the work, which starts now.
+        let asked = record.agent_review_asked.as_ref();
+        let review =
+            asked.is_some_and(|run| offer.planning.as_ref().is_some_and(|p| p.run == *run));
+        (offer, review)
     };
     if version.is_some_and(|seen| seen != offer.version) {
         return Err(plan_changed());
@@ -249,7 +254,7 @@ async fn begin(core: &Arc<Core>, task: TaskId, body: AnswerBody) -> ApiResult<Ex
         return Ok(gate.run.clone());
     }
     let recipe = format!("agent:{}", offer.agent.name);
-    let mut run = StartBody::new(recipe, None, None, None, Vec::new(), Vec::new(), false);
+    let mut run = StartBody::new(recipe, None, None, None, Vec::new(), Vec::new(), review);
     run.team = Some(answer);
     let (execution, ..) = launch(Arc::clone(core), offer.project, task.clone(), run).await?;
     if let Some(gate) = &offer.planning {
