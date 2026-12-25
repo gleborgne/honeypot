@@ -77,13 +77,14 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         .min_h(px(2. * TEXT_LINE))
         .items_start()
         .content_start();
+    let others = Some(row.others_to_decide()).filter(|n| *n > 0 && row.decision.is_some());
     let buttons = div()
         .flex()
         .flex_wrap()
         .items_center()
         .gap_2()
         .children(buttons.answers)
-        .children((row.more > 0).then(|| meta(trn("ui.board.more", row.more))))
+        .children(others.map(|others| meta(trn("ui.board.more", others))))
         .children(buttons.open);
     let last = div()
         .flex()

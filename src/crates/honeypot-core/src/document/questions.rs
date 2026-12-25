@@ -40,6 +40,19 @@ pub struct SentAnswer {
     pub at: Timestamp,
 }
 
+/// The same words, whatever the capitals, the spaces and the mark at the end: the question of a
+/// document is often asked in the conversation too.
+pub fn same_question(a: &str, b: &str) -> bool {
+    let bare = |text: &str| {
+        let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+        let text = words.join(" ");
+        text.trim_end_matches([' ', '?', '.', '!', '…', '\u{a0}', '\u{202f}'])
+            .to_owned()
+    };
+    let (a, b) = (bare(a), bare(b));
+    !a.is_empty() && a == b
+}
+
 impl AnswerRecord {
     /// An agent has it: too late to change it.
     pub fn is_delivered(&self) -> bool {
@@ -52,6 +65,13 @@ impl AnswerRecord {
 impl QuestionRecord {
     pub fn is_open(&self) -> bool {
         self.answer.is_none()
+    }
+
+    /// The human still has to answer: nothing was said, or the answer was taken back before an
+    /// agent read it.
+    pub fn needs_answer(&self) -> bool {
+        let sent = self.answer.as_ref().and_then(|a| a.sent.as_ref());
+        self.is_open() || sent.is_some_and(|s| s.status == AnswerDelivery::Removed)
     }
 
     /// The answer in words: the label of the option, then what the human wrote.

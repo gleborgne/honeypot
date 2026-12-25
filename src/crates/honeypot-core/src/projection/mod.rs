@@ -64,6 +64,7 @@ pub use result_facts::{
     QuestionCount, ResultDocument, ResultFacts, ResultFailure, ResultTarget, RunResult, WorkKind,
     result_for,
 };
+pub use said::plain;
 pub use session::{agent_context, agent_settings, unanswered};
 pub use shared_files::SharedFile;
 pub use task::{
@@ -71,8 +72,8 @@ pub use task::{
 };
 pub use task_glance::{
     FactKind, FileCount, GlanceAction, GlanceAgent, GlanceFact, LeadAgent, MAX_FACTS,
-    MAX_GLANCE_AGENTS, MAX_NEXT_POINTS, NextPoint, PlanCount, PlanKind, PointCount, RunGlance,
-    SAID_CHARS, Said, TaskGlance, TestResult, TestSource, count_points,
+    MAX_GLANCE_AGENTS, MAX_NEXT_POINTS, NextPoint, OpenQuestions, PlanCount, PlanKind, PointCount,
+    RunGlance, SAID_CHARS, Said, TaskGlance, TestResult, TestSource, count_points,
 };
 pub use task_point::{TASK_POINTS, TaskPoint, WithdrawnPoint};
 pub use task_sending::OpenSending;

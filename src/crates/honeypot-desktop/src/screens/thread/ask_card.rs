@@ -1,6 +1,6 @@
 //! What an agent asks: the question, who asks it, the answers it offers and room for another one.
-//! Amber when nothing goes on without the human. In one column, a question that can wait takes one
-//! line.
+//! Amber when nothing goes on without the human. In a page wide enough, a question that can wait
+//! takes one line.
 
 use gpui_kit::component::input::Input;
 use gpui_kit::*;
@@ -72,47 +72,71 @@ pub(super) fn small(held: bool) -> Div {
     }))
 }
 
-/// `alone`: it has the whole width of the page.
-pub(super) fn question(shell: &Shell, ask: Ask, alone: bool, cx: &mut Context<Shell>) -> Div {
+/// What can wait, on one line: the question, its answers at the right, and under it what explains
+/// it, in small.
+pub(super) fn one_line(
+    sign: impl IntoElement,
+    head: impl Styled + IntoElement,
+    answers: impl IntoElement,
+    under: Option<Div>,
+) -> Div {
+    let line = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x_3()
+        .gap_y_2()
+        .w_full()
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(260.))
+                .items_center()
+                .gap_2()
+                .child(sign)
+                .child(head.min_w_0()),
+        )
+        .child(answers);
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap_1()
+        .pl_4()
+        .pr(px(10.))
+        .py(px(9.))
+        .rounded(theme::radius_section())
+        .border_1()
+        .border_color(c(theme::BORDER))
+        .bg(c(theme::SURFACE))
+        .child(line)
+        // Under the words of the question, not under its sign.
+        .children(under.map(|under| under.pl(px(ICON + 8.))))
+}
+
+/// `on_lines`: the page has the room for one line each.
+pub(super) fn question(shell: &Shell, ask: Ask, on_lines: bool, cx: &mut Context<Shell>) -> Div {
     let (head, rest) = question_parts(&ask.prompt);
     let held = ask.held && ask.concierge.is_none();
     let key = ask.request.to_string();
     let field = reply_field(shell, &ask.request, cx);
-    if alone && !held && ask.concierge.is_none() && model::fits_one_line(&head, &rest, &ask.options)
+    if on_lines
+        && !held
+        && ask.concierge.is_none()
+        && model::fits_one_line(&head, &rest, &ask.options)
     {
-        let line = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x_3()
-            .gap_y_2()
-            .w_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w(px(260.))
-                    .items_center()
-                    .gap_2()
-                    .child(icon(AppIcon::Asking, ICON))
-                    .child(selectable(format!("ask-head-{}", ask.id), head).min_w_0()),
-            )
-            .child(answers(shell, &ask, cx));
-        return div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .gap_2()
-            .pl_4()
-            .pr(px(10.))
-            .py(px(9.))
-            .rounded(theme::radius_section())
-            .border_1()
-            .border_color(c(theme::BORDER))
-            .bg(c(theme::SURFACE))
-            .children(sending::failed_line(shell, &key))
-            .child(line)
-            .children(field);
+        let head = selectable(format!("ask-head-{}", ask.id), head);
+        let why = (!rest.is_empty())
+            .then(|| small(held).child(selectable(format!("ask-why-{}", ask.id), rest)));
+        return one_line(
+            icon(AppIcon::Asking, ICON),
+            head,
+            answers(shell, &ask, cx),
+            why,
+        )
+        .children(sending::failed_line(shell, &key))
+        .children(field);
     }
     let by = ask
         .from

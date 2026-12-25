@@ -332,7 +332,8 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   is one column. They take 55 % of the height of the column at most (45 % above the conversation), then
   scroll on their own. With several, a heading counts them: "2 to decide, none of them holds the work".
   - **Amber, "Your turn"**: nothing goes on without the answer. **White, "To decide"**: the work goes on.
-    With one column, a white question whose words and answers fit takes one line.
+    With one column, a white question whose words and answers fit takes one line; its explanation and
+    its document go on a small muted second line.
   - A question: its first line, the explanation, who asks (a link to that agent), the answers as light
     buttons, since nothing says which one is right, then **Answer something else**, which opens a field
     under them with the keyboard in it. Enter sends, Escape folds it and keeps the words. The one dark

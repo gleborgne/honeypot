@@ -132,7 +132,8 @@ pub(super) fn row_of(pc: &Pc<'_>, task: &TaskId) -> Answer<Option<Row>> {
 
 fn task_row(row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> TaskRow {
     let say = sentence(row, scene);
-    let mine = row.group == Group::YourTurn;
+    let mine = row.group == Group::YourTurn && row.decision.is_some();
+    let others = row.others_to_decide();
     TaskRow {
         id: row.task.id.to_string(),
         title: row.task.title.clone(),
@@ -145,7 +146,7 @@ fn task_row(row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> TaskRow {
         is_new: is_new(row, scene, visit),
         when: finished_yesterday(row, scene).unwrap_or_else(|| row.when.clone()),
         request: request_of(row),
-        more: (mine && row.more > 0).then(|| trn("mobile.board.others", row.more)),
+        more: (mine && others > 0).then(|| trn("mobile.board.others", others)),
     }
 }
 

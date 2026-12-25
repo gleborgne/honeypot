@@ -9,6 +9,7 @@ use super::agent_words::{AgentLine, agent_line};
 use super::results::{fact_text, tests_note, tests_text};
 use super::scene::{at_words, days_before};
 use super::{Measure, Row, Say, SayKind, Scene, is_held_by_you, linked_text, measure, sentence};
+use crate::thread::excerpt;
 use crate::viewmodel;
 
 /// What a line of the timeline is about: its icon.
@@ -62,7 +63,8 @@ pub struct Preview {
     pub quote: Option<Say>,
     /// "In progress: screen reader".
     pub current: Option<Led>,
-    /// "To decide: keep the old shortcut?", when the work goes on meanwhile.
+    /// "To decide: keep the old shortcut?", when the work goes on meanwhile. Else the first
+    /// question of a document.
     pub to_decide: Option<Led>,
     /// "Points to do: 13. … 15. …".
     pub points: Option<Led>,
@@ -95,7 +97,9 @@ pub fn preview(row: &Row, scene: &Scene<'_>) -> Preview {
             text: what.to_owned(),
         }),
         to_decide: asked
-            .map(|decision| Led::new("ui.glance.to_decide_lead", super::decision_text(decision))),
+            .map(super::decision_text)
+            .or_else(|| glance.questions.first.as_deref().map(excerpt))
+            .map(|text| Led::new("ui.glance.to_decide_lead", text)),
         points: points_text(row),
         agents: glance
             .agents
@@ -119,7 +123,8 @@ fn points_text(row: &Row) -> Option<Led> {
         .iter()
         .map(|p| {
             // The first line of a longer point may announce the next ones.
-            let text = p.text.trim().trim_end_matches([' ', ':']);
+            let text = excerpt(&p.text);
+            let text = text.trim_end_matches([' ', ':']);
             super::sentence::full_stop(&format!("{}. {text}", p.number))
         })
         .collect();

@@ -14,7 +14,7 @@ const OTHER_PLANS: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChipKind {
-    /// Asked by an agent that goes on: "1 to decide".
+    /// Asked by an agent that goes on, or by a document: "1 to decide".
     ToDecide,
     PointsToDo,
     PointsToCheck,
@@ -52,8 +52,9 @@ pub fn chips(row: &Row, scene: &Scene<'_>, said: SayKind) -> Vec<Chip> {
         Group::DoneToday | Group::DoneEarlier | Group::Closed
     );
     let points = &glance.points;
-    if row.decision.is_some() && !is_held_by_you(row) {
-        let count = row.more + 1;
+    let count = row.to_decide();
+    // A held task shows its request itself, and how many others come after.
+    if count > 0 && !is_held_by_you(row) {
         add(ChipKind::ToDecide, Some(trn("ui.glance.to_decide", count)));
     }
     if row.group != Group::Closed {

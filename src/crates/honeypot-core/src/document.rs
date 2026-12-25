@@ -14,7 +14,7 @@ mod questions;
 mod tests;
 mod versions;
 
-pub use questions::{AnswerRecord, QuestionRecord, SentAnswer};
+pub use questions::{AnswerRecord, QuestionRecord, SentAnswer, same_question};
 pub(crate) use versions::Publication;
 pub use versions::VersionRecord;
 

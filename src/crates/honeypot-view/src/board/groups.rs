@@ -67,7 +67,7 @@ pub struct Row {
     /// The request the human answers first. In [`Group::YourTurn`]; with [`Scene::board`] also
     /// in [`Group::Moving`], when the agents go on meanwhile.
     pub decision: Option<Decision>,
-    /// Requests waiting after `decision`.
+    /// Requests waiting after `decision`. The screens show [`Row::others_to_decide`].
     pub more: usize,
     pub sentence: String,
     pub tone: Tone,
@@ -77,6 +77,19 @@ pub struct Row {
     pub progress: String,
     /// Since when, at what time for a finished task, or how long ago a draft was written.
     pub when: String,
+}
+
+impl Row {
+    /// All that is asked, as the page of the task counts it: the requests, and the questions only
+    /// a document asks.
+    pub fn to_decide(&self) -> usize {
+        usize::from(self.decision.is_some()) + self.others_to_decide()
+    }
+
+    /// The same without `decision`.
+    pub fn others_to_decide(&self) -> usize {
+        self.more + self.task.glance.questions.count as usize
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

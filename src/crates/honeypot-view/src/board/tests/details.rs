@@ -2,7 +2,9 @@
 
 use honeypot_client::{CirclesCause, DecisionBody};
 use honeypot_core::ExecutionStatus;
-use honeypot_core::projection::{Activity, FactKind, NextPoint, PlanKind, WaitReason};
+use honeypot_core::projection::{
+    Activity, FactKind, NextPoint, OpenQuestions, PlanKind, WaitReason,
+};
 use jiff::SignedDuration;
 
 use super::sample::*;
@@ -412,4 +414,57 @@ fn the_open_task_gives_its_hour() {
     let mut over = One::running().idle(ExecutionStatus::Succeeded);
     over.task.updated_at = ago(24 * 60);
     assert_eq!(moments(&over)[0], "Finie hier à 12 h 00");
+}
+
+#[test]
+fn the_questions_of_the_documents_count_and_hold_nothing() {
+    let asks = |one: &mut One| {
+        one.glance().questions = OpenQuestions {
+            count: 2,
+            first: Some("**Quel** temps ?".into()),
+        }
+    };
+    // Alone: a chip, the first one in the preview, and the task stays where it was.
+    let mut one = One::running();
+    asks(&mut one);
+    let [fr, en] = chip_texts(&one);
+    assert_eq!(
+        (fr[0].as_str(), en[0].as_str()),
+        ("2 à décider", "2 to decide")
+    );
+    let [shown, _] = one.both(preview);
+    assert_eq!(shown.to_decide.unwrap().text, "Quel temps ?");
+    assert_eq!(one.on(|row, _| row.group), Group::Moving);
+    // With a request, that comes first.
+    let mut one = busy();
+    asks(&mut one);
+    assert_eq!(chip_texts(&one)[0][0], "3 à décider");
+    let [shown, _] = one.both(preview);
+    assert_eq!(shown.to_decide.unwrap().text, "Garder l'ancien raccourci ?");
+    // Held: the card shows the request, and counts the others.
+    let mut held = One::running()
+        .asks(question("Garder ?"))
+        .idle(ExecutionStatus::WaitingAnswer);
+    asks(&mut held);
+    let kinds = held.on(|row, scene| chips(row, scene, sentence(row, scene).kind));
+    assert!(kinds.iter().all(|chip| chip.kind != ChipKind::ToDecide));
+    assert_eq!(held.on(|row, _| row.others_to_decide()), 2);
+}
+
+#[test]
+fn a_point_is_told_in_plain_text() {
+    let mut one = busy();
+    one.glance().points.next[0].text = "**Le `menu`** est lent".into();
+    one.glance().facts = vec![fact(
+        FactKind::PointDone {
+            number: 3,
+            text: "**trop lourd** : la pa".into(),
+        },
+        1,
+    )];
+    let [shown, _] = one.both(preview);
+    let points = shown.points.unwrap().text;
+    assert!(points.starts_with("13. Le menu est lent."), "{points}");
+    let [(_, done), _] = one.both(|row, _| last_result(&row.task.glance).unwrap());
+    assert!(done.text.ends_with("trop lourd : la pa."), "{done:?}");
 }

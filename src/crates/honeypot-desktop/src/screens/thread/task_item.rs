@@ -14,7 +14,9 @@ use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{ChipKind, Group, Mood, Row, Scene, chips, measure, moment, sentence};
+use honeypot_view::board::{
+    ChipKind, Group, Mood, Row, Scene, chips, is_held_by_you, measure, moment, sentence,
+};
 use honeypot_view::request_summary::tooltip_lines;
 use honeypot_view::task_mark::{CardMark, card_mark, mark, waiting_hint};
 use honeypot_view::viewmodel::Choice;
@@ -96,6 +98,10 @@ fn card(
         .into_iter()
         .find(|chip| chip.kind == ChipKind::ToDecide)
         .map(|chip| to_decide(chip.text));
+    // The request is the sentence of the card; the others only count.
+    let others = row.others_to_decide();
+    let others =
+        (others > 0 && is_held_by_you(row)).then(|| meta_text(trn("ui.board.more", others)));
     let moment = selected.then(|| moment(row, scene)).flatten();
     // A finished task says when; its page says the rest.
     let (said, moment) = match moment {
@@ -159,6 +165,7 @@ fn card(
                 .then(|| permission_actions(row, cut, cx))
                 .flatten(),
         )
+        .children(others)
         .children(
             machine_notice::dated_badge(&shell.store, &row.task.id)
                 .map(|badge| div().flex().child(badge)),
@@ -295,8 +302,7 @@ fn permission_actions(row: &Row, cut: bool, cx: &mut Context<Shell>) -> Option<D
                 BtnKind::Secondary,
                 Choice::Deny,
                 cx,
-            ))
-            .children((row.more > 0).then(|| muted(trn("ui.board.more", row.more)))),
+            )),
     )
 }
 

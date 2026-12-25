@@ -87,9 +87,14 @@ pub(super) fn show(shell: &mut Shell, numbers: &[u32], cx: &mut Context<Shell>) 
     let Some(task) = shell.thread.task.clone() else {
         return;
     };
-    for number in numbers {
-        let key = (task.clone(), u64::from(*number));
-        shell.thread.open_points.insert(key);
+    let points = shell.store.board_task(&task).map(|task| &task.points);
+    let named = points.into_iter().flatten();
+    let named: Vec<u64> = named
+        .filter(|point| numbers.contains(&point.number))
+        .map(|point| point.id)
+        .collect();
+    for id in named {
+        shell.thread.open_points.insert((task.clone(), id));
     }
     shell.thread.home_mut().open.insert(Part::PointsDone);
     let page = shell.thread.page_mut(&Tab::Home);
@@ -111,7 +116,7 @@ fn row(
     let (sign, color) = item_sign(point.item.status);
     let state = tr(model::state_key(point));
     let said = Said {
-        title: format!("{}. {}", point.id, excerpt(&point.item.title)).into(),
+        title: format!("{}. {}", point.number, excerpt(&point.item.title)).into(),
         when: state,
         ..Said::default()
     };

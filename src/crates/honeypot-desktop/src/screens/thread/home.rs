@@ -20,7 +20,7 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{HomeLayout, Line, home_layout};
+use honeypot_view::thread::{HomeLayout, Line, has_room_for_lines, home_layout};
 
 /// Space on both sides of a column beside the conversation.
 const COLUMN_SIDE: f32 = 20.;
@@ -40,7 +40,8 @@ pub(super) fn render(
     let layout = home_layout(width);
     let mut told = home_state::told(shell, row);
     let waits = std::mem::take(&mut told.waits);
-    let cards = waits::cards(shell, row, waits, layout == HomeLayout::One, window, cx);
+    let on_lines = has_room_for_lines(width);
+    let cards = waits::cards(shell, row, waits, on_lines, window, cx);
     let mut columns = div().flex().flex_1().min_h_0().w_full();
     match layout {
         HomeLayout::One => {

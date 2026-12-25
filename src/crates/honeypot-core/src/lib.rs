@@ -52,7 +52,7 @@ pub use concierge::{
 };
 pub use document::{
     Actor, AgentRef, AnswerRecord, DocumentKind, DocumentRecord, ItemCounts, ItemEntry, ItemRecord,
-    ItemSpec, ItemStatus, Progress, QuestionRecord, SentAnswer, VersionRecord,
+    ItemSpec, ItemStatus, Progress, QuestionRecord, SentAnswer, VersionRecord, same_question,
 };
 pub use event::{
     AccountSwitched, AgentMailSent, AgentOutOfCredit, AnswerDelivery, AnswerSource, Attachment,

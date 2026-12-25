@@ -7,13 +7,14 @@ use honeypot_core::{Actor, ExecutionStatus};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
-use super::asked::{Asked, all_asked, same_question};
+use super::asked::{Asked, all_asked};
 use super::one_line;
 use super::page::{Page, listed, written_by};
 use crate::board::{
     agent_line, agent_name, at_words, at_work, full_stop, is_working, span_words, tests_standing,
     tests_text, upper_first,
 };
+use honeypot_core::same_question;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LogbookView {

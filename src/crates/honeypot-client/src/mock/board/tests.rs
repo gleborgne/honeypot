@@ -107,3 +107,24 @@ fn an_answer_puts_the_agent_back_to_work_in_its_glance() {
         .unwrap();
     assert_eq!(wait(&client), None);
 }
+
+/// The glance counts what only a document asks; its answer takes it away.
+#[test]
+fn the_questions_of_the_documents_are_in_the_glance() {
+    use crate::results::{QuestionReply, ResultsClient};
+    let client = MockClient::new();
+    let task = TaskId::from(BIG_TASK);
+    let asked = || client.board_task(&task).unwrap().glance.questions;
+    assert_eq!(asked().count, 1);
+    assert_eq!(
+        asked().first.as_deref(),
+        Some("Viser quel temps d'affichage ?")
+    );
+    let open = client.task_questions(&task).unwrap();
+    let open = open.iter().find(|q| q.asked.answer.is_none()).unwrap();
+    let reply = QuestionReply::Text("1 seconde".into());
+    client
+        .answer_question(&task, &open.document, &open.asked.question.id, &reply)
+        .unwrap();
+    assert_eq!(asked(), Default::default());
+}

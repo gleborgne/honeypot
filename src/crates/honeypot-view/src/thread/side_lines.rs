@@ -79,7 +79,7 @@ pub fn points_count(task: &BoardTask) -> String {
 mod tests {
     use honeypot_client::board::BoardClient;
     use honeypot_client::mock::MockClient;
-    use honeypot_core::projection::TaskPoint;
+    use honeypot_core::projection::{PointView, TaskPoint};
     use honeypot_core::{ItemCounts, ItemStatus};
 
     use super::super::sample::document;
@@ -136,16 +136,18 @@ mod tests {
     #[test]
     fn the_points_say_what_is_left_then_what_was_handled() {
         let mut task = MockClient::new().board().unwrap().remove(0);
-        let point = |id| TaskPoint::new(id, noon(), "Look at it", false);
-        task.points = vec![point(1), point(2), point(3)];
-        task.points[0].item.status = ItemStatus::Done;
+        let point = |id, status| {
+            let mut point = TaskPoint::new(id, noon(), "Look at it", false);
+            point.item.status = status;
+            PointView::new(&point, |_| true)
+        };
+        let (done, todo) = (ItemStatus::Done, ItemStatus::Todo);
+        task.points = vec![point(1, done), point(2, todo), point(3, todo)];
         assert_eq!(
             both(|| points_count(&task)),
             ["2 à faire sur 3", "2 to do out of 3"]
         );
-        for point in &mut task.points {
-            point.item.status = ItemStatus::Verified;
-        }
+        task.points = [1, 2, 3].map(|id| point(id, ItemStatus::Verified)).into();
         assert_eq!(both(|| points_count(&task)), ["3 traités", "3 handled"]);
     }
 }

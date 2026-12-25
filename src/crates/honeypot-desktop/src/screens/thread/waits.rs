@@ -5,7 +5,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_core::RequestId;
 
-use super::ask_card::{frame, small};
+use super::ask_card::{frame, one_line, small};
 use super::home_state::{self, Key};
 use super::{ask_card, circles_card, open_tab, reload, talk};
 use crate::app::{CloseDialog, Shell};
@@ -23,12 +23,12 @@ use honeypot_view::documents::QuestionCard;
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{Wait, WaitingCard, Waits, fits_one_line};
 
-/// `alone`: over the conversation, in one column.
+/// `on_lines`: the page has the room for one line each.
 pub(super) fn cards(
     shell: &mut Shell,
     row: &Row,
     waits: Waits,
-    alone: bool,
+    on_lines: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
@@ -51,9 +51,9 @@ pub(super) fn cards(
     }
     for wait in waits.list {
         cards.extend(match wait {
-            Wait::Question(card) => Some(question(shell, &card, alone, cx).into_any_element()),
+            Wait::Question(card) => Some(question(shell, &card, on_lines, cx).into_any_element()),
             Wait::Card(WaitingCard::Ask { block, .. }) => {
-                Some(talk::ask_view(shell, row, block, alone, window, cx))
+                Some(talk::ask_view(shell, row, block, on_lines, window, cx))
             }
             Wait::Card(WaitingCard::Request { decision, held }) => {
                 Some(ask_card::decision_view(shell, &decision, held, window, cx))
@@ -79,51 +79,33 @@ fn key(card: &QuestionCard) -> Key {
 }
 
 /// A question written in a document.
-fn question(shell: &Shell, card: &QuestionCard, alone: bool, cx: &mut Context<Shell>) -> Div {
+fn question(shell: &Shell, card: &QuestionCard, on_lines: bool, cx: &mut Context<Shell>) -> Div {
     let held = card.head.mood == Mood::Yours;
     let name = format!("{}-{}", card.document, card.id);
     let failed = home_state::failed_line(shell, &key(card));
     if !card.is_open() {
-        return answered(shell, card, &name, failed, cx);
+        return answered(shell, card, &name, failed, on_lines, cx);
     }
     let why = card.why.clone().unwrap_or_default();
     let labels: Vec<String> = card.choices.iter().map(|c| c.label.clone()).collect();
     let field = reply_field(shell, card, cx);
-    if alone && !held && fits_one_line(&card.text, &why, &labels) {
-        let line = div()
+    if on_lines && !held && fits_one_line(&card.text, &why, &labels) {
+        let head = selectable(format!("doc-ask-{name}"), card.text.clone());
+        let why = (!why.is_empty()).then(|| selectable(format!("doc-why-{name}"), why));
+        let under = small(held)
             .flex()
             .flex_wrap()
-            .items_center()
             .gap_x_3()
-            .gap_y_2()
-            .w_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w(px(260.))
-                    .items_center()
-                    .gap_2()
-                    .child(icon(AppIcon::Asking, ICON))
-                    .child(selectable(format!("doc-ask-{name}"), card.text.clone()).min_w_0())
-                    .child(open_document(card, cx)),
-            )
-            .child(answers(shell, card, held, cx));
-        return div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .gap_2()
-            .pl_4()
-            .pr(px(10.))
-            .py(px(9.))
-            .rounded(theme::radius_section())
-            .border_1()
-            .border_color(c(theme::BORDER))
-            .bg(c(theme::SURFACE))
-            .children(failed)
-            .child(line)
-            .children(field);
+            .children(why)
+            .child(asked_in(card, held, cx));
+        return one_line(
+            icon(AppIcon::Asking, ICON),
+            head,
+            answers(shell, card, held, cx),
+            Some(under),
+        )
+        .children(failed)
+        .children(field);
     }
     frame(held)
         .child(selectable(format!("doc-ask-{name}"), card.text.clone()))
@@ -161,20 +143,6 @@ fn asked_in(card: &QuestionCard, held: bool, cx: &mut Context<Shell>) -> Div {
         .flex_wrap()
         .child(div().whitespace_nowrap().child(before.to_owned()))
         .child(focusable(link).child(card.place.clone()))
-}
-
-/// The document of a question that takes one line.
-fn open_document(card: &QuestionCard, cx: &mut Context<Shell>) -> Stateful<Div> {
-    let document = card.document.clone();
-    icon_button(
-        SharedString::from(format!("ask-document-{}-{}", card.document, card.id)),
-        AppIcon::FileRead,
-        card.asked.clone(),
-        IconBtnKind::Ghost,
-    )
-    .on_click(cx.listener(move |this, _, _, cx| {
-        open_tab(this, Tab::Document(document.clone()), cx);
-    }))
 }
 
 /// The ready answers, the one its author would take in dark, then "Answer otherwise".
@@ -385,6 +353,7 @@ fn answered(
     card: &QuestionCard,
     name: &str,
     failed: Option<Div>,
+    on_lines: bool,
     cx: &mut Context<Shell>,
 ) -> Div {
     let Some(given) = &card.answered else {
@@ -414,6 +383,25 @@ fn answered(
         )
         .child(label)
     });
+    if on_lines {
+        let head = selectable(format!("doc-answer-{name}"), given.text.clone())
+            .font_weight(FontWeight::SEMIBOLD);
+        let under = small(false)
+            .flex()
+            .flex_wrap()
+            .gap_x_3()
+            .child(selectable(format!("doc-ask-{name}"), card.text.clone()))
+            .children(given.note.clone());
+        return one_line(
+            icon_colored(AppIcon::Check, ICON, theme::SUCCESS),
+            head,
+            div().pr(px(6.)).children(change),
+            Some(under),
+        )
+        .children(failed)
+        .children(changing.then(|| answers(shell, card, false, cx)))
+        .children(changing.then(|| reply_field(shell, card, cx)).flatten());
+    }
     div()
         .flex()
         .flex_col()
