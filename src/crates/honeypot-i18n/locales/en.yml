@@ -270,7 +270,7 @@ config:
   diag:
     root_missing: "the root folder does not exist"
     concierge_acp: "the concierge cannot use the acp harness: HoneyPot cannot limit what such an agent may use"
-    concierge_harness: "the concierge cannot use the %{harness} harness: it does not start without built-in tools, and the concierge must have none"
+    concierge_harness: "the concierge cannot use the %{harness} harness: HoneyPot cannot take all its built-in tools away, and the concierge must have none"
     concierge_capabilities: "the concierge cannot have built-in tools (tools.allow) or MCP servers (mcp_servers): it only uses HoneyPot's own tools"
     project_file_missing: "no %{file}: folder ignored"
     name_taken: "the name \"%{name}\" is already used by %{other}"

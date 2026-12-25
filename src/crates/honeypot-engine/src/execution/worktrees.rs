@@ -339,6 +339,8 @@ pub(crate) async fn integrate(
     name: &str,
     alone: bool,
 ) -> Result<Integration, ToolError> {
+    // The code of a point is that of its worktree, not of the merge.
+    ctx.settle_point_marks().await;
     let (ctx, caller, name) = (Arc::clone(ctx), caller.clone(), name.to_owned());
     tokio::task::spawn_blocking(move || integrate_blocking(&ctx, &caller, &name, alone))
         .await
@@ -351,8 +353,6 @@ fn integrate_blocking(
     name: &str,
     alone: bool,
 ) -> Result<Integration, ToolError> {
-    // The code of a point is that of its worktree, not of the merge.
-    ctx.settle_point_marks();
     let into = ctx
         .with_agent(caller, |e| e.place.clone())
         .ok_or_else(|| ToolError::not_found(format!("agent {caller}")))?;

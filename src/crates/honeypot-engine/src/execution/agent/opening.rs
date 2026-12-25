@@ -46,16 +46,9 @@ pub(super) fn after_restart(run: &AgentRun, restart: Restart, inbox: &Mailbox) -
     let prompt = run.prompt.trim_end();
     // What waits for a stopped agent keeps waiting; what a signed-out one left goes first.
     let hold = restart.waiting || restart.unanswered.is_some();
-    inbox.put_back(
-        restart
-            .messages
-            .into_iter()
-            .map(|mut m| {
-                m.hold = hold;
-                m
-            })
-            .collect(),
-    );
+    if hold {
+        inbox.hold(&restart.messages);
+    }
     let Some(session) = restart.session else {
         let why = restart.again.as_deref().unwrap_or(
             "You had started this work when the HoneyPot service restarted, and your \

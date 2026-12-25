@@ -3,7 +3,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::{PointRound, PointUndo, TaskRecord, TaskState};
+use super::{BeforeSending, PointRound, PointUndo, TaskRecord, TaskState};
 use crate::{
     Actor, DocumentRecord, ExecutionId, ItemRecord, ItemSpec, ItemStatus, PointChange,
     PointChanged, PointPlace, PointPromise, PointsPromised, TaskId,
@@ -48,6 +48,9 @@ pub struct TaskPoint {
     /// What the human may still undo, latest last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub undo: Vec<PointUndo>,
+    /// While its last sending is not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<BeforeSending>,
 }
 
 /// A point the human took back before anything read it. Kept only to give it back.
@@ -80,6 +83,7 @@ impl TaskPoint {
             rounds: Vec::new(),
             moved_to: None,
             undo: Vec::new(),
+            before: None,
         }
     }
 

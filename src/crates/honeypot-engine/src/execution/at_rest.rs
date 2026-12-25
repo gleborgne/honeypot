@@ -2,7 +2,6 @@
 //! human sees and chooses beforehand what it will run with.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::projection::ExecutionState;
@@ -180,12 +179,9 @@ impl Engine {
             return Ok(true);
         };
         // Between two sessions, its mailbox is in memory.
-        let inbox = ctx.with_agent(&saved.id, |e| {
-            (e.info.status.is_live()).then(|| Arc::clone(&e.inbox))
-        });
-        match inbox.flatten() {
+        match ctx.take_back_early(&saved.id, message, event.clone())? {
             Some(inbox) => taken(inbox.remove(message, || ctx.append(event))),
-            None => ctx.append(event).map(|()| true),
+            None => Ok(true),
         }
     }
 }

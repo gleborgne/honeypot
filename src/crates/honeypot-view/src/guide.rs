@@ -225,9 +225,9 @@ mod tests {
 
     #[test]
     fn the_concierge_is_not_offered_a_harness_that_cannot_run_it() {
-        let ready = ["antigravity".to_owned(), "codex".to_owned()];
-        assert_eq!(for_concierge(&ready), ["codex"]);
-        assert!(for_concierge(&ready[..1]).is_empty());
+        let ready = ["antigravity", "codex", "opencode"].map(str::to_owned);
+        assert_eq!(for_concierge(&ready), ["opencode"]);
+        assert!(for_concierge(&ready[..2]).is_empty());
     }
 
     #[test]

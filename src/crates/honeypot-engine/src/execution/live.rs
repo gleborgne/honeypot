@@ -299,10 +299,15 @@ impl Engine {
         }
         let agents = ctx.shutdown_agents().await;
         super::control::processes_gone(driver.iter().chain(&agents)).await;
-        ctx.settle_point_marks();
-        lock(&self.services.executions).remove(execution);
+        ctx.settle_point_marks().await;
         ctx.tell_the_other_runs();
-        let journaled = ctx.set_status(ExecutionStatus::Cancelled, None);
+        // Written before the run leaves the memory: who finds it gone finds it finished. It may
+        // have come to its end by itself meanwhile, or somebody else cancelled it.
+        let journaled = match ctx.journal.with_state(|state| state.is_finished()) {
+            true => Ok(()),
+            false => ctx.set_status(ExecutionStatus::Cancelled, None),
+        };
+        ctx.driver_left();
         ctx.done.send_replace(true);
         journaled
     }

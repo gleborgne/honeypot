@@ -21,12 +21,13 @@ impl Span {
     }
 }
 
-/// `runs`: the runs of the batch as they are at its end. `agents`: those that acted.
+/// `runs`: the runs of the batch as they are at its end. `agents`: those that acted. `task`: what
+/// the agents did in the task, with its time.
 pub(super) fn facts(
     runs: &BTreeMap<ExecutionId, ExecutionState>,
     agents: &[(ExecutionId, String)],
     record: &TaskRecord,
-    task: &[EventEnvelope<TaskEvent>],
+    task: &[(Timestamp, &EventEnvelope<TaskEvent>)],
     span: Span,
 ) -> BatchFacts {
     let written: Vec<(&String, Timestamp)> = runs
@@ -96,14 +97,14 @@ fn changes(
     facts: &mut BatchFacts,
     runs: &BTreeMap<ExecutionId, ExecutionState>,
     record: &TaskRecord,
-    task: &[EventEnvelope<TaskEvent>],
+    task: &[(Timestamp, &EventEnvelope<TaskEvent>)],
     span: Span,
 ) {
     let ours = |by: &Actor| matches!(by, Actor::Agent(a) if runs.contains_key(&a.execution));
     let mut documents: BTreeMap<&str, BatchDocument> = BTreeMap::new();
     // Whether the last word of the agents about the item is that it is closed.
     let mut closed: BTreeMap<(&str, &str), bool> = BTreeMap::new();
-    for envelope in task.iter().filter(|e| span.holds(e.ts)) {
+    for (_, envelope) in task.iter().filter(|(at, _)| span.holds(*at)) {
         match &envelope.event {
             TaskEvent::DocumentPublished {
                 document,

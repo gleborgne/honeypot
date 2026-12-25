@@ -6,6 +6,7 @@
 //! Everything else is unknown.
 
 mod commands;
+mod label;
 mod shell;
 mod summary;
 
@@ -19,6 +20,9 @@ pub use shell::Shell;
 
 /// Longest name of a check and longest line kept of a failure, in characters.
 const LINE_CHARS: usize = 200;
+
+/// Lines of the output of a check in the answers HoneyPot gives to the agents.
+pub const ANSWER_LINES: usize = 20;
 
 /// Exit statuses that say nothing about the tests: the command was stopped, or never started.
 const NOT_RUN: &[i64] = &[124, 125, 126, 127, 130, 137, 143];
@@ -66,7 +70,7 @@ enum Printed {
 /// A check whose result is awaited.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeenCheck {
-    /// The name the project gives it, else its command.
+    /// The name the project gives it, else its command without its arguments.
     pub name: String,
     /// Two runs of the same check have the same key.
     pub key: String,
@@ -130,7 +134,11 @@ impl SeenCheck {
     pub fn told(&self, passed: bool, output: &str) -> CheckOutcome {
         let text = summary::without_colours(output);
         let read = summary::read(&text, self.runner);
-        self.outcome(passed, read, &text, !is_cut(&text))
+        // `cargo test || true` ends well whatever its tests say.
+        let passed = passed && !read.failed;
+        // Before it said what it leaves out, an answer had the last lines and nothing more.
+        let whole = !is_cut(&text) && text.lines().count() != ANSWER_LINES;
+        self.outcome(passed, read, &text, whole)
     }
 
     /// How the command ended, or `None` when nothing says it for sure. `failed`: its harness
@@ -242,9 +250,10 @@ fn exit_code(output: &Value, text: &str) -> Option<i64> {
 fn is_cut(text: &str) -> bool {
     text.ends_with("[…]")
         || text.contains("Output too large")
-        || text
-            .lines()
-            .any(|line| line.contains("truncated") && line.contains(['[', '<', '…']))
+        || text.lines().any(|line| {
+            line.contains("truncated") && line.contains(['[', '<', '…'])
+                || line.starts_with("[... ") && line.ends_with(" omitted ...]")
+        })
 }
 
 /// The command failed before any test: it does not exist, or its folder does not.

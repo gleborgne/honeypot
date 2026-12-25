@@ -481,6 +481,8 @@ async fn answer(ctx: &Arc<ExecutionCtx>, run: AgentRun, mut session: Option<Stri
         tracing::warn!(agent = %run.id, error = %e, "journaling the failure of a talk");
     }
     ctx.stop_descendants(&run.id, PARENT_ENDED).await;
+    // The gate that starts again looks at the code after the points of this agent.
+    ctx.settle_point_marks().await;
     drop(talk);
     if let Err(e) = ctx.reopen_gate() {
         tracing::warn!(agent = %run.id, error = %e, "keeping the code of the gate that waits");
