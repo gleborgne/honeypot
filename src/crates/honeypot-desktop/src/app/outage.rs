@@ -8,8 +8,9 @@ use super::Shell;
 use crate::service_process::{Failure, ServiceState};
 use honeypot_view::outage::Outage;
 
-/// It may answer again without anyone doing anything.
-fn may_pass(state: &ServiceState) -> bool {
+/// It may answer again without anyone doing anything. `silent`: it answered, then fell silent. The
+/// app may have no program to start it, and who started it may do it again.
+fn may_pass(state: &ServiceState, silent: bool) -> bool {
     match state {
         ServiceState::Running { .. } => true,
         ServiceState::Connecting | ServiceState::NeedsRoot => false,
@@ -19,8 +20,8 @@ fn may_pass(state: &ServiceState) -> bool {
             | Failure::Timeout
             | Failure::Lost
             | Failure::Unreachable(_) => true,
-            Failure::NoBinary
-            | Failure::KeyRefused
+            Failure::NoBinary => silent,
+            Failure::KeyRefused
             | Failure::ServiceTooOld(_)
             | Failure::AppTooOld(_)
             | Failure::StopRefused
@@ -35,7 +36,7 @@ impl Shell {
         let state = self.service.state();
         matches!(state, ServiceState::Running { .. })
             || self.store.outage.is_some()
-            || self.store.knows_tasks() && may_pass(&state)
+            || self.store.knows_tasks() && may_pass(&state, false)
     }
 
     /// Follows the silence, and tries again when it is time. Returns whether to draw again.
@@ -48,7 +49,7 @@ impl Shell {
         }
         // A try under way says nothing yet: neither a silence that begins, nor one that ends.
         let trying = state == ServiceState::Connecting;
-        if !trying && !may_pass(&state) {
+        if !trying && !may_pass(&state, self.store.outage.is_some()) {
             return self.store.outage.take().is_some();
         }
         let now = Instant::now();
@@ -72,5 +73,19 @@ impl Shell {
             outage.try_now(Instant::now());
         }
         self.service.start();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_service_someone_else_started_is_waited_for() {
+        let state = ServiceState::Failed(Failure::NoBinary);
+        assert!(!may_pass(&state, false), "it never answered");
+        assert!(may_pass(&state, true));
+        let refused = ServiceState::Failed(Failure::TokenRefused);
+        assert!(!may_pass(&refused, true));
     }
 }

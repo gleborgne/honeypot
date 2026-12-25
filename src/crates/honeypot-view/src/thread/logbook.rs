@@ -1,6 +1,8 @@
 //! The logbook of a task: one card for each batch of work, oldest first, then the batch in progress.
 
 use honeypot_client::ClientError;
+use honeypot_client::facts::relative_to;
+use honeypot_client::places::TaskPlace;
 use honeypot_core::batch::{BatchId, BatchOutcome};
 use honeypot_core::projection::{BatchEntry, ThreadItem};
 use honeypot_core::{Actor, ExecutionStatus};
@@ -14,6 +16,7 @@ use crate::board::{
     agent_line, agent_name, at_words, at_work, full_stop, is_working, span_words, tests_standing,
     tests_text, upper_first,
 };
+use crate::points::human_words;
 use honeypot_core::same_question;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -108,12 +111,17 @@ impl RowLine {
     }
 }
 
+/// Most files a card names.
+const MAX_NAMED: usize = 4;
+
 /// What a fact opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opens {
     /// The changes of the task, at this batch.
     BatchFiles(BatchId),
     TaskFiles,
+    /// One file of a batch, as its agent named it: [`file_in`] says where it is.
+    File(String),
     Document {
         name: String,
         version: u32,
@@ -249,7 +257,8 @@ fn card(page: &Page<'_>, entry: &BatchEntry, asked: &[Asked], latest: bool) -> B
     let when = at_words(entry.ended_at, page.now());
     let writing = page.logbook.writing.contains(&entry.batch);
     let title = |name: &str| page.document(name).map(|d| d.title.clone());
-    let facts = batch_facts(entry, title);
+    let mut facts = batch_facts(entry, title);
+    name_files(&mut facts, &entry.facts.paths);
     BatchCard {
         batch: entry.batch.clone(),
         number: entry.number,
@@ -321,12 +330,13 @@ fn why_stopped(page: &Page<'_>, entry: &BatchEntry, latest: bool) -> String {
     };
     let because = |why: String| trf("ui.logbook.stopped.because", &[("why", full_stop(&why))]);
     match (status, reason.map(|r| one_line(&r))) {
+        // Its reason is for developers, in English.
+        (Some(ExecutionStatus::Interrupted), _) => tr("ui.logbook.stopped.service"),
         (_, Some(reason)) if !reason.is_empty() => because(reason),
         (Some(ExecutionStatus::PausedQuota), _) => tr("ui.logbook.stopped.quota"),
         (Some(ExecutionStatus::Paused), _) => tr("ui.logbook.stopped.paused"),
         (Some(ExecutionStatus::Cancelled), _) => tr("ui.logbook.stopped.cancelled"),
         (Some(ExecutionStatus::Failed), _) => tr("ui.logbook.stopped.failed"),
-        (Some(ExecutionStatus::Interrupted), _) => tr("ui.logbook.stopped.service"),
         _ => tr("ui.logbook.stopped.unknown"),
     }
 }
@@ -347,7 +357,7 @@ fn folded(page: &Page<'_>, entry: &BatchEntry, facts: &[BatchFact]) -> Option<Fo
     // Files alone say little: the words of the agent come before them.
     let useful = facts
         .iter()
-        .find(|fact| !matches!(fact.opens, Some(Opens::BatchFiles(_))));
+        .find(|fact| !matches!(fact.opens, Some(Opens::BatchFiles(_) | Opens::File(_))));
     if let Some(fact) = useful {
         return Some(plain(full_stop(&fact.text)));
     }
@@ -440,6 +450,43 @@ fn rows(page: &Page<'_>, entry: &BatchEntry, asked: &[Asked], latest: bool) -> V
     .collect()
 }
 
+/// After how many files, the names of the first ones. All of them are behind the count.
+fn name_files(facts: &mut Vec<BatchFact>, paths: &[String]) {
+    let count = (facts.iter()).position(|f| matches!(f.opens, Some(Opens::BatchFiles(_))));
+    let Some(count) = count else { return };
+    let named = paths.iter().take(MAX_NAMED).map(|path| {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        BatchFact::new(name.to_owned(), Some(Opens::File(path.clone())))
+    });
+    facts.splice(count + 1..count + 1, named);
+}
+
+/// The place of the task that holds a file an agent named, and its path there. `None`: out of
+/// the task, or in several places without a sign of which one.
+pub fn file_in(places: &[TaskPlace], path: &str) -> Option<(String, String)> {
+    let within = |place: &TaskPlace| {
+        let inside = relative_to(path, &place.path);
+        let known = inside != relative_to(path, "");
+        known.then(|| (place.id.clone(), inside))
+    };
+    if let Some(found) = places.iter().find_map(within) {
+        return Some(found);
+    }
+    let path = relative_to(path, "");
+    if path.starts_with(['/', '~']) || path.contains(':') {
+        return None;
+    }
+    let changed = |place: &&TaskPlace| {
+        let git = place.git.as_ref();
+        git.is_some_and(|git| git.files.iter().any(|file| file.path == path))
+    };
+    let place = match places {
+        [alone] => Some(alone),
+        _ => places.iter().find(changed),
+    };
+    place.map(|place| (place.id.clone(), path))
+}
+
 /// `title`: the title of a document of the task, by its name.
 pub(crate) fn batch_facts(
     entry: &BatchEntry,
@@ -529,7 +576,7 @@ fn current_start(page: &Page<'_>) -> Option<(Timestamp, Option<String>)> {
                 from: Actor::Human,
                 text,
                 ..
-            } => (entry.ts, Some(one_line(text))),
+            } => (entry.ts, Some(one_line(&human_words(text)))),
             ThreadItem::Question {
                 answer: Some(answer),
                 ..

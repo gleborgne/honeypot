@@ -82,6 +82,8 @@ pub type Quote = Said;
 #[serde(default)]
 pub struct BatchFacts {
     pub files: Option<FileCount>,
+    /// The files written for sure, as their agents named them, in the order of the last change.
+    pub paths: Vec<String>,
     pub tests: Option<TestResult>,
     /// The documents the agents published, at their last version.
     pub documents: Vec<BatchDocument>,

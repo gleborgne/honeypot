@@ -73,7 +73,10 @@ pub fn report(result: &TaskResult, depth: Depth, now: Timestamp) -> Option<Repor
         };
         Failed {
             step: words(&failure.step).map(|name| trf("ui.board.say.step", &[("name", name)])),
-            reason: words(&failure.reason).map(|reason| full_stop(&reason)),
+            // The one of an interruption is for developers, in English.
+            reason: words(&failure.reason)
+                .filter(|_| facts.status != Some(ExecutionStatus::Interrupted))
+                .map(|reason| full_stop(&reason)),
             checkpoint: failure.checkpoint.then(|| tr("ui.result.checkpoint")),
         }
     });

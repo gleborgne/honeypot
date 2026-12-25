@@ -338,7 +338,9 @@ engine:
     unsupported: "%{host} is not supported: a pull request needs GitHub or Azure DevOps"
   human:
     review: "Review requested for step \"%{step}\": %{artifacts}"
+    review_nothing: "Review requested for step \"%{step}\"."
     question: "Decision requested for step \"%{step}\": %{artifacts}"
+    question_nothing: "Decision requested for step \"%{step}\"."
     step_failure: "Step \"%{step}\" failed: %{reason}. Retry, skip the step or abort?"
     loop_max:
       one: "Loop \"%{step}\" reached its limit of %{max} iteration. One more round, accept as is, or abort?"
@@ -4384,6 +4386,7 @@ mobile_gateway:
 "ui.guided.open.new_task": "Make it a follow-up task"
 "ui.guided.open.new_task.detail.one": "Approves this one and keeps the point apart"
 "ui.guided.open.new_task.detail.other": "Approves this one and keeps the points apart"
+"ui.guided.open.and_closes": "%{detail}, then the task is closed"
 "ui.guided.open.accept.detail.one": "The point is dropped, with this choice written down"
 "ui.guided.open.accept.detail.other": "The points are dropped, with this choice written down"
 "ui.guided.leaving.comments.one": "%{n} comment on the code"

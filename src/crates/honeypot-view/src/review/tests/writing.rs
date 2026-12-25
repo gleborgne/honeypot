@@ -113,6 +113,26 @@ fn an_opinion_on_its_way_survives_a_read_of_the_review() {
 }
 
 #[test]
+fn a_read_that_was_on_its_way_does_not_take_an_opinion_back() {
+    let mut shown = Shown::new(MockGuide::First);
+    let before = shown.guide.clone();
+    shown.writing.asks();
+    let judgement = shown.writing.good(12, None);
+    { shown.client.judge_point(&shown.task, 12, &judgement) }.unwrap();
+    shown.writing.judgement_in(12);
+    shown.writing.settle(&before);
+    let state = |shown: &Shown| {
+        let review = shown.review();
+        review.state(review.request(12).unwrap())
+    };
+    assert_eq!(state(&shown), RequestState::Good);
+    // The next one was asked for after the answer: it is the one that is right.
+    shown.writing.asks();
+    shown.writing.settle(&before);
+    assert_eq!(state(&shown), RequestState::ToCheck);
+}
+
+#[test]
 fn another_review_starts_from_its_own_requests() {
     let mut shown = Shown::new(MockGuide::First);
     shown.select(16);

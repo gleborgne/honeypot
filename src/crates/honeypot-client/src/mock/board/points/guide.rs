@@ -259,10 +259,12 @@ impl State {
         story::diff_of(&files)
     }
 
-    fn check_draft(&self, task: &TaskId, revision: Option<u64>) -> ClientResult<()> {
+    /// What the service would refuse: words of an older draft, about code that moved.
+    fn check_answer(&mut self, task: &TaskId, revision: Option<u64>) -> ClientResult<()> {
         let kept = self.points.get(task).map_or(0, |p| p.draft.revision);
         match revision {
             Some(revision) if revision != kept => Err(client::refused("draft_changed")),
+            _ if std::mem::take(&mut self.code_moved) => Err(client::refused("code_changed")),
             _ => Ok(()),
         }
     }
@@ -279,6 +281,12 @@ impl State {
 }
 
 impl MockClient {
+    /// Somebody changes the code of the guided review after it was read: the next answer is
+    /// refused, once.
+    pub fn move_code(&self) {
+        self.lock().code_moved = true;
+    }
+
     /// A demo with the task of the guided review, in the state of a mockup.
     pub fn with_guide(self, case: MockGuide) -> Self {
         let mut state = self.lock();
@@ -315,6 +323,7 @@ impl MockClient {
                 project_name: "HoneyPot".into(),
                 step: StepId::from("relecture-humaine"),
                 minutes_ago: u32::try_from(ENDED / 60).unwrap_or(0),
+                asked_at: None,
                 body: DecisionBody::DiffReview {
                     summary: text.cloned().collect(),
                     files: 9,
@@ -412,11 +421,11 @@ impl GuideClient for MockClient {
         decision: &ReviewDecision,
     ) -> ClientResult<Decided> {
         let (task, run, left) = {
-            let state = self.lock();
+            let mut state = self.lock();
             let mut all = state.decisions.iter();
             let review = all.find(|d| d.id == *request);
-            let review = review.ok_or_else(|| gone(request))?;
-            state.check_draft(&review.task, decision.draft)?;
+            let review = review.ok_or_else(|| gone(request))?.clone();
+            state.check_answer(&review.task, decision.draft)?;
             let left = state.left_behind(request);
             (review.task.clone(), review.execution.clone(), left)
         };
@@ -486,8 +495,8 @@ impl GuideClient for MockClient {
         decision: &ReviewDecision,
     ) -> ClientResult<()> {
         let ids = {
-            let state = self.lock();
-            state.check_draft(task, decision.draft)?;
+            let mut state = self.lock();
+            state.check_answer(task, decision.draft)?;
             let known = state.points.get(task);
             let redo = |known: &Points| {
                 let points = points_of(known.record(), &exec_id(task.as_str()));

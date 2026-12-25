@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use honeypot_core::TaskId;
@@ -27,6 +27,7 @@ use honeypot_view::quick_note::{
 };
 
 mod demo;
+mod kept;
 mod task;
 
 pub use demo::demo;
@@ -42,7 +43,7 @@ const FROM_TOP: f32 = 0.18;
 const SAID: Duration = Duration::from_millis(1200);
 const PUMP: Duration = Duration::from_millis(200);
 
-/// Words not sent yet, kept when the window closes.
+/// Words not sent yet, kept when the window closes ([`kept`]: also when the app does).
 #[derive(Clone)]
 struct Draft {
     mode: Mode,
@@ -88,6 +89,8 @@ pub struct NoteWindow {
     done: Option<Done>,
     front: foreground::Front,
     keys: Option<Subscription>,
+    /// When what is written was last kept on the disk.
+    kept_at: Instant,
 }
 
 impl Chooser for NoteWindow {
@@ -215,6 +218,7 @@ impl NoteWindow {
         let events = client.subscribe();
         let store = Store::new(client);
         let draft = cx.default_global::<Kept>().draft.clone();
+        let draft = draft.or_else(kept::last_run);
         let mode = quick_note::opening_mode(draft.as_ref().map(|d| d.mode), &store.board);
         let placeholder = placeholder(mode);
         let text = draft.as_ref().map_or("", |draft| draft.text.as_str());
@@ -273,6 +277,7 @@ impl NoteWindow {
             done: None,
             front,
             keys: Some(keys),
+            kept_at: Instant::now(),
         }
     }
 
@@ -285,6 +290,7 @@ impl NoteWindow {
 
     /// Reads what the service said since.
     fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keep_words(cx);
         let mut changed = false;
         while let Ok(event) = self.events.try_recv() {
             changed |= matches!(event, ServiceEvent::Changed);
@@ -368,18 +374,24 @@ impl NoteWindow {
         window.prevent_default();
     }
 
-    /// Keeps what was not sent, and gives the keyboard back.
-    fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// What was written and not sent.
+    fn unsent(&self, cx: &App) -> Option<Draft> {
         let text = self.field.input.read(cx).value().to_string();
         let pictures = self.field.added();
         let written = !text.trim().is_empty() || !pictures.is_empty();
-        let draft = (self.done.is_none() && written).then(|| Draft {
+        (self.done.is_none() && written).then(|| Draft {
             mode: self.mode,
             task: self.task.clone(),
             spot: self.spot.clone(),
             text,
             pictures,
-        });
+        })
+    }
+
+    /// Keeps what was not sent, and gives the keyboard back.
+    fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let draft = self.unsent(cx);
+        kept::write(draft.as_ref());
         let kept = cx.default_global::<Kept>();
         kept.draft = draft;
         kept.window = None;

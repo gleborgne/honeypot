@@ -27,7 +27,17 @@ pub enum Selected {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
     Corrections,
-    OpenPoints,
+    OpenPoints {
+        /// "Approve and close" was asked: once approved, the task is closed too.
+        closes: bool,
+    },
+}
+
+impl Panel {
+    /// The choice made here closes the task, unless it sends the points back.
+    pub fn closes(self) -> bool {
+        self == Panel::OpenPoints { closes: true }
+    }
 }
 
 /// A file as it was when it was opened: changed again, it is not seen any more.
@@ -45,6 +55,8 @@ struct Judged {
     note: String,
     /// The service did not answer yet.
     sending: bool,
+    /// The guide was asked for after that answer: it says the same.
+    in_guide: bool,
 }
 
 /// Another device wrote in the same draft.
@@ -99,10 +111,18 @@ impl Writing {
         writing
     }
 
-    /// The guide was read again, after the last answer of the service: what it says replaces what
-    /// was only known here. Another review starts from nothing, the draft put aside.
+    /// The guide is asked for now. Call it before each read: one that was on its way when the
+    /// human said something of a request does not know it, and would take it back on the screen.
+    pub fn asks(&mut self) {
+        for judged in self.judged.values_mut() {
+            judged.in_guide = !judged.sending;
+        }
+    }
+
+    /// The guide was read again: what it says replaces what was only known here when it was
+    /// asked for ([`Writing::asks`]). Another review starts from nothing, the draft put aside.
     pub fn settle(&mut self, guide: &ReviewGuide) {
-        self.judged.retain(|_, judged| judged.sending);
+        self.judged.retain(|_, judged| !judged.in_guide);
         if self.request != guide.request {
             self.request.clone_from(&guide.request);
             self.judged.clear();
@@ -244,6 +264,7 @@ impl Writing {
             state,
             note,
             sending: true,
+            in_guide: false,
         };
         self.judged.insert(point, judged);
         self.notes.remove(&point);

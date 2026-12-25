@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 
 use super::{BatchDocument, BatchFacts, BatchItems, MAX_LISTED};
-use crate::projection::{FileCount, TASK_POINTS, TaskRecord, TestResult};
+use crate::projection::{FileCount, TASK_POINTS, TaskRecord, TestResult, Written};
 use crate::{Actor, EventEnvelope, ExecutionId, ExecutionState, TaskEvent};
 
 /// The time a batch lasted, both ends included.
@@ -29,14 +29,16 @@ pub(super) fn facts(
     task: &[EventEnvelope<TaskEvent>],
     span: Span,
 ) -> BatchFacts {
-    let written: Vec<(&String, Timestamp)> = runs
+    let mut seen: Vec<(&String, &Written)> = runs
         .values()
         .flat_map(|state| &state.work.written)
         .filter(|(_, w)| span.holds(w.at))
-        .map(|(key, w)| (key, w.at))
         .collect();
+    seen.sort_by_key(|(_, w)| w.at);
+    let written: Vec<_> = seen.iter().map(|(key, w)| (*key, w.at)).collect();
     let mut facts = BatchFacts {
         files: files(&written),
+        paths: paths(&seen),
         tests: tests(runs, &written, span),
         agents: names(runs, agents),
         ..BatchFacts::default()
@@ -54,6 +56,13 @@ fn files(written: &[(&String, Timestamp)]) -> Option<FileCount> {
         exact: false,
         at,
     })
+}
+
+/// Two runs may have written the same file: it is named once.
+fn paths(written: &[(&String, &Written)]) -> Vec<String> {
+    let mut named = BTreeSet::new();
+    let once = written.iter().filter(|(key, _)| named.insert(*key));
+    once.take(MAX_LISTED).map(|(_, w)| w.path.clone()).collect()
 }
 
 fn tests(

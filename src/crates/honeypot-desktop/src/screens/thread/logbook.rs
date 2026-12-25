@@ -18,7 +18,7 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{
-    BatchCard, BatchFact, CardRow, CurrentBatch, Folded, LogbookView, Opens, Part, RowLine,
+    BatchCard, BatchFact, CardRow, CurrentBatch, Folded, LogbookView, Opens, Part, RowLine, file_in,
 };
 
 /// The width of the names at the left of a card.
@@ -28,16 +28,22 @@ const LABEL: f32 = 86.;
 fn open_fact(shell: &mut Shell, opens: &Opens, window: &mut Window, cx: &mut Context<Shell>) {
     match opens {
         // The changes are those of the task: nothing keeps the ones of a batch alone.
-        Opens::BatchFiles(_) | Opens::TaskFiles => {
-            prefs::set_column_folded(false);
-            Drawer::Git.open();
-            cx.notify();
-        }
+        Opens::BatchFiles(_) | Opens::TaskFiles => open_changes(cx),
+        Opens::File(path) => match file_in(&shell.thread.places, path) {
+            Some((place, path)) => open_tab(shell, Tab::File { place, path }, cx),
+            None => open_changes(cx),
+        },
         Opens::Document { name, .. } | Opens::Items { document: name } => {
             open_tab(shell, Tab::Document(name.clone()), cx);
         }
         Opens::Points(numbers) => super::home_points::show(shell, numbers, window, cx),
     }
+}
+
+fn open_changes(cx: &mut Context<Shell>) {
+    prefs::set_column_folded(false);
+    Drawer::Git.open();
+    cx.notify();
 }
 
 /// The facts HoneyPot saw, one element each: a link when it opens something.
@@ -49,7 +55,9 @@ pub(super) fn facts(id: &str, facts: &[BatchFact], cx: &mut Context<Shell>) -> V
             (Some(Opens::BatchFiles(_) | Opens::TaskFiles), _) => {
                 (AppIcon::FileWrite, theme::TEXT_SUBTLE)
             }
-            (Some(Opens::Document { .. }), _) => (AppIcon::FileRead, theme::TEXT_SUBTLE),
+            (Some(Opens::Document { .. } | Opens::File(_)), _) => {
+                (AppIcon::FileRead, theme::TEXT_SUBTLE)
+            }
             (Some(Opens::Points(_) | Opens::Items { .. }), _) => {
                 (AppIcon::Points, theme::TEXT_SUBTLE)
             }

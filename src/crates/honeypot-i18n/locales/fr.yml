@@ -338,7 +338,9 @@ engine:
     unsupported: "%{host} n’est pas pris en charge : une pull request passe par GitHub ou Azure DevOps"
   human:
     review: "Relecture demandée pour l'étape « %{step} » : %{artifacts}"
+    review_nothing: "Relecture demandée pour l'étape « %{step} »."
     question: "Décision demandée pour l'étape « %{step} » : %{artifacts}"
+    question_nothing: "Décision demandée pour l'étape « %{step} »."
     step_failure: "L'étape « %{step} » a échoué : %{reason}. Réessayer, ignorer l'étape ou abandonner ?"
     loop_max:
       one: "La boucle « %{step} » a atteint sa limite de %{max} tour. Un tour de plus, accepter tel quel, ou abandonner ?"
@@ -4384,6 +4386,7 @@ mobile_gateway:
 "ui.guided.open.new_task": "En faire une tâche de suite"
 "ui.guided.open.new_task.detail.one": "Approuve celle-ci et garde le point à part"
 "ui.guided.open.new_task.detail.other": "Approuve celle-ci et garde les points à part"
+"ui.guided.open.and_closes": "%{detail}, puis la tâche est fermée"
 "ui.guided.open.accept.detail.one": "Le point est écarté, avec ce choix écrit"
 "ui.guided.open.accept.detail.other": "Les points sont écartés, avec ce choix écrit"
 "ui.guided.leaving.comments.one": "%{n} remarque dans le code"

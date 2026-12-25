@@ -13,6 +13,7 @@ use super::gestures::{Done, UndoWords, Undoing};
 use super::words::numbers;
 use crate::board::{agent_name, full_stop};
 use crate::style::AppIcon;
+use crate::viewmodel::can_start;
 
 /// The points the human may give to an agent.
 pub fn ready(task: &BoardTask) -> impl Iterator<Item = &PointView> {
@@ -84,7 +85,8 @@ pub struct Band {
     pub way: Way,
     /// "Give in another way", the tooltip of the chevron.
     pub other: String,
-    /// The ways, the one of the button first. No launch while a review waits.
+    /// The ways, the one of the button first. No launch while a review waits, nor
+    /// when a run was stopped half-way.
     pub choices: Vec<Choice>,
 }
 
@@ -98,9 +100,12 @@ pub fn band(task: &BoardTask, checked: &HashSet<u64>, route: Option<&PointsRoute
     let count = points.len();
     // The answer to the review is what starts the agent again.
     let answers = route.is_none() && review(task);
-    let what = match answers {
-        true => full_stop(&trn("ui.points.choice.review.detail", count)),
-        false => gets(task, count, route),
+    // A run that was stopped is resumed, not doubled: nothing to launch.
+    let held = route.is_none() && !answers && !can_start(task.status);
+    let what = match (answers, held) {
+        (true, _) => full_stop(&trn("ui.points.choice.review.detail", count)),
+        (_, true) => full_stop(&trn("ui.points.choice.next.detail", count)),
+        _ => gets(task, count, route),
     };
     let detail = |key: &str| {
         let args = [
@@ -110,13 +115,16 @@ pub fn band(task: &BoardTask, checked: &HashSet<u64>, route: Option<&PointsRoute
         ];
         trf(key, &args)
     };
-    let alone = || match answers {
-        true => tr("ui.points.choice.review"),
-        false => trn("ui.points.send.launch", count),
+    let alone = || match (answers, held) {
+        (true, _) => tr("ui.points.choice.review"),
+        (_, true) => tr("ui.points.choice.next"),
+        _ => trn("ui.points.send.launch", count),
     };
     let mut choices = choices(count, &what, route);
-    if answers {
+    if answers || held {
         choices.remove(0);
+    }
+    if answers {
         choices.swap(0, 1);
     }
     let who = route.map(reader);

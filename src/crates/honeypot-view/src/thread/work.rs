@@ -9,6 +9,7 @@ use super::background::BackgroundLine;
 use super::session::Note;
 use super::talk::Hit;
 use super::tool_line::{ToolLine, tool_line};
+use crate::points::human_words;
 use crate::{accounts, viewmodel};
 
 /// One block of the work of an agent, oldest first. `seq` is its place in the journal.
@@ -168,7 +169,7 @@ pub(super) fn block(entry: &TranscriptEntry, roots: &[String]) -> Option<Work> {
                 seq,
                 at,
                 id: id.clone(),
-                text: text.trim().to_owned(),
+                text: human_words(text),
                 images: viewmodel::ImageRef::all(attachments),
                 concierge: *from == Actor::Concierge,
             },

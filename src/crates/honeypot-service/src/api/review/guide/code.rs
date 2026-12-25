@@ -14,6 +14,9 @@ use honeypot_workspace::point_marks::{code_between, trees_of};
 use super::{Compared, Trees};
 use crate::core::Core;
 
+/// Points whose code is read at the same time.
+const AT_ONCE: usize = 8;
+
 /// The runs whose agents worked on the points.
 pub(super) struct Codes {
     pub run: Compared,
@@ -91,7 +94,25 @@ impl Codes {
         Self { run, order, states }
     }
 
-    pub fn of_point(&self, point: &TaskPoint) -> PointCode {
+    /// The code of each of these points. Several are read at once: every round starts a few Git
+    /// processes, and a review of ten points would wait for a hundred of them one by one.
+    pub fn of_points(&self, points: &[&TaskPoint]) -> Vec<PointCode> {
+        let each = points.len().div_ceil(AT_ONCE).max(1);
+        std::thread::scope(|scope| {
+            let parts: Vec<_> = { points.chunks(each) }
+                .map(|part| scope.spawn(|| part.iter().map(|p| self.of_point(p)).collect()))
+                .collect();
+            let codes = parts.into_iter().map(|part| {
+                let read: Vec<PointCode> = part
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                read
+            });
+            codes.flatten().collect()
+        })
+    }
+
+    fn of_point(&self, point: &TaskPoint) -> PointCode {
         let mut out = PointCode::default();
         for (number, round) in (1..).zip(&point.rounds) {
             let code = self.of_round(point.id, number, round);

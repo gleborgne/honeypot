@@ -160,7 +160,8 @@ depends_on, blocked, column, latest_execution, status, created_at, updated_at, t
 scheduled, closed_at, documents, document_names, branches, progress, agents, worktrees, doing, glance`. `agents`: how many work now (those
 waiting for an answer count); `worktrees`: how many the task still holds; `doing`: `{execution, agent,
 text}`, the current step told by an agent, the one in charge first, else `null`. `glance`: see "The glance of a task"; `document_names`: `[{name, title, published_at}]` (last
-publication); `branches`: every branch its
+publication); `updated_at`: the last change of the task, or the end of the run that says where it stands when it came
+later; `branches`: every branch its
 runs worked on, also once it is closed (what the app searches a task by). In each column, tasks with a `todo_rank` come first (in that order), then the others by
 creation date. A paused execution (`status: paused`) stays in `in_progress`.
 

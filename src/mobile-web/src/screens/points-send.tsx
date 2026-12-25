@@ -83,7 +83,7 @@ export function SendBand({ task, band, stale, sent }: {
   // Read for the start: which project the task runs in.
   const read = useResource(`task:${task}`, () => api.task(task));
 
-  // An interrupted run is resumed, not started again: the phone offers no start then.
+  // The band offers no start for a run that is stopped half-way; this is the task without a project.
   const startable = read.data?.can_start !== false;
 
   const close = () => {

@@ -81,6 +81,9 @@ pub fn follow(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     (state.reading, state.stale) = (true, false);
     state.ticket += 1;
     state.read_for = card;
+    if let Some(open) = state.open.as_mut() {
+        open.writing.asks();
+    }
     let ticket = state.ticket;
     let of = task.clone();
     let job = move |client: &dyn ServiceClient| -> ClientResult<Fresh> {
@@ -161,7 +164,7 @@ fn take(
     let choose = std::mem::take(&mut shell.review.guided.choose);
     let Some(open) = shell.review.guided.open.as_mut() else {
         let mut writing = Writing::open(&fresh.guide, fresh.draft);
-        writing.panel = choose.then_some(Panel::OpenPoints);
+        writing.panel = choose;
         shell.review.guided.open = Some(Guided {
             task: old.task.clone(),
             execution: old.execution.clone(),
@@ -183,7 +186,9 @@ fn take(
         shell.review.push(window, cx);
         return;
     };
-    let next = open.next.take().or(choose.then_some(Next::Choose));
+    let next = open.next.take().or(choose.map(|panel| Next::Choose {
+        closes: panel.closes(),
+    }));
     if open.guide.request != fresh.guide.request {
         // Another review of the same task: nothing seen for the last one counts.
         open.notes.clear();
@@ -203,7 +208,7 @@ fn take(
             writing.read(fresh.draft);
         }
         match next {
-            Some(Next::Choose) => writing.panel = Some(Panel::OpenPoints),
+            Some(Next::Choose { closes }) => writing.panel = Some(Panel::OpenPoints { closes }),
             Some(Next::TakeOther) => writing.take_other(),
             Some(Next::KeepMine) => writing.keep_mine(),
             _ => {}

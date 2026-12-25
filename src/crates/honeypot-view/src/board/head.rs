@@ -144,9 +144,7 @@ fn stopped(row: &Row, scene: &Scene<'_>) -> Option<String> {
         return None;
     }
     let agents = row.task.glance.agents.iter();
-    let asked = row.decision.as_ref().map(|decision| {
-        scene.now - jiff::SignedDuration::from_mins(i64::from(decision.minutes_ago))
-    });
+    let asked = row.decision.as_ref().map(|d| d.asked(scene.now));
     let since = agents.filter_map(|agent| agent.since).max().or(asked)?;
     let when = at_words(since, scene.now);
     Some(trf("ui.glance.head.stopped", &[("when", when)]))

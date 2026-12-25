@@ -87,6 +87,18 @@ pub fn ask_approved(shell: &mut Shell, review: &Decision) {
     }
 }
 
+/// The task was closed from its review: what was freed and what was kept.
+pub fn done(shell: &mut Shell, task: &TaskId, freed: Vec<ReleasedLine>) {
+    let Some(known) = shell.store.board_task(task) else {
+        return;
+    };
+    let (project, title) = (project_of(known), known.title.clone());
+    ask(shell, &project, task, &title);
+    if let Some(dialog) = shell.close_task.as_mut() {
+        dialog.report = Some(freed);
+    }
+}
+
 /// Approves and closes, now that the human saw the code.
 pub fn close_seen(
     shell: &mut Shell,
@@ -153,8 +165,9 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 // What becomes of the open points is chosen in the review.
                 Err(error)
                     if sending::opens_points(&error)
-                        && (answered.as_ref())
-                            .is_some_and(|id| review::choose(shell, id.as_str(), window, cx)) =>
+                        && (answered.as_ref()).is_some_and(|id| {
+                            review::choose(shell, id.as_str(), true, window, cx)
+                        }) =>
                 {
                     shell.close_task = None;
                 }

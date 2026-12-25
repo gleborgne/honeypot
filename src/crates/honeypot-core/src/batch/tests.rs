@@ -289,6 +289,7 @@ fn a_launch_then_the_work_make_one_batch() {
     assert_eq!(batch.outcome, BatchOutcome::Ended);
     let files = batch.facts.files.unwrap();
     assert_eq!((files.count, files.exact), (2, false));
+    assert_eq!(batch.facts.paths, ["src/a.rs", "src/b.rs"]);
     assert_eq!(batch.facts.agents, ["dev"]);
     assert_eq!(batch.last_words.as_ref().unwrap().text, "It says hello.");
 }

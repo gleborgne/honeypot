@@ -158,7 +158,7 @@ pub fn send_request(
             };
             let resend = Resend::Answer { request, draft };
             // What becomes of the open points is chosen in the review.
-            if opens_points(&error) && review::choose(shell, &key, window, cx) {
+            if opens_points(&error) && review::choose(shell, &key, false, window, cx) {
                 return;
             }
             // The queue says it on the spot.

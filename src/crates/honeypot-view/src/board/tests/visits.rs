@@ -28,6 +28,20 @@ fn a_request_is_new_after_the_mark_until_the_task_is_opened() {
 }
 
 #[test]
+fn a_request_of_the_last_minute_is_seen_once_the_mark_is_put_after_it() {
+    let mut one = One::running().asks(question("Oui ?"));
+    one.glance().agents.clear();
+    one.task.agents = 0;
+    one.inbox[0].minutes_ago = 0;
+    let asked = noon() - jiff::SignedDuration::from_secs(40);
+    one.inbox[0].asked_at = Some(asked);
+    let marked = |after: i64| Visit::starting(asked + jiff::SignedDuration::from_secs(after));
+    assert_eq!(count(Filter::Decisions, &one, &marked(-5)), 1);
+    assert_eq!(count(Filter::Decisions, &one, &marked(20)), 0);
+    assert_eq!(one.on(|row, _| row.when.clone()), "40 s");
+}
+
+#[test]
 fn finished_counts_what_ended_well_since_the_mark() {
     // Written 1 minute ago.
     let one = One::running().idle(ExecutionStatus::Succeeded);

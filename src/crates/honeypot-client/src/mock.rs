@@ -62,6 +62,8 @@ struct State {
     review: Option<review::Demo>,
     /// The guided review of the demo, in the state of a mockup.
     guide: Option<MockGuide>,
+    /// The code changed since it was read ([`MockClient::move_code`]).
+    code_moved: bool,
     tasks: Vec<TaskCard>,
     decisions: Vec<Decision>,
     /// Who answered the decisions that are gone.
@@ -252,6 +254,7 @@ impl MockClient {
             with_verdict: true,
             review: None,
             guide: None,
+            code_moved: false,
             tasks: sample_tasks(),
             decisions: sample_decisions(),
             answers: Default::default(),

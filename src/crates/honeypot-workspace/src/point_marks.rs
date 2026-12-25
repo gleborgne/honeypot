@@ -91,12 +91,22 @@ pub fn code_between(
         ..RequestCode::default()
     };
     let git = Repo::open(workdir)?;
-    let there = |rev: Option<&str>| rev.map_or(Ok(false), |rev| git.holds_tree(rev));
-    let (Some(from), Some(to), true, true) = (from, to, there(from)?, there(to)?) else {
+    let (Some(from), Some(to)) = (from, to) else {
         code.gone = true;
         return Ok(code);
     };
-    let files = git.changes_between(from, to)?;
+    // Whether both are there is asked only when the comparison fails: a review compares many
+    // snapshots, and each question starts a Git process.
+    let files = match git.changes_between(from, to) {
+        Ok(files) => files,
+        Err(error) => {
+            if git.holds_tree(from)? && git.holds_tree(to)? {
+                return Err(error.into());
+            }
+            code.gone = true;
+            return Ok(code);
+        }
+    };
     code.more_files = left(files.len(), MAX_FILES);
     code.files = files.into_iter().take(MAX_FILES).map(edited).collect();
     Ok(code)

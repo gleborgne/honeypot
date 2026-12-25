@@ -194,7 +194,7 @@ fn big() -> Logbook {
                 count: 3,
             }],
             agents: lines(&["Lot 4", "Relecture du lot 4"]),
-            orphans: Vec::new(),
+            ..BatchFacts::default()
         },
         last_words: said(
             BIG_TASK,

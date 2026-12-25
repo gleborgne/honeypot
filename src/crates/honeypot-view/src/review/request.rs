@@ -265,7 +265,7 @@ fn gestures(
             G::Good => {
                 // One dark button at a time: the panel of the corrections has its own.
                 let look = match review.writing.panel {
-                    Some(Panel::Corrections | Panel::OpenPoints) => BtnKind::Secondary,
+                    Some(Panel::Corrections | Panel::OpenPoints { .. }) => BtnKind::Secondary,
                     None => BtnKind::Primary,
                 };
                 ("ui.points.gesture.good", AppIcon::Check, look)

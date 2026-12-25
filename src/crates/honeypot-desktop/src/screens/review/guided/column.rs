@@ -144,14 +144,14 @@ pub(super) fn line(id: SharedString, edge: Edge, on: bool) -> Stateful<Div> {
         return line;
     }
     line.bg(c(theme::SURFACE_SOFT)).child(
-        // A border: a bar this thin could not follow the corners of the card.
+        // Straight: it stops where a round corner of the card begins.
         div()
             .absolute()
-            .inset_0()
-            .border_l(px(BAR))
-            .border_color(c(theme::TEXT))
-            .when(edge.first, |bar| bar.rounded_tl(inside))
-            .when(edge.last, |bar| bar.rounded_bl(inside)),
+            .left_0()
+            .w(px(BAR))
+            .top(if edge.first { inside } else { px(0.) })
+            .bottom(if edge.last { inside } else { px(0.) })
+            .bg(c(theme::TEXT)),
     )
 }
 
@@ -291,7 +291,7 @@ fn fact(shell: &Shell, n: usize, fact: &BatchFact, cx: &mut Context<Shell>) -> A
         (_, Some(true)) => AppIcon::CircleCheck,
         (_, Some(false)) => AppIcon::CircleX,
         (Some(Opens::BatchFiles(_) | Opens::TaskFiles), _) => AppIcon::FileWrite,
-        (Some(Opens::Document { .. }), _) => AppIcon::FileRead,
+        (Some(Opens::Document { .. } | Opens::File(_)), _) => AppIcon::FileRead,
         _ => AppIcon::Points,
     };
     let color = match fact.passed {
@@ -314,7 +314,7 @@ fn fact(shell: &Shell, n: usize, fact: &BatchFact, cx: &mut Context<Shell>) -> A
             .hover(|s| s.underline()),
     )
     .on_click(cx.listener(move |shell, _, window, cx| match &opens {
-        Opens::BatchFiles(_) | Opens::TaskFiles => show_whole(shell, true, cx),
+        Opens::BatchFiles(_) | Opens::TaskFiles | Opens::File(_) => show_whole(shell, true, cx),
         Opens::Document { name, .. } | Opens::Items { document: name } => {
             shell.open_task(&task, window, cx);
             thread::open_tab(shell, Tab::Document(name.clone()), cx);

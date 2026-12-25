@@ -32,6 +32,7 @@ pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
         },
         step: StepId::from(step),
         minutes_ago,
+        asked_at: None,
         body,
         overdue: false,
         concierge_until: None,
@@ -216,6 +217,7 @@ pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
         },
         step: StepId::from(step),
         minutes_ago,
+        asked_at: None,
         body: DecisionBody::StuckAlert {
             rule,
             agent: agent.map(str::to_owned),

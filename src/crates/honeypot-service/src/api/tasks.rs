@@ -22,7 +22,7 @@ use super::afterword::check_quiet;
 use super::review::decision::Decided;
 use super::runs::{OriginView, StepsBrief, lone_agent_brief, steps_brief};
 use super::task_activity::{Doing, WorktreeView, activity};
-use super::task_glance::glance;
+use super::task_glance::{glance, last_change};
 use super::task_search::{DocumentName, branches, document_names};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
@@ -210,7 +210,7 @@ pub fn task_view(
         latest_execution: leading.cloned(),
         status,
         created_at: record.created_at,
-        updated_at: record.updated_at,
+        updated_at: last_change(core, record, leading),
         todo_rank: board.todo_rank(id),
         scheduled: board.scheduled.get(id).cloned(),
         closed_at: record.closed_at,

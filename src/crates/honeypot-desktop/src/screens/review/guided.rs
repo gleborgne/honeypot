@@ -19,7 +19,7 @@ use crate::screens::points::field::Field;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::i18n::tr;
-use honeypot_view::review::{Answering, Reads, Review, Selected, Writing};
+use honeypot_view::review::{Answering, Panel, Reads, Review, Selected, Writing};
 use honeypot_view::review_comments::ReviewComments;
 
 mod code_pane;
@@ -77,7 +77,7 @@ pub(super) struct Guided {
 /// What a button of a refusal asked for, once the review is read again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Next {
-    Choose,
+    Choose { closes: bool },
     TakeOther,
     KeepMine,
     Look,
@@ -106,7 +106,7 @@ pub(super) struct GuidedState {
     /// The words of the agent that reviewed are unfolded.
     verdict: bool,
     /// An approval given elsewhere left points open: the choices show once the guide is read.
-    choose: bool,
+    choose: Option<Panel>,
     scroll: ScrollHandle,
 }
 
@@ -136,7 +136,7 @@ impl GuidedState {
             planned: false,
             reveal: false,
             verdict: false,
-            choose: false,
+            choose: None,
             scroll: ScrollHandle::new(),
         }
     }
@@ -164,7 +164,7 @@ impl GuidedState {
         }
         (self.plain, self.read_at, self.read_for) = (None, None, None);
         (self.reading, self.stale) = (false, true);
-        (self.verdict, self.choose) = (false, false);
+        (self.verdict, self.choose) = (false, None);
         self.ticket += 1;
     }
 
@@ -398,7 +398,7 @@ fn can_answer(shell: &Shell, open: &Guided) -> bool {
 
 fn answering(asked: Asked) -> Answering {
     match asked {
-        Asked::Approve(_) => Answering::Approve,
+        Asked::Approve { .. } => Answering::Approve,
         Asked::Corrections => Answering::Corrections,
     }
 }

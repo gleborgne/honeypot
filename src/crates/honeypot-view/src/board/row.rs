@@ -109,7 +109,7 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
             "ui.board.at",
             &[("time", viewmodel::local_clock(task.updated_at))],
         ),
-        Group::YourTurn if your_turn.is_some() => viewmodel::format_duration(yours[0].minutes_ago),
+        Group::YourTurn if your_turn.is_some() => span(yours[0].asked(now), now),
         Group::Closed => span(task.closed_at.unwrap_or(task.updated_at), now),
         Group::Moving => span(started.unwrap_or(task.created_at), now),
         // Nothing runs: a bare "24 s" would read as a stopwatch. Say when it was last written.

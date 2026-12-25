@@ -7,8 +7,8 @@ use honeypot_core::projection::PointState;
 use honeypot_core::review_guide::RequestState;
 use honeypot_i18n::{tr, trf, trn};
 
-use super::Review;
 use super::request::worker;
+use super::{Panel, Review};
 use crate::points::worded;
 use crate::style::AppIcon;
 
@@ -60,6 +60,11 @@ pub fn open_points_panel(review: &Review<'_>) -> Option<OpenPointsPanel> {
     }
     let count = ids.len();
     let to_check = review.tally().to_check;
+    let closes = review.writing.panel.is_some_and(Panel::closes);
+    let approving = |detail: String| match closes {
+        true => trf("ui.guided.open.and_closes", &[("detail", detail)]),
+        false => detail,
+    };
     let send_back = || OpenLine {
         choice: OpenChoice::SendBack,
         icon: AppIcon::Rollback,
@@ -79,13 +84,13 @@ pub fn open_points_panel(review: &Review<'_>) -> Option<OpenPointsPanel> {
         choice: OpenChoice::NewTask,
         icon: AppIcon::External,
         label: tr("ui.guided.open.new_task"),
-        detail: trn("ui.guided.open.new_task.detail", count),
+        detail: approving(trn("ui.guided.open.new_task.detail", count)),
     });
     choices.push(OpenLine {
         choice: OpenChoice::Accept,
         icon: AppIcon::Check,
         label: tr("ui.review.approve_anyway"),
-        detail: trn("ui.guided.open.accept.detail", count),
+        detail: approving(trn("ui.guided.open.accept.detail", count)),
     });
     Some(OpenPointsPanel {
         title: open_title(review, &ids),

@@ -90,14 +90,13 @@ fn row(
 ) -> Stateful<Div> {
     // Under the three choices, the row they are about; under the corrections, none.
     let on = match (&shown.panel, &shown.open_points) {
-        (Some(Panel::OpenPoints), Some(panel)) => panel.ids.contains(&row.point),
+        (Some(Panel::OpenPoints { .. }), Some(panel)) => panel.ids.contains(&row.point),
         (Some(Panel::Corrections), _) => false,
         _ => row.selected,
     };
-    let open = shown
-        .request
-        .as_ref()
-        .filter(|request| request.point == row.point && shown.panel != Some(Panel::OpenPoints));
+    let open = shown.request.as_ref().filter(|request| {
+        request.point == row.point && !matches!(shown.panel, Some(Panel::OpenPoints { .. }))
+    });
     let point = row.point;
     let good = matches!(row.icon, AppIcon::Check);
     let color = if good { theme::SUCCESS } else { theme::TEXT };
