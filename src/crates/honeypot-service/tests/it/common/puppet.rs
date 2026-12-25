@@ -116,6 +116,21 @@ impl Puppet {
         }
     }
 
+    /// Its harness says that it wrote `path`.
+    pub fn wrote(&self, path: &str) {
+        let id = format!("write-{path}");
+        let _ = self.events.send(HarnessEvent::ToolCall {
+            id: id.clone(),
+            name: "Write".to_owned(),
+            input: json!({ "file_path": path }),
+        });
+        let _ = self.events.send(HarnessEvent::ToolResult {
+            id,
+            output: json!("ok"),
+            is_error: false,
+        });
+    }
+
     /// The to-do list of its harness: `(title, status)`.
     #[allow(dead_code)] // not every test binary keeps one
     pub fn plan(&self, steps: &[(&str, PlanStatus)]) {
@@ -172,6 +187,12 @@ impl Puppets {
     #[allow(dead_code)] // not every test binary loses them
     pub fn lose_sessions(&self) {
         self.lost.store(true, Ordering::SeqCst);
+    }
+
+    /// What every session was sent so far.
+    pub fn all_prompts(&self) -> Vec<String> {
+        let started = self.started.lock().unwrap();
+        started.iter().flat_map(Puppet::prompts).collect()
     }
 
     /// How many sessions `agent` opened so far.

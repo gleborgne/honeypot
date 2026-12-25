@@ -1,0 +1,488 @@
+//! The answers of the human to the questions of the documents, and the messages that carry them.
+//!
+//! An answer is journaled first, then left in the mailbox of its author for the end of its turn.
+//! When nobody can take it, it is kept until an agent that carries the work on starts. The
+//! journal of the run says whether a message is there and whether it was read: it is asked before
+//! anything is sent again, so that a restart never sends an answer twice.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use honeypot_core::projection::{TaskRecord, TaskState};
+use honeypot_core::{
+    Actor, AgentRef, AnswerDelivery, AnswerRecord, DocumentAnswerDelivery,
+    DocumentQuestionAnswered, DocumentRecord, EventEnvelope, ExecutionEvent, ExecutionId,
+    ExecutionStatus, MessageDelivery, QuestionRecord, TaskEvent, TaskId,
+};
+use honeypot_harness::UserMessage;
+use serde::Deserialize;
+
+use super::{DocumentDetail, clean, detail, document, is_live, line_of, name_of, with_documents};
+use crate::AppState;
+use crate::api::thread::reachable;
+use crate::api::{ApiJson, task_id};
+use crate::core::Core;
+use crate::error::{ApiError, ApiResult};
+
+const MAX_ANSWER_CHARS: usize = 4000;
+
+/// One of `option` and `text`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AnswerBody {
+    #[serde(default)]
+    option: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+/// `POST /tasks/{t}/documents/{name}/questions/{question}/answer`.
+pub async fn post(
+    State(state): State<AppState>,
+    Path((task, name, question)): Path<(String, String, String)>,
+    ApiJson(body): ApiJson<AnswerBody>,
+) -> ApiResult<Json<DocumentDetail>> {
+    let core = Arc::clone(&state.core);
+    let task = task_id(task);
+    let runtime = core.task(&task)?;
+    let _gate = runtime.gate.lock().await;
+    // It reads the journals of the runs.
+    let answered = tokio::task::spawn_blocking(move || {
+        let name = name_of(&name)?;
+        answer(&core, &task, &name, &question, body)?;
+        with_documents(&core, &task, |runtime, state| {
+            detail(&core, &task, runtime, state, &name, None)
+        })
+    });
+    answered.await.map_err(ApiError::internal)?.map(Json)
+}
+
+/// The caller holds the gate of the task, as for every function below.
+fn answer(core: &Core, task: &TaskId, name: &str, id: &str, body: AnswerBody) -> ApiResult<()> {
+    look(core, task, &[])?;
+    let state = with_documents(core, task, |_, state| Ok(state.clone()))?;
+    if state.record.as_ref().is_some_and(TaskRecord::is_closed) {
+        return Err(ApiError::conflict("task_closed", "reopen the task first"));
+    }
+    let asked = question(document(&state, name)?, id)?;
+    let (option, text) = checked(asked, body)?;
+    if let Some(before) = &asked.answer {
+        let sent = before.sent.as_ref();
+        let gone = sent.is_some_and(|s| s.status == AnswerDelivery::Removed);
+        if before.option == option && before.text == text && !gone {
+            return Ok(());
+        }
+        let waiting = sent.filter(|s| s.status == AnswerDelivery::Waiting);
+        let too_late = match waiting {
+            Some(sent) => !take_back(core, &sent.to, &sent.message)?,
+            None => before.is_delivered(),
+        };
+        if too_late {
+            look(core, task, &[])?;
+            return Err(ApiError::conflict(
+                "answer_delivered",
+                format!("an agent already read the answer to `{id}`: write it a message"),
+            ));
+        }
+    }
+    let event = TaskEvent::DocumentQuestionAnswered(DocumentQuestionAnswered {
+        document: name.to_owned(),
+        question: id.to_owned(),
+        option,
+        text,
+        by: Actor::Human,
+    });
+    core.append_task(task, event)?;
+    // The answer is safe: what remains is done again at the next occasion.
+    if let Err(e) = send_kept(core, task) {
+        tracing::warn!(task = %task, error = %e.message, "an answer is kept for later");
+    }
+    Ok(())
+}
+
+fn question<'a>(record: &'a DocumentRecord, id: &str) -> ApiResult<&'a QuestionRecord> {
+    record.question(id).ok_or_else(|| {
+        let known: Vec<&str> = (record.questions.iter())
+            .map(|q| q.question.id.as_str())
+            .collect();
+        ApiError::not_found(
+            "unknown_question",
+            format!("no question {id:?} (its questions: {})", known.join(", ")),
+        )
+    })
+}
+
+fn checked(
+    asked: &QuestionRecord,
+    body: AnswerBody,
+) -> ApiResult<(Option<String>, Option<String>)> {
+    let invalid = |message: &str| Err(ApiError::invalid("invalid_answer", message));
+    match (clean(body.option), clean(body.text)) {
+        (Some(option), None) if asked.question.option(&option).is_none() => {
+            invalid("the question has no such option")
+        }
+        (None, Some(text)) if text.chars().count() > MAX_ANSWER_CHARS => {
+            invalid("the answer is too long")
+        }
+        (Some(_), Some(_)) | (None, None) => invalid("give either an option or a text"),
+        given => Ok(given),
+    }
+}
+
+/// `false`: it was read.
+pub(super) fn take_back(core: &Core, to: &AgentRef, message: &str) -> ApiResult<bool> {
+    let run = core.exec_ref(&to.execution).ok_or_else(|| {
+        ApiError::not_found(
+            "unknown_execution",
+            format!("no execution {}", to.execution),
+        )
+    })?;
+    let taken = core
+        .engine
+        .take_back_message(&to.execution, &run.folder, &to.agent, message)?;
+    core.forget_settled(&to.execution);
+    Ok(taken)
+}
+
+/// The message as its agent reads it. Always the same for the same answer: after a stop, it is
+/// how the one that was sent is recognised.
+fn words(document: &str, asked: &QuestionRecord) -> Option<String> {
+    let question = &asked.question;
+    let answer = asked.answer_words()?;
+    Some(format!(
+        "The human answers the question `{}` of the document `{document}` ({}):\n\n{answer}",
+        question.id, question.text
+    ))
+}
+
+/// Every answer of the task, with its document and its question.
+fn answers(
+    state: &TaskState,
+) -> impl Iterator<Item = (&String, &DocumentRecord, &QuestionRecord, &AnswerRecord)> {
+    state.documents.iter().flat_map(|(name, record)| {
+        let asked = record.questions.iter();
+        asked.filter_map(move |q| Some((name, record, q, q.answer.as_ref()?)))
+    })
+}
+
+/// No agent has it, and the human did not take it back.
+fn is_unsettled(answer: &AnswerRecord) -> bool {
+    let sent = answer.sent.as_ref();
+    sent.is_none_or(|s| s.status == AnswerDelivery::Waiting)
+}
+
+fn is_carried(state: &TaskState, message: &str) -> bool {
+    answers(state).any(|(_, _, _, answer)| {
+        let sent = answer.sent.as_ref();
+        sent.is_some_and(|s| s.status == AnswerDelivery::Waiting && s.message == message)
+    })
+}
+
+/// Refuses to rewrite a message that carries an answer: the document would show another one.
+pub(in crate::api) fn check_no_answer(
+    core: &Core,
+    execution: &ExecutionId,
+    message: &str,
+) -> ApiResult<()> {
+    let run = core.exec_ref(execution);
+    let task = run.and_then(|run| core.task(&run.task).ok());
+    match task.is_some_and(|task| task.read(|state| is_carried(state, message))) {
+        true => Err(ApiError::conflict(
+            "answer_message",
+            "this message answers a question of a document: change the answer there",
+        )),
+        false => Ok(()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// What became of them
+// ---------------------------------------------------------------------------
+
+/// Brings the task up to date with the journals of its runs: which answers were sent, which were
+/// read. `stopped`: the messages a stopped turn gave back, that wait again.
+fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<()> {
+    let runtime = core.task(task)?;
+    let state = runtime.state();
+    let mut journals: HashMap<ExecutionId, Vec<EventEnvelope<ExecutionEvent>>> = HashMap::new();
+    let mut read = |run: &ExecutionId| -> ApiResult<Vec<EventEnvelope<ExecutionEvent>>> {
+        if let Some(known) = journals.get(run) {
+            return Ok(known.clone());
+        }
+        let path = runtime.folder.run_events(run);
+        let events = match path.exists() {
+            true => honeypot_store::read_from(path, 1)?,
+            false => Vec::new(),
+        };
+        journals.insert(run.clone(), events.clone());
+        Ok(events)
+    };
+    let mut news = Vec::new();
+    for (name, _, asked, answer) in answers(&state) {
+        let found = match &answer.sent {
+            Some(sent)
+                if sent.status == AnswerDelivery::Waiting || stopped.contains(&sent.message) =>
+            {
+                outcome(&read(&sent.to.execution)?, &sent.message)
+                    .filter(|status| *status != sent.status)
+                    .map(|status| (sent.to.clone(), sent.message.clone(), status))
+            }
+            Some(_) => None,
+            None => {
+                let runs = state.record.iter().flat_map(|r| &r.executions);
+                let text = words(name, asked).unwrap_or_default();
+                let mut found = None;
+                for run in runs {
+                    let events = read(&run.execution)?;
+                    let Some((agent, message)) = sent_since(&events, &text, answer) else {
+                        continue;
+                    };
+                    let to = AgentRef {
+                        execution: run.execution.clone(),
+                        agent,
+                    };
+                    found = outcome(&events, &message).map(|status| (to, message, status));
+                    break;
+                }
+                found
+            }
+        };
+        if let Some((to, message, status)) = found {
+            news.push(DocumentAnswerDelivery {
+                document: name.clone(),
+                question: asked.question.id.clone(),
+                to,
+                message,
+                status,
+            });
+        }
+    }
+    for delivery in news {
+        core.append_task(task, TaskEvent::DocumentAnswerDelivery(delivery))?;
+    }
+    Ok(())
+}
+
+/// The message of the human with these words, written after the answer.
+fn sent_since(
+    events: &[EventEnvelope<ExecutionEvent>],
+    words: &str,
+    answer: &AnswerRecord,
+) -> Option<(String, String)> {
+    events.iter().find_map(|e| match &e.event {
+        ExecutionEvent::HumanMessage {
+            agent,
+            id,
+            text,
+            by: Actor::Human,
+            ..
+        } if text == words && e.ts >= answer.at => Some((agent.clone(), id.clone())),
+        _ => None,
+    })
+}
+
+fn outcome(events: &[EventEnvelope<ExecutionEvent>], id: &str) -> Option<AnswerDelivery> {
+    let mut status = None;
+    for e in events {
+        match &e.event {
+            ExecutionEvent::HumanMessage {
+                id: sent, delivery, ..
+            } if sent == id => {
+                status = Some(match delivery {
+                    MessageDelivery::Immediate => AnswerDelivery::Delivered,
+                    MessageDelivery::NextTurn => AnswerDelivery::Waiting,
+                });
+            }
+            ExecutionEvent::HumanMessageDelivered { message, .. } if message == id => {
+                status = Some(AnswerDelivery::Delivered);
+            }
+            ExecutionEvent::HumanMessageRemoved { message, .. } if message == id => {
+                status = Some(AnswerDelivery::Removed);
+            }
+            ExecutionEvent::AgentTurnStopped { waiting, .. }
+                if waiting.iter().any(|message| message == id) =>
+            {
+                status = Some(AnswerDelivery::Waiting);
+            }
+            _ => {}
+        }
+    }
+    status
+}
+
+// ---------------------------------------------------------------------------
+// Sending
+// ---------------------------------------------------------------------------
+
+/// Sends the answers nobody has to an agent that works now. [`look`] comes first, unless the
+/// answer was just journaled.
+fn send_kept(core: &Core, task: &TaskId) -> ApiResult<()> {
+    let state = core.task(task)?.state();
+    let Some(record) = &state.record else {
+        return Ok(());
+    };
+    // Read once: which agent sits where does not depend on the question.
+    let live: BTreeMap<AgentRef, bool> = reachable(core, record)
+        .into_iter()
+        .map(|(_, agent, info)| (agent, info.parent.is_none()))
+        .collect();
+    if live.is_empty() {
+        return Ok(());
+    }
+    for (name, document, asked, answer) in answers(&state).filter(|(.., a)| is_unsettled(a)) {
+        // It waits for an agent that is still there.
+        if answer.sent.as_ref().is_some_and(|s| is_live(core, &s.to)) {
+            continue;
+        }
+        let takers = takers(core, task, record, document, asked, &live);
+        let Some(text) = words(name, asked).filter(|_| !takers.is_empty()) else {
+            continue;
+        };
+        // Its agent left before it read it, and may come back: it must not get it too.
+        if let Some(sent) = &answer.sent
+            && !take_back(core, &sent.to, &sent.message)?
+        {
+            continue;
+        }
+        for to in takers {
+            let message = UserMessage::text(text.clone());
+            let sent = match core
+                .engine
+                .send_message(&to.execution, &to.agent, message, true)
+            {
+                Ok(sent) => sent,
+                Err(e) => {
+                    tracing::debug!(agent = %to.agent, error = %e, "an answer finds nobody");
+                    continue;
+                }
+            };
+            let delivery = DocumentAnswerDelivery {
+                document: name.clone(),
+                question: asked.question.id.clone(),
+                to,
+                message: sent.id,
+                status: match sent.delivery {
+                    MessageDelivery::Immediate => AnswerDelivery::Delivered,
+                    MessageDelivery::NextTurn => AnswerDelivery::Waiting,
+                },
+            };
+            core.append_task(task, TaskEvent::DocumentAnswerDelivery(delivery))?;
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The agents that may take the answer, the best one first: the author and those above it, then
+/// whoever is in charge of the same run, or of a run the human started after the question. Never
+/// a variant that worked beside it: it does not know the document.
+fn takers(
+    core: &Core,
+    task: &TaskId,
+    record: &TaskRecord,
+    document: &DocumentRecord,
+    asked: &QuestionRecord,
+    live: &BTreeMap<AgentRef, bool>,
+) -> Vec<AgentRef> {
+    let asking = document
+        .versions
+        .iter()
+        .find(|v| v.version == asked.version);
+    let authors = [
+        asking.and_then(|v| v.by.agent()),
+        document.updated_by.agent(),
+        document.author.agent(),
+    ];
+    let mut takers: Vec<AgentRef> = Vec::new();
+    let lines = authors.into_iter().flatten();
+    for agent in lines.flat_map(|agent| line_of(core, task, agent)) {
+        if live.contains_key(&agent) && !takers.contains(&agent) {
+            takers.push(agent);
+        }
+    }
+    let of_run = asking.and_then(|v| v.execution.as_ref());
+    let carries_on = |run: &ExecutionId| {
+        let later = |run| {
+            let run = record.execution(run);
+            run.is_some_and(|r| r.origin.is_none() && r.created_at > asked.asked_at)
+        };
+        Some(run) == of_run || later(run)
+    };
+    for (agent, _) in live.iter().filter(|(_, in_charge)| **in_charge) {
+        if carries_on(&agent.execution) && !takers.contains(agent) {
+            takers.push(agent.clone());
+        }
+    }
+    takers
+}
+
+// ---------------------------------------------------------------------------
+// When
+// ---------------------------------------------------------------------------
+
+/// At service start, before any agent works.
+pub(crate) fn look_all(core: &Core) {
+    let deleting = core.deleting_tasks();
+    for id in core.board().tasks.keys().filter(|t| !deleting.contains(*t)) {
+        let Ok(task) = core.task(id) else { continue };
+        let unsettled = |state: &TaskState| answers(state).any(|(.., a)| is_unsettled(a));
+        if task.read(unsettled)
+            && let Err(e) = look(core, id, &[])
+        {
+            tracing::error!(task = %id, error = %e.message, "cannot tell which answers were sent");
+        }
+    }
+}
+
+/// An agent starts, reads or gives back a message, or leaves.
+pub(crate) fn on_execution_event(
+    core: &Arc<Core>,
+    execution: &ExecutionId,
+    event: &ExecutionEvent,
+) {
+    let stopped = match event {
+        ExecutionEvent::AgentSessionStarted { .. }
+        | ExecutionEvent::HumanMessageDelivered { .. }
+        | ExecutionEvent::HumanMessageRemoved { .. } => Vec::new(),
+        ExecutionEvent::AgentTurnStopped { waiting, .. } if !waiting.is_empty() => waiting.clone(),
+        ExecutionEvent::StatusChanged {
+            status:
+                ExecutionStatus::Succeeded | ExecutionStatus::Failed | ExecutionStatus::Cancelled,
+            ..
+        } => Vec::new(),
+        _ => return,
+    };
+    let Some(run) = core.exec_ref(execution) else {
+        return;
+    };
+    let Ok(runtime) = core.task(&run.task) else {
+        return;
+    };
+    // Without the gate: an answer is journaled before it is sent, so none is missed.
+    let concerned = runtime.read(|state| {
+        answers(state).any(|(.., answer)| {
+            let given_back = |s: &honeypot_core::SentAnswer| stopped.contains(&s.message);
+            is_unsettled(answer) || answer.sent.as_ref().is_some_and(given_back)
+        })
+    });
+    if !concerned {
+        return;
+    }
+    let core = Arc::clone(core);
+    tokio::spawn(async move {
+        let _gate = runtime.gate.lock().await;
+        let task = run.task.clone();
+        let settling = tokio::task::spawn_blocking(move || {
+            look(&core, &run.task, &stopped)?;
+            send_kept(&core, &run.task)
+        });
+        match settling.await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                tracing::warn!(task = %task, error = %e.message, "following the answers");
+            }
+            Err(e) => tracing::warn!(task = %task, error = %e, "following the answers"),
+        }
+    });
+}

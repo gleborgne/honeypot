@@ -138,11 +138,7 @@ pub(super) fn board_task(
         main.into_iter().collect::<Vec<_>>().into()
     });
     let projects = links.scope(&state.tree);
-    let documents = if card.id.as_str() == BIG_TASK {
-        state.board.documents.clone()
-    } else {
-        outcome(card).into_iter().collect()
-    };
+    let documents = known(state, card);
     let scheduled = card.badges.iter().find_map(|b| match b {
         Badge::Scheduled(at) => Some(Scheduled { at: *at }),
         _ => None,

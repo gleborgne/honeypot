@@ -22,8 +22,8 @@ use crate::permissions::launches::started_agents;
 use crate::tools::{AgentId, AgentMail, ItemChange, RepoMerge, ToolRequest, ToolResponse, Verdict};
 
 use super::mapping::{
-    answer_text, note_for_human, note_scope, progress_line, published, role_name, status_name,
-    unexpected,
+    answer_text, note_for_human, note_scope, progress_line, published, questions, role_name,
+    status_name, unexpected,
 };
 use super::{LAUNCH_DENIED_MESSAGE, McpBackend, PERMISSION_DENIED_MESSAGE, caller_of};
 
@@ -158,6 +158,7 @@ impl ToolBackend for McpBackend {
                 })
                 .collect(),
             based_on: req.based_on,
+            questions: req.questions.map(questions),
         };
         match self.call(caller, request).await? {
             ToolResponse::Published(document) => Ok(published(document)),

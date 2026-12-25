@@ -17,6 +17,7 @@ pub mod error;
 mod file_count;
 pub mod mobile;
 mod online;
+mod orphans;
 pub mod platform;
 mod private_data;
 pub mod sign_in;
@@ -205,6 +206,7 @@ impl Service {
         core.spawn_engine_listener();
         // Before anything can launch a run or answer a review.
         api::settle_points(&core);
+        api::settle_answers(&core);
         concierge::install(&core);
         task_concierge::restore(&core);
         tokio::spawn(api::finish_deletions(Arc::clone(&core)));

@@ -32,6 +32,7 @@ pub trait ServiceClient:
     + TaskAttachmentClient
     + PlacesClient
     + PhonesClient
+    + ResultsClient
     + ReviewClient
     + ConversationClient
     + SignInClient

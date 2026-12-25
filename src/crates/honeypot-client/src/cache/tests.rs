@@ -87,6 +87,7 @@ fn errors_are_kept_and_retried() {
     impl crate::board::BoardClient for MockDown {}
     impl GroupsClient for MockDown {}
     impl VisitClient for MockDown {}
+    impl ResultsClient for MockDown {}
     impl crate::accounts::AccountsClient for MockDown {}
     impl ServiceClient for MockDown {
         fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {

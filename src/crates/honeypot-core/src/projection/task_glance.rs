@@ -13,6 +13,7 @@ use crate::{AgentRunStatus, ExecutionId};
 mod compute;
 mod run;
 
+pub(in crate::projection) use compute::{newest_tests, points, written};
 pub use run::RunGlance;
 
 /// Longest sentence of an agent kept, in characters.

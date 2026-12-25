@@ -44,6 +44,14 @@ pub struct RunGlance {
 }
 
 impl RunGlance {
+    pub(in crate::projection) fn execution(&self) -> &ExecutionId {
+        &self.execution
+    }
+
+    pub(in crate::projection) fn said(&self) -> Option<&Said> {
+        self.said.as_ref()
+    }
+
     pub fn of(execution: &ExecutionId, state: &ExecutionState) -> Self {
         let label = |id: &str| state.agents.get(id).and_then(|a| a.label.clone());
         let over = state.is_finished() || state.agents.values().all(|a| !a.status.is_live());

@@ -67,6 +67,34 @@ fn not_a_repository() {
 }
 
 #[test]
+fn committed_keeps_what_the_last_commit_holds() {
+    let empty = init_repo();
+    let asked = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    let unborn = Repo::open(empty.path()).expect("open");
+    assert!(unborn.committed(&asked(&["a.txt"])).unwrap().is_empty());
+
+    let dir = committed_repo();
+    let p = dir.path();
+    write(p, "docs/été [1].md", "one\n");
+    git(p, &["add", "-A"]);
+    git(p, &["commit", "-q", "-m", "docs"]);
+    write(p, "docs/new.md", "new\n");
+    write(p, "docs/staged.md", "staged\n");
+    git(p, &["add", "docs/staged.md"]);
+    let repo = Repo::open(p).expect("open");
+    let held = repo
+        .committed(&asked(&[
+            "a.txt",
+            "docs/été [1].md",
+            "docs/new.md",
+            "docs/staged.md",
+        ]))
+        .unwrap();
+    assert_eq!(held, ["a.txt", "docs/été [1].md"].map(str::to_owned).into());
+    assert!(repo.committed(&[]).unwrap().is_empty());
+}
+
+#[test]
 fn status_summary_counts_changes() {
     let dir = committed_repo();
     let p = dir.path();

@@ -90,7 +90,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Publish an audit, a plan or a report in the documents of the task, where the human \
              and every agent read it. Write it to a file first and give its `path`. Declare as \
              `items` the points somebody has to handle: each one is then followed until it is \
-             verified. The same name again publishes a new version.",
+             verified. Put in `questions` the decisions you leave to the human. The same name \
+             again publishes a new version.",
         ),
         spec::<ReadDocumentRequest>(
             "read_document",

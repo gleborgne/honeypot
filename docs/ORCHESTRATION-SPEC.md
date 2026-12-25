@@ -427,6 +427,10 @@ scope initially; widening it to all single-agent questions requires an explicit 
 | Ordinary child completion | Notify its parent according to supervision policy; update the task card. |
 | Human asks for an explanation | Wake the task concierge when enabled; provide fresh state, not a worker interrogation by default. |
 | Agent asks the human | Existing bounded source triage, with immediate human visibility. |
+| Agent publishes a document with questions | Show them to the human; no concierge call. |
+| Human answers a question of a document | Message to its author at its next turn, else kept until an agent takes it; no concierge call. |
+| Human asks about a passage | Message to its author with the passage; no concierge call. |
+| Human keeps a private note | Nobody is woken or told, and no context ever holds it. |
 | New actionable stall occurrence | Show a factual alert immediately; an enabled concierge may add one explanation. |
 | Material change to an unresolved blocker | May justify a new explanation; do not repeatedly explain unchanged evidence. |
 | Global digest or cross-task question | One global analysis over task cards; do not wake task concierges to prepare it. |

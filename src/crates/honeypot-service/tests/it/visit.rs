@@ -44,7 +44,7 @@ async fn the_mark_of_the_human() {
     let visit = service.get("/visit").await;
     assert_eq!(
         visit,
-        json!({ "mark": at(0), "present_at": at(0), "opened": {} })
+        json!({ "mark": at(0), "present_at": at(0), "opened": {}, "read": {} })
     );
 
     // In view: the mark stays. Back after more than 30 minutes: it is the last time they were
@@ -117,7 +117,7 @@ async fn the_mark_of_the_human() {
     let visit = service.get("/visit").await;
     assert_eq!(
         visit,
-        json!({ "mark": at(60), "present_at": at(60), "opened": {} })
+        json!({ "mark": at(60), "present_at": at(60), "opened": {}, "read": {} })
     );
     service.shutdown();
 }

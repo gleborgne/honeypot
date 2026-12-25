@@ -17,6 +17,7 @@ mod lanes;
 mod mail;
 mod project;
 mod pulse;
+mod result_facts;
 mod said;
 mod session;
 mod shared_files;
@@ -50,6 +51,10 @@ pub use project::{ChatRecord, ProjectState};
 pub use pulse::{
     Activity, AgentPulse, AgentWait, CheckResult, FileOutcome, OpenAction, PlanSource, PlanTrack,
     TouchedFile, WaitReason,
+};
+pub use result_facts::{
+    QuestionCount, ResultDocument, ResultFacts, ResultFailure, ResultTarget, RunResult, WorkKind,
+    result_for,
 };
 pub use session::{agent_context, agent_settings, unanswered};
 pub use shared_files::SharedFile;

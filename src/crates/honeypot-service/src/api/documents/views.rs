@@ -1,17 +1,18 @@
 //! The documents as the API shows them.
 
-use crate::core::{Core, TaskRuntime};
+use crate::core::{Core, TaskRuntime, lock};
 use crate::error::ApiResult;
 use honeypot_core::projection::TaskState;
 use honeypot_core::{
-    Actor, DocumentKind, DocumentRecord, ExecutionId, ItemCounts, ItemEntry, ItemRecord, ItemStatus,
+    Actor, DocumentKind, DocumentRecord, ExecutionId, ItemCounts, ItemEntry, ItemRecord,
+    ItemStatus, TaskId,
 };
 use honeypot_engine::documents::item_section;
 use jiff::Timestamp;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
-use super::{as_published, document, is_live, text_of};
+use super::{QuestionView, as_published, document, is_live, question_views, text_of};
 
 /// Who did something, with the names the human knows.
 #[derive(Debug, Clone, Serialize)]
@@ -83,11 +84,22 @@ pub struct DocumentView {
     created_at: Timestamp,
     pub(super) updated_at: Timestamp,
     counts: ItemCounts,
+    /// How many questions nobody answered yet.
+    open_questions: usize,
+    /// The version the human read last. `null`: none.
+    read_version: Option<u32>,
 }
 
 impl DocumentView {
-    pub(super) fn new(names: &mut Names<'_>, name: &str, d: &DocumentRecord) -> Self {
+    pub(super) fn new(
+        names: &mut Names<'_>,
+        task: &TaskId,
+        name: &str,
+        d: &DocumentRecord,
+    ) -> Self {
         Self {
+            open_questions: d.open_questions().count(),
+            read_version: lock(&names.core.visit).visit().read_version(task, name),
             name: name.to_owned(),
             kind: d.kind,
             title: d.title.clone(),
@@ -159,6 +171,8 @@ pub struct DocumentDetail {
     /// Version of `text`: the last one unless asked otherwise.
     shown_version: u32,
     text: String,
+    /// Those asked up to this version, as they stand today.
+    questions: Vec<QuestionView>,
     items: Vec<ItemView>,
     /// Where the items stand today, when a version was asked for: `items` and the counts are
     /// then those of the day it was published.
@@ -174,6 +188,7 @@ struct TrackingView {
 
 pub(super) fn detail(
     core: &Core,
+    task: &TaskId,
     runtime: &TaskRuntime,
     state: &TaskState,
     name: &str,
@@ -185,8 +200,9 @@ pub(super) fn detail(
     let Some(version) = version else {
         let text = latest?;
         return Ok(DocumentDetail {
-            document: DocumentView::new(&mut names, name, record),
+            document: DocumentView::new(&mut names, task, name, record),
             shown_version: record.version,
+            questions: question_views(&mut names, record, record.version),
             items: item_views(&mut names, record, &text),
             tracking: None,
             text,
@@ -194,13 +210,15 @@ pub(super) fn detail(
     };
     let text = text_of(runtime, name, version)?;
     let published = as_published(runtime, name, version)?;
-    let mut document = DocumentView::new(&mut names, name, &published);
+    let mut document = DocumentView::new(&mut names, task, name, &published);
     document.version = record.version;
+    document.open_questions = record.open_questions().count();
     // The text of today only gives the sections of the items: without it, they have none.
     let latest = latest.unwrap_or_default();
     Ok(DocumentDetail {
         document,
         shown_version: version,
+        questions: question_views(&mut names, record, version),
         items: item_views(&mut names, &published, &text),
         tracking: Some(TrackingView {
             counts: record.counts(),

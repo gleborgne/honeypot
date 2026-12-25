@@ -117,18 +117,18 @@ async fn a_phone_does_the_whole_journey() {
     let said = thread.to_string().matches("In French please.").count();
     assert_eq!(said, 1, "{thread:#}");
 
+    // The message put an agent to work: until it is done, no answer about the code is taken.
+    let review = wait_for("a review that can be approved", || async {
+        let view = phone.see(&format!("/api/requests/{request}")).await;
+        view["review"]["seen"].is_string().then_some(view)
+    })
+    .await;
     // The gate has no way back: refusing ends the run, and needs a yes.
     let answer = format!("/api/requests/{request}/answer");
     let refused = phone
         .post(&answer, json!({ "kind": "request_changes", "text": "No." }))
         .await;
     assert_eq!(code(&refused), (409, "confirmation_required"));
-    // The message put an agent to work: the code to approve is known once it is done.
-    let review = wait_for("a review that can be approved", || async {
-        let view = phone.see(&format!("/api/requests/{request}")).await;
-        view["review"]["seen"].is_string().then_some(view)
-    })
-    .await;
     let folder = lab.env.layout.root().display().to_string();
     assert!(
         !review.to_string().contains(&folder.replace('\\', "\\\\")),

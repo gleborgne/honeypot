@@ -1,14 +1,20 @@
 //! Human additions stay on a task until an explicit launch or review uses them.
-use super::{ApiJson, tasks::TaskPath};
+use super::{
+    ApiJson,
+    tasks::{TaskPath, unknown_task},
+};
 use crate::{
     AppState,
+    core::Core,
     error::{ApiError, ApiResult},
 };
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use honeypot_config::{ResolvedOrchestration, model::OnReject, resolve::ResolvedStep};
 use honeypot_core::projection::{TaskPoint, TaskRecord};
-use honeypot_core::{ExecutionId, ExecutionStatus, HumanAnswer, PointsTo, RequestId, TaskEvent};
+use honeypot_core::{
+    ExecutionId, ExecutionStatus, HumanAnswer, PointsTo, RequestId, TaskEvent, TaskId,
+};
 use serde::Deserialize;
 
 mod sending;
@@ -32,30 +38,51 @@ pub async fn add(
     let runtime = core.task(&path.task)?;
     let _guard = runtime.gate.lock().await;
     settle(core, &path.task)?;
-    let board = path.board(core)?;
-    let record = path.find(&board)?;
+    path.find(&*path.board(core)?)?;
+    add_one(core, &path.task, body.text, body.review, body.replaces)?;
+    Ok(StatusCode::CREATED)
+}
+
+/// Adds a point, for a caller that holds the gate of the task and settled what was on its way.
+/// Returns its id.
+pub(super) fn add_one(
+    core: &Core,
+    task: &TaskId,
+    text: String,
+    review: bool,
+    replaces: Option<u64>,
+) -> ApiResult<u64> {
+    let board = core.board();
+    let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
     if record.is_closed() {
         return Err(ApiError::conflict("task_closed", "reopen the task first"));
     }
-    if body.text.trim().is_empty() {
+    if text.trim().is_empty() {
         return Err(ApiError::invalid(
             "empty_point",
             "a point needs text or an image",
         ));
     }
-    let replaces = match body.replaces {
+    let replaces = match replaces {
         Some(id) => Some(pending(record, id)?.id),
         None => None,
     };
-    core.append_task(
-        &path.task,
-        TaskEvent::PointAdded {
-            text: body.text,
-            review: body.review,
-            replaces,
-        },
-    )?;
-    Ok(StatusCode::CREATED)
+    let added = TaskEvent::PointAdded {
+        text,
+        review,
+        replaces,
+    };
+    let added = core.append_task(task, added)?;
+    Ok(replaces.unwrap_or(added.seq))
+}
+
+/// Removes a point nobody took yet. The caller is as for [`add_one`].
+pub(super) fn take_back(core: &Core, task: &TaskId, id: u64) -> ApiResult<()> {
+    let board = core.board();
+    let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+    let id = pending(record, id)?.id;
+    core.append_task(task, TaskEvent::PointRemoved { id })?;
+    Ok(())
 }
 
 /// The point `id` names, by any of its ids, while nothing took it.

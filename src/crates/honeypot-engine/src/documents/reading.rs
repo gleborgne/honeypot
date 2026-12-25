@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use honeypot_core::DocumentKind;
 
-use super::{DocumentExcerpt, ItemBrief, MAX_SUMMARY_CHARS, StoredDocument};
+use super::{DocumentExcerpt, ItemBrief, MAX_SUMMARY_CHARS, QuestionBrief, StoredDocument};
 use crate::tools::ToolError;
 
 /// Longest text `read_document` returns at once.
@@ -136,6 +136,7 @@ pub fn excerpt(
         text: String::new(),
         headings: Vec::new(),
         items: Vec::new(),
+        questions: Vec::new(),
     };
     let body = if let Some(id) = item {
         let found = record
@@ -166,6 +167,7 @@ pub fn excerpt(
             .iter()
             .map(|i| ItemBrief::new(i, false))
             .collect();
+        out.questions = record.questions.iter().map(QuestionBrief::new).collect();
         text
     };
     let kept = head(body, MAX_READ_CHARS);
@@ -180,7 +182,7 @@ pub fn excerpt(
 }
 
 /// Title, summary and kind of a Markdown artifact nobody described.
-pub(super) fn describe(name: &str, text: &str) -> (String, String, DocumentKind) {
+pub fn describe(name: &str, text: &str) -> (String, String, DocumentKind) {
     let title = headings(text)
         .first()
         .map(|(_, _, title)| (*title).to_owned())

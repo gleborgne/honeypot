@@ -12,17 +12,20 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use honeypot_core::{
-    AgentRef, DocumentKind, DocumentRecord, ItemCounts, ItemRecord, ItemSpec, ItemStatus, TaskId,
+    AgentRef, DocumentKind, DocumentQuestion, DocumentRecord, ItemCounts, ItemRecord, ItemSpec,
+    ItemStatus, QuestionRecord, StepId, TaskId,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::execution::ctx::{ExecutionCtx, Scope};
 use crate::tools::{AgentId, ToolError};
 
+mod code;
 mod reading;
 
-use reading::{describe, document_text};
-pub use reading::{excerpt, item_section};
+pub(crate) use code::code_of;
+use reading::document_text;
+pub use reading::{describe, excerpt, item_section};
 
 /// Longest document accepted.
 pub const MAX_DOCUMENT_BYTES: usize = 2 * 1024 * 1024;
@@ -50,6 +53,11 @@ pub struct NewDocument {
     pub based_on: Option<u32>,
     /// It is an artifact of the run: two runs may write the same name for different things.
     pub artifact: bool,
+    /// Every question it leaves to the human. `None`: those still open stay.
+    pub questions: Option<Vec<DocumentQuestion>>,
+    pub step: Option<StepId>,
+    /// The code its author works on: a commit, or the id of a tree.
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +123,29 @@ pub struct DocumentExcerpt {
     /// Every item, or the one asked for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<ItemBrief>,
+    /// What it asks the human, when the whole document was asked for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<QuestionBrief>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionBrief {
+    pub id: String,
+    pub text: String,
+    /// Only once its message was read: until then, the human may still change it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
+}
+
+impl QuestionBrief {
+    fn new(asked: &QuestionRecord) -> Self {
+        let read = asked.answer.as_ref().is_some_and(|a| a.is_delivered());
+        Self {
+            id: asked.question.id.clone(),
+            text: asked.question.text.clone(),
+            answer: asked.answer_words().filter(|_| read),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -236,6 +267,8 @@ the task.
 - Publish every audit, plan or report with `publish_document`: write it to a file, then give its \
 `path` and a summary of one or two sentences. When it lists points to handle, declare them as \
 `items` (`F1`, `F2`…) and start the heading of each one with its id.
+- A decision your document leaves to the human goes in its `questions`, not only in the text: they \
+answer there, and you get the answer as a message. Give `recommended` only when you have an opinion.
 - Items you handle: `update_items` (several in one call; `update_item` for one) to `doing` when \
 you start one, then to `done` (with a short proof) or `dropped` (with the reason) before you \
 start the next one. Never all of them at the end: the human follows the work there.
@@ -334,6 +367,8 @@ impl ExecutionCtx {
         scope: &Scope,
         name: &str,
         content: &[u8],
+        step: &StepId,
+        code: Option<String>,
     ) -> Option<Result<Published, ToolError>> {
         let host = self.services.document_host()?;
         let text = match document_text(name, content) {
@@ -348,6 +383,8 @@ impl ExecutionCtx {
             summary,
             text: text.to_owned(),
             artifact: true,
+            step: Some(step.clone()),
+            code,
             ..NewDocument::default()
         };
         let result = host.publish(&self.document_caller(agent), new);

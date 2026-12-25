@@ -1,6 +1,8 @@
 //! What a tool call asks for, and the names of the tools.
 
-use honeypot_core::{DocumentKind, HarnessKind, ItemSpec, ItemStatus, RunsOn, TaskUpdateKind};
+use honeypot_core::{
+    DocumentKind, DocumentQuestion, HarnessKind, ItemSpec, ItemStatus, RunsOn, TaskUpdateKind,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::notes::NoteScope;
@@ -44,6 +46,9 @@ pub enum ToolRequest {
         /// Version it replaces. Needed when the human wrote the last one.
         #[serde(default)]
         based_on: Option<u32>,
+        /// Every question left to the human. Absent: those still open stay.
+        #[serde(default)]
+        questions: Option<Vec<DocumentQuestion>>,
     },
     ReadDocument {
         /// Absent: the list of the documents.

@@ -1,0 +1,130 @@
+//! The questions of a document as its journal leaves them.
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use super::{Actor, AgentRef, DocumentRecord};
+use crate::event::{
+    AnswerDelivery, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionRecord {
+    #[serde(flatten)]
+    pub question: DocumentQuestion,
+    /// The version that asked it first.
+    pub version: u32,
+    pub asked_at: Timestamp,
+    #[serde(default)]
+    pub answer: Option<AnswerRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerRecord {
+    #[serde(default)]
+    pub option: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    pub by: Actor,
+    pub at: Timestamp,
+    /// The message that carries it. `None`: no agent could take it yet.
+    #[serde(default)]
+    pub sent: Option<SentAnswer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SentAnswer {
+    pub to: AgentRef,
+    pub message: String,
+    pub status: AnswerDelivery,
+    pub at: Timestamp,
+}
+
+impl AnswerRecord {
+    /// An agent has it: too late to change it.
+    pub fn is_delivered(&self) -> bool {
+        self.sent
+            .as_ref()
+            .is_some_and(|s| s.status == AnswerDelivery::Delivered)
+    }
+}
+
+impl QuestionRecord {
+    pub fn is_open(&self) -> bool {
+        self.answer.is_none()
+    }
+
+    /// The answer in words: the label of the option, then what the human wrote.
+    pub fn answer_words(&self) -> Option<String> {
+        let answer = self.answer.as_ref()?;
+        let option = answer.option.as_deref().map(|id| {
+            let known = self.question.option(id);
+            known.map_or(id, |o| o.label.as_str())
+        });
+        let words: Vec<&str> = option.into_iter().chain(answer.text.as_deref()).collect();
+        Some(words.join("\n\n"))
+    }
+}
+
+impl DocumentRecord {
+    pub fn question(&self, id: &str) -> Option<&QuestionRecord> {
+        self.questions.iter().find(|q| q.question.id == id)
+    }
+
+    pub fn open_questions(&self) -> impl Iterator<Item = &QuestionRecord> {
+        self.questions.iter().filter(|q| q.is_open())
+    }
+
+    /// The questions the version `version` asks: `asked` is the whole list of those still open.
+    /// An answered one stays as it was asked, whatever the new text says.
+    pub(super) fn ask(&mut self, at: Timestamp, version: u32, asked: &[DocumentQuestion]) {
+        self.questions.retain_mut(|known| {
+            if !known.is_open() {
+                return true;
+            }
+            let again = asked.iter().find(|q| q.id == known.question.id);
+            if let Some(again) = again {
+                known.question.clone_from(again);
+            }
+            again.is_some()
+        });
+        for question in asked {
+            if self.question(&question.id).is_none() {
+                self.questions.push(QuestionRecord {
+                    question: question.clone(),
+                    version,
+                    asked_at: at,
+                    answer: None,
+                });
+            }
+        }
+    }
+
+    pub(crate) fn answer(&mut self, at: Timestamp, answered: &DocumentQuestionAnswered) {
+        if let Some(question) = self.question_mut(&answered.question) {
+            question.answer = Some(AnswerRecord {
+                option: answered.option.clone(),
+                text: answered.text.clone(),
+                by: answered.by.clone(),
+                at,
+                sent: None,
+            });
+        }
+    }
+
+    pub(crate) fn answer_sent(&mut self, at: Timestamp, delivery: &DocumentAnswerDelivery) {
+        let question = self.question_mut(&delivery.question);
+        if let Some(answer) = question.and_then(|q| q.answer.as_mut()) {
+            answer.sent = Some(SentAnswer {
+                to: delivery.to.clone(),
+                message: delivery.message.clone(),
+                status: delivery.status,
+                at,
+            });
+        }
+    }
+
+    fn question_mut(&mut self, id: &str) -> Option<&mut QuestionRecord> {
+        self.questions.iter_mut().find(|q| q.question.id == id)
+    }
+}

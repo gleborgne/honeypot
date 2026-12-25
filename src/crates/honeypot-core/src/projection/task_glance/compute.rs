@@ -43,11 +43,11 @@ impl TaskGlance {
                 .max_by_key(|said| said.at)
                 .cloned(),
             action,
-            tests: tests(&runs),
+            tests: newest_tests(runs.iter()),
             facts: facts(&record.points, documents, &runs),
             plans: plans(documents, &mut runs),
             points: points(&record.points),
-            files: files.or_else(|| written(&runs)),
+            files: files.or_else(|| written(runs.iter())),
             agents,
             more_agents,
         }
@@ -74,10 +74,12 @@ fn agents(runs: &mut [RunGlance]) -> (Vec<GlanceAgent>, usize) {
     (listed.map(|a| a.agent).collect(), more)
 }
 
-fn tests(runs: &[RunGlance]) -> Option<TestResult> {
-    let last = runs.iter().flat_map(|r| &r.tests).max_by_key(|t| t.at)?;
+/// The last tests of `runs`, and how many files were written after them.
+pub(in crate::projection) fn newest_tests<'a>(
+    runs: impl Iterator<Item = &'a RunGlance> + Clone,
+) -> Option<TestResult> {
+    let last = runs.clone().flat_map(|r| &r.tests).max_by_key(|t| t.at)?;
     let mut since: Vec<u64> = runs
-        .iter()
         .flat_map(|r| &r.written)
         .filter(|(_, at)| *at > last.at)
         .map(|(mark, _)| *mark)
@@ -91,8 +93,10 @@ fn tests(runs: &[RunGlance]) -> Option<TestResult> {
 }
 
 /// What the agents said they wrote, each file once.
-fn written(runs: &[RunGlance]) -> Option<FileCount> {
-    let all = || runs.iter().flat_map(|r| &r.written);
+pub(in crate::projection) fn written<'a>(
+    runs: impl Iterator<Item = &'a RunGlance> + Clone,
+) -> Option<FileCount> {
+    let all = || runs.clone().flat_map(|r| &r.written);
     let at = all().map(|(_, at)| *at).max()?;
     let mut files: Vec<u64> = all().map(|(mark, _)| *mark).collect();
     files.sort_unstable();
@@ -153,7 +157,7 @@ fn tracked(name: &str, document: &DocumentRecord, kind: PlanKind) -> PlanCount {
     }
 }
 
-fn points(all: &[TaskPoint]) -> PointCount {
+pub(in crate::projection) fn points(all: &[TaskPoint]) -> PointCount {
     let mut count = PointCount::default();
     for (point, number) in all.iter().zip(1..) {
         match point.item.status {

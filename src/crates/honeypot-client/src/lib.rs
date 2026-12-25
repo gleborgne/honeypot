@@ -31,6 +31,7 @@ pub mod mock;
 pub mod phones;
 pub mod places;
 pub mod remote;
+pub mod results;
 pub mod settings;
 pub mod sign_in;
 pub mod task_attachments;
@@ -105,6 +106,10 @@ pub use places::{
     PlaceCommit, PlaceGit, PlaceKind, PlacesClient, TaskPlace,
 };
 pub use remote::{ChatActivity, RemoteClient};
+pub use results::{
+    AnswerState, AskedQuestion, DocumentEdit, DocumentVersion, GivenAnswer, Made, PublishedFile,
+    QuestionReply, Reacted, Reaction, ReactionKind, ResultsClient, TaskQuestion, TaskResult,
+};
 pub use sign_in::{ExternalAuth, SignInClient, SignInFlow, SignInState, SignInStatus};
 pub use task_attachments::{TaskAttachment, TaskAttachmentClient, UploadedAttachment};
 pub use visit::VisitClient;

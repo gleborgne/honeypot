@@ -31,6 +31,12 @@ has it, or it was taken back); 422 `not_supported` (see `controls`), `invalid_se
 adds: 409 `sign_in_running`, `sign_in_external`, `no_sign_in`; 422 `sign_in_unsupported`,
 `invalid_code`; 500 `sign_in_failed`.
 
+Results and documents add: 404 `unknown_execution`, `unknown_document_version`, `unknown_question`,
+`unknown_note`, `unknown_orphan`; 409 `answer_delivered` (the author already has the answer),
+`answer_message` (a waiting message that carries an answer: change the answer, not the message),
+`task_closed`, `nobody_to_write_to`, `message_delivered`, `stale_points`, `too_many_notes` (500 in a task);
+422 `invalid_answer`, `invalid_reaction`.
+
 ## Routes (prefix `/api/v1`)
 
 ### Service
@@ -115,8 +121,8 @@ the project of the path, else of the main project: without any (an empty group t
 | POST | `/tasks/{t}/points/review` | `{request, points: [id], comment}` submits the selected points and the global and line comments as one correction request. Returns 204. |
 | GET | `/tasks/{t}/deletion` | what deleting the task would destroy: `{token, needs_confirmation, running, at_risk: [{execution, repo, kind: uncommitted_files\|unmerged_commits\|unreadable, target, count}], pull_requests, files}` |
 | DELETE | `/tasks/{t}?confirm=<token>` | stops its runs, then removes its worktrees, branches, hidden references and folder -> 200 `{resources, leftover}` (`leftover`: what could not be removed). Without the token of the current preview, when `needs_confirmation`: 409 `deletion_unconfirmed`, with the preview in `error.preview`. A deletion cut by a crash resumes at start-up |
-| GET | `/tasks/{t}/documents` | documents of the task, last changed first: `[{name, kind: audit\|plan\|report\|other, title, summary, version, author, updated_by, created_at, updated_at, counts: {total, todo, doing, done, verified, dropped}}]`. An actor (`author`…) is `{by: human, live: false}` or `{by: agent, execution, agent, name?, label?, live}` |
-| GET | `/tasks/{t}/documents/{name}?version=n` | the same, with `text` (Markdown), `shown_version` and `items: [{id, title, severity, status, agent, done_by, log: [{at, by, status?, text?}], updated_at, section}]` (`section`: what the text says about the item, or `null`). With `version`, the title, summary, `updated_by`, `updated_at`, `counts` and `items` are those of the moment that version was published (`version` stays the number of the last one), and `tracking: {counts, items}` says where the items stand today; without it, `tracking` is absent. 404 `unknown_document`, `unknown_document_version` |
+| GET | `/tasks/{t}/documents` | documents of the task, last changed first: `[{name, kind: audit\|plan\|report\|other, title, summary, version, author, updated_by, created_at, updated_at, counts: {total, todo, doing, done, verified, dropped}, open_questions, read_version}]` (`open_questions`: how many wait for an answer; `read_version`: the last version the human read, or `null`). An actor (`author`…) is `{by: human, live: false}` or `{by: agent, execution, agent, name?, label?, live}` |
+| GET | `/tasks/{t}/documents/{name}?version=n` | the same, with `text` (Markdown), `shown_version` and `items: [{id, title, severity, status, agent, done_by, log: [{at, by, status?, text?}], updated_at, section}]` (`section`: what the text says about the item, or `null`) and `questions` (see "Results and questions"). With `version`, the title, summary, `updated_by`, `updated_at`, `counts` and `items` are those of the moment that version was published (`version` stays the number of the last one), and `tracking: {counts, items}` says where the items stand today; without it, `tracking` is absent. 404 `unknown_document`, `unknown_document_version` |
 | PUT | `/tasks/{t}/documents/{name}` | the human writes: `{content, title?, summary?, kind?, based_on?}`; `title` is needed for a new document, `based_on` (the version that was edited) for an existing one, else 409 `document_changed` with `error.current_version`; answers the document |
 | POST | `/tasks/{t}/documents/{name}/items/{item}` | the human decides: `{status, note?}` (`note` needed for `dropped`: 422 `note_required`) -> `{delivered_to, document}`. The note of an item reopened or dropped is sent to the agent in charge |
 | POST | `/tasks/{t}/documents/{name}/items/{item}/comments` | `{text}` -> `{delivered_to, document}`; `delivered_to`: the agent in charge, else the nearest one above it that still works, else the author; `null` when nobody works any more |
@@ -200,6 +206,35 @@ is `null` or absent.
 - `facts`: `[{at, kind, ...}]`, 5 at most, latest first: `tests_passed {count}`, `tests_failed
   {failed}`, `point_done {number, text}`, `document_published {name, title}`, `step_done {text}`.
 
+### Results and questions
+
+Which document is the result of which run is decided here only (`result_for`), never by a client.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/tasks/{t}/result?execution=&version=` | the result of a run (the latest one of the human by default): see below. 404 `unknown_execution`, `unknown_document_version` |
+| GET | `/tasks/{t}/documents/{d}/versions` | every version, last first: `[{version, at, by, kind, title, summary, execution, step, code}]` (`code`: the commit or tree the document speaks of) |
+| POST | `/tasks/{t}/documents/{d}/read` | `{version}`: the human read it. 204; never goes back. 404 `unknown_document_version` |
+| GET | `/tasks/{t}/questions` | the questions of all the documents, open ones first: `[{document, title, ...question}]` |
+| POST | `/tasks/{t}/documents/{d}/questions/{q}/answer` | `{option}` or `{text}`; answers the document. It goes to the author at its next turn, else it is kept until an agent takes it. Until then the same route changes it; after, 409 `answer_delivered`. 404 `unknown_question`, 422 `invalid_answer` |
+| POST | `/tasks/{t}/documents/{d}/reactions` | `{kind: note\|ask\|review\|point, version, quote, text?}`: `quote` 2,000 characters at most, `text` 4,000, needed for `ask`. 201 `{made, can_undo, number?, to?}`; `made`: `{kind: note, id}`, `{kind: message, execution, agent, id}` or `{kind: point, id}` |
+| POST | `/tasks/{t}/reactions/undo` | the `made` of a reaction: removes it while it is unsent. 204; 409 `message_delivered`, `stale_points`; 404 `unknown_note` |
+| GET | `/tasks/{t}/private-notes` | the private notes of the human, last first |
+| DELETE | `/tasks/{t}/private-notes/{id}` | 204; 404 `unknown_note` |
+| GET | `/tasks/{t}/orphans?execution=` | the `.md` files the agents of a run wrote and did not publish |
+| POST | `/tasks/{t}/orphans/publish` | `{path, execution?}`: publishes a copy, the file stays. 201 `{name, version}`; 404 `unknown_orphan` |
+| POST | `/tasks/{t}/orphans/ignore` | `{path, execution?}`: never proposed again. 204; 404 `unknown_orphan` |
+
+- A result: `{target: {task, execution, version}, work: correction|analysis|plan|audit|screen|failure,
+  status, document, said, files, tests, points, questions: {open, answered}, stale, failure, author,
+  read_version, orphans?}`. `document`: `{name, version, last_version, kind, title, summary, at, by,
+  execution, code}` or `null`. `stale`: how many files of code were surely written after the document, `null`
+  without one. `failure`: `{step, reason, checkpoint}`. `orphans` is there once the run is finished.
+- A question: `{id, text, why, options: [{id, label}], recommended, version, asked_at, answer}`;
+  `answer`: `{option, text, by, at, state, to, can_change}` or `null`. `state`: `kept` (no agent to
+  take it), `waiting` (sent, not read yet), `delivered`, `removed` (taken back: answer again).
+- A private note is in no journal: no agent, no concierge and no prompt ever gets it.
+
 ### The visit mark
 
 What happened after `mark` is new, in the app and on the phone alike; in a task of `opened`, only what
@@ -207,7 +242,7 @@ happened after it was opened. Kept in `visit.json`; at the first start the mark 
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/visit` | `{mark, present_at, opened: {task: at}}` |
+| GET | `/visit` | `{mark, present_at, opened: {task: at}, read: {"task/document": version}}` |
 | POST | `/visit/present` | an app or a phone is in view: to send every minute. After 30 minutes without it, the mark first moves to the old `present_at`. Same view |
 | POST | `/visit/seen` | the human saw everything: the mark is now. Same view plus `old_mark` |
 | PUT | `/visit` | `{mark}`: takes an older mark back (undo). One ahead of now becomes now. Same view |
@@ -502,7 +537,8 @@ Text frames, tagged by `type`:
   pushed or merged in one of its places, read `/tasks/{t}/places` again), `sign_in_changed`
   (`GET /harnesses/claude/sign-in` changed), `accounts_changed` (`GET /accounts` changed),
   `visit_changed` (`mark`: the mark or an opened task changed, read `/visit` again; not sent for a
-  presence), `task_glance_changed` (`task`: its files were counted again, read the task again).
+  presence), `private_notes_changed` (`task`: read `/tasks/{t}/private-notes` again; the text is not
+  in the frame), `task_glance_changed` (`task`: its files were counted again, read the task again).
 
 ## Journals
 
