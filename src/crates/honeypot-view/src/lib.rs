@@ -48,6 +48,7 @@ pub mod project_tree;
 pub mod pull_request;
 pub mod quick_open;
 pub mod request_summary;
+pub mod review;
 pub mod review_comments;
 pub mod review_places;
 pub mod review_selection;

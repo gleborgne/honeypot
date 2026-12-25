@@ -22,6 +22,19 @@ pub struct ReviewComment {
 pub struct ReviewComments(Vec<ReviewComment>);
 
 impl ReviewComments {
+    /// The comments the service kept.
+    pub fn from_notes(notes: &[ReviewNote]) -> Self {
+        let comment = |note: &ReviewNote| ReviewComment {
+            anchor: Anchor {
+                path: note.path.clone(),
+                lines: note.lines,
+            },
+            code: note.code.clone(),
+            text: note.text.clone(),
+        };
+        Self(notes.iter().map(comment).collect())
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

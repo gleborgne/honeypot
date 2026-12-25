@@ -100,7 +100,7 @@ pub struct RowLine {
 }
 
 impl RowLine {
-    fn plain(text: &str) -> Self {
+    pub(crate) fn plain(text: &str) -> Self {
         Self {
             text: text.trim().to_owned(),
             ..Self::default()
@@ -136,7 +136,7 @@ pub struct BatchFact {
 }
 
 impl BatchFact {
-    pub(super) fn new(text: String, opens: Option<Opens>) -> Self {
+    pub(crate) fn new(text: String, opens: Option<Opens>) -> Self {
         Self {
             text,
             opens,
@@ -144,7 +144,7 @@ impl BatchFact {
         }
     }
 
-    pub(super) fn tests(text: String, passed: bool) -> Self {
+    pub(crate) fn tests(text: String, passed: bool) -> Self {
         Self {
             passed: Some(passed),
             ..Self::new(text, None)
@@ -248,7 +248,8 @@ fn card(page: &Page<'_>, entry: &BatchEntry, asked: &[Asked], latest: bool) -> B
     };
     let when = at_words(entry.ended_at, page.now());
     let writing = page.logbook.writing.contains(&entry.batch);
-    let facts = facts(page, entry);
+    let title = |name: &str| page.document(name).map(|d| d.title.clone());
+    let facts = batch_facts(entry, title);
     BatchCard {
         batch: entry.batch.clone(),
         number: entry.number,
@@ -365,7 +366,7 @@ fn folded(page: &Page<'_>, entry: &BatchEntry, facts: &[BatchFact]) -> Option<Fo
     facts.first().map(|fact| plain(full_stop(&fact.text)))
 }
 
-fn row(part: Part, key: &str, lines: Vec<RowLine>) -> Option<CardRow> {
+pub(crate) fn row(part: Part, key: &str, lines: Vec<RowLine>) -> Option<CardRow> {
     let lines: Vec<RowLine> = lines.into_iter().filter(|l| !l.text.is_empty()).collect();
     (!lines.is_empty()).then(|| CardRow {
         part,
@@ -439,7 +440,11 @@ fn rows(page: &Page<'_>, entry: &BatchEntry, asked: &[Asked], latest: bool) -> V
     .collect()
 }
 
-fn facts(page: &Page<'_>, entry: &BatchEntry) -> Vec<BatchFact> {
+/// `title`: the title of a document of the task, by its name.
+pub(crate) fn batch_facts(
+    entry: &BatchEntry,
+    title: impl Fn(&str) -> Option<String>,
+) -> Vec<BatchFact> {
     let known = &entry.facts;
     let files = known.files.filter(|f| f.count > 0).map(|files| {
         let key = match files.exact {
@@ -483,7 +488,8 @@ fn facts(page: &Page<'_>, entry: &BatchEntry) -> Vec<BatchFact> {
     });
     let items = known.items.iter().filter(|items| items.count > 0);
     let items = items.map(|items| {
-        let title = page.document(&items.document).map(|d| d.title.trim());
+        let title = title(&items.document);
+        let title = title.as_deref().map(str::trim);
         let title = title.filter(|t| !t.is_empty()).unwrap_or(&items.document);
         let count = trn("ui.logbook.fact.items", items.count);
         BatchFact::new(

@@ -1,0 +1,181 @@
+//! The three choices, the decision that leaves, and the sentence after it, against the demo.
+
+use super::*;
+use honeypot_client::Decided;
+use honeypot_core::OpenChoice;
+
+fn ask(shown: &Shown) -> [OpenPointsPanel; 2] {
+    shown.both(|review| match approve(review) {
+        Approval::Ask(panel) => panel,
+        Approval::Send(decision) => panic!("{decision:?}"),
+    })
+}
+
+fn choices(panel: &OpenPointsPanel) -> Vec<(OpenChoice, &str, &str)> {
+    let choices = panel.choices.iter();
+    choices
+        .map(|c| (c.choice, c.label.as_str(), c.detail.as_str()))
+        .collect()
+}
+
+fn decide(shown: &Shown, choice: Option<OpenChoice>) -> Decided {
+    let decision = shown.review().decision(choice);
+    let decided = shown.client.approve_review(&shown.request, &decision);
+    decided.unwrap()
+}
+
+#[test]
+fn one_open_point_asks_for_one_of_three_choices() {
+    let shown = Shown::new(MockGuide::Approve);
+    let [fr, en] = ask(&shown);
+    assert_eq!(fr.title, "Le point 16 est à reprendre");
+    assert_eq!(en.title, "Point 16 is to resume");
+    assert_eq!(
+        choices(&fr),
+        [
+            (
+                OpenChoice::SendBack,
+                "Le renvoyer à Dev",
+                "La tâche continue, avec ce seul point"
+            ),
+            (
+                OpenChoice::NewTask,
+                "En faire une tâche de suite",
+                "Approuve celle-ci et garde le point à part"
+            ),
+            (
+                OpenChoice::Accept,
+                "Approuver quand même",
+                "Le point est écarté, avec ce choix écrit"
+            ),
+        ]
+    );
+    assert_eq!(en.choices[0].label, "Send it back to Dev");
+    assert_eq!(
+        (fr.back.as_str(), fr.note),
+        ("Revenir à la relecture", None)
+    );
+}
+
+#[test]
+fn several_open_points_take_one_choice_together() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.narrow = true;
+    let [fr, en] = ask(&shown);
+    assert_eq!(fr.title, "Les points 15 et 17 sont ouverts");
+    assert_eq!(en.title, "Points 15 and 17 are open");
+    assert_eq!(fr.choices[0].label, "Les renvoyer à Dev");
+    assert_eq!(en.choices[0].label, "Send them back to Dev");
+    // Approving is not only about them.
+    assert_eq!(
+        fr.note.as_deref(),
+        Some("Approuver accepte aussi les 3 demandes que tu n'as pas vues.")
+    );
+    assert_eq!(fr.back, "Fermer");
+}
+
+#[test]
+fn a_request_to_do_again_is_an_open_point_at_once() {
+    let mut shown = Shown::new(MockGuide::Approve);
+    shown.writing.type_note(12, "non");
+    let _ = shown.writing.redo(12, None);
+    assert_eq!(ask(&shown)[0].title, "Les points 12 et 16 sont ouverts");
+    shown.writing.look_again(12);
+    assert_eq!(ask(&shown)[0].title, "Le point 16 est à reprendre");
+}
+
+#[test]
+fn without_open_points_the_approval_leaves_at_once() {
+    let mut shown = Shown::new(MockGuide::WithoutPoints);
+    shown.code = Some(ReviewCode {
+        revision: Some("abc".into()),
+        ..ReviewCode::default()
+    });
+    shown.documents.insert("plan".into(), 2);
+    let Approval::Send(decision) = approve(&shown.review()) else {
+        panic!("no point is open");
+    };
+    assert_eq!(decision.words.seen.as_deref(), Some("abc"));
+    assert_eq!(decision.words.message, None);
+    assert_eq!(decision.documents["plan"], 2);
+    assert_eq!((decision.open, decision.draft), (None, Some(0)));
+    let decided = shown.client.approve_review(&shown.request, &decision);
+    let after = shown.both(|review| after_approval(review, decided.as_ref().unwrap()).text);
+    assert_eq!(after, ["C'est approuvé.", "It is approved."]);
+}
+
+#[test]
+fn each_choice_says_what_it_did() {
+    let shown = Shown::new(MockGuide::Approve);
+    let decided = decide(&shown, Some(OpenChoice::NewTask));
+    let [fr, en] = shown.both(|review| after_approval(review, &decided));
+    assert_eq!(
+        fr.text,
+        "C'est approuvé. Le point 16 part dans une tâche de suite."
+    );
+    assert_eq!(
+        en.text,
+        "It is approved. Point 16 goes to a follow-up task."
+    );
+    assert_eq!(fr.opens.unwrap().0, "Ouvrir la tâche de suite");
+    let late = Decided {
+        follow_up: None,
+        ..decided
+    };
+    let [fr, _] = shown.both(|review| after_approval(review, &late));
+    assert!(fr.text.contains("n'est pas encore créée"), "{}", fr.text);
+    assert_eq!(fr.opens, None);
+
+    let shown = Shown::new(MockGuide::Approve);
+    let decided = decide(&shown, Some(OpenChoice::Accept));
+    let [fr, _] = shown.both(|review| after_approval(review, &decided));
+    assert_eq!(fr.text, "C'est approuvé. Le point 16 est écarté.");
+
+    let shown = Shown::new(MockGuide::Approve);
+    let decided = decide(&shown, Some(OpenChoice::SendBack));
+    let [fr, en] = shown.both(|review| after_approval(review, &decided));
+    assert_eq!(fr.text, "Le point 16 repart chez Dev. La tâche continue.");
+    assert_eq!(en.text, "Point 16 goes back to Dev. The task goes on.");
+    assert!(fr.goes_on);
+}
+
+#[test]
+fn an_approval_says_what_nobody_looked_at() {
+    let shown = Shown::new(MockGuide::First);
+    let decided = decide(&shown, Some(OpenChoice::Accept));
+    let [fr, en] = shown.both(|review| after_approval(review, &decided).text);
+    assert_eq!(
+        fr,
+        "C'est approuvé, avec 3 demandes que tu n'as pas vues. Les points 15 et 17 sont écartés."
+    );
+    assert_eq!(
+        en,
+        "It is approved, with 3 requests you did not look at. Points 15 and 17 are dropped."
+    );
+}
+
+#[test]
+fn the_corrections_leave_with_what_the_panel_showed() {
+    let mut shown = Shown::new(MockGuide::Corrections);
+    shown.redo(14, "il reste ouvert");
+    let decision = shown.review().decision(None);
+    assert_eq!(decision.words.comments.len(), 3);
+    assert_eq!(decision.draft, Some(4));
+    let sent = (shown.client).ask_corrections(&shown.task, &shown.request, None, &decision);
+    sent.unwrap();
+    let [fr, en] = shown.both(|review| after_corrections(review).text);
+    assert_eq!(
+        fr,
+        "Tes corrections sont parties, avec 4 points. La tâche continue."
+    );
+    assert_eq!(
+        en,
+        "Your changes are sent, with 4 points. The task goes on."
+    );
+    shown.writing.sent();
+    assert!(shown.writing.message.is_empty() && shown.writing.comments.is_empty());
+    // The empty draft of the service is the one it expects.
+    assert_eq!(shown.writing.to_save(), None);
+    let draft = shown.client.review_draft(&shown.task).unwrap();
+    assert_eq!(draft.revision, shown.writing.revision());
+}

@@ -1,0 +1,128 @@
+//! What two devices write in the same review.
+
+use super::*;
+use honeypot_client::points::DraftSaved;
+use honeypot_core::ReviewDraft;
+
+fn save(shown: &mut Shown) {
+    let draft = shown.writing.to_save().expect("something to save");
+    let saved = shown.client.save_review_draft(&shown.task, &draft);
+    shown.writing.saved(saved.unwrap());
+}
+
+/// Another device writes.
+fn elsewhere(shown: &Shown, message: &str) -> ReviewDraft {
+    let mut draft = shown.client.review_draft(&shown.task).unwrap();
+    draft.message = message.into();
+    match shown.client.save_review_draft(&shown.task, &draft).unwrap() {
+        DraftSaved::Saved(draft) => draft,
+        DraftSaved::Changed(draft) => panic!("{draft:?}"),
+    }
+}
+
+#[test]
+fn the_message_and_the_comments_come_back() {
+    let mut shown = Shown::new(MockGuide::Corrections);
+    assert_eq!(shown.writing.comments.len(), 3);
+    assert_eq!(shown.writing.to_save(), None);
+    shown.writing.message = "Autre chose".into();
+    save(&mut shown);
+    assert_eq!(shown.writing.to_save(), None);
+    let draft = shown.client.review_draft(&shown.task).unwrap();
+    let again = Writing::open(&shown.guide, draft);
+    assert_eq!(again.message, "Autre chose");
+    assert_eq!(again.comments, shown.writing.comments);
+}
+
+#[test]
+fn what_another_device_wrote_is_taken_when_nothing_was_written_here() {
+    let mut shown = Shown::new(MockGuide::First);
+    let other = elsewhere(&shown, "du téléphone");
+    shown.writing.read(other);
+    assert_eq!(shown.writing.message, "du téléphone");
+    assert_eq!(shown.writing.conflict(), None);
+}
+
+#[test]
+fn two_versions_wait_for_the_human() {
+    let conflict = || {
+        let mut shown = Shown::new(MockGuide::First);
+        elsewhere(&shown, "du téléphone");
+        shown.writing.message = "du PC".into();
+        save(&mut shown);
+        assert_eq!(shown.writing.message, "du PC", "nothing is lost");
+        assert_eq!(shown.writing.to_save(), None);
+        shown
+    };
+    let mut shown = conflict();
+    let [fr, en] = shown.both(|review| review.writing.conflict().unwrap());
+    assert_eq!(fr.text, "Ta relecture a changé sur un autre appareil.");
+    assert_eq!(en.keep, "Keep this one");
+    shown.writing.take_other();
+    assert_eq!(shown.writing.message, "du téléphone");
+    assert_eq!(shown.writing.to_save(), None);
+
+    let mut shown = conflict();
+    shown.writing.keep_mine();
+    save(&mut shown);
+    assert_eq!(shown.writing.conflict(), None);
+    let kept = shown.client.review_draft(&shown.task).unwrap();
+    assert_eq!(kept.message, "du PC");
+}
+
+#[test]
+fn an_answer_refused_for_the_draft_still_lets_the_human_keep_theirs() {
+    let mut shown = Shown::new(MockGuide::Corrections);
+    let mine = shown.writing.message.clone();
+    elsewhere(&shown, "du téléphone");
+    let decision = shown.review().decision(None);
+    let sent = (shown.client).ask_corrections(&shown.task, &shown.request, None, &decision);
+    shown.writing.refused(&sent.unwrap_err());
+    // Nothing was written here, and the other version does not take the place of what was sent.
+    let draft = shown.client.review_draft(&shown.task).unwrap();
+    shown.writing.read(draft);
+    assert_eq!(shown.writing.message, mine);
+    assert!(shown.writing.conflict().is_some());
+    shown.writing.keep_mine();
+    let decision = shown.review().decision(None);
+    let sent = (shown.client).ask_corrections(&shown.task, &shown.request, None, &decision);
+    sent.unwrap();
+}
+
+#[test]
+fn a_refused_note_goes_back_in_its_form() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.writing.type_note(12, "à refaire vite");
+    let _ = shown.writing.redo(12, None);
+    assert!(shown.writing.is_judging());
+    shown.writing.judgement_refused(12);
+    assert_eq!(shown.writing.note(12), Some("à refaire vite"));
+    let review = shown.review();
+    let request = review.request(12).unwrap();
+    assert_eq!(review.state(request), RequestState::ToCheck);
+}
+
+#[test]
+fn an_opinion_on_its_way_survives_a_read_of_the_review() {
+    let mut shown = Shown::new(MockGuide::First);
+    let _ = shown.writing.good(12, None);
+    shown.read_again();
+    let review = shown.review();
+    let request = review.request(12).unwrap();
+    assert_eq!(review.state(request), RequestState::Good);
+}
+
+#[test]
+fn another_review_starts_from_its_own_requests() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.select(16);
+    shown.writing.panel = Some(Panel::Corrections);
+    shown.writing.message = "gardé".into();
+    let again = Shown::new(MockGuide::Again);
+    let mut guide = again.guide.clone();
+    guide.request = Some("req-next".into());
+    shown.writing.settle(&guide);
+    assert_eq!(shown.writing.selected, Some(Selected::Request(14)));
+    assert_eq!(shown.writing.panel, None);
+    assert_eq!(shown.writing.message, "gardé");
+}
