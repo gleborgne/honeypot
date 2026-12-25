@@ -11,7 +11,8 @@
 //!   harness limits).
 //! - [`MachineIdentity`]: the id and the name of this machine.
 //! - [`VisitStore`]: until when the human saw what the tasks did.
-//! - [`private_notes`], [`ignored_files`]: what the human keeps beside the journal of a task.
+//! - [`private_notes`], [`private_points`], [`review_draft`], [`ignored_files`]: what the human
+//!   keeps beside the journal of a task.
 //! - [`AccountBook`]: the accounts added to a harness, without their sign-in.
 //!
 //! No database: a single process writes (the service).
@@ -23,6 +24,7 @@ mod json_file;
 mod layout;
 mod machine;
 mod migrate;
+mod private_drafts;
 mod private_notes;
 mod settings;
 mod snapshot;
@@ -35,6 +37,9 @@ pub use json_file::{read_json, write_json};
 pub use layout::{DataLayout, TaskLayout};
 pub use machine::MachineIdentity;
 pub use migrate::{MigrationReport, migrate_to_task_folders};
+pub use private_drafts::{
+    DraftWrite, private_points, review_draft, write_private_points, write_review_draft,
+};
 pub use private_notes::{add_private_note, private_notes, remove_private_note};
 pub use settings::{
     ConciergeSettings, HarnessLimits, LANGUAGES, MAX_CONCIERGE_WAKE_MINUTES,

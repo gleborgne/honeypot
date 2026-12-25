@@ -266,6 +266,7 @@ impl ChatCtx {
             by: Actor::Human,
             delivery,
             hold,
+            tracked: false,
         };
         self.inbox.push(sent, || self.append(event))?;
         Ok(SentMessage {

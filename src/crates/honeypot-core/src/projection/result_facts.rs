@@ -10,7 +10,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::TestResult;
-use super::task_glance::{newest_tests, points, written};
+use super::task_glance::{count_points, live_in, newest_tests, written};
 use super::{ExecutionState, FileCount, PointCount, RunGlance, Said, TaskRecord, TaskState};
 use crate::document::VersionRecord;
 use crate::orphans::is_markdown;
@@ -267,7 +267,9 @@ impl ResultFacts {
                 .cloned(),
             tests: newest_tests(glances.iter().copied()),
             files,
-            points: record.map(|r| points(&r.points)).unwrap_or_default(),
+            points: record
+                .map(|r| count_points(&r.points, |id| live_in(runs.iter().map(|r| &r.glance), id)))
+                .unwrap_or_default(),
             questions: questions(&state.documents, &family, target.execution.is_none()),
             stale: document
                 .as_ref()

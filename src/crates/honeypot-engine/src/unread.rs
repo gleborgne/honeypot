@@ -90,6 +90,7 @@ impl Sent {
                 by: m.by.clone(),
                 delivery: MessageDelivery::NextTurn,
                 hold: false,
+                tracked: false,
             })
             .collect()
     }

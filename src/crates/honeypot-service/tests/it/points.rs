@@ -26,7 +26,7 @@ steps:
 
 /// The service dies, and the journal loses everything from the first event `from` accepts: what
 /// is on disk when the power goes between two lines.
-fn cut(journal: &Path, from: impl Fn(&Value) -> bool) {
+pub fn cut(journal: &Path, from: impl Fn(&Value) -> bool) {
     let text = std::fs::read_to_string(journal).unwrap();
     let mut kept = String::new();
     let mut found = false;
@@ -43,7 +43,7 @@ fn cut(journal: &Path, from: impl Fn(&Value) -> bool) {
 }
 
 /// The line that says the points went out.
-fn is_sent(event: &Value) -> bool {
+pub fn is_sent(event: &Value) -> bool {
     event["type"] == "points_submitted" && event["ids"].as_array().is_some_and(|i| !i.is_empty())
 }
 
@@ -51,17 +51,17 @@ fn is_run(event: &Value) -> bool {
     event["type"] == "execution_created"
 }
 
-async fn add(service: &Running, task: &str, text: &str, replaces: Option<u64>) {
+pub async fn add(service: &Running, task: &str, text: &str, replaces: Option<u64>) {
     let body = json!({ "text": text, "review": false, "replaces": replaces });
     service.post(&format!("/tasks/{task}/points"), body).await;
 }
 
-async fn points(service: &Running, task: &str) -> Vec<Value> {
+pub async fn points(service: &Running, task: &str) -> Vec<Value> {
     let view = service.get(&format!("/tasks/{task}")).await;
     view["points"].as_array().unwrap().clone()
 }
 
-fn id(point: &Value) -> u64 {
+pub fn id(point: &Value) -> u64 {
     point["id"].as_u64().unwrap()
 }
 
@@ -97,10 +97,10 @@ async fn sent_once(service: &Running, task: &str, first: u64, run: &str) {
     let now = points(service, task).await;
     assert_eq!(now[0]["submitted"], run, "{now:?}");
     assert_eq!(now[1]["submitted"], Value::Null, "{now:?}");
+    assert_eq!(id(&now[0]), first);
+    assert_eq!(now[0]["rounds"].as_array().unwrap().len(), 1, "{now:?}");
+    assert_eq!(now[0]["promised"], Value::Null, "{now:?}");
     assert_eq!(runs(service, task).await, [run]);
-    let (status, error) = launch(service, task, &[first]).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{error}");
-    assert_eq!(error["error"]["code"], "stale_points");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -236,12 +236,12 @@ async fn a_stop_after_a_review_answer_does_not_send_the_points_twice() {
     cut(&env.task_folder(&task).events(), is_sent);
 
     let service = env.start();
-    assert_eq!(points(&service, &task).await[0]["submitted"], run.as_str());
-    let request = service.wait_for_inbox().await["request"].clone();
-    let body = json!({ "request": request, "points": [point], "comment": "" });
-    let path = format!("/tasks/{task}/points/review");
-    let (status, error) = service.call(Method::POST, &path, Some(body)).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    let now = points(&service, &task).await;
+    assert_eq!((id(&now[0]), &now[0]["submitted"]), (point, &json!(run)));
+    assert_eq!(now[0]["rounds"].as_array().unwrap().len(), 1, "{now:?}");
+    // Its agent is gone without an answer: only the human sends it again.
+    assert_eq!(now[0]["state"], "to_resume", "{now:?}");
+    service.wait_for_inbox().await;
     assert_eq!(answers(&env, &run), 1);
     service.shutdown();
 }
@@ -298,6 +298,13 @@ async fn any_id_of_an_edited_point_reaches_it() {
 
     let (status, error) = launch(&s.service, &s.task, &[first, second]).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+
+    // It is not the business of an agent that was not given it.
+    let one = json!({ "name": "task-points", "item": first.to_string() });
+    lead.refused("read_document", one).await;
+    let path = format!("/tasks/{}/points/send", s.task);
+    s.service.post(&path, json!({ "ids": [second] })).await;
+    wait_for("the point", || async { lead.prompts().get(1).cloned() }).await;
 
     // An agent that knows it by either id.
     for known in [first, second] {

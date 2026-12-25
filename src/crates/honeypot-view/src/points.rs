@@ -89,7 +89,7 @@ mod tests {
         // One is being handled: a launch would do it twice.
         assert_eq!(pending(task), 1);
         assert_eq!(selected(task, &Default::default()), [task.points[3].id]);
-        let keys: Vec<_> = task.points.iter().map(state_key).collect();
+        let keys: Vec<_> = task.points.iter().map(|p| state_key(p)).collect();
         assert_eq!(keys[2..], ["ui.thread.item.doing", "ui.thread.item.todo"]);
         assert!(note(&task.points[0]).is_some() && note(&task.points[3]).is_none());
     }

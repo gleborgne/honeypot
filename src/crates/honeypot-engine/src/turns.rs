@@ -292,6 +292,7 @@ mod tests {
             by: Actor::Human,
             delivery: MessageDelivery::Immediate,
             hold: false,
+            tracked: false,
         }
     }
 

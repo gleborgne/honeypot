@@ -40,6 +40,13 @@ Results and documents add: 404 `unknown_execution`, `unknown_document_version`, 
 `task_closed`, `nobody_to_write_to`, `message_delivered`, `stale_points`, `too_many_notes` (500 in a task);
 422 `invalid_answer`, `invalid_reaction`.
 
+Points and private drafts add: 404 `unknown_point`, `unknown_private_point`; 409 `point_received` (an agent
+already read it: drop it, or write another one), `stale_points` (it is not where the caller thinks any
+more), `nobody_at_work`, `nothing_to_restore`, `nothing_to_judge`, `task_closed`, `review_stops`,
+`draft_changed` (with the draft as it is now in `error.draft`), `too_many_points` (500 private points in
+a task); 422 `empty_point`, `invalid_points` (none, one named twice, or an unknown one), `invalid_place`,
+`draft_too_long` (20,000 characters a text, 500 comments).
+
 ## Routes (prefix `/api/v1`)
 
 ### Service
@@ -120,8 +127,7 @@ the project of the path, else of the main project: without any (an empty group t
 | POST | `/tasks` | `{projects?: [id], groups?: [id], title, description?, success_criteria?, ticket_url?}` -> 201 task view |
 | GET / PATCH | `/tasks/{t}` | as `/projects/{p}/tasks/{t}` |
 | PUT | `/tasks/{t}/projects` | `{projects: [id], groups?: [id]}` replaces the linked projects, main one first, and the linked groups -> task view |
-| POST | `/tasks/{t}/points` | `{text, review, replaces?}` saves one human addition on an open task. `replaces` names a pending point by any of its IDs: it gets the new text and keeps its first ID. Returns 201. |
-| POST | `/tasks/{t}/points/review` | `{request, points: [id], comment}` submits the selected points and the global and line comments as one correction request. Returns 204. |
+| | `/tasks/{t}/points…`, `/private-points…`, `/review-draft` | see "Human points" and "Private drafts" |
 | GET | `/tasks/{t}/deletion` | what deleting the task would destroy: `{token, needs_confirmation, running, at_risk: [{execution, repo, kind: uncommitted_files\|unmerged_commits\|unreadable, target, count}], pull_requests, files}` |
 | DELETE | `/tasks/{t}?confirm=<token>` | stops its runs, then removes its worktrees, branches, hidden references and folder -> 200 `{resources, leftover}` (`leftover`: what could not be removed). Without the token of the current preview, when `needs_confirmation`: 409 `deletion_unconfirmed`, with the preview in `error.preview`. A deletion cut by a crash resumes at start-up |
 | GET | `/tasks/{t}/documents` | documents of the task, last changed first: `[{name, kind: audit\|plan\|report\|other, title, summary, version, author, updated_by, created_at, updated_at, counts: {total, todo, doing, done, verified, dropped}, open_questions, read_version}]` (`open_questions`: how many wait for an answer; `read_version`: the last version the human read, or `null`). An actor (`author`…) is `{by: human, live: false}` or `{by: agent, execution, agent, name?, label?, live}` |
@@ -200,8 +206,10 @@ is `null` or absent.
 - `plans`: `[{kind: plan|audit|report|agent|recipe, owner, owner_label, done, doing, total, added,
   current}]`, the measure of the task first; never added up. `owner`: the document, the agent or the
   recipe.
-- `points`: `{todo, doing, to_check, closed, next: [{id, number, text}]}`. `number` is the place of the
-  point among all those of the task, from 1; three at most in `next`.
+- `points`: `{todo, doing, to_check, closed, next: [{id, number, text}]}`. `number` is the one of
+  the point for life; three at most in `next`. `todo` counts those no agent works on
+  (`available`, `sent`, `to_resume`), `doing` and `to_check` the states of that name, `closed` the good and the
+  dropped ones. Private points count nowhere.
 - `files`: `{count, exact, at}`. `exact: true`: counted with Git, in the background, 2 s after the last
   action. `false`: what the agents said they wrote, so "at least".
 - `agents`: `[{execution, id, label, status, wait, wait_for, action, since}]`, 8 at most;
@@ -280,11 +288,60 @@ happened after it was opened. Kept in `visit.json`; at the first start the mark 
 
 ### Human points
 
-Each task view includes `points` with `id`, `created_at`, Markdown `text`, `review` and `submitted` (execution ID or null). The ID is the sequence of the addition in the task journal. Editing keeps this ID; the sequence of each edit becomes another name of the point, listed in `item.aliases`, and every route accepts any of them. Saving points leaves the original request, task status and active runs unchanged.
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/tasks/{t}/points` | the points, in the order of the human: `[point]`, the same as `points` of the task view |
+| POST | `/tasks/{t}/points` | `{text, review?, place?, replaces?}` -> 201 point. `review`: it is meant for the next review. `replaces`: the same as `PATCH`, for older clients |
+| PATCH | `/tasks/{t}/points/{id}` | `{text, review?, place?}` -> point, until an agent read it: a message on its way then carries the new text. After: 409 `point_received` |
+| DELETE | `/tasks/{t}/points/{id}` | 204: as if it was never asked, until an agent read it. After: 409 `point_received`, drop it instead |
+| POST | `/tasks/{t}/points/{id}/take-back` | 204: a `sent` point leaves its message and is `available` again |
+| POST | `/tasks/{t}/points/{id}/drop` | `{reason?}` -> 204, whoever has it. An agent at work on it is told to stop |
+| POST | `/tasks/{t}/points/{id}/restore` | undoes the last deletion, drop or opinion -> point |
+| POST | `/tasks/{t}/points/{id}/judge` | `{good, note?, seen?}` -> point, once an agent answered. `good: false` puts it back to `to_resume` with the note; no agent starts. `seen`: the version of the work the human had before them |
+| PUT | `/tasks/{t}/points/order` | `{ids}` -> 204: these first, the others after them as they were |
+| PUT | `/tasks/{t}/points/promise` | `{ids, to: next_batch\|review\|null}` -> 204: they leave by themselves with the next launch or message (`next_batch`) or with the next correction request (`review`); `null` cancels |
+| GET | `/tasks/{t}/points/route` | who would get points sent now: `{to: {execution, agent, label}, when: now\|end_of_turn}`, or `null` when nobody works |
+| POST | `/tasks/{t}/points/send` | `{ids, to?: {execution, agent}}` -> the same view. Without `to`, the agent in charge. 409 `nobody_at_work`: launch instead |
+| POST | `/tasks/{t}/points/to-task` | `{ids, title?}` -> 201 `{task}`: a new task on the same projects gets them, with their place; here they are dropped with `moved_to` |
+| POST | `/tasks/{t}/points/review` | `{request, points: [id], comment}` submits the selected points, those promised to the review, and the global and line comments as one correction request. 204 |
 
-The optional `points` array on an execution start selects pending IDs for that run only. A review submission targets the named pending request. If rejecting would cancel the run, the service returns `review_stops` and leaves the decision open. Both operations check the selected revisions under the task lock. A selection with a point that was sent or handled meanwhile, or named twice, returns `stale_points`. The service journals what it is about to send before it acts: after a stop in between, it looks for the run or the answer at start, marks the points sent when it finds it, and gives them back otherwise. It never sends them again by itself. A submitted point remains readable.
+A point: `{id, number, created_at, text, review, submitted, item, state, place?, promised?, rounds?,
+moved_to?, undo?}`. `id` is the sequence of the addition in the task journal; the sequence of each edit
+is another name of it, listed in `item.aliases`, and every route accepts any of them. `number` is the one
+the human reads: it never changes and is never given again. Saving points changes neither the original
+request, the status of the task nor its runs.
+
+- `state`, worked out by the service, the same word for every screen: `available`, `sent` (HoneyPot has
+  it, no agent read it), `doing`, `to_check` (an agent answered), `to_resume` (the human wants it done
+  again, or its agent stopped without an answer), `good`, `dropped`. A client groups and counts with it,
+  never with the fields below. A service older than this one sends none.
+- `rounds`: `[{execution, agent, message, sent_at, received_at, worker, started_at, answer, opinion}]`, one
+  for each time it was given to an agent. A new round never changes the answer of an earlier one.
+- `place`: where it was written, tagged by `kind`: `code {repo?, path, revision?, side: old|new, lines:
+  {start, end}, excerpt}`, `message {entry, excerpt}`, `document {name, version, section?, excerpt}`,
+  `terminal {excerpt}`. The agent reads it before the text.
+- The general routes of the documents do not know the document `task-points` (404): these routes are the
+  only ones by which the human changes a point.
+
+The optional `points` array on an execution start selects pending IDs for that run only; those promised to the next batch leave with it. A review submission targets the named pending request. If rejecting would cancel the run, the service returns `review_stops` and leaves the decision open. Both operations check the selected revisions under the task lock. A selection with a point that was sent or handled meanwhile, or named twice, returns `stale_points`. The service journals what it is about to send before it acts: after a stop in between, it looks for the run or the answer at start, marks the points sent when it finds it, and gives them back otherwise. It never sends them again by itself. A submitted point remains readable.
 
 Images use task attachments. Names beginning with `hp-point-` are reserved for these captures. Only runs whose instructions or feedback reference a capture receive it.
+
+### Private drafts
+
+What the human writes for themselves, in `private/` of the folder of the task. It is in no journal, no
+count, no prompt, no tool of an agent, no search, and not in the task view. Deleting the task deletes it.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/tasks/{t}/private-points` | `[{id, at, text, place?}]` |
+| POST | `/tasks/{t}/private-points` | `{text, place?}` -> 201, the private point |
+| PUT | `/tasks/{t}/private-points/{id}` | `{text, place?}` -> the private point |
+| DELETE | `/tasks/{t}/private-points/{id}` | 204 |
+| POST | `/tasks/{t}/private-points/{id}/share` | `{review?}` -> 201 point: it becomes a point of the task, with a number, and leaves the private ones |
+| GET | `/tasks/{t}/review-draft` | `{revision, at?, request?, message, comments}`: the correction request being written; revision 0 when there is none |
+| PUT | `/tasks/{t}/review-draft` | the draft, with the `revision` it was read at -> the draft with its new one. 409 `draft_changed` when another screen saved meanwhile |
+| DELETE | `/tasks/{t}/review-draft?revision=` | empties it, with the same check -> the empty draft |
 
 ### Places of a task
 A place is one directory where the task works: the repository of a linked project, or a repository
@@ -579,7 +636,8 @@ Text frames, tagged by `type`:
   (`GET /harnesses/claude/sign-in` changed), `accounts_changed` (`GET /accounts` changed),
   `visit_changed` (`mark`: the mark or an opened task changed, read `/visit` again; not sent for a
   presence), `private_notes_changed` (`task`: read `/tasks/{t}/private-notes` again; the text is not
-  in the frame), `task_glance_changed` (`task`: its files were counted again, read the task again).
+  in the frame), `private_drafts_changed` (`task`: its private points or its review draft changed, read
+  them again; no text either), `task_glance_changed` (`task`: its files were counted again, read the task again).
 
 ## Journals
 
