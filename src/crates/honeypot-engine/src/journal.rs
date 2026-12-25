@@ -72,6 +72,11 @@ impl Writer {
         &mut self,
         event: ExecutionEvent,
     ) -> Result<EventEnvelope<ExecutionEvent>, StoreError> {
+        // The last write failed, and left a part of its line or all of it.
+        if self.log.is_stale() {
+            let path = self.log.path().to_path_buf();
+            *self = Self::open(&path)?;
+        }
         let envelope = self.log.append(event)?;
         self.state.apply(&envelope);
         Ok(envelope)
@@ -166,6 +171,42 @@ mod tests {
         log.append(running()).unwrap();
         assert_eq!(open().append(running()).unwrap().seq, 3);
         assert_eq!(left_behind.append(running()).unwrap().seq, 4);
+    }
+
+    /// A disk that is full, or a file that cannot be flushed: the writer never heard that part of
+    /// its line, or all of it, is in the file. The next event neither goes on that line nor takes
+    /// its number.
+    #[test]
+    fn a_write_that_failed_does_not_spoil_the_next_one() {
+        use std::io::Write as _;
+
+        let running = || status(ExecutionStatus::Running);
+        for whole in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("events.jsonl");
+            let run = Journal::open(&path, "x1".into(), broadcast::channel(8).0).unwrap();
+            run.append(running()).unwrap();
+            let mut line = serde_json::to_vec(&EventEnvelope {
+                v: <ExecutionEvent as honeypot_core::EventPayload>::SCHEMA_VERSION,
+                seq: 2,
+                ts: jiff::Timestamp::UNIX_EPOCH,
+                event: running(),
+            })
+            .unwrap();
+            match whole {
+                true => line.push(b'\n'),
+                false => line.truncate(20),
+            }
+            let mut file = std::fs::OpenOptions::new().append(true).open(&path);
+            file.as_mut().unwrap().write_all(&line).unwrap();
+
+            run.append(status(ExecutionStatus::Cancelled)).unwrap();
+            let written = honeypot_store::read_from::<ExecutionEvent>(&path, 1).unwrap();
+            let seqs: Vec<u64> = written.iter().map(|e| e.seq).collect();
+            assert_eq!(seqs, if whole { vec![1, 2, 3] } else { vec![1, 2] });
+            assert_eq!(run.state(), ExecutionState::replay(&written));
+            assert!(run.with_state(|state| state.is_finished()));
+        }
     }
 
     #[test]

@@ -88,11 +88,7 @@ impl Engine {
             folder,
         ));
         lock(&self.services.executions).insert(id.clone(), Arc::clone(&ctx));
-        ctx.append(ExecutionEvent::WorkspacePrepared {
-            mode: workspace.mode,
-            repos: workspace.repos,
-        })?;
-        ctx.set_status(ExecutionStatus::Running, None)?;
+        ctx.begin(workspace.mode, workspace.repos)?;
         let driver = Arc::clone(&ctx);
         let join = tokio::spawn(async move { super::flow::drive(driver).await });
         *lock(&ctx.abort) = Some(join.abort_handle());

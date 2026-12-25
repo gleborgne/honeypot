@@ -21,6 +21,7 @@ mod error;
 mod files;
 mod online;
 mod snapshots;
+mod stops;
 mod versions;
 mod work_state;
 
@@ -36,6 +37,7 @@ pub use changes::{CommitsSince, PathChange};
 use cmd::Git;
 pub use error::{GitError, Result};
 pub use online::{Asked, Branch, LocalCopy, Online, Tip};
+pub use stops::Stages;
 pub use versions::{Keep, has_marks};
 pub use work_state::{Change, ChangedPath, OwnCommit, WorkState};
 

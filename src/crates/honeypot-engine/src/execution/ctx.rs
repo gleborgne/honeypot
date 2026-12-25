@@ -198,6 +198,8 @@ pub(crate) struct ExecutionCtx {
     /// Held while the agent tree changes shape (see `team`).
     pub spawn_lock: Mutex<()>,
     pub abort: Mutex<Option<AbortHandle>>,
+    /// Held while somebody cancels the run.
+    pub cancelling: tokio::sync::Mutex<()>,
     /// True once the final status is in the journal.
     pub done: watch::Sender<bool>,
     /// Who keeps the run in memory: its driver, the agents the human talks to.
@@ -251,6 +253,7 @@ impl ExecutionCtx {
             restart: Mutex::new(None),
             spawn_lock: Mutex::new(()),
             abort: Mutex::new(None),
+            cancelling: tokio::sync::Mutex::default(),
             done: watch::Sender::new(false),
             talks: Mutex::default(),
             control: super::control::Control::default(),

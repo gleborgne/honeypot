@@ -54,6 +54,41 @@ fn lab() -> (TempDir, PathBuf, Repo) {
     (tmp, dir, repo)
 }
 
+#[test]
+fn a_file_one_side_moved_has_its_other_text_under_the_old_name() {
+    let (_tmp, dir, repo) = lab();
+    let long = |line: &str| format!("1\n2\n3\n4\n5\n6\n{line}\n");
+    commit(&dir, &[("old.txt", Some(&long("first")))]);
+    git(&dir, &["checkout", "-q", "-b", "other"]);
+    commit(&dir, &[("old.txt", Some(&long("theirs")))]);
+    git(&dir, &["checkout", "-q", "main"]);
+    git(&dir, &["mv", "old.txt", "new.txt"]);
+    commit(&dir, &[("new.txt", Some(&long("ours")))]);
+
+    let stops = repo.merge_stops("main", "other").expect("stops");
+    assert_eq!(stops.keys().collect::<Vec<_>>(), ["new.txt"]);
+    let stages = &stops["new.txt"];
+    let text = |id: &Option<String>| {
+        let bytes = repo
+            .read_blob(id.as_deref().expect("a text"))
+            .expect("read");
+        String::from_utf8(bytes).expect("text")
+    };
+    assert_eq!(text(&stages.base), long("first"));
+    assert_eq!(text(&stages.ours), long("ours"));
+    assert_eq!(text(&stages.theirs), long("theirs"));
+    // Read by name in the commit, this side seems to have no such file.
+    assert_eq!(repo.blob_in("other", "new.txt").expect("blob"), None);
+    assert_eq!(repo.blob_in("main", "new.txt").expect("blob"), stages.ours);
+
+    // Both have it, only one has it, and nothing stops.
+    let stops = repo.merge_stops("main", "side").expect("stops");
+    assert_eq!(stops.keys().collect::<Vec<_>>(), ["a.txt", "gone.txt"]);
+    assert_eq!(stops["gone.txt"].theirs, None);
+    assert!(repo.merge_stops("main", "main").expect("stops").is_empty());
+    assert!(repo.merge_stops("main", "nowhere").is_err());
+}
+
 fn keep(of: &[(&str, Keep)]) -> BTreeMap<String, Keep> {
     of.iter()
         .map(|(path, keep)| ((*path).to_owned(), keep.clone()))

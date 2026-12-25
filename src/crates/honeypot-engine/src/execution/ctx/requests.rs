@@ -4,6 +4,7 @@ use honeypot_core::answered::DeviceRef;
 use honeypot_core::projection::PendingKind;
 use honeypot_core::{
     Actor, AnswerSource, ExecutionEvent, HumanAnswer, HumanRequestKind, RequestId, StepId,
+    VersionChoice,
 };
 use tokio::sync::oneshot;
 
@@ -158,6 +159,31 @@ impl ExecutionCtx {
         // agent goes back to work in between.
         let hold = self.hold_gate();
         self.leave_gate(&hold, request, &answer, words, device.is_some())?;
+        self.settle(request, answer, None, by, source, device)
+    }
+
+    /// The human chose between two versions of a file, from their comparison.
+    pub fn answer_versions(
+        &self,
+        request: &RequestId,
+        answer: HumanAnswer,
+        choice: VersionChoice,
+        device: Option<DeviceRef>,
+    ) -> Result<(), EngineError> {
+        let _hold = self.hold_gate();
+        self.settle(request, answer, Some(choice), Actor::Human, None, device)
+    }
+
+    /// One answer per request: the first takes it, whatever comes with it.
+    fn settle(
+        &self,
+        request: &RequestId,
+        answer: HumanAnswer,
+        version: Option<VersionChoice>,
+        by: Actor,
+        source: Option<AnswerSource>,
+        device: Option<DeviceRef>,
+    ) -> Result<(), EngineError> {
         let mut pending = lock(&self.pending);
         match pending.get(request).map(|p| &p.tx) {
             None => return Err(EngineError::UnknownRequest(request.clone())),
@@ -166,7 +192,8 @@ impl ExecutionCtx {
             }
             Some(PendingTx::Human(_)) => {}
         }
-        self.note_version(request, &answer)?;
+        self.check_team_answer(request, &answer)?;
+        self.note_version(request, &answer, version)?;
         // Journal first: the answer is durable before anything reacts to it.
         self.append(ExecutionEvent::HumanAnswered {
             request: request.clone(),

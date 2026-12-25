@@ -287,13 +287,16 @@ impl Engine {
     /// `Cancelled` is journaled. A finished one only stops the agents that answer the human.
     pub async fn cancel(&self, execution: &ExecutionId) -> Result<(), EngineError> {
         let ctx = self.live(execution)?;
+        // One at a time: who comes second waits, and finds the run ended.
+        let _alone = ctx.cancelling.lock().await;
         let driven = ctx.is_driven();
         let talks = ctx.stop_talks("cancelled by the human").await;
         super::control::processes_gone(talks.iter()).await;
         if !driven {
             return Ok(());
         }
-        let driver = lock(&ctx.abort).take();
+        // Left there: whoever asked may go away before the end, and another one asks again.
+        let driver = lock(&ctx.abort).clone();
         if let Some(driver) = &driver {
             driver.abort();
         }
