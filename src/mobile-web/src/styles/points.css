@@ -241,3 +241,9 @@ a.pt-place {
 .pt-main .btn {
   flex: 1;
 }
+
+.pt-code {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+}

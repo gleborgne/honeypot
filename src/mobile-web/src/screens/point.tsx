@@ -86,7 +86,7 @@ function Body({ view }: { view: PointPageView }) {
               ) : (
                 <span className="meta pt-place">{where}</span>
               )}
-              {place.excerpt ? <blockquote className="writing-about">{place.excerpt}</blockquote> : null}
+              {place.excerpt ? <blockquote className={place.code ? 'writing-about pt-code' : 'writing-about'}>{place.excerpt}</blockquote> : null}
             </dd>
           ) : null}
         </div>

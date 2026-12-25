@@ -6,6 +6,10 @@ export type PointPlaceView = { text: string,
  */
 excerpt: string | null, 
 /**
+ * The excerpt is code, or what a terminal said.
+ */
+code: boolean, 
+/**
  * The page of the phone it opens. `None`: it opens on the PC only.
  */
 href: string | null, };

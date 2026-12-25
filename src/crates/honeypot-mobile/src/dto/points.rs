@@ -168,6 +168,8 @@ pub struct PointPlaceView {
     pub text: String,
     /// What was selected.
     pub excerpt: Option<String>,
+    /// The excerpt is code, or what a terminal said.
+    pub code: bool,
     /// The page of the phone it opens. `None`: it opens on the PC only.
     pub href: Option<String>,
 }

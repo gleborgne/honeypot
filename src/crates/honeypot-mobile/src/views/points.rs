@@ -250,7 +250,10 @@ fn place_view(task: &BoardTask, place: PlaceWords) -> PointPlaceView {
         }
         _ => None,
     };
+    // Only a terminal opens nothing.
+    let code = matches!(place.opens, None | Some(PlaceTarget::Code { .. }));
     PointPlaceView {
+        code,
         text: without_folders(&place.text),
         excerpt: place.excerpt.map(|text| without_folders(&text)),
         href,
