@@ -19,6 +19,15 @@ const HOLE: f32 = 3.;
 
 /// `faded`: nobody knows whether it is still true.
 pub(in crate::screens) fn bar(measure: &Measure, faded: bool) -> Div {
+    drawn(measure, faded, HEIGHT, GAP)
+}
+
+/// The same on a line of the list.
+pub(super) fn small_bar(measure: &Measure, faded: bool) -> Div {
+    drawn(measure, faded, 5., 2.)
+}
+
+fn drawn(measure: &Measure, faded: bool, height: f32, gap: f32) -> Div {
     let color = match measure.mood {
         Mood::Yours => theme::ACCENT,
         Mood::Good => theme::SUCCESS,
@@ -28,8 +37,8 @@ pub(in crate::screens) fn bar(measure: &Measure, faded: bool) -> Div {
         .flex()
         .flex_1()
         .items_center()
-        .gap(px(GAP))
-        .h(px(HEIGHT))
+        .gap(px(gap))
+        .h(px(height))
         .min_w(px(MIN_WIDTH))
         .opacity(if faded { FADED } else { 1. });
     measure

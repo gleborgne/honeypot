@@ -69,6 +69,10 @@ impl TaskFilter {
         self.input.read(cx).focus_handle(cx).is_focused(window)
     }
 
+    pub fn take_keyboard(&self, window: &mut Window, cx: &mut App) {
+        self.input.read(cx).focus_handle(cx).focus(window, cx);
+    }
+
     pub fn write(&mut self, query: &str, window: &mut Window, cx: &mut Context<Shell>) {
         self.query = query.to_owned();
         self.folds.clear();

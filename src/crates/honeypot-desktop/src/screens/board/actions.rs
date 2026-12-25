@@ -88,6 +88,39 @@ pub(super) fn of(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Actions {
     }
 }
 
+/// On the line of the list: "Allow" and "Deny" when `asked`, or what became of the answer given
+/// there. `None`: the line keeps its progress.
+pub(super) fn on_line(
+    shell: &Shell,
+    row: &Row,
+    asked: bool,
+    cx: &mut Context<Shell>,
+) -> Option<Vec<AnyElement>> {
+    let id = &row.task.id;
+    let decision = row.decision.as_ref()?;
+    if shell.store.silent_place(id).is_some() {
+        return None;
+    }
+    if let Some(line) = sending::busy_line(shell, decision.id.as_str()) {
+        return Some(vec![line.into_any_element()]);
+    }
+    let cut = shell.store.cut_for(id).is_some();
+    let failed = sending::failed_line(shell, decision.id.as_str());
+    if !asked {
+        return failed.map(|line| vec![line.into_any_element()]);
+    }
+    let choices = [
+        (tr("ui.board.act.allow"), Choice::AllowOnce),
+        (tr("ui.board.act.deny"), Choice::Deny),
+    ];
+    let failed = failed.map(IntoElement::into_any_element);
+    let mut line: Vec<AnyElement> = failed.into_iter().collect();
+    for (slot, choice) in choices.into_iter().enumerate() {
+        line.push(answer(row, decision, slot, choice, low, cut, cx));
+    }
+    Some(line)
+}
+
 fn open_task(row: &Row, cx: &mut Context<Shell>) -> AnyElement {
     let task = row.task.id.clone();
     card_square(square_button(
@@ -108,6 +141,7 @@ fn answer(
     decision: &Decision,
     slot: usize,
     (label, choice): (SharedString, Choice),
+    shape: fn(Stateful<Div>) -> Stateful<Div>,
     cut: bool,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -118,7 +152,8 @@ fn answer(
     } else {
         BtnKind::Secondary
     };
-    let button = card_button(button(format!("act-{slot}-{}", row.task.id), label, kind));
+    let button = shape(button(format!("act-{slot}-{}", row.task.id), label, kind))
+        .font_weight(FontWeight::SEMIBOLD);
     // To read stays possible while nobody answers.
     let cut = cut && choice != Choice::OpenReview;
     let decision = decision.clone();
@@ -141,7 +176,8 @@ fn to_request(
 ) -> (Vec<AnyElement>, bool) {
     let mut answers = |choices: Vec<(SharedString, Choice)>| {
         let choices = choices.into_iter().enumerate();
-        let buttons = choices.map(|(slot, choice)| answer(row, decision, slot, choice, cut, cx));
+        let buttons =
+            choices.map(|(slot, choice)| answer(row, decision, slot, choice, card_button, cut, cx));
         (buttons.collect(), false)
     };
     match &decision.body {

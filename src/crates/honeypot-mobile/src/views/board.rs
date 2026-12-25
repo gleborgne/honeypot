@@ -6,6 +6,7 @@ use honeypot_client::concierge::ConciergeView;
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_core::{TaskId, Visit};
 use honeypot_i18n::{tr, trf, trn};
+use honeypot_view::board::list::Part;
 use honeypot_view::board::phone::{circles_alert, finished_yesterday, title};
 use honeypot_view::board::{
     Group, Row, Scene, decision_text, is_new, linked_text, needs_you, sentence,
@@ -20,16 +21,6 @@ use crate::caller::{Pc, is_name};
 use crate::dto::{BoardGroup, BoardView, DigestCard, GroupKind, RequestCard, RequestKind, TaskRow};
 use crate::paths::without_folders;
 use crate::refusal::Answer;
-
-const GROUPS: [(Group, GroupKind); 7] = [
-    (Group::YourTurn, GroupKind::YourTurn),
-    (Group::Moving, GroupKind::Moving),
-    (Group::Waiting, GroupKind::Waiting),
-    (Group::Later, GroupKind::Later),
-    (Group::DoneToday, GroupKind::DoneToday),
-    (Group::DoneEarlier, GroupKind::DoneEarlier),
-    (Group::Closed, GroupKind::Closed),
-];
 
 pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
     let read = Read::of(pc)?;
@@ -53,9 +44,9 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
         .chain(aside)
         .filter_map(|decision| card(decision, board.find(&decision.task), pc.now))
         .collect();
-    let groups = GROUPS
+    let groups = Group::ALL
         .into_iter()
-        .flat_map(|(group, kind)| {
+        .flat_map(|group| {
             let (yesterday, rows): (Vec<&Row>, Vec<&Row>) = (board.rows(group).iter())
                 .partition(|row| finished_yesterday(row, &scene).is_some());
             let shown = |rows: Vec<&Row>| -> Vec<TaskRow> {
@@ -64,13 +55,13 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
                     .collect()
             };
             let group = BoardGroup {
-                kind,
-                title: tr(group.title_key()),
+                kind: glance::group_kind(group),
+                title: Part::Of(group).title(),
                 rows: shown(rows),
             };
             let yesterday = (!yesterday.is_empty()).then(|| BoardGroup {
                 kind: GroupKind::DoneYesterday,
-                title: tr("mobile.board.done_yesterday"),
+                title: Part::Yesterday.title(),
                 rows: shown(yesterday),
             });
             yesterday.into_iter().chain([group])
@@ -90,6 +81,7 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
         digest: concierge.and_then(|view| digest(&view, pc.now)),
         requests,
         groups,
+        filters: glance::list_filters(&board, &scene, visit.as_ref()),
         chats_waiting: chats_waiting as u32,
     })
 }

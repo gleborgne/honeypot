@@ -13,7 +13,7 @@ use gpui_kit::base::input::{Diagnostic, DiagnosticSeverity as EditorSeverity, Po
 use gpui_kit::component::input::EditorState;
 use gpui_kit::*;
 
-use crate::components::{AppIcon, ICON_SMALL, focusable, icon};
+use crate::components::{AppIcon, ICON, ICON_SMALL, focusable, icon, with_tooltip};
 use crate::i18n::{tr, trf};
 use crate::theme::{self, c};
 use honeypot_client::config::{ConfigDiagnostic, DiagnosticSeverity};
@@ -94,6 +94,55 @@ pub fn segmented<V: 'static, T: Copy + PartialEq + std::fmt::Debug + 'static>(
         control = control.child(seg);
     }
     control
+}
+
+/// The same with only the icons; the labels are their tooltips.
+pub fn segmented_icons<V: 'static, T: Copy + PartialEq + std::fmt::Debug + 'static>(
+    id: &str,
+    current: T,
+    choices: &[(T, AppIcon, SharedString)],
+    cx: &mut Context<V>,
+    on_pick: impl Fn(&mut V, T, &mut Window, &mut Context<V>) + Clone + 'static,
+) -> Div {
+    let segments = choices.iter().map(|(value, name, label)| {
+        let (value, on_pick) = (*value, on_pick.clone());
+        let on = value == current;
+        let segment = div()
+            .id(SharedString::from(format!("{id}-{value:?}")))
+            .flex()
+            .items_center()
+            .px(px(10.))
+            .py(px(5.))
+            .rounded(theme::radius_small())
+            .border_1()
+            .role(Role::Tab)
+            .aria_label(label.clone())
+            .aria_selected(on)
+            .child(icon(*name, ICON));
+        let segment = if on {
+            segment
+                .border_color(c(theme::BORDER))
+                .bg(c(theme::SURFACE))
+                .text_color(c(theme::TEXT))
+        } else {
+            focusable(segment)
+                .border_color(transparent_black())
+                .text_color(c(theme::TEXT_SUBTLE))
+                .cursor_pointer()
+                .hover(|s| s.text_color(c(theme::TEXT)))
+                .on_click(cx.listener(move |this, _, window, cx| on_pick(this, value, window, cx)))
+        };
+        with_tooltip(segment, label.clone())
+    });
+    let segments: Vec<_> = segments.collect();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .p(px(3.))
+        .rounded(theme::radius())
+        .bg(c(theme::SURFACE_MUTED))
+        .children(segments)
 }
 
 /// A YAML code editor with line numbers.

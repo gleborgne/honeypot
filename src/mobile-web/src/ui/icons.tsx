@@ -11,6 +11,24 @@ const PATHS = {
       <rect x="3" y="4" width="6" height="6" rx="1" />
     </>
   ),
+  'list': (
+    <>
+      <path d="M3 5h.01" />
+      <path d="M3 12h.01" />
+      <path d="M3 19h.01" />
+      <path d="M8 5h13" />
+      <path d="M8 12h13" />
+      <path d="M8 19h13" />
+    </>
+  ),
+  'layout-grid': (
+    <>
+      <rect width="7" height="7" x="3" y="3" rx="1" />
+      <rect width="7" height="7" x="14" y="3" rx="1" />
+      <rect width="7" height="7" x="14" y="14" rx="1" />
+      <rect width="7" height="7" x="3" y="14" rx="1" />
+    </>
+  ),
   'square-plus': (
     <>
       <rect width="18" height="18" x="3" y="3" rx="2" />

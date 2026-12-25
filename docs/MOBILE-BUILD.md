@@ -139,6 +139,11 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
 - `#/`: the Board. Since the last visit, your turn, what goes on without you (the task that goes in circles first),
   finished today, finished yesterday, then the folds.
 - `#/only/<filter>`: the Board reduced to one count of "Since your last visit". It is an address, so that "back" works.
+- The Board is seen as cards or as a compact list (the icon in the header; `hp.board` in the storage of the page).
+  The list has its chips under the header: all, `yours`, `blocked`, `points_to_check`, `new`, each an address `#/only/…`.
+  - `BoardView.filters` gives each chip its label, its count, its title and its sections with the ids of their tasks:
+    the page counts nothing. `views/tests/counts.rs` compares the counts of the Board, the list, the task bar and the phone.
+  - A line has its two buttons only for a permission the phone may answer on the spot; any other task opens.
 - `#/tasks/<id>`: where the task stands. `#/tasks/<id>/thread`: its thread.
   In order: what is urgent, where it stands (or what was done), what the last run gave, what is to decide, the
   answers already given, who works, then the logbook: the last batch whole, the others on one line.

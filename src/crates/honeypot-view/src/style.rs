@@ -142,6 +142,11 @@ app_icons! {
     InCircles,
     Points,
     AllSeen,
+    ViewCards,
+    ViewList,
+    // The description of a pull request.
+    CopyAsText,
+    Language,
     Offline,
     Pin,
     Unpin,

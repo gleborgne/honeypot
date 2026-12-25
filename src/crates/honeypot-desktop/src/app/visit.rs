@@ -26,7 +26,10 @@ impl Shell {
         }
         let (visible, active) = (window.is_visible(), window.is_window_active());
         if (self.visit.presence).is_due(visible, active, Instant::now()) {
-            self.tell(cx, |client| client.present());
+            // Each machine keeps its own mark.
+            for (_, client) in self.store.answering() {
+                tell(&client, cx, |client| client.present());
+            }
         }
         let page = match &self.route {
             Route::Thread | Route::Cockpit => self.cockpit.selected.clone(),
@@ -40,22 +43,23 @@ impl Shell {
         let closed = std::mem::replace(&mut self.visit.page, page.clone());
         for task in closed.into_iter().chain(page) {
             self.store.opened(&task);
-            self.tell(cx, move |client| client.task_opened(&task));
+            let client = Arc::clone(&self.store.at(&task).client);
+            tell(&client, cx, move |client| client.task_opened(&task));
         }
         cx.notify();
     }
+}
 
-    /// One word to the service, off the UI thread. Nobody waits for it: a failure says nothing.
-    fn tell(
-        &self,
-        cx: &mut Context<Self>,
-        word: impl FnOnce(&dyn ServiceClient) -> ClientResult<()> + Send + 'static,
-    ) {
-        let client = Arc::clone(&self.store.client);
-        cx.background_executor()
-            .spawn(async move {
-                let _ = word(client.as_ref());
-            })
-            .detach();
-    }
+/// One word to a service, off the UI thread. Nobody waits for it: a failure says nothing.
+fn tell(
+    client: &Arc<dyn ServiceClient>,
+    cx: &App,
+    word: impl FnOnce(&dyn ServiceClient) -> ClientResult<()> + Send + 'static,
+) {
+    let client = Arc::clone(client);
+    cx.background_executor()
+        .spawn(async move {
+            let _ = word(client.as_ref());
+        })
+        .detach();
 }

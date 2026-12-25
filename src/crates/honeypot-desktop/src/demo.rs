@@ -163,6 +163,10 @@ const OWN: &[(&str, &str)] = &[
     ("board-preview", "board"),
     ("board-pinned", "board"),
     ("board-cut", "board"),
+    ("board-list", "board"),
+    ("board-list-blocked", "board"),
+    ("board-list-empty", "board"),
+    ("board-list-machines", "board"),
     ("thread-cut", "thread"),
     // A task whose account has nothing left, and the accounts that can take over.
     ("task-out-of-credit", "cockpit"),
@@ -279,6 +283,9 @@ const OWN: &[(&str, &str)] = &[
     ("thread-logbook", "thread"),
     ("thread-logbook-edit", "thread"),
     ("thread-finished", "thread"),
+    ("pull-request", "thread"),
+    ("pull-request-writing", "thread"),
+    ("pull-request-failed", "thread"),
     ("thread-quiet", "thread"),
     ("thread-git", "thread"),
     ("thread-git-commit", "thread"),
@@ -383,8 +390,17 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             crate::screens::machines::demo(shell, name, window, cx);
         }
         "gauge" => crate::app::status_bar::demo(shell),
-        "board-story" | "board-told" | "board-told-refused" | "board-quiet" | "board-finished"
-        | "board-preview" | "board-pinned" => {
+        "board-story"
+        | "board-told"
+        | "board-told-refused"
+        | "board-quiet"
+        | "board-finished"
+        | "board-preview"
+        | "board-pinned"
+        | "board-list"
+        | "board-list-blocked"
+        | "board-list-empty"
+        | "board-list-machines" => {
             crate::screens::board::demo(shell, name, window, cx);
         }
         "dialog-launch" => {
@@ -522,6 +538,9 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             shell.open_task(&task, window, cx);
             let title = shell.store.board_task(&task).map(|t| t.title.clone());
             crate::screens::delete_task::ask(shell, &task, &title.unwrap_or_default(), window, cx);
+        }
+        "pull-request" | "pull-request-writing" | "pull-request-failed" => {
+            crate::screens::pull_request::demo(shell, name, window, cx);
         }
         "menu-launcher" => {
             shell.open_task(&TaskId::from(TO_DO), window, cx);

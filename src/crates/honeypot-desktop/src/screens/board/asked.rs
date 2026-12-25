@@ -1,6 +1,9 @@
 //! "Your turn": the cards of the tasks where nothing goes on without the human. They take the
 //! answer on the spot. The queue goes through them one by one.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -101,7 +104,9 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         .px(px(18.))
         .py_4()
         .when(!silent, |card| card.border_color(c(theme::ACCENT)))
-        .when(back, |card| card.child(reveal(shell)))
+        .when(back, |card| {
+            card.child(reveal(&shell.queue.back_hidden, &shell.board.scroll))
+        })
         .child(title_row(drawn, row, &say))
         .child(words)
         .child(buttons)
@@ -109,10 +114,10 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         .child(last)
 }
 
-/// Scrolls the Board, once, just enough to show the card it is laid over.
-fn reveal(shell: &Shell) -> impl IntoElement {
-    let hidden = shell.queue.back_hidden.clone();
-    let scroll = shell.board.scroll.clone();
+/// Scrolls the Board, once for each time `hidden` is set, just enough to show the card it is laid
+/// over.
+pub(super) fn reveal(hidden: &Rc<Cell<bool>>, scroll: &ScrollHandle) -> impl IntoElement + use<> {
+    let (hidden, scroll) = (hidden.clone(), scroll.clone());
     canvas(
         move |bounds, window, _| {
             if !hidden.replace(false) {

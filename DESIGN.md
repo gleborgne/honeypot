@@ -177,6 +177,20 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   - **The pin** keeps it on the right, 380px wide, up to date, one at a time; the columns are counted
     on what is left. Esc or the pin closes it. A window under 1100px has no pin.
   - The rules are in `honeypot_view::{board_preview, preview_place}`.
+- **The compact list** is the same Board with one line for each task: the switch *Cards / List* at the end
+  of the title line, remembered. A line holds the sign, the title, "New" as a dot, the sentence, the measure
+  and the time. Same groups, same order, same counts as the cards.
+  - **The filters** are at the top, none ever hidden, each with its count: all, your turn, blocked, points to
+    review, new. One at zero is in the placeholder colour. A filtered group says "1 of 4".
+  - **Keyboard**: Up and Down go from line to line, Enter opens the task, Space its preview, Esc
+    closes it. The line chosen by the keyboard or the pointer shows its two answers or its icons.
+  - "Work through N tasks" stays a light button here: the lines lead, not the button.
+  - The words, the counts and the filters are in `honeypot_view::board::list`; the phone and the task
+    bar call the same functions.
+- **Several machines**: each has its own mark of the visit. The band names the machine only when there
+  are several.
+- **The icon in the task bar** (Windows) has the number of tasks that wait for the human, "9+" at most,
+  and no mark at zero. `--quiet` holds it back.
 - **For later** is a drawer at the bottom, outside the scroll: one line when folded, half of the page
   at most when open. It holds the tasks not started (the last line written in them, how long ago,
   a launch icon), then the tasks the agents propose. The age reads "just now" or "5 min ago", never
@@ -459,6 +473,14 @@ chat), message bar, side panel (task, run history, next decision, checkpoints, a
 Under the task header, the page scrolls as a whole; the message bar stays in view and the side panel
 scrolls on its own. The raw log and the diff keep a fixed height and their own scroll: at their end,
 the wheel moves the page.
+
+## Copy as PR description
+
+- From the bar of a finished task in the Thread, and from the review. The text is shown before
+  it is copied, in the language chosen for it: what changes, what is left, the checks.
+- Beside it, what the text holds, and what it never holds (the conversation, the private notes). When
+  the small model does not answer, HoneyPot makes the text alone and says so.
+- The rules are in `honeypot_view::pull_request`.
 
 ## Review
 

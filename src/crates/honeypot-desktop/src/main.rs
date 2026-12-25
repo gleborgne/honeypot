@@ -35,11 +35,14 @@
 //!   `dialog-catalog-delete`, `dialog-catalog-delete-agent`.
 //! - The first page of a task: `thread-logbook` (the cards of its batches, the last one open),
 //!   `thread-logbook-edit` (its correction), `thread-finished`, `thread-quiet` (the concierge is
-//!   off: only the words of the agent).
+//!   off: only the words of the agent). `pull-request` (its text for a pull request),
+//!   `pull-request-writing`, `pull-request-failed`.
 //! - Board, each state: `board-cases` (one card of each kind), `board-told` (what the concierge
 //!   tells; `board-story` is accepted too), `board-told-refused` (it has nothing left for today), `board-quiet` (nothing new), `board-finished` (filtered on what finished),
 //!   `board-preview` (its card must be in view: scroll to it in a low window), `board-pinned`,
 //!   `board-cut`, `thread-cut` (the service no longer answers, for a few seconds).
+//! - The Board as a list: `board-list`, `board-list-blocked` (filtered), `board-list-empty` (a filter
+//!   that keeps nothing), `board-list-machines`.
 //! - Board: `board` (the sample tasks; `home` and `kanban` are accepted too), `home-empty`
 //!   (nothing waits for the user).
 //! - Concierge (§17): `home-digest` (the Board when it is on), `home-digest-running`,
@@ -100,6 +103,7 @@
 mod app;
 mod appearance;
 mod autostart;
+mod badge;
 mod code_colors;
 mod conversation_commands;
 mod demo;

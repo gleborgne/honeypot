@@ -76,6 +76,8 @@ impl Shell {
     /// being typed is kept.
     pub fn reload_live(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.store.refresh();
+        let waiting = honeypot_view::board::list::badge(&self.store.scene().board(None));
+        self.badge.show(waiting, window);
         decision_queue::sync(self);
         sending::prune(self);
         self.cockpit.reload(&mut self.store);

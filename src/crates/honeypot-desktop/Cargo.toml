@@ -80,6 +80,15 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+windows = { version = "=0.62.2", features = [
+    # The number on the icon of the task bar (`badge.rs`). `windows-sys` has no COM interfaces.
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_UI_Controls",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Asks the desktop whether it shows tray icons (`tray.rs`). Same version as `ksni`.

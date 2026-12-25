@@ -58,6 +58,8 @@ pub enum Menu {
     Where,
     /// The machine whose tasks are shown (`machine_filter.rs`).
     Machines,
+    /// The language of the text of a pull request (`pull_request.rs`).
+    PullRequestLanguage,
     /// The choices of the first-launch guide.
     Guide(GuideMenu),
 }

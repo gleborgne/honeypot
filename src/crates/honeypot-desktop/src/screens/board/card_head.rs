@@ -80,7 +80,7 @@ pub(super) fn title_row(drawn: &Drawn, row: &Row, say: &Say) -> Div {
         )
 }
 
-fn sign_box(sign: Sign, faded: bool) -> Div {
+pub(super) fn sign_box(sign: Sign, faded: bool) -> Div {
     let icon = |name, color| icon_colored(name, ICON, color).into_any_element();
     let mark = match sign {
         Sign::Yours => status_dot(Some(theme::ACCENT)).into_any_element(),

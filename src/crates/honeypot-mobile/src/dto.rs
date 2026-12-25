@@ -82,6 +82,8 @@ pub struct BoardView {
     /// (the group `your_turn`), then what does not.
     pub requests: Vec<RequestCard>,
     pub groups: Vec<BoardGroup>,
+    /// "All" first, then every filter, with or without a chip.
+    pub filters: Vec<ListFilter>,
     /// Chats where an agent waits for a permission: the dot of the tab.
     pub chats_waiting: u32,
 }

@@ -564,6 +564,14 @@ impl LogbookClient for MockClient {
                 message: "the logbook of the task is empty".into(),
             });
         }
+        if task.as_str() == "t-webhook" {
+            return Ok(PullRequestText {
+                title: "Prévenir le site du client à chaque inscription".into(),
+                body: "- Un webhook part à chaque inscription.\n\
+                       - En cas d'erreur, il réessaie 3 fois.\n"
+                    .into(),
+            });
+        }
         Ok(PullRequestText {
             title: "Page programme : moins de requêtes au démarrage".into(),
             body: "- La page ne demande plus trois fois la même liste.\n\

@@ -25,6 +25,9 @@ const FILTERS: Record<FilterView, true> = {
   circles: true,
   points_to_check: true,
   forgotten: true,
+  yours: true,
+  blocked: true,
+  new: true,
 };
 
 export function parseRoute(hash: string): Route {
