@@ -61,20 +61,19 @@ pub(super) fn home(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let cards = match fills {
-        Fills::Offer => {
-            let mut cards = other_waits(shell, row, fills, width, window, cx);
-            cards.extend(team_offer::card(shell, true, cx).map(IntoElement::into_any_element));
-            cards
+    let page = match fills {
+        Fills::Offer => offer(shell, row, width, window, cx),
+        Fills::Team => {
+            let cards = match team_compare::view(shell, width, window, cx) {
+                Some(compared) => vec![compared],
+                None => {
+                    let mut cards = other_waits(shell, row, fills, width, window, cx);
+                    cards.extend(team(shell, width, cx));
+                    cards
+                }
+            };
+            scrolled(shell, cards, cx).into_any_element()
         }
-        Fills::Team => match team_compare::view(shell, width, window, cx) {
-            Some(compared) => vec![compared],
-            None => {
-                let mut cards = other_waits(shell, row, fills, width, window, cx);
-                cards.extend(team(shell, width, cx));
-                cards
-            }
-        },
     };
     let head = head_bar(shell, row, cx);
     div()
@@ -83,8 +82,34 @@ pub(super) fn home(
         .size_full()
         .children(lifecycle::error_line(shell, cx))
         .child(head)
-        .child(scrolled(shell, cards, cx))
+        .child(page)
         .into_any_element()
+}
+
+/// The offer has the page, under what else waits. The page does not scroll: the buttons of the
+/// offer stay in sight.
+fn offer(
+    shell: &mut Shell,
+    row: &Row,
+    width: f32,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let above = other_waits(shell, row, Fills::Offer, width, window, cx);
+    let page = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .gap(px(GAP))
+        .p(px(PAGE_SIDE))
+        .bg(c(theme::BG));
+    let Some(card) = team_offer::card(shell, true, window, cx) else {
+        return page.children(above).into_any_element();
+    };
+    let scroll = &shell.thread.team().scroll;
+    let cards = team_offer::under(above, card, scroll, GAP);
+    page.children(cards).into_any_element()
 }
 
 /// The tab of a team that is over: what it did, to read.

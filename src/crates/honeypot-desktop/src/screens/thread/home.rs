@@ -32,6 +32,11 @@ use honeypot_view::thread::{HomeLayout, Line, has_room_for_lines, home_layout};
 
 /// Space on both sides of a column beside the conversation.
 const COLUMN_SIDE: f32 = 20.;
+/// Between the cards above what scrolls, then over and under them.
+const WAITING_GAP: f32 = 10.;
+const WAITING_TOP: f32 = 14.;
+/// The part of the height the offer of a team takes on top of theirs.
+const OFFER_MORE: f32 = 0.12;
 
 /// `width`: the room of the page. It decides how many columns there are.
 pub(super) fn render(
@@ -57,12 +62,13 @@ pub(super) fn render(
         waits = waits.beside_the_review(&shell.store.inbox);
     }
     let on_lines = has_room_for_lines(width);
-    let mut cards = waits::cards(shell, row, waits, on_lines, window, cx);
+    let cards = waits::cards(shell, row, waits, on_lines, window, cx);
     // After what waits for the human: nothing is held by it.
     let plan = shell.thread.team().proposal.as_ref();
-    if team::is_offered_beside(&row.task, plan) {
-        cards.extend(team_offer::card(shell, false, cx).map(IntoElement::into_any_element));
-    }
+    let offer = team::is_offered_beside(&row.task, plan)
+        .then(|| team_offer::card(shell, false, window, cx))
+        .flatten();
+    let cards = Above { cards, offer };
     if let Some(pane) = pane {
         // Its own page from the first draw, for the place it is scrolled to.
         shell.thread.page_mut(&Tab::Home);
@@ -198,9 +204,37 @@ fn status(
     scrolled("home-side", scroll).pb(px(20.)).children(parts)
 }
 
+/// What is above what scrolls.
+struct Above {
+    /// What waits for the human.
+    cards: Vec<AnyElement>,
+    /// The team offered for the plan of an idle task: nothing is held by it.
+    offer: Option<Div>,
+}
+
 /// The place of the cards, above what scrolls: the first thing the human sees. Over `most` of the
-/// height they scroll on their own, and leave room for the rest.
-fn waiting(shell: &Shell, cards: Vec<AnyElement>, side: f32, most: f32) -> Option<Stateful<Div>> {
+/// height they scroll on their own, and leave room for the rest. An offer takes a little more, and
+/// keeps its title and its buttons in sight.
+fn waiting(shell: &Shell, above: Above, side: f32, most: f32) -> Option<AnyElement> {
+    let Above { cards, offer } = above;
+    let scroll = &shell.thread.page(&Tab::Home).waiting_scroll;
+    if let Some(offer) = offer {
+        let least = team_offer::least(!cards.is_empty()) + 2. * WAITING_TOP;
+        let place = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w_full()
+            .min_h(px(least))
+            .max_h(relative(most + OFFER_MORE))
+            .gap(px(WAITING_GAP))
+            .px(px(side))
+            .py(px(WAITING_TOP))
+            .border_b_1()
+            .border_color(c(theme::BORDER))
+            .children(team_offer::under(cards, offer, scroll, WAITING_GAP));
+        return Some(place.into_any_element());
+    }
     if cards.is_empty() {
         return None;
     }
@@ -209,9 +243,9 @@ fn waiting(shell: &Shell, cards: Vec<AnyElement>, side: f32, most: f32) -> Optio
         .flex_col()
         .flex_none()
         .w_full()
-        .gap(px(10.))
+        .gap(px(WAITING_GAP))
         .px(px(side))
-        .py(px(14.))
+        .py(px(WAITING_TOP))
         .children(cards);
     Some(
         div()
@@ -222,10 +256,11 @@ fn waiting(shell: &Shell, cards: Vec<AnyElement>, side: f32, most: f32) -> Optio
             .w_full()
             .max_h(relative(most))
             .overflow_y_scroll()
-            .track_scroll(&shell.thread.page(&Tab::Home).waiting_scroll)
+            .track_scroll(scroll)
             .border_b_1()
             .border_color(c(theme::BORDER))
-            .child(cards),
+            .child(cards)
+            .into_any_element(),
     )
 }
 

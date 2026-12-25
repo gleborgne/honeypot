@@ -62,6 +62,35 @@ pub fn is_offered_beside(task: &BoardTask, proposal: Option<&TeamProposal>) -> b
     proposal.is_some() && idle && task.closed_at.is_none()
 }
 
+/// What has the dark button of the page of a task: there is only one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leads {
+    /// The head, with the likely next move of the run.
+    Head,
+    /// What the human is asked. The head then says that it goes on without the answer.
+    Asked,
+    /// The offer of a team, which holds nothing: the head keeps its words, not its dark button.
+    Offer,
+}
+
+/// `asks`: something on the page asks first. `offered`: see `is_offered_beside`.
+pub fn what_leads(asks: bool, offered: bool) -> Leads {
+    match (asks, offered) {
+        (true, _) => Leads::Asked,
+        (false, true) => Leads::Offer,
+        (false, false) => Leads::Head,
+    }
+}
+
+/// Under this height of the window, what is said under the parts of an offer scrolls with them:
+/// its title and its buttons leave room for the parts.
+const LOW_WINDOW: f32 = 900.;
+
+/// The words under the parts of the offer stay in sight with the buttons.
+pub fn offer_notes_stay(window_height: f32) -> bool {
+    window_height >= LOW_WINDOW
+}
+
 /// "Start 3 agents?": the line of a task whose plan can be shared out.
 pub fn offer_sentence(agents: u32) -> String {
     trn("ui.team.offer.ask_short", agents)

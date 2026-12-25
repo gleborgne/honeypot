@@ -17,6 +17,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::agent_review::ReviewPane;
 use honeypot_view::board::{Row, is_held_by_you, task_head};
 use honeypot_view::tabs::Tab;
+use honeypot_view::team;
 
 /// Room for the words and the pieces. With less, the buttons go on a line of their own.
 const STANDS_MIN: f32 = 300.;
@@ -25,7 +26,7 @@ const BAR: f32 = 260.;
 
 pub(super) fn head_bar(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     let mut head = task_head(row, &task_filter::scene(shell));
-    let team = team_page::fills(shell, row);
+    let fills = team_page::fills(shell, row);
     if let Some(told) = team_page::head(shell, row) {
         head.title = told.title;
         head.beside = told.beside;
@@ -91,7 +92,7 @@ pub(super) fn head_bar(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div
         .border_b_1()
         .border_color(c(theme::BORDER))
         .child(stands)
-        .children(actions(shell, row, team, cx))
+        .children(actions(shell, row, fills, cx))
 }
 
 /// The dark button is not here: something on the page asks first.
@@ -109,7 +110,7 @@ fn asks_elsewhere(shell: &Shell, row: &Row) -> bool {
 }
 
 /// What the human can do on the run, then "the technical details".
-fn actions(shell: &Shell, row: &Row, team: Option<Fills>, cx: &mut Context<Shell>) -> Option<Div> {
+fn actions(shell: &Shell, row: &Row, fills: Option<Fills>, cx: &mut Context<Shell>) -> Option<Div> {
     let mut bar = div().flex().flex_none().items_center().gap_2();
     // In a narrow page, the buttons with words are more than one line.
     bar = bar.flex_wrap().flex_shrink_1().min_w_0();
@@ -138,10 +139,13 @@ fn actions(shell: &Shell, row: &Row, team: Option<Fills>, cx: &mut Context<Shell
     if let Some(exec) = &shell.cockpit.exec {
         bar = bar.children(agent_review::head_buttons(shell, &row.task, cx));
         let look = BarLook::Head {
-            asks: asks_elsewhere(shell, row),
+            leads: team::what_leads(
+                asks_elsewhere(shell, row),
+                team::is_offered_beside(&row.task, shell.thread.team().proposal.as_ref()),
+            ),
         };
         let cut = shell.store.cut_for(&row.task.id).is_some();
-        let steer = match team {
+        let steer = match fills {
             Some(Fills::Offer) => open_plan(shell, cx),
             Some(Fills::Team) => (shell.thread.team().view.as_ref())
                 .and_then(|team| lifecycle::team_bar(shell, card, team, exec, cx)),

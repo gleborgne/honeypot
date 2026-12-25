@@ -1,6 +1,7 @@
 //! "Start 3 agents?": the parts of the plan that can move at the same time, the model of each, and
-//! the two ways to go on.
+//! the two ways to go on. The title and the buttons are always in sight: only the parts scroll.
 
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::*;
 
 use super::reload;
@@ -14,14 +15,61 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::team::{self as model, OfferPart};
 
+/// The room of the scroll bar, taken from the margin of the card.
+const BAR: f32 = 16.;
 /// Height of the button that says the model.
 const PICKER: f32 = 30.;
 
+/// The least height of the card: its title, its buttons and the first part.
+const LEAST: f32 = 290.;
+/// The same with nothing above it: there is room for the start of a second part.
+const LEAST_ALONE: f32 = 330.;
+/// The least height of the cards above it, when there are some.
+const LEAST_ABOVE: f32 = 70.;
+
+/// The offer under what waits for the human. It takes its height from the column it is in, and
+/// each of the two scrolls on its own. `above`: the cards that wait, `scroll`: their place.
+pub(super) fn under(
+    above: Vec<AnyElement>,
+    offer: Div,
+    scroll: &ScrollHandle,
+    gap: f32,
+) -> impl IntoIterator<Item = AnyElement> {
+    let above = (!above.is_empty()).then(|| {
+        let cards = above.into_iter();
+        div()
+            .id("offer-above")
+            .flex()
+            .flex_col()
+            .flex_initial()
+            .min_h(px(LEAST_ABOVE))
+            .gap(px(gap))
+            .overflow_y_scroll()
+            .track_scroll(scroll)
+            .children(cards.map(|card| div().flex_none().w_full().child(card)))
+            .into_any_element()
+    });
+    above.into_iter().chain([offer.into_any_element()])
+}
+
+/// The least height of a place that holds the offer, with cards above it or not.
+pub(super) fn least(above: bool) -> f32 {
+    match above {
+        true => LEAST + LEAST_ABOVE,
+        false => LEAST_ALONE,
+    }
+}
+
 /// `held`: the task waits for this choice. `None`: nothing is offered.
-pub(super) fn card(shell: &Shell, held: bool, cx: &mut Context<Shell>) -> Option<Div> {
+pub(super) fn card(
+    shell: &Shell,
+    held: bool,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
     let team = shell.thread.team();
     let offer = model::offer(team.proposal.as_ref()?, &team.picks);
-    let mut parts = div().flex().flex_col();
+    let mut parts = div().flex().flex_col().flex_none();
     for (ix, part) in offer.parts.iter().enumerate() {
         parts = parts.child(part_row(shell, ix, part, cx));
     }
@@ -29,9 +77,6 @@ pub(super) fn card(shell: &Shell, held: bool, cx: &mut Context<Shell>) -> Option
         .flex()
         .items_start()
         .gap_2()
-        .pt(px(14.))
-        .border_t_1()
-        .border_color(c(theme::BORDER))
         .text_size(theme::text_secondary())
         .text_color(c(theme::TEXT_STRONG_MUTED))
         .child(
@@ -55,18 +100,61 @@ pub(super) fn card(shell: &Shell, held: bool, cx: &mut Context<Shell>) -> Option
         cx,
         |this, window, cx| answer(this, false, window, cx),
     );
+    let notes = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(14.))
+        .child(apart)
+        .children(offer.fallback.map(small))
+        .child(small(offer.cost));
+    let (inside, under) = match model::offer_notes_stay(window.viewport_size().height.into()) {
+        true => (None, Some(notes)),
+        false => {
+            let notes = notes.py(px(14.)).border_t_1();
+            (Some(notes.border_color(c(theme::BORDER))), None)
+        }
+    };
     Some(
         frame(held)
+            .flex_initial()
+            .min_h(px(LEAST))
             .gap(px(14.))
-            .child(titled(offer.title, None))
-            .child(div().child(offer.question))
-            .child(parts)
-            .child(apart)
-            .children(offer.fallback.map(small))
-            .child(small(offer.cost))
-            .children(team_state::failed_line(shell, &Key::Offer))
-            .child(buttons().child(start).child(alone)),
+            .child(titled(offer.title, None).flex_none())
+            .child(div().flex_none().child(offer.question))
+            .child(scrolled(&team.parts_scroll, parts, inside))
+            .children(under)
+            .children(team_state::failed_line(shell, &Key::Offer).map(|line| line.flex_none()))
+            .child(buttons().flex_none().child(start).child(alone)),
     )
+}
+
+/// What scrolls between the title and the buttons, closed by a line. Its bar shows whenever
+/// something is out of sight, in the margin of the card.
+fn scrolled(scroll: &ScrollHandle, parts: Div, notes: Option<Div>) -> Div {
+    let list = div()
+        .id("team-parts")
+        .flex()
+        .flex_col()
+        .flex_initial()
+        .min_h_0()
+        .mr(px(-BAR))
+        .pr(px(BAR))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .child(parts)
+        .children(notes);
+    let bar = Scrollbar::vertical(scroll).mode(ScrollbarMode::Always);
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_initial()
+        .min_h_0()
+        .border_b_1()
+        .border_color(c(theme::BORDER))
+        .child(list)
+        .child(div().absolute().inset_0().right(px(-BAR)).child(bar))
 }
 
 /// One agent to be: its name and its model, its work, its steps and its files.

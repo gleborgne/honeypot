@@ -19,7 +19,10 @@ mod steer;
 mod timeline;
 mod versions;
 
-pub use asked::{TeamAsk, is_offered_beside, offer_sentence, offered, team_ask, team_sentence};
+pub use asked::{
+    Leads, TeamAsk, is_offered_beside, offer_notes_stay, offer_sentence, offered, team_ask,
+    team_sentence, what_leads,
+};
 pub use compare::{
     CodeLine, Comparison, Instead, Keep, ReadVersions, Say, Settle, Side, Unite, comparison,
 };

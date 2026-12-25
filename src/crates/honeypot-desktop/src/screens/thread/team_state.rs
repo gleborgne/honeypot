@@ -90,6 +90,8 @@ pub(super) struct TeamData {
     pub(super) picks: Picks,
     pub(super) compare: Option<Compare>,
     pub(super) scroll: ScrollHandle,
+    /// The parts of the offer, between its title and its buttons.
+    pub(super) parts_scroll: ScrollHandle,
     steps: HashMap<Key, Step>,
     /// The buttons the keyboard comes back to, by their id.
     handles: HashMap<SharedString, FocusHandle>,

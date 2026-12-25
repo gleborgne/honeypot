@@ -272,6 +272,28 @@ fn a_plan_is_offered_on_the_page_of_an_idle_task() {
 }
 
 #[test]
+fn one_thing_leads_the_page_of_a_task() {
+    let client = scene("team-proposal-idle");
+    let task = client.board_task(&story()).unwrap();
+    let plan = client.team_proposal(&story()).unwrap();
+    // The start of the team is the dark button, not "Relaunch".
+    let offered = is_offered_beside(&task, plan.as_ref());
+    assert_eq!(what_leads(false, offered), Leads::Offer);
+    // Without an offer, nothing changes.
+    let offered = is_offered_beside(&task, None);
+    assert_eq!(what_leads(false, offered), Leads::Head);
+    assert_eq!(what_leads(true, offered), Leads::Asked);
+    // What holds the task comes before what is only offered.
+    assert_eq!(what_leads(true, true), Leads::Asked);
+}
+
+#[test]
+fn a_low_window_keeps_room_for_the_parts_of_an_offer() {
+    assert!(offer_notes_stay(1000.));
+    assert!(!offer_notes_stay(700.));
+}
+
+#[test]
 fn a_team_is_steered_by_its_own_run() {
     use honeypot_core::ExecutionStatus::{Paused, Running, Succeeded};
     let mut team = view("team");

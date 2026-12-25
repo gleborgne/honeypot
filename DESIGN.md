@@ -526,7 +526,12 @@ Several agents share a plan, a supervisor leads them. The words, counts and choi
 
 - **The offer** takes the place of the welcome tab when a plan can be shared out: one row per part,
   with its model. A click on the model picks another one of the same harness. "Start the 3 agents"
-  leads, "Start a single agent" stays plain.
+  leads, "Start a single agent" stays plain. The title and the two buttons are always in sight: only
+  the parts scroll between them, with a scroll bar as soon as one is out of sight. In a low window
+  (under 900px), the words under the parts scroll with them.
+- **The same offer on an idle task** (its plan is no longer asked about) is a card above the rest of its
+  usual page, with a plain edge. "Relaunch" in the head is then a light button: the start of the team
+  is the only dark one of the page.
 - **The timeline** fills the page while the team works: one row per agent, from the start to now.
   Blue is work, a dashed line is a wait, the end is a green or red mark. The tooltip of a wait says
   for whom and how long. A click on a row opens the conversation of the agent. In a narrow window,
