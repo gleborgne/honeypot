@@ -2,13 +2,14 @@
 //! it stands" and the agents at work, one line each. The words are those of the other screens.
 
 use honeypot_client::{Decision, DecisionBody, StallDetails};
-use honeypot_i18n::{trf, trn};
+use honeypot_i18n::{tr, trf, trn};
 
 use super::action::{action_chip, action_words};
 use super::agent_words::waiting_words;
 use super::results::{last_result, tests_standing};
 use super::scene::{agent_name, at_words, days_before, is_circles, is_working, span_words};
 use super::{Board, Group, Row, Say, SayKind, Scene, at_work, sentence};
+use crate::agent_review;
 use crate::viewmodel;
 
 /// "3 wait for you"; without any, the title of the Board.
@@ -119,7 +120,16 @@ pub fn agents_at_work(row: &Row, scene: &Scene<'_>) -> Vec<AgentRow> {
             circles: stuck == Some(agent.id.as_str()),
         }
     });
-    let (mut rows, waiting): (Vec<_>, Vec<_>) = rows.partition(|row| row.working);
+    let reviewer = agent_review::is_reviewing(&row.task).then(|| AgentRow {
+        name: agent_review::reviewer(),
+        does: match &row.task.agent_review {
+            Some(review) => timed(tr("ui.agent_review.agent.reads"), review.started_at),
+            None => tr("ui.agent_review.agent.reads"),
+        },
+        working: true,
+        circles: false,
+    });
+    let (mut rows, waiting): (Vec<_>, Vec<_>) = rows.chain(reviewer).partition(|row| row.working);
     if !rows.is_empty() {
         rows.extend(waiting);
     }

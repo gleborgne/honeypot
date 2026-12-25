@@ -341,6 +341,7 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
             status,
             ExecutionStatus::Interrupted | ExecutionStatus::Queued
         );
+    let is_reviewed = card.id.as_str() == crate::mock::agent_review::TASK;
     let agents = match card.id.as_str() {
         BIG_TASK => big_agents(),
         crate::mock::LIVE_TASK => lane_agents(status),
@@ -354,11 +355,13 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
                 ExecutionStatus::Failed => AgentRunStatus::Failed,
                 s if api::is_final(s) || !live => AgentRunStatus::Succeeded,
                 ExecutionStatus::PausedQuota | ExecutionStatus::Paused => AgentRunStatus::Asleep,
+                // Its work is given: the human or another agent reads it.
+                ExecutionStatus::WaitingReview if is_reviewed => AgentRunStatus::Succeeded,
                 _ => AgentRunStatus::Running,
             },
             repo: None,
             parent: None,
-            label: None,
+            label: is_reviewed.then(|| "Dev".into()),
             worktree: None,
             progress: None,
             harness: Some("claude · sonnet".into()),

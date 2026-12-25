@@ -100,6 +100,10 @@
 //! - One decision at a time: `queue` (the first one), `queue-permission`, `queue-question`,
 //!   `queue-failure`, `queue-stopped` (what is on screen), `queue-sending`, `queue-failed`,
 //!   `queue-elsewhere` (what became of the answer), `queue-new`, `queue-end`.
+//! - A review by an agent: `agent-review-ask` (its window), `agent-review-fallback` (the model of
+//!   the reviewer has no quota left), `agent-review-running`, `agent-review-done`,
+//!   `agent-review-failed`, `agent-review-nothing` (no remark), `agent-review-handled` (what
+//!   became of the remarks). The model of each role: `settings-roles`.
 //! - Appearance: `appearance`, `appearance-themes` (two imported themes and a broken file).
 //! - Project page: `project`, `project-yaml`, `project-learned` (scrolled to the learned
 //!   permissions), `project-revoke`, `project-delete`, `project-delete-busy`, `project-guard`.
@@ -154,7 +158,7 @@ use app::{Route, Shell};
 use honeypot_client::ServiceClient;
 use honeypot_client::cache::CachedClient;
 use honeypot_client::http::{HttpClient, ServiceAddress};
-use honeypot_client::mock::{MockClient, MockPhones};
+use honeypot_client::mock::{MockAgentReview, MockClient, MockPhones};
 use honeypot_view::appearance::Appearance;
 use honeypot_view::theme_library::ThemeLibrary;
 use screens::thread::Leave;
@@ -405,6 +409,9 @@ fn main() {
             Some("board-120" | "board-list-120") => mock.with_many_tasks(120),
             Some(name) if MockPhones::of_screen(name).is_some() => {
                 mock.with_phones(MockPhones::of_screen(name).expect("just read"))
+            }
+            Some(name) if MockAgentReview::of_screen(name).is_some() => {
+                mock.with_agent_review(MockAgentReview::of_screen(name).expect("just read"))
             }
             Some("review-bare") => mock.without_verdict(),
             Some(

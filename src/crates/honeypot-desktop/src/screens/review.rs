@@ -15,6 +15,7 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionId, StepId, TaskId};
 
 use crate::app::{CloseDialog, Route, Shell};
+use crate::screens::agent_review;
 use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -35,6 +36,7 @@ mod diff_view;
 mod guided;
 pub(super) mod hand_edits;
 mod previous;
+mod remark_place;
 mod selection;
 mod verdict_and_files;
 mod worktrees;
@@ -48,6 +50,8 @@ use diff_view::DiffView;
 use guided::GuidedState;
 pub use guided::{choose, follow as follow_guided};
 use previous::previous_list;
+use remark_place::RemarkPlace;
+pub use remark_place::open_remark;
 pub use selection::selected_place;
 use verdict_and_files::verdict_banner;
 
@@ -92,6 +96,8 @@ pub struct ReviewState {
     comment: Entity<TextareaState>,
     /// The review one request at a time.
     guided: GuidedState,
+    /// The place of a remark of the reviewer, to show.
+    remark: RemarkPlace,
     /// "Reject and roll back" waits for a second click.
     pub confirm_rollback: bool,
     /// The A key met a blocker: the action bar explains it and waits for "Approve anyway".
@@ -124,6 +130,7 @@ impl ReviewState {
                     .placeholder(tr("ui.review.comment_placeholder"))
             }),
             guided: GuidedState::new(window, cx),
+            remark: RemarkPlace::default(),
             confirm_rollback: false,
             confirm_override: false,
             message_error: None,
@@ -145,6 +152,7 @@ impl ReviewState {
         self.asking_changes = false;
         self.look = LastLook::default();
         self.fresh = None;
+        self.remark = RemarkPlace::default();
         self.put_away(cx);
         let draft = self.drafts.remove(task).unwrap_or_default();
         self.task = Some(task.clone());
@@ -316,6 +324,7 @@ fn back_button(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     crate::focus::claim_focus(shell, &shell.review.focus, window, cx);
+    remark_place::follow(shell, window, cx);
     let Some(review) = shell.review.review.clone() else {
         return div()
             .size_full()
@@ -340,7 +349,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let summary = markdown("review-summary", review.summary_md.clone()).selectable(true);
 
     let mut criteria = div().flex().flex_col().gap_2();
-    for item in &review.criteria {
+    for (n, item) in (1..).zip(&review.criteria) {
         let mut text = div()
             .flex()
             .flex_col()
@@ -374,7 +383,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             (AppIcon::CircleTodo, theme::TEXT_SUBTLE)
         };
         criteria = criteria.child(
-            div()
+            remark_place::marked(shell, n, div(), cx)
                 .flex()
                 .gap_2()
                 .child(div().pt(px(2.)).child(icon_colored(mark, ICON, color)))
@@ -391,6 +400,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .min_h_0()
         .p_5()
         .overflow_y_scroll()
+        .track_scroll(&shell.review.guided.scroll)
         .child(
             div()
                 .flex()
@@ -415,7 +425,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                         ))),
                 ),
         )
-        .child(verdict_banner(review.verdict.as_ref()))
+        .child(reviewer(shell, &review, cx))
         .child(section_label(tr("ui.review.summary_by")))
         .child(card().p_4().child(summary));
     if !review.criteria.is_empty() {
@@ -454,6 +464,15 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
 
     let right = diff_view::pane(shell, &review, window_width - width, window, cx);
     root(shell, cx).child(left).child(right).into_any_element()
+}
+
+/// What the agent that reviewed says: its remarks when the review was asked for on the task, else
+/// the verdict of the step of the recipe.
+fn reviewer(shell: &Shell, review: &ReviewView, cx: &mut Context<Shell>) -> Div {
+    match agent_review::review_card(shell, &review.task, cx) {
+        Some(said) => said,
+        None => verdict_banner(review.verdict.as_ref()),
+    }
 }
 
 /// The screen, with its keys.

@@ -115,7 +115,7 @@ fn options(
         engine: None,
         end: start.end.clone(),
         code: start.code(),
-        agent_review: None,
+        agent_review: st.agent_review,
     };
     Some((options, start))
 }

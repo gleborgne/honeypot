@@ -16,6 +16,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::agent_review;
 use honeypot_view::viewmodel::{self, Always, Choice, DecisionKind};
 
 mod hiding;
@@ -407,7 +408,7 @@ pub fn decision_body(
             .flex()
             .flex_col()
             .gap_2()
-            .children(review_notice(decision))
+            .children(review_notice(shell, decision))
             .child(selectable(
                 format!("diff-summary-{}", decision.id),
                 summary.clone(),
@@ -515,9 +516,9 @@ fn ends_run(decision: &Decision) -> bool {
 }
 
 /// What the reviewer agent found, or that no agent reviewed; nothing after an approval.
-pub fn review_notice(decision: &Decision) -> Option<Div> {
+pub fn review_notice(shell: &Shell, decision: &Decision) -> Option<Div> {
     let rule = viewmodel::quick_review_of(&decision.body)?;
-    let notice = rule.notice()?;
+    let notice = agent_review::notice(shell.store.board_task(&decision.task), decision)?;
     Some(if rule.is_blocked() {
         div()
             .flex()

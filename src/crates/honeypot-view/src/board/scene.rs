@@ -9,6 +9,7 @@ use jiff::Timestamp;
 
 use super::groups::{Turn, board_by};
 use super::{Board, Row};
+use crate::agent_review::is_reviewing;
 use crate::viewmodel;
 
 /// The last answer of the service, and its hour. When the service is cut, `now` stays the hour
@@ -103,12 +104,15 @@ pub(crate) fn is_working(agent: &GlanceAgent) -> bool {
 }
 
 /// How many agents work now. An older service sends no glance: its count holds the agents that
-/// wait too, so it is `None` as soon as it is not zero.
+/// wait too, so it is `None` as soon as it is not zero. The one that reviews the work counts: the
+/// task goes on without the human.
 fn known_workers(task: &BoardTask) -> Option<usize> {
-    if task.glance == TaskGlance::default() && task.agents > 0 {
+    let reviewing = usize::from(is_reviewing(task));
+    if reviewing == 0 && task.glance == TaskGlance::default() && task.agents > 0 {
         return None;
     }
-    Some(task.glance.agents.iter().filter(|a| is_working(a)).count())
+    let workers = task.glance.agents.iter().filter(|a| is_working(a));
+    Some(workers.count() + reviewing)
 }
 
 /// Agents that work now, as far as HoneyPot knows.

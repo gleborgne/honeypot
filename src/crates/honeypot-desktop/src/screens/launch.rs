@@ -11,7 +11,9 @@ use honeypot_core::{ProjectId, TaskId};
 use crate::app::Shell;
 use crate::screens::launch_checks::{self, Start, Subject};
 use crate::screens::pickers::{self, Place};
-use crate::screens::{catalog_kit::field_error, description, link_picker, points, repo_choice};
+use crate::screens::{
+    agent_review, catalog_kit::field_error, description, link_picker, points, repo_choice,
+};
 use crate::store::{Side, Store};
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
@@ -294,6 +296,18 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         Some(&mut shell.launch.as_mut()?.without)
     }
     let repos = repo_choice::choices("launch-repo", &dialog.repos, &dialog.without, without, cx);
+    let review = agent_review::launch_option(
+        shell,
+        Place::Launch,
+        dialog.projects.first(),
+        dialog.options.agent_review,
+        |shell, on| {
+            if let Some(dialog) = shell.launch.as_mut() {
+                dialog.options.agent_review = Some(on);
+            }
+        },
+        cx,
+    );
     let refusal = dialog.refusal.clone().map(field_error);
     let title = trf("ui.launch.title", &[("title", dialog.title.clone())]);
     // In a low window the choices scroll: the refusal and the buttons always show.
@@ -324,6 +338,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .child(field(tr("ui.launch.orchestration"), picker))
         .child(field(tr("ui.launch.mode"), modes))
         .children(has_repos.then(|| field(tr("ui.launch.repos"), repos)))
+        .children(review)
         // A dependency is why "Launch" is off: it comes before the rest.
         .children((!notes.is_empty()).then(|| div().flex().flex_col().gap_2().children(notes)))
         .children(checks);

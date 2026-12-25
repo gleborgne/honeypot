@@ -98,6 +98,10 @@ impl Render for Shell {
                 let page = crate::screens::machines::render(self, cx);
                 config::render(self, page, window, cx)
             }
+            Route::Roles => {
+                let page = crate::screens::roles::render(self, cx);
+                config::render(self, page, window, cx)
+            }
             Route::Shortcuts => {
                 let page = crate::screens::shortcuts::render(self, cx);
                 config::render(self, page, window, cx)

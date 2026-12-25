@@ -11,10 +11,10 @@ use gpui_kit::*;
 use honeypot_core::{GroupId, ProjectId, TaskId};
 
 use crate::screens::{
-    add_folder, agents, appearance, board, chats, close_task, cockpit, code_changed, concierge,
-    decision_queue, decisions, delete_task, global_settings, launch, launch_checks, link_picker,
-    new_task, onboarding, orchestrations, pickers, prepare, projects as tree, remove_project,
-    review, settings, sign_in, thread,
+    add_folder, agent_review, agents, appearance, board, chats, close_task, cockpit, code_changed,
+    concierge, decision_queue, decisions, delete_task, global_settings, launch, launch_checks,
+    link_picker, new_task, onboarding, orchestrations, pickers, prepare, projects as tree,
+    remove_project, review, settings, sign_in, thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -105,7 +105,8 @@ impl NavTarget {
             | Route::Concierge
             | Route::Phones
             | Route::Dictation
-            | Route::Machines => Self::Config,
+            | Route::Machines
+            | Route::Roles => Self::Config,
         }
     }
 }
@@ -144,6 +145,8 @@ pub enum Route {
     Dictation,
     /// Settings › Machines: the computers the agents can work on.
     Machines,
+    /// Settings › Team: the model of each role.
+    Roles,
 }
 
 impl Route {
@@ -187,6 +190,8 @@ impl Route {
             | "machines-add-silent"
             | "machines-rename"
             | "machines-remove" => Self::Machines,
+            "settings-roles" => Self::Roles,
+            name if name.starts_with("agent-review-") => Self::Thread,
             "phones" => Self::Phones,
             name if name.starts_with("phones-") => Self::Phones,
             "dictation" => Self::Dictation,
@@ -254,6 +259,9 @@ pub struct Shell {
     /// The pass through what waits for the human.
     pub queue: decision_queue::DecisionQueueState,
     pub points: crate::screens::points::Points,
+    /// The reviews by another agent: what the human chose and did not send.
+    pub agent_review: agent_review::AgentReviews,
+    pub roles: crate::screens::roles::RolesPage,
     pub shortcuts: crate::screens::shortcuts::Shortcuts,
     pub palette: crate::screens::command_palette::Palette,
     /// The words that filter the tasks, on the Board and in the list of the Thread.
@@ -340,6 +348,8 @@ impl Shell {
             decisions: decisions::DecisionsState::default(),
             queue: decision_queue::DecisionQueueState::new(cx),
             points: crate::screens::points::Points::default(),
+            agent_review: agent_review::AgentReviews::new(cx),
+            roles: crate::screens::roles::RolesPage::new(cx),
             shortcuts: crate::screens::shortcuts::Shortcuts::new(window, cx),
             palette: crate::screens::command_palette::Palette::new(window, cx),
             filter: crate::screens::task_filter::TaskFilter::new(window, cx),
@@ -406,6 +416,7 @@ impl Shell {
         self.new_task = new_task::NewTaskState::new(window, cx);
         self.prepare = prepare::PrepareState::new(window, cx);
         self.review = self.review.rebuilt(window, cx);
+        self.agent_review.forget_fields();
         self.chats = chats::ChatsState::new(window, cx);
         self.decisions = decisions::DecisionsState::default();
         self.startup = self.startup.rebuilt(window, cx);
@@ -419,6 +430,11 @@ impl Shell {
     ///
     /// A new dialog adds one line here, so Esc closes it too.
     pub fn close_top_dialog(&mut self, cx: &App) -> bool {
+        // The list closes first, then the window it stands in.
+        if self.open_menu == Some(pickers::Menu::AskReview { models: true }) {
+            self.open_menu = Some(pickers::Menu::AskReview { models: false });
+            return true;
+        }
         if self.open_menu.take().is_some()
             || std::mem::take(&mut self.project_menu)
             || self.status_bar.close()
@@ -499,6 +515,9 @@ impl Shell {
             return true;
         }
         // What a page opens in itself.
+        if agent_review::close(self) {
+            return true;
+        }
         if matches!(self.route, Route::Chats) && self.chats.close_drawer() {
             return true;
         }

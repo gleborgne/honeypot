@@ -116,7 +116,7 @@ impl ReviewState {
     }
 
     /// Goes to a comment, in the changes that have its line.
-    fn go_to(&mut self, anchor: &Anchor, split: bool, cx: &App) {
+    pub(super) fn go_to(&mut self, anchor: &Anchor, split: bool, cx: &App) {
         if self.changes.shown().flat_line(anchor).is_none() {
             self.show_since(!self.changes.shows_since(), cx);
         }

@@ -19,6 +19,7 @@ use super::request::decision_text;
 use super::results::last_result;
 use super::scene::{agent_name, at_words, forgotten_points, is_held_by_you};
 use super::{Group, Row, Scene, Tone, at_work};
+use crate::agent_review::{self, Standing};
 use crate::request_summary::{irreversible, permission_question};
 use crate::viewmodel;
 
@@ -100,6 +101,16 @@ pub fn sentence(row: &Row, scene: &Scene<'_>) -> Say {
     let cancelled = task.column == KanbanColumn::Cancelled;
     if task.closed_at.is_some() || task.status.is_none() || cancelled {
         return unstarted_or_closed(row);
+    }
+    if let Some((standing, phrase)) = agent_review::told(task, row.decision.as_ref()) {
+        let (kind, mood) = match standing {
+            Standing::Running => (SayKind::Action, Mood::Plain),
+            _ => (SayKind::Decision, Mood::Yours),
+        };
+        return Say {
+            mood,
+            ..Say::plain(kind, phrase)
+        };
     }
     if let Some(decision) = row.decision.as_ref().filter(|_| is_held_by_you(row)) {
         return decision_say(decision);
