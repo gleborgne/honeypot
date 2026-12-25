@@ -1,9 +1,10 @@
 //! The [`DocumentHost`] given to the engine: what agents do with documents.
 
+use crate::api::points::note_received;
 use crate::api::runs::api_to_tool;
 use crate::core::{Core, TaskRuntime, lock};
 use crate::error::{ApiError, ApiResult};
-use honeypot_core::projection::{TASK_POINTS, TaskState};
+use honeypot_core::projection::{TASK_POINTS, TaskPoint, TaskRecord, TaskState};
 use honeypot_core::{Actor, AgentRef, DocumentRecord, ItemRecord, ItemStatus, TaskEvent, TaskId};
 use honeypot_engine::documents::{StoredDocument, excerpt};
 use honeypot_engine::tools::ToolError;
@@ -50,6 +51,8 @@ pub(super) fn with_documents<T>(
 ) -> ApiResult<T> {
     let runtime = core.task(task)?;
     let _guard = lock(&runtime.documents);
+    // An agent may read a message and answer its points before anything else heard of it.
+    note_received(core, task, &runtime)?;
     let state = adopt_edits(core, task, &runtime)?;
     f(&runtime, &state)
 }
@@ -64,10 +67,10 @@ pub(crate) fn part(
 ) -> ApiResult<serde_json::Value> {
     with_documents(core, task, |runtime, state| {
         let view = match name {
-            None => serde_json::to_value(briefs(state)),
+            None => serde_json::to_value(briefs(state, &all_points(state))),
             Some(name) => {
                 let name = name_of(name)?;
-                let document = current(runtime, state, &name)?;
+                let document = current(runtime, state, &name, &all_points(state))?;
                 let item = item.map(|id| document.record.item_id(id));
                 let found = excerpt(name, &document, section, item)
                     .map_err(|e| ApiError::invalid("invalid_document", e.message))?;
@@ -103,14 +106,28 @@ pub(crate) fn versions(
     })
 }
 
+fn all_points(state: &TaskState) -> Vec<&TaskPoint> {
+    state.record.iter().flat_map(|task| &task.points).collect()
+}
+
+/// The points the run of `by` was given. It knows nothing of the others.
+fn points_of<'a>(state: &'a TaskState, by: &DocumentCaller) -> Vec<&'a TaskPoint> {
+    let record = state.record.as_ref();
+    record.map_or_else(Vec::new, |r| r.entrusted_to(&by.agent.execution))
+}
+
 /// A document as it is now, with its text. The points of the human read like one.
-fn current(runtime: &TaskRuntime, state: &TaskState, name: &str) -> ApiResult<StoredDocument> {
+fn current(
+    runtime: &TaskRuntime,
+    state: &TaskState,
+    name: &str,
+    points: &[&TaskPoint],
+) -> ApiResult<StoredDocument> {
     if name == TASK_POINTS
-        && let Some((record, text)) = points(state)
+        && let Some((record, text)) = TaskRecord::points_document(points.iter().copied())
     {
         // What the human wrote may hold any heading: a point is found by its number.
-        let points = state.record.iter().flat_map(|task| &task.points);
-        let texts = points.map(|p| (p.item.id.clone(), p.text.clone()));
+        let texts = points.iter().map(|p| (p.item.id.clone(), p.for_agent()));
         return Ok(StoredDocument {
             record,
             text,
@@ -125,11 +142,7 @@ fn current(runtime: &TaskRuntime, state: &TaskState, name: &str) -> ApiResult<St
     })
 }
 
-fn points(state: &TaskState) -> Option<(DocumentRecord, String)> {
-    state.record.as_ref()?.points_document()
-}
-
-fn briefs(state: &TaskState) -> Vec<DocumentBrief> {
+fn briefs(state: &TaskState, points: &[&TaskPoint]) -> Vec<DocumentBrief> {
     let brief = |name: &str, d: &DocumentRecord| DocumentBrief {
         name: name.to_owned(),
         kind: d.kind,
@@ -138,20 +151,23 @@ fn briefs(state: &TaskState) -> Vec<DocumentBrief> {
         version: d.version,
         items: d.counts(),
     };
-    let points = points(state).map(|(d, _)| brief(TASK_POINTS, &d));
+    let points = TaskRecord::points_document(points.iter().copied());
+    let points = points.map(|(d, _)| brief(TASK_POINTS, &d));
     let documents = state.documents.iter().map(|(name, d)| brief(name, d));
     points.into_iter().chain(documents).collect()
 }
 
 impl DocumentHost for Host {
-    fn list(&self, task: &TaskId) -> Vec<DocumentBrief> {
-        self.with(task, |_, _, state| Ok(briefs(state)))
-            .unwrap_or_default()
+    fn list(&self, by: &DocumentCaller) -> Vec<DocumentBrief> {
+        self.with(&by.task, |_, _, state| {
+            Ok(briefs(state, &points_of(state, by)))
+        })
+        .unwrap_or_default()
     }
 
-    fn read(&self, task: &TaskId, name: &str) -> Result<StoredDocument, ToolError> {
-        self.with(task, |_, runtime, state| {
-            current(runtime, state, &name_of(name)?)
+    fn read(&self, by: &DocumentCaller, name: &str) -> Result<StoredDocument, ToolError> {
+        self.with(&by.task, |_, runtime, state| {
+            current(runtime, state, &name_of(name)?, &points_of(state, by))
         })
     }
 
@@ -169,7 +185,7 @@ impl DocumentHost for Host {
         note: Option<String>,
     ) -> Result<(), ToolError> {
         self.with(&by.task, |core, _, state| {
-            let found = item(state, key)?;
+            let found = item(state, key, &points_of(state, by))?;
             let note = clean(note);
             let agent = check_status(core, by, key, found, status, note.as_deref())?;
             let event = TaskEvent::ItemUpdated {
@@ -222,14 +238,14 @@ impl DocumentHost for Host {
     fn unfinished(&self, agent: &DocumentCaller) -> Vec<(ItemKey, String)> {
         self.with(&agent.task, |_, _, state| {
             let mut out = Vec::new();
-            let points = points(state).map(|(record, _)| record);
-            let points = points.iter().map(|record| (TASK_POINTS, record));
+            let points = all_points(state).into_iter();
+            let points = points.map(|point| (TASK_POINTS, std::slice::from_ref(&point.item)));
             let documents = state
                 .documents
                 .iter()
-                .map(|(n, record)| (n.as_str(), record));
-            for (name, record) in points.chain(documents) {
-                for item in &record.items {
+                .map(|(n, record)| (n.as_str(), record.items.as_slice()));
+            for (name, items) in points.chain(documents) {
+                for item in items {
                     if item.status == ItemStatus::Doing && item.agent.as_ref() == Some(&agent.agent)
                     {
                         let key = ItemKey {
@@ -252,7 +268,7 @@ fn check_assign<'a>(
     state: &'a TaskState,
     key: &ItemKey,
 ) -> ApiResult<&'a ItemRecord> {
-    let found = item(state, key)?;
+    let found = item(state, key, &points_of(state, by))?;
     if found.status.is_handled() {
         return Err(refused(format!(
             "`{key}` is already `{}`: set it back to `todo` first, with the reason",

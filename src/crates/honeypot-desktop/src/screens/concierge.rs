@@ -16,7 +16,7 @@ mod agent_card;
 mod requests;
 mod settings_page;
 
-pub use requests::{load, reload_quietly, request_digest};
+pub use requests::{load, reload_quietly};
 pub use settings_page::render;
 
 pub struct ConciergeState {

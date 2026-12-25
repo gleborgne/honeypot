@@ -4,7 +4,7 @@
 use honeypot_core::ExecutionStatus::Running;
 
 use super::glance::{Facts, action, fact, passed, plan};
-use super::points::{PointRow, points};
+use super::points::{PointRow, Points};
 use super::*;
 use crate::mock::sample::{activity, task};
 use honeypot_core::projection::{Activity, FactKind, PlanCount};
@@ -145,7 +145,9 @@ impl MockClient {
                 input["command"] = command.clone().into();
             }
         }
-        state.points.insert(RETURNS.into(), points(RETURNED));
+        state
+            .points
+            .insert(RETURNS.into(), Points::of(RETURNS, RETURNED));
         drop(state);
         self
     }

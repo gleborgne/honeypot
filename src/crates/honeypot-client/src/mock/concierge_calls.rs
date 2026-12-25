@@ -124,6 +124,12 @@ impl MockClient {
         saved.digest_time = crate::concierge::normalize_digest_time(&saved.digest_time)
             .unwrap_or(saved.digest_time);
         s.concierge.settings = saved.clone();
+        if saved.enabled {
+            // Turned on: the notes of the batches can be written again.
+            for logbook in s.logbooks.values_mut() {
+                logbook.note_unavailable.take_if(|why| why == "off");
+            }
+        }
         s.changed();
         Ok(saved)
     }

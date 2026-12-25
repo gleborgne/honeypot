@@ -22,7 +22,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::layout::{viewport_height, viewport_width};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{Board, Filter, Group, KnownState, Scene, since};
+use honeypot_view::board::{Asked, Board, Filter, Group, KnownState, Scene, since};
 use honeypot_view::board_layout::{PAGE_SIDE, can_pin, page_gap, page_top, page_width};
 use honeypot_view::dependents::{Sort, sort_by_held};
 use honeypot_view::undo::Undo;
@@ -62,8 +62,8 @@ pub struct BoardState {
     filter: Option<Filter>,
     /// The groups folded or opened by hand while `filter` is on.
     folds: HashMap<Group, bool>,
-    /// "What happened?" is unfolded.
-    story: bool,
+    /// What the concierge was asked: "What happened?". `None`: closed.
+    story: Option<Asked>,
     /// What was just done, and can still be taken back.
     notice: Undo<notice::Taken>,
     preview: preview::PreviewState,
@@ -79,7 +79,7 @@ impl BoardState {
             held_open: HashSet::new(),
             filter: None,
             folds: HashMap::new(),
-            story: false,
+            story: None,
             notice: Undo::default(),
             preview: preview::PreviewState::new(cx),
             width: 0.,
@@ -145,7 +145,8 @@ pub fn visible(shell: &Shell) -> Board {
 pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
     let task = TaskId::from("t-azure");
     match name {
-        "board-story" => shell.board.story = true,
+        "board-story" | "board-told" => story::demo(shell, false),
+        "board-told-refused" => story::demo(shell, true),
         "board-quiet" => {
             let _ = shell.store.client.seen();
             shell.store.refresh();

@@ -81,7 +81,7 @@ pub(super) fn remove(core: &Core, task: &TaskId, id: &str) -> ApiResult<()> {
 }
 
 /// Its folder is leaving: a file written now would stay behind.
-fn check_open(runtime: &TaskRuntime, task: &TaskId) -> ApiResult<()> {
+pub(super) fn check_open(runtime: &TaskRuntime, task: &TaskId) -> ApiResult<()> {
     match runtime.read(|state| state.deleting) {
         true => Err(super::unknown_task(task)),
         false => Ok(()),

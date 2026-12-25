@@ -14,6 +14,7 @@ use super::file_editor::{Draft, Leaving};
 use super::file_page::Source;
 use super::files_drawer::Explorer;
 use super::git_actions::GitWork;
+use super::home_state::HomeData;
 use super::page_parts::agent_state;
 use super::reading::Reading;
 use super::terminal::Leave;
@@ -45,10 +46,8 @@ pub struct Page {
     /// The whole conversation, not its last part only.
     pub(super) show_all: bool,
     pub(super) show_steps: bool,
-    /// Home tab in one column: the request is unfolded.
+    /// Home tab in one column: the band "Where it stands" is unfolded.
     pub(super) show_request: bool,
-    /// Home tab: every changed file, not the first ones only.
-    pub(super) show_files: bool,
     pub(super) show_notes: bool,
     /// Document tab: its versions, its passages, what is written about it.
     pub(super) paper: Paper,
@@ -78,6 +77,7 @@ struct Work {
     pages: HashMap<Tab, Page>,
     explorer: Explorer,
     git: GitWork,
+    home: HomeData,
 }
 
 pub struct ThreadState {
@@ -224,12 +224,25 @@ impl ThreadState {
         for work in self.kept.values_mut().chain([&mut self.work]) {
             work.explorer.forget_search();
             work.git.forget_form();
+            work.home.forget_fields();
             for page in work.pages.values_mut() {
                 page.message = None;
                 page.editing = None;
                 page.reading.search = None;
             }
         }
+    }
+
+    pub(super) fn home(&self) -> &HomeData {
+        &self.work.home
+    }
+
+    pub(super) fn home_mut(&mut self) -> &mut HomeData {
+        &mut self.work.home
+    }
+
+    pub(super) fn home_of(&mut self, task: &TaskId) -> Option<&mut HomeData> {
+        Some(&mut self.work_of(task)?.home)
     }
 
     pub(super) fn git(&self) -> &GitWork {

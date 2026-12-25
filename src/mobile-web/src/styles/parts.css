@@ -19,6 +19,8 @@
 .body {
   flex: 1;
   min-height: 0;
+  /* Holds what is said to screen readers only: placed from the page, it would make the page scroll. */
+  position: relative;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0.25rem 1rem 1.25rem;

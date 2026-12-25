@@ -35,6 +35,20 @@ impl Engine {
             .send_human_message(agent, message, Actor::Human, hold)
     }
 
+    /// A message whose reception matters: `id` is chosen by the caller, who wrote it down first.
+    /// It goes at the same moment as another one, but it can be changed or taken back until the
+    /// agent has it, and `HumanMessageDelivered` always says when that was.
+    pub fn send_tracked_message(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        id: String,
+        text: String,
+    ) -> Result<SentMessage, EngineError> {
+        self.live(execution)?
+            .send_as(agent, text.into(), Actor::Human, false, Some(id))
+    }
+
     /// The same, from the concierge of the task. The agent is told who writes.
     pub fn send_concierge_message(
         &self,
@@ -182,16 +196,34 @@ impl ExecutionCtx {
         by: Actor,
         hold: bool,
     ) -> Result<SentMessage, EngineError> {
+        self.send_as(agent, message, by, hold, None)
+    }
+
+    /// `tracked`: the id of a message whose exact reception is journaled.
+    fn send_as(
+        &self,
+        agent: &str,
+        message: UserMessage,
+        by: Actor,
+        hold: bool,
+        tracked: Option<String>,
+    ) -> Result<SentMessage, EngineError> {
         let (step, inbox) = self.writable(agent)?;
         let live = self
             .with_agent(&AgentId::from(agent), |e| e.live)
             .flatten()
             .ok_or_else(|| EngineError::AgentNotRunning(agent.to_owned()))?;
         messages::validate(&message, live.accepts_images)?;
-        let id = messages::new_message_id();
+        let (delivery, hold) = live.delivery(&inbox, hold);
+        // One the harness cannot take now waits like any other.
+        let at_once = tracked.is_some() && delivery == MessageDelivery::Immediate;
+        let delivery = match at_once {
+            true => MessageDelivery::NextTurn,
+            false => delivery,
+        };
+        let id = tracked.unwrap_or_else(messages::new_message_id);
         let dir = self.folder.run_attachments(&self.id);
         let attachments = messages::store_attachments(&dir, &id, &message.images)?;
-        let (delivery, hold) = live.delivery(&inbox, hold);
         let event = ExecutionEvent::HumanMessage {
             step,
             agent: agent.to_owned(),
@@ -208,6 +240,7 @@ impl ExecutionCtx {
             by,
             delivery,
             hold,
+            tracked: at_once,
         };
         inbox.push(sent, || self.append(event))?;
         Ok(SentMessage {

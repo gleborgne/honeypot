@@ -18,6 +18,7 @@ use crate::door::Door;
 use crate::gateway::{DeviceLog, Gateway};
 
 mod glance;
+mod reading;
 
 const HOST: &str = "192.168.1.20:7422";
 const REVIEW: &str = "/api/requests/req-diff";

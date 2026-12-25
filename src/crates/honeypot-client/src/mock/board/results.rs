@@ -125,7 +125,7 @@ fn audit_questions() -> Vec<AskedQuestion> {
             "answer": { "option": "non", "by": { "by": "human" }, "at": at(35),
                         "state": "waiting", "can_change": true,
                         "to": { "by": "agent", "execution": big_exec(), "agent": "chantier",
-                                "name": "superviseur", "label": "Chef de chantier",
+                                "name": "superviseur", "label": "Superviseur",
                                 "live": true } },
         },
         {

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::common::puppet::{Puppet, Puppets};
 use crate::common::*;
+use crate::points_sending::{send, wait_state};
 use honeypot_core::HarnessKind;
 use honeypot_engine::HarnessRegistry;
 use honeypot_service::HarnessSetup;
@@ -193,7 +194,7 @@ async fn agents_follow_the_points_of_the_human() {
     let env = Env::new();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
-    // Added while the agent works: nothing sent it.
+    // Added while the agent works: not its business until the human sends it.
     let points = format!("/tasks/{}/points", s.task);
     for text in ["The menu is slow", "The logo is blurred"] {
         let body = json!({ "text": text, "review": false, "replaces": null });
@@ -204,6 +205,11 @@ async fn agents_follow_the_points_of_the_human() {
     let id = task["points"][0]["id"].as_u64().unwrap();
     assert_eq!(task["points"][0]["item"]["status"], "todo");
 
+    let listed = lead.ok("read_document", json!({})).await.to_string();
+    assert!(!listed.contains("task-points"), "{listed}");
+    let second = task["points"][1]["id"].as_u64().unwrap();
+    assert_eq!(send(&s, &[id, second]).await.0, StatusCode::OK);
+    wait_state(&s, second, "doing").await;
     let listed = lead.ok("read_document", json!({})).await.to_string();
     assert!(listed.contains("task-points"), "{listed}");
     let read = lead.ok("read_document", json!({ "name": "task-points" }));
@@ -740,6 +746,9 @@ async fn a_point_is_read_whole_whatever_its_text() {
     let trap = texts[2].replace("Étape 12", &format!("Étape {last}"));
     let body = json!({ "text": trap, "review": false, "replaces": added[2]["id"] });
     s.service.post(&points, body).await;
+    let ids: Vec<u64> = (added.iter()).filter_map(|p| p["id"].as_u64()).collect();
+    assert_eq!(send(&s, &ids).await.0, StatusCode::OK);
+    wait_state(&s, last, "doing").await;
 
     let task = s.service.get(&format!("/tasks/{}", s.task)).await;
     for point in task["points"].as_array().unwrap() {

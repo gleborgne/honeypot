@@ -199,6 +199,8 @@ pub struct Puppets {
     started: Arc<Mutex<Vec<Puppet>>>,
     /// The harness forgot its sessions: none can be resumed.
     lost: Arc<AtomicBool>,
+    /// The harness takes nothing during a turn.
+    queues: Arc<AtomicBool>,
 }
 
 impl Puppets {
@@ -219,6 +221,12 @@ impl Puppets {
     #[allow(dead_code)] // not every test binary loses them
     pub fn lose_sessions(&self) {
         self.lost.store(true, Ordering::SeqCst);
+    }
+
+    /// From now on, a message waits for the end of the turn.
+    #[allow(dead_code)] // not every test binary needs it
+    pub fn queue_messages(&self) {
+        self.queues.store(true, Ordering::SeqCst);
     }
 
     /// What every session was sent so far.
@@ -290,7 +298,10 @@ impl HarnessSession for PuppetSession {
     }
 
     fn mid_turn(&self) -> MidTurn {
-        MidTurn::Deliver
+        match self.registry.queues.load(Ordering::SeqCst) {
+            true => MidTurn::Queue,
+            false => MidTurn::Deliver,
+        }
     }
 
     async fn send(&mut self, message: UserMessage) -> Result<(), HarnessError> {

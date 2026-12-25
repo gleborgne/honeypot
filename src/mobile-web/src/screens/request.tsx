@@ -21,6 +21,7 @@ import { Foot, Loaded, Screen, Title, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
 import { useConfirm } from '../ui/sheet';
 import { failure } from './failure';
+import { Report } from './logbook';
 import { HandEdits, Permission, Plan, Question, Review } from './request-parts';
 
 /** The order "Handle all" goes through, kept while the Board changes under it. */
@@ -185,6 +186,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
                 disabled={!open || busy}
               />
             ) : null}
+            {view.result ? <Report report={view.result} task={card.task} changes={href('requests', id, 'diff')} /> : null}
             {review ? <Review part={review} request={id} /> : null}
             {edits ? <HandEdits part={edits} /> : null}
             {plan ? <Plan part={plan} /> : null}

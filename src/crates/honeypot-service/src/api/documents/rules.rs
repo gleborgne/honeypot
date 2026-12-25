@@ -2,7 +2,7 @@
 
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
-use honeypot_core::projection::{TASK_POINTS, TaskState};
+use honeypot_core::projection::{TASK_POINTS, TaskPoint, TaskState};
 use honeypot_core::{Actor, AgentRef, DocumentRecord, ItemRecord, ItemSpec, ItemStatus, TaskId};
 use honeypot_engine::documents::{MAX_DOCUMENT_BYTES, document_name};
 use honeypot_engine::{DocumentCaller, ItemKey, NewDocument};
@@ -78,10 +78,15 @@ pub(super) fn document<'a>(state: &'a TaskState, name: &str) -> ApiResult<&'a Do
         .ok_or_else(|| unknown_document(state, name))
 }
 
-pub(super) fn item<'a>(state: &'a TaskState, key: &ItemKey) -> ApiResult<&'a ItemRecord> {
-    let items: Vec<&ItemRecord> = match &state.record {
-        Some(task) if key.document == TASK_POINTS => task.points.iter().map(|p| &p.item).collect(),
-        _ => document(state, &key.document)?.items.iter().collect(),
+/// `points`: those the caller may see.
+pub(super) fn item<'a>(
+    state: &'a TaskState,
+    key: &ItemKey,
+    points: &[&'a TaskPoint],
+) -> ApiResult<&'a ItemRecord> {
+    let items: Vec<&ItemRecord> = match key.document == TASK_POINTS {
+        true => points.iter().map(|p| &p.item).collect(),
+        false => document(state, &key.document)?.items.iter().collect(),
     };
     let known = || {
         let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();

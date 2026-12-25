@@ -6,8 +6,14 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use honeypot_client::board::{BoardTask, DocumentDetail, NewTask, RunAgents, TaskThread, Written};
+use honeypot_client::board::{
+    BoardTask, DocumentDetail, DocumentSummary, NewTask, RunAgents, TaskThread, Written,
+};
 use honeypot_client::concierge::ConciergeView;
+use honeypot_client::logbook::{Logbook, WhatHappened};
+use honeypot_client::results::{
+    DocumentVersion, Made, QuestionReply, Reacted, Reaction, TaskQuestion, TaskResult,
+};
 use honeypot_client::{
     AgentDetail, AgentSession, AnswerRequest, AttachmentSource, ChatActivity, ChatDetail,
     ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters, Decision,
@@ -16,6 +22,7 @@ use honeypot_client::{
     TaskFields, TaskPlace, UploadedAttachment,
 };
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
+use honeypot_core::projection::ResultTarget;
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId, Visit};
 use jiff::Timestamp;
 
@@ -108,34 +115,46 @@ reads! {
     fn counters() -> Counters;
     fn diff(execution: &ExecutionId) -> DiffData;
     fn document(task: &TaskId, name: &str) -> DocumentDetail;
+    fn document_at(task: &TaskId, name: &str, version: u32) -> DocumentDetail;
+    fn document_versions(task: &TaskId, name: &str) -> Vec<DocumentVersion>;
+    fn documents(task: &TaskId) -> Vec<DocumentSummary>;
     fn inbox() -> Vec<Decision>;
     fn kanban() -> Vec<TaskCard>;
     fn launch_effects(project: &ProjectId) -> BTreeMap<String, LaunchEffects>;
     fn launch_preview(question: &LaunchQuestion) -> LaunchPreview;
+    fn logbook(task: &TaskId) -> Logbook;
     fn places(task: &TaskId) -> Vec<TaskPlace>;
     fn projects() -> Vec<ProjectSummary>;
+    fn result(target: &ResultTarget) -> TaskResult;
     fn review(task: &TaskId) -> ReviewView;
     fn review_code(execution: &ExecutionId) -> ReviewCode;
     fn run(task: &TaskId) -> Option<ExecutionView>;
     fn sessions(execution: &ExecutionId) -> Vec<AgentSession>;
     fn task_agents(task: &TaskId) -> Vec<RunAgents>;
+    fn task_questions(task: &TaskId) -> Vec<TaskQuestion>;
     fn task_fields(task: &TaskId) -> TaskFields;
     fn task_launch_effects(task: &TaskId) -> BTreeMap<String, LaunchEffects>;
     fn thread(task: &TaskId) -> TaskThread;
     fn visit() -> Option<Visit>;
 }
 
-// Everything else.
+// Everything else, and what has the concierge write: it costs.
 writes! {
     fn add_task(new: NewTask) -> TaskId;
     fn answer_chat_from(device: &DeviceRef, chat: &ChatId, request: &RequestId, allow: bool) -> ();
+    fn answer_question(
+        task: &TaskId, document: &str, question: &str, reply: &QuestionReply
+    ) -> DocumentDetail;
     fn answer_from(device: &DeviceRef, request: &RequestId, answer: AnswerRequest) -> ();
     fn cancel_execution(execution: &ExecutionId) -> ();
     fn control(execution: &ExecutionId, action: ControlAction) -> ();
     fn create_chat(project: &ProjectId, options: NewChat) -> ChatId;
     fn dismiss_alert(alert: &RequestId) -> ();
+    fn explain_versions(task: &TaskId, document: &str, from: u32, to: u32) -> Option<String>;
+    fn mark_read(task: &TaskId, name: &str, version: u32) -> ();
     fn present() -> ();
     fn put_visit(mark: Timestamp) -> ();
+    fn react(task: &TaskId, document: &str, reaction: &Reaction) -> Reacted;
     fn seen() -> Option<Timestamp>;
     fn send_chat(chat: &ChatId, message: OutgoingMessage) -> MessageDelivery;
     fn set_task_description(project: &ProjectId, task: &TaskId, description: &str) -> ();
@@ -143,9 +162,11 @@ writes! {
     fn stop_chat(chat: &ChatId) -> ();
     fn stop_turn(conversation: &ConversationRef) -> ();
     fn task_opened(task: &TaskId) -> ();
+    fn undo_reaction(task: &TaskId, made: &Made) -> ();
     fn upload_task_attachment(
         project: &ProjectId, task: &TaskId, name: &str, media_type: &str, bytes: Vec<u8>
     ) -> UploadedAttachment;
+    fn what_happened(since: Option<Timestamp>) -> WhatHappened;
     fn write_to_task_from(device: &DeviceRef, task: &TaskId, message: OutgoingMessage) -> Written;
 }
 
@@ -274,11 +295,24 @@ mod tests {
         let (execution, chat) = (ExecutionId::from("e"), ChatId::from("chat-quotas"));
         let request = RequestId::from("req-perm");
         let turn = ConversationRef::Chat(chat.clone());
+        let reply = QuestionReply::Text("too late".into());
+        let reaction = Reaction {
+            kind: honeypot_client::results::ReactionKind::Note,
+            version: 1,
+            quote: "q".into(),
+            text: None,
+        };
         let allow = || honeypot_client::Answer::Retry.into();
         let refused = [
             pc.add_task(new_task()).err(),
             pc.answer_chat_from(&pc.device, &chat, &request, true).err(),
             pc.answer_from(&pc.device, &request, allow()).err(),
+            pc.answer_question(&task, "d", "q", &reply).err(),
+            pc.explain_versions(&task, "d", 1, 2).err(),
+            pc.mark_read(&task, "d", 1).err(),
+            pc.react(&task, "d", &reaction).err(),
+            pc.undo_reaction(&task, &Made::Point { id: 1 }).err(),
+            pc.what_happened(None).err(),
             pc.cancel_execution(&execution).err(),
             pc.control(&execution, ControlAction::Pause).err(),
             pc.create_chat(&project, NewChat::default()).err(),

@@ -24,7 +24,7 @@ mod http;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct BoardTask {
     #[serde(default)]
-    pub points: Vec<honeypot_core::projection::TaskPoint>,
+    pub points: Vec<honeypot_core::projection::PointView>,
     pub id: TaskId,
     /// Every project it covers, the main one first. Empty: a task without a project.
     #[serde(default)]

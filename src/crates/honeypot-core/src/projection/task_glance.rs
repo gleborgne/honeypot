@@ -13,7 +13,8 @@ use crate::{AgentRunStatus, ExecutionId};
 mod compute;
 mod run;
 
-pub(in crate::projection) use compute::{newest_tests, points, written};
+pub use compute::count_points;
+pub(in crate::projection) use compute::{live_in, newest_tests, written};
 pub use run::RunGlance;
 
 /// Longest sentence of an agent kept, in characters.
@@ -45,6 +46,17 @@ pub struct TaskGlance {
     pub more_agents: usize,
     /// Latest first.
     pub facts: Vec<GlanceFact>,
+    pub questions: OpenQuestions,
+}
+
+/// What the documents of the task ask in their last version and nobody answered. A question that
+/// an agent also asks in its conversation is a request, counted with the requests.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenQuestions {
+    pub count: u32,
+    /// The oldest one.
+    pub first: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +152,7 @@ pub struct PlanCount {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PointCount {
+    /// Available, to be done again, or sent and not read yet.
     pub todo: u32,
     pub doing: u32,
     /// Handled by an agent, not judged by the human yet.
@@ -154,19 +167,13 @@ impl PointCount {
     pub fn total(&self) -> u32 {
         self.todo + self.doing + self.to_check + self.closed
     }
-
-    /// Those an agent or the human is done with.
-    pub fn handled(&self) -> u32 {
-        self.to_check + self.closed
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NextPoint {
     pub id: u64,
-    /// Its place among all the points of the task, from 1, whatever their state: a point keeps it
-    /// when others are done. This is the one rule for the number of a point; `id` is the number
-    /// of an event, for the API only.
+    /// What the human calls it ([`super::TaskPoint::number`]). `id` is the number of an event,
+    /// for the API only.
     pub number: u32,
     pub text: String,
 }

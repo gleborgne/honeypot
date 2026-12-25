@@ -270,7 +270,7 @@ fn the_demo_answers_the_questions_of_the_human() {
     // It asks, but its agents go on.
     assert_eq!(row("t-vague").group, Group::Moving);
     let vague = chips(row("t-vague"), &scene, say("t-vague").kind);
-    assert_eq!(vague[0].text, "1 à décider");
+    assert_eq!(vague[0].text, "2 à décider");
     // What goes wrong.
     assert_eq!(board.moving[0].task.id.as_str(), "t-azure");
     assert_eq!(say("t-azure").lead.as_deref(), Some("Tourne en rond :"));

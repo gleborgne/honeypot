@@ -91,6 +91,23 @@ pub enum Block {
     },
 }
 
+impl Block {
+    /// Of its entry in the thread.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Event { id, .. }
+            | Self::Human { id, .. }
+            | Self::Concierge { id, .. }
+            | Self::Agent { id, .. }
+            | Self::Update { id, .. }
+            | Self::Document { id, .. }
+            | Self::Ask { id, .. }
+            | Self::Answered { id, .. }
+            | Self::Proposal { id, .. } => id,
+        }
+    }
+}
+
 /// The thread as the human reads it.
 pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Block> {
     thread

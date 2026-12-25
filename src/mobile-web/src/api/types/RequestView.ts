@@ -4,6 +4,7 @@ import type { HandEditsPart } from "./HandEditsPart";
 import type { PermissionPart } from "./PermissionPart";
 import type { PlanPart } from "./PlanPart";
 import type { QuestionPart } from "./QuestionPart";
+import type { ReportView } from "./ReportView";
 import type { RequestCard } from "./RequestCard";
 import type { ReviewPart } from "./ReviewPart";
 
@@ -14,7 +15,11 @@ export type RequestView = { card: RequestCard,
 /**
  * What the agent says about it (Markdown); empty when it says nothing.
  */
-text: string, permission: PermissionPart | null, question: QuestionPart | null, review: ReviewPart | null, plan: PlanPart | null, 
+text: string, permission: PermissionPart | null, question: QuestionPart | null, review: ReviewPart | null, 
+/**
+ * What the run under review gave.
+ */
+result: ReportView | null, plan: PlanPart | null, 
 /**
  * What was changed by hand since a review or a question of the recipe opened.
  */

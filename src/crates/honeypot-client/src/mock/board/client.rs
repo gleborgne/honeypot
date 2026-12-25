@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::mock::{MockClient, mock_project_name};
-use honeypot_core::projection::{TaskPoint, ThreadItem};
+use honeypot_core::projection::ThreadItem;
 use honeypot_core::{Actor, AgentRef, ItemStatus, ProjectId, TaskId};
 use jiff::Timestamp;
 
@@ -31,20 +31,27 @@ impl BoardClient for MockClient {
         review: bool,
         replaces: Option<u64>,
     ) -> ClientResult<()> {
-        let mut s = self.lock();
-        s.task_mut(task)?;
-        let list = s.points.entry(task.clone()).or_default();
-        let edits: usize = list.iter().map(|p| p.item.aliases.len()).sum();
-        let last = list.iter().map(|p| p.id).max().unwrap_or_default();
-        let id = last + edits as u64 + 1;
-        let now = Timestamp::now();
         // As the service does: a new text keeps the id of the point.
-        match replaces.and_then(|old| list.iter_mut().find(|p| p.is(old))) {
-            Some(point) => point.edit(id, now, text, review),
-            None => list.push(TaskPoint::new(id, now, text, review)),
-        }
-        s.changed();
-        Ok(())
+        let done = match replaces {
+            Some(id) => self.edit_point(
+                task,
+                id,
+                &PointEdit {
+                    text: text.into(),
+                    review: Some(review),
+                    place: None,
+                },
+            ),
+            None => self.new_point(
+                task,
+                &NewPoint {
+                    text: text.into(),
+                    review,
+                    place: None,
+                },
+            ),
+        };
+        done.map(|_| ())
     }
     fn review_points(
         &self,
@@ -63,11 +70,8 @@ impl BoardClient for MockClient {
             },
         )?;
         let mut s = self.lock();
-        for p in s.points.entry(task.clone()).or_default() {
-            if points.iter().any(|&id| p.is(id)) {
-                p.submitted = Some(exec_id(task.as_str()));
-            }
-        }
+        let list = s.points.entry(task.clone()).or_default();
+        list.corrections(points, &exec_id(task.as_str()));
         s.changed();
         Ok(())
     }

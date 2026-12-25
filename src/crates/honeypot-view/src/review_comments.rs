@@ -157,7 +157,7 @@ fn quoted(code: &str) -> String {
 }
 
 /// "line 12", "removed line 12", "lines 12 to 18"…
-fn line_text(lines: NoteLines) -> String {
+pub(crate) fn line_text(lines: NoteLines) -> String {
     if lines.start == lines.end {
         let key = match lines.side {
             NoteSide::New => "ui.review.comments.line",

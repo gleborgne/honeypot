@@ -16,8 +16,8 @@ use honeypot_core::projection::{
     WorktreeRecord,
 };
 use honeypot_core::{
-    CodeStart, ExecutionEvent, ExecutionId, ExecutionStatus, LaunchEnd, PointsTo, ProjectId,
-    RunOrigin, StepId, TaskEvent, TaskId,
+    CodeStart, ExecutionEvent, ExecutionId, ExecutionStatus, LaunchEnd, PointPromise, PointsTo,
+    ProjectId, RunOrigin, StepId, TaskEvent, TaskId,
 };
 use honeypot_engine::artifacts::{ArtifactScope, EXECUTION_DIFF};
 use honeypot_engine::runs::StartPoint;
@@ -358,10 +358,19 @@ pub(crate) async fn launch(
     .await?;
     let commits = code::bring(&core, &resolved, mode, body.repos.as_deref(), &body.code).await?;
     let mut spec = task_spec(&task, record, None);
-    let intent = if body.points.is_empty() {
+    // What waits for an agent of an interrupted run leaves with this one instead.
+    super::points::reclaim(&core, &task)?;
+    let board = core.board();
+    let record = board
+        .tasks
+        .get(&task)
+        .ok_or_else(|| super::unknown_task(&task))?;
+    let next = PointPromise::NextBatch;
+    let points = super::points::with_promised(&core, record, &body.points, next);
+    let intent = if points.is_empty() {
         None
     } else {
-        let points = super::points::append(record, &body.points, &mut spec.description)?;
+        let points = super::points::append(&core, record, &points, &mut spec.description)?;
         let to = PointsTo::Launch {
             project: project.clone(),
             orchestration: body.orchestration.clone(),

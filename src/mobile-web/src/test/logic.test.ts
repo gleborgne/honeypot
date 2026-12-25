@@ -167,7 +167,9 @@ describe('markdown', () => {
 
 describe('routes', () => {
   it('reads the hash, and nothing else from it', () => {
-    expect(parseRoute('#/tasks/a%20b/documents/plan.md')).toEqual({ name: 'document', id: 'a b', document: 'plan.md' });
+    expect(parseRoute('#/tasks/a%20b/documents/plan.md')).toEqual({ name: 'document', id: 'a b', document: 'plan.md', version: null });
+    expect(parseRoute('#/tasks/t1/documents/plan.md/versions/2')).toEqual({ name: 'document', id: 't1', document: 'plan.md', version: 2 });
+    expect(parseRoute('#/tasks/t1/documents/plan.md/compare/1')).toEqual({ name: 'compare', id: 't1', document: 'plan.md', from: 1 });
     expect(parseRoute('#/nowhere')).toEqual({ name: 'board' });
   });
 });
@@ -184,7 +186,7 @@ describe('catalogs', () => {
     const used = new Set<string>();
     for (const file of sources(resolve(process.cwd(), 'src'))) {
       const code = readFileSync(file, 'utf8');
-      for (const found of code.matchAll(/['"]((?:common|offline|nav|board|request|answered|confirm|task|step|thread|write|diff|chats|new|pair|revoked|settings)\.[a-z_]+)['"]/g)) {
+      for (const found of code.matchAll(/['"]((?:common|offline|nav|board|request|answered|confirm|task|step|thread|write|diff|chats|new|pair|revoked|settings|logbook|question|document|compare|story)\.[a-z_]+)['"]/g)) {
         used.add(found[1]!);
       }
     }

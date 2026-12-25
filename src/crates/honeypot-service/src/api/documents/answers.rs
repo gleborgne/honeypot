@@ -131,7 +131,7 @@ fn checked(
 }
 
 /// `false`: it was read.
-pub(super) fn take_back(core: &Core, to: &AgentRef, message: &str) -> ApiResult<bool> {
+pub(in crate::api) fn take_back(core: &Core, to: &AgentRef, message: &str) -> ApiResult<bool> {
     let run = core.exec_ref(&to.execution).ok_or_else(|| {
         ApiError::not_found(
             "unknown_execution",

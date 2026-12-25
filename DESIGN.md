@@ -126,8 +126,10 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   points to review, forgotten points). A count at zero is left out; with nothing at all, one
   sentence says so. A click on a count filters the Board: the title says the filter, and "Show
   everything" removes it. The double check marks the news as seen, with "Undo" for a few seconds.
-  "What happened?" unfolds the text of the concierge in the band; without a concierge the button is
-  not there. The mark of the visit does not move while the Board is being read.
+  "What happened?" asks the concierge and unfolds its text in the band: one paragraph per sentence,
+  the tasks it names are links, then who wrote it and when, **Redo** and **Close**. While it writes, the
+  text before stays; a refusal says why in the same place. Nothing is written before the click, and
+  without a concierge the button is not there. The mark of the visit does not move while the Board is being read.
 - The groups fold: a click on their title. The folds are remembered, and shared with the task list of
   the Thread. **For later**, **Finished earlier** and **Closed** start folded. Folded, **Your turn** shows its
   count on amber, so that it is not forgotten.
@@ -299,7 +301,7 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
 
   | Width | Columns, left to right |
   |-------|------------------------|
-  | under 1080 | one: "The request" folded to a card, then the conversation |
+  | under 1080 | one: the band "Where it stands", what waits for you, then the conversation |
   | 1080 to 1699 | the conversation, then one column: "Where it stands", then "The request" |
   | 1700 to 1899 | "The request", the conversation, "Where it stands", each with its own scroll |
   | 1900 and more | the same, then "Technical details" in short: steps, runs, folders, signs of progress per agent, checkpoints |
@@ -308,30 +310,51 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   questions and their answers), as a chat. The concierge and the agents speak in bubbles at left
   (`bubble`) with a round sign, you in bubbles at right (`bubble-you`); who and when in small text.
   What happened (a launch, a step) is a small centred line. Once answered, a question stays as a
-  quote with the answer. The box at the bottom writes to the task.
+  quote with the answer. The box at the bottom writes to the task. A short conversation sits at the
+  bottom, over the box.
+- **Logbook**: a **batch** is what you asked in one go and what came of it. When it ends, its card
+  takes its place between the messages, as wide as the box to write.
+  - The card: "Batch 3: what you asked", how long and when it ended, then named lines: Done, Left, To
+    decide (or the answer you gave), Now (the latest batch only), and in grey who wrote it: the
+    concierge, you, or HoneyPot, which then only quotes the agent. The foot holds the facts, which are
+    never written by a model: files, tests, documents, points. An underlined fact opens: Git, the
+    document, the points in the column beside. The latest batch is open, the others are one line.
+  - Two icons, **correct** and **redo**. Correcting turns the lines into fields; the question asked keeps its
+    text. Redoing a note you corrected asks first, in the card: "Redo will erase your correction."
+  - Without a text, the card says why in one line; when the concierge is off, a button turns it on.
+  - The batch at work is one line at the end: a turning icon only when somebody works.
+  - The index of the batches is in "Where it stands". A click shows the card, open. The icon
+    `OnlyLogbook` (`list-filter`) leaves only the cards in the conversation; "Show the whole
+    conversation", at its end, brings the rest back.
 - **What waits for you** (a review, a question, a permission, a failure): cards answered in place, first
   what holds the task, then the alerts, then what can wait. They never scroll away with the
   conversation: fixed at the top of the column "Where it stands", or above the conversation when there
-  is one column. They take 80 % of the height of the column at most (60 % above the conversation), then
-  scroll on their own.
+  is one column. They take 55 % of the height of the column at most (45 % above the conversation), then
+  scroll on their own. With several, a heading counts them: "2 to decide, none of them holds the work".
   - **Amber, "Your turn"**: nothing goes on without the answer. **White, "To decide"**: the work goes on.
-    With one column, a white question whose words and answers fit takes one line.
+    With one column, a white question whose words and answers fit takes one line; its explanation and
+    its document go on a small muted second line.
   - A question: its first line, the explanation, who asks (a link to that agent), the answers as light
     buttons, since nothing says which one is right, then **Answer something else**, which opens a field
-    under them with the keyboard in it. Enter sends, Escape folds it and keeps the words.
+    under them with the keyboard in it. Enter sends, Escape folds it and keeps the words. The one dark
+    answer is the one its author recommends. A question asked in a document and in the conversation
+    is one card, and its answer goes to both; "in Plan, version 3" opens the document. Once answered, the
+    card says your answer and **Change**, until the agent has read it.
   - **An agent that goes in circles**: a white card with a title in `danger`, one sentence with the count, then
     each try with its time, what failed and what had changed. Three icons: open the agent, write to it
     (the keyboard goes to its message box), hide. A hidden alert leaves one line with **Undo** for 6
     seconds; the service only hears of it after that. It comes back after 3 new failures.
-- **Where it stands**: the agents at work, the steps of the task by name (the items of its plans, or
-  what its lone agent announced) with a mark for those done and the one at work, the documents they published, the files changed and not
-  committed, the notes (folded). A click opens each one in place. In one column, the documents and
-  the notes are in the card of the request, and the agents at work are in short under the last
-  message.
+- **Where it stands**: one or two sentences and their time, the tests and the files, then the agents at
+  work, the steps by name (the ones done are folded), the logbook, the documents, the points (the
+  handled ones are folded), your private notes and the notes between agents (folded). An empty part
+  is not drawn. In one column it is a band under the head: one line, which unfolds to 60 % of the height
+  at most, on two columns when there is room, and scrolls on its own.
+  - **Forgotten files**: under the documents, one card lists the texts an agent wrote and did not publish:
+    "Publish in the task?", with **Publish** and a cross to ignore each one.
 - **Once the task is over** (finished, failed, cancelled or closed, nobody at work), "Where it
   stands" starts with **What was done**: when it ended, how many agents, how many items were handled,
   then the text of the `summary` document, with an icon that opens it. Without a summary: the last
-  words of an agent. Without them, say so.
+  words of an agent. Without them, say so. The logbook, the documents and the forgotten files follow.
 - **An agent at work** has two layers. What it announced itself (its step) comes
   first. Under it, smaller, what its events show: up to 5 running actions with
   their time, then the number of others; what it waits for; files changed; its last check, red

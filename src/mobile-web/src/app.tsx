@@ -13,9 +13,11 @@ import { useRoute, type Route } from './state/router';
 import { useStore } from './state/store';
 import { Board } from './screens/board';
 import { Chat, Chats, NewChat } from './screens/chats';
+import { Compare } from './screens/compare';
+import { Document } from './screens/document';
 import { NewTask } from './screens/new-task';
 import { Pairing, Revoked } from './screens/pairing';
-import { Diff, Document, RequestDiff } from './screens/reading';
+import { Diff, RequestDiff } from './screens/reading';
 import { Request } from './screens/request';
 import { Settings } from './screens/settings';
 import { Task } from './screens/task';
@@ -104,7 +106,9 @@ export function screenFor(route: Route) {
     case 'task':
       return <Task key={route.id} id={route.id} tab={route.tab} />;
     case 'document':
-      return <Document id={route.id} name={route.document} />;
+      return <Document key={`${route.id}/${route.document}/${route.version}`} id={route.id} name={route.document} version={route.version} />;
+    case 'compare':
+      return <Compare key={`${route.id}/${route.document}/${route.from}`} id={route.id} name={route.document} from={route.from} />;
     case 'request-diff':
       return <RequestDiff key={route.id} id={route.id} />;
     case 'diff':

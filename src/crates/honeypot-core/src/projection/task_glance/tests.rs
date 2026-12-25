@@ -1,7 +1,10 @@
 use serde_json::json;
 
 use super::*;
-use crate::event::{ExecutionEvent, HumanRequestKind, RunOrigin, TaskEvent};
+use crate::event::{
+    AnswerDelivery, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered,
+    ExecutionEvent, HumanRequestKind, RunOrigin, TaskEvent,
+};
 use crate::projection::test_util::{Agents, agent_journal, envelopes};
 use crate::projection::{ExecutionState, Projection, TASK_POINTS, TaskState};
 use crate::{
@@ -118,6 +121,7 @@ fn point(text: &str) -> TaskEvent {
         text: text.into(),
         review: false,
         replaces: None,
+        place: None,
     }
 }
 
@@ -375,11 +379,13 @@ fn points_are_counted_by_what_is_left_to_do() {
     task.push(item(TASK_POINTS, &id(1), ItemStatus::Done, dev()));
     task.push(item(TASK_POINTS, &id(2), ItemStatus::Doing, dev()));
     task.push(item(TASK_POINTS, &id(3), ItemStatus::Dropped, Actor::Human));
-    let points = glance(task, &[]).points;
-    assert_eq!(
-        (points.todo, points.doing, points.to_check, points.closed),
-        (4, 1, 1, 1)
-    );
+    let count = |points: &PointCount| (points.todo, points.doing, points.to_check, points.closed);
+    // Nobody works: the point an agent had begun is to be given again.
+    let stopped = glance(task.clone(), &[]).points;
+    assert_eq!(count(&stopped), (5, 0, 1, 1));
+    let works = run(|j| j.agent("dev-1", None));
+    let points = glance(task, &[("e1", works)]).points;
+    assert_eq!(count(&points), (4, 1, 1, 1));
     let next: Vec<_> = points
         .next
         .iter()
@@ -435,4 +441,106 @@ fn an_undone_step_is_no_fact() {
         matches!(facts.as_slice(), [f] if matches!(f.kind, FactKind::DocumentPublished { .. })),
         "{facts:?}"
     );
+}
+
+fn asks(document: &str, questions: &[&str]) -> TaskEvent {
+    let mut event = published(document, DocumentKind::Report, &[]);
+    if let TaskEvent::DocumentPublished { questions: q, .. } = &mut event {
+        *q = questions
+            .iter()
+            .map(|text| DocumentQuestion {
+                id: (*text).into(),
+                text: format!(" {text} "),
+                why: String::new(),
+                options: vec![],
+                recommended: None,
+            })
+            .collect();
+    }
+    event
+}
+
+fn answered(document: &str, question: &str) -> TaskEvent {
+    TaskEvent::DocumentQuestionAnswered(DocumentQuestionAnswered {
+        document: document.into(),
+        question: question.into(),
+        option: None,
+        text: Some("Yes".into()),
+        by: Actor::Human,
+    })
+}
+
+fn sent(document: &str, question: &str, status: AnswerDelivery) -> TaskEvent {
+    TaskEvent::DocumentAnswerDelivery(DocumentAnswerDelivery {
+        document: document.into(),
+        question: question.into(),
+        to: AgentRef {
+            execution: "e1".into(),
+            agent: "dev-1".into(),
+        },
+        message: "m1".into(),
+        status,
+    })
+}
+
+fn asked_by_dev(prompt: &str) -> ExecutionState {
+    run(|j| {
+        j.agent("dev-1", None);
+        j.events.push(ExecutionEvent::HumanRequested {
+            request: "r".into(),
+            step: "build".into(),
+            kind: HumanRequestKind::AskHuman,
+            prompt: prompt.into(),
+            agent: Some("dev-1".into()),
+            options: Vec::new(),
+            missing: Vec::new(),
+        });
+    })
+}
+
+#[test]
+fn the_questions_of_the_documents_count_until_they_are_answered() {
+    let ask = || {
+        vec![
+            asks("audit", &["Keep it?", "Which icons?"]),
+            asks("plan", &["Now or later?"]),
+        ]
+    };
+    let count = |more: Vec<TaskEvent>| {
+        let mut events = ask();
+        events.extend(more);
+        glance(events, &[]).questions
+    };
+    let all = count(vec![]);
+    assert_eq!((all.count, all.first.as_deref()), (3, Some("Keep it?")));
+    let left = count(vec![answered("audit", "Keep it?")]);
+    assert_eq!(
+        (left.count, left.first.as_deref()),
+        (2, Some("Which icons?"))
+    );
+    // Taken back before an agent read it: it waits again.
+    let with = |status| {
+        count(vec![
+            answered("plan", "Now or later?"),
+            sent("plan", "Now or later?", status),
+        ])
+    };
+    assert_eq!(with(AnswerDelivery::Waiting).count, 2);
+    assert_eq!(with(AnswerDelivery::Removed).count, 3);
+    // The last version does not ask them any more.
+    assert_eq!(count(vec![asks("audit", &[])]).count, 1);
+}
+
+#[test]
+fn a_question_also_asked_in_the_conversation_is_only_a_request() {
+    let seen = |prompt: &str| {
+        let ask = vec![asks("audit", &["Keep it?", "Which icons?"])];
+        glance(ask, &[("e1", asked_by_dev(prompt))]).questions
+    };
+    let left = seen("keep  it\nIt weighs 40 KB.");
+    assert_eq!(
+        (left.count, left.first.as_deref()),
+        (1, Some("Which icons?"))
+    );
+    assert_eq!(seen("Something else?").count, 2);
 }

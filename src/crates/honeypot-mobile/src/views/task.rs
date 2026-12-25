@@ -2,19 +2,22 @@
 
 use honeypot_client::board::BoardTask;
 use honeypot_client::{
-    ControlAction, DiffData, DiffKind, ExecutionView, Proof, TaskPlace, description,
+    ControlAction, DiffData, DiffKind, ExecutionView, Proof, TaskPlace, api, description,
 };
 use honeypot_core::plan::{PlanStatus, PlanStep};
-use honeypot_core::{ExecutionStatus, StepState as RunStep, TaskId};
+use honeypot_core::projection::ResultTarget;
+use honeypot_core::{ExecutionId, ExecutionStatus, StepState as RunStep, TaskId};
 use honeypot_i18n::{tr, trf, trn};
+use honeypot_view::thread::{Page, Waits};
 use honeypot_view::viewmodel::{can_cancel_execution, is_live, proof_text, step_meta};
 
-use super::board::{Read, project_of};
+use super::board::project_of;
 use super::glance;
+use super::logbook::{self, Known};
 use crate::caller::{Pc, is_name};
 use crate::dto::{
-    BranchesView, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind, DiffLineView,
-    DiffView, DocumentLink, DocumentView, StepRow, StepState, TaskView,
+    AskView, BranchesView, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind,
+    DiffLineView, DiffView, DocumentLink, StepRow, StepState, TaskView,
 };
 use crate::refusal::{Answer, Refusal};
 
@@ -24,25 +27,44 @@ pub(super) const DIFF_LINES: usize = 3_000;
 const LINE_CHARS: usize = 500;
 
 pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TaskView> {
-    let read = Read::of(pc)?;
-    let scene = read.scene(pc);
-    let board = scene.board(None);
-    let row = board.find(id).ok_or_else(Refusal::not_found)?;
+    let known = Known::of(pc, id)?;
+    known.page(pc, id, |page, waits| shown(pc, &known, page, waits))
+}
+
+fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<TaskView> {
+    let (row, scene) = (page.row, page.scene);
+    let task = &row.task;
+    let id = &task.id;
     let fields = pc.task_fields(id)?;
-    let thread = pc.thread(id)?;
     let run = pc.run(id)?;
     let status = run.as_ref().map(|run| run.status);
-    let task = &row.task;
+    let standing = logbook::standing_view(pc, page, &known.names())?;
+    // Once the task is over, `standing` says what was done.
+    let over = task.closed_at.is_some() || task.status.is_some_and(api::is_final);
+    let failed = status == Some(ExecutionStatus::Failed);
+    let stopped = failed || status.is_some_and(|status| !is_live(status)) && !over;
+    let result = match stopped {
+        true => logbook::report_view(pc, &result_of(id, None))?,
+        false => None,
+    };
+    let asked_too = |ask: &AskView| {
+        let mut requests = logbook::questions(waits).filter_map(|card| card.request.as_ref());
+        requests.any(|request| request.as_str() == ask.card.id)
+    };
     Ok(TaskView {
         id: id.to_string(),
         title: task.title.clone(),
         project: project_of(task),
         project_id: task.project().map(ToString::to_string),
         execution: run.as_ref().map(|run| run.id.to_string()),
-        ask: glance::ask_view(pc, row, &scene)?,
-        circles: glance::circles_view(row, &scene),
-        stands: glance::stands_view(row, &scene),
-        agents: glance::agent_lines(row, &scene),
+        ask: glance::ask_view(pc, row, scene)?.filter(|ask| !asked_too(ask)),
+        questions: (logbook::questions(waits).map(logbook::question_view)).collect(),
+        circles: glance::circles_view(row, scene),
+        stands: glance::stands_view(row, scene),
+        standing,
+        result,
+        logbook: logbook::logbook_view(page),
+        agents: glance::agent_lines(row, scene),
         steps: steps(task, run.as_ref()),
         documents: (task.document_names.iter())
             .filter(|document| is_name(&document.name))
@@ -52,7 +74,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TaskView> {
             })
             .collect(),
         description: phone_images(id, &fields.description),
-        can_write: thread.can_write(),
+        can_write: known.thread.can_write(),
         can_start: can_start(task, status),
         can_pause: status.is_some_and(|status| allows(ControlKind::Pause, status)),
         can_resume: status.is_some_and(|status| allows(ControlKind::Resume, status)),
@@ -99,12 +121,12 @@ pub(crate) fn control(pc: &Pc<'_>, id: &TaskId, body: &ControlBody) -> Answer<()
     Ok(())
 }
 
-pub(crate) fn document(pc: &Pc<'_>, id: &TaskId, name: &str) -> Answer<DocumentView> {
-    let document = pc.document(id, name)?;
-    Ok(DocumentView {
-        title: document.summary.title,
-        text: phone_images(id, &document.text),
-    })
+pub(super) fn result_of(id: &TaskId, execution: Option<ExecutionId>) -> ResultTarget {
+    ResultTarget {
+        task: id.clone(),
+        execution,
+        version: None,
+    }
 }
 
 pub(crate) fn diff(pc: &Pc<'_>, id: &TaskId) -> Answer<DiffView> {

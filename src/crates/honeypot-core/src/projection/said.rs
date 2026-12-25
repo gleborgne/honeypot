@@ -64,7 +64,7 @@ fn item_text(line: &str) -> &str {
 }
 
 /// Without `**`, `__`, backquotes, and with the words of a link instead of its address.
-fn plain(text: &str) -> String {
+pub fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(c) = rest.chars().next() {

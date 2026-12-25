@@ -6,8 +6,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use jiff::Timestamp;
 
 use super::*;
+use crate::event::HumanRequestKind;
 use crate::projection::execution::AgentTrack;
-use crate::projection::{ExecutionState, OpenAction};
+use crate::projection::{ExecutionState, OpenAction, PendingKind, PendingRequest};
 use crate::{ExecutionStatus, PlanStatus, Progress, StepId, StepState};
 
 /// An agent at work, as the glance shows it, and what its place in the list depends on.
@@ -31,6 +32,8 @@ pub struct RunGlance {
     pub(super) execution: ExecutionId,
     /// None of its agents is at work.
     pub(super) over: bool,
+    /// One of its agents may still answer ([`ExecutionState::may_answer`]).
+    pub(super) live: bool,
     /// Those that are not over.
     pub(super) agents: Vec<SeenAgent>,
     /// The lists of its agents: those in charge first.
@@ -41,6 +44,8 @@ pub struct RunGlance {
     /// The files written: a mark of their place, and when.
     pub(super) written: Vec<(u64, Timestamp)>,
     pub(super) steps_done: Vec<GlanceFact>,
+    /// What its agents ask in their conversation and wait for: the question alone.
+    pub(super) asked: Vec<String>,
 }
 
 impl RunGlance {
@@ -68,6 +73,7 @@ impl RunGlance {
         Self {
             execution: execution.clone(),
             over,
+            live: state.may_answer(),
             agents,
             lists: lists(state, over),
             recipe: recipe(state),
@@ -94,7 +100,21 @@ impl RunGlance {
                     },
                 })
                 .collect(),
+            asked: state.pending.values().filter_map(asked).collect(),
         }
+    }
+}
+
+/// The first line is the question, the rest explains it.
+fn asked(request: &PendingRequest) -> Option<String> {
+    use HumanRequestKind as K;
+    match &request.kind {
+        PendingKind::Human {
+            kind: K::Question | K::AskHuman | K::AskParent,
+            prompt,
+            ..
+        } => prompt.trim().lines().next().map(str::to_owned),
+        _ => None,
     }
 }
 

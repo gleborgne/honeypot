@@ -22,6 +22,8 @@ pub struct QuestionCard {
     pub why: Option<String>,
     /// "Asked by Dev, in Plan, version 3".
     pub asked: String,
+    /// The end of `asked`, that opens the document: "Plan, version 3".
+    pub place: String,
     /// Empty: only a free answer.
     pub choices: Vec<Choice>,
     /// The same question waits in the conversation: answer this request too, with the same words.
@@ -102,10 +104,11 @@ pub fn question_card(
         asked: match by {
             Some(who) => trf(
                 "ui.document.question.asked_by",
-                &[("who", who), ("place", place)],
+                &[("who", who), ("place", place.clone())],
             ),
-            None => trf("ui.document.question.asked_in", &[("place", place)]),
+            None => trf("ui.document.question.asked_in", &[("place", place.clone())]),
         },
+        place,
         choices: choices.collect(),
         request: None,
         answered: standing_answer(asked).map(|answer| answered(asked, answer, cut, now)),

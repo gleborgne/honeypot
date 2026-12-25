@@ -7,8 +7,10 @@ use jiff::Timestamp;
 
 use super::run::{RunGlance, SeenAgent};
 use super::*;
-use crate::projection::{TaskPoint, TaskRecord};
-use crate::{Actor, DocumentKind, DocumentRecord, ItemRecord, ItemStatus};
+use crate::projection::{PointState, TaskPoint, TaskRecord, point_state};
+use crate::{
+    Actor, DocumentKind, DocumentRecord, ItemRecord, ItemStatus, QuestionRecord, same_question,
+};
 
 impl TaskGlance {
     /// `runs`: those of the task in any order; `leading`: the one that says where the task stands
@@ -45,12 +47,37 @@ impl TaskGlance {
             action,
             tests: newest_tests(runs.iter()),
             facts: facts(&record.points, documents, &runs),
+            questions: open_questions(documents, &runs),
             plans: plans(documents, &mut runs),
-            points: points(&record.points),
+            points: count_points(&record.points, |id| live_in(runs.iter(), id)),
             files: files.or_else(|| written(runs.iter())),
             agents,
             more_agents,
         }
+    }
+}
+
+fn open_questions(
+    documents: &BTreeMap<String, DocumentRecord>,
+    runs: &[RunGlance],
+) -> OpenQuestions {
+    let mut asked: Vec<&String> = runs.iter().flat_map(|run| &run.asked).collect();
+    let mut open: Vec<&QuestionRecord> = documents
+        .values()
+        .flat_map(|document| &document.questions)
+        .filter(|record| record.needs_answer())
+        .filter(|record| {
+            // One request answers one question of a document.
+            let twin = asked
+                .iter()
+                .position(|text| same_question(text, &record.question.text));
+            twin.map(|at| asked.remove(at)).is_none()
+        })
+        .collect();
+    open.sort_by_key(|record| record.asked_at);
+    OpenQuestions {
+        count: open.len() as u32,
+        first: open.first().map(|r| r.question.text.trim().to_owned()),
     }
 }
 
@@ -157,23 +184,32 @@ fn tracked(name: &str, document: &DocumentRecord, kind: PlanKind) -> PlanCount {
     }
 }
 
-pub(in crate::projection) fn points(all: &[TaskPoint]) -> PointCount {
+/// Whether an agent of `execution` may still answer.
+pub(in crate::projection) fn live_in<'a>(
+    mut runs: impl Iterator<Item = &'a RunGlance>,
+    execution: &ExecutionId,
+) -> bool {
+    runs.any(|run| run.live && run.execution == *execution)
+}
+
+/// How many points are where, and the first ones an agent may take.
+pub fn count_points(all: &[TaskPoint], run_is_live: impl Fn(&ExecutionId) -> bool) -> PointCount {
     let mut count = PointCount::default();
-    for (point, number) in all.iter().zip(1..) {
-        match point.item.status {
-            ItemStatus::Todo => {
+    for point in all {
+        match point_state(point, &run_is_live) {
+            PointState::Available | PointState::ToResume | PointState::Sent => {
                 count.todo += 1;
                 if count.next.len() < MAX_NEXT_POINTS {
                     count.next.push(NextPoint {
                         id: point.id,
-                        number,
+                        number: point.number,
                         text: point.item.title.clone(),
                     });
                 }
             }
-            ItemStatus::Doing => count.doing += 1,
-            ItemStatus::Done => count.to_check += 1,
-            ItemStatus::Verified | ItemStatus::Dropped => count.closed += 1,
+            PointState::Doing => count.doing += 1,
+            PointState::ToCheck => count.to_check += 1,
+            PointState::Good | PointState::Dropped => count.closed += 1,
         }
     }
     count
@@ -186,12 +222,12 @@ fn facts(
 ) -> Vec<GlanceFact> {
     let mut facts = tests_seen(runs);
     facts.extend(runs.iter().flat_map(|r| r.steps_done.iter().cloned()));
-    for (point, number) in points.iter().zip(1..) {
+    for point in points {
         if let Some(at) = done_at(&point.item) {
             facts.push(GlanceFact {
                 at,
                 kind: FactKind::PointDone {
-                    number,
+                    number: point.number,
                     text: point.item.title.clone(),
                 },
             });

@@ -53,7 +53,10 @@ pub use global::GlobalEvent;
 pub use human::{AnswerSource, HumanAnswer, HumanRequestKind, SourceKind};
 pub use mail::{AgentMailSent, MailOutcome};
 pub use permission::{LearnScope, PermissionDecision};
-pub use points::{PointsSending, PointsTo};
+pub use points::{
+    PlaceLines, PointChange, PointChanged, PointPlace, PointPromise, PointsOrdered, PointsPromised,
+    PointsReceived, PointsSending, PointsTo, TaskFollows,
+};
 pub use repos::{WorkMode, WorkspaceRepo, WorktreeRepo};
 pub use update::{TaskUpdate, TaskUpdateKind};
 
@@ -127,11 +130,18 @@ pub enum TaskEvent {
         text: String,
         review: bool,
         replaces: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<Box<PointPlace>>,
     },
-    /// The human takes back a point nobody took yet.
+    /// The human takes back a point nobody took yet. Now `PointChange::Withdrawn`.
     PointRemoved {
         id: u64,
     },
+    PointChanged(PointChanged),
+    PointsOrdered(PointsOrdered),
+    PointsPromised(PointsPromised),
+    PointsReceived(PointsReceived),
+    TaskFollows(TaskFollows),
     /// `ids` went to `execution`. With `sending` nothing went out yet: `ids` is empty, and
     /// `execution` too when no run exists. With `settles` and no `ids`, nothing went out at all.
     PointsSubmitted {

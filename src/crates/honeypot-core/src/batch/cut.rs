@@ -8,7 +8,7 @@ use jiff::{SignedDuration, Timestamp};
 use super::facts::{Span, facts};
 use super::{BatchId, BatchOutcome, LAST_WORDS_CHARS, MAX_ASKED, Quote, cut_text};
 use crate::event::BatchClosed;
-use crate::projection::{PendingKind, Projection, TaskRecord};
+use crate::projection::{PendingKind, Projection, TaskRecord, before_points, holds_point};
 use crate::{
     Actor, AgentRunStatus, EventEnvelope, ExecutionEvent, ExecutionId, ExecutionState,
     ExecutionStatus, HumanAnswer, HumanRequestKind, PointsTo, TaskEvent,
@@ -166,18 +166,18 @@ impl Cutter<'_> {
                 text,
                 by: Actor::Human | Actor::Concierge,
                 ..
-            } => Some(vec![Asked {
-                message: Some(id.clone()),
-                text: text.clone(),
-            }]),
+            } => Some(self.asked_by(id, text)),
             ExecutionEvent::HumanAnswered {
                 answer: HumanAnswer::Reject { feedback },
                 ..
             } => Some(said(feedback)),
             ExecutionEvent::HumanMessageEdited { message, text, .. } => {
-                let known = self.asked.iter_mut();
-                for asked in known.filter(|a| a.message.as_ref() == Some(message)) {
-                    asked.text.clone_from(text);
+                let ours = |a: &Asked| a.message.as_ref() == Some(message);
+                if let Some(at) = self.asked.iter().position(ours) {
+                    let now = self.asked_by(message, text);
+                    self.asked.retain(|a| !ours(a));
+                    let at = at.min(self.asked.len());
+                    self.asked.splice(at..at, now);
                 }
                 None
             }
@@ -187,6 +187,26 @@ impl Cutter<'_> {
             }
             _ => None,
         }
+    }
+
+    /// What the human asks in a message. One that gives points to an agent says them one by one,
+    /// in their words, without what HoneyPot wrote around them.
+    fn asked_by(&self, message: &str, text: &str) -> Vec<Asked> {
+        let texts = match before_points(text) {
+            None => vec![text.to_owned()],
+            Some(words) => {
+                let points = self.family.record.points.iter();
+                let points = points.filter(|p| holds_point(text, p.id));
+                let words = Some(words).filter(|words| !words.is_empty());
+                let words = words.map(str::to_owned).into_iter();
+                words.chain(points.map(|p| p.text.clone())).collect()
+            }
+        };
+        let asked = texts.into_iter().map(|text| Asked {
+            message: Some(message.to_owned()),
+            text,
+        });
+        asked.collect()
     }
 
     /// What the human launched the run with: the points they chose, and the task itself unless an

@@ -82,10 +82,12 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
         .flatten()
         .filter(|chat| chat.waiting)
         .count();
+    let concierge = pc.concierge().ok().flatten();
+    let tells = concierge.as_ref().is_some_and(|view| view.enabled);
     Ok(BoardView {
         title: title(&board),
-        since: glance::since_view(&board, &scene, visit.as_ref()),
-        digest: (pc.concierge().ok().flatten()).and_then(|view| digest(&view, pc.now)),
+        since: glance::since_view(&board, &scene, visit.as_ref(), tells),
+        digest: concierge.and_then(|view| digest(&view, pc.now)),
         requests,
         groups,
         chats_waiting: chats_waiting as u32,
@@ -109,6 +111,10 @@ impl Read {
         })
     }
 
+    pub fn knows(&self, task: &TaskId) -> bool {
+        self.tasks.iter().any(|known| known.id == *task)
+    }
+
     pub fn scene(&self, pc: &Pc<'_>) -> Scene<'_> {
         Scene {
             tasks: &self.tasks,
@@ -126,7 +132,8 @@ pub(super) fn row_of(pc: &Pc<'_>, task: &TaskId) -> Answer<Option<Row>> {
 
 fn task_row(row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> TaskRow {
     let say = sentence(row, scene);
-    let mine = row.group == Group::YourTurn;
+    let mine = row.group == Group::YourTurn && row.decision.is_some();
+    let others = row.others_to_decide();
     TaskRow {
         id: row.task.id.to_string(),
         title: row.task.title.clone(),
@@ -139,7 +146,7 @@ fn task_row(row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> TaskRow {
         is_new: is_new(row, scene, visit),
         when: finished_yesterday(row, scene).unwrap_or_else(|| row.when.clone()),
         request: request_of(row),
-        more: (mine && row.more > 0).then(|| trn("mobile.board.others", row.more)),
+        more: (mine && others > 0).then(|| trn("mobile.board.others", others)),
     }
 }
 
@@ -216,7 +223,7 @@ fn digest(view: &ConciergeView, now: Timestamp) -> Option<DigestCard> {
 }
 
 /// The links of the concierge to a task (`task:<project>/<task>`), as addresses of the page.
-fn phone_links(text: &str) -> String {
+pub(super) fn phone_links(text: &str) -> String {
     const LINK: &str = "](task:";
     let mut out = String::with_capacity(text.len());
     let mut rest = text;

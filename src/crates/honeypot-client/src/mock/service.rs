@@ -145,11 +145,8 @@ impl ServiceClient for MockClient {
         card.steps_done = 0;
         card.minutes = Some(0);
         card.badges.clear();
-        for p in s.points.entry(task.clone()).or_default() {
-            if options.points.iter().any(|&id| p.is(id)) {
-                p.submitted = Some(exec_id(task.as_str()));
-            }
-        }
+        let points = s.points.entry(task.clone()).or_default();
+        points.launch(&options.points, &exec_id(task.as_str()));
         s.changed();
         Ok(exec_id(task.as_str()))
     }

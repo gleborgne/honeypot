@@ -1,0 +1,198 @@
+// What the reader does with a passage of a document: note it, ask about it, keep it for a review,
+// follow it as a point. Each one says what it did, and can be taken back while that is possible.
+
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { api } from '../api/client';
+import { newKey } from '../api/key';
+import type { GestureKind } from '../api/types/GestureKind';
+import type { GestureView } from '../api/types/GestureView';
+import type { ReactedView } from '../api/types/ReactedView';
+import { useWords } from '../i18n/strings';
+import { passagesOf, select, useMarked, usePassage, type Passage } from '../state/passage';
+import { refresh } from '../state/resource';
+import { IconButton, Notice } from '../ui/controls';
+import { Icon, type IconName } from '../ui/icons';
+import { useOnline } from '../ui/layout';
+import { Sheet } from '../ui/sheet';
+import { WritingSheet } from '../ui/writing';
+import { failure } from './failure';
+import { Undo, UNDO_MS } from './since';
+
+const LOOK: Record<GestureKind, IconName> = {
+  note: 'bookmark-plus',
+  ask: 'message-circle-question-mark',
+  review: 'list-plus',
+  point: 'list-checks',
+};
+
+interface Writing {
+  gesture: GestureView;
+  passage: Passage;
+}
+
+/** The one that waits for a word: a question. The others may go without. */
+const needsWords = (kind: GestureKind) => kind === 'ask';
+
+function Choose({ box, pick, close }: { box: HTMLElement; pick: (block: HTMLElement) => void; close: () => void }) {
+  const { t } = useWords();
+  const [blocks] = useState(() => passagesOf(box));
+  return (
+    <Sheet labelledBy="choose-passage" onClose={close}>
+      <div className="writing-head">
+        <h2 id="choose-passage">{t('document.choose')}</h2>
+        <IconButton icon="x" label={t('common.close')} onClick={close} data-first />
+      </div>
+      <ul className="doc-blocks">
+        {blocks.map((block, index) => (
+          <li key={index}>
+            <button type="button" onClick={() => pick(block)}>
+              <span className="gl-two">{block.textContent}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Sheet>
+  );
+}
+
+/** At the bottom of the screen of a document. */
+export function Gestures({ task, name, version, gestures, box, choosing, chosen }: {
+  task: string;
+  name: string;
+  /** The version on the screen: the passage is a piece of it. */
+  version: number;
+  gestures: GestureView[];
+  box: RefObject<HTMLElement | null>;
+  /** The reader asked for the list of the passages. */
+  choosing: boolean;
+  chosen: () => void;
+}) {
+  const words = useWords();
+  const { t } = words;
+  const online = useOnline();
+  const { passage, clear } = usePassage(box, gestures.length > 0);
+  const [writing, setWriting] = useState<Writing | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [done, setDone] = useState<ReactedView | { undone: string } | null>(null);
+  /** The same key as long as the same thing is sent: a lost answer does not do it twice. */
+  const key = useRef({ of: '', key: '' });
+  const panel = useRef<HTMLDivElement>(null);
+  const byList = useRef(false);
+  useMarked(writing?.passage.range ?? null);
+
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => setDone(null), UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [done]);
+  useEffect(() => {
+    if (passage && byList.current) panel.current?.querySelector('button')?.focus({ preventScroll: true });
+    byList.current = false;
+  }, [passage]);
+
+  const send = async ({ gesture, passage }: Writing) => {
+    const body = { kind: gesture.kind, version, quote: passage.quote, text: text.trim() };
+    const of = JSON.stringify(body);
+    if (key.current.of !== of) key.current = { of, key: newKey() };
+    setBusy(true);
+    setProblem(null);
+    try {
+      setDone(await api.react(task, name, { key: key.current.key, ...body }));
+      key.current = { of: '', key: '' };
+      setWriting(null);
+      setText('');
+      clear();
+    } catch (error) {
+      setProblem(failure(words, error as Error, true));
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  };
+
+  const undo = async ({ made, undone }: ReactedView) => {
+    setDone(null);
+    try {
+      await api.undoReaction(task, made);
+      setDone({ undone });
+    } catch (error) {
+      setProblem(failure(words, error as Error));
+    } finally {
+      refresh();
+    }
+  };
+
+  const failed = problem && !writing;
+  return (
+    <>
+      {done || failed ? (
+        <div className="foot">
+          {failed ? (
+            <Notice tone="danger" icon="triangle-alert">
+              {problem}
+            </Notice>
+          ) : null}
+          {done && 'made' in done ? (
+            <Undo text={done.text} label={done.undo} undo={done.undo ? () => void undo(done) : null} />
+          ) : done ? (
+            <Undo text={done.undone} undo={null} />
+          ) : null}
+        </div>
+      ) : passage && !writing ? (
+        // A tap must not drop the selection before it is read.
+        <div ref={panel} className="doc-gestures" role="group" aria-label={t('document.gestures')} onPointerDown={(event) => event.preventDefault()}>
+          {gestures.map((gesture) => (
+            <button
+              key={gesture.kind}
+              type="button"
+              disabled={!online}
+              onClick={() => {
+                setProblem(null);
+                setWriting({ gesture, passage });
+              }}
+            >
+              <Icon name={LOOK[gesture.kind]} size={20} />
+              <span>
+                {gesture.label}
+                <span className="gl-small">{gesture.detail}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {writing ? (
+        <WritingSheet
+          title={writing.gesture.title}
+          about={writing.passage.quote}
+          placeholder={writing.gesture.placeholder}
+          send={writing.gesture.send}
+          text={text}
+          edit={setText}
+          optional={!needsWords(writing.gesture.kind)}
+          busy={busy}
+          problem={problem}
+          done={() => void send(writing)}
+          onClose={() => {
+            setWriting(null);
+            setProblem(null);
+          }}
+        />
+      ) : null}
+      {choosing && box.current ? (
+        <Choose
+          box={box.current}
+          close={chosen}
+          pick={(block) => {
+            chosen();
+            byList.current = true;
+            block.scrollIntoView({ block: 'center' });
+            // Once the sheet is gone: nothing behind it can be selected.
+            setTimeout(() => select(block));
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

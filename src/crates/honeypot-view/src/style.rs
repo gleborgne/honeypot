@@ -126,6 +126,7 @@ app_icons! {
     UnfoldAll,
     Tune,
     Filter,
+    OnlyLogbook,
     // Agents column of the thread.
     ViewTree,
     PanelFold,

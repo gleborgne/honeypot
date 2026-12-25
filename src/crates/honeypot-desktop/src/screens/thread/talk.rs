@@ -473,12 +473,12 @@ fn document_card(
     .child(div().flex_none().child(icon(AppIcon::ChevronRight, ICON)))
 }
 
-/// What is asked in the conversation. `alone`: it has the whole width of the page.
+/// What is asked in the conversation. `on_lines`: the page has the room for one line each.
 pub(super) fn ask_view(
     shell: &mut Shell,
     row: &Row,
     ask: Block,
-    alone: bool,
+    on_lines: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -512,7 +512,7 @@ pub(super) fn ask_view(
                 concierge,
                 held,
             };
-            question(shell, ask, alone, cx).into_any_element()
+            question(shell, ask, on_lines, cx).into_any_element()
         }
     }
 }

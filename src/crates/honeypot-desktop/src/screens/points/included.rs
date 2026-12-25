@@ -2,7 +2,7 @@
 //! dialog. The ticks are those of the Points panel.
 
 use gpui_kit::*;
-use honeypot_core::TaskId;
+use honeypot_core::{PointPromise, TaskId};
 
 use super::{Draft, model, open, project_of};
 use crate::app::Shell;
@@ -19,8 +19,8 @@ pub fn included(shell: &Shell, task: &TaskId) -> Vec<u64> {
         return Vec::new();
     };
     match shell.points.excluded.get(&task.id) {
-        Some(excluded) => model::selected(task, excluded),
-        None => model::selected(task, &Default::default()),
+        Some(excluded) => model::selected(task, excluded, PointPromise::NextBatch),
+        None => model::selected(task, &Default::default(), PointPromise::NextBatch),
     }
 }
 
@@ -69,6 +69,8 @@ pub fn list(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<
         return None;
     }
     let ticked = included(shell, &task.id);
+    let also = model::also_leaving(task, PointPromise::NextBatch);
+    let free = model::ready(task).filter(|p| p.promised.is_none()).count();
     let project = project_of(task);
     let mut rows = div()
         .flex()
@@ -76,11 +78,12 @@ pub fn list(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<
         .rounded(theme::radius())
         .border_1()
         .border_color(c(theme::BORDER));
-    let pending = task.points.iter().filter(|p| p.is_waiting());
+    // A promised point leaves, or stays, whatever is ticked: it has no box.
+    let pending = model::ready(task).filter(|p| p.promised.is_none());
     for (n, point) in pending.enumerate() {
         let (id, key) = (task.id.clone(), point.id);
         let on = ticked.contains(&key);
-        let label = trn("ui.points.number", n + 1);
+        let label = trn("ui.points.number", point.number);
         let tick = checkbox(SharedString::from(format!("take-point-{key}")), label, on).on_click(
             cx.listener(move |this, _, _, cx| {
                 toggle(this, &id, key);
@@ -88,13 +91,16 @@ pub fn list(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<
             }),
         );
         let id = task.id.clone();
-        let change = icon_button(
-            SharedString::from(format!("change-point-{key}")),
-            AppIcon::Edit,
-            tr("ui.points.edit"),
-            IconBtnKind::Ghost,
-        )
-        .on_click(cx.listener(move |this, _, window, cx| edit(this, &id, key, window, cx)));
+        let edits = model::gestures(task, point).offers(model::PointGesture::Edit);
+        let change = edits.then(|| {
+            icon_button(
+                SharedString::from(format!("change-point-{key}")),
+                AppIcon::Edit,
+                tr("ui.points.edit"),
+                IconBtnKind::Ghost,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| edit(this, &id, key, window, cx)))
+        });
         let text = description::reading(
             shell,
             &format!("take-point-text-{key}"),
@@ -117,7 +123,7 @@ pub fn list(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<
                     .items_center()
                     .justify_between()
                     .child(tick)
-                    .child(change),
+                    .children(change),
             )
             .child(div().pl(px(26.)).child(text));
         rows = rows.child(if n == 0 {
@@ -136,7 +142,8 @@ pub fn list(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<
             .flex()
             .flex_col()
             .gap_2()
-            .child(rows)
+            .children((free > 0).then_some(rows))
+            .children(also.map(|also| muted(format!("{}. {}", also.title, also.text))))
             .child(muted(hint)),
     )
 }

@@ -257,7 +257,7 @@ fn key_of(state: &TaskState, name: &str, id: String) -> ApiResult<ItemKey> {
     };
     // Not the points of the human: they change them from the task.
     document(state, &key.document)?;
-    key.item = item(state, &key)?.id.clone();
+    key.item = item(state, &key, &[])?.id.clone();
     Ok(key)
 }
 

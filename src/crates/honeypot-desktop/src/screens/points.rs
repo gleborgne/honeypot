@@ -14,7 +14,7 @@ use crate::screens::decisions::sending;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_client::board::BoardTask;
-use honeypot_core::TaskId;
+use honeypot_core::{PointPromise, TaskId};
 use honeypot_ui::checkbox::checkbox;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -311,7 +311,13 @@ pub(super) fn preview_review(
     let Some(t) = shell.store.board_task(task) else {
         return false;
     };
-    if model::selected(t, shell.points.excluded.entry(task.clone()).or_default()).is_empty() {
+    if model::selected(
+        t,
+        shell.points.excluded.entry(task.clone()).or_default(),
+        PointPromise::Review,
+    )
+    .is_empty()
+    {
         return false;
     }
     open(shell, Some(task.clone()), window, cx);
@@ -323,6 +329,14 @@ pub(super) fn preview_review(
     true
 }
 
+/// When the batch of this panel leaves: with the answer to a review, or with a launch.
+fn moment(task: &BoardTask) -> PointPromise {
+    match model::review(task) {
+        true => PointPromise::Review,
+        false => PointPromise::NextBatch,
+    }
+}
+
 fn prepare(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(t) = shell
         .points
@@ -332,7 +346,12 @@ fn prepare(shell: &mut Shell, cx: &mut Context<Shell>) {
     else {
         return;
     };
-    let ids = model::selected(t, shell.points.excluded.entry(t.id.clone()).or_default());
+    let when = moment(t);
+    let ids = model::selected(
+        t,
+        shell.points.excluded.entry(t.id.clone()).or_default(),
+        when,
+    );
     if ids.is_empty() {
         return;
     }
@@ -627,18 +646,18 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> An
                 description::take_drop(this, paths, receive, w, cx)
             }));
     }
-    let mut n = 0;
-    let excluded = st.excluded.get(&id);
+    let none = Default::default();
+    let leaving = model::selected(t, st.excluded.get(&id).unwrap_or(&none), moment(t));
+    let n = leaving.len();
     for p in t.points.iter().rev() {
         let key = p.id;
         if st.batch.as_ref().is_some_and(|b| !b.ids.contains(&key)) {
             continue;
         }
-        let taken = !p.is_waiting();
-        let checked = !excluded.is_some_and(|s| s.contains(&key));
-        if !taken && checked {
-            n += 1;
-        }
+        // A promised point leaves, or stays, whatever is ticked: it has no box.
+        let taken = !p.state.can_leave() || p.promised.is_some();
+        let checked = leaving.contains(&key);
+        let edits = model::gestures(t, p).offers(model::PointGesture::Edit);
         let mut line = div().flex().items_center().gap_2();
         let kind = tr(if p.review {
             "ui.points.review"
@@ -660,7 +679,7 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> An
                     })),
                 )
                 .child(div().flex_1());
-            if st.text.value(cx).trim().is_empty() && st.drafts[&id].replaces.is_none() {
+            if edits && st.text.value(cx).trim().is_empty() && st.drafts[&id].replaces.is_none() {
                 let task = id.clone();
                 let text = p.text.clone();
                 let review = p.review;
@@ -684,7 +703,7 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> An
         } else {
             line = line
                 .child(muted(kind))
-                .children(taken.then(|| muted(tr(model::state_key(p)))));
+                .children(taken.then(|| muted(model::state_word(p.state))));
         }
         let name = format!("point-text-{key}");
         let text = description::reading(shell, &name, &project_of(t), &id, &p.text, cx);

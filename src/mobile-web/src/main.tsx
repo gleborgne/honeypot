@@ -8,6 +8,8 @@ import './styles/base.css';
 import './styles/parts.css';
 import './styles/screens.css';
 import './styles/glance.css';
+import './styles/logbook.css';
+import './styles/document.css';
 
 language.set(detectLang());
 

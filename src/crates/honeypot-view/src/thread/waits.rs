@@ -4,11 +4,10 @@ use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_i18n::trn;
 
-use honeypot_core::RequestId;
+use honeypot_core::{RequestId, same_question};
 
-use super::asked::same_question;
 use super::page::Page;
-use super::{Block, HomeTalk};
+use super::{Block, HomeLayout, HomeTalk, home_layout};
 use crate::board::{Mood, at_work, holds, is_circles};
 use crate::documents::{QuestionCard, question_card, standing_answer};
 use crate::viewmodel::decisions_by_card;
@@ -84,11 +83,23 @@ pub fn question_parts(prompt: &str) -> (String, String) {
     (question.trim().to_owned(), rest.trim().to_owned())
 }
 
-/// A question short enough to stand on one line with its answers. One without answers to pick
-/// needs its own words, and one that is explained must be read whole.
+/// The narrowest page where a question and its answers share a line, in logical pixels.
+const ONE_LINE_PAGE: f32 = 760.;
+
+/// Whether the questions have the whole width of a page wide enough for one line each.
+pub fn has_room_for_lines(width: f32) -> bool {
+    width >= ONE_LINE_PAGE && home_layout(width) == HomeLayout::One
+}
+
+/// A question short enough to stand on one line with its answers, and its explanation on a small
+/// one under it. One without answers to pick needs its own words, and a long explanation must be
+/// read whole.
 pub fn fits_one_line(question: &str, rest: &str, options: &[String]) -> bool {
     let answers: usize = options.iter().map(|option| option.chars().count()).sum();
-    rest.is_empty() && question.chars().count() <= 140 && (1..=44).contains(&answers)
+    question.chars().count() <= 140
+        && !rest.contains('\n')
+        && rest.chars().count() <= 120
+        && (1..=60).contains(&answers)
 }
 
 /// Everything that waits for the human in a task, or was just answered: one list, one form.
@@ -120,7 +131,7 @@ impl Wait {
         }
     }
 
-    fn asks(&self) -> bool {
+    pub(super) fn asks(&self) -> bool {
         match self {
             Self::Card(card) => {
                 matches!(card, WaitingCard::Ask { .. } | WaitingCard::Request { .. })
@@ -141,6 +152,18 @@ pub fn waits(page: &Page<'_>, talk: &HomeTalk) -> Waits {
         let asked = &question.asked;
         let answer = standing_answer(asked);
         if answer.is_some_and(|answer| !answer.can_change) {
+            continue;
+        }
+        // The concierge looks for the answer: the conversation says until when.
+        let looked_for = talk.said.iter().any(|block| match block {
+            Block::Ask {
+                prompt,
+                held: Some(_),
+                ..
+            } => same_question(&question_parts(prompt).0, &asked.question.text),
+            _ => false,
+        });
+        if looked_for && answer.is_none() {
             continue;
         }
         let place = (question.document.as_str(), question.title.as_str());
@@ -249,11 +272,10 @@ mod tests {
     fn a_long_question_is_not_put_on_one_line() {
         let answers = ["Keep it".to_owned(), "Remove it".to_owned()];
         assert!(fits_one_line("Keep the old shortcut?", "", &answers));
-        assert!(!fits_one_line(
-            "Keep the old shortcut?",
-            "It is in the menu.",
-            &answers
-        ));
+        let explained = |why: &str| fits_one_line("Keep the old shortcut?", why, &answers);
+        assert!(explained("It is in the menu."));
+        assert!(!explained("It is in the menu.\nNobody uses it."));
+        assert!(!explained(&"It is in the menu. ".repeat(8)));
         assert!(!fits_one_line("Which one?", "", &[]));
         assert!(!fits_one_line("Which one?", "", &["word ".repeat(20)]));
         let (question, rest) = question_parts(" Keep it?\nIt is in the menu. ");
@@ -261,6 +283,13 @@ mod tests {
             (question.as_str(), rest.as_str()),
             ("Keep it?", "It is in the menu.")
         );
+    }
+
+    #[test]
+    fn a_question_takes_one_line_only_in_a_page_with_the_room() {
+        assert!(has_room_for_lines(1070.) && has_room_for_lines(800.));
+        // Narrow, or in the column beside the conversation.
+        assert!(!has_room_for_lines(700.) && !has_room_for_lines(1500.));
     }
 
     #[test]
