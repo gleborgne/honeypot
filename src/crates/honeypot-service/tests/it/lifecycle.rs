@@ -66,6 +66,13 @@ async fn a_run_that_waited_for_a_review_asks_again_after_a_restart() {
         .post(&format!("/executions/{execution}/cancel"), json!({}))
         .await;
     service.wait_for_status(&execution, "cancelled").await;
+    // What the task changed last is that end, not its launch.
+    wait_for("the end of the run in the task", || async {
+        let run = service.get(&format!("/executions/{execution}")).await;
+        let view = service.get(&format!("/tasks/{task}")).await;
+        (view["updated_at"] == run["updated_at"]).then_some(())
+    })
+    .await;
     let (status, error) = service
         .call(
             Method::POST,

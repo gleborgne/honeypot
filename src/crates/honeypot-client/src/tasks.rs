@@ -106,6 +106,9 @@ pub struct LaunchOptions {
     /// On another machine: the online commit each repository starts from. One that is not listed
     /// starts from what its copy there has.
     pub code: Vec<honeypot_core::CodeStart>,
+    /// Another agent reviews the work once it is ready. Kept for the next launch of the project;
+    /// `None`: not asked, and nothing is kept.
+    pub agent_review: Option<bool>,
 }
 
 /// The model and the effort of an agent; `None` is the default of its harness.

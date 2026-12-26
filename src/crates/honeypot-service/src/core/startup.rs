@@ -1,12 +1,16 @@
 //! Startup of the core: journals, projections, recovery.
 
 use crate::accounts::Accounts;
+use crate::batches::Batches;
 use crate::config::{Clock, SnapshotPolicy};
+use crate::file_count::FileCounts;
+use crate::folder_marks::FolderMarks;
 use crate::task_concierge::{Desks, Timings};
+use honeypot_config::review_run::REVIEW_RUN;
 use honeypot_core::{GlobalState, ProjectId, ProjectState, TaskBoard, TaskId, TaskState};
 use honeypot_engine::{Engine, EngineConfig, GitHost, HarnessRegistry};
 use honeypot_harness::account::HarnessAccount;
-use honeypot_store::{DataLayout, StallAlertSettings, StoreError, TaskLayout};
+use honeypot_store::{DataLayout, StallAlertSettings, StoreError, TaskLayout, VisitStore};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -81,6 +85,7 @@ impl Core {
         .context("starting the engine and its MCP server")?;
         let concierge = crate::concierge::ConciergeRuntime::open(&layout, clock.now(), time_zone)
             .context("reading the concierge journal")?;
+        let visit = VisitStore::open(&layout, clock.now());
         let (frames, _) = broadcast::channel(FRAME_CHANNEL_CAPACITY);
         let (shutdown, _) = watch::channel(false);
 
@@ -111,7 +116,13 @@ impl Core {
             concierge,
             accounts,
             desks: Desks::new(concierge_timings),
+            visit: Mutex::new(visit),
+            files: FileCounts::default(),
+            folder_marks: FolderMarks::default(),
+            batches: Batches::new(concierge_timings.group),
+            kept: Default::default(),
             online: Default::default(),
+            issued: Default::default(),
         };
 
         let added: Vec<ProjectId> = lock(&core.global)
@@ -163,6 +174,13 @@ impl Core {
             }
         }
         core.refresh_board();
+        let kept = {
+            let tasks = lock(&core.tasks);
+            lock(&core.visit).keep_tasks(|task| tasks.contains_key(task))
+        };
+        if let Err(e) = kept {
+            tracing::warn!(error = %e, "the visit mark cannot be written");
+        }
         if !core.startup.interrupted.is_empty() {
             tracing::warn!(executions = ?core.startup.interrupted, "executions marked interrupted");
         }
@@ -203,9 +221,20 @@ impl Core {
                         task: task.clone(),
                         folder: folder.clone(),
                         orchestration: e.orchestration.clone(),
+                        reviews: false,
                     },
                 );
             }
+        }
+        for review in &record.agent_reviews {
+            let exec = ExecRef {
+                project: review.project.clone(),
+                task: task.clone(),
+                folder: folder.clone(),
+                orchestration: REVIEW_RUN.to_owned(),
+                reviews: true,
+            };
+            self.register_execution(review.execution.clone(), exec);
         }
         lock(&self.tasks).insert(
             task.clone(),

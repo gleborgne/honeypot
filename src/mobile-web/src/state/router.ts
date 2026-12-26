@@ -1,19 +1,55 @@
 // Screens are addresses after `#`: the back button of the phone works, and the PC serves one page.
 
 import { useSyncExternalStore } from 'react';
+import type { FilterView } from '../api/types/FilterView';
+import type { RequestCard } from '../api/types/RequestCard';
 
 export type Route =
-  | { name: 'board' }
+  | { name: 'board'; only?: FilterView }
   | { name: 'request'; id: string }
   | { name: 'request-diff'; id: string }
+  /** One request of a guided review. */
+  | { name: 'review-point'; id: string; point: number }
+  /** A part of the rest of the code of a guided review. */
+  | { name: 'review-part'; id: string; part: string }
+  /** The changes of one of them: a point, or a part. */
+  | { name: 'review-diff'; id: string; what: string }
   | { name: 'task'; id: string; tab: 'thread' | 'progress' }
-  | { name: 'document'; id: string; document: string }
+  /** `version` null: the newest one. */
+  | { name: 'document'; id: string; document: string; version: number | null }
+  | { name: 'compare'; id: string; document: string; from: number }
   | { name: 'diff'; id: string }
+  | { name: 'points'; id: string }
+  | { name: 'point'; id: string; point: number }
+  | { name: 'private-point'; id: string; point: string }
+  /** The review of a task by an agent, and the form that asks for it. */
+  | { name: 'agent-review'; id: string }
+  | { name: 'ask-review'; id: string }
+  /** The code one of its remarks is about. */
+  | { name: 'remark-code'; id: string; remark: string }
+  /**
+   * The team of agents of a task, and two versions of one of its files. `of`: what names the run the
+   * team worked for, a request or a shared file; null: the offer, or the last team.
+   */
+  | { name: 'team'; id: string; of: string | null }
+  | { name: 'versions'; id: string; which: string }
   | { name: 'chats' }
   | { name: 'chat'; id: string }
   | { name: 'new-chat' }
   | { name: 'new-task' }
   | { name: 'settings' };
+
+const FILTERS: Record<FilterView, true> = {
+  decisions: true,
+  finished: true,
+  documents: true,
+  circles: true,
+  points_to_check: true,
+  forgotten: true,
+  yours: true,
+  blocked: true,
+  new: true,
+};
 
 export function parseRoute(hash: string): Route {
   let parts: string[];
@@ -22,12 +58,36 @@ export function parseRoute(hash: string): Route {
   } catch {
     return { name: 'board' };
   }
-  const [head, id, sub, rest] = parts;
-  if (head === 'requests' && id) return { name: sub === 'diff' ? 'request-diff' : 'request', id };
+  const [head, id, sub, rest, part, number] = parts;
+  if (head === 'only' && id && Object.hasOwn(FILTERS, id)) return { name: 'board', only: id as FilterView };
+  if (head === 'requests' && id) {
+    if (sub === 'review') {
+      if (rest === 'diff' && part) return { name: 'review-diff', id, what: part };
+      if (rest === 'code' && part) return { name: 'review-part', id, part };
+      if (/^[1-9]\d{0,8}$/.test(rest ?? '')) return { name: 'review-point', id, point: Number(rest) };
+    }
+    return { name: sub === 'diff' ? 'request-diff' : 'request', id };
+  }
   if (head === 'tasks' && id) {
     if (sub === 'diff') return { name: 'diff', id };
-    if (sub === 'documents' && rest) return { name: 'document', id, document: rest };
-    return { name: 'task', id, tab: sub === 'progress' ? 'progress' : 'thread' };
+    if (sub === 'team') return { name: 'team', id, of: rest ?? null };
+    if (sub === 'versions' && rest) return { name: 'versions', id, which: rest };
+    if (sub === 'review') {
+      if (rest === 'ask') return { name: 'ask-review', id };
+      if (rest === 'code' && part) return { name: 'remark-code', id, remark: part };
+      return { name: 'agent-review', id };
+    }
+    if (sub === 'points') {
+      if (rest === 'private' && part) return { name: 'private-point', id, point: part };
+      if (/^[1-9]\d{0,8}$/.test(rest ?? '')) return { name: 'point', id, point: Number(rest) };
+      return { name: 'points', id };
+    }
+    if (sub === 'documents' && rest) {
+      const version = /^[1-9]\d{0,8}$/.test(number ?? '') ? Number(number) : null;
+      if (part === 'compare' && version !== null) return { name: 'compare', id, document: rest, from: version };
+      return { name: 'document', id, document: rest, version: part === 'versions' ? version : null };
+    }
+    return { name: 'task', id, tab: sub === 'thread' ? 'thread' : 'progress' };
   }
   if (head === 'chats') {
     if (id === 'new') return { name: 'new-chat' };
@@ -40,6 +100,21 @@ export function parseRoute(hash: string): Route {
 
 export function href(...parts: string[]): string {
   return `#/${parts.map(encodeURIComponent).join('/')}`;
+}
+
+/** Where a request is answered: a team has its own screens. */
+export function requestHref(card: RequestCard): string {
+  if (card.team === 'offer') return href('tasks', card.task, 'team');
+  // A task may have had several teams: the request names the one it comes from.
+  if (card.team === 'team') return href('tasks', card.task, 'team', card.id);
+  if (card.team === 'versions') return href('tasks', card.task, 'versions', card.id);
+  return href('requests', card.id);
+}
+
+/** A document of a task; `version` null: the newest one. */
+export function documentHref(task: string, name: string, version: number | null = null): string {
+  const base = ['tasks', task, 'documents', name];
+  return version === null ? href(...base) : href(...base, 'versions', String(version));
 }
 
 /** `replace` keeps the screen left behind out of the history. */

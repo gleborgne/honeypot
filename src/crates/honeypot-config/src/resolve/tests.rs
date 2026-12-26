@@ -163,6 +163,8 @@ fn resolves_feature_standard_for_demo() {
     assert_eq!(sup.supervisor.name, "supervisor");
     assert_eq!(sup.allowed_agents[0].name, "dev");
     assert_eq!(sup.max_agents, Some(4));
+    // The report the last gate shows.
+    assert_eq!(sup.output.iter().collect::<Vec<_>>(), ["summary.md"]);
     // The fallback is resolved in full.
     let fallback = sup.allowed_agents[0].fallback.as_ref().unwrap();
     assert_eq!(fallback.name, "dev-codex");

@@ -7,7 +7,7 @@ use std::time::Duration;
 use honeypot_core::{
     BackgroundCommandChanged, ExecutionEvent, HumanAnswer, MessageDelivery, PermissionDecision,
 };
-use honeypot_harness::{HarnessEvent, HarnessSession, LiveSettings, MidTurn};
+use honeypot_harness::{HarnessEvent, HarnessSession, LiveSettings, MidTurn, TokenUsage};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
@@ -21,10 +21,12 @@ use crate::tools::{AgentStatus, ToolError, ToolRequest, engine_tool_name};
 use crate::turns::{Asked, Outgoing, difference};
 
 use crate::execution::ctx::{ExecutionCtx, ParkedRequest};
+use crate::execution::planned;
 
 use super::idle::{Sleep, called, next_turn, sleep_until_news};
 use super::opening::Opening;
-use super::silence::{Due, Silence};
+use super::reminders::LateMail;
+use super::silence::Silence;
 use super::{AgentRun, Attempt};
 
 /// A harness that does not stop its turn within this time is stopped with it; its session is
@@ -128,20 +130,20 @@ pub(crate) async fn until(deadline: Option<Instant>) {
 }
 
 /// Plays the turns of one session.
-struct Player<'a> {
-    ctx: &'a Arc<ExecutionCtx>,
-    run: &'a AgentRun,
-    session: &'a mut dyn HarnessSession,
+pub(super) struct Player<'a> {
+    pub(super) ctx: &'a Arc<ExecutionCtx>,
+    pub(super) run: &'a AgentRun,
+    pub(super) session: &'a mut dyn HarnessSession,
     /// The account it works under.
     account: &'a QuotaKey,
     /// Its tool calls come through the event stream.
-    bridged: bool,
+    pub(super) bridged: bool,
     inbox: Arc<Mailbox>,
     resume: Option<String>,
     /// Known by the harness of this session, once it told it.
     session_id: Option<String>,
     last_message: Option<String>,
-    asked: Asked,
+    pub(super) asked: Asked,
     /// It said or did something in the running turn.
     turn_heard: bool,
     /// Model and effort the session runs with.
@@ -149,11 +151,14 @@ struct Player<'a> {
     /// The settings only apply to a new process.
     reopen: bool,
     /// The human stopped the turn: when to stop waiting for its end.
-    stopping: Option<Instant>,
+    pub(super) stopping: Option<Instant>,
     /// What the agent never read, to say before the next message.
     carry: Option<Outgoing>,
     /// What it did since it last said where it is.
-    silence: Silence,
+    pub(super) silence: Silence,
+    /// Until when a held reminder waits for a call of a HoneyPot tool.
+    pub(super) held_until: Option<Instant>,
+    pub(super) late_mail: Option<LateMail>,
 }
 
 pub(super) async fn play_turn(
@@ -182,6 +187,8 @@ pub(super) async fn play_turn(
         stopping: None,
         carry: None,
         silence: Silence::new(Instant::now()),
+        held_until: None,
+        late_mail: None,
     };
     let message = opening.outgoing.message();
     if let Err(e) = player.session.send(message).await {
@@ -194,6 +201,7 @@ pub(super) async fn play_turn(
             break turn;
         }
     };
+    player.drop_reminder();
     player.inbox.end_turn();
     player.flush_context()?;
     Ok(turn)
@@ -213,6 +221,9 @@ impl Player<'_> {
                 Some(event) => self.on_event(event).await,
                 None => self.gone("the session ended before completing its turn".to_owned()).await,
             },
+            () = until(self.held_until), if !self.silence.is_waiting() => {
+                self.send_held().await.map(|()| None)
+            }
             () = until(self.stopping) => {
                 tracing::warn!(agent = %self.run.id, "the turn does not stop: stopping the session");
                 self.stopped(self.unread(), false).await
@@ -286,33 +297,6 @@ impl Player<'_> {
         }
     }
 
-    /// The agent works without a word on its progress: it is asked in the running turn, when
-    /// its harness takes messages there.
-    async fn ask_for_news(&mut self, due: Due) -> Result<(), EngineError> {
-        let (ctx, run) = (self.ctx, self.run);
-        // One that only answers the human has no work to follow, and a new message would
-        // hide that the turn is being stopped.
-        if run.epilogue || self.stopping.is_some() || self.session.mid_turn() != MidTurn::Deliver {
-            return Ok(());
-        }
-        let Some(text) = ctx.news_prompt(&run.id, due.actions, due.minutes) else {
-            return Ok(());
-        };
-        self.silence.asked(Instant::now());
-        let sent = Outgoing::text(text);
-        if let Err(e) = self.session.send(sent.message()).await {
-            // The end of the process comes as an event.
-            tracing::debug!(agent = %run.id, error = %e, "cannot ask for news");
-            return Ok(());
-        }
-        self.asked.push(sent);
-        ctx.append(ExecutionEvent::AgentReminded {
-            step: run.step.clone(),
-            agent: run.id.to_string(),
-            actions: due.actions,
-        })
-    }
-
     /// Changes the model and effort of the running session, when it takes them.
     async fn apply_settings(&mut self) -> Result<(), EngineError> {
         let wanted = self.ctx.wanted_settings(&self.run.id);
@@ -384,6 +368,7 @@ impl Player<'_> {
     /// The turn ended because the human wanted it. `alive`: the process can go on.
     async fn stopped(&mut self, unread: usize, alive: bool) -> Result<Option<Turn>, EngineError> {
         self.stopping = None;
+        self.drop_reminder();
         self.inbox.end_turn();
         self.ctx.withdraw_requests_of(&self.run.id, TURN_STOPPED)?;
         let (humans, rest) = self.asked.take_unread(unread);
@@ -502,10 +487,7 @@ impl Player<'_> {
                     self.session_id = Some(id);
                 }
             }
-            HarnessEvent::Plan { steps } => {
-                self.silence.broken(Instant::now());
-                ctx.set_agent_plan(&run.id, steps)?;
-            }
+            HarnessEvent::Plan { steps } => self.planned(steps)?,
             HarnessEvent::ToolResult {
                 id,
                 output,
@@ -522,9 +504,8 @@ impl Player<'_> {
                     is_error,
                     attachments,
                 })?;
-                if let Some(due) = due {
-                    self.ask_for_news(due).await?;
-                }
+                planned::tell_same_file(ctx)?;
+                self.after_call(due).await?;
             }
             HarnessEvent::Image { image } => {
                 let attachments = store_pictures(&ctx.folder.run_attachments(&ctx.id), &[image]);
@@ -607,7 +588,7 @@ impl Player<'_> {
                 self.reopen = true;
             }
             HarnessEvent::TurnStopped { unread } => return self.stopped(unread, true).await,
-            HarnessEvent::TurnCompleted { .. } => return self.completed(agent).await,
+            HarnessEvent::TurnCompleted { usage } => return self.completed(agent, usage).await,
             HarnessEvent::SignedOut { message } => {
                 if self.inbox.is_stop_asked() {
                     return self.stopped(0, true).await;
@@ -706,16 +687,22 @@ impl Player<'_> {
         }
     }
 
-    async fn completed(&mut self, agent: String) -> Result<Option<Turn>, EngineError> {
+    async fn completed(
+        &mut self,
+        agent: String,
+        usage: Option<TokenUsage>,
+    ) -> Result<Option<Turn>, EngineError> {
         if self.inbox.end_turn() || self.stopping.is_some() {
             return self.stopped(0, true).await;
         }
         let (ctx, run) = (self.ctx, self.run);
+        self.drop_reminder();
         self.asked.clear();
         self.flush_context()?;
         ctx.append(ExecutionEvent::AgentTurnCompleted {
             step: run.step.clone(),
             agent,
+            usage: usage.and_then(TokenUsage::counted),
         })?;
         let news = if self.inbox.has_messages() {
             None

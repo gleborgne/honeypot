@@ -2,14 +2,28 @@
 //! and the writes that go with it. Everything here runs on a thread that may block and speaks the
 //! language of the phone.
 
+pub(crate) mod agent_review;
 pub(crate) mod board;
 pub(crate) mod chat;
+pub(crate) mod document;
 pub(crate) mod effects;
+mod glance;
+mod links;
+mod logbook;
 pub(crate) mod new_task;
 pub(crate) mod permission;
+mod point_pictures;
+pub(crate) mod points;
+pub(crate) mod points_writes;
 pub(crate) mod request;
+pub(crate) mod review;
+pub(crate) mod review_writes;
+mod same_question;
+pub(crate) mod story;
 pub(crate) mod task;
+pub(crate) mod team;
 pub(crate) mod thread;
+pub(crate) mod visit;
 mod waiting_code;
 
 #[cfg(test)]

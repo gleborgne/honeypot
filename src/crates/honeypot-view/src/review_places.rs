@@ -4,7 +4,10 @@
 //! A place on screen is a "flat" index: a line of `viewmodel::flatten_diff`.
 
 use honeypot_client::{DiffData, DiffFile, DiffKind, DiffLine, RepoSince, ReviewBase};
-use honeypot_core::{NoteLines, NoteSide};
+use honeypot_core::{NoteLines, NoteSide, PlaceLines, PointPlace};
+
+/// How much code a comment quotes.
+pub(crate) const QUOTED_LINES: usize = 40;
 
 /// What a comment is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +128,25 @@ impl Changes {
         Some((anchor(Some(lines)), line.text.clone()))
     }
 
+    /// The same place for a point: its repository apart from its path. `None` for a whole file.
+    pub fn point_place(
+        &self,
+        anchor: &Anchor,
+        excerpt: String,
+        revision: Option<String>,
+    ) -> Option<PointPlace> {
+        let (_, file) = self.file_of(&anchor.path)?;
+        let NoteLines { side, start, end } = anchor.lines?;
+        Some(PointPlace::Code {
+            repo: (!file.repo.is_empty()).then(|| file.repo.clone()),
+            path: file.path.clone(),
+            revision,
+            side,
+            lines: PlaceLines { start, end },
+            excerpt,
+        })
+    }
+
     /// The line the comment on this place is shown under: the last one of its lines, when these
     /// changes have it.
     pub fn flat_line(&self, anchor: &Anchor) -> Option<usize> {
@@ -138,6 +160,38 @@ impl Changes {
             .iter()
             .position(|line| number(line, version) == Some(lines.end))?;
         Some(start + 1 + at)
+    }
+
+    /// The code of these lines, as a comment on them quotes it.
+    fn code_of(&self, anchor: &Anchor) -> Option<String> {
+        let (_, file) = self.file_of(&anchor.path)?;
+        let Some(lines) = anchor.lines else {
+            return Some(String::new());
+        };
+        let version = self.version_of(file, lines.side)?;
+        let there = |line: &&DiffLine| {
+            number(line, version).is_some_and(|n| (lines.start..=lines.end).contains(&n))
+        };
+        let code: Vec<&str> = (file.lines.iter().filter(there))
+            .map(|line| line.text.as_str())
+            .take(QUOTED_LINES)
+            .collect();
+        Some(code.join("\n"))
+    }
+
+    /// Like [`Changes::flat_line`], for a comment written on this code: the same line number of
+    /// another state of the file is another place. An empty line is a code like any other.
+    pub fn line_of(&self, anchor: &Anchor, code: &str) -> Option<usize> {
+        let same = || self.code_of(anchor).is_some_and(|there| there == code);
+        (self.flat_line(anchor)).filter(|_| anchor.lines.is_none() || same())
+    }
+
+    /// [`Changes::line_of`] for a comment, [`Changes::flat_line`] for a place without its code.
+    pub fn find(&self, anchor: &Anchor, code: Option<&str>) -> Option<usize> {
+        match code {
+            Some(code) => self.line_of(anchor, code),
+            None => self.flat_line(anchor),
+        }
     }
 
     /// Whether these lines are drawn on this flat line and side.
@@ -172,6 +226,29 @@ pub fn file_path(file: &DiffFile) -> String {
         file.path.clone()
     } else {
         format!("{}/{}", file.repo, file.path)
+    }
+}
+
+/// Why the file a reviewer names is not found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lost {
+    /// The changes do not have it.
+    Gone,
+    /// Several repositories have it, and the reviewer does not say which one.
+    Several,
+}
+
+/// The name in the changes of the file a reviewer names. They may leave its repository out, or
+/// name it from the folder that holds them all.
+pub fn named_file(diff: &DiffData, repo: Option<&str>, path: &str) -> Result<String, Lost> {
+    // The diff of a run with one repository does not name it.
+    let is_in = |file: &DiffFile| repo.is_none_or(|r| file.repo.is_empty() || file.repo == r);
+    let is_it = |file: &&DiffFile| is_in(file) && (file.path == path || file_path(file) == path);
+    let mut found = diff.files.iter().filter(is_it);
+    let first = found.next().ok_or(Lost::Gone)?;
+    match found.next() {
+        None => Ok(file_path(first)),
+        Some(_) => Err(Lost::Several),
     }
 }
 
@@ -239,6 +316,54 @@ pub(crate) mod tests {
             path: path.into(),
             lines: None,
         }
+    }
+
+    #[test]
+    fn a_remark_opens_the_file_of_its_own_repository() {
+        let of = |files: &[(&str, &str)]| DiffData {
+            files: files.iter().map(|(r, p)| file(r, p, vec![])).collect(),
+        };
+        let found = |name: &str| Ok(name.to_owned());
+        let both = of(&[("api", "src/main.rs"), ("web", "src/main.rs")]);
+        let (main, whole) = ("src/main.rs", "web/src/main.rs");
+        assert_eq!(named_file(&both, Some("web"), main), found(whole));
+        assert_eq!(named_file(&both, None, whole), found(whole));
+        assert_eq!(named_file(&both, None, main), Err(Lost::Several));
+        // The one it is about left the changes: the other one is not it.
+        let web = of(&[("web", main)]);
+        assert_eq!(named_file(&web, Some("api"), main), Err(Lost::Gone));
+        assert_eq!(named_file(&web, None, main), found(whole));
+        // One repository: the diff does not name it.
+        assert_eq!(
+            named_file(&of(&[("", main)]), Some("web"), main),
+            found(main)
+        );
+    }
+
+    #[test]
+    fn a_point_keeps_the_repository_apart_from_the_path() {
+        let mut diff = two_files();
+        diff.files[1].repo = "web".into();
+        let changes = Changes::all(diff);
+        let place = |path: &str| {
+            let anchor = on(path, NoteSide::New, 5, 6);
+            changes.point_place(&anchor, "  new\n  more".into(), None)
+        };
+        let expected = |repo: Option<&str>, path: &str| {
+            Some(PointPlace::Code {
+                repo: repo.map(str::to_owned),
+                path: path.into(),
+                revision: None,
+                side: NoteSide::New,
+                lines: PlaceLines { start: 5, end: 6 },
+                excerpt: "  new\n  more".into(),
+            })
+        };
+        assert_eq!(place("src/a.rs"), expected(None, "src/a.rs"));
+        assert_eq!(place("web/src/b.rs"), expected(Some("web"), "src/b.rs"));
+        assert_eq!(place("gone.rs"), None);
+        let whole = on_file("src/a.rs");
+        assert_eq!(changes.point_place(&whole, String::new(), None), None);
     }
 
     #[test]

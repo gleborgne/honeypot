@@ -120,6 +120,9 @@ pub(super) async fn sleep_until_news(
 
 /// What the agent forgot, if anything.
 async fn reminder_of(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Option<String> {
+    if ctx.gave_up_on_answer() {
+        return None;
+    }
     let missing = ctx
         .with_agent(&run.id, |e| e.scope.clone())
         .map(|scope| {

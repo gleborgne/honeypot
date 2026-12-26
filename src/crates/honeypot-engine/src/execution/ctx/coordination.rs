@@ -25,6 +25,15 @@ impl ExecutionCtx {
         lock(&self.verdicts).push((n, record));
     }
 
+    /// A reviewer gave an answer that cannot be read. Whether it was its last try.
+    pub fn wrong_answer(&self) -> bool {
+        self.wrong_answers.fetch_add(1, Ordering::SeqCst) + 1 >= 2
+    }
+
+    pub fn gave_up_on_answer(&self) -> bool {
+        self.wrong_answers.load(Ordering::SeqCst) >= 2
+    }
+
     /// Latest verdict newer than `since` from an agent or a step called `from`.
     pub fn latest_verdict(&self, from: &str, since: u64) -> Option<VerdictRecord> {
         lock(&self.verdicts)

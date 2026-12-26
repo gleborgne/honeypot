@@ -2,21 +2,26 @@
 
 use honeypot_client::board::BoardTask;
 use honeypot_client::{
-    ControlAction, DiffData, DiffKind, ExecutionView, Proof, TaskPlace, description,
+    ControlAction, DiffData, DiffKind, ExecutionView, Proof, TaskPlace, api, description,
 };
 use honeypot_core::plan::{PlanStatus, PlanStep};
-use honeypot_core::{ExecutionStatus, StepState as RunStep, TaskId};
+use honeypot_core::projection::ResultTarget;
+use honeypot_core::{ExecutionId, ExecutionStatus, StepState as RunStep, TaskId};
 use honeypot_i18n::{tr, trf, trn};
-use honeypot_view::thread::agent_groups;
-use honeypot_view::viewmodel::{can_cancel_execution, is_live, proof_text, step_meta};
+use honeypot_view::thread::{Page, Waits};
+use honeypot_view::viewmodel::{
+    can_cancel_execution, can_start as can_start_run, is_live, proof_text, step_meta,
+};
 
-use super::board::{done_of, project_of, request_of, row_of};
+use super::board::project_of;
+use super::glance;
+use super::logbook::{self, Known};
+use super::same_question;
 use crate::caller::{Pc, is_name};
 use crate::dto::{
-    AgentLine, BranchesView, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind,
-    DiffLineView, DiffView, DocumentLink, DocumentView, StepRow, StepState, TaskView,
+    AskView, BranchesView, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind,
+    DiffLineView, DiffView, DocumentLink, StepRow, StepState, TaskView,
 };
-use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
 
 /// The lines of a diff a phone is given, all files together.
@@ -25,39 +30,48 @@ pub(super) const DIFF_LINES: usize = 3_000;
 const LINE_CHARS: usize = 500;
 
 pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TaskView> {
-    let row = row_of(pc, id)?.ok_or_else(Refusal::not_found)?;
+    let known = Known::of(pc, id)?;
+    known.page(pc, id, |page, waits| shown(pc, &known, page, waits))
+}
+
+fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<TaskView> {
+    let (row, scene) = (page.row, page.scene);
+    let task = &row.task;
+    let id = &task.id;
     let fields = pc.task_fields(id)?;
-    let thread = pc.thread(id)?;
     let run = pc.run(id)?;
     let status = run.as_ref().map(|run| run.status);
-    let agents: Vec<AgentLine> = agent_groups(&pc.task_agents(id)?, &thread, pc.now)
-        .into_iter()
-        .flat_map(|group| group.rows)
-        .filter(|agent| agent.is_live())
-        .map(|agent| AgentLine {
-            doing: without_folders(match agent.facts.doing.first() {
-                Some(doing) => &doing.text,
-                None => &agent.line,
-            }),
-            name: agent.title,
-            since: agent.age,
-        })
-        .collect();
-    let task = &row.task;
+    let standing = logbook::standing_view(pc, page, &known.names())?;
+    // Once the task is over, `standing` says what was done.
+    let over = task.closed_at.is_some() || task.status.is_some_and(api::is_final);
+    let failed = status == Some(ExecutionStatus::Failed);
+    let stopped = failed || status.is_some_and(|status| !is_live(status)) && !over;
+    let result = match stopped {
+        true => logbook::report_view(pc, &result_of(id, None))?,
+        false => None,
+    };
+    let asked_too = |ask: &AskView| {
+        let twin = |text: &str| same_question::in_conversation(&known.thread, text);
+        let mut requests = logbook::questions(waits).filter_map(|card| twin(&card.text));
+        requests.any(|request| request.as_str() == ask.card.id)
+    };
     Ok(TaskView {
         id: id.to_string(),
         title: task.title.clone(),
         project: project_of(task),
         project_id: task.project().map(ToString::to_string),
         execution: run.as_ref().map(|run| run.id.to_string()),
-        state: match (task.agents, row.decision.is_some()) {
-            (n, false) if n > 0 => trn("mobile_gateway.task.agents", n),
-            _ => without_folders(&row.sentence),
-        },
-        done: done_of(&row),
-        progress: progress(task),
+        ask: glance::ask_view(pc, row, scene)?.filter(|ask| !asked_too(ask)),
+        questions: (logbook::questions(waits).map(logbook::question_view)).collect(),
+        circles: glance::circles_view(row, scene),
+        stands: glance::stands_view(row, scene),
+        standing,
+        result,
+        agent_review: super::agent_review::entry(pc, task, scene.inbox)?,
+        team: super::team::entry(pc, task)?,
+        logbook: logbook::logbook_view(page),
+        agents: glance::agent_lines(row, scene),
         steps: steps(task, run.as_ref()),
-        agents,
         documents: (task.document_names.iter())
             .filter(|document| is_name(&document.name))
             .map(|document| DocumentLink {
@@ -65,9 +79,9 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TaskView> {
                 title: document.title.clone(),
             })
             .collect(),
+        points: super::points::entry(task),
         description: phone_images(id, &fields.description),
-        request: request_of(&row),
-        can_write: thread.can_write(),
+        can_write: known.thread.can_write(),
         can_start: can_start(task, status),
         can_pause: status.is_some_and(|status| allows(ControlKind::Pause, status)),
         can_resume: status.is_some_and(|status| allows(ControlKind::Resume, status)),
@@ -83,8 +97,7 @@ pub(crate) fn branches(pc: &Pc<'_>, id: &TaskId) -> Answer<BranchesView> {
 }
 
 pub(super) fn can_start(task: &BoardTask, status: Option<ExecutionStatus>) -> bool {
-    let over = status.is_none_or(|s| !is_live(s) && s != ExecutionStatus::Interrupted);
-    over && task.closed_at.is_none() && task.project().is_some()
+    can_start_run(status) && task.closed_at.is_none() && task.project().is_some()
 }
 
 fn allows(action: ControlKind, status: ExecutionStatus) -> bool {
@@ -114,12 +127,12 @@ pub(crate) fn control(pc: &Pc<'_>, id: &TaskId, body: &ControlBody) -> Answer<()
     Ok(())
 }
 
-pub(crate) fn document(pc: &Pc<'_>, id: &TaskId, name: &str) -> Answer<DocumentView> {
-    let document = pc.document(id, name)?;
-    Ok(DocumentView {
-        title: document.summary.title,
-        text: phone_images(id, &document.text),
-    })
+pub(super) fn result_of(id: &TaskId, execution: Option<ExecutionId>) -> ResultTarget {
+    ResultTarget {
+        task: id.clone(),
+        execution,
+        version: None,
+    }
 }
 
 pub(crate) fn diff(pc: &Pc<'_>, id: &TaskId) -> Answer<DiffView> {
@@ -167,22 +180,6 @@ pub(super) fn cut_diff(diff: DiffData, mut room: usize) -> DiffView {
         files,
         cut,
         seen: None,
-    }
-}
-
-/// "9 points of 14, now: images".
-fn progress(task: &BoardTask) -> String {
-    let Some(progress) = task.progress.as_ref().filter(|p| p.total > 0) else {
-        return String::new();
-    };
-    let args = [
-        ("done", progress.done.to_string()),
-        ("total", progress.total.to_string()),
-        ("now", progress.current.clone().unwrap_or_default()),
-    ];
-    match progress.current {
-        Some(_) => trf("mobile_gateway.task.progress_now", &args),
-        None => trf("mobile_gateway.task.progress", &args),
     }
 }
 

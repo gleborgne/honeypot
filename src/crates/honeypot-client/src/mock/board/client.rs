@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::mock::{MockClient, mock_project_name};
-use honeypot_core::projection::{TaskPoint, ThreadItem};
+use honeypot_core::projection::ThreadItem;
 use honeypot_core::{Actor, AgentRef, ItemStatus, ProjectId, TaskId};
 use jiff::Timestamp;
 
@@ -31,16 +31,27 @@ impl BoardClient for MockClient {
         review: bool,
         replaces: Option<u64>,
     ) -> ClientResult<()> {
-        let mut s = self.lock();
-        s.task_mut(task)?;
-        let list = s.points.entry(task.clone()).or_default();
-        let id = list.last().map_or(1, |p| p.id + 1);
-        if let Some(old) = replaces {
-            list.retain(|p| p.id != old);
-        }
-        list.push(TaskPoint::new(id, Timestamp::now(), text, review));
-        s.changed();
-        Ok(())
+        // As the service does: a new text keeps the id of the point.
+        let done = match replaces {
+            Some(id) => self.edit_point(
+                task,
+                id,
+                &PointEdit {
+                    text: text.into(),
+                    review: Some(review),
+                    place: None,
+                },
+            ),
+            None => self.new_point(
+                task,
+                &NewPoint {
+                    text: text.into(),
+                    review,
+                    place: None,
+                },
+            ),
+        };
+        done.map(|_| ())
     }
     fn review_points(
         &self,
@@ -59,11 +70,8 @@ impl BoardClient for MockClient {
             },
         )?;
         let mut s = self.lock();
-        for p in s.points.entry(task.clone()).or_default() {
-            if points.contains(&p.id) {
-                p.submitted = Some(exec_id(task.as_str()));
-            }
-        }
+        let list = s.points.entry(task.clone()).or_default();
+        list.corrections(points, &exec_id(task.as_str()));
         s.changed();
         Ok(())
     }
@@ -171,6 +179,8 @@ impl BoardClient for MockClient {
         card.badges.retain(|b| !matches!(b, Badge::Scheduled(_)));
         card.badges.push(Badge::Scheduled(at));
         card.orchestration = options.orchestration;
+        let project = card.project.clone();
+        s.agent_review.at_launch(&project, options.agent_review);
         s.changed();
         Ok(())
     }
@@ -329,24 +339,13 @@ impl BoardClient for MockClient {
     fn documents(&self, task: &TaskId) -> ClientResult<Vec<DocumentSummary>> {
         let s = self.lock();
         let (card, _) = s.card(task)?;
-        if task.as_str() != BIG_TASK {
-            return Ok(outcome(card).into_iter().map(|d| d.summary).collect());
-        }
-        Ok(s.board
-            .documents
-            .iter()
-            .map(|d| d.summary.clone())
-            .collect())
+        Ok(known(&s, card).into_iter().map(|d| d.summary).collect())
     }
 
     fn document(&self, task: &TaskId, name: &str) -> ClientResult<DocumentDetail> {
         let s = self.lock();
         let (card, _) = s.card(task)?;
-        let known = match task.as_str() {
-            BIG_TASK => s.board.documents.clone(),
-            _ => outcome(card).into_iter().collect(),
-        };
-        known
+        known(&s, card)
             .into_iter()
             .find(|d| d.summary.name == name)
             .ok_or_else(|| ClientError::NotFound(name.to_owned()))
@@ -354,13 +353,13 @@ impl BoardClient for MockClient {
 
     fn set_item(
         &self,
-        _task: &TaskId,
+        task: &TaskId,
         document: &str,
         item: &str,
         status: ItemStatus,
         note: Option<String>,
     ) -> ClientResult<()> {
-        self.change_item(document, item, |found| {
+        self.change_item(task, document, item, |found| {
             found.status = status;
             found.log.push(ItemLog {
                 at: Timestamp::now(),
@@ -381,19 +380,15 @@ impl BoardClient for MockClient {
 }
 
 impl MockClient {
-    fn change_item(
+    pub(super) fn change_item(
         &self,
+        task: &TaskId,
         document: &str,
         item: &str,
         change: impl FnOnce(&mut DocumentItem),
     ) -> ClientResult<()> {
         let mut s = self.lock();
-        let doc = s
-            .board
-            .documents
-            .iter_mut()
-            .find(|d| d.summary.name == document)
-            .ok_or_else(|| ClientError::NotFound(document.to_owned()))?;
+        let doc = document_mut(&mut s, task, document)?;
         let found = doc
             .items
             .iter_mut()

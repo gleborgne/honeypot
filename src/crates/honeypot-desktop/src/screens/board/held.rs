@@ -4,6 +4,7 @@
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
+use super::Drawn;
 use crate::app::Shell;
 use crate::prefs;
 use honeypot_client::board::BoardTask;
@@ -11,6 +12,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
+use honeypot_view::board_layout::shows_order;
 use honeypot_view::dependents::{Sort, held_by};
 
 /// "2 tasks wait for the end of this one", on the card of a task that waits for the human. One
@@ -26,11 +28,10 @@ pub(super) fn line(shell: &Shell, task: &TaskId, cx: &mut Context<Shell>) -> Opt
         None => vec![tr("ui.board.held.show")],
     };
     tip.push(tr("ui.board.held.tip"));
-    let mark = match (&alone, open) {
-        (Some(_), _) => AppIcon::OpenTask,
-        (None, true) => AppIcon::ChevronDown,
-        (None, false) => AppIcon::ChevronRight,
-    };
+    let mark = alone.is_none().then_some(match open {
+        true => AppIcon::ChevronDown,
+        false => AppIcon::ChevronRight,
+    });
     let id = task.clone();
     let several = alone.is_none();
     let button = focusable(
@@ -42,7 +43,7 @@ pub(super) fn line(shell: &Shell, task: &TaskId, cx: &mut Context<Shell>) -> Opt
             .gap_1p5()
             .rounded(theme::radius_tiny())
             .text_size(theme::text_secondary())
-            .text_color(c(theme::TEXT_STRONG_MUTED))
+            .text_color(c(theme::TEXT_SUBTLE))
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(label.clone())
@@ -50,7 +51,7 @@ pub(super) fn line(shell: &Shell, task: &TaskId, cx: &mut Context<Shell>) -> Opt
     )
     .child(icon(AppIcon::Workflow, ICON_SMALL))
     .child(label)
-    .child(icon(mark, ICON_SMALL))
+    .children(mark.map(|mark| icon(mark, ICON_SMALL)))
     .on_click(cx.listener(move |this, _, window, cx| {
         cx.stop_propagation();
         if let Some(only) = &alone {
@@ -113,17 +114,21 @@ pub fn links(place: &str, held: &[&BoardTask], cx: &mut Context<Shell>) -> Div {
 }
 
 /// The choice of the order. Nothing to choose while no task holds another.
-pub(super) fn sort_choice(shell: &Shell, rows: &[Row], cx: &mut Context<Shell>) -> Option<Div> {
+pub(super) fn sort_choice(drawn: &Drawn, rows: &[Row], cx: &mut Context<Shell>) -> Option<Div> {
     let now = prefs::your_turn_sort();
-    let holds = |row: &Row| !held_by(&row.task.id, &shell.store.board).is_empty();
+    let holds = |row: &Row| !held_by(&row.task.id, &drawn.shell.store.board).is_empty();
     if rows.len() < 2 || (now == Sort::Oldest && !rows.iter().any(holds)) {
         return None;
+    }
+    if !shows_order(drawn.page) {
+        return Some(div().child(sort_icon(now, cx)));
     }
     let mut choices = div()
         .flex()
         .flex_none()
         .items_center()
-        .gap_1p5()
+        .gap_2()
+        .mr_1()
         .child(muted(tr("ui.board.sort")));
     for (sort, id, label, tip) in [
         (
@@ -149,4 +154,20 @@ pub(super) fn sort_choice(shell: &Shell, rows: &[Row], cx: &mut Context<Shell>) 
         );
     }
     Some(choices)
+}
+
+/// The same with no room for the words: one icon that says the order now, and takes the other.
+fn sort_icon(now: Sort, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let (label, other) = match now {
+        Sort::Oldest => ("ui.board.sort.oldest", Sort::Unblocks),
+        Sort::Unblocks => ("ui.board.sort.unblocks", Sort::Oldest),
+    };
+    let order = format!("{} {}", tr("ui.board.sort"), tr(label));
+    let lines = vec![tr("ui.board.order"), order.into()];
+    square_button("board-order", AppIcon::Order, lines, SquareKind::Ghost).on_click(cx.listener(
+        move |_, _, _, cx| {
+            prefs::set_your_turn_sort(other);
+            cx.notify();
+        },
+    ))
 }

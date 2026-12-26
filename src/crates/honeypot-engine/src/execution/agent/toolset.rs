@@ -5,7 +5,7 @@ use honeypot_config::resolve::ResolvedAgent;
 use honeypot_harness::OwnMeans;
 
 use crate::execution::ctx::ExecutionCtx;
-use crate::tools::Role;
+use crate::tools::{Role, hidden_from_readers};
 
 use super::AgentRun;
 
@@ -23,6 +23,8 @@ struct Situation {
     has_worktrees: bool,
     /// A repository it works in declares a check.
     has_checks: bool,
+    /// Another agent created it, and reads what it hands back.
+    created: bool,
 }
 
 /// The tools to leave out, except those that `texts` name: nobody is told to use a tool it does
@@ -35,6 +37,7 @@ fn hidden(situation: Situation, texts: &[&str]) -> Vec<String> {
         has_agents,
         has_worktrees,
         has_checks,
+        created,
     } = situation;
     let follows = may_create_agents || supervises || has_agents;
     [
@@ -46,6 +49,7 @@ fn hidden(situation: Situation, texts: &[&str]) -> Vec<String> {
         ("wait_agent", follows),
         ("read_result", follows),
         ("stop_agent", follows),
+        ("submit_result", created),
     ]
     .into_iter()
     .filter(|(tool, useful)| !useful && !texts.iter().any(|text| text.contains(tool)))
@@ -55,6 +59,9 @@ fn hidden(situation: Situation, texts: &[&str]) -> Vec<String> {
 
 /// The tools the next session of `run` is not shown.
 pub(super) fn hidden_tools(ctx: &ExecutionCtx, run: &AgentRun) -> Vec<String> {
+    if ctx.resolved.read_only {
+        return hidden_from_readers();
+    }
     let (may_create_agents, supervises, has_checks) = ctx
         .with_agent(&run.id, |e| {
             (
@@ -75,9 +82,13 @@ pub(super) fn hidden_tools(ctx: &ExecutionCtx, run: &AgentRun) -> Vec<String> {
         has_agents: !ctx.descendants(&run.id).is_empty(),
         has_worktrees: ctx.has_worktrees(&run.id),
         has_checks,
+        created: run.role == Role::SubAgent,
     };
     let instructions = run.agent.instructions.as_deref().unwrap_or_default();
-    hidden(situation, &[&run.prompt, instructions])
+    let mut hidden = hidden(situation, &[&run.prompt, instructions]);
+    // Only a review by an agent gives remarks.
+    hidden.push("submit_verdict.remarks".to_owned());
+    hidden
 }
 
 fn own_means(ctx: &ExecutionCtx, agent: &ResolvedAgent) -> OwnMeans {
@@ -110,6 +121,7 @@ mod tests {
         has_agents: false,
         has_worktrees: false,
         has_checks: true,
+        created: true,
     };
 
     #[test]

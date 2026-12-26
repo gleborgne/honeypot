@@ -11,16 +11,24 @@ use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 use jiff::Timestamp;
 
 use super::*;
+use crate::board::DocumentDetail;
 use crate::board::{BoardClient, Written};
 use crate::remote::RemoteClient;
+use crate::results::{QuestionReply, ResultsClient};
 
 /// The demo recipe that pushes before it asks anything: those of its root folder all ask first.
 const PUSHING_RECIPE: &str = "adversarial-review";
 
 pub(super) type Answers = HashMap<RequestId, AnsweredRequest>;
 
-/// Notes an answer given on the PC; [`RemoteClient::answer_from`] adds its phone.
-pub(super) fn note(answers: &mut Answers, request: &RequestId, answer: &Answer) {
+/// Notes an answer given on the PC; [`RemoteClient::answer_from`] adds its phone. `run`: none for
+/// a chat.
+pub(super) fn note(
+    answers: &mut Answers,
+    request: &RequestId,
+    run: Option<&ExecutionId>,
+    answer: &Answer,
+) {
     let outcome = match answer {
         Answer::Allow(_) | Answer::AllowFolder(..) => AnsweredOutcome::Allowed,
         Answer::Deny => AnsweredOutcome::Denied,
@@ -29,6 +37,7 @@ pub(super) fn note(answers: &mut Answers, request: &RequestId, answer: &Answer) 
         _ => AnsweredOutcome::Answered,
     };
     let answered = AnsweredRequest {
+        execution: run.cloned(),
         outcome,
         by: AnsweredBy::Pc,
         device: None,
@@ -87,6 +96,22 @@ impl RemoteClient for MockClient {
         Ok(())
     }
 
+    fn answer_question_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        document: &str,
+        asked: (&str, Option<&str>),
+        reply: &QuestionReply,
+    ) -> ClientResult<DocumentDetail> {
+        let twin = self.twin_of(task, document, asked.0);
+        let read = self.answer_question_seen(task, document, asked, reply)?;
+        if let Some(request) = twin {
+            self.sign(&request, device);
+        }
+        Ok(read)
+    }
+
     fn answer_chat_from(
         &self,
         device: &DeviceRef,
@@ -100,7 +125,7 @@ impl RemoteClient for MockClient {
         } else {
             Answer::Deny
         };
-        note(&mut self.lock().answers, request, &answer);
+        note(&mut self.lock().answers, request, None, &answer);
         self.sign(request, device);
         Ok(())
     }

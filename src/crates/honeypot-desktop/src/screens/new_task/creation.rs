@@ -3,44 +3,20 @@
 use super::*;
 use crate::screens::launch::LaunchDialog;
 use honeypot_client::board::NewTask;
-
-/// Longest name taken from the text, in characters.
-const TITLE_CHARS: usize = 80;
-
-/// The name of a task from what the human wrote: its first line with words, without its
-/// Markdown marks, cut at a word.
-fn title_of(text: &str) -> String {
-    let text = model::without_images(text).replace("**", "");
-    let line = text
-        .lines()
-        .map(|l| {
-            let l = l.trim().trim_start_matches(['#', '-', '*', '>', ' ']);
-            l.strip_prefix("[ ] ").unwrap_or(l).trim()
-        })
-        .find(|l| !l.is_empty())
-        .unwrap_or_default();
-    if line.chars().count() <= TITLE_CHARS {
-        return line.to_owned();
-    }
-    let cut: String = line.chars().take(TITLE_CHARS).collect();
-    let cut = match cut.rsplit_once(' ') {
-        Some((words, _)) if words.chars().count() > TITLE_CHARS / 2 => words.to_owned(),
-        _ => cut,
-    };
-    format!("{}…", cut.trim_end_matches([',', ';', ':', ' ', '.']))
-}
+use honeypot_view::task_title::title_of;
 
 /// What the creation did. The task exists whatever happens next.
-struct Outcome {
-    task: TaskId,
+pub(crate) struct Outcome {
+    pub task: TaskId,
     /// `(file, reason key)` of those that did not go through.
-    failed: Vec<(String, &'static str)>,
+    pub failed: Vec<(String, &'static str)>,
     /// `None`: no launch asked.
     launched: Option<ClientResult<()>>,
 }
 
-/// `project`: the main one, whose folder keeps the files.
-fn create(
+/// `project`: the main one, whose folder keeps the files. Also what the small note window
+/// creates its tasks with. Blocks: call it off the UI thread.
+pub(crate) fn create(
     client: &dyn ServiceClient,
     new: NewTask,
     project: Option<ProjectId>,
@@ -115,6 +91,7 @@ pub(super) fn submit(
     let subject = options::subject(shell, &scope, launcher.as_deref());
     let start = launch_checks::may_start(shell, subject.as_ref());
     let repos = launch::repos_of(Place::NewTask.side(shell), &scope);
+    let review = options::review_answer(shell, &scope);
     let st = &mut shell.new_task;
     let launch = match (launch, launcher) {
         (false, _) => None,
@@ -123,7 +100,10 @@ pub(super) fn submit(
             let Some(start) = start else {
                 return;
             };
-            let options = st.options.of_launch(orchestration, &repos, &start, cx);
+            let options = LaunchOptions {
+                agent_review: review,
+                ..st.options.of_launch(orchestration, &repos, &start, cx)
+            };
             Some((options, start))
         }
         (true, None) => {
@@ -255,31 +235,9 @@ fn finish(
 
 #[cfg(test)]
 mod tests {
-    use super::{Incoming, LaunchOptions, NewTask, ProjectId, TITLE_CHARS, create, mock, title_of};
+    use super::{Incoming, LaunchOptions, NewTask, ProjectId, create, mock};
     use honeypot_client::ServiceClient;
     use honeypot_client::task_attachments::TaskAttachmentClient;
-
-    #[test]
-    fn the_first_line_names_the_task() {
-        assert_eq!(
-            title_of("\n  # Trier les sessions\nsuite"),
-            "Trier les sessions"
-        );
-        assert_eq!(title_of("- une puce"), "une puce");
-        assert_eq!(title_of("- [ ] **trier** les dates"), "trier les dates");
-        assert_eq!(
-            title_of("![capture 1](attachments/capture-1.png)\nTrier"),
-            "Trier"
-        );
-        assert_eq!(title_of("   \n"), "");
-        let long = "Dans le programme, les sessions ne sont pas triées par heure de début quand \
-                    on change de jour";
-        assert_eq!(
-            title_of(long),
-            "Dans le programme, les sessions ne sont pas triées par heure de début quand on…"
-        );
-        assert!(title_of(&"é".repeat(200)).chars().count() <= TITLE_CHARS + 1);
-    }
 
     #[test]
     fn a_task_is_created_then_gets_its_files_then_starts() {

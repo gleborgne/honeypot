@@ -73,7 +73,8 @@ impl ExecutionCtx {
         self.post(from.id.as_str(), &from.name, reader, mail)
     }
 
-    fn post(
+    /// Delivers a message `from` somebody who may not be an agent of this run.
+    pub(crate) fn post(
         &self,
         from: &str,
         from_name: &str,
@@ -167,7 +168,7 @@ impl ExecutionCtx {
         mail
     }
 
-    fn handed_over(&self, mail: &[AgentMail]) {
+    pub fn handed_over(&self, mail: &[AgentMail]) {
         for m in mail {
             self.settle_mail(&m.mail.id, MailOutcome::Submitted);
         }

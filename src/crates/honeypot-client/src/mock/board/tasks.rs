@@ -138,22 +138,20 @@ pub(super) fn board_task(
         main.into_iter().collect::<Vec<_>>().into()
     });
     let projects = links.scope(&state.tree);
-    let documents = if card.id.as_str() == BIG_TASK {
-        state.board.documents.clone()
-    } else {
-        outcome(card).into_iter().collect()
-    };
+    let documents = known(state, card);
     let scheduled = card.badges.iter().find_map(|b| match b {
         Badge::Scheduled(at) => Some(Scheduled { at: *at }),
         _ => None,
     });
     let agents = agent_count(state, card);
+    let runs = KanbanColumn::of_task(card.status, agents > 0);
+    let agent_review = state.agent_review.of(&card.id);
     let updated_at = card
         .activity
         .last_event_at
         .unwrap_or_else(|| mock_ago(26 * 3600));
     BoardTask {
-        points: state.points.get(&card.id).cloned().unwrap_or_default(),
+        points: points::views(state, card),
         id: card.id.clone(),
         project_name: projects.first().map(|p| mock_project_name(p.as_str())),
         projects,
@@ -173,7 +171,8 @@ pub(super) fn board_task(
             .badges
             .iter()
             .any(|b| matches!(b, Badge::BlockedBy(n) if *n > 0)),
-        column: KanbanColumn::of_task(card.status, agents > 0),
+        column: agent_review.map_or(runs, |review| review.column(runs)),
+        agent_review: agent_review.cloned().map(Box::new),
         latest_execution: card.status.map(|_| exec_id(card.id.as_str())),
         status: card.status,
         created_at: card
@@ -181,6 +180,7 @@ pub(super) fn board_task(
             .started_at
             .unwrap_or_else(|| mock_ago(28 * 3600)),
         updated_at,
+        ended_at: None,
         todo_rank: card
             .status
             .is_none()
@@ -207,6 +207,7 @@ pub(super) fn board_task(
             .map(|doc| DocumentName {
                 name: doc.summary.name.clone(),
                 title: doc.summary.title.clone(),
+                published_at: Some(doc.summary.updated_at),
             })
             .collect(),
         branches: branches(card),
@@ -219,6 +220,7 @@ pub(super) fn board_task(
         },
         worktree_list: worktree_list(state, card),
         doing: doing(card),
+        glance: super::glance::glance(state, card),
         executions: Vec::new(),
     }
 }

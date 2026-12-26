@@ -25,6 +25,10 @@ pub fn error_from(status: u16, body: &str) -> ClientError {
         return ClientError::Unauthorized;
     }
     match serde_json::from_str::<ApiErrorBody>(body) {
+        Ok(ApiErrorBody { error }) if error.code == "concierge_unavailable" => {
+            let why = error.more.get("reason").and_then(|why| why.as_str());
+            ClientError::ConciergeUnavailable(why.unwrap_or("other").to_owned())
+        }
         Ok(ApiErrorBody { error }) => match CannotFinish::read(&error.code, error.more) {
             Some(refusal) => ClientError::CannotFinish(Box::new(refusal)),
             None => ClientError::Api {

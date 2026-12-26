@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use honeypot_core::accounts::{AccountView, AccountsView, GaugeState, HarnessAccounts};
 use honeypot_core::limits::DEFAULT_WARN_FROM;
+use honeypot_core::roles::FallbackReason;
 use honeypot_core::{HarnessKind, LimitReport};
 use honeypot_engine::scheduler::QuotaKey;
 use honeypot_engine::{AccountHost, AccountUse, HarnessRegistry};
@@ -191,12 +192,38 @@ impl Accounts {
         !reached
     }
 
+    /// Why no work can start on `harness` now. What nobody knows is no reason.
+    fn unusable(
+        &self,
+        harness: HarnessKind,
+        paused: &[(QuotaKey, Timestamp)],
+        now: Timestamp,
+    ) -> Option<FallbackReason> {
+        if !self.harnesses.kinds().contains(&harness) {
+            return Some(FallbackReason::NoAccount);
+        }
+        let (book, keys) = self.keys(harness);
+        let used = |key: &&QuotaKey| book.auto_switch || key.account == book.default;
+        let used: Vec<&QuotaKey> = keys.iter().filter(used).collect();
+        if used.iter().all(|key| self.signed_in(key) == Some(false)) {
+            return Some(FallbackReason::NoAccount);
+        }
+        let empty = !used.iter().any(|key| self.has_credit(key, paused, now));
+        empty.then_some(FallbackReason::NoQuota)
+    }
+
     pub fn set_warn_from(&self, share: u8) {
         self.warn_from.store(share, Ordering::Relaxed);
     }
 }
 
 impl Core {
+    /// Why no work can start on `harness` now, `None` when it can.
+    pub(crate) fn unusable(&self, harness: HarnessKind) -> Option<FallbackReason> {
+        let paused = self.engine.exhausted_accounts();
+        self.accounts.unusable(harness, &paused, self.now())
+    }
+
     pub fn accounts_view(&self) -> AccountsView {
         let harnesses = self
             .accounts

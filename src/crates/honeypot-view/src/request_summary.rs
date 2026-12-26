@@ -78,6 +78,35 @@ pub fn permission_sentence(
     say("ui.board.ask.tool", tool.to_owned())
 }
 
+/// The same as a question to the human, without who asks: "Allow cargo test?".
+pub fn permission_question(tool: &str, input: &serde_json::Value, command: &str) -> String {
+    let facts = viewmodel::permission_facts(tool, input, None);
+    let has = |category| facts.categories.contains(&category);
+    let target = facts.target.clone().unwrap_or_default();
+    let (key, what) = if has(PermissionCategory::RunCommands) {
+        let key = if has(PermissionCategory::DeleteFiles) {
+            "ui.glance.allow.delete"
+        } else if has(PermissionCategory::GitPush) {
+            "ui.glance.allow.push"
+        } else {
+            "ui.glance.allow.run"
+        };
+        (key, programs_text(&target))
+    } else if tool == FOLDER_GRANT {
+        ("ui.glance.allow.folder", file_name(&target).to_owned())
+    } else if has(PermissionCategory::EditFiles) && !target.is_empty() {
+        ("ui.glance.allow.edit", file_name(&target).to_owned())
+    } else if has(PermissionCategory::Network) && !target.is_empty() {
+        ("ui.glance.allow.network", target)
+    } else if command.trim().is_empty() {
+        ("ui.glance.allow.tool", tool.to_owned())
+    } else {
+        let line = command.trim().lines().next().unwrap_or_default();
+        ("ui.glance.allow.run", line.to_owned())
+    };
+    trf(key, &[("what", what)])
+}
+
 /// A checkpoint cannot undo what the agent asks for.
 pub fn irreversible(tool: &str, input: &serde_json::Value) -> bool {
     viewmodel::permission_facts(tool, input, None).irreversible
@@ -177,7 +206,7 @@ fn is_assignment(word: &str) -> bool {
     })
 }
 
-fn file_name(path: &str) -> &str {
+pub(crate) fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 

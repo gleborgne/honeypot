@@ -4,11 +4,10 @@ use gpui_kit::*;
 
 use super::{CloseDialog, KEY_CONTEXT, Route, Shell};
 use crate::screens::{
-    accounts, add_folder, agents, board, chats, close_task, cockpit, concierge, config,
+    accounts, add_folder, agents, board, chats, close_task, cockpit, concierge, config, cut_notice,
     decision_queue, delete_task, global_settings, launch, lifecycle, new_task, onboarding,
-    orchestrations, projects, remove_project, review, settings, sign_in, thread,
+    orchestrations, points, projects, remove_project, review, settings, sign_in, thread,
 };
-use crate::service_process::ServiceState;
 use crate::window_bar;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layers::{self, Shade};
@@ -16,12 +15,11 @@ use honeypot_ui::theme::{self, c};
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::frames::start();
         crate::dictation::watch(self, window, cx);
         // The dialogs take the keyboard and give it back by themselves.
         let menu = self.project_menu || self.open_menu.is_some();
         layers::frame(&self.focus, menu, window, cx);
-        // Not one of them once it is docked beside the page.
-        crate::screens::points::restore_focus(self, window, cx);
         // Keyboard shortcuts need focus inside the shell, at start too.
         if window.focused(cx).is_none() {
             self.focus.focus(window, cx);
@@ -49,8 +47,8 @@ impl Render for Shell {
         if onboarding::shows_guide(self) {
             return self.guide(root, window, cx);
         }
-        // Until the service runs: its state (connecting, failed) and nothing else.
-        if !matches!(self.service.state(), ServiceState::Running { .. }) {
+        // Until the service answered once: its state (connecting, failed) and nothing else.
+        if !self.shows_screens() {
             let startup = onboarding::render_startup(self, cx);
             return root
                 .child(onboarding::minimal_header(self))
@@ -100,6 +98,10 @@ impl Render for Shell {
                 let page = crate::screens::machines::render(self, cx);
                 config::render(self, page, window, cx)
             }
+            Route::Roles => {
+                let page = crate::screens::roles::render(self, cx);
+                config::render(self, page, window, cx)
+            }
             Route::Shortcuts => {
                 let page = crate::screens::shortcuts::render(self, cx);
                 config::render(self, page, window, cx)
@@ -119,6 +121,10 @@ impl Render for Shell {
         };
         root = root.child(self.header(window.viewport_size().width, cx));
         root = root.children(super::banner::render(&self.store, cx));
+        // The Board has it under its title.
+        if self.route != Route::Board {
+            root = root.children(cut_notice::strip(self, cx));
+        }
         root = root.children(sign_in::render(self, window, cx));
         root = root.children(decision_queue::bar(self, cx));
         root = root.child(
@@ -129,11 +135,8 @@ impl Render for Shell {
                 .child(body)
                 .children(new_task::said(self, cx)),
         );
-        if self.points.docked() {
-            root = root.child(crate::screens::points::render(self, window, cx));
-        }
         if !self.startup.ready {
-            root = root.children(super::status_bar::render(self, cx));
+            root = root.child(super::status_bar::render(self, cx));
             root = root.children(super::status_bar::details(self, window, cx));
         }
         if self.project_menu {
@@ -173,12 +176,14 @@ impl Render for Shell {
         if self.delete_task.is_some() {
             root = root.child(delete_task::render(self, cx));
         }
+        root = root.children(crate::screens::pull_request::render(self, window, cx));
         root = root.children(crate::screens::group_actions::render(self, cx));
         if let Some(dialog) = crate::screens::description::delete_dialog(self, cx) {
             root = root.child(dialog);
         }
         if matches!(self.route, Route::Thread)
-            && let Some(dialog) = thread::leave_dialog(self, cx)
+            && let Some(dialog) =
+                thread::leave_dialog(self, cx).or_else(|| thread::notes_dialog(self, cx))
         {
             root = root.child(dialog);
         }
@@ -197,9 +202,8 @@ impl Render for Shell {
         if self.new_task.is_open() {
             root = root.child(new_task::render(self, window, cx));
         }
-        if self.points.open && !self.points.docked() {
-            root = root.child(crate::screens::points::render(self, window, cx));
-        }
+        root = root.children(points::note(self, window, cx));
+        root = root.children(points::to_task(self, cx));
         root = root.children(crate::screens::code_changed::render(self, window, cx));
         if self.palette.open {
             root = root.child(crate::screens::command_palette::render(self, cx));
@@ -253,6 +257,7 @@ impl Render for Shell {
             theme::TEXT,
             window,
         ))
+        .children(crate::frames::end(self.board.scroll()))
     }
 }
 

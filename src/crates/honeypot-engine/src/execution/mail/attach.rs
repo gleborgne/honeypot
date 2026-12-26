@@ -24,6 +24,29 @@ fn batch(mail: &[AgentMail]) -> usize {
 }
 
 impl ExecutionCtx {
+    /// The first message that waits for `id`, when it could read one now.
+    pub fn first_mail(&self, id: &AgentId) -> Option<String> {
+        self.with_agent(id, |e| {
+            let reads = !e.slot.is_waiting() && e.info.status.is_live();
+            e.mailbox
+                .first()
+                .filter(|_| reads)
+                .map(|m| m.mail.id.clone())
+        })
+        .flatten()
+    }
+
+    /// Everything that waits for `id`, whose delivery is settled by [`Self::handed_over`] or
+    /// undone by [`Self::put_mail_back`].
+    pub fn hold_mail(&self, id: &AgentId) -> Vec<AgentMail> {
+        self.with_agent(id, |e| std::mem::take(&mut e.mailbox))
+            .unwrap_or_default()
+    }
+
+    pub fn put_mail_back(&self, id: &AgentId, mail: Vec<AgentMail>) {
+        self.with_agent(id, |e| e.mailbox.splice(0..0, mail).for_each(drop));
+    }
+
     /// The first messages that wait for `id`, handed over now, and how many are left. `None`:
     /// nothing new, or the agent is in the middle of another call that waits, whose harness
     /// may give it the answers of both together, much later.

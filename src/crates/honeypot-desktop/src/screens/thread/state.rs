@@ -7,12 +7,17 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use super::agent_waiting::Editing;
+use super::document_links::Opening;
+use super::document_notes::MyNotes;
+use super::document_state::Paper;
 use super::file_editor::{Draft, Leaving};
 use super::file_page::Source;
 use super::files_drawer::Explorer;
 use super::git_actions::GitWork;
+use super::home_state::{self, HomeData};
 use super::page_parts::agent_state;
 use super::reading::Reading;
+use super::team_state::TeamData;
 use super::terminal::Leave;
 use super::terminal_screen::TerminalScreen;
 use crate::app::Shell;
@@ -42,13 +47,11 @@ pub struct Page {
     /// The whole conversation, not its last part only.
     pub(super) show_all: bool,
     pub(super) show_steps: bool,
-    /// Home tab in one column: the request is unfolded.
+    /// Home tab in one column: the band "Where it stands" is unfolded.
     pub(super) show_request: bool,
-    /// Home tab: every changed file, not the first ones only.
-    pub(super) show_files: bool,
     pub(super) show_notes: bool,
-    /// The report of a document, instead of its points.
-    pub(super) report: bool,
+    /// Document tab: its versions, its passages, what is written about it.
+    pub(super) paper: Paper,
     pub(super) filter: ItemFilter,
     /// The point of a document whose history shows.
     pub(super) open_item: Option<String>,
@@ -64,6 +67,8 @@ pub struct Page {
     pub(super) details_scroll: ScrollHandle,
     /// Home tab: what waits for the human, above what scrolls.
     pub(super) waiting_scroll: ScrollHandle,
+    /// Home tab: the report and the review, in place of the conversation.
+    pub(super) review_scroll: ScrollHandle,
     /// Home tab: the blocks of the last draw, to notice the new ones.
     pub(super) seen: usize,
 }
@@ -75,11 +80,13 @@ struct Work {
     pages: HashMap<Tab, Page>,
     explorer: Explorer,
     git: GitWork,
+    home: HomeData,
+    team: TeamData,
 }
 
 pub struct ThreadState {
     /// The task the fields below belong to.
-    pub(super) task: Option<TaskId>,
+    pub(in crate::screens) task: Option<TaskId>,
     /// The thread arrived at least once.
     pub(super) ready: bool,
     pub(super) thread: TaskThread,
@@ -87,7 +94,7 @@ pub struct ThreadState {
     pub(super) documents: Vec<DocumentSummary>,
     pub(super) notes: Vec<TaskNote>,
     /// The folders where the task works, with the state of their branch.
-    pub(super) places: Vec<TaskPlace>,
+    pub(in crate::screens) places: Vec<TaskPlace>,
     pub(super) places_read: bool,
 
     work: Work,
@@ -98,8 +105,6 @@ pub struct ThreadState {
 
     /// Groups of agents whose fold is not the default one.
     pub(super) toggled: HashSet<Place>,
-    /// Handled points of the human, shown whole on the first page.
-    pub(super) open_points: HashSet<(TaskId, u64)>,
     pub(super) list_scroll: ScrollHandle,
     /// The drawer "For later" under the list.
     pub(super) later_scroll: ScrollHandle,
@@ -111,6 +116,10 @@ pub struct ThreadState {
     pub(super) bars: [ScrollHandle; MAX_PANES],
     /// Asked before losing what is written in a file.
     pub leaving: Option<Leaving>,
+    /// The file a document asked for, until the service says which folder has it.
+    pub(super) opening: Option<Opening>,
+    /// The private notes of the task, while they are open.
+    pub(super) my_notes: Option<MyNotes>,
     /// Asked before leaving the app while a command runs in a terminal.
     pub quitting: Option<Leave>,
     /// The tab the keyboard was given to.
@@ -138,13 +147,14 @@ impl ThreadState {
             kept: HashMap::new(),
             blank: Page::default(),
             toggled: HashSet::new(),
-            open_points: HashSet::new(),
             list_scroll: ScrollHandle::new(),
             later_scroll: ScrollHandle::new(),
             reveal: false,
             tip: TaskTip::default(),
             bars: std::array::from_fn(|_| ScrollHandle::new()),
             leaving: None,
+            opening: None,
+            my_notes: None,
             quitting: None,
             shown: None,
             focus: cx.focus_handle(),
@@ -162,8 +172,10 @@ impl ThreadState {
                 page.reading.forget_talk();
                 page.reading.leave();
                 page.document = None;
+                page.paper.leave();
                 page.source.forget();
             }
+            left.team.leave();
             self.kept.insert(last, left);
         }
         self.ready = false;
@@ -177,6 +189,8 @@ impl ThreadState {
         self.places_read = false;
         self.toggled.clear();
         self.leaving = None;
+        self.opening = None;
+        self.my_notes = None;
         self.shown = None;
     }
 
@@ -207,17 +221,48 @@ impl ThreadState {
         }
     }
 
-    /// The text fields keep their hint from their creation: made again in the new language.
-    pub fn forget_composers(&mut self) {
+    /// Another language: the text fields keep their hint from their creation, so each one gets the
+    /// new one. What is written in them stays, in every task.
+    pub fn say_hints(&mut self, window: &mut Window, cx: &mut App) {
         for work in self.kept.values_mut().chain([&mut self.work]) {
-            work.explorer.forget_search();
-            work.git.forget_form();
-            for page in work.pages.values_mut() {
-                page.message = None;
-                page.editing = None;
-                page.reading.search = None;
+            work.explorer.say_hint(window, cx);
+            work.git.say_hint(window, cx);
+            work.home.say_hints(window, cx);
+            work.team.forget_example(cx);
+            for (tab, page) in &mut work.pages {
+                if let Some(message) = &page.message {
+                    let hint = tr(write_hint(tab));
+                    (message.input).update(cx, |field, cx| field.set_placeholder(hint, window, cx));
+                }
+                if let Some(search) = &page.reading.search {
+                    home_state::say_hint(&search.input, "ui.talk.search", window, cx);
+                }
             }
         }
+    }
+
+    pub(super) fn home(&self) -> &HomeData {
+        &self.work.home
+    }
+
+    pub(super) fn home_mut(&mut self) -> &mut HomeData {
+        &mut self.work.home
+    }
+
+    pub(super) fn home_of(&mut self, task: &TaskId) -> Option<&mut HomeData> {
+        Some(&mut self.work_of(task)?.home)
+    }
+
+    pub(super) fn team(&self) -> &TeamData {
+        &self.work.team
+    }
+
+    pub(super) fn team_mut(&mut self) -> &mut TeamData {
+        &mut self.work.team
+    }
+
+    pub(super) fn team_of(&mut self, task: &TaskId) -> Option<&mut TeamData> {
+        Some(&mut self.work_of(task)?.team)
     }
 
     pub(super) fn git(&self) -> &GitWork {
@@ -240,7 +285,7 @@ impl ThreadState {
         &mut self.work.explorer
     }
 
-    pub(super) fn tabs(&self) -> &Tabs {
+    pub(in crate::screens) fn tabs(&self) -> &Tabs {
         &self.work.tabs
     }
 
@@ -255,9 +300,10 @@ impl ThreadState {
                 page.reading.leave();
             }
         }
-        self.work
-            .pages
-            .retain(|tab, _| *tab == Tab::Home || tabs.open().any(|open| open == tab));
+        // The words written about a document wait for its tab to open again.
+        self.work.pages.retain(|tab, page| {
+            *tab == Tab::Home || page.paper.written || tabs.open().any(|open| open == tab)
+        });
         let pane = tabs.focus();
         if let Some(ix) = tabs.panes()[pane].active_index() {
             self.bars[pane].scroll_to_item(ix);
@@ -294,6 +340,13 @@ impl ThreadState {
     }
 }
 
+fn write_hint(tab: &Tab) -> &'static str {
+    match tab {
+        Tab::Agent(_) => "ui.thread.write_agent",
+        _ => "ui.thread.write",
+    }
+}
+
 /// Makes the message box of a page the first time it shows, and folds or opens it; returns whom it
 /// writes to.
 pub(super) fn message_box(
@@ -304,11 +357,7 @@ pub(super) fn message_box(
 ) -> Option<WriteTo> {
     let to = WriteTo::Task(shell.thread.task.clone()?, tab.clone());
     if shell.thread.page(tab).message.is_none() {
-        let hint = match tab {
-            Tab::Agent(_) => "ui.thread.write_agent",
-            _ => "ui.thread.write",
-        };
-        let composer = Composer::new(tr(hint), to.clone(), window, cx);
+        let composer = Composer::new(tr(write_hint(tab)), to.clone(), window, cx);
         shell.thread.page_mut(tab).message = Some(composer);
     }
     // The page of an agent follows the end of its conversation at each draw.

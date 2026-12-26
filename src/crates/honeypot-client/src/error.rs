@@ -18,6 +18,8 @@ pub enum ClientError {
     },
     /// The service started nothing: a step of the recipe could never succeed.
     CannotFinish(Box<CannotFinish>),
+    /// The concierge writes nothing now, with the reason (`off`, `budget`, `quota`…).
+    ConciergeUnavailable(String),
     /// The answer could not be read.
     BadResponse(String),
     NotFound(String),
@@ -30,6 +32,21 @@ pub enum ClientError {
 }
 
 impl ClientError {
+    /// The service said no: nothing was written. `false` when it is not known whether it was,
+    /// because the answer was lost or the service failed on the way.
+    pub fn is_refusal(&self) -> bool {
+        match self {
+            Self::Api { code, .. } => code != "internal",
+            Self::Unauthorized
+            | Self::CannotFinish(_)
+            | Self::ConciergeUnavailable(_)
+            | Self::NotFound(_)
+            | Self::BadDate(_)
+            | Self::NotSent(_) => true,
+            Self::Unavailable(_) | Self::BadResponse(_) | Self::Loading => false,
+        }
+    }
+
     /// What the service said, as it said it: the text shown leaves it out.
     pub fn detail(&self) -> Option<String> {
         match self {
@@ -60,6 +77,16 @@ impl fmt::Display for ClientError {
                 }
             }
             Self::CannotFinish(refusal) => refusal.text(),
+            Self::ConciergeUnavailable(why) => {
+                let key = format!("ui.concierge.unavailable.{why}");
+                let known = tr(&key, &[]);
+                // A reason of a newer service.
+                if known == key {
+                    tr("ui.concierge.unavailable.other", &[])
+                } else {
+                    known
+                }
+            }
             Self::BadResponse(why) => tr("ui.error.bad_response", &[("detail", why.clone())]),
             Self::NotFound(what) => tr("ui.error.not_found", &[("what", what.clone())]),
             Self::Loading => tr("ui.error.loading", &[]),
@@ -73,3 +100,22 @@ impl fmt::Display for ClientError {
 impl std::error::Error for ClientError {}
 
 pub type ClientResult<T> = Result<T, ClientError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lost_answer_is_not_a_refusal() {
+        let api = |code: &str| ClientError::Api {
+            code: code.into(),
+            message: String::new(),
+        };
+        assert!(api("invalid_body").is_refusal());
+        assert!(ClientError::NotFound("t-1".into()).is_refusal());
+        assert!(ClientError::Unauthorized.is_refusal());
+        assert!(!api("internal").is_refusal());
+        assert!(!ClientError::Unavailable("timeout".into()).is_refusal());
+        assert!(!ClientError::BadResponse("cut".into()).is_refusal());
+    }
+}

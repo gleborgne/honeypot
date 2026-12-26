@@ -19,7 +19,8 @@ impl ExecutionCtx {
     // Checkpoints and artifacts
     // -----------------------------------------------------------------------
 
-    pub fn checkpoint(&self, step: &StepId) -> Result<(), EngineError> {
+    pub async fn checkpoint(&self, step: &StepId) -> Result<(), EngineError> {
+        self.settle_point_marks().await;
         let known: BTreeSet<String> = self.journal.with_state(|state| {
             let repos = state.checkpoints.iter();
             repos.map(|c| c.repo.clone()).collect()
@@ -40,7 +41,14 @@ impl ExecutionCtx {
         Ok(())
     }
 
-    /// Puts the code back to the checkpoint taken before `step` (where one exists).
+    /// [`Self::restore`] once the code of the points is kept.
+    pub async fn restore_settled(&self, step: &StepId) -> Result<(), EngineError> {
+        self.settle_point_marks().await;
+        self.restore(step)
+    }
+
+    /// Puts the code back to the checkpoint taken before `step` (where one exists). For a run
+    /// whose agents work, see [`Self::restore_settled`].
     pub fn restore(&self, step: &StepId) -> Result<(), EngineError> {
         let known = self
             .journal
@@ -76,7 +84,7 @@ impl ExecutionCtx {
             .collect();
         let others: Vec<Arc<ExecutionCtx>> = lock(&self.services.executions)
             .values()
-            .filter(|c| c.id != self.id)
+            .filter(|c| c.id != self.id && !c.resolved.read_only)
             .cloned()
             .collect();
         others.iter().any(|other| {

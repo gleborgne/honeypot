@@ -68,8 +68,8 @@ pub(super) fn build_prompt(
     }
     if !task.success_criteria.is_empty() {
         out.push_str("## Success criteria\n\n");
-        for c in &task.success_criteria {
-            out.push_str(&format!("- {c}\n"));
+        for (i, c) in task.success_criteria.iter().enumerate() {
+            out.push_str(&format!("{}. {c}\n", i + 1));
         }
         out.push('\n');
     }
@@ -101,13 +101,21 @@ pub(super) fn build_prompt(
         }
         out.push('\n');
     }
-    if inputs.iter().any(|i| i == HUMAN_FEEDBACK_MD) && scope.artifacts.exists(HUMAN_FEEDBACK_MD) {
-        out.push_str(
-            "A human reviewed the previous attempt: address the feedback in human_feedback.md.\n\n",
-        );
+    if inputs.iter().any(|i| i == HUMAN_FEEDBACK_MD)
+        && let Ok(feedback) = scope.artifacts.read_to_string(HUMAN_FEEDBACK_MD)
+    {
+        // Their words too, not only the file: an agent does not always open its inputs.
+        out.push_str(&format!(
+            "A human reviewed the previous attempt: address the feedback in human_feedback.md, \
+             which says:\n\n{}\n\n",
+            feedback.trim()
+        ));
     }
-    out.push_str(&ctx.hand_edits_prompt());
-    if !outputs.is_empty() {
+    let reads_only = ctx.resolved.read_only;
+    if !reads_only {
+        out.push_str(&ctx.hand_edits_prompt());
+    }
+    if !outputs.is_empty() && !reads_only {
         out.push_str(
             "## Outputs\n\nWrite each of these artifacts with the `write_artifact` tool. \
              Pass the name exactly as written here, extension included:\n\n",
@@ -121,8 +129,10 @@ pub(super) fn build_prompt(
         out.push_str(COMMIT_NOTE);
         out.push_str("\n\n");
     }
-    out.push_str(&ctx.documents_prompt(shows_its_plan(ctx, agent)));
-    if let Some(crew) = crew {
+    if !reads_only {
+        out.push_str(&ctx.documents_prompt(shows_its_plan(ctx, agent)));
+    }
+    if let Some(crew) = crew.filter(|_| !reads_only) {
         out.push_str(&other_agents_note(crew));
     }
     if let Some(extra) = extra {

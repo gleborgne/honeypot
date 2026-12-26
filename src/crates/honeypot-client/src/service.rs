@@ -24,17 +24,25 @@ pub enum ServiceEvent {
 pub trait ServiceClient:
     config::ConfigClient
     + AccountsClient
+    + AgentReviewClient
     + board::BoardClient
     + CodeClient
     + GroupsClient
+    + GuideClient
     + LaunchPreviewClient
     + LifecycleClient
     + TaskAttachmentClient
     + PlacesClient
     + PhonesClient
+    + PointsClient
+    + ResultsClient
     + ReviewClient
+    + RolesClient
     + ConversationClient
     + SignInClient
+    + TeamClient
+    + VisitClient
+    + LogbookClient
     + Send
     + Sync
     + 'static

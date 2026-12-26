@@ -259,11 +259,44 @@ fn list_result(state: &AppState, caller: &CallerIdentity) -> Value {
             json!({
                 "name": t.name,
                 "description": t.description,
-                "inputSchema": t.input_schema,
+                "inputSchema": schema_for(t.name, &json!(t.input_schema), &caller.hidden),
             })
         })
         .collect();
     json!({ "tools": tools })
+}
+
+/// The schema of a tool without the arguments hidden from the session (`tool.argument`), nor
+/// the definitions that only they used.
+fn schema_for(tool: &str, schema: &Value, hidden: &[String]) -> Value {
+    let mut schema = schema.clone();
+    let mut changed = false;
+    for name in hidden {
+        if let Some((of, argument)) = name.split_once('.')
+            && of == tool
+            && let Some(known) = schema.get_mut("properties").and_then(Value::as_object_mut)
+        {
+            changed |= known.remove(argument).is_some();
+        }
+    }
+    // A definition may be used by another one that goes: again until nothing goes.
+    while changed {
+        changed = false;
+        let names: Vec<String> = schema
+            .get("$defs")
+            .and_then(Value::as_object)
+            .map(|defs| defs.keys().cloned().collect())
+            .unwrap_or_default();
+        for name in names {
+            if !schema.to_string().contains(&format!("\"#/$defs/{name}\""))
+                && let Some(defs) = schema.get_mut("$defs").and_then(Value::as_object_mut)
+            {
+                defs.remove(&name);
+                changed = true;
+            }
+        }
+    }
+    schema
 }
 
 async fn call_tool(state: &AppState, caller: &CallerIdentity, id: Value, params: Value) -> Value {
@@ -300,4 +333,27 @@ async fn call_tool(state: &AppState, caller: &CallerIdentity, id: Value, params:
 
 fn tool_error_result(e: &ToolError) -> Value {
     json!({"content": [{"type": "text", "text": e.to_string()}], "isError": true})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hidden_argument_leaves_with_what_only_it_used() {
+        let schema = json!({
+            "properties": {
+                "a": {"$ref": "#/$defs/A"},
+                "b": {"items": {"$ref": "#/$defs/B"}},
+            },
+            "$defs": {"A": {"type": "string"}, "B": {"$ref": "#/$defs/C"}, "C": {}},
+        });
+        let hidden = ["tool.b".to_owned(), "other.a".to_owned()];
+        let left = json!({
+            "properties": {"a": {"$ref": "#/$defs/A"}},
+            "$defs": {"A": {"type": "string"}},
+        });
+        assert_eq!(schema_for("tool", &schema, &hidden), left);
+        assert_eq!(schema_for("tool", &schema, &[]), schema);
+    }
 }

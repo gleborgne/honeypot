@@ -296,6 +296,24 @@ fn user_settings_false_leaves_out_user_sources() {
 }
 
 #[test]
+fn a_session_that_only_reads_takes_no_settings_nor_servers_of_the_person() {
+    let spec = SessionSpec {
+        read_only: true,
+        ..SessionSpec::default()
+    };
+    let config = ClaudeConfig {
+        setting_sources: Some("user".into()),
+        ..ClaudeConfig::default()
+    };
+    let args = ClaudeHarness::build_args(&config, &spec, None);
+    let i = args.iter().position(|a| a == "--setting-sources").unwrap();
+    assert_eq!(args[i + 1], "");
+    assert!(args.iter().any(|a| a == "--strict-mcp-config"));
+    let args = ClaudeHarness::build_args(&config, &SessionSpec::default(), None);
+    assert!(!args.iter().any(|a| a == "--strict-mcp-config"));
+}
+
+#[test]
 fn setting_sources_configurable() {
     let spec = SessionSpec::default();
     // Default: Claude Code's own behaviour, every setting source.

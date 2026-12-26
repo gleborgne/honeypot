@@ -303,6 +303,62 @@ async fn any_file_can_be_attached() {
     service.shutdown();
 }
 
+/// A picture that something the human wrote shows, wherever that is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_that_something_shows_stays() {
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("Pictures").await;
+    let at = format!("/tasks/{task}");
+    let shows = |file: &str| format!("Like ![this](attachments/{file} \"title\")");
+    for file in ["point", "back", "mine", "draft", "comment", "note", "alone"] {
+        let name = format!("?name={file}.png");
+        let (status, _) = upload(&service, &task, &name, "image/png", PNG.to_vec()).await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let point = |file| json!({ "text": shows(file) });
+    service
+        .post(&format!("{at}/points"), point("point.png"))
+        .await;
+    let back = service
+        .post(&format!("{at}/points"), point("back.png"))
+        .await;
+    let back = format!("{at}/points/{}", back["id"]);
+    let (status, _) = service.call(reqwest::Method::DELETE, &back, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let private = format!("{at}/private-points");
+    let mine = service.post(&private, point("mine.png")).await;
+    let mine = mine["id"].as_str().unwrap().to_owned();
+    let draft = json!({
+        "revision": 0, "message": shows("draft.png"),
+        "comments": [{ "path": "a.rs", "text": shows("comment.png") }],
+    });
+    let path = format!("{at}/review-draft");
+    let (status, error) = service.call(reqwest::Method::PUT, &path, Some(draft)).await;
+    assert_eq!(status, StatusCode::OK, "{error}");
+
+    let delete = async |file: &str| {
+        let path = format!("{at}/attachments/{file}.png");
+        service.call(reqwest::Method::DELETE, &path, None).await
+    };
+    for file in ["point", "back", "mine", "draft", "comment"] {
+        let (status, error) = delete(file).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{file}: {error}");
+        assert_eq!(error["error"]["code"], "attachment_in_point", "{file}");
+    }
+    let listed = service.get(&format!("{at}/attachments")).await;
+    for file in listed["attachments"].as_array().unwrap() {
+        let used = !["note", "alone"].contains(&file["id"].as_str().unwrap());
+        assert_eq!(file["referenced"], used, "{file}");
+    }
+    assert_eq!(delete("alone").await.0, StatusCode::NO_CONTENT);
+    let mine = format!("{at}/private-points/{mine}");
+    let (status, _) = service.call(reqwest::Method::DELETE, &mine, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(delete("mine").await.0, StatusCode::NO_CONTENT);
+    service.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_closed_task_refuses_uploads_and_deletes() {
     let env = Env::new();

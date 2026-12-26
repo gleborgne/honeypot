@@ -86,6 +86,10 @@ impl CodexSession {
                 if let Some(effort) = self.settings.effort.take() {
                     params["effort"] = json!(effort);
                 }
+                if self.no_tools.is_some() {
+                    // No place to work in: no tool can reach a file or run a command.
+                    params["environments"] = json!([]);
+                }
                 ("turn/start", params)
             }
         };
@@ -190,6 +194,7 @@ impl CodexSession {
         if std::mem::take(&mut self.interrupting) {
             // Whatever the reason Codex gives, the human stopped this turn.
             self.rest();
+            self.usage.end_turn();
             let unread = std::mem::take(&mut self.unread).len();
             self.events.push_back(HarnessEvent::TurnStopped { unread });
             return;
@@ -226,6 +231,8 @@ impl CodexSession {
     /// again.
     async fn fail(&mut self, error: &Value) {
         self.rest();
+        // The next turn does not pay for this one.
+        self.usage.end_turn();
         self.unread.clear();
         let event = if std::mem::take(&mut self.interrupting) {
             HarnessEvent::TurnStopped { unread: 0 }

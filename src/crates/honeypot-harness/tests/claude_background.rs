@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use honeypot_harness::claude::{ClaudeConfig, ClaudeHarness};
-use honeypot_harness::{BackgroundStatus, Harness, HarnessEvent, HarnessSession, SessionSpec};
+use honeypot_harness::{
+    BackgroundStatus, Harness, HarnessEvent, HarnessSession, SessionSpec, TokenUsage,
+};
 use serde_json::{Value, json};
 
 const LONG: Duration = Duration::from_secs(20);
@@ -14,7 +16,8 @@ fn says(text: &str) -> String {
     let message = json!({"type": "assistant", "parent_tool_use_id": null, "session_id": "s1",
         "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}});
     let end = json!({"type": "result", "subtype": "success", "is_error": false,
-        "result": text, "session_id": "s1"});
+        "result": text, "session_id": "s1",
+        "usage": {"input_tokens": 100, "output_tokens": 10}});
     format!("{message}\n{end}\n")
 }
 
@@ -126,6 +129,32 @@ async fn the_turn_goes_on_until_the_command_ends_and_its_result_is_told() {
         commands(&events),
         [BackgroundStatus::Running, BackgroundStatus::Done]
     );
+}
+
+/// Claude ends a turn before the command and another one after it: to us they are one.
+#[tokio::test]
+async fn the_tokens_of_the_turns_that_make_one_add_up() {
+    let script = format!(
+        "{}#wait 1000\n{}{}---\n{}",
+        leaves_a_command(),
+        command_ends(),
+        says("The tests pass."),
+        says("You are welcome.")
+    );
+    let mut run = Run::new(&script, LONG).await;
+    let spent = |turns: u64| {
+        Some(HarnessEvent::TurnCompleted {
+            usage: Some(TokenUsage {
+                input_tokens: 100 * turns,
+                output_tokens: 10 * turns,
+                cached_input_tokens: None,
+            }),
+        })
+    };
+    assert_eq!(run.rest().await.pop(), spent(2));
+    // The next one starts from nothing.
+    run.session.send("Thanks".into()).await.expect("send");
+    assert_eq!(run.rest().await.pop(), spent(1));
 }
 
 #[tokio::test]

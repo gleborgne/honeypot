@@ -5,6 +5,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 
 use crate::app::Shell;
+use crate::screens::agent_review;
 use crate::screens::description::{self, Incoming, LinkIn};
 use crate::screens::launch;
 use crate::screens::launch_checks::{self, Start, Subject};
@@ -107,6 +108,8 @@ fn options(
     };
     let all = repos(shell, task);
     let st = &shell.prepare;
+    let project = task.projects.first();
+    let review = agent_review::launch_answer(shell, Place::Prepare, project, st.agent_review);
     let options = LaunchOptions {
         orchestration,
         points: points::included(shell, &task.id),
@@ -115,6 +118,7 @@ fn options(
         engine: None,
         end: start.end.clone(),
         code: start.code(),
+        agent_review: review,
     };
     Some((options, start))
 }

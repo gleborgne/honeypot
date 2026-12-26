@@ -19,7 +19,7 @@ const routes: Record<string, Route> = {
   'GET /api/tasks/t1': sample.task,
   'GET /api/tasks/t1/thread': sample.thread,
   'GET /api/tasks/t1/diff': sample.diff,
-  'GET /api/tasks/t1/documents/plan.md': { title: 'The plan', text: '# Steps' },
+  'GET /api/tasks/t1/documents/plan.md': { ...sample.document, text: '# Steps' },
   'GET /api/chats': [sample.chatRow],
   'GET /api/chats/c1': sample.chat,
   'GET /api/new-task': sample.newTaskChoices,
@@ -34,15 +34,16 @@ function open(hash: string, over: Record<string, Route> = {}) {
 }
 
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name });
-const writes = (sent: ReturnType<typeof gateway>) => sent.filter((call) => call.method === 'POST');
+const writes = (sent: ReturnType<typeof gateway>) => sent.filter((call) => call.method === 'POST' && !/\/(opened|present)$/.test(call.path));
 
 describe('screens', () => {
   it('draws the board with the digest and what waits', async () => {
     open('#/');
-    await screen.findByText('2 tasks in progress, 2 wait for you');
+    await screen.findByRole('heading', { name: sample.board.title });
     screen.getByText('Since this morning');
-    screen.getByText('Which price comes first?');
-    screen.getByRole('progressbar', { name: 'Translate the docs' });
+    screen.getByText('Allow the agent to delete a folder?');
+    screen.getByText('and 1 other request');
+    screen.getByText('1 of 4 done, +1 step');
     expect(screen.getByRole('link', { name: /Handle all/ }).getAttribute('href')).toBe('#/requests/r1');
   });
 
@@ -55,7 +56,7 @@ describe('screens', () => {
     open('#/requests/r1');
     await screen.findByText('Deletes files');
     act(() => connection.set({ online: false, lastSeen: Date.now() }));
-    screen.getByText('Your PC does not answer.');
+    screen.getByText(/^HoneyPot no longer answers/);
     screen.getByText('Deletes files');
     expect(button('Allow').disabled).toBe(true);
   });
@@ -115,10 +116,10 @@ describe('screens', () => {
 
   it('draws a thread, and keeps the text of a send that failed', async () => {
     let down = true;
-    const sent = open('#/tasks/t1', { 'POST /api/tasks/t1/messages': () => (down ? 'offline' : undefined) });
+    const sent = open('#/tasks/t1/thread', { 'POST /api/tasks/t1/messages': () => (down ? 'offline' : undefined) });
     await screen.findByText('I am on it.');
     screen.getByText('10:06 · not read yet');
-    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Write to the task' });
+    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Write to this task' });
     fireEvent.change(field, { target: { value: 'Faster' } });
     fireEvent.click(button('Send'));
     await screen.findByRole('alert');
@@ -133,7 +134,7 @@ describe('screens', () => {
 
   it('draws where a task stands, and cancels it after a yes only', async () => {
     const sent = open('#/tasks/t1/progress');
-    await screen.findByText('Writing CSS');
+    await screen.findByText('Writing CSS, 2 min');
     screen.getByText('The plan');
     fireEvent.click(button('Other actions'));
     fireEvent.click(button('Cancel the task'));
@@ -171,7 +172,7 @@ describe('screens', () => {
 
   it('starts a task with a runner of its project', async () => {
     const sent = open('#/tasks/t1/progress');
-    await screen.findByText('Writing CSS');
+    await screen.findByText('Writing CSS, 2 min');
     fireEvent.click(button('Other actions'));
     fireEvent.click(button('Start the task'));
     fireEvent.click(await screen.findByRole('button', { name: /Build and review/ }));

@@ -18,6 +18,7 @@ use crate::screens::lifecycle::Confirm;
 use crate::service_process::{Failure, ServiceState};
 use crate::tool_setup::Stage;
 use honeypot_client::machine::MachineInfo;
+use honeypot_client::mock::MockTeam;
 use honeypot_client::mock::board::BIG_TASK;
 use honeypot_client::{HarnessHealth, LaunchOptions, ReleaseOutcome, ReleasedLine};
 use honeypot_ui::components::tooltip_body;
@@ -57,6 +58,9 @@ pub const STARTUP: &[&str] = &[
 /// goes on although the service runs.
 pub fn startup_service(screen: Option<&str>) -> (ServiceState, bool) {
     let failed = |f| (ServiceState::Failed(f), false);
+    if matches!(screen, Some("board-cut" | "thread-cut")) {
+        return failed(Failure::Lost);
+    }
     let screen = screen.filter(|s| STARTUP.contains(s));
     match screen.unwrap_or_default() {
         "onboarding-again" => (ServiceState::Running { managed: true }, true),
@@ -150,6 +154,28 @@ pub fn mock_setups(screen: Option<&str>) -> BTreeMap<String, Stage> {
 const OWN: &[(&str, &str)] = &[
     ("dialog-close-task", "cockpit"),
     ("gauge", "board"),
+    // The states of the Board.
+    ("board-cases", "board"),
+    ("board-story", "board"),
+    ("board-told", "board"),
+    ("board-told-refused", "board"),
+    ("board-quiet", "board"),
+    ("board-finished", "board"),
+    ("board-points", "board"),
+    ("board-preview", "board"),
+    ("board-pinned", "board"),
+    ("board-cut", "board"),
+    ("board-digest", "board"),
+    ("board-list", "board"),
+    // Many tasks: do they stay fluid?
+    ("board-40", "board"),
+    ("board-120", "board"),
+    ("board-list-40", "board"),
+    ("board-list-120", "board"),
+    ("board-list-blocked", "board"),
+    ("board-list-empty", "board"),
+    ("board-list-machines", "board"),
+    ("thread-cut", "thread"),
     // A task whose account has nothing left, and the accounts that can take over.
     ("task-out-of-credit", "cockpit"),
     ("dialog-close-task-report", "cockpit"),
@@ -248,6 +274,41 @@ const OWN: &[(&str, &str)] = &[
     ("thread-document", "thread"),
     ("thread-report", "thread"),
     ("thread-item", "thread"),
+    // A document: a passage picked, a question being written about it, two versions compared, an
+    // old one, its text being written, a newer version meanwhile, the private notes.
+    ("document", "thread"),
+    ("document-passage", "thread"),
+    ("document-write", "thread"),
+    ("document-compare", "thread"),
+    ("document-old", "thread"),
+    ("document-edit", "thread"),
+    ("document-edit-conflict", "thread"),
+    ("document-notes", "thread"),
+    // The points of a task: the list, one open, one being sent back or dropped, some ticked, the
+    // ways to hand them over, the handled ones, a task with private ones, one with none.
+    ("thread-points", "thread"),
+    ("thread-points-open", "thread"),
+    ("thread-points-redo", "thread"),
+    ("thread-points-drop", "thread"),
+    ("thread-points-send", "thread"),
+    ("thread-points-ways", "thread"),
+    ("thread-points-handled", "thread"),
+    ("thread-points-private", "thread"),
+    ("thread-points-empty", "thread"),
+    // A point noted on lines of code, and one without a task.
+    ("points-note", "thread"),
+    ("points-note-quick", "thread"),
+    // The team of a task, from the offer to the end.
+    ("team-proposal", "thread"),
+    ("team-proposal-idle", "thread"),
+    ("team", "thread"),
+    ("team-three", "thread"),
+    ("team-failed", "thread"),
+    ("team-supervisor", "thread"),
+    ("team-versions", "thread"),
+    ("team-alone", "thread"),
+    ("team-over", "thread"),
+    ("team-none", "thread"),
     ("thread-simple", "thread"),
     ("thread-done", "thread"),
     ("thread-tabs", "thread"),
@@ -262,6 +323,14 @@ const OWN: &[(&str, &str)] = &[
     ("thread-file-edit", "thread"),
     ("thread-file-conflict", "thread"),
     ("thread-file-leave", "thread"),
+    ("thread-logbook", "thread"),
+    ("thread-logbook-edit", "thread"),
+    ("thread-finished", "thread"),
+    ("pull-request", "thread"),
+    ("pull-request-writing", "thread"),
+    ("pull-request-failed", "thread"),
+    ("pull-request-kept", "thread"),
+    ("thread-quiet", "thread"),
     ("thread-git", "thread"),
     ("thread-git-commit", "thread"),
     ("thread-git-push", "thread"),
@@ -305,10 +374,17 @@ const FINISHED: &str = "t-journal";
 /// A task of the mock not started yet (launched by the launch dialog).
 const TO_DO: &str = "t-sort";
 
+/// The task of the mock several agents work on.
+const TEAM: &str = "t-intervenants";
+
 /// Opens the dialog of a demo, once the shell exists. Does nothing for other names.
 pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
     if STARTUP.contains(&name) {
         crate::screens::onboarding::demo(shell, name, cx);
+        return;
+    }
+    if MockTeam::of_screen(name).is_some() {
+        shell.open_task(&TaskId::from(TEAM), window, cx);
         return;
     }
     if [
@@ -357,6 +433,9 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 crate::screens::launch_checks::demo_branches(shell, window, cx);
             }
         }
+        name if name.starts_with("agent-review-") => {
+            crate::screens::agent_review::demo(shell, name, window, cx);
+        }
         "thread-machine" => shell.open_task(&TaskId::from(BIG_TASK), window, cx),
         "thread-machine-silent" => {
             shell.open_task(&TaskId::from(crate::machines::demo::SILENT), window, cx);
@@ -364,7 +443,25 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         name if name.starts_with("machines-") => {
             crate::screens::machines::demo(shell, name, window, cx);
         }
+        name if name.starts_with("keys-") => crate::screens::shortcuts::demo(shell, name, cx),
         "gauge" => crate::app::status_bar::demo(shell),
+        "board-story"
+        | "board-told"
+        | "board-told-refused"
+        | "board-quiet"
+        | "board-points"
+        | "board-digest"
+        | "board-finished"
+        | "board-preview"
+        | "board-pinned"
+        | "board-list"
+        | "board-list-40"
+        | "board-list-120"
+        | "board-list-blocked"
+        | "board-list-empty"
+        | "board-list-machines" => {
+            crate::screens::board::demo(shell, name, window, cx);
+        }
         "dialog-launch" => {
             shell.launch = Some(LaunchDialog::for_task(&TaskId::from(TO_DO), &shell.store));
         }
@@ -448,7 +545,10 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             shell.set_project(Some("honeypot".into()), window, cx);
             shell.filter.write("zzz", window, cx)
         }
-        name if name.starts_with("thread-") => {
+        name if ["thread-", "document", "points-note"]
+            .iter()
+            .any(|start| name.starts_with(start)) =>
+        {
             crate::screens::thread::demo(shell, name, window, cx)
         }
         name if name.starts_with("queue") => {
@@ -500,6 +600,9 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             shell.open_task(&task, window, cx);
             let title = shell.store.board_task(&task).map(|t| t.title.clone());
             crate::screens::delete_task::ask(shell, &task, &title.unwrap_or_default(), window, cx);
+        }
+        "pull-request" | "pull-request-writing" | "pull-request-failed" | "pull-request-kept" => {
+            crate::screens::pull_request::demo(shell, name, window, cx);
         }
         "menu-launcher" => {
             shell.open_task(&TaskId::from(TO_DO), window, cx);

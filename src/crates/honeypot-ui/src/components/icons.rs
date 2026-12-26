@@ -60,6 +60,15 @@ app_icons! {
     Quiet => BellOff,
     Bell => Bell,
     Private => Lock,
+    Longer => Maximize2,
+    // Points: the lines they are about, and when they leave.
+    CodePlace => FileCode,
+    Tests => FlaskConical,
+    NextBatch => ListEnd,
+    InReview => MessageSquareReply,
+    // A review by an agent: ask for one, and the page of the roles.
+    AskReview => ScanEye,
+    Team => Users,
     // Row actions.
     OpenTask => SquareArrowOutUpRight,
     Ide => CodeXml,
@@ -97,6 +106,7 @@ app_icons! {
     FileRead => FileText,
     FileWrite => FilePen,
     FileNew => FilePlus,
+    Files => Files,
     Web => Globe,
     Tool => Plug,
     Home => House,
@@ -133,6 +143,7 @@ app_icons! {
     UnfoldAll => ChevronsUpDown,
     Tune => SlidersHorizontal,
     Filter => Funnel,
+    OnlyLogbook => ListFilter,
     // Agents column of the thread.
     ViewTree => ListTree,
     PanelFold => PanelLeftClose,
@@ -143,8 +154,25 @@ app_icons! {
     Asking => CircleQuestionMark,
     Verified => BadgeCheck,
     Doing => CircleDashed,
+    // What a task shows from outside.
+    SinceVisit => RotateCcwClock,
+    Digest => Newspaper,
+    InCircles => RefreshCwOff,
+    Points => ListChecks,
+    AllSeen => CheckCheck,
+    ViewCards => LayoutGrid,
+    ViewList => List,
+    CopyAsText => ClipboardCopy,
+    Language => Languages,
+    Offline => CloudOff,
+    Pin => Pin,
+    Unpin => PinOff,
+    Order => ArrowUpDown,
+    Reading => FileSearch,
+    Command => Terminal,
     // Configuration sub-navigation.
     Folder => Folder,
+    NoProject => Minus,
     Machine => Monitor,
     Laptop => Laptop,
     Server => Server,
@@ -188,6 +216,10 @@ app_icons! {
     // Accounts of the harnesses.
     Accounts => CircleUserRound,
     Gauge => Gauge,
+    // Reading a document.
+    Compare => GitCompare,
+    KeepNote => BookmarkPlus,
+    Unfold => UnfoldVertical,
 }
 
 /// The app's asset source: the logos of the harnesses, the selected Lucide icons, then the default component icons.

@@ -1,20 +1,22 @@
 //! The [`DocumentHost`] given to the engine: what agents do with documents.
 
+use crate::api::points::{marks as point_marks, note_received};
 use crate::api::runs::api_to_tool;
 use crate::core::{Core, TaskRuntime, lock};
 use crate::error::{ApiError, ApiResult};
-use honeypot_core::projection::{TASK_POINTS, TaskState};
+use honeypot_core::projection::{TASK_POINTS, TaskPoint, TaskRecord, TaskState};
 use honeypot_core::{Actor, AgentRef, DocumentRecord, ItemRecord, ItemStatus, TaskEvent, TaskId};
-use honeypot_engine::documents::excerpt;
+use honeypot_engine::documents::{StoredDocument, excerpt};
 use honeypot_engine::tools::ToolError;
 use honeypot_engine::{
     DocumentBrief, DocumentCaller, DocumentHost, ItemKey, NewDocument, Published,
 };
+use jiff::Timestamp;
 use std::sync::{Arc, Weak};
 
 use super::{
-    adopt_edits, check_content, check_rewrite, check_status, clean, document, is_same, item,
-    may_decide, name_of, normalized, refused, store_version, text_of,
+    adopt_edits, check_content, check_rewrite, check_status, checked_questions, clean, document,
+    is_same, item, may_decide, name_of, normalized, refused, store_version, text_of,
 };
 
 struct Host {
@@ -50,8 +52,41 @@ pub(super) fn with_documents<T>(
 ) -> ApiResult<T> {
     let runtime = core.task(task)?;
     let _guard = lock(&runtime.documents);
+    // An agent may read a message and answer its points before anything else heard of it.
+    note_received(core, task, &runtime)?;
     let state = adopt_edits(core, task, &runtime)?;
     f(&runtime, &state)
+}
+
+/// Nobody will do what an agent had left of the plans: the human decided it at `at`, `note` says
+/// why. An item somebody changed since stays as it is, so that it can be done again.
+pub(crate) fn drop_items_of(
+    core: &Core,
+    task: &TaskId,
+    agent: &AgentRef,
+    at: Timestamp,
+    note: &str,
+) -> ApiResult<()> {
+    with_documents(core, task, |_, state| {
+        for (document, record) in &state.documents {
+            let left = |item: &&ItemRecord| {
+                let its = item.agent.as_ref() == Some(agent) && !item.status.is_handled();
+                its && item.updated_at <= at
+            };
+            for item in record.items.iter().filter(left) {
+                let event = TaskEvent::ItemUpdated {
+                    document: document.clone(),
+                    item: item.id.clone(),
+                    status: ItemStatus::Dropped,
+                    by: Actor::Human,
+                    note: Some(note.to_owned()),
+                    agent: None,
+                };
+                core.append_task(task, event)?;
+            }
+        }
+        Ok(())
+    })
 }
 
 /// What the concierge of the task reads: one document or a part of it; the list without a name.
@@ -64,11 +99,12 @@ pub(crate) fn part(
 ) -> ApiResult<serde_json::Value> {
     with_documents(core, task, |runtime, state| {
         let view = match name {
-            None => serde_json::to_value(briefs(state)),
+            None => serde_json::to_value(briefs(state, &all_points(state))),
             Some(name) => {
                 let name = name_of(name)?;
-                let (record, text) = current(runtime, state, &name)?;
-                let found = excerpt(name, &record, &text, section, item)
+                let document = current(runtime, state, &name, &all_points(state))?;
+                let item = item.map(|id| document.record.item_id(id));
+                let found = excerpt(name, &document, section, item)
                     .map_err(|e| ApiError::invalid("invalid_document", e.message))?;
                 serde_json::to_value(found)
             }
@@ -87,26 +123,58 @@ pub(crate) fn text(core: &Core, task: &TaskId, name: &str) -> ApiResult<(String,
     })
 }
 
+/// The title of a document, and its text at the two versions.
+pub(crate) fn versions(
+    core: &Core,
+    task: &TaskId,
+    name: &str,
+    (from, to): (u32, u32),
+) -> ApiResult<(String, String, String)> {
+    with_documents(core, task, |runtime, state| {
+        let name = name_of(name)?;
+        let title = document(state, &name)?.title.clone();
+        let text = |version| text_of(runtime, &name, version);
+        Ok((title, text(from)?, text(to)?))
+    })
+}
+
+fn all_points(state: &TaskState) -> Vec<&TaskPoint> {
+    state.record.iter().flat_map(|task| &task.points).collect()
+}
+
+/// The points the run of `by` was given. It knows nothing of the others.
+fn points_of<'a>(state: &'a TaskState, by: &DocumentCaller) -> Vec<&'a TaskPoint> {
+    let record = state.record.as_ref();
+    record.map_or_else(Vec::new, |r| r.entrusted_to(&by.agent.execution))
+}
+
 /// A document as it is now, with its text. The points of the human read like one.
 fn current(
     runtime: &TaskRuntime,
     state: &TaskState,
     name: &str,
-) -> ApiResult<(DocumentRecord, String)> {
+    points: &[&TaskPoint],
+) -> ApiResult<StoredDocument> {
     if name == TASK_POINTS
-        && let Some(points) = points(state)
+        && let Some((record, text)) = TaskRecord::points_document(points.iter().copied())
     {
-        return Ok(points);
+        // What the human wrote may hold any heading: a point is found by its number.
+        let texts = points.iter().map(|p| (p.item.id.clone(), p.for_agent()));
+        return Ok(StoredDocument {
+            record,
+            text,
+            item_texts: Some(texts.collect()),
+        });
     }
     let record = document(state, name)?;
-    Ok((record.clone(), text_of(runtime, name, record.version)?))
+    Ok(StoredDocument {
+        text: text_of(runtime, name, record.version)?,
+        record: record.clone(),
+        item_texts: None,
+    })
 }
 
-fn points(state: &TaskState) -> Option<(DocumentRecord, String)> {
-    state.record.as_ref()?.points_document()
-}
-
-fn briefs(state: &TaskState) -> Vec<DocumentBrief> {
+fn briefs(state: &TaskState, points: &[&TaskPoint]) -> Vec<DocumentBrief> {
     let brief = |name: &str, d: &DocumentRecord| DocumentBrief {
         name: name.to_owned(),
         kind: d.kind,
@@ -115,20 +183,23 @@ fn briefs(state: &TaskState) -> Vec<DocumentBrief> {
         version: d.version,
         items: d.counts(),
     };
-    let points = points(state).map(|(d, _)| brief(TASK_POINTS, &d));
+    let points = TaskRecord::points_document(points.iter().copied());
+    let points = points.map(|(d, _)| brief(TASK_POINTS, &d));
     let documents = state.documents.iter().map(|(name, d)| brief(name, d));
     points.into_iter().chain(documents).collect()
 }
 
 impl DocumentHost for Host {
-    fn list(&self, task: &TaskId) -> Vec<DocumentBrief> {
-        self.with(task, |_, _, state| Ok(briefs(state)))
-            .unwrap_or_default()
+    fn list(&self, by: &DocumentCaller) -> Vec<DocumentBrief> {
+        self.with(&by.task, |_, _, state| {
+            Ok(briefs(state, &points_of(state, by)))
+        })
+        .unwrap_or_default()
     }
 
-    fn read(&self, task: &TaskId, name: &str) -> Result<(DocumentRecord, String), ToolError> {
-        self.with(task, |_, runtime, state| {
-            current(runtime, state, &name_of(name)?)
+    fn read(&self, by: &DocumentCaller, name: &str) -> Result<StoredDocument, ToolError> {
+        self.with(&by.task, |_, runtime, state| {
+            current(runtime, state, &name_of(name)?, &points_of(state, by))
         })
     }
 
@@ -146,7 +217,7 @@ impl DocumentHost for Host {
         note: Option<String>,
     ) -> Result<(), ToolError> {
         self.with(&by.task, |core, _, state| {
-            let found = item(state, key)?;
+            let found = item(state, key, &points_of(state, by))?;
             let note = clean(note);
             let agent = check_status(core, by, key, found, status, note.as_deref())?;
             let event = TaskEvent::ItemUpdated {
@@ -157,7 +228,11 @@ impl DocumentHost for Host {
                 note,
                 agent,
             };
-            core.append_task(&by.task, event).map(|_| ())
+            core.append_task(&by.task, event)?;
+            if key.document == TASK_POINTS {
+                point_marks::moved(core, &by.task, &found.id, status);
+            }
+            Ok(())
         })
     }
 
@@ -182,6 +257,7 @@ impl DocumentHost for Host {
                 ids.push(check_assign(core, by, state, key)?.id.clone());
             }
             for (key, item) in items.iter().zip(ids) {
+                let point = (key.document == TASK_POINTS).then(|| item.clone());
                 let event = TaskEvent::ItemUpdated {
                     document: key.document.clone(),
                     item,
@@ -191,6 +267,9 @@ impl DocumentHost for Host {
                     agent: Some(to.clone()),
                 };
                 core.append_task(&by.task, event)?;
+                if let Some(point) = point {
+                    point_marks::moved(core, &by.task, &point, ItemStatus::Doing);
+                }
             }
             Ok(())
         })
@@ -199,14 +278,14 @@ impl DocumentHost for Host {
     fn unfinished(&self, agent: &DocumentCaller) -> Vec<(ItemKey, String)> {
         self.with(&agent.task, |_, _, state| {
             let mut out = Vec::new();
-            let points = points(state).map(|(record, _)| record);
-            let points = points.iter().map(|record| (TASK_POINTS, record));
+            let points = all_points(state).into_iter();
+            let points = points.map(|point| (TASK_POINTS, std::slice::from_ref(&point.item)));
             let documents = state
                 .documents
                 .iter()
-                .map(|(n, record)| (n.as_str(), record));
-            for (name, record) in points.chain(documents) {
-                for item in &record.items {
+                .map(|(n, record)| (n.as_str(), record.items.as_slice()));
+            for (name, items) in points.chain(documents) {
+                for item in items {
                     if item.status == ItemStatus::Doing && item.agent.as_ref() == Some(&agent.agent)
                     {
                         let key = ItemKey {
@@ -229,7 +308,7 @@ fn check_assign<'a>(
     state: &'a TaskState,
     key: &ItemKey,
 ) -> ApiResult<&'a ItemRecord> {
-    let found = item(state, key)?;
+    let found = item(state, key, &points_of(state, by))?;
     if found.status.is_handled() {
         return Err(refused(format!(
             "`{key}` is already `{}`: set it back to `todo` first, with the reason",
@@ -247,7 +326,7 @@ fn check_assign<'a>(
     Ok(found)
 }
 
-fn publish_for_agent(
+pub(super) fn publish_for_agent(
     core: &Core,
     runtime: &TaskRuntime,
     state: &TaskState,
@@ -269,7 +348,7 @@ fn publish_for_agent(
     new.name = name_of(&new.name)?;
     if new.name == TASK_POINTS {
         return Err(refused(format!(
-            "`{TASK_POINTS}` holds the points of the human: follow them with `update_item`, and \
+            "`{TASK_POINTS}` holds the points of the human: follow them with `update_items`, and \
              publish your document under another name"
         )));
     }
@@ -284,6 +363,10 @@ fn publish_for_agent(
     }
     let current = state.documents.get(&new.name);
     new.items = normalized(new.items, current);
+    new.questions = match new.questions {
+        Some(asked) => Some(checked_questions(asked, current)?),
+        None => None,
+    };
     let version = match current {
         None => 1,
         Some(record) => {

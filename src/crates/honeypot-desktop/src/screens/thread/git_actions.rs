@@ -66,9 +66,10 @@ fn head(git: &PlaceGit) -> Option<String> {
 }
 
 impl GitWork {
-    /// The form keeps its hint from its creation: closed when the language changes.
-    pub(super) fn forget_form(&mut self) {
-        self.form = None;
+    pub(super) fn say_hint(&self, window: &mut Window, cx: &mut App) {
+        if let Some(message) = self.form.as_ref().and_then(|form| form.message.as_ref()) {
+            super::home_state::say_hint(message, "ui.thread.git.commit.message", window, cx);
+        }
     }
 
     pub(super) fn conflict(&self, branch: &Branch) -> Option<Conflict> {

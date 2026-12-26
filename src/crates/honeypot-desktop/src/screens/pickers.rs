@@ -4,7 +4,7 @@
 
 use gpui_kit::*;
 use honeypot_config::{SINGLE_AGENT_PREFIX, single_agent};
-use honeypot_core::ProjectId;
+use honeypot_core::{ProjectId, TeamRole};
 
 use crate::app::Shell;
 use crate::screens::engine_fields::ModelPlace;
@@ -43,10 +43,21 @@ pub enum Menu {
     ChatAccount,
     /// How wide the conversations are, from the page of this agent.
     Width(u64),
+    /// What else can be done with a point.
+    Point(u64),
+    /// The other ways to hand over the ticked points.
+    PointWays,
+    /// The other gestures of a review, and those of its open request.
+    ReviewMore,
+    ReviewRequest,
+    /// The versions of a document and what can be done with it, from its tab.
+    Document(u64, DocumentMenu),
     /// Where to open a terminal, from the tabs of this pane.
     Terminal(usize),
     /// The models of a harness.
     Models(ModelPlace),
+    /// The model of the nth agent of a team not started yet.
+    TeamModel(usize),
     /// What can be done on a line of the Projects view.
     Tree,
     /// What can be done on all the tasks of a group (`group_actions.rs`).
@@ -58,8 +69,25 @@ pub enum Menu {
     Where,
     /// The machine whose tasks are shown (`machine_filter.rs`).
     Machines,
+    /// The language of the text of a pull request (`pull_request.rs`).
+    PullRequestLanguage,
     /// The choices of the first-launch guide.
     Guide(GuideMenu),
+    /// The window that asks another agent for a review, and the list of its models
+    /// (`agent_review/ask.rs`).
+    AskReview {
+        models: bool,
+    },
+    /// The model of a role of the team (`roles.rs`).
+    Role(TeamRole),
+}
+
+/// The menus of the page of a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentMenu {
+    Versions,
+    Compare,
+    More,
 }
 
 /// The lists of the first-launch guide that are not lists of models.
@@ -267,6 +295,44 @@ pub(super) fn menu_row(id: String, name: String, hint: String, selected: bool) -
     } else {
         row
     }
+}
+
+/// A line of a menu of actions: what it does, and what follows.
+pub fn choice_row(
+    id: SharedString,
+    sign: AppIcon,
+    label: String,
+    hint: Option<String>,
+) -> Stateful<Div> {
+    focusable(
+        div()
+            .id(id)
+            .flex()
+            .flex_none()
+            .gap(px(10.))
+            .px(px(10.))
+            .py_2()
+            .rounded(theme::radius_small())
+            .cursor_pointer()
+            .role(Role::MenuItem)
+            .aria_label(label.clone())
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED))),
+    )
+    .child(div().flex_none().pt(px(2.)).child(icon(sign, ICON)))
+    .child(
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .child(div().text_size(theme::text_secondary()).child(label))
+            .children(hint.map(|hint| {
+                div()
+                    .text_size(theme::text_meta())
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .child(hint)
+            })),
+    )
 }
 
 /// The button that says who does the work, with its menu: the agents, then the recipes.

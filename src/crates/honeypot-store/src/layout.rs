@@ -59,6 +59,11 @@ impl DataLayout {
         &self.root
     }
 
+    /// Until when the human saw what the tasks did.
+    pub fn visit_file(&self) -> PathBuf {
+        self.root.join("visit.json")
+    }
+
     pub fn global_dir(&self) -> PathBuf {
         self.root.join("global")
     }
@@ -179,9 +184,15 @@ impl DataLayout {
 ///   documents/               what is published: `<name>.md`, the latest version
 ///     .versions/<name>/<n>.md
 ///   notes/                   working notes between agents, one file per topic
+///   private-notes.json       what the human noted for themselves
+///   private/                 what they prepare alone, never read by an agent
+///     points.json
+///     review.json            the review they are writing
+///   ignored-files.json       unpublished files they do not want to hear about
 ///   runs/<run>/
 ///     events.jsonl           journal of the run
 ///     artifacts/
+///     folder-marks.json      what its folders held between its batches
 ///     attachments/           images of the messages written to its agents
 ///     sessions/<agent>/      ephemeral
 ///     snapshots/
@@ -247,6 +258,29 @@ impl TaskLayout {
         self.dir.join("notes")
     }
 
+    /// What the human noted for themselves. No agent is ever told about it.
+    pub fn private_notes(&self) -> PathBuf {
+        self.dir.join("private-notes.json")
+    }
+
+    /// What the human prepares alone.
+    pub fn private_dir(&self) -> PathBuf {
+        self.dir.join("private")
+    }
+
+    pub fn private_points(&self) -> PathBuf {
+        self.private_dir().join("points.json")
+    }
+
+    pub fn review_draft(&self) -> PathBuf {
+        self.private_dir().join("review.json")
+    }
+
+    /// The unpublished files the human does not want to hear about.
+    pub fn ignored_files(&self) -> PathBuf {
+        self.dir.join("ignored-files.json")
+    }
+
     /// What the concierge of the task wants to remember.
     pub fn concierge_notebook(&self) -> PathBuf {
         self.dir.join("concierge.md")
@@ -270,6 +304,12 @@ impl TaskLayout {
 
     pub fn run_artifacts(&self, run: &ExecutionId) -> PathBuf {
         self.run_dir(run).join("artifacts")
+    }
+
+    /// What the folders of a run of the human held between its batches: live state, the service
+    /// works without it.
+    pub fn run_folder_marks(&self, run: &ExecutionId) -> PathBuf {
+        self.run_dir(run).join("folder-marks.json")
     }
 
     /// Images attached to the messages the human wrote to the agents of a run.

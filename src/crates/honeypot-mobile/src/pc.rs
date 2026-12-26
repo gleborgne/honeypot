@@ -6,17 +6,34 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use honeypot_client::board::{BoardTask, DocumentDetail, NewTask, RunAgents, TaskThread, Written};
+use honeypot_client::board::{
+    BoardTask, DocumentDetail, DocumentSummary, NewTask, RunAgents, TaskThread, Written,
+};
 use honeypot_client::concierge::ConciergeView;
+use honeypot_client::logbook::{Logbook, WhatHappened};
+use honeypot_client::points::{DraftSaved, Judgement, NewPoint, PointEdit, PointsRoute};
+use honeypot_client::results::{
+    DocumentVersion, Made, QuestionReply, Reacted, Reaction, TaskQuestion, TaskResult,
+};
 use honeypot_client::{
     AgentDetail, AgentSession, AnswerRequest, AttachmentSource, ChatActivity, ChatDetail,
-    ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters, Decision,
-    DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion, MessageDelivery,
-    NewChat, OutgoingMessage, ProjectSummary, RemoteClient, ReviewCode, ReviewView, TaskCard,
-    TaskFields, TaskPlace, UploadedAttachment,
+    ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters, Decided,
+    Decision, DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion,
+    MessageDelivery, NewChat, OutgoingMessage, ProjectSummary, RemarkAction, RemarksDecided,
+    RemoteClient, ReviewAtLaunch, ReviewCode, ReviewDecision, ReviewOffer, ReviewView, TaskCard,
+    TaskFields, TaskPlace, TeamAnswer, UploadedAttachment, WhichVersions,
 };
+use honeypot_core::agent_review::{AgentReview, ReviewScope};
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
-use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
+use honeypot_core::document::AgentRef;
+use honeypot_core::projection::{PointView, ResultTarget};
+use honeypot_core::review_guide::{RequestCode, ReviewGuide};
+use honeypot_core::roles::RoleModel;
+use honeypot_core::team_view::{MarkedFile, TeamProposal, TeamView, VersionAction, VersionsView};
+use honeypot_core::{
+    ChatId, ExecutionId, PointPlace, PointPromise, PrivatePoint, ProjectId, RequestId, ReviewDraft,
+    TaskId, TeamChoice, Visit,
+};
 use jiff::Timestamp;
 
 /// The code of a phone that is not welcome, or no longer.
@@ -108,38 +125,111 @@ reads! {
     fn counters() -> Counters;
     fn diff(execution: &ExecutionId) -> DiffData;
     fn document(task: &TaskId, name: &str) -> DocumentDetail;
+    fn document_at(task: &TaskId, name: &str, version: u32) -> DocumentDetail;
+    fn document_versions(task: &TaskId, name: &str) -> Vec<DocumentVersion>;
+    fn documents(task: &TaskId) -> Vec<DocumentSummary>;
     fn inbox() -> Vec<Decision>;
     fn kanban() -> Vec<TaskCard>;
     fn launch_effects(project: &ProjectId) -> BTreeMap<String, LaunchEffects>;
     fn launch_preview(question: &LaunchQuestion) -> LaunchPreview;
+    fn logbook(task: &TaskId) -> Logbook;
     fn places(task: &TaskId) -> Vec<TaskPlace>;
+    fn points_route(task: &TaskId) -> Option<PointsRoute>;
+    fn private_points(task: &TaskId) -> Vec<PrivatePoint>;
     fn projects() -> Vec<ProjectSummary>;
+    fn result(target: &ResultTarget) -> TaskResult;
     fn review(task: &TaskId) -> ReviewView;
     fn review_code(execution: &ExecutionId) -> ReviewCode;
+    fn review_draft(task: &TaskId) -> ReviewDraft;
+    fn review_guide(execution: &ExecutionId, request: Option<&RequestId>) -> ReviewGuide;
+    fn request_diff(execution: &ExecutionId, code: &RequestCode) -> DiffData;
+    fn review_at_launch(project: &ProjectId) -> Option<ReviewAtLaunch>;
+    fn review_offer(task: &TaskId) -> Option<ReviewOffer>;
     fn run(task: &TaskId) -> Option<ExecutionView>;
     fn sessions(execution: &ExecutionId) -> Vec<AgentSession>;
     fn task_agents(task: &TaskId) -> Vec<RunAgents>;
+    fn task_questions(task: &TaskId) -> Vec<TaskQuestion>;
     fn task_fields(task: &TaskId) -> TaskFields;
     fn task_launch_effects(task: &TaskId) -> BTreeMap<String, LaunchEffects>;
+    fn team(task: &TaskId, execution: Option<&ExecutionId>) -> Option<TeamView>;
+    fn team_proposal(task: &TaskId) -> Option<TeamProposal>;
     fn thread(task: &TaskId) -> TaskThread;
+    fn versions(task: &TaskId, which: &WhichVersions) -> VersionsView;
+    fn visit() -> Option<Visit>;
 }
 
-// Everything else.
+// Everything else, and what has the concierge write: it costs.
 writes! {
+    fn add_private_point(task: &TaskId, text: &str, place: Option<&PointPlace>) -> PrivatePoint;
     fn add_task(new: NewTask) -> TaskId;
     fn answer_chat_from(device: &DeviceRef, chat: &ChatId, request: &RequestId, allow: bool) -> ();
+    fn answer_question_from(
+        device: &DeviceRef, task: &TaskId, document: &str, asked: (&str, Option<&str>),
+        reply: &QuestionReply
+    ) -> DocumentDetail;
+    fn answer_team(task: &TaskId, answer: &TeamAnswer) -> ExecutionId;
     fn answer_from(device: &DeviceRef, request: &RequestId, answer: AnswerRequest) -> ();
+    fn approve_review_from(
+        device: &DeviceRef, request: &RequestId, decision: &ReviewDecision
+    ) -> Decided;
+    fn ask_corrections_from(
+        device: &DeviceRef, task: &TaskId, request: &RequestId, points: Option<&[u64]>,
+        decision: &ReviewDecision
+    ) -> ();
+    fn save_review_draft(task: &TaskId, draft: &ReviewDraft) -> DraftSaved;
     fn cancel_execution(execution: &ExecutionId) -> ();
+    fn choose_for_agent_from(
+        device: &DeviceRef, task: &TaskId, of: (&ExecutionId, &str), request: &RequestId,
+        choice: TeamChoice
+    ) -> ();
     fn control(execution: &ExecutionId, action: ControlAction) -> ();
     fn create_chat(project: &ProjectId, options: NewChat) -> ChatId;
+    fn decide_remarks(
+        task: &TaskId,
+        review: &ExecutionId,
+        remarks: &[u32],
+        action: &RemarkAction
+    ) -> RemarksDecided;
+    fn delete_point(task: &TaskId, id: u64) -> ();
+    fn delete_private_point(task: &TaskId, id: &str) -> ();
+    fn delete_task_attachment(project: &ProjectId, task: &TaskId, file: &str) -> ();
+    fn dismiss_alert(alert: &RequestId) -> ();
+    fn drop_point(task: &TaskId, id: u64, why: Option<&str>) -> ();
+    fn edit_point(task: &TaskId, id: u64, edit: &PointEdit) -> PointView;
+    fn edit_private_point(
+        task: &TaskId, id: &str, text: &str, place: Option<&PointPlace>
+    ) -> PrivatePoint;
+    fn explain_versions(task: &TaskId, document: &str, from: u32, to: u32) -> Option<String>;
+    fn judge_point(task: &TaskId, id: u64, says: &Judgement) -> PointView;
+    fn mark_read(task: &TaskId, name: &str, version: u32) -> ();
+    fn new_point(task: &TaskId, new: &NewPoint) -> PointView;
+    fn points_to_task(task: &TaskId, ids: &[u64], title: Option<&str>) -> TaskId;
+    fn present() -> ();
+    fn promise_points(task: &TaskId, ids: &[u64], to: Option<PointPromise>) -> ();
+    fn put_visit(mark: Timestamp) -> ();
+    fn react(task: &TaskId, document: &str, reaction: &Reaction) -> Reacted;
+    fn restore_point(task: &TaskId, id: u64) -> PointView;
+    fn seen() -> Option<Timestamp>;
     fn send_chat(chat: &ChatId, message: OutgoingMessage) -> MessageDelivery;
+    fn send_points(task: &TaskId, ids: &[u64], to: Option<&AgentRef>) -> PointsRoute;
     fn set_task_description(project: &ProjectId, task: &TaskId, description: &str) -> ();
+    fn settle_versions_from(device: &DeviceRef, task: &TaskId, request: &RequestId, action: &VersionAction
+    ) -> Option<MarkedFile>;
+    fn share_private_point(task: &TaskId, id: &str, review: bool) -> PointView;
+    fn start_agent_review(
+        task: &TaskId, model: Option<&RoleModel>, scope: ReviewScope
+    ) -> AgentReview;
     fn start_shown(task: &TaskId, options: LaunchOptions, revision: &str) -> ExecutionId;
+    fn stop_agent_review(task: &TaskId, review: &ExecutionId) -> AgentReview;
     fn stop_chat(chat: &ChatId) -> ();
     fn stop_turn(conversation: &ConversationRef) -> ();
+    fn take_back_point(task: &TaskId, id: u64) -> ();
+    fn task_opened(task: &TaskId) -> ();
+    fn undo_reaction(task: &TaskId, made: &Made) -> ();
     fn upload_task_attachment(
         project: &ProjectId, task: &TaskId, name: &str, media_type: &str, bytes: Vec<u8>
     ) -> UploadedAttachment;
+    fn what_happened(since: Option<Timestamp>) -> WhatHappened;
     fn write_to_task_from(device: &DeviceRef, task: &TaskId, message: OutgoingMessage) -> Written;
 }
 
@@ -268,22 +358,82 @@ mod tests {
         let (execution, chat) = (ExecutionId::from("e"), ChatId::from("chat-quotas"));
         let request = RequestId::from("req-perm");
         let turn = ConversationRef::Chat(chat.clone());
+        let reply = QuestionReply::Text("too late".into());
+        let reaction = Reaction {
+            kind: honeypot_client::results::ReactionKind::Note,
+            version: 1,
+            quote: "q".into(),
+            text: None,
+        };
+        let no_team = TeamAnswer::default();
         let allow = || honeypot_client::Answer::Retry.into();
         let refused = [
             pc.add_task(new_task()).err(),
             pc.answer_chat_from(&pc.device, &chat, &request, true).err(),
             pc.answer_from(&pc.device, &request, allow()).err(),
+            pc.approve_review_from(&pc.device, &request, &ReviewDecision::default())
+                .err(),
+            pc.ask_corrections_from(
+                &pc.device,
+                &task,
+                &request,
+                None,
+                &ReviewDecision::default(),
+            )
+            .err(),
+            pc.save_review_draft(&task, &ReviewDraft::default()).err(),
+            pc.answer_question_from(&pc.device, &task, "d", ("q", None), &reply)
+                .err(),
+            pc.explain_versions(&task, "d", 1, 2).err(),
+            pc.mark_read(&task, "d", 1).err(),
+            pc.react(&task, "d", &reaction).err(),
+            pc.undo_reaction(&task, &Made::Point { id: 1 }).err(),
+            pc.what_happened(None).err(),
             pc.cancel_execution(&execution).err(),
             pc.control(&execution, ControlAction::Pause).err(),
             pc.create_chat(&project, NewChat::default()).err(),
+            pc.dismiss_alert(&request).err(),
+            pc.present().err(),
+            pc.put_visit(pc.now).err(),
+            pc.seen().err(),
             pc.send_chat(&chat, message()).err(),
             pc.set_task_description(&project, &task, "x").err(),
             pc.start_shown(&task, LaunchOptions::default(), "r").err(),
             pc.stop_chat(&chat).err(),
             pc.stop_turn(&turn).err(),
+            pc.task_opened(&task).err(),
             pc.upload_task_attachment(&project, &task, "a.png", "image/png", Vec::new())
                 .err(),
             pc.write_to_task_from(&pc.device, &task, message()).err(),
+            pc.add_private_point(&task, "x", None).err(),
+            pc.delete_point(&task, 1).err(),
+            pc.delete_private_point(&task, "private-1").err(),
+            pc.drop_point(&task, 1, None).err(),
+            pc.edit_point(&task, 1, &PointEdit::default()).err(),
+            pc.edit_private_point(&task, "private-1", "x", None).err(),
+            pc.judge_point(&task, 1, &Judgement::default()).err(),
+            pc.new_point(&task, &NewPoint::default()).err(),
+            pc.points_to_task(&task, &[1], None).err(),
+            pc.promise_points(&task, &[1], None).err(),
+            pc.restore_point(&task, 1).err(),
+            pc.send_points(&task, &[1], None).err(),
+            pc.share_private_point(&task, "private-1", false).err(),
+            pc.take_back_point(&task, 1).err(),
+            pc.answer_team(&task, &no_team).err(),
+            pc.choose_for_agent_from(
+                &pc.device,
+                &task,
+                (&execution, "a"),
+                &request,
+                TeamChoice::Restart,
+            )
+            .err(),
+            pc.settle_versions_from(&pc.device, &task, &request, &VersionAction::Left)
+                .err(),
+            pc.start_agent_review(&task, None, ReviewScope::All).err(),
+            pc.stop_agent_review(&task, &execution).err(),
+            pc.decide_remarks(&task, &execution, &[1], &RemarkAction::Fix)
+                .err(),
         ];
         assert_eq!(asked.get(), refused.len());
         for error in refused {

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use honeypot_core::{
     EditedFile, ExecutionId, FileChange, HandCommit, NoteLines, NoteSide, RepoEdits, RequestId,
-    ReviewNote,
+    ReviewNote, TaskId,
 };
 use jiff::{Timestamp, ToSpan};
 
@@ -12,7 +12,7 @@ use super::sample::{sample_diff, tokens_since};
 use super::{MockClient, exec_id};
 use crate::{
     Answer, AnswerRequest, ClientError, ClientResult, DiffData, LastReview, RepoSince, ReviewBase,
-    ReviewClient, ReviewCode,
+    ReviewClient, ReviewCode, ReviewView, ServiceClient,
 };
 
 /// The task whose review the demo shows.
@@ -145,9 +145,16 @@ impl Demo {
 impl ReviewClient for MockClient {
     fn review_code(&self, execution: &ExecutionId) -> ClientResult<ReviewCode> {
         let mut state = self.lock();
+        if let Some(code) = state.plan_code(execution) {
+            return Ok(code);
+        }
         let demo = state.review.as_mut();
         let demo = demo.filter(|_| execution == &exec_id(TASK));
         Ok(demo.map(Demo::code).unwrap_or_default())
+    }
+
+    fn review_now(&self, task: &TaskId) -> ClientResult<ReviewView> {
+        self.review(task)
     }
 }
 

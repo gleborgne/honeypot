@@ -15,6 +15,9 @@
 //! The concierge of a task ([`ConciergeRun::task`]) runs the same way, with the
 //! `task_concierge` role and its tools. Somebody waits for it: it takes its turn like any
 //! agent, and gives up when no slot is free in time ([`ConciergeRun::max_wait`]).
+//!
+//! A small job ([`ConciergeWork::Job`]) has no tool at all, not even those of HoneyPot: one
+//! message, and its answer is the text of the agent ([`ConciergeEnd::answer`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -41,6 +44,12 @@ use crate::{ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_S
 /// Pseudo project of the concierge's scheduler requests: not a valid project name, so it
 /// never collides with a real project.
 pub const CONCIERGE_PROJECT: &str = "@concierge";
+
+/// [`ENV_ROLE`] of a small job.
+pub const JOB_ROLE: &str = "concierge_job";
+
+/// Longest answer of a small job, in bytes; the rest is lost.
+const MAX_ANSWER_BYTES: usize = 64 * 1024;
 
 /// Why a concierge tool call failed (shown to the concierge as a tool error).
 #[derive(Debug, thiserror::Error)]
@@ -75,23 +84,43 @@ pub struct ConciergeRun {
     pub max_duration: Duration,
     /// Longest wait for a slot of the harness; `None`: as long as it takes.
     pub max_wait: Option<Duration>,
-    /// The task it takes care of; `None` for the daily digest.
-    pub task: Option<String>,
+    pub work: ConciergeWork,
+}
+
+/// What a wake-up is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConciergeWork {
+    /// The daily digest.
+    Digest,
+    /// The news of this task.
+    Task(String),
+    /// A text to write from the message alone. `background`: nobody waits for it, any agent
+    /// goes first.
+    Job { background: bool },
 }
 
 impl ConciergeRun {
-    fn role(&self) -> McpRole {
-        match self.task {
-            Some(_) => McpRole::TaskConcierge,
-            None => McpRole::Concierge,
+    /// Its tools; `None`: it has none.
+    fn tools(&self) -> Option<(McpRole, &'static [&'static str])> {
+        match self.work {
+            ConciergeWork::Digest => Some((McpRole::Concierge, CONCIERGE_TOOLS)),
+            ConciergeWork::Task(_) => Some((McpRole::TaskConcierge, TASK_CONCIERGE_TOOLS)),
+            ConciergeWork::Job { .. } => None,
         }
     }
 
-    fn tools(&self) -> &'static [&'static str] {
-        match self.task {
-            Some(_) => TASK_CONCIERGE_TOOLS,
-            None => CONCIERGE_TOOLS,
+    fn task(&self) -> Option<&String> {
+        match &self.work {
+            ConciergeWork::Task(task) => Some(task),
+            ConciergeWork::Digest | ConciergeWork::Job { .. } => None,
         }
+    }
+
+    fn in_background(&self) -> bool {
+        matches!(
+            self.work,
+            ConciergeWork::Digest | ConciergeWork::Job { background: true }
+        )
     }
 }
 
@@ -116,6 +145,8 @@ pub struct ConciergeEnd {
     pub outcome: ConciergeOutcome,
     /// What it used. `None`: nothing ran.
     pub session: Option<SessionUse>,
+    /// The last message it wrote.
+    pub answer: String,
 }
 
 /// What a session used.
@@ -130,6 +161,7 @@ impl ConciergeEnd {
         Self {
             outcome,
             session: None,
+            answer: String::new(),
         }
     }
 }
@@ -154,6 +186,12 @@ impl Engine {
     pub async fn run_concierge(&self, run: ConciergeRun) -> ConciergeEnd {
         let services = Arc::clone(&self.services);
         let kind = run.agent.harness;
+        // It reads what others wrote: no tool may be left to it, whoever chose the harness.
+        if !kind.runs_concierge() {
+            return ConciergeEnd::not_run(ConciergeOutcome::HarnessError(format!(
+                "{kind} cannot work without built-in tools"
+            )));
+        }
         let Some(harness) = services.harnesses.get(kind) else {
             return ConciergeEnd::not_run(ConciergeOutcome::HarnessError(format!(
                 "no harness registered for {kind}"
@@ -161,7 +199,7 @@ impl Engine {
         };
         let account = services.account_now(kind);
         let mut request = AgentRequest::new(CONCIERGE_PROJECT, account.key.clone());
-        if run.task.is_none() {
+        if run.in_background() {
             request = request.with_background();
         }
         let slot = services.scheduler.acquire(request);
@@ -180,28 +218,34 @@ impl Engine {
             )));
         }
 
+        let tools = run.tools();
+        let role = match tools {
+            Some(_) => CONCIERGE_AGENT,
+            None => JOB_ROLE,
+        };
         let mut env = BTreeMap::from([
             (ENV_EXECUTION.to_owned(), run.wake.clone()),
             (ENV_AGENT_ID.to_owned(), CONCIERGE_AGENT.to_owned()),
             (ENV_AGENT.to_owned(), run.agent.name.clone()),
             (ENV_STEP.to_owned(), CONCIERGE_AGENT.to_owned()),
-            (ENV_ROLE.to_owned(), CONCIERGE_AGENT.to_owned()),
+            (ENV_ROLE.to_owned(), role.to_owned()),
         ]);
         env.extend(account.env.clone());
         let mut mcp_config = None;
         let mut _token = None;
-        if let Some(link) = services
-            .mcp
-            .as_ref()
-            .filter(|_| !services.harnesses.bridges_tools(kind))
+        if let Some((role, _)) = tools
+            && let Some(link) = services
+                .mcp
+                .as_ref()
+                .filter(|_| !services.harnesses.bridges_tools(kind))
         {
             let t = link.registry.register(CallerIdentity {
                 project: CONCIERGE_PROJECT.to_owned(),
                 execution: run.wake.clone(),
-                task: run.task.clone(),
+                task: run.task().cloned(),
                 step: None,
                 agent: CONCIERGE_AGENT.to_owned(),
-                role: run.role(),
+                role,
                 hidden: services.harnesses.hidden_outside_runs(&run.agent),
             });
             env.insert(TOKEN_ENV_VAR.to_owned(), t.expose().to_owned());
@@ -243,6 +287,7 @@ impl Engine {
                 allow: Some(Vec::new()),
                 deny: None,
             },
+            read_only: false,
         };
 
         // A bridged harness (the fake one) asks for its tools in its event stream.
@@ -259,6 +304,7 @@ impl Engine {
             ))),
             Ok(Ok(mut session)) => {
                 let mut tokens = None;
+                let mut answer = String::new();
                 let outcome = match tokio::time::timeout_at(
                     deadline,
                     drive(
@@ -266,6 +312,7 @@ impl Engine {
                         &run,
                         host.as_deref(),
                         &mut tokens,
+                        &mut answer,
                         &|report| {
                             services.limits_read(&account.key, report);
                         },
@@ -282,6 +329,7 @@ impl Engine {
                 ConciergeEnd {
                     outcome,
                     session: Some(SessionUse { tokens }),
+                    answer,
                 }
             }
         };
@@ -297,12 +345,14 @@ impl Engine {
     }
 }
 
-/// Sends the wake-up message and follows the turn to its end. `tokens`: what it used, once known.
+/// Sends the wake-up message and follows the turn to its end. `tokens`: what it used, once
+/// known. `answer`: its last message.
 async fn drive(
     session: &mut dyn HarnessSession,
     run: &ConciergeRun,
     host: Option<&dyn ConciergeHost>,
     tokens: &mut Option<TokenUsage>,
+    answer: &mut String,
     limits: &(dyn Fn(LimitReport) + Sync),
 ) -> ConciergeOutcome {
     if let Err(e) = session.send(UserMessage::text(&run.prompt)).await {
@@ -329,7 +379,8 @@ async fn drive(
                     .strip_prefix("mcp__honeypot__")
                     .or_else(|| name.strip_prefix("honeypot__"))
                     .unwrap_or(&name);
-                if let Some(host) = host.filter(|_| run.tools().contains(&bare))
+                if let Some(host) =
+                    host.filter(|_| run.tools().is_some_and(|(_, tools)| tools.contains(&bare)))
                     && let Err(e) = host.tool(&run.wake, bare, input).await
                 {
                     tracing::debug!(wake = %run.wake, tool = bare, error = %e, "concierge tool failed");
@@ -338,6 +389,14 @@ async fn drive(
             HarnessEvent::TurnCompleted { usage } => {
                 *tokens = usage;
                 return ConciergeOutcome::Finished;
+            }
+            HarnessEvent::Message { mut text } => {
+                if text.len() > MAX_ANSWER_BYTES {
+                    let mut ends = (0..=MAX_ANSWER_BYTES).rev();
+                    let end = ends.find(|at| text.is_char_boundary(*at));
+                    text.truncate(end.unwrap_or(0));
+                }
+                *answer = text;
             }
             HarnessEvent::Limits { report } => limits(report),
             HarnessEvent::QuotaExhausted { .. } => return ConciergeOutcome::Quota,
@@ -351,7 +410,6 @@ async fn drive(
             }
             HarnessEvent::SessionStarted { .. }
             | HarnessEvent::MessageDelta { .. }
-            | HarnessEvent::Message { .. }
             | HarnessEvent::Image { .. }
             | HarnessEvent::ToolResult { .. }
             | HarnessEvent::ContextUse { .. }
@@ -403,7 +461,7 @@ mod tests {
             prompt: "Wake-up".to_owned(),
             max_duration,
             max_wait: None,
-            task: None,
+            work: ConciergeWork::Digest,
         }
     }
 
@@ -484,6 +542,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_harness_that_keeps_its_tools_never_starts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut harnesses = HarnessRegistry::new();
+        harnesses.register(HarnessKind::Antigravity, Arc::new(Hang));
+        let layout = DataLayout::new(tmp.path());
+        let engine = Engine::try_new(EngineConfig::new(layout, harnesses)).unwrap();
+        for work in [
+            ConciergeWork::Digest,
+            ConciergeWork::Job { background: true },
+        ] {
+            let mut run = run(Duration::from_millis(200));
+            run.agent.harness = HarnessKind::Antigravity;
+            run.work = work;
+            let end = engine.run_concierge(run).await;
+            assert!(matches!(end.outcome, ConciergeOutcome::HarnessError(_)));
+            assert_eq!(end.session, None);
+        }
+    }
+
+    #[tokio::test]
     async fn bridged_tools_reach_the_host_and_permissions_are_denied() {
         let tmp = tempfile::tempdir().unwrap();
         let script = FakeScript::from_yaml(
@@ -517,5 +595,32 @@ turns:
         assert!(calls.iter().all(|c| c.0 == "w1"));
         assert_eq!(calls[1].2["text"], "All good.");
         assert_eq!(fake.sent()[0].text, "Wake-up");
+    }
+
+    #[tokio::test]
+    async fn a_job_has_no_tool_and_gives_its_last_message() {
+        let tmp = tempfile::tempdir().unwrap();
+        let script = FakeScript::from_yaml(
+            r#"
+turns:
+  - events:
+      - { type: message, text: "Let me see." }
+      - { type: tool_call, id: t1, name: overview, input: {} }
+      - { type: message, text: "The answer." }
+"#,
+        )
+        .unwrap();
+        let mut harnesses = HarnessRegistry::new();
+        harnesses.register_bridged(HarnessKind::Fake, Arc::new(FakeHarness::new(script)));
+        let engine =
+            Engine::try_new(EngineConfig::new(DataLayout::new(tmp.path()), harnesses)).unwrap();
+        let host = Arc::new(Recorder::default());
+        engine.set_concierge_host(host.clone());
+        let mut job = run(Duration::from_secs(10));
+        job.work = ConciergeWork::Job { background: false };
+        let end = engine.run_concierge(job).await;
+        assert_eq!(end.outcome, ConciergeOutcome::Finished);
+        assert_eq!(end.answer, "The answer.");
+        assert!(host.0.lock().unwrap().is_empty());
     }
 }

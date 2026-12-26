@@ -5,6 +5,7 @@ use honeypot_client::*;
 use honeypot_i18n::trf;
 
 use crate::accounts;
+use crate::points::human_words;
 use crate::thread::BackgroundLine;
 
 use super::{PermissionFacts, TagKind, ToolUse, permission_facts, tool_use};
@@ -140,7 +141,7 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
             } => {
                 open = false;
                 out.push(ChatMessage::User {
-                    text: text.clone(),
+                    text: human_words(text),
                     images: ImageRef::all(attachments),
                     waiting: !delivered,
                 });

@@ -1,14 +1,19 @@
 //! Conversions between the types of the engine and those of the MCP server.
 
-use honeypot_core::{ExecutionId, HumanAnswer, Progress, TaskUpdateKind};
+use honeypot_core::review_guide::PointVerdict;
+use honeypot_core::{
+    DocumentQuestion, ExecutionId, HumanAnswer, Progress, QuestionOption, TaskUpdateKind,
+};
 use honeypot_mcp::{
-    CallerIdentity, NoteAudience, NoteKind, NoteScope as McpNoteScope, PublishedDocument,
-    Role as McpRole, ToolError as McpToolError,
+    AskedQuestion, CallerIdentity, Checked, NoteAudience, NoteKind, NoteScope as McpNoteScope,
+    PublishedDocument, Role as McpRole, ToolError as McpToolError,
 };
 
 use crate::documents::Published;
 use crate::notes::NoteScope;
-use crate::tools::{AgentId, AgentStatus, Caller, Role, ToolError, ToolErrorCode, ToolResponse};
+use crate::tools::{
+    AgentId, AgentStatus, Caller, CriterionVerdict, Role, ToolError, ToolErrorCode, ToolResponse,
+};
 
 /// The engine role, as the MCP server sees it (supervisor-only tools).
 pub fn mcp_role(role: Role) -> McpRole {
@@ -89,6 +94,22 @@ pub(super) fn published(document: Published) -> PublishedDocument {
     }
 }
 
+pub(super) fn questions(asked: Vec<AskedQuestion>) -> Vec<DocumentQuestion> {
+    let one = |question: AskedQuestion| DocumentQuestion {
+        id: question.id,
+        text: question.text,
+        why: question.why,
+        options: (question.options.into_iter())
+            .map(|o| QuestionOption {
+                id: o.id,
+                label: o.label,
+            })
+            .collect(),
+        recommended: question.recommended,
+    };
+    asked.into_iter().map(one).collect()
+}
+
 pub(super) fn note_scope(scope: McpNoteScope) -> NoteScope {
     match scope {
         McpNoteScope::Task => NoteScope::Task,
@@ -124,6 +145,30 @@ pub(super) fn progress_line(progress: &Progress) -> String {
         out.push_str(&format!(": {step}"));
     }
     out
+}
+
+pub(super) fn criterion_checked(check: Checked) -> CriterionVerdict {
+    CriterionVerdict {
+        // One that is too large names no criterion either.
+        id: Some(u32::try_from(check.id).unwrap_or(u32::MAX)),
+        criterion: String::new(),
+        met: check.passed,
+        comment: said(check.note),
+        points: check.points,
+    }
+}
+
+pub(super) fn point_checked(check: Checked) -> PointVerdict {
+    PointVerdict {
+        id: check.id,
+        passed: check.passed,
+        note: said(check.note),
+    }
+}
+
+fn said(note: Option<String>) -> Option<String> {
+    let note = note?.trim().to_owned();
+    (!note.is_empty()).then_some(note)
 }
 
 #[cfg(test)]

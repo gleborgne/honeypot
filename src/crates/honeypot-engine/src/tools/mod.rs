@@ -14,13 +14,17 @@
 mod api;
 mod error;
 mod ops;
+mod read_only;
 mod records;
+mod remarks;
 mod request;
 mod response;
 #[cfg(test)]
 mod tests;
+mod verdict;
 
 pub(crate) use ops::dispatch;
+pub(crate) use read_only::hidden as hidden_from_readers;
 
 pub use api::EngineTools;
 pub use error::{ToolError, ToolErrorCode};
@@ -28,7 +32,7 @@ pub use records::{
     AgentId, AgentInfo, AgentMail, Caller, CheckResult, CriterionVerdict, ProfileInfo,
     SubAgentResult, TaskProposal, Verdict, VerdictRecord,
 };
-pub use request::{TOOL_NAMES, ToolRequest, engine_tool_name};
-pub use response::{RepoMerge, ToolResponse};
+pub use request::{ItemChange, TOOL_NAMES, ToolRequest, engine_tool_name};
+pub use response::{RefusedItem, RepoMerge, ToolResponse};
 
 pub use honeypot_core::{AgentRole as Role, AgentRunStatus as AgentStatus};

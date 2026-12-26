@@ -7,18 +7,30 @@ import { useWords } from './i18n/strings';
 import { Live, type SocketLike } from './live/socket';
 import { markPaired, markUnpaired, pairing, wasPaired } from './state/connection';
 import { forgetDrafts } from './state/draft';
+import { forgetPointWords } from './state/points-done';
+import { forgetTicks } from './state/remark-ticks';
 import { forgetRequests } from './state/request-memory';
+import { forgetReviews } from './state/review-message';
 import { forgetData, invalidate, refresh } from './state/resource';
 import { useRoute, type Route } from './state/router';
 import { useStore } from './state/store';
+import { AgentReview, AskReview, RemarkCode } from './screens/agent-review';
 import { Board } from './screens/board';
 import { Chat, Chats, NewChat } from './screens/chats';
+import { Compare } from './screens/compare';
+import { Document } from './screens/document';
 import { NewTask } from './screens/new-task';
 import { Pairing, Revoked } from './screens/pairing';
-import { Diff, Document, RequestDiff } from './screens/reading';
+import { Point, PrivatePoint } from './screens/point';
+import { Points } from './screens/points';
+import { Diff, RequestDiff } from './screens/reading';
 import { Request } from './screens/request';
+import { ReviewDiff, ReviewPartScreen } from './screens/review-code';
+import { ReviewPoint } from './screens/review-request';
 import { Settings } from './screens/settings';
 import { Task } from './screens/task';
+import { Team } from './screens/team';
+import { Versions } from './screens/versions';
 import { Button, Empty } from './ui/controls';
 import { Icon } from './ui/icons';
 import { useOnline } from './ui/layout';
@@ -76,20 +88,63 @@ function useLive(active: boolean): void {
   }, [active]);
 }
 
+/** Once a minute while somebody looks: the PC works out from it when the last visit ended. */
+export const PRESENT_MS = 60_000;
+
+function usePresence(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const here = () => {
+      if (document.visibilityState === 'visible') api.present();
+    };
+    here();
+    const timer = setInterval(here, PRESENT_MS);
+    document.addEventListener('visibilitychange', here);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', here);
+    };
+  }, [active]);
+}
+
 export function screenFor(route: Route) {
   switch (route.name) {
     case 'board':
-      return <Board />;
+      return <Board only={route.only ?? null} />;
     case 'request':
       return <Request key={route.id} id={route.id} />;
     case 'task':
       return <Task key={route.id} id={route.id} tab={route.tab} />;
     case 'document':
-      return <Document id={route.id} name={route.document} />;
+      return <Document key={`${route.id}/${route.document}/${route.version}`} id={route.id} name={route.document} version={route.version} />;
+    case 'compare':
+      return <Compare key={`${route.id}/${route.document}/${route.from}`} id={route.id} name={route.document} from={route.from} />;
+    case 'review-point':
+      return <ReviewPoint key={`${route.id}/${route.point}`} id={route.id} point={route.point} />;
+    case 'review-part':
+      return <ReviewPartScreen key={`${route.id}/${route.part}`} id={route.id} part={route.part} />;
+    case 'review-diff':
+      return <ReviewDiff key={`${route.id}/${route.what}`} id={route.id} what={route.what} />;
     case 'request-diff':
       return <RequestDiff key={route.id} id={route.id} />;
     case 'diff':
       return <Diff id={route.id} />;
+    case 'points':
+      return <Points key={route.id} id={route.id} />;
+    case 'point':
+      return <Point key={`${route.id}/${route.point}`} id={route.id} point={route.point} />;
+    case 'private-point':
+      return <PrivatePoint key={`${route.id}/${route.point}`} id={route.id} point={route.point} />;
+    case 'agent-review':
+      return <AgentReview key={route.id} id={route.id} />;
+    case 'ask-review':
+      return <AskReview key={route.id} id={route.id} />;
+    case 'remark-code':
+      return <RemarkCode key={`${route.id}/${route.remark}`} id={route.id} remark={route.remark} />;
+    case 'team':
+      return <Team key={`${route.id}/${route.of ?? ''}`} id={route.id} of={route.of} />;
+    case 'versions':
+      return <Versions key={`${route.id}/${route.which}`} id={route.id} which={route.which} />;
     case 'chats':
       return <Chats />;
     case 'chat':
@@ -140,10 +195,14 @@ export function App() {
     if (state === 'revoked' || state === 'unpaired') {
       forgetData();
       forgetDrafts();
+      forgetReviews();
       forgetRequests();
+      forgetPointWords();
+      forgetTicks();
     }
   }, [state]);
   useLive(state === 'paired');
+  usePresence(state === 'paired');
 
   if (state === 'unknown') return <Starting />;
   if (state === 'revoked') return <Revoked />;

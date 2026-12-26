@@ -145,11 +145,11 @@ impl ServiceClient for MockClient {
         card.steps_done = 0;
         card.minutes = Some(0);
         card.badges.clear();
-        for p in s.points.entry(task.clone()).or_default() {
-            if options.points.contains(&p.id) {
-                p.submitted = Some(exec_id(task.as_str()));
-            }
-        }
+        let project = card.project.clone();
+        s.agent_review.at_launch(&project, options.agent_review);
+        s.agent_review.stop(task);
+        let points = s.points.entry(task.clone()).or_default();
+        points.launch(&options.points, &exec_id(task.as_str()));
         s.changed();
         Ok(exec_id(task.as_str()))
     }
@@ -332,6 +332,12 @@ impl ServiceClient for MockClient {
         if let Some(review) = self.review_diff(execution) {
             return review;
         }
+        if let Some(diff) = self.guide_run_diff(execution) {
+            return Ok(diff);
+        }
+        if let Some(diff) = self.agent_review_diff(execution) {
+            return Ok(diff);
+        }
         Ok(DiffData {
             files: vec![
                 sample_diff("src/tickets/azure.rs", 42, 3),
@@ -367,71 +373,7 @@ impl ServiceClient for MockClient {
     }
 
     fn answer(&self, request: &RequestId, answer: AnswerRequest) -> ClientResult<()> {
-        let mut s = self.lock();
-        s.check_review(request, &answer)?;
-        let pos = s
-            .decisions
-            .iter()
-            .position(|d| &d.id == request)
-            .ok_or_else(|| ClientError::NotFound(request.to_string()))?;
-        let decision = s.decisions.remove(pos);
-        remote::note(&mut s.answers, request, &answer.answer);
-        s.board.answered(&decision, &answer);
-        if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
-            if let Answer::AcceptProposal(edits) = answer.answer {
-                let id = TaskId::from(format!("t-new-{}", s.next_id));
-                s.next_id += 1;
-                let mut card = task(
-                    id.as_str(),
-                    decision.project.as_str(),
-                    &edits.title,
-                    "feature-standard",
-                    None,
-                    0,
-                    None,
-                    vec![],
-                );
-                card.orchestration = "feature-standard".into();
-                s.details.insert(id, (edits.description, edits.criteria));
-                s.tasks.push(card);
-            }
-            s.changed();
-            return Ok(());
-        }
-        let card = s.task_mut(&decision.task)?;
-        card.badges.retain(|b| {
-            !matches!(
-                b,
-                Badge::PermissionAsked
-                    | Badge::PlanToValidate
-                    | Badge::Question
-                    | Badge::StepFailed
-            )
-        });
-        match answer.answer {
-            Answer::Abort => card.status = Some(ExecutionStatus::Cancelled),
-            Answer::PauseTask => card.status = Some(ExecutionStatus::Paused),
-            Answer::Skip => {
-                card.steps_done += 1;
-                card.status = Some(ExecutionStatus::Running);
-            }
-            Answer::Approve
-                if matches!(
-                    decision.body,
-                    DecisionBody::DiffReview { .. } | DecisionBody::PlanReview { .. }
-                ) =>
-            {
-                card.steps_done += 1;
-                card.status = Some(ExecutionStatus::Running);
-            }
-            Answer::RequestChanges => {
-                card.steps_done = card.steps_done.saturating_sub(2).max(2);
-                card.status = Some(ExecutionStatus::Running);
-            }
-            _ => card.status = Some(ExecutionStatus::Running),
-        }
-        s.changed();
-        Ok(())
+        self.answer_review(request, answer, false)
     }
 
     fn review(&self, task: &TaskId) -> ClientResult<ReviewView> {
@@ -446,7 +388,7 @@ impl ServiceClient for MockClient {
             return Err(ClientError::NotFound(format!("review of {task}")));
         }
         let with_verdict = s.with_verdict;
-        Ok(ReviewView {
+        let view = ReviewView {
             task: task.clone(),
             execution: exec_id(task.as_str()),
             project: card.project.clone(),
@@ -479,7 +421,10 @@ impl ServiceClient for MockClient {
             }),
             diff: theme_diff(),
             code,
-        })
+        };
+        drop(s);
+        let view = super::agent_review::code::review_view(view);
+        Ok(self.guide_review(task, view))
     }
 
     fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>> {
@@ -649,5 +594,91 @@ impl ServiceClient for MockClient {
         let (tx, rx) = channel();
         self.lock().subscribers.push(tx);
         rx
+    }
+}
+
+impl MockClient {
+    /// `chosen`: the human said what becomes of the points still open.
+    pub(super) fn answer_review(
+        &self,
+        request: &RequestId,
+        answer: AnswerRequest,
+        chosen: bool,
+    ) -> ClientResult<()> {
+        let mut s = self.lock();
+        s.check_review(request, &answer)?;
+        s.check_reply(request, &answer.answer)?;
+        if answer.answer == Answer::Approve && !chosen && !s.left_behind(request).is_empty() {
+            return Err(ClientError::Api {
+                code: "open_points".into(),
+                message: "demo".into(),
+            });
+        }
+        let pos = s
+            .decisions
+            .iter()
+            .position(|d| &d.id == request)
+            .ok_or_else(|| ClientError::NotFound(request.to_string()))?;
+        let decision = s.decisions.remove(pos);
+        let run = Some(&decision.execution);
+        remote::note(&mut s.answers, request, run, &answer.answer);
+        s.board.answered(&decision, &answer);
+        s.settle_document(&decision, &answer.answer);
+        s.agent_review.stop(&decision.task);
+        if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
+            if let Answer::AcceptProposal(edits) = answer.answer {
+                let id = TaskId::from(format!("t-new-{}", s.next_id));
+                s.next_id += 1;
+                let mut card = task(
+                    id.as_str(),
+                    decision.project.as_str(),
+                    &edits.title,
+                    "feature-standard",
+                    None,
+                    0,
+                    None,
+                    vec![],
+                );
+                card.orchestration = "feature-standard".into();
+                s.details.insert(id, (edits.description, edits.criteria));
+                s.tasks.push(card);
+            }
+            s.changed();
+            return Ok(());
+        }
+        let card = s.task_mut(&decision.task)?;
+        card.badges.retain(|b| {
+            !matches!(
+                b,
+                Badge::PermissionAsked
+                    | Badge::PlanToValidate
+                    | Badge::Question
+                    | Badge::StepFailed
+            )
+        });
+        match answer.answer {
+            Answer::Abort => card.status = Some(ExecutionStatus::Cancelled),
+            Answer::PauseTask => card.status = Some(ExecutionStatus::Paused),
+            Answer::Skip => {
+                card.steps_done += 1;
+                card.status = Some(ExecutionStatus::Running);
+            }
+            Answer::Approve
+                if matches!(
+                    decision.body,
+                    DecisionBody::DiffReview { .. } | DecisionBody::PlanReview { .. }
+                ) =>
+            {
+                card.steps_done += 1;
+                card.status = Some(ExecutionStatus::Running);
+            }
+            Answer::RequestChanges => {
+                card.steps_done = card.steps_done.saturating_sub(2).max(2);
+                card.status = Some(ExecutionStatus::Running);
+            }
+            _ => card.status = Some(ExecutionStatus::Running),
+        }
+        s.changed();
+        Ok(())
     }
 }

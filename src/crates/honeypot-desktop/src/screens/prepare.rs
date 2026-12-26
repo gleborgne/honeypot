@@ -10,6 +10,7 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use crate::app::Shell;
+use crate::screens::agent_review;
 use crate::screens::description::{self};
 use crate::screens::launch_checks;
 use crate::screens::link_picker;
@@ -67,6 +68,8 @@ pub struct PrepareState {
     listing: bool,
     /// Repos left out of the run.
     without: HashSet<String>,
+    /// "Ask for a review at the end". `None`: as the last launch of the project.
+    agent_review: Option<bool>,
     options_open: bool,
     when: Entity<InputState>,
     dep_search: Entity<InputState>,
@@ -126,6 +129,7 @@ impl PrepareState {
             naming: false,
             listing: false,
             without: HashSet::new(),
+            agent_review: None,
             options_open: false,
             when,
             dep_search,
@@ -230,9 +234,9 @@ fn points_block(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div
         tr("ui.points.add"),
         BtnKind::Secondary,
     )
-    .on_click(
-        cx.listener(move |this, _, window, cx| points::open(this, Some(id.clone()), window, cx)),
-    );
+    .on_click(cx.listener(move |this, _, window, cx| {
+        points::note_at(this, Some(id.clone()), None, window, cx)
+    }));
     let content = div()
         .flex()
         .flex_col()
@@ -303,6 +307,21 @@ pub fn render(
     let subject = launching::subject(shell, task);
     let checks = launch_checks::view(shell, subject.as_ref(), cx);
     let notice = st.notice.map(|key| note(AppIcon::CircleAlert, tr(key)));
+    let review = agent_review::launch_option(
+        shell,
+        Place::Prepare,
+        task.projects.first(),
+        st.agent_review,
+        |shell, on| shell.prepare.agent_review = Some(on),
+        cx,
+    );
+    let review = review.map(|review| {
+        card()
+            .rounded(theme::radius_section())
+            .px_6()
+            .py_4()
+            .child(review)
+    });
     div()
         .id("prepare")
         .size_full()
@@ -337,6 +356,7 @@ pub fn render(
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(what)
+                .children(review)
                 .child(options_card(shell, task, cx)),
         )
         .into_any_element()

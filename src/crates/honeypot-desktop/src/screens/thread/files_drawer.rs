@@ -39,11 +39,10 @@ pub struct Explorer {
 }
 
 impl Explorer {
-    /// The field keeps its hint from its creation: made again in the new language.
-    pub(super) fn forget_search(&mut self) {
-        self.search = None;
-        self.query.clear();
-        self.found = None;
+    pub(super) fn say_hint(&self, window: &mut Window, cx: &mut App) {
+        if let Some(search) = &self.search {
+            super::home_state::say_hint(search, "ui.thread.files.search", window, cx);
+        }
     }
 
     pub(super) fn unfold(&mut self, place: &str, folder: &str) {

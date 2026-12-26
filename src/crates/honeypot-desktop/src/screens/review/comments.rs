@@ -6,6 +6,7 @@ use gpui_kit::*;
 
 use super::ReviewState;
 use super::diff_view::Under;
+use super::guided;
 use super::previous::previous_card;
 use crate::app::Shell;
 use honeypot_ui::components::*;
@@ -57,10 +58,12 @@ impl CommentState {
 
     /// Whether a comment, written or being written, is about this line on this side.
     pub(super) fn is_about(&self, changes: &Changes, flat: usize, version: Version) -> bool {
-        let written = self.list.iter().map(|comment| &comment.anchor);
+        let written = self.list.iter().map(|c| (&c.anchor, &c.code));
         written
-            .chain(self.editing.iter().map(|(anchor, _)| anchor))
-            .any(|anchor| changes.covers(anchor, flat, version))
+            .chain(self.editing.iter().map(|(anchor, code)| (anchor, code)))
+            .any(|(anchor, code)| {
+                changes.covers(anchor, flat, version) && changes.line_of(anchor, code).is_some()
+            })
     }
 }
 
@@ -80,18 +83,26 @@ impl ReviewState {
         let changes = self.changes.shown();
         self.comments.list.sort(changes);
         let since = self.changes.shows_since();
+        // Their lines are those of the whole run.
+        let run = self.guided.shows_run();
         let previous = self.previous.iter().enumerate().filter_map(|(ix, old)| {
             let flat = if since { old.in_since } else { old.in_all };
+            let flat = flat.filter(|_| run);
             Some((flat?, Under::Previous(ix)))
         });
-        let editing = self.comments.editing.as_ref().map(|(anchor, _)| anchor);
-        let written = self.comments.list.iter().map(|comment| &comment.anchor);
-        let written = written.filter(|anchor| Some(*anchor) != editing);
-        let written = written.filter_map(|anchor| {
-            Some((changes.flat_line(anchor)?, Under::Comment(anchor.clone())))
+        let editing = self.comments.editing.as_ref();
+        let written = self.comments.list.iter().filter(|comment| {
+            editing.is_none_or(|(anchor, code)| (anchor, code) != (&comment.anchor, &comment.code))
         });
-        let editor = editing
-            .and_then(|anchor| Some((changes.flat_line(anchor)?, Under::Editor(anchor.clone()))));
+        let written = written.filter_map(|comment| {
+            let (anchor, code) = (&comment.anchor, &comment.code);
+            let flat = changes.line_of(anchor, code)?;
+            Some((flat, Under::Comment(anchor.clone(), code.clone())))
+        });
+        let editor = editing.and_then(|(anchor, code)| {
+            let flat = changes.line_of(anchor, code)?;
+            Some((flat, Under::Editor(anchor.clone())))
+        });
         let notes: Vec<_> = previous.chain(written).chain(editor).collect();
         self.changes.put_under(notes);
     }
@@ -99,7 +110,8 @@ impl ReviewState {
     /// The line being written about left the changes on screen: what is typed joins the others.
     pub(super) fn keep_lost_comment(&mut self, cx: &App) {
         let editing = self.comments.editing.as_ref();
-        if editing.is_some_and(|(place, _)| self.changes.shown().flat_line(place).is_none()) {
+        let shown = self.changes.shown();
+        if editing.is_some_and(|(place, code)| shown.line_of(place, code).is_none()) {
             self.keep_comment(cx);
         }
     }
@@ -111,12 +123,13 @@ impl ReviewState {
         self.place_notes();
     }
 
-    /// Goes to a comment, in the changes that have its line.
-    fn go_to(&mut self, anchor: &Anchor, split: bool, cx: &App) {
-        if self.changes.shown().flat_line(anchor).is_none() {
+    /// Goes to a comment, in the changes that have its line. `code`: the one it was written on;
+    /// `None`: the line is enough.
+    pub(super) fn go_to(&mut self, anchor: &Anchor, code: Option<&str>, split: bool, cx: &App) {
+        if self.changes.shown().find(anchor, code).is_none() {
             self.show_since(!self.changes.shows_since(), cx);
         }
-        let flat = self.changes.shown().flat_line(anchor);
+        let flat = self.changes.shown().find(anchor, code);
         if let Some(row) = flat.and_then(|flat| self.changes.row_of(flat, split)) {
             self.changes.show_row(row, split);
         }
@@ -146,14 +159,18 @@ pub(super) fn open(
     cx: &mut App,
 ) {
     let state = &mut shell.review;
-    let same = |(place, _): &(Anchor, String)| place == &anchor;
+    let same = |(place, on): &(Anchor, String)| place == &anchor && on == &code;
     if !state.comments.editing.as_ref().is_some_and(same) {
         state.keep_comment(cx);
-        let text = state.comments.list.at(&anchor).map(|c| c.text.clone());
+        let text = state
+            .comments
+            .list
+            .at(&anchor, &code)
+            .map(|c| c.text.clone());
         state.comments.input.update(cx, |input, cx| {
             put_text(input, text.unwrap_or_default(), window, cx)
         });
-        let flat = state.changes.shown().flat_line(&anchor);
+        let flat = state.changes.shown().line_of(&anchor, &code);
         state.comments.editing = Some((anchor, code));
         state.place_notes();
         if let Some(flat) = flat {
@@ -196,8 +213,8 @@ pub(super) fn cancel(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
     true
 }
 
-fn remove(shell: &mut Shell, anchor: &Anchor, cx: &mut Context<Shell>) {
-    shell.review.comments.list.remove(anchor);
+fn remove(shell: &mut Shell, (anchor, code): &(Anchor, String), cx: &mut Context<Shell>) {
+    shell.review.comments.list.remove(anchor, code);
     shell.review.place_notes();
     cx.notify();
 }
@@ -213,7 +230,9 @@ pub(super) fn under_row(
     Some(match note {
         Under::Previous(ix) => band(previous_card(state.previous.get(*ix)?)),
         Under::Editor(anchor) => editor(anchor, &state.comments.input, view),
-        Under::Comment(anchor) => comment_card(state.comments.list.at(anchor)?, can_change, view),
+        Under::Comment(anchor, code) => {
+            comment_card(state.comments.list.at(anchor, code)?, can_change, view)
+        }
     })
 }
 
@@ -254,7 +273,8 @@ fn comment_card(comment: &ReviewComment, can_change: bool, view: &Entity<Shell>)
         let place = place_text(&comment.anchor);
         let (edit, anchor) = (view.clone(), comment.anchor.clone());
         let code = comment.code.clone();
-        let (delete, gone) = (view.clone(), comment.anchor.clone());
+        let gone = (anchor.clone(), code.clone());
+        let delete = view.clone();
         content = content
             .child(
                 icon_button(
@@ -349,7 +369,8 @@ pub(super) fn comment_list(
     }
     let views = [Some(state.changes.all()), state.changes.since()];
     for (ix, comment) in list.iter().enumerate() {
-        let is_there = |changes: &Changes| changes.flat_line(&comment.anchor).is_some();
+        let place = (comment.anchor.clone(), comment.code.clone());
+        let is_there = |changes: &Changes| changes.line_of(&place.0, &place.1).is_some();
         let mut text = div()
             .id(("review-comment", ix))
             .flex_1()
@@ -365,19 +386,22 @@ pub(super) fn comment_list(
                     .child(comment.text.clone()),
             );
         if views.into_iter().flatten().any(is_there) {
-            let anchor = comment.anchor.clone();
+            let (anchor, code) = place.clone();
             text = focusable(text)
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(place_text(&comment.anchor))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.review.go_to(&anchor, split, cx);
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let split = match this.review.changes.shown().line_of(&anchor, &code) {
+                        Some(_) => split,
+                        None => guided::whole(this, split, window),
+                    };
+                    this.review.go_to(&anchor, Some(&code), split, cx);
                     cx.notify();
                 }));
         }
         let mut line = card().p_3().flex_row().gap_2().child(text);
         if can_change {
-            let anchor = comment.anchor.clone();
             line = line.child(
                 icon_button(
                     ("review-comment-drop", ix),
@@ -385,7 +409,7 @@ pub(super) fn comment_list(
                     tr("ui.review.comments.remove"),
                     IconBtnKind::Danger,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| remove(this, &anchor, cx))),
+                .on_click(cx.listener(move |this, _, _, cx| remove(this, &place, cx))),
             );
         }
         section = section.child(line);

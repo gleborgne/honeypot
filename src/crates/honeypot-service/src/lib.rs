@@ -10,14 +10,19 @@
 pub mod accounts;
 pub mod api;
 pub mod auth;
+mod batches;
 pub mod concierge;
 pub mod config;
 pub mod core;
 pub mod error;
+mod file_count;
+mod folder_marks;
 pub mod mobile;
 mod online;
+mod orphans;
 pub mod platform;
 mod private_data;
+mod roles;
 pub mod sign_in;
 pub mod task_concierge;
 mod watch;
@@ -202,14 +207,23 @@ impl Service {
         api::install_run_host(&core);
         api::install_document_host(&core);
         core.spawn_engine_listener();
+        // Before anything can launch a run or answer a review.
+        api::settle_points(&core);
+        api::settle_answers(&core);
+        api::settle_teams(&core);
+        api::settle_reviews(&core);
         concierge::install(&core);
         task_concierge::restore(&core);
+        batches::close_interrupted(&core).await;
         tokio::spawn(api::finish_deletions(Arc::clone(&core)));
         api::apply_machine_settings(&core);
         // Before the API answers: nobody sees these runs as interrupted.
         api::reopen_gates(&core).await;
+        api::start_asked_reviews(&core);
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));
+        tokio::spawn(file_count::count_open_tasks(Arc::clone(&core)));
+        tokio::spawn(batches::close_forgotten(Arc::clone(&core)));
         tokio::spawn(concierge::run_schedule(Arc::clone(&core)));
         tokio::spawn(accounts::keep_fresh(Arc::clone(&core), limits_every));
         let sign_in = SignInDesk::new(Arc::clone(&core), sign_in);

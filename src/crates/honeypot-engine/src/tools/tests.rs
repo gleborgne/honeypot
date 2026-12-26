@@ -47,3 +47,28 @@ fn requests_parse_from_name_and_arguments() {
         serde_json::json!({"type": "spawned", "agent": "dev-2"})
     );
 }
+
+#[test]
+fn a_criterion_given_by_its_number_takes_the_text_of_the_task() {
+    let criteria = ["Fast".to_owned(), "Tested".to_owned()];
+    let mut said = CriterionVerdict {
+        id: Some(2),
+        criterion: String::new(),
+        met: true,
+        comment: None,
+        points: Vec::new(),
+    };
+    said.named_by(&criteria).unwrap();
+    assert_eq!(said.criterion, "Tested");
+    for unknown in [0, 3] {
+        said.id = Some(unknown);
+        assert_eq!(
+            said.named_by(&criteria).unwrap_err().code,
+            ToolErrorCode::InvalidInput
+        );
+    }
+    // Free text, as before.
+    said.id = None;
+    said.named_by(&criteria).unwrap();
+    assert_eq!(said.criterion, "Tested");
+}

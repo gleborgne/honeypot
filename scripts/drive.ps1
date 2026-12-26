@@ -106,6 +106,16 @@ public static class WinF { delegate bool CB(IntPtr h, IntPtr l);
     EnumWindows((h, l) => { uint id; GetWindowThreadProcessId(h, out id); var c = new StringBuilder(64); GetClassName(h, c, 64);
       if (id == pid && c.ToString() == "Zed::Window") { found = h; return false; } return true; }, IntPtr.Zero);
     return found; }
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, CB cb, IntPtr l);
+  [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet = CharSet.Unicode)] static extern IntPtr SendText(IntPtr h, uint m, IntPtr w, string text);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint which);
+  // Writes the classic edit field that a label of a Windows dialog names: the one in the control right after the
+  // label. False when there is none.
+  public static bool Write(IntPtr h, string text) { IntPtr edit = IntPtr.Zero;
+    h = h == IntPtr.Zero ? h : GetWindow(h, 2); if (h == IntPtr.Zero) return false;                        // GW_HWNDNEXT
+    EnumChildWindows(h, (c, l) => { var s = new StringBuilder(64); GetClassName(c, s, 64);
+      if (s.ToString() == "Edit") { edit = c; return false; } return true; }, IntPtr.Zero);
+    if (edit == IntPtr.Zero) return false; SendText(edit, 0x000C, IntPtr.Zero, text); return true; }             // WM_SETTEXT
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
   [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] state);
   [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] state);
@@ -232,6 +242,10 @@ try {
         if ($b.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pat)) { $pat.Invoke(); "pressed: $($b.Current.Name)" }
         elseif ($b.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pat)) { $pat.Select(); "selected: $($b.Current.Name)" }
         elseif ($b.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$pat)) { $pat.Toggle(); "toggled: $($b.Current.Name) (was $($pat.Current.ToggleState))" }
+        elseif ($b.Current.ClassName -eq 'Button' -and $b.Current.NativeWindowHandle) {
+          # A button of a Windows dialog that offers no action to accessibility: BM_CLICK, as a message to it.
+          [void][WinF]::PostMessage([IntPtr]$b.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); "pressed: $($b.Current.Name)"
+        }
         else { "NO ACTION ON: $($b.Current.Name) ($($b.Current.ControlType.ProgrammaticName))" }
       }
       'focus' {
@@ -287,7 +301,7 @@ try {
         if ($null -eq $vk) { "UNKNOWN KEY: $rest"; break }
         [byte[]]$codes = @($held | ForEach-Object { $modifiers[$_] })
         $scan = [WinF]::MapVirtualKey([uint32]$vk, 0)   # MAPVK_VK_TO_VSC
-        if (-not [WinF]::Press($main, $codes, $vk, $scan)) { "ACTION REFUSED: $rest"; break }
+        if (-not [WinF]::Press($hwnd, $codes, $vk, $scan)) { "ACTION REFUSED: $rest"; break }
         "key: $($rest.ToLowerInvariant())"
       }
       'focused' {
@@ -299,13 +313,13 @@ try {
         for ($n = 0; $n -lt 80; $n++) {
           $b = Focused
           if ($b -and $b.Current.Name -like $rest) { break }
-          [void][WinF]::Press($main, [byte[]]@(), 0x09, [WinF]::MapVirtualKey(0x09, 0))
+          [void][WinF]::Press($hwnd, [byte[]]@(), 0x09, [WinF]::MapVirtualKey(0x09, 0))
         }
         if ($n -lt 80) { "tab $n times to: $($b.Current.Name)" } else { "NOT FOUND: $rest (with Tab)" }
       }
       'type' {
         foreach ($char in $rest.ToCharArray()) {
-          [void][WinF]::PostMessage($main, 0x0102, [IntPtr][int]$char, [IntPtr]1)   # WM_CHAR
+          [void][WinF]::PostMessage($hwnd, 0x0102, [IntPtr][int]$char, [IntPtr]1)   # WM_CHAR
           Start-Sleep -Milliseconds 10
         }
         "typed: $rest"
@@ -422,6 +436,8 @@ try {
         $field = @($b) + @($b.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)) |
           Where-Object { $_.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$pat) } | Select-Object -First 1
         if ($field -and $field.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$pat)) { $pat.SetValue($value); "set: $($b.Current.Name) = $value" }
+        # The file name of Windows' file dialog: a classic field that shows no value to accessibility.
+        elseif ([WinF]::Write([IntPtr]$b.Current.NativeWindowHandle, $value)) { "set: $($b.Current.Name) = $value" }
         else { "NO VALUE ON: $($b.Current.Name) ($($b.Current.ControlType.ProgrammaticName))" }
       }
       default { "UNKNOWN STEP: $step" }

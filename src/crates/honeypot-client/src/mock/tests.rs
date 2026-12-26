@@ -133,14 +133,15 @@ fn the_demo_inbox_has_one_alert_per_rule_and_dismissing_one_removes_it() {
             StallRule::NoProgress,
             StallRule::RepeatedError,
             StallRule::LongAction,
-            StallRule::LoopNearMax
+            StallRule::LoopNearMax,
+            StallRule::GoesInCircles
         ]
     );
     assert!(client.inbox().unwrap().iter().any(|d| d.overdue));
     client
         .dismiss_alert(&RequestId::from("alert-quota"))
         .unwrap();
-    assert_eq!(alerts(&client).len(), 3);
+    assert_eq!(alerts(&client).len(), 4);
     // Already gone: not an error.
     client
         .dismiss_alert(&RequestId::from("alert-quota"))

@@ -1,5 +1,8 @@
 //! The thread of a task as blocks, oldest first.
 
+use std::collections::HashSet;
+
+use honeypot_client::api::with_missing;
 use honeypot_client::board::{RunAgents, TaskThread};
 use honeypot_core::event::{Attachment, HumanAnswer, HumanRequestKind};
 use honeypot_core::projection::{ProposalResolution, ThreadItem};
@@ -10,6 +13,7 @@ use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
 use super::{agent_title, one_line, stamp};
+use crate::points::human_words;
 use crate::viewmodel;
 
 /// One block of the thread, oldest first.
@@ -67,6 +71,8 @@ pub enum Block {
     Ask {
         id: String,
         request: RequestId,
+        /// `None`: a permission.
+        ask: Option<HumanRequestKind>,
         prompt: String,
         options: Vec<String>,
         from: Option<AgentRef>,
@@ -90,11 +96,57 @@ pub enum Block {
     },
 }
 
+impl Block {
+    /// Of its entry in the thread.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Event { id, .. }
+            | Self::Human { id, .. }
+            | Self::Concierge { id, .. }
+            | Self::Agent { id, .. }
+            | Self::Update { id, .. }
+            | Self::Document { id, .. }
+            | Self::Ask { id, .. }
+            | Self::Answered { id, .. }
+            | Self::Proposal { id, .. } => id,
+        }
+    }
+}
+
+/// The interruptions that another one of the same run follows, with nothing said in between: a
+/// service that restarts while a request waits. And the one the run is still in.
+fn cuts<'a>(thread: &'a TaskThread, runs: &[RunAgents]) -> (HashSet<&'a str>, Option<&'a str>) {
+    let mut old = HashSet::new();
+    let mut last: Option<(&ExecutionId, &str)> = None;
+    for entry in &thread.entries {
+        match &entry.item {
+            ThreadItem::RunEnded {
+                execution,
+                status: ExecutionStatus::Interrupted,
+                ..
+            } => {
+                if let Some((_, id)) = last.filter(|(run, _)| *run == execution) {
+                    old.insert(id);
+                }
+                last = Some((execution, &entry.id));
+            }
+            // What waited is asked again after each one.
+            ThreadItem::Question { answer: None, .. } | ThreadItem::Permission { .. } => {}
+            _ => last = None,
+        }
+    }
+    let live = |run: &ExecutionId| runs.iter().any(|r| r.execution == *run && r.live);
+    let still = last.filter(|(run, _)| !live(run)).map(|(_, id)| id);
+    (old, still)
+}
+
 /// The thread as the human reads it.
 pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Block> {
+    let (old, still) = cuts(thread, runs);
     thread
         .entries
         .iter()
+        .filter(|entry| !old.contains(entry.id.as_str()))
         .filter_map(|entry| {
             let id = entry.id.clone();
             let stamp = || stamp(entry.ts, now);
@@ -145,10 +197,13 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                         ExecutionStatus::Succeeded => ("ui.thread.event.succeeded", false),
                         ExecutionStatus::Cancelled => ("ui.thread.event.cancelled", false),
                         ExecutionStatus::Failed => ("ui.thread.event.failed", true),
-                        _ => ("ui.thread.event.interrupted", true),
+                        // Red while nobody took the work up again.
+                        _ => ("ui.thread.event.interrupted", still == Some(id.as_str())),
                     };
                     let mut text = trf(key, &[("time", stamp())]).to_string();
-                    if let Some(reason) = reason.as_ref().filter(|r| alert && !r.trim().is_empty())
+                    // The one of an interruption is for developers, in English.
+                    let failed = *status == ExecutionStatus::Failed;
+                    if let Some(reason) = reason.as_ref().filter(|r| failed && !r.trim().is_empty())
                     {
                         text = format!("{text} · {}", one_line(reason));
                     }
@@ -183,7 +238,7 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                     ..
                 } => Block::Human {
                     id,
-                    text: text.trim().to_owned(),
+                    text: human_words(text),
                     stamp: stamp(),
                     files: attachments.clone(),
                     execution: to.as_ref().map(|to| to.execution.clone()),
@@ -225,11 +280,12 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                 ThreadItem::Question {
                     prompt,
                     ask,
+                    missing,
                     answer: Some(answer),
                     ..
                 } => Block::Answered {
                     id,
-                    prompt: request_text(*ask, prompt),
+                    prompt: with_missing(request_text(*ask, prompt), missing),
                     answer: answer_text(&answer.answer),
                     by: answer.by.clone(),
                     source: answer.source.as_ref().map(|s| s.quote.trim().to_owned()),
@@ -245,11 +301,13 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                     ask,
                     prompt,
                     options,
+                    missing,
                     ..
                 } => Block::Ask {
                     id,
                     request: request.clone(),
-                    prompt: request_text(*ask, prompt),
+                    ask: Some(*ask),
+                    prompt: with_missing(request_text(*ask, prompt), missing),
                     options: options.clone(),
                     from: agent.as_ref().map(|agent| AgentRef {
                         execution: execution.clone(),
@@ -266,6 +324,7 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                 } => Block::Ask {
                     id,
                     request: request.clone(),
+                    ask: None,
                     prompt: trf(
                         "ui.chats.permission",
                         &[(
@@ -324,11 +383,11 @@ fn request_text(ask: HumanRequestKind, prompt: &str) -> String {
     }
 }
 
-fn answer_text(answer: &HumanAnswer) -> String {
+pub(super) fn answer_text(answer: &HumanAnswer) -> String {
     let with = |key: &str, more: &str| {
         let head = tr(key);
-        match more.trim() {
-            "" => head.to_string(),
+        match human_words(more) {
+            more if more.is_empty() => head,
             more => format!("{head} · {more}"),
         }
     };

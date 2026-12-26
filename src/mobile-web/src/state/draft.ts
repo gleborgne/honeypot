@@ -55,6 +55,11 @@ export function draft(scope: string): Store<Draft> {
   return store;
 }
 
+/** A draft of one sheet, forgotten with it: its photos and why one could not be added. */
+export function blank(): Store<Draft> {
+  return new Store<Draft>(EMPTY);
+}
+
 export function forgetDrafts(): void {
   drafts.clear();
 }

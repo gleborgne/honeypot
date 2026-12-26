@@ -1,0 +1,236 @@
+//! The groups of the Board, their rows and their order.
+
+use honeypot_core::TaskId;
+use jiff::Timestamp;
+
+use super::Scene;
+use super::row::row;
+use super::scene::over_at;
+use crate::viewmodel;
+use honeypot_client::board::BoardTask;
+use honeypot_client::{Decision, DecisionBody, Links, TaskCard};
+use honeypot_i18n::{tr, trf, trn};
+
+/// The groups, in display order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Group {
+    /// The task needs the human to go on.
+    YourTurn,
+    Moving,
+    /// Started or planned, but nothing works on it now.
+    Waiting,
+    /// Not started, and the proposals of the agents.
+    Later,
+    DoneToday,
+    /// Finished before today, or closed.
+    DoneEarlier,
+    /// Closed by the human (§8): put away, to reopen or to delete.
+    Closed,
+}
+
+impl Group {
+    /// In display order: the place of a group here is its place in the preferences of the app.
+    pub const ALL: [Self; 7] = [
+        Self::YourTurn,
+        Self::Moving,
+        Self::Waiting,
+        Self::Later,
+        Self::DoneToday,
+        Self::DoneEarlier,
+        Self::Closed,
+    ];
+
+    pub fn title_key(self) -> &'static str {
+        match self {
+            Self::YourTurn => "ui.board.group.your_turn",
+            Self::Moving => "ui.board.group.moving",
+            Self::Waiting => "ui.board.group.waiting",
+            Self::Later => "ui.board.group.later",
+            Self::DoneToday => "ui.board.group.done_today",
+            Self::DoneEarlier => "ui.board.group.done_earlier",
+            Self::Closed => "ui.board.group.closed",
+        }
+    }
+}
+
+/// How the sentence of a row reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Plain,
+    /// Something is wrong: a stuck or failed task.
+    Alert,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub task: BoardTask,
+    pub group: Group,
+    /// The request the human answers first. In [`Group::YourTurn`]; with [`Scene::board`] also
+    /// in [`Group::Moving`], when the agents go on meanwhile.
+    pub decision: Option<Decision>,
+    /// Requests waiting after `decision`. The screens show [`Row::others_to_decide`].
+    pub more: usize,
+    pub sentence: String,
+    pub tone: Tone,
+    /// Part done, 0 to 1.
+    pub done: f32,
+    /// The progress in words: `≈ 55 %`, "step 2 of 5", "not started".
+    pub progress: String,
+    /// Since when, at what time for a finished task, or how long ago a draft was written.
+    pub when: String,
+}
+
+impl Row {
+    /// All that is asked, as the page of the task counts it: the requests, and the questions only
+    /// a document asks.
+    pub fn to_decide(&self) -> usize {
+        usize::from(self.decision.is_some()) + self.others_to_decide()
+    }
+
+    /// The same without `decision`.
+    pub fn others_to_decide(&self) -> usize {
+        self.more + self.task.glance.questions.count as usize
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Board {
+    pub your_turn: Vec<Row>,
+    pub moving: Vec<Row>,
+    pub waiting: Vec<Row>,
+    pub later: Vec<Row>,
+    /// Tasks the agents propose, shown after `later`.
+    pub proposals: Vec<Decision>,
+    pub done_today: Vec<Row>,
+    pub done_earlier: Vec<Row>,
+    pub closed: Vec<Row>,
+}
+
+impl Board {
+    pub fn rows(&self, group: Group) -> &[Row] {
+        match group {
+            Group::YourTurn => &self.your_turn,
+            Group::Moving => &self.moving,
+            Group::Waiting => &self.waiting,
+            Group::Later => &self.later,
+            Group::DoneToday => &self.done_today,
+            Group::DoneEarlier => &self.done_earlier,
+            Group::Closed => &self.closed,
+        }
+    }
+
+    /// Tasks started and not finished.
+    pub fn open(&self) -> usize {
+        self.your_turn.len() + self.moving.len() + self.waiting.len()
+    }
+
+    pub fn find(&self, task: &TaskId) -> Option<&Row> {
+        Group::ALL
+            .into_iter()
+            .flat_map(|group| self.rows(group))
+            .find(|row| &row.task.id == task)
+    }
+
+    /// "13 tasks in progress, 3 wait for you".
+    pub fn title(&self) -> String {
+        let count = |key: &str, n: usize| trn(key, n).to_string();
+        match (self.open(), self.your_turn.len()) {
+            (0, _) => tr("ui.board.title.none"),
+            (open, 0) => count("ui.board.title.open", open),
+            (open, yours) => trf(
+                "ui.board.title.both",
+                &[
+                    ("open", count("ui.board.title.open", open)),
+                    ("yours", count("ui.board.title.yours", yours)),
+                ],
+            )
+            .to_string(),
+        }
+    }
+}
+
+/// Is the task linked to one of these projects or groups?
+fn is_linked(task: &BoardTask, only: &Links) -> bool {
+    task.projects.iter().any(|p| only.projects.contains(p))
+        || task.groups.iter().any(|g| only.groups.contains(g))
+}
+
+/// When a task is "your turn".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Turn {
+    /// As soon as it asks something.
+    Asked,
+    /// When nothing goes on without the human.
+    Held,
+}
+
+/// Everything the board shows, where a request always makes a task "your turn"; see
+/// [`Scene::board`] for the other rule. `only`: the tasks linked to one of these.
+pub fn board(
+    tasks: &[BoardTask],
+    cards: &[TaskCard],
+    inbox: &[Decision],
+    only: Option<&Links>,
+    now: Timestamp,
+) -> Board {
+    let scene = Scene {
+        tasks,
+        cards,
+        inbox,
+        now,
+    };
+    board_by(&scene, Turn::Asked, only)
+}
+
+pub(super) fn board_by(scene: &Scene<'_>, turn: Turn, only: Option<&Links>) -> Board {
+    let mut board = Board::default();
+    let day = viewmodel::local_day_start(scene.now);
+    for task in scene.tasks {
+        if only.is_some_and(|only| !is_linked(task, only)) {
+            continue;
+        }
+        let row = row(task, scene, turn, day);
+        match row.group {
+            Group::YourTurn => board.your_turn.push(row),
+            Group::Moving => board.moving.push(row),
+            Group::Waiting => board.waiting.push(row),
+            Group::Later => board.later.push(row),
+            Group::DoneToday => board.done_today.push(row),
+            Group::DoneEarlier => board.done_earlier.push(row),
+            Group::Closed => board.closed.push(row),
+        }
+    }
+    // Overdue first, then the longest wait, as the card says it.
+    board.your_turn.sort_by_key(|row| {
+        let since_change = viewmodel::seconds_since(row.task.updated_at, scene.now) / 60;
+        let (overdue, minutes) = row.decision.as_ref().map_or((false, since_change), |d| {
+            (d.overdue, u64::from(d.minutes_ago))
+        });
+        (!overdue, std::cmp::Reverse(minutes))
+    });
+    // The rows keep their place while the agents work: only a stuck task moves up.
+    board
+        .moving
+        .sort_by_key(|row| (row.tone == Tone::Plain, row.task.created_at));
+    board.waiting.sort_by_key(|row| row.task.created_at);
+    board.later.sort_by_key(|row| {
+        (
+            row.task.todo_rank.unwrap_or(usize::MAX),
+            row.task.created_at,
+        )
+    });
+    for rows in [&mut board.done_today, &mut board.done_earlier] {
+        rows.sort_by_key(|row| std::cmp::Reverse(over_at(&row.task)));
+    }
+    board
+        .closed
+        .sort_by_key(|row| std::cmp::Reverse(row.task.closed_at));
+    board.proposals = scene
+        .inbox
+        .iter()
+        .filter(|d| matches!(d.body, DecisionBody::TaskProposal { .. }))
+        .filter(|d| only.is_none_or(|only| only.projects.contains(&d.project)))
+        .cloned()
+        .collect();
+    board
+}

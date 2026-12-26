@@ -99,6 +99,20 @@ impl std::fmt::Debug for ExecutionHandle {
 }
 
 impl ExecutionHandle {
+    pub(super) fn new(
+        id: ExecutionId,
+        project: ProjectId,
+        ctx: Arc<ExecutionCtx>,
+        join: JoinHandle<ExecutionOutcome>,
+    ) -> Self {
+        Self {
+            id,
+            project,
+            ctx,
+            join,
+        }
+    }
+
     pub fn id(&self) -> &ExecutionId {
         &self.id
     }
@@ -130,6 +144,24 @@ impl ExecutionHandle {
             }
         };
         (outcome, self.ctx.journal.state())
+    }
+}
+
+impl ExecutionCtx {
+    /// The run, already in memory, begins. When its journal refuses it, it leaves the memory:
+    /// nobody drives it.
+    pub(super) fn begin(
+        &self,
+        mode: WorkMode,
+        repos: Vec<WorkspaceRepo>,
+    ) -> Result<(), EngineError> {
+        let begun = self
+            .append(ExecutionEvent::WorkspacePrepared { mode, repos })
+            .and_then(|()| self.set_status(ExecutionStatus::Running, None));
+        if begun.is_err() {
+            self.driver_left();
+        }
+        begun
     }
 }
 
@@ -223,27 +255,20 @@ impl Engine {
             folder,
         ));
         lock(&self.services.executions).insert(id.clone(), Arc::clone(&ctx));
-        ctx.append(ExecutionEvent::WorkspacePrepared {
-            mode: match mode {
-                WorkspaceMode::Worktree => WorkMode::Worktree,
-                WorkspaceMode::CurrentBranch => WorkMode::CurrentBranch,
-            },
-            repos: ctx
-                .workspace
-                .repos()
-                .iter()
-                .map(|r| WorkspaceRepo {
-                    name: r.name.clone(),
-                    branch: r.branch.clone().or_else(|| {
-                        Repo::open(&r.source)
-                            .ok()
-                            .and_then(|g| g.current_branch().ok().flatten())
-                    }),
-                    workdir: r.workdir.clone(),
-                })
-                .collect(),
-        })?;
-        ctx.set_status(ExecutionStatus::Running, None)?;
+        let mode = match mode {
+            WorkspaceMode::Worktree => WorkMode::Worktree,
+            WorkspaceMode::CurrentBranch => WorkMode::CurrentBranch,
+        };
+        let repos = ctx.workspace.repos().iter().map(|r| WorkspaceRepo {
+            name: r.name.clone(),
+            branch: r.branch.clone().or_else(|| {
+                Repo::open(&r.source)
+                    .ok()
+                    .and_then(|g| g.current_branch().ok().flatten())
+            }),
+            workdir: r.workdir.clone(),
+        });
+        ctx.begin(mode, repos.collect())?;
 
         let driver = Arc::clone(&ctx);
         let join = tokio::spawn(async move { super::flow::drive(driver).await });
@@ -357,7 +382,7 @@ impl Engine {
         }
         lock(&self.services.executions).insert(execution.clone(), Arc::clone(&ctx));
         if let Err(e) = ctx.set_status(ExecutionStatus::Running, None) {
-            lock(&self.services.executions).remove(execution);
+            ctx.driver_left();
             return Err(e);
         }
         ctx.watch_deadlines();

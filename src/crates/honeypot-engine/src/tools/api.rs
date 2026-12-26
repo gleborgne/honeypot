@@ -61,10 +61,16 @@ impl EngineTools {
             .map_err(|e| ToolError::new(ToolErrorCode::Internal, e.to_string()))
     }
 
-    /// The messages that wait for the caller, to join to the answer of the tool it called.
-    pub(crate) fn mail_to_attach(&self, caller: &Caller) -> Option<String> {
+    /// What waits for the caller, to join to the answer of the tool it called: the messages of
+    /// other agents, and the reminder HoneyPot holds for it.
+    pub(crate) fn to_attach(&self, caller: &Caller) -> Option<String> {
         let ctx = self.services.execution(&caller.execution)?;
-        ctx.mail_to_attach(&caller.agent)
+        let mail = ctx.mail_to_attach(&caller.agent);
+        let reminder = ctx.reminder_to_attach(&caller.agent);
+        match (mail, reminder) {
+            (Some(mail), Some(reminder)) => Some(format!("{mail}\n{reminder}")),
+            (mail, reminder) => mail.or(reminder),
+        }
     }
 
     /// Information about the calling agent (what its session token stands for).
@@ -127,6 +133,8 @@ impl EngineTools {
                 verdict,
                 points,
                 criteria: Vec::new(),
+                checked: Vec::new(),
+                remarks: Vec::new(),
             },
         )
         .await

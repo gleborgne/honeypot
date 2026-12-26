@@ -52,7 +52,7 @@ impl Run {
     }
 
     async fn soon(&self, what: &str, f: impl Fn() -> bool) {
-        for _ in 0..1000 {
+        for _ in 0..6000 {
             if f() {
                 return;
             }

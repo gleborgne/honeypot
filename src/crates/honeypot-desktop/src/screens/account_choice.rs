@@ -9,7 +9,7 @@ use honeypot_core::{AgentRef, ChatId, ExecutionId};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use super::machine_notice;
+use super::cut_notice;
 use super::pickers::{Menu, below, menu_box, menu_title};
 use super::thread::agent_controls::{above, choice, menu_button};
 use crate::app::{Route, Shell};
@@ -145,7 +145,7 @@ pub fn of_run(shell: &Shell, run: &ExecutionId, cx: &mut Context<Shell>) -> Opti
 
 fn of_runs(shell: &Shell, runs: Vec<&RunAgents>, cx: &mut Context<Shell>) -> Option<Div> {
     // What its accounts have left is not known, and nothing can be asked of it.
-    if machine_notice::open_is_silent(shell) {
+    if cut_notice::open_is_quiet(shell) {
         return None;
     }
     let (now, tz) = (Timestamp::now(), TimeZone::system());
@@ -160,7 +160,7 @@ fn of_runs(shell: &Shell, runs: Vec<&RunAgents>, cx: &mut Context<Shell>) -> Opt
 
 /// The same for one agent, over its message box.
 pub fn of_agent(shell: &Shell, agent: &AgentRef, cx: &mut Context<Shell>) -> Option<Div> {
-    if machine_notice::open_is_silent(shell) {
+    if cut_notice::open_is_quiet(shell) {
         return None;
     }
     let mut runs = shell.thread.runs.iter();

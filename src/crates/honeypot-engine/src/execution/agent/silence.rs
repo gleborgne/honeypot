@@ -6,6 +6,8 @@ use std::time::Duration;
 use honeypot_core::projection::tells_progress;
 use tokio::time::Instant;
 
+use crate::execution::ctx::Due;
+
 /// Actions without news before the first reminder.
 const ACTIONS: u32 = 15;
 /// Time without news before the first reminder…
@@ -23,17 +25,12 @@ const WAITS: [&str; 3] = ["ask_human", "wait_agent", "request_permission"];
 pub(super) struct Silence {
     actions: u32,
     since: Instant,
+    /// Its last news, or the last reminder.
+    sign: Instant,
     /// Reminders since the last news.
     asked: u32,
     /// The call that waits for somebody.
     waiting: Option<String>,
-}
-
-/// A reminder is due.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Due {
-    pub actions: u32,
-    pub minutes: u64,
 }
 
 impl Silence {
@@ -41,6 +38,7 @@ impl Silence {
         Self {
             actions: 0,
             since: now,
+            sign: now,
             asked: 0,
             waiting: None,
         }
@@ -59,6 +57,11 @@ impl Silence {
         if WAITS.iter().any(|wait| tool.ends_with(wait)) {
             self.waiting = Some(call.to_owned());
         }
+    }
+
+    /// A call of it waits for somebody else.
+    pub fn is_waiting(&self) -> bool {
+        self.waiting.is_some()
     }
 
     /// A call has its result: the agent reads what it is sent now before it goes on.
@@ -81,6 +84,17 @@ impl Silence {
         self.asked += 1;
         self.actions = 0;
         self.since = now;
+        self.sign = now;
+    }
+
+    /// When it last gave news, or was reminded.
+    pub fn last_sign(&self) -> Instant {
+        self.sign
+    }
+
+    /// Its calls since then.
+    pub fn actions(&self) -> u32 {
+        self.actions
     }
 }
 

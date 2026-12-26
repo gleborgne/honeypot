@@ -3,8 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
-use honeypot_git::{Change, Repo};
+use honeypot_git::{Change, GitError, Repo};
 use tempfile::TempDir;
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -113,4 +114,54 @@ fn a_checkpoint_kept_under_another_name_outlives_a_new_one() {
     let show = |rev: &str| git(&dir, &["show", &format!("{rev}:a.txt")]);
     assert_eq!(show(&kept), "1\n2\n3");
     assert_eq!(show(&again.reference), "changed");
+}
+
+#[test]
+fn a_content_that_was_written_is_held_and_another_is_not() {
+    let (_tmp, dir, repo) = lab();
+    fs::write(dir.join("a.txt"), "changed").expect("write");
+    let tree = repo.working_tree_id().expect("tree");
+    assert!(repo.holds_tree(&tree).expect("asked"));
+    assert!(!repo.holds_tree(&"1".repeat(40)).expect("asked"));
+}
+
+#[test]
+fn a_command_that_takes_too_long_is_given_up() {
+    let (_tmp, _dir, repo) = lab();
+    let repo = repo.within(Duration::ZERO);
+    let given_up = repo.working_tree_id();
+    assert!(
+        matches!(given_up, Err(GitError::TimedOut(_))),
+        "{given_up:?}"
+    );
+    let repo = repo.within(Duration::from_secs(120));
+    repo.working_tree_id().expect("tree");
+}
+
+#[test]
+fn snapshots_are_compared_renamed_and_forgotten_one_by_one() {
+    let (_tmp, dir, repo) = lab();
+    let one = repo.create_checkpoint("e", "one").expect("checkpoint");
+    fs::write(dir.join("a.txt"), "1\ntwo\n3\n").expect("write");
+    fs::write(dir.join("b[1].txt"), "new\n").expect("write");
+    let two = repo.create_checkpoint("e", "two").expect("checkpoint");
+    let (from, to) = (&one.reference, &two.reference);
+    let all = repo.diff_between(from, to, &[]).expect("diff");
+    assert!(all.contains("+two") && all.contains("b/b[1].txt"));
+    // A path is a path, not a pattern.
+    let only = ["b[1].txt".to_owned()];
+    let part = repo.diff_between(from, to, &only).expect("diff");
+    assert!(part.contains("+new") && !part.contains("+two"));
+    assert!(repo.diff_between("--output=x", to, &[]).is_err());
+
+    let kept = repo.keep_revision("e", from, "kept").expect("keep");
+    let gone = repo.forget_checkpoints("e", |name| name == "one");
+    assert_eq!(gone.expect("forget"), 1);
+    assert!(repo.resolve(from).expect("resolve").is_none());
+    let same = repo.diff_between(&kept, to, &[]).expect("diff");
+    assert!(same.contains("+two"));
+    assert!(repo.keep_revision("e", from, "again").is_err());
+    // They go with the others.
+    repo.delete_checkpoints("e").expect("delete");
+    assert!(repo.resolve(&kept).expect("resolve").is_none());
 }

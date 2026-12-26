@@ -30,7 +30,8 @@ use honeypot_store::{DataLayout, TaskLayout};
 use tempfile::TempDir;
 use tokio::sync::broadcast;
 
-pub const TIMEOUT: Duration = Duration::from_secs(30);
+/// Only there to catch a hang: starting Git alone takes 0.4 s on some Windows machines, and a loaded one is slower still.
+pub const TIMEOUT: Duration = Duration::from_secs(90);
 
 // ---------------------------------------------------------------------------
 // Router harness
@@ -333,6 +334,13 @@ impl Fixture {
                 .with_git_host(git_host);
             Engine::new(config)
         })
+    }
+
+    /// Another service opens the same folder.
+    pub fn engine_again(&self) -> Engine {
+        let mut harnesses = HarnessRegistry::new();
+        harnesses.register_bridged(HarnessKind::Fake, Arc::new(self.router.clone()));
+        Engine::new(EngineConfig::new(self.layout.clone(), harnesses))
     }
 
     /// Same configuration root, with the engine built by `build` (harnesses,

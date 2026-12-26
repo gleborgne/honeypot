@@ -290,6 +290,11 @@ impl TerminalScreen {
         screen
     }
 
+    /// The text the human selected.
+    pub(super) fn selected(&self) -> Option<String> {
+        self.session.as_ref()?.selected()
+    }
+
     fn copy(&self, cx: &mut Context<Self>) -> bool {
         let Some(session) = &self.session else {
             return false;

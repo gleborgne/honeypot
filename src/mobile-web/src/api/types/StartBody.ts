@@ -17,4 +17,12 @@ project: string | null,
 /**
  * The human said yes to `RunnerChoice::confirm`.
  */
-confirmed: boolean, };
+confirmed: boolean, 
+/**
+ * The points that leave with the launch.
+ */
+points: number[], 
+/**
+ * Like [`NewTaskBody::agent_review`].
+ */
+agent_review: boolean | null, };

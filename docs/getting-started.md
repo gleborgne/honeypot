@@ -76,3 +76,13 @@ Claude Code or Codex. Ubuntu 22.04 ships an older Git.
    workflow without pushing the branch.
 
 See [Workflows](workflows.md) to change what happens before and after review.
+
+## Day to day
+
+- The band over **Your turn** says what is new since your last visit. **Cards** or **List** shows
+  the Board with cards or with one line per task.
+- Note what you want changed in the **Points** tab of a task, then send the points to the agents
+  or keep them for your review.
+- To note a point or a task from any program, choose a key on the **Shortcuts** page. Windows and
+  macOS only; HoneyPot must be running, in the tray or in a window.
+- On a finished task, **Copy as a pull request description** writes the text for you to paste.

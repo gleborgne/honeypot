@@ -64,6 +64,54 @@ before the service stopped is handled again at the next start.
 - Messages between agents, requests, answers, late and lost ones and wake-ups counted per run:
   `honeypot task show`.
 
+**A review by an agent and a model per role** (`SPEC.md` §8 and §4) came later and use the same parts:
+
+- The run of a reviewer is a run of the engine with one agent, but the task does not list it: its
+  journal follows it with `agent_review` events (started, then done, failed or stopped, then what the
+  human decided of each remark). So it never counts as work, a batch or progress.
+- Its toolset is the reading tools and `submit_verdict`, which has `remarks` only there. Tools that change
+  the task are left out of the list **and** refused when called.
+- The engine asks again once, when the verdict is missing or cannot be read, then ends the run.
+- `role_choice(role)` gives the model of a role and why it fell back. The review, the teams and the small jobs
+  of the concierge use it. A profile whose tools are limited stays on its own harness.
+
+**Configuration.** None of this adds a key to a recipe or to an agent file
+(`honeypot-config/src/model.rs` is unchanged by it):
+
+| What | Where it is set |
+|---|---|
+| Instructions and model of the reviewer | `agents/reviewer.yaml` (root folder or project), optional. Its permissions, MCP servers, user settings and `fallback` are replaced: it only reads (`honeypot-config/src/review_run.rs`). Without the file, HoneyPot has its own reviewer. |
+| Model of a role | `settings.json` of the data folder, `roles: {chief, developer, reviewer, small_jobs}`, each `{harness, model?, effort?}`; absent or `null`: like the agent. Written by `PUT /roles/{role}` only. `acp` suits no role; `small_jobs` needs a harness that can run the concierge. |
+| Review asked at launch | `agent_review` in the launch or the plan; the projects that last asked for it are kept in `settings.json`. |
+| A team | `waits_for` and `files` on the items of a `plan` document. The agents of a team are `seats` of the frozen configuration of the run, never written in a recipe. |
+
+The reviewer chosen is: the model asked for in the request, else the role, else the agent file, else
+HoneyPot's own reviewer on the harness that did the work
+(`honeypot-service/src/api/agent_review/choice.rs`).
+
+**E. A team from a plan** (added after the phases).
+
+- The items of a plan may say `waits_for` (ids) and `files` (paths or globs). `honeypot-core/src/team_plan.rs`
+  groups them: items linked by `waits_for`, or that aim at the same file, are one part. From 2 parts that remain,
+  each with its files, HoneyPot offers a team, once per version of the plan. Nothing starts without the human's yes.
+- The run is the usual recipe of one agent, with its working step replaced by a supervised one whose **seats** are
+  known: the supervisor, then one agent per part with its items, its own worktree and its model. HoneyPot
+  creates these agents itself. Limits of number and depth, slots and merging are the usual ones.
+- `submit_result` of a child takes `done`, `left` and `risks`, 3 lines each at most. HoneyPot adds the files it
+  wrote and the tests it saw. The parent reads that; `read_result` still gives the full report.
+- **An agent of the plan fails**: the others go on and the human chooses: start it again, leave its work to the
+  supervisor, or go on without it (its items are dropped, with that reason). **The supervisor fails**: start it
+  again, with the facts so far, or go on without it. HoneyPot then merges the work itself.
+- **Same file in two copies**: each agent is told once, with its mail, and the journal keeps it.
+- **Merge that Git cannot do**: the supervisor is first asked to unite the file by hand. At its second failure, or
+  at once with `ask_human: true` in `integrate_worktree`, the human compares both versions file by
+  file and keeps one or says what to keep. Without a supervisor, they can also unite the file themselves.
+- **Mail without a tool call**: an agent that only uses the tools of its harness gets its mail as a message in
+  its running turn, like a reminder, when its harness allows it.
+
+Tests: honeypot-core `team_plan/tests.rs`, `team_view/tests.rs`; honeypot-engine `tests/it/planned_team.rs`;
+honeypot-service `tests/it/team.rs`; honeypot-git `tests/versions.rs`.
+
 ### Differences with the design
 
 - Every child is needed by default (6.1), whether or not it has a declared deliverable.
@@ -71,8 +119,8 @@ before the service stopped is handled again at the next start.
 - Human messages, results of children and agent mail keep their own queues (5.1). They share the idea
   of an outcome, not one module.
 - The daily limit of the concierge counts wake-ups, not tokens (8.2). The use of tokens is shown only.
-- Overlapping edits are not told to the agents themselves while they work. An agent is warned when it
-  is created in a worktree where others write.
+- Overlapping edits are told once to each agent, with its mail. An agent is also warned when it is created in
+  a worktree where others write.
 
 ### Known limits
 
@@ -82,7 +130,10 @@ before the service stopped is handled again at the next start.
 - The adapters of the known harnesses give their tools the same names. The generic ACP adapter does not:
   its unknown tools show as unclassified actions.
 - An agent in the middle of a turn receives mail when it calls a HoneyPot tool or when its turn ends. An
-  agent that only uses the tools of its harness gets it late.
+  agent that only uses the tools of its harness gets it a little later, as a message in its turn, and only at the
+  end of its turn when its harness takes no message meanwhile.
+- When a team starts, the planning run ends at its gate: the later steps of its recipe are not kept, nor is work
+  it left on its branch. The plan itself says nothing certain of independence: two parts can still meet in a file.
 - An answer is journaled as received when the tool returns it. If the connection of the agent breaks at
   that very moment, HoneyPot does not know that the agent never saw it. In the same way, a message
   written to the task can reach an agent twice after a crash of the service.
@@ -145,7 +196,8 @@ An extra supervisor turn that prevents three agents following an invalid plan is
 A concierge explanation that saves the person a transcript investigation is useful.
 Repeated reminders that produce no new information are waste. The one reminder during the work, to an
 agent that does not say where it is (SPEC, "No silent work"), stays in its turn and waits twice as
-long each time it is ignored.
+long each time it is ignored. Nobody gets it whose work advanced through the agents below it, and it
+first waits a moment to end the answer of a HoneyPot tool instead of being a message.
 
 ### Six principles
 
@@ -426,8 +478,14 @@ scope initially; widening it to all single-agent questions requires an explicit 
 | Ordinary child completion | Notify its parent according to supervision policy; update the task card. |
 | Human asks for an explanation | Wake the task concierge when enabled; provide fresh state, not a worker interrogation by default. |
 | Agent asks the human | Existing bounded source triage, with immediate human visibility. |
+| Agent publishes a document with questions | Show them to the human; no concierge call. |
+| Human answers a question of a document | Message to its author at its next turn, else kept until an agent takes it; no concierge call. |
+| Human asks about a passage | Message to its author with the passage; no concierge call. |
+| Human keeps a private note | Nobody is woken or told, and no context ever holds it. |
 | New actionable stall occurrence | Show a factual alert immediately; an enabled concierge may add one explanation. |
 | Material change to an unresolved blocker | May justify a new explanation; do not repeatedly explain unchanged evidence. |
+| A batch of work is over and changed something | Write its facts in the logbook at once; an enabled concierge adds one short note in the background, even with a single agent. A lost note is not retried: the human can ask for it. |
+| Human asks for a small text (since the last visit, two versions, points, pull request) | One small job: no tool, 60 s, answer checked, kept in memory. Otherwise a stated reason, never a wait. |
 | Global digest or cross-task question | One global analysis over task cards; do not wake task concierges to prepare it. |
 
 Group non-urgent concierge events over 30 seconds; human messages start promptly. Questions

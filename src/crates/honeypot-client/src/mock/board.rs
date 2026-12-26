@@ -13,19 +13,25 @@ use crate::board::*;
 use crate::*;
 
 mod agents;
+mod cases;
 mod client;
 mod conversations;
 mod documents;
+pub(super) mod glance;
+mod many;
 mod points;
 mod pulse;
+mod results;
 mod tasks;
 mod thread;
 
-pub(super) use agents::{LOT_4, LOT_5, LOT_6, sessions};
+pub(super) use agents::{LOT_4, LOT_5, LOT_6, sessions, sessions_of};
 use agents::{big_agents, runs_of};
 pub(super) use conversations::sample_agent_chats;
 use documents::{count, outcome, sample_documents, sample_notes};
-pub(super) use points::sample_points;
+pub use points::MockGuide;
+pub(super) use points::{Points, sample_points};
+use results::{document_mut, known};
 use tasks::{board_task, runs};
 use thread::{asking_agent, sample_thread, thread};
 
@@ -38,6 +44,7 @@ pub const GROUP_TASK: &str = "t-certificats";
 /// The parts of the demo tasks the cards do not hold.
 pub(super) struct Demo {
     documents: Vec<DocumentDetail>,
+    results: results::Results,
     /// Entries of the threads, besides the ones read from the cards and the decisions.
     threads: Vec<(TaskId, ThreadEntry)>,
     /// Links changed in the demo, or tasks linked to several projects.
@@ -47,8 +54,10 @@ pub(super) struct Demo {
 
 impl Demo {
     pub(super) fn new() -> Self {
+        let mut documents = sample_documents();
         Self {
-            documents: sample_documents(),
+            results: results::Results::new(&mut documents),
+            documents,
             threads: sample_thread(),
             links: BTreeMap::from([
                 (
@@ -103,6 +112,7 @@ impl Demo {
                 ask: HumanRequestKind::AskHuman,
                 prompt: text.clone(),
                 options: options.clone(),
+                missing: Vec::new(),
                 answer: Some(QuestionAnswer {
                     answer: HumanAnswer::Reply { text: reply },
                     by: Actor::Human,
@@ -112,6 +122,13 @@ impl Demo {
                 withdrawn: false,
             },
         );
+    }
+}
+
+impl Demo {
+    /// A document of another task than [`BIG_TASK`].
+    pub(super) fn add_document(&mut self, task: TaskId, document: DocumentDetail) {
+        self.results.documents.push((task, document));
     }
 }
 
@@ -130,7 +147,6 @@ fn big_exec() -> ExecutionId {
 /// Minutes of the mockup's yesterday.
 const YESTERDAY: i64 = 22 * 60;
 
-#[cfg(test)]
 use super::MockClient;
 #[cfg(test)]
 use honeypot_core::ItemStatus;

@@ -4,6 +4,7 @@ use gpui_kit::*;
 
 use super::ReviewState;
 use super::comments::place_label;
+use super::guided;
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -125,7 +126,8 @@ pub(super) fn previous_list(
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(place_text(&comment.anchor))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let split = guided::whole(this, split, window);
                     this.review.go_to_previous(ix, split, cx);
                     cx.notify();
                 }));

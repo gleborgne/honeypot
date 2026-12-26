@@ -16,12 +16,19 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::agent_review;
+use honeypot_view::team::versions_asked;
 use honeypot_view::viewmodel::{self, Always, Choice, DecisionKind};
 
+mod hiding;
 mod permission;
+mod reply;
 pub mod sending;
 mod stuck;
+mod versions;
 
+pub use hiding::{hide_alert, show_again};
+pub use reply::{send_reply, toggle_reply};
 pub use stuck::alerts_card;
 
 #[derive(Default)]
@@ -32,11 +39,25 @@ pub struct DecisionsState {
     unfolded: HashSet<String>,
     /// The folder picked for "Always", by request. None: only the file asked.
     folders: HashMap<String, String>,
+    /// The questions whose field for another answer is open.
+    replying: HashMap<String, Subscription>,
+    hiding: hiding::Hiding,
     /// The answers given and what became of them, by request (or by task, for a stopped run).
     sent: HashMap<String, sending::Sent>,
 }
 
 impl DecisionsState {
+    /// Another language: the replies keep their words and take its hint. The empty ones are made
+    /// again when they show, each with its own.
+    pub fn say_hints(&mut self, window: &mut Window, cx: &mut App) {
+        (self.replies).retain(|_, field| !field.read(cx).value().is_empty());
+        self.replying.retain(|id, _| self.replies.contains_key(id));
+        for field in self.replies.values() {
+            let hint = tr("ui.inbox.reply.placeholder");
+            field.update(cx, |field, cx| field.set_placeholder(hint, window, cx));
+        }
+    }
+
     pub fn forget_sent(&mut self, id: &str) {
         self.sent.remove(id);
     }
@@ -122,6 +143,13 @@ pub fn run_choice(
     cx: &mut Context<Shell>,
 ) {
     let id = &decision.id;
+    let opens = matches!(choice, Choice::OpenReview);
+    if !opens && shell.store.last_known().is_some() && shell.store.asker(id).is_none() {
+        // Nobody would take the answer, and none is kept for later.
+        shell.store.error = Some(super::cut_notice::refused().to_string().into());
+        cx.notify();
+        return;
+    }
     let reply = match choice {
         Choice::AllowOnce => Answer::Allow(PermissionScope::Once),
         Choice::AllowProject => allow_always(shell, id, PermissionScope::Project),
@@ -268,7 +296,21 @@ pub fn decision_card(
             },
             &[("age", viewmodel::format_age(decision.minutes_ago))],
         ))));
-    let body = match &decision.body {
+    let body = decision_body(shell, decision, window, cx);
+    card().gap_3().p_4().child(head).child(body)
+}
+
+/// What is asked and its answers, without the title of the card.
+pub fn decision_body(
+    shell: &mut Shell,
+    decision: &Decision,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Div {
+    if let Some(asked) = versions_asked(decision) {
+        return versions::body(shell, decision, asked, cx);
+    }
+    match &decision.body {
         DecisionBody::Permission {
             agent,
             command,
@@ -382,12 +424,13 @@ pub fn decision_card(
             .flex()
             .flex_col()
             .gap_2()
-            .children(review_notice(decision))
+            .children(review_notice(shell, decision))
             .child(selectable(
                 format!("diff-summary-{}", decision.id),
                 summary.clone(),
             ))
-            .child(muted(trn("ui.inbox.diff.files", files)))
+            // The service does not count them for a decision: 0 is "not known".
+            .children((*files > 0).then(|| muted(trn("ui.inbox.diff.files", *files))))
             .child(choice_row(shell, decision, None, cx)),
         DecisionBody::StepFailure { agent, error } => {
             // No empty line above the error when the agent is unknown.
@@ -422,9 +465,7 @@ pub fn decision_card(
             agent,
             details,
         } => stuck::body(decision, *rule, agent.as_deref(), details, cx),
-    };
-
-    card().gap_3().p_4().child(head).child(body)
+    }
 }
 
 /// The first line of a card: what it is, then where in small.
@@ -492,9 +533,9 @@ fn ends_run(decision: &Decision) -> bool {
 }
 
 /// What the reviewer agent found, or that no agent reviewed; nothing after an approval.
-pub fn review_notice(decision: &Decision) -> Option<Div> {
+pub fn review_notice(shell: &Shell, decision: &Decision) -> Option<Div> {
     let rule = viewmodel::quick_review_of(&decision.body)?;
-    let notice = rule.notice()?;
+    let notice = agent_review::notice(shell.store.board_task(&decision.task), decision)?;
     Some(if rule.is_blocked() {
         div()
             .flex()
@@ -667,6 +708,7 @@ mod tests {
             project_name: String::new(),
             step: "s1".into(),
             minutes_ago: 3,
+            asked_at: None,
             body,
             overdue: false,
             concierge_until: None,

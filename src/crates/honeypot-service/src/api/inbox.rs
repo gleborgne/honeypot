@@ -11,12 +11,13 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use std::sync::Arc;
 use std::time::Duration;
 
 use honeypot_core::answered::DeviceRef;
 use honeypot_core::projection::{ExecutionState, PendingKind, PendingRequest};
-use honeypot_core::stall::{StallDetails, StallRule, is_overdue, stall_alerts};
+use honeypot_core::stall::{StallDetails, StallRule, dismissal, is_overdue, standing_alerts};
 use honeypot_core::{
     ExecutionId, HumanAnswer, HumanRequestKind, PermissionDecision, ProjectId, RequestId, StepId,
     TaskEvent, TaskId,
@@ -27,8 +28,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::review::Words;
+use super::review::decision::{self, Decided};
 use super::runs::{OriginView, is_last_step};
-use super::{ApiJson, answered, execution_id, verdict};
+use super::{ApiJson, answered, documents, execution_id, verdict};
 use crate::AppState;
 use crate::core::{Core, Frame, NewTask, StoredProposal};
 use crate::error::{ApiError, ApiResult};
@@ -43,6 +45,9 @@ pub struct PendingView {
     prompt: Option<String>,
     /// Answers the agent suggests (`ask_human`).
     options: Vec<String>,
+    /// The files a gate shows that nobody wrote.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    missing: Vec<String>,
     /// The agent that asks; `null` when the run itself asks (gate, failure).
     agent: Option<String>,
     tool: Option<String>,
@@ -85,14 +90,17 @@ pub fn pending_views(state: &ExecutionState, artifacts: &std::path::Path) -> Vec
         .iter()
         .map(|(request, p)| {
             let mut suggested = Vec::new();
+            let mut not_written = Vec::new();
             let (kind, prompt, agent, tool, input) = match &p.kind {
                 PendingKind::Human {
                     kind,
                     prompt,
                     agent,
                     options,
+                    missing,
                 } => {
                     suggested.clone_from(options);
+                    not_written.clone_from(missing);
                     (snake(kind), Some(prompt.clone()), agent.clone(), None, None)
                 }
                 PendingKind::Permission { agent, tool, input } => (
@@ -114,6 +122,7 @@ pub fn pending_views(state: &ExecutionState, artifacts: &std::path::Path) -> Vec
                 kind,
                 prompt,
                 options: suggested,
+                missing: not_written,
                 agent,
                 tool,
                 input,
@@ -182,22 +191,17 @@ pub fn alert_items(core: &Core) -> Vec<AlertItem> {
         let (Some(exec), Some(st)) = (core.exec_ref(&id), core.engine.state(&id)) else {
             continue;
         };
-        let alerts = stall_alerts(&id, &st, now, &thresholds);
+        let project = core.project_board(&exec.project).ok();
+        let dismissed = project.as_ref().and_then(|p| p.dismissed_alerts.get(&id));
+        let alerts = standing_alerts(&id, &st, now, &thresholds, dismissed);
         if alerts.is_empty() {
             continue;
         }
-        let project = core.project_board(&exec.project).ok();
         let task_title = project
             .as_ref()
             .and_then(|p| p.tasks.get(&exec.task).map(|t| t.title.clone()));
         let origin = origin_of(core, &exec.task, &id);
         for alert in alerts {
-            if project
-                .as_ref()
-                .is_some_and(|p| p.alert_dismissed(&id, &alert.id))
-            {
-                continue;
-            }
             out.push(AlertItem {
                 id: alert.id,
                 rule: alert.rule,
@@ -320,11 +324,19 @@ pub async fn dismiss_alert(
         .into_iter()
         .find(|a| a.id == alert)
         .ok_or_else(|| ApiError::not_found("unknown_alert", format!("no alert {alert}")))?;
+    let alert = match core.stall_settings().thresholds() {
+        Some(thresholds) => core
+            .read_exec(&found.execution, |state| {
+                dismissal(&found.execution, state, &thresholds, &found.id)
+            })
+            .unwrap_or(found.id),
+        None => found.id,
+    };
     core.append_task(
         &found.task,
         TaskEvent::StallAlertDismissed {
             execution: found.execution,
-            alert: found.id,
+            alert,
         },
     )?;
     Ok(StatusCode::NO_CONTENT)
@@ -402,7 +414,7 @@ async fn answer_apart(
     execution: ExecutionId,
     request: &RequestId,
     body: AnswerBody,
-) -> ApiResult<()> {
+) -> ApiResult<Decided> {
     let (core, request) = (Arc::clone(core), request.clone());
     tokio::task::spawn_blocking(move || answer_in(&core, &execution, &request, body))
         .await
@@ -414,7 +426,7 @@ fn answer_in(
     execution: &ExecutionId,
     request: &RequestId,
     body: AnswerBody,
-) -> ApiResult<()> {
+) -> ApiResult<Decided> {
     let state = core.engine.state(execution).ok_or_else(|| {
         ApiError::conflict(
             "not_running",
@@ -426,6 +438,29 @@ fn answer_in(
     })?;
     match (&pending.kind, body) {
         (
+            PendingKind::Human {
+                kind: HumanRequestKind::Review,
+                ..
+            },
+            AnswerBody::Human {
+                answer,
+                words,
+                device,
+            },
+        ) => {
+            return decision::answer(core, execution, request, answer, words, device);
+        }
+        (
+            PendingKind::Human { .. },
+            AnswerBody::Human {
+                answer: HumanAnswer::Reply { text },
+                words,
+                device,
+            },
+        ) => {
+            documents::reply(core, execution, request, text, words.plain(), device)?;
+        }
+        (
             PendingKind::Human { .. },
             AnswerBody::Human {
                 answer,
@@ -434,7 +469,7 @@ fn answer_in(
             },
         ) => {
             core.engine
-                .answer_gate_from(execution, request, answer, words.into(), device)?;
+                .answer_gate_from(execution, request, answer, words.plain(), device)?;
         }
         (
             PendingKind::Permission { .. },
@@ -455,18 +490,27 @@ fn answer_in(
             ));
         }
     }
-    Ok(())
+    Ok(Decided::default())
 }
 
+/// `POST /executions/{e}/requests/{r}/answer`: 204, or 200 with what became of the points of the
+/// task when an approval did something of them.
 pub async fn answer_in_execution(
     State(state): State<AppState>,
     Path((execution, request)): Path<(String, String)>,
     ApiJson(body): ApiJson<AnswerBody>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let request = RequestId::from(request);
     match answer_apart(&state.core, execution_id(execution), &request, body).await {
-        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Ok(decided) => Ok(answered_with(decided)),
         Err(refusal) => Err(answered::or_answered(&state.core, &request, refusal).await),
+    }
+}
+
+fn answered_with(decided: Decided) -> Response {
+    match decided.is_empty() {
+        true => StatusCode::NO_CONTENT.into_response(),
+        false => Json(decided).into_response(),
     }
 }
 
@@ -475,7 +519,7 @@ pub async fn answer(
     State(state): State<AppState>,
     Path(request): Path<String>,
     ApiJson(body): ApiJson<AnswerBody>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let core = &state.core;
     let request = RequestId::from(request);
     let execution = core.engine.open_executions().into_iter().find(|id| {
@@ -491,7 +535,7 @@ pub async fn answer(
         )),
     };
     match done {
-        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Ok(decided) => Ok(answered_with(decided)),
         Err(refusal) => Err(answered::or_answered(core, &request, refusal).await),
     }
 }

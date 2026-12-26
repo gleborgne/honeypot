@@ -1,7 +1,7 @@
 //! The code behind a review (spec §8 "Reviewing the result"): what was changed by hand while it
 //! waits, and what changed since the last review.
 
-use honeypot_core::{ExecutionId, RepoEdits, RequestId, ReviewNote};
+use honeypot_core::{ExecutionId, RepoEdits, RequestId, ReviewNote, TaskId};
 use jiff::Timestamp;
 use reqwest::Method;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::api;
 use crate::cache::CachedClient;
 use crate::http::{HttpClient, segment};
-use crate::{ClientError, ClientResult, DiffData};
+use crate::{ClientError, ClientResult, DiffData, ReviewView};
 
 /// `GET /executions/{e}/review`.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -30,6 +30,13 @@ pub struct ReviewCode {
     /// A service that does not send it: what [`Self::puts_aside`] says of `hand_edits`.
     pub leaves_code: Vec<RepoEdits>,
     pub last_review: Option<LastReview>,
+}
+
+impl ReviewCode {
+    /// Whether the two were read on the same state of the code, for the same request.
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.revision == other.revision && self.request == other.request
+    }
 }
 
 /// The last time the human answered a review of this run.
@@ -115,6 +122,14 @@ pub trait ReviewClient {
         let _ = execution;
         Err(ClientError::NotFound("review".into()))
     }
+
+    /// The review with its code and its changes read together, now: never what was read before.
+    /// Fails when one of them cannot be read, or when the code moves all the while: the revision
+    /// it gives is always the one of the changes it gives.
+    fn review_now(&self, task: &TaskId) -> ClientResult<ReviewView> {
+        let _ = task;
+        Err(ClientError::NotFound("review".into()))
+    }
 }
 
 impl ReviewClient for HttpClient {
@@ -123,11 +138,19 @@ impl ReviewClient for HttpClient {
         let text = self.send(Method::GET, &path, None)?;
         read(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
     }
+
+    fn review_now(&self, task: &TaskId) -> ClientResult<ReviewView> {
+        self.review_as_one(task)
+    }
 }
 
 impl ReviewClient for CachedClient {
     fn review_code(&self, execution: &ExecutionId) -> ClientResult<ReviewCode> {
         self.inner().review_code(execution)
+    }
+
+    fn review_now(&self, task: &TaskId) -> ClientResult<ReviewView> {
+        self.read_review_now(task)
     }
 }
 

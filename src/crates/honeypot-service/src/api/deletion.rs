@@ -138,6 +138,7 @@ async fn delete(
     let _gate = runtime.gate.lock().await;
     check(&preview_of(core, task).await?, confirm)?;
 
+    super::agent_review::stop_running(core, task).await?;
     let ids = executions(core, task)?;
     let live = core.engine.open_executions();
     let mut stopped = false;

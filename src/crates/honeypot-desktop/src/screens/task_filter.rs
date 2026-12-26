@@ -7,7 +7,6 @@ use std::collections::HashMap;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
-use jiff::Timestamp;
 
 use crate::app::Shell;
 use crate::prefs;
@@ -16,7 +15,7 @@ use honeypot_client::Links;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme;
-use honeypot_view::board::{Board, Group};
+use honeypot_view::board::{Board, Group, Scene};
 use honeypot_view::task_filter::{count, narrow, only_later, words};
 
 pub struct TaskFilter {
@@ -70,6 +69,10 @@ impl TaskFilter {
         self.input.read(cx).focus_handle(cx).is_focused(window)
     }
 
+    pub fn take_keyboard(&self, window: &mut Window, cx: &mut App) {
+        self.input.read(cx).focus_handle(cx).focus(window, cx);
+    }
+
     pub fn write(&mut self, query: &str, window: &mut Window, cx: &mut Context<Shell>) {
         self.query = query.to_owned();
         self.folds.clear();
@@ -78,15 +81,21 @@ impl TaskFilter {
     }
 }
 
+/// What the words of the tasks are made from, now.
+pub fn scene(shell: &Shell) -> Scene<'_> {
+    shell.store.scene()
+}
+
+/// The tasks beside an open one, narrowed like the ones of [`filtered`]. "Your turn" holds only
+/// those where nothing goes on without the human.
+pub fn beside(shell: &Shell) -> Board {
+    let board = scene(shell).board(shell.only().as_ref());
+    narrow(machine_filter::keep(shell, board), &shell.filter.query)
+}
+
 /// The tasks linked to `only`, in their groups; `None`: every task.
 pub fn board_of(shell: &Shell, only: Option<&Links>) -> Board {
-    honeypot_view::board::board(
-        &shell.store.board,
-        &shell.store.tasks,
-        &shell.store.inbox,
-        only,
-        Timestamp::now(),
-    )
+    shell.store.scene().board(only)
 }
 
 /// The tasks of the chosen project or group and of the chosen machine, whatever is typed.

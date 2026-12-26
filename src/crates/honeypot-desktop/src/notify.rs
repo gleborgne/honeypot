@@ -366,6 +366,7 @@ mod tests {
             project_name: String::new(),
             step: "s1".into(),
             minutes_ago: 0,
+            asked_at: None,
             body,
             overdue: false,
             concierge_until: None,

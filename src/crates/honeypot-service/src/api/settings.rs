@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::State;
+use honeypot_core::ProjectId;
 use honeypot_core::mobile::MobileChange;
+use honeypot_core::roles::{RoleModel, TeamRole};
 use honeypot_engine::scheduler::QuotaKey;
 use honeypot_harness::doctor::{self, HarnessHealth};
 use honeypot_store::{MachineSettings, SettingsError, parse_quota_key};
@@ -109,8 +111,32 @@ pub fn change_mobile(core: &Core, change: MobileChange) -> ApiResult<()> {
     settings.save(&core.layout).map_err(settings_error)
 }
 
+/// What a role runs on, `None` for "like the agent": only `PUT /roles/{role}` does.
+pub fn change_role(core: &Core, role: TeamRole, model: Option<RoleModel>) -> ApiResult<()> {
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = MachineSettings::load(&core.layout).map_err(settings_error)?;
+    settings.roles.set(role, model);
+    settings.validate().map_err(settings_error)?;
+    settings.save(&core.layout).map_err(settings_error)
+}
+
+/// Whether the launches of `project` ask for a review: the last answer of the human.
+pub fn remember_review(core: &Core, project: &ProjectId, on: bool) -> ApiResult<()> {
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = MachineSettings::load(&core.layout).map_err(settings_error)?;
+    let changed = match on {
+        true => settings.agent_review.insert(project.clone()),
+        false => settings.agent_review.remove(project),
+    };
+    if !changed {
+        return Ok(());
+    }
+    settings.save(&core.layout).map_err(settings_error)
+}
+
 /// Replaces the settings, but `mobile`: an app that shows older ones must not open a door the
-/// human closed. The root folder must be an existing folder.
+/// human closed. The roles and the reviews at launch stay too: they have their own routes, and
+/// an older app does not know them. The root folder must be an existing folder.
 pub async fn put(
     State(state): State<AppState>,
     ApiJson(mut settings): ApiJson<MachineSettings>,
@@ -127,9 +153,10 @@ pub async fn put(
     {
         let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
         // A file that cannot be read may still hold the doors of the phones: it is not replaced.
-        settings.mobile = MachineSettings::load(&state.core.layout)
-            .map_err(settings_error)?
-            .mobile;
+        let kept = MachineSettings::load(&state.core.layout).map_err(settings_error)?;
+        settings.mobile = kept.mobile;
+        settings.roles = kept.roles;
+        settings.agent_review = kept.agent_review;
         settings.save(&state.core.layout).map_err(settings_error)?;
     }
     apply_limits(&state.core, &settings);

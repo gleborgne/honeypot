@@ -118,6 +118,8 @@ Each task has **one folder** that holds everything about it. The folder is the t
     files/                                  ← screenshots and files given by the human
     documents/                              ← latest version of each document (<name>.md), older ones in .versions/
     notes/                                  ← notes of the agents, one file per topic
+    private-notes.json                      ← private notes of the human on passages; never read by an agent
+    ignored-files.json                      ← unpublished files the human chose to ignore
     runs/<id>/events.jsonl                  ← journal of one run
     runs/<id>/artifacts/                    ← artifacts of the run
     runs/<id>/sessions/<agent>/             ← ephemeral session directory of an agent
@@ -192,6 +194,12 @@ The forms (agent, concierge, new chat) ask **the harness itself** for its models
 - The model stays a free text: a name absent from the list is accepted. No list (harness not installed, no answer): the name is typed by hand and the usual levels are offered (low, medium, high, max).
 - Changing the harness puts the model back to its default, and the effort too when the new model does not offer it.
 - `effort` accepts any lowercase word. `honeypot validate` cannot tell a typo from a new level: the harness decides.
+
+### A model per role
+**Implemented** (Configuration → Team). A team has four roles: the **chief** (shown as "Supervisor"), the **developers**, the **reviewer**, and the **small jobs** of the concierge. For each one, the settings of the machine say a harness, a model and an effort, or "like the agent": its file decides.
+- A role changes what an agent runs on, **never what it may do**: its rights stay those of its file.
+- A role whose account is missing, or has no quota left, falls back on what would have been used without it, and says why. A model the human asks for by hand is refused instead: it is not replaced behind their back.
+- With Claude Code, HoneyPot recommends Opus for the chief and the reviewer, Sonnet for the developers, Haiku for the small jobs. Nothing is chosen until the human does it.
 
 ### System prompt and skills
 HoneyPot **translates**: you write once (`AGENTS.md` + skills in `SKILL.md` format), and at launch HoneyPot generates the prompt and skills where each harness expects them (e.g. `CLAUDE.md` / `.claude/skills` for Claude, `AGENTS.md` for Codex…) **in the agent's session directory** (by copy or through dedicated CLI flags — no Windows symlinks, no write in the shared home folder nor in git repositories). So several agents with different skills can run in parallel on the same project without collision.
@@ -461,7 +469,7 @@ steps:
 The task only moves to `Done` when the CI is green (if the parent orchestration uses `watch-ci`).
 
 ### Loop exit conditions
-- **verdict**: an agent calls the MCP tool `submit_verdict` (`approved` / `changes_requested` + list of points);
+- **verdict**: an agent calls the MCP tool `submit_verdict` (`approved` / `changes_requested` + list of points; optionally what it says of each success criterion and of each point of the human);
 - **command**: a command succeeds (exit code 0), e.g. `npm test`;
 - **artifact**: a field of a structured artifact has a given value, e.g. `artifact: { name: ci_logs, field: status, equals: success }` (`verdict` is a shortcut for this case);
 - **human**: the human says "that's enough";
@@ -491,6 +499,7 @@ steps:
     allowed_agents: [dev]
     max_agents: 4
     input: plan.md
+    output: summary.md
   - id: review
     type: orchestration
     use: adversarial-review         # reusable sub-orchestration
@@ -565,11 +574,31 @@ Before each step that may write, HoneyPot snapshots the code state of each conce
 - The task, its diff and its details open from the queue, with a bar that brings back to the same request. Leaving (Escape, or another page) leaves the unanswered requests open and restores the filter, the open task and the place on the Board, which gives the counts of the visit.
 - **Dependents**: a waiting task says how many tasks have it as their **only** unfinished direct prerequisite, with a link to each. For A → B → C, A counts B only. “Your turn” can be sorted by this count; overdue requests stay first. When an answer starts another step, the queue says that the dependents still wait for the end of the task.
 
-### Compact list on the Board **[Later]**
+### A card on the Board
 
-- **Implemented**: if a new digest would push the first row's actions below the fold, it starts collapsed to a dated line (§17). A manual choice for that digest is respected.
-- Offer cards and a compact list with the same project filter, task groups and counts. Keep the current “Your turn” count visible.
-- **Check** with the French demo at 1440 × 920. With eight tasks waiting and a newly displayed digest, the actions on the first two cards should be visible without scrolling. A returning user should be able to identify the current count and the first action within ten seconds.
+**Implemented.** A card says facts only: what HoneyPot does not know is absent. The preview, the list, the head of a task and the phone use the same words (`honeypot-view/src/board/`).
+
+- **One sentence**, the first that exists: where a review by an agent stands; what the human must decide, when nothing goes on without them; an alert (the task goes in circles, an agent is stuck); a wait HoneyPot knows, when nobody works; the last useful result, unless the agent spoke more than 10 minutes after it; the last sentence of the agent, quoted, with who and when; what the agent does now. A finished task keeps what was last said.
+- **One measure**: counted steps of one plan ("2 of 6 done"), never a percentage nor the sum of several plans. Steps added on the way are dotted, the other plans are said in words. Without a plan, the points; without either, no bar.
+- **Preview**: after the pointer rests 500 ms on a card, or with Space: one line per agent, the points, the last facts. It can be kept on the right.
+- **Service silent**: the screens keep the last state, say from when it is, and try again by themselves (after 10, 20, 40, then every 60 s). No answer is queued.
+
+### Since your last visit
+
+**Implemented**, on the PC and on the phone. A band over the Board counts what is new (new requests, tasks finished, documents published) and what is still to look at, new or not (tasks going in circles, points to review, forgotten points). A click keeps these tasks on the Board; new cards carry a mark.
+
+- The service keeps the **visit mark**, in `visit.json` in the data folder, so the app and the phone agree. It does not move while the human looks: only on "Mark all as seen" (which can be undone), or when they come back after 30 minutes away. A window in view that nobody used for 30 minutes does not count. Opening a task makes what is older in it no longer new.
+- Each machine keeps its own mark.
+- "What happened?" asks the concierge to tell it (§17).
+
+### Compact list on the Board
+
+**Implemented.** The Board is shown as cards or as one line per task; the choice is remembered, on the PC and on the phone. Same sentence, same measure, same groups and counts as the cards.
+
+- Filters with their counts stay over the list: all, waiting for the human, blocked, points to review, with news.
+- The arrows go from line to line. A permission request can be allowed or denied on its line; a question is answered in its task. Only the lines in view are drawn.
+- **Number on the task bar** (Windows): how many tasks wait for the human ("9+" past nine), no mark at zero.
+- A new digest that would push the actions of the first card below the fold starts collapsed to a dated line (§17). A manual choice for that digest is respected.
 
 ### Overlapping worktrees **[Later]**
 
@@ -612,15 +641,31 @@ Problem: a task often needs a second piece of work done with a full recipe (a pl
 Problem: an audit written in the middle of a conversation is lost, and nobody can tell whether each of its points was handled. Rule: **what matters is in a document of the task**, not in a chat.
 
 - **Document**: Markdown, with a kind (`audit`, `plan`, `report`, `other`), a title and a summary of one or two sentences. Each change is a **version**; earlier ones are kept. `documents/<name>.md` in the folder of the task is the latest one: the human may edit it with any editor, HoneyPot sees it and makes it a version of the human.
-- **Items**: a document may track points (`F1`, `F2`…): `todo → doing → done → verified`, or `dropped`. `done` needs a note (a short proof), `dropped` needs a reason. An item a new version leaves out stays.
-- **Points of the human**: what the human adds to a task reads like a document named `task-points`, whose items are the points (`task-points#30`). Agents follow them with `update_item`, with the same rules, also when no launch sent them. The name is reserved. A point an agent has started no longer goes with the next launch.
+- **Items**: a document may track points (`F1`, `F2`…): `todo → doing → done → verified`, or `dropped`. `done` needs a note (a short proof), `dropped` needs a reason. An item a new version leaves out stays. An earlier version is read with its items as they were when it was published; where they stand today is given apart.
+- **Points of the human**: what the human adds to a task reads like a document named `task-points`, whose items are the points (`task-points#30`). Agents follow them with `update_items` or `update_item`, with the same rules. An agent sees only the points its run was given: a short list first, then the full text of each. The name is reserved, and the general routes of the documents do not know it. A point keeps one number for life, also when its text or its place in the list changes. HoneyPot journals the points it is about to send before the launch or the answer: a stop in between never sends them twice, and gives them back when they did not go out.
+  - **Facts kept apart**: where it was sent and whether an agent read it, the work of the agent, the opinion of the human, and the rounds. One function of the core turns them into one word, the same on every screen: available, sent, in progress, to check, to resume, good, dropped. "Sent" becomes "in progress" when the agent really got the message, not when HoneyPot accepted it.
+  - **Leaving**: with a launch, with a correction request, or as a message to an agent at work. A point can also be **promised** to the next batch or to the next review: it leaves by itself then. Adding one during the work needs no message.
+  - **Changing one's mind**: until an agent read it, a point can be changed, taken back or deleted, and the message on its way follows: the agent gets the last text or nothing. After that it can only be dropped, and the agent that has it is told.
+  - **Opinion**: the human finds an answer good or asks for it again, with a note. Asking again starts no agent, and the earlier answer stays. An agent never says "good" for the human.
+  - **The human decides last**: only the run that has a point now can say where it is. What a late agent says of a point found good, dropped, moved or sent to another run since changes nothing.
+  - **Never lost**: a point whose agent stopped without an answer goes back to the human, "to resume". One its agent never read is promised to the next batch.
+  - **A task of its own**: points can become a new task, with their place. The first one says where they went.
+  - **Private**: a point or a correction request being written is kept outside the journal (`private/` in the folder of the task), without a number, counted nowhere, never given to an agent, to the concierge or in a prompt, until the human shares it.
+- **A team from a plan**: an item of a `plan` may say what it `waits_for` (ids of items) and which `files` it will write (paths or globs), 200 items at most. When at least two groups of items share neither a link nor a file, HoneyPot offers one agent per group and a supervisor, with the model of each. It is offered only when nobody works or at the end of the planning, and **nothing starts without the human's yes**. "Keep a single agent" starts one agent at once; the question does not come back for this version of the plan. The groups are a help, not a guarantee that the work is independent. The cost says "unknown" as long as nothing measured it.
+- **The team at work**: for each agent, when it worked, waited (and for whom), finished or failed, read from the journal. An agent that fails stops nobody: the human starts it again, leaves its work to the supervisor or goes on without it. When the supervisor stops, they start it again or go on without it. Two agents that write the same file are both told, once. When Git cannot unite two versions of a file, the human compares them and keeps one, or says what to keep.
+- **Short hand-back**: an agent created by another one ends with what is done, what is left and the risks, 3 lines each at most; HoneyPot adds the files and the tests it saw. The full report stays readable.
 - **Verified by someone else**: the human, or an agent that neither did the work nor was in charge of it. Whoever checks may send the item back to `todo`, with a reason.
 - **Assignment**: `spawn_agent(items: [...])`. While the agent in charge works, only it and the agents above it change its items; once it is over, any agent of the task may.
 - **Rewriting a text**: refused to other agents while its author works, except those above it. A text of the human is only replaced by an agent that says it read it (`based_on`).
+- **Result of a run**: one rule in the core picks the document that is the result of a run: the synthesis of the run that was asked for, never the latest document of another run or of another variant. The kind of work (correction, analysis, plan, audit, screen, failure) decides what is shown first. The facts around it (files, tests, points, questions) come from the journal. When files of code were surely written after the publication, the result says how many: it may be out of date.
+- **Questions of a document**: an agent may publish up to 5 questions with a document, each with why it matters, up to 6 options and the one it recommends. A question and its answer are a decision of the task. The answer goes to the author like a message of the human, at its next turn; when nobody works, it is kept until an agent takes it. The human can change it until then, not after. A stop of the service neither loses it nor sends it twice.
+- **Reactions to a passage**: the human selects a passage and keeps a private note, asks its author, keeps a point for the review, or adds an available point. Each can be undone while it is unsent. A **private note** is stored outside the journal (`private-notes.json`) and is never given to an agent, to the concierge or in a prompt.
+- **Files not published**: when a run is finished, the new `.md` files its agents wrote and did not publish are proposed, except in folders whose documents Git already follows. "Publish" makes a copy a document of the task; "Ignore" is remembered.
+- **Read or not**: the last version the human read is kept for each document, shared by the app and the phone.
 - **Notes**: short signed entries by topic, only added to. Those of the task go with it; those of the project last.
 - **Progress of an agent**: its current step and their number, from the to-do list of its harness, else from `report_progress`. A report does not replace a to-do list that has work left. A harness gives a to-do list only when it surely has one: Claude Code does not, as recent versions often have no to-do tool; its list is still read when there is one. The first report gives the titles of all the `steps`; the next ones only their number. An agent may report its steps with a short name that says what it works on ("Review screen"): the screens show that name instead of `dev-1`. A name given by its parent wins, and a name does not change. Every agent is asked for that name, also when its harness gives its to-do list. Without any name, the screens turn the id into words (`dev-1` is "Dev", `code-review-2` is "Code review 2"). Once the agent has finished, its last step is no longer shown: it may be out of date. What an agent does is read from its events (next point), but only the agent knows which item it handles: when it works without saying so, it is asked ("No silent work", below). The progress of an agent is never added up into the progress of the task, which comes from the items of the `plan` documents, else from the steps of the recipe. "Where it stands" lists these items by name, with the one being handled: agents set an item to `doing` when they start it and to `done` before the next one. One exception: a run of a single agent has no recipe, so while that agent is the only one of the task, its steps are the progress of the task.
 - **What an agent does**: computed from the journal, without its help and without an LLM. For each agent: the tools that run and since when, the files changed, its last `run_check`, its last sign of life, and what it waits for when this is known (the human, a permission, other agents, a message, a sign-in, a slot, a quota, a pause). A change, or a deletion, counts only once its result confirms it. When two agents at work change the same file of the same worktree, the screen and the concierge say so; nothing is blocked, and what a shell command writes is not seen. A shell command is shown as a command: HoneyPot never guesses that it is a test. When nothing is visible, or when the harness does not say when an action ends, the screen says so. The last 10 files are kept.
-- **No silent work**: an agent says where it is with `report_progress`, `update_item` or the to-do list of its harness. After 15 other actions without it, or 5 minutes with at least 4 actions, HoneyPot sends it a short message in the running turn, with the items it is shown on. The agent reads it with the result of its action and goes on: no new turn, no other LLM. Each reminder without an answer makes the next one wait twice as long, up to 8 times the first wait. The time spent waiting for the human or another agent does not count. A harness that takes no message during a turn gets no such reminder. Whatever the agent says, the screen shows its running or last action, and "No news of its progress for 25 min (18 actions)" after 5 minutes, on its card and under the point or item it handles. The technical details count, for each agent, its signs of progress, its actions and the reminders; several signs without an action between them are one.
+- **No silent work**: an agent says where it is with `report_progress`, `update_items`, `update_item` or the to-do list of its harness. After 15 other actions without it, or 5 minutes with at least 4 actions, HoneyPot reminds it, with the items it is shown on. No reminder when, since its last news, an agent below it advanced an item or its own plan, or it gave items to an agent: the count starts again. The reminder first ends the answer of the next HoneyPot tool the agent calls; after 3 other actions or a minute without one, it is sent as a message in the running turn. Never both. The agent reads it with a result and goes on: no new turn, no other LLM. Each reminder without an answer makes the next one wait twice as long, up to 8 times the first wait. The time spent waiting for the human or another agent does not count. A harness that takes no message during a turn only gets it at the end of a HoneyPot answer. Whatever the agent says, the screen shows its running or last action, and "No news of its progress for 25 min (18 actions)" after 5 minutes, on its card and under the point or item it handles. The technical details count, for each agent, its signs of progress, its actions and the reminders; several signs without an action between them are one.
 - **No forgotten work**: every agent gets the rules and the list of documents in its first prompt. If its turn ends with an item still `doing`, an expected artifact missing or a step not completed, it is reminded **once**.
 - **Comments of the human** on an item go to the agent in charge, else to the nearest agent above it that still works; else they stay in the item.
 
@@ -669,6 +714,18 @@ Both start from a message the human picks in the conversation of an agent, or in
 - **Start again from here**: correct an earlier message and continue from that point. The later messages stay readable, marked as set aside. The human chooses whether the code also goes back. If so, the checkpoint rules above apply: safety snapshot, and refusal while another run works on the same branch. When no checkpoint matches that message, only the conversation goes back, and HoneyPot says so.
 - **To verify per harness**: whether its session can be copied, and cut at a given message. Otherwise a new session starts from the journal, as when a harness lost its conversation. A side question uses the quota like any other turn.
 
+### A point from anywhere
+
+**Implemented.** A shortcut that works in any program opens a small window: write a note, then choose what it becomes, a **point** of a task or a **new task**.
+
+- No keys are taken until the human chooses them (Shortcuts page). At least two of Ctrl, Alt, Shift and Win, or an F key. It works while HoneyPot is in the tray, not once it has quit.
+- The point is offered on the last task opened, else the pinned one, if still open. It can be kept private. A new task can have no project.
+- **Known limit**: not on Linux, where nothing gives a program the keys of the whole desktop under Wayland.
+
+### Text for a pull request
+
+**Implemented.** On a task that succeeded or waits for review, "Copy as a pull request description" gives a title and a text at once, made by HoneyPot from the logbook; the concierge then writes it better (§17), in the language chosen for the project. The checks are only those HoneyPot saw pass. Neither the conversation nor the private notes are read. HoneyPot only copies the text.
+
 ### Closing a task **[MVP]**
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
 - **"Approve and close"**, next to "Review" on a task whose last review waits: approves without opening the review, waits for the end of the run, then closes, after the same confirmation. When steps are left after the review (push, PR…), the button is **"Approve"**: the run goes on and the task stays open.
@@ -708,6 +765,32 @@ Both start from a message the human picks in the conversation of an agent, or in
 - The base is the code at the time of the last answer, kept with the message and the comments of the human. It survives a restart, and is freed when the task closes.
 - The previous comments stay under the lines they were about, and in the left column. Each says whether its lines changed since, whether only the rest of the file changed, or whether the file is gone from the changes.
 - When the base is gone in a repository (branch rebased or reset, snapshot missing), the review says so and shows all its changes.
+
+#### Guided review: point by point
+
+**Implemented**, on the PC and on the phone. A review is read by what the human asked for, not by file.
+
+- **The code of a point**: when an agent starts a point and when it is done with it (or drops it), HoneyPot keeps the code of the folder it works in, in hidden Git references. It happens in the background, one at a time for each folder, and touches neither the files nor the index. A point answered without having been started counts from the last mark of the run. The marks of the last 3 rounds of a point are kept; all go with the task.
+- **Never a wrong diff**: when a mark is lost, the review says that the code of that time is gone. It says the same when the point went on in another folder than the one it started in, until that folder is merged. When several points advanced in the same folder at once, each says which ones its changes are mixed with. What was changed by hand while a review waited is given to no point.
+- **The rest**: the changed files that no point explains are listed apart: the code, the tests, and the generated files (lock files, snapshots, schemas…).
+- **Second pass**: a point found good stays so only while none of its files changed. Else it is to check again, with these files only. The points that did not move come last.
+- **Asking for corrections** sends the points to do again with their notes, the points promised to the review, the comments and the message: all of it, or nothing.
+- **Approving with points still open** (not done, or refused) needs a choice, on every device: send them back to the agents, put them in a new task, or accept without them. It is asked at the review that ends the run. The points the human did not look at are accepted with the work, and the answer says how many.
+- **What was seen**: the answer keeps the revision of the code, the version of the documents and the judgement of each point the human had before them.
+- **Known limits**: an agent may write before the mark of its point is taken, and that change then counts as earlier. When an agent reports several points only at the end, the first one holds all their code. Two runs in the same folder are not told apart.
+
+#### A review by an agent
+
+**Implemented** in the app. When the work is ready, the human can ask another agent to read it before they do. The words matter: a *review* ("revue") is done by an agent, the human *looks over* the work ("relecture"). The review never replaces the human's answer.
+
+- **Who starts it**: the human, with a click, or with an option at launch, remembered for each project. The option gives one review at most for a launch; a review never starts another one, and corrections never start one by themselves.
+- **What the reviewer gets**: the request, the success criteria, the points already sent to an agent, and the changes (the list of files and the patch, cut at 60,000 characters; the rest is named, to be read in the folder). Either all the changes or those of the last batch. It never gets the reasoning or the messages of the first agent, nor what is still private to the human: points not sent, review drafts.
+- **Read only**: it works in the folder of the run, and the permissions refuse every write whatever its agent file says: files, commands that are not known to only read, network, and the HoneyPot tools that change the task. The agent file `reviewer` gives its instructions and its model; without one, HoneyPot has its own.
+- **What it gives**: an opinion on the whole, on each criterion, and 30 remarks at most, each with a severity (grave, medium, light) and a place in the code or a criterion. An answer that cannot be read is asked again once; then the review has failed, and says why.
+- **What becomes of a remark** is the choice of the human: *fix* (it becomes a point, sent at once to the agents), *keep as points* (sent later), or *set aside*, with a reason if they want. Grave and medium remarks are proposed first. The review keeps what was decided, and the point says the rest: a corrected remark comes back to be checked like any other point.
+- **While it runs** the task moves forward without the human; then it comes back to them. It can be stopped. It stops by itself when the work moves again, when the human answers, or when the task is closed. It is never resumed after a stop of the service.
+- **Cost**: a range worked out from the finished reviews on the same model, when at least 3 are known. Else nothing is said.
+- **Known limits**: the review reads one run, the main one, not those that agents started. A harness of the generic ACP adapter cannot review. Codex can read files outside the folder: its sandbox stops writes only.
 
 #### Review by success criterion **[Later]**
 
@@ -772,9 +855,10 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `ask_human` | Ask the human a question (→ inbox, notification). |
 | `request_permission` | Target of `--permission-prompt-tool` for Claude, and equivalents. |
 | `run_check` | Runs a build/test command declared in `project.yaml` behind the scheduler's lock (guard on the current branch). Shown only when the project declares a check. |
-| `publish_document` | Publishes an audit, a plan or a report in the task (§8, "Documents"). Parameters: `name`, `kind`, `title`, `summary`, `path` (preferred: a file in the agent's own folders) or `content`, `items`, `based_on`. |
+| `publish_document` | Publishes an audit, a plan or a report in the task (§8, "Documents"). Parameters: `name`, `kind`, `title`, `summary`, `path` (preferred: a file in the agent's own folders) or `content`, `items` (each may have `waits_for` and `files` in a plan), `questions` (5 at most, each with `text`, `why`, `options` (6 at most) and `recommended`), `based_on`. |
 | `read_document` | Without `name`: the list. With `section` or `item`: only that part. |
 | `update_item` | `item` (`audit#F1`), `status`, `note`. |
+| `update_items` | `items`: `[{ id, status, note? }]`, 50 at most, each with the rules of `update_item` and its own journal event. The answer lists what was `updated` and what was `refused`, with the reason; a refusal stops nothing else. An empty list is an error. |
 | `write_note` / `read_notes` | Notes by topic, of the **task** or of the **project** (durable). A note for the human (`audience`), with its kind (`milestone`, `warning`, `finding`), also shows in the thread of the task: 600 characters at most, optional, and it wakes nobody up. Notes that come in a burst from one agent take one place in the thread, with their count. |
 | `report_progress` | A new stage or a new plan of the agent: `current`, `step`, `total`, `steps` (all the titles), `name`. Not needed for each action. An agent whose harness gives its to-do list calls it once, for its `name`. |
 | `send_message` / `read_messages` | Messages between agents of the same run, or to a run of the same task. By default it is news: the reader gets it with the result of its next HoneyPot tool call (5 whole messages or 2,000 characters at most) or when it next stops, and it holds nobody back. With `needs_reply` it is a request: it wakes its reader up, which does not finish before it has received it. The answer names the request in `reply_to` and arrives by itself while the author still works; no need to poll. `reply_within` gives it a deadline: past it, its author is told once and the thread counts it as late. With `wait_seconds` (120 at most) the call waits for the answer, its slot free meanwhile; it is refused when the two agents would wait for each other. `wait_agent` ends early when an agent asks something of the caller. A request that never reached its reader is told to its author, even in another run. An answer goes to the author of the request and to nobody else. Address an agent by its id; a name works when only one live agent has it. An agent of another run has the address `dev-1 of <run>`, given as the author of its messages. |
@@ -783,11 +867,12 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `spawn_agent` / `wait_agent` | For **every agent**. The new agent is a child of the caller. A supervisor picks from the agents allowed by its step; any other agent picks from the project's agents, and its child never has more rights than itself. `items` puts the new agent in charge of items of a document. Limits: 3 levels below the step's agent, 40 agents created per run, `max_agents` at once. Optional `key` (a second call with the same key returns the existing agent) `repo` (default: the caller's) and `worktree`: `same` (default, the caller's), `new` (its own copy and branch, from the caller's last commit) or the name of an existing one. `new` is refused while the caller has uncommitted changes. The caller may end its turn instead of calling `wait_agent`: it sleeps without a slot and is woken up with the results. During `wait_agent` it also gives up its slot. **A failure does not wait**: when an agent it created fails, a sleeping caller is woken up at once and a `wait_agent` on another agent returns early (`running`, with `failed_meanwhile`). The other agents go on; the caller decides. `optional: true` says that the caller can finish without the new agent: its failure is then told with the other results. **Work in a chain**: `any` in `wait_agent` ends with the first agent that ends and says how many still work; `early_result: true` in `spawn_agent` wakes a sleeping caller up for that agent without waiting for the others. **Another brand**: `harness`, `model` and `effort` replace those of the profile (a GPT model on `codex`, a Gemini model on `antigravity`… any harness installed on the machine); the instructions, skills and permissions stay those of the profile. Another harness forgets the profile's model, effort and fallback. The human agrees to it first, unless the caller has full access. Refused: in a supervised step (its recipe chooses), for `acp` (it needs a command), and when the tools of the profile or of the caller are limited for another harness. Every agent that may create others is told, in its prompt, to use this tool and never a command, a skill or another application. |
 | `read_result` / `stop_agent` | On the caller's own descendants only: status and full report of an agent; stop an agent and everything below it. |
 | `complete_step` | Reserved for supervisors: declares the `supervised` step finished (refused while a sub-agent is running, or while a request or an answer of another agent waits to be read). |
+| `submit_result` | The report of an agent created by another one, with `done`, `left` and `risks` (3 lines each at most). |
 | `write_artifact` | Writes an artifact of the step (name + content or path), checked against its schema. |
-| `submit_verdict` | Structured verdict of a reviewer (loop exit condition), success criterion by criterion. |
+| `submit_verdict` | Structured verdict of a reviewer (loop exit condition), success criterion by criterion, and point by point of the human's. In a review by an agent (§8), also its `remarks`. Shown as the agent's opinion, never as the human's. |
 | `propose_task` | Propose a new task (→ inbox). |
 | `create_worktree` | For **every agent**: a named copy of the code, one git worktree per repository, on its own branch. Parameters: `name`, `repos` (default: all), `base` (default: the caller's last commit). An existing name is returned as it is. Limit: 20 per run. They are freed or deleted with the task, like the run's own worktrees. |
-| `integrate_worktree` | For **every agent**: merges a named worktree into the caller's files, once the agents working in it have finished, then removes its folder. Refused while the caller has uncommitted changes. On a conflict nothing changes in that repository and the files to resolve are listed. |
+| `integrate_worktree` | For **every agent**: merges a named worktree into the caller's files, once the agents working in it have finished, then removes its folder. Refused while the caller has uncommitted changes. On a conflict nothing changes in that repository and the files to resolve are listed; with `ask_human`, the human chooses between the two versions of each file. |
 | `start_run` | Reserved for supervisors: starts a recipe inside the task (§8, "Runs started by agents"). Parameters: `key` (mandatory), `prompt`, `title`, `orchestration` (default: the project's), `project` (default: the caller's; must be linked to the task), `repos` (default: the caller's), `inputs` (artifacts to copy). Returns `run_id`, `orchestration`, `branch` and `existing`. The run is a member of the caller's team: it sleeps, waits for it, reads its result and stops it like an agent. |
 | `propose_memory` | **[Later]** Propose a memory fact (→ inbox). |
 | `search_memory` | **[Later]** Search the project's memory. |
@@ -808,6 +893,7 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 
 - **Local API**: mandatory authentication even on `localhost` (local token stored in `%LOCALAPPDATA%`, or named pipe / Unix socket for the desktop app) and strict checking of the `Origin` header on WebSockets (protection against CSRF and DNS rebinding from the browser).
 - **Mobile webapp**: follow tasks, answer questions and approvals, use chats, from the phone, **on the local network**.
+- **The same words as the PC**: the Board and its compact list, what is new since the last visit, a task with its logbook, result and documents (questions, reactions), its points with photos, the guided review, the review by another agent and the team. The routes are a closed list ([`MOBILE-BUILD.md`](MOBILE-BUILD.md)).
 - **Disabled by default.**
 - **QR code pairing**: the desktop app shows a QR code, the phone scans it and receives an access token. Devices revocable at any time. On the LAN, plain HTTP exposes the token on the Wi-Fi: plan an explicit warning in the UI (and self-signed local TLS or Tailscale **[Later]**).
 - Later, optionally: access outside the local network via Tailscale.
@@ -994,9 +1080,23 @@ A task with several agents has its own concierge. It uses the definition `agents
 - **Source.** The description or success criteria, a document of the task, or something the human wrote. The concierge gives the passage word for word; the **service** checks that it exists, and refuses the answer otherwise. The thread shows the answer, its author and the passage.
 - **The human is never blocked.** The question is visible at once, marked as being read by the concierge, and the human can answer it first. It is fully theirs after 2 minutes, or as soon as the concierge fails or passes.
 - **It does not read conversations.** It gets a state computed by the service, with what was seen of each agent (running actions, wait, last check, last sign), and may read documents and results of agents. A stuck agent is the exception: the service adds a short excerpt of its log.
+- **Not its business**: the questions of a document go to the human, not to it. It never sees a private note.
 - **Never**: permissions, reviews, merges, deletions, new agents or runs. It is off on a task marked "external content".
 - **Cost guards**: events grouped over 30 s (a human message and a question wake it at once), one wake-up at a time per task, 3 minutes and 10 messages per wake-up, `max_task_wakeups_per_day` for all tasks (200 by default, 0 = off). The message that wakes it up aims at 8,000 characters: old thread lines and a long description give way, and what is cut says so; news and what the human wrote never do. The settings page shows the tokens used today, and how many wake-ups nobody measured.
-- **Optional.** Without the definition, with the setting at 0, or on a task with one agent, messages go straight to the agent in charge and questions to the human.
+- **Optional.** Without the definition, with the setting at 0, or on a task with one agent (which still gets its notes, below), messages go straight to the agent in charge and questions to the human.
+
+### The logbook of a task
+Every task has a logbook, one entry per **batch**: one request of the human, then the work that follows, until no agent of that request works any more. HoneyPot cuts the batches from the journals, never an AI.
+
+- **Begins** with a launch, a message of the human while nobody works, a refusal in a review, or points sent while nobody works. A message during the work stays in the same batch; so does the answer to a question that had stopped the work.
+- **Ends** when no agent of the request works, none waits for another one, and nothing moves for 30 s. Stopped by hand, by a quota, by an error or by the end of the service, it is "interrupted". A batch cut by the end of the service is closed at the next start, once.
+- **Kept** only when something changed: a file written, an item closed, a document published, a point handled. A plain question makes no entry.
+- **Files written by a command** count too: Git reads the worktrees when a batch begins and when it ends, and the difference is said as "at least". In a folder where the human works too, it counts only when an agent ran a command and nothing it said it wrote is known. When Git could not read them, the entry holds what the agents said they wrote.
+- **Facts**, frozen at the end: files, tests, documents, points, items, agents. A fact is never written by an AI.
+
+The concierge then writes a short **note** (done, left, to decide, where the task stands), also for a task with one agent. It reads an extract of 16,000 characters at most: the requests, the documents and items, the messages of the agents. It never reads the code, the output of the tools or the private comments of the human. The service removes every line with a number, a percentage or a file that the extract does not have, and every question that no agent asked. The human can correct the note; the concierge never writes over their text unless asked. Without a note, the entry shows the facts and the last words of the agent in charge.
+
+Other **small jobs** work the same way, when the human asks: what happened since the last visit, what changed between two versions of a document, a long text cut into points, the text of a pull request. Each is one message without a tool, 60 s at most, with little thinking by default (`effort` of the agent file, else `low`), and counts in `max_task_wakeups_per_day`. They change no status, no evidence and no file; nothing waits for them. A task marked "external content" never has one.
 
 The rest of this section describes the concierge of the whole installation: daily digest and alerts are done, the other parts are **[Later]**.
 
@@ -1008,10 +1108,10 @@ The rest of this section describes the concierge of the whole installation: dail
 
 ### Definition
 - The concierge is a YAML agent like the others: `agents/concierge.yaml` in the root folder (harness + light model + instructions). It therefore stays neutral regarding the provider (Haiku, a small GPT model…).
-- **Configurable harness and model**: `harness`, `model` and `effort` are chosen by hand in the YAML **or** from the Settings › Concierge page, which writes to this same file (§4, "Editing from the interface": validation before writing, no silent overwrite). All harnesses that can work without built-in tools are allowed: not Antigravity, which does not start without one, nor `acp`, whose tools HoneyPot cannot take away. The change applies at the **next wake-up**: a wake-up in progress keeps its harness and model.
+- **Configurable harness and model**: `harness`, `model` and `effort` are chosen by hand in the YAML **or** from the Settings › Concierge page, which writes to this same file (§4, "Editing from the interface": validation before writing, no silent overwrite). All harnesses that can work without built-in tools are allowed: not Antigravity, which does not start without one, nor `acp`, whose tools HoneyPot cannot take away. The service refuses to start the concierge there, as a replacement too. The change applies at the **next wake-up**: a wake-up in progress keeps its harness and model.
 - **Replacement**: the `fallback` field (§5) also works for the concierge. If its harness's quota is exhausted and it has no replacement, the concierge goes to `inform` mode without LLM until the quota returns (as for the daily budget).
 - **Absent = disabled.** Without an `agents/concierge.yaml` file, no concierge function calls an LLM. The detection rules (below) still work. On the Settings page, "Enable the concierge" creates the file with the chosen harness and model, and default instructions supplied by HoneyPot.
-- **No built-in tool**: it does not read repositories, does not run commands, does not write files. It only has the MCP tools of its role (`concierge`, dedicated session token, §10). `honeypot validate` refuses a `concierge` agent whose `tools.allow` is not empty.
+- **No built-in tool**: it does not read repositories, does not run commands, does not write files. It only has the MCP tools of its role (`concierge`, dedicated session token, §10). `honeypot validate` refuses a `concierge` agent whose `tools.allow` is not empty. **On Codex**, which has no list of allowed tools, HoneyPot switches off its tools and the MCP servers of the person for the session, and gives it no place to work in. Depending on the model, the names of a few tools stay (`apply_patch`, the resources of the MCP servers of the session, a script without files or network, the time): none can read or write a file, run a command or reach the network. If Codex uses another built-in tool, or asks for a permission, the session ends with an error.
 - **Short sessions**: each wake-up opens a new session, which ends after its answer. No permanently running process. Continuity goes through a **notebook** (a short notes file the concierge re-reads and rewrites at each wake-up).
 
 ### What it sees
@@ -1051,13 +1151,14 @@ The service itself detects signs of blockage, with simple rules and adjustable t
 - **no progress**: a running agent has given no sign for N minutes (default 20). Each agent has its own clock: a busy agent does not hide a silent one. An agent known to wait (for the human, other agents, a slot, a quota…) is not stuck;
 - **long action**: a tool of an agent has run for N minutes (same threshold). It may be fine: nothing is stopped;
 - **repeated error**: the same tool or command error N times in the same step (default 3), even if other actions succeed in between (typical case: the agent fixes, reruns the tests, and the same test fails again);
+- **going in circles**: an agent works and gets nowhere. The same check fails 3 times in a row, or it writes the same file 5 times with 2 failed checks in between, or its context is compacted twice without a result. A check that passes ends it. The alert gives the last tries; nothing is stopped. Dismissed, it comes back only after 3 new failures;
 - **loop almost at maximum**: a loop (`max_iterations` ≥ 2) starts its **last allowed turn** without an `approved` verdict;
 - **abnormal consumption**: a step exceeds N times the average consumption of that step in this project (default 3). *Waits for tokens consumed to be recorded in the journal (§14): not in the first version.*;
 - **long human wait**: a decision has been waiting for more than N hours (default 4). It does not create a second card: the inbox item becomes "overdue" and a reminder notification goes out **once**.
 
 A rule that triggers creates an **alert**: a "Stuck task" card in the inbox, with a notification. The alerts of one task share one card, each with its cause, its agent and its actions. The human can **dismiss** it: it disappears until the situation changes (e.g. the run progresses, then blocks again). The dismissal is journaled in the task journal. An alert disappears by itself when its cause disappears (the agent resumes, the run ends).
 
-Thresholds are set in `settings.json`, `stall_alerts` block (`enabled`, `no_progress_minutes`, `repeated_error_count`, `loop_near_max`, `human_wait_hours`), **independent of the concierge**: the rules work without it. If the concierge is active, it reads the alert with the card and adds an explanation; it can also dismiss it as "no worry" (e.g. a normal long compilation): the alert stays visible, but without notification.
+Thresholds are set in `settings.json`, `stall_alerts` block (`enabled`, `no_progress_minutes`, `repeated_error_count`, `loop_near_max`, `goes_in_circles`, `human_wait_hours`), **independent of the concierge**: the rules work without it. If the concierge is active, it reads the alert with the card and adds an explanation; it can also dismiss it as "no worry" (e.g. a normal long compilation): the alert stays visible, but without notification.
 
 ### What it produces
 1. **The daily digest**: a short text at the top of Home, every day at the chosen time (default 9 am) and on the "Take stock" button. Example: "Since last night: 3 tasks finished (2 PRs ready). 2 decisions are waiting for you, one for 6 h. *PDF export* is going in circles: same test error 4 times. Codex is paused until 2 pm." Each sentence links to the task concerned.
@@ -1100,7 +1201,7 @@ Rules of the `act` mode:
 
 ### Interface
 - **Home**: the daily digest at the top, collapsible, with the date it was produced and the "Take stock" button.
-- **Since your last visit [Later]**. From the journal, show completed tasks, ready PRs, new blockers and quota changes since the previous visit, grouped by task across projects. Keep the time of that visit fixed while the user reads. Each event opens the relevant Thread, agent or decision. Keep this view usable with the concierge disabled.
+- **Since your last visit**: see §8. It works with the concierge turned off.
 - **Current decisions [Later]**. Show live counts from the filtered Board (§8) separately from the dated digest. A decision answered after publication disappears from the queue even if the earlier digest mentions it. Offer direct access to the queue and completed results.
 - **Inbox**: the concierge's note above each decision, with "Take this answer"; the "Stuck task" alerts.
 - **"Ask the concierge" panel**: a question field and the answers, modeled on the free chat (§9).

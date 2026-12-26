@@ -3,7 +3,7 @@
 use gpui_kit::*;
 
 use crate::app::Shell;
-use crate::screens::task_filter::set_open;
+use crate::screens::task_filter;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -29,9 +29,11 @@ pub fn group_heading(
     more: Option<Div>,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    folding(group, count, open, cx)
-        .h(px(TALL))
+    folding(group, count, open, cx, super::set_open)
+        .h(px(32.))
+        .gap(px(10.))
         .pr_2()
+        .text_size(theme::text_heading())
         .child(chevron(open))
         .child(title(group))
         .child(number(count, group == Group::YourTurn && !open))
@@ -48,7 +50,7 @@ pub fn list_heading(
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let yours = group == Group::YourTurn;
-    let heading = folding(group, count, open, cx)
+    let heading = folding(group, count, open, cx, task_filter::set_open)
         .h(px(28.))
         .px_1()
         .child(title(group))
@@ -71,7 +73,7 @@ fn title(group: Group) -> Div {
         .child(tr(group.title_key()))
 }
 
-fn number(count: usize, amber: bool) -> Div {
+pub(super) fn number(count: usize, amber: bool) -> Div {
     let number = div().flex_none().child(count.to_string());
     if amber {
         number
@@ -85,7 +87,7 @@ fn number(count: usize, amber: bool) -> Div {
     }
 }
 
-fn chevron(open: bool) -> impl IntoElement {
+pub(super) fn chevron(open: bool) -> impl IntoElement {
     let name = if open {
         AppIcon::ChevronDown
     } else {
@@ -95,7 +97,13 @@ fn chevron(open: bool) -> impl IntoElement {
 }
 
 /// The line that folds or unfolds a group, still empty.
-fn folding(group: Group, count: usize, open: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn folding(
+    group: Group,
+    count: usize,
+    open: bool,
+    cx: &mut Context<Shell>,
+    set_open: fn(&mut Shell, Group, bool),
+) -> Stateful<Div> {
     let title = tr(group.title_key());
     focusable(
         div()

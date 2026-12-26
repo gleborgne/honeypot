@@ -4,6 +4,22 @@
 //! Every sentence is ready to show, in the language of the phone: the page computes no wording,
 //! no order and no right.
 
+mod agent_review;
+mod document;
+mod glance;
+mod logbook;
+mod points;
+mod review;
+mod team;
+
+pub use agent_review::*;
+pub use document::*;
+pub use glance::*;
+pub use logbook::*;
+pub use points::*;
+pub use review::*;
+pub use team::*;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -67,13 +83,16 @@ pub struct PairBody {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct BoardView {
-    /// "6 tasks in progress, 3 wait for you".
+    /// "3 wait for you", else "6 tasks in progress".
     pub title: String,
+    pub since: Option<SinceView>,
     pub digest: Option<DigestCard>,
-    /// What waits for the human, in the order "Handle all" goes through.
+    /// What the human is asked, in the order "Handle all" goes through: first what holds a task
+    /// (the group `your_turn`), then what does not.
     pub requests: Vec<RequestCard>,
-    /// The tasks of the first group are `requests` or tasks that wait without a request.
     pub groups: Vec<BoardGroup>,
+    /// "All" first, then every filter, with or without a chip.
+    pub filters: Vec<ListFilter>,
     /// Chats where an agent waits for a permission: the dot of the tab.
     pub chats_waiting: u32,
 }
@@ -96,6 +115,7 @@ pub enum GroupKind {
     Waiting,
     Later,
     DoneToday,
+    DoneYesterday,
     DoneEarlier,
     Closed,
 }
@@ -114,18 +134,19 @@ pub struct TaskRow {
     pub id: String,
     pub title: String,
     pub project: Option<String>,
+    /// What the agent says stays between quotes.
     pub sentence: String,
-    /// Something is wrong.
-    pub alert: bool,
-    /// Part done, 0 to 1; `None` when there is nothing to draw.
-    pub done: Option<f32>,
-    /// "≈ 64 %".
-    pub progress: String,
-    /// "3 agents"; empty when nobody works.
-    pub agents: String,
+    pub mood: MoodView,
+    pub circles: bool,
+    pub measure: Option<MeasureView>,
+    pub chips: Vec<ChipView>,
+    /// Something came after the last visit, and the task was not opened since.
+    pub is_new: bool,
     pub when: String,
     /// The request the human answers first, one of `BoardView::requests`.
     pub request: Option<String>,
+    /// "and 1 other request", in `your_turn`.
+    pub more: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -157,6 +178,8 @@ pub struct RequestCard {
     pub held: Option<String>,
     /// The card may hold "Refuse" and "Allow": nothing to confirm, nothing more to read.
     pub quick: bool,
+    /// Answered there, where each choice says what it does. `None`: on its own page.
+    pub team: Option<TeamPlace>,
 }
 
 // ---------------------------------------------------------------- a request
@@ -171,10 +194,14 @@ pub struct RequestView {
     pub permission: Option<PermissionPart>,
     pub question: Option<QuestionPart>,
     pub review: Option<ReviewPart>,
+    /// This review is read request by request: `GET /api/requests/{id}/review`.
+    pub guided: bool,
+    /// What the run under review gave.
+    pub result: Option<ReportView>,
     pub plan: Option<PlanPart>,
     /// What was changed by hand since a review or a question of the recipe opened.
     pub hand_edits: Option<HandEditsPart>,
-    /// The buttons, main one last. Always at least one.
+    /// The buttons, main one last. None for what a team asks ([`RequestCard::team`]).
     pub choices: Vec<Choice>,
 }
 
@@ -332,16 +359,28 @@ pub struct TaskView {
     pub project_id: Option<String>,
     /// The run shown here, sent back with [`ControlBody`]; `None` when it never started.
     pub execution: Option<String>,
-    /// "3 agents at work".
-    pub state: String,
-    pub done: Option<f32>,
-    /// "9 points of 14, now: images".
-    pub progress: String,
-    pub steps: Vec<StepRow>,
+    pub ask: Option<AskView>,
+    /// Asked in its documents. One also asked in the conversation is here, and not in `ask`.
+    pub questions: Vec<QuestionView>,
+    pub circles: Option<CirclesView>,
+    pub stands: StandsView,
+    /// Its text and its facts take the place of those of `stands`. `None`: nothing is known.
+    pub standing: Option<StandingView>,
+    /// What the last run gave, once nobody works and unless `standing` says it.
+    pub result: Option<ReportView>,
+    /// The review by an agent: one that runs, what the last one says, or how to ask for one.
+    pub agent_review: Option<ReviewEntryView>,
+    /// The line that opens the team.
+    pub team: Option<TeamEntryView>,
+    /// `None`: nothing was asked of an agent yet.
+    pub logbook: Option<LogbookPage>,
+    /// Empty when nobody works.
     pub agents: Vec<AgentLine>,
+    pub steps: Vec<StepRow>,
     pub documents: Vec<DocumentLink>,
+    /// The line that opens the points of the task.
+    pub points: Option<PointsEntryView>,
     pub description: String,
-    pub request: Option<String>,
     pub can_write: bool,
     pub can_start: bool,
     pub can_pause: bool,
@@ -376,27 +415,9 @@ pub struct StepRow {
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
-pub struct AgentLine {
-    pub name: String,
-    pub doing: String,
-    /// How long since its last sign of life.
-    pub since: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[ts(export)]
 pub struct DocumentLink {
     pub name: String,
     pub title: String,
-}
-
-/// `GET /api/tasks/{id}/documents/{name}`.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[ts(export)]
-pub struct DocumentView {
-    pub title: String,
-    /// Markdown.
-    pub text: String,
 }
 
 /// `GET /api/requests/{id}/diff`: what this review is about; `GET /api/tasks/{id}/diff`: the
@@ -604,6 +625,8 @@ pub struct ProjectChoice {
     pub name: String,
     /// Who can do the task there, the default one first; empty when nothing can start.
     pub runners: Vec<RunnerChoice>,
+    /// The review a start may ask for. `None`: the PC does not know these reviews.
+    pub agent_review: Option<ReviewAtLaunchView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -643,6 +666,9 @@ pub struct NewTaskBody {
     /// The human said yes to `RunnerChoice::confirm`.
     #[serde(default)]
     pub confirmed: bool,
+    /// With `start`: `ReviewAtLaunchView::ticked` as the human left it. `None`: not asked.
+    #[serde(default)]
+    pub agent_review: Option<bool>,
 }
 
 /// `POST /api/tasks/{id}/start`.
@@ -663,6 +689,13 @@ pub struct StartBody {
     /// The human said yes to `RunnerChoice::confirm`.
     #[serde(default)]
     pub confirmed: bool,
+    /// The points that leave with the launch.
+    #[serde(default)]
+    #[ts(type = "number[]")]
+    pub points: Vec<u64>,
+    /// Like [`NewTaskBody::agent_review`].
+    #[serde(default)]
+    pub agent_review: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

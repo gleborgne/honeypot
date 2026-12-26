@@ -3,7 +3,7 @@
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
-use super::approvals::{self, Request};
+use super::approvals::{self, Answer, Request};
 use super::items;
 use super::session::CodexSession;
 use super::turns::Turn;
@@ -24,9 +24,19 @@ impl CodexSession {
     }
 
     async fn on_request(&mut self, id: Value, method: &str, params: &Value) {
+        if self.closed {
+            return;
+        }
         let changes = params["itemId"].as_str().and_then(|i| self.changes.get(i));
         let changes = changes.map_or(&[][..], Vec::as_slice);
         let written = match approvals::read(id.clone(), method, params, changes) {
+            Request::Ask(approval) if self.no_tools.is_some() => {
+                // Nothing to ask to anybody.
+                let refused = self.reply(&id, approval.write(Answer::Deny)).await;
+                let tool = approval.questions.front().map(|(tool, _)| tool.as_str());
+                self.end_for_tool(tool.unwrap_or(method)).await;
+                refused
+            }
             Request::Ask(approval) => {
                 self.ask_permission(approval);
                 Ok(())
@@ -45,7 +55,16 @@ impl CodexSession {
     }
 
     async fn on_news(&mut self, method: &str, params: &Value) {
+        if self.closed {
+            return;
+        }
         let item = &params["item"];
+        if self.no_tools.as_ref().is_some_and(|no| no.forbids(item)) {
+            let calls = items::calls(item);
+            let tool = calls.first().map(|call| call.tool.as_str());
+            let kind = item["type"].as_str().unwrap_or_default();
+            return self.end_for_tool(tool.unwrap_or(kind)).await;
+        }
         if method == "item/started" && item["type"] == "fileChange" {
             // Also those of its sub-agents: their approvals come here too.
             if let (Some(id), Some(changes)) = (item["id"].as_str(), item["changes"].as_array()) {
@@ -238,9 +257,10 @@ impl Usage {
 
     /// The tokens of the turn that ends.
     pub(super) fn end_turn(&mut self) -> Option<TokenUsage> {
-        let before = self.before.replace(self.total);
-        let turn = difference(self.total, before.unwrap_or(self.total));
-        (turn != TokenUsage::default()).then_some(turn)
+        // No report yet: what a resumed conversation has used is still unknown.
+        let before = self.before.as_mut()?;
+        let turn = difference(self.total, std::mem::replace(before, self.total));
+        turn.counted()
     }
 }
 
@@ -340,6 +360,11 @@ mod tests {
         usage.update(&report(500, 40), false);
         usage.update(&report(560, 60), true);
         assert_eq!(usage.end_turn(), spent(60, 0));
+        // A turn that ended before any report hides nothing of what a resumed one had used.
+        let mut usage = Usage::default();
+        assert_eq!(usage.end_turn(), None);
+        usage.update(&report(500, 40), true);
+        assert_eq!(usage.end_turn(), spent(40, 1));
     }
 
     #[test]

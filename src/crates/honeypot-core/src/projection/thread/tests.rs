@@ -33,6 +33,7 @@ fn turn_ends(agent: &str) -> ExecutionEvent {
     ExecutionEvent::AgentTurnCompleted {
         step: "build".into(),
         agent: agent.to_owned(),
+        usage: None,
     }
 }
 
@@ -64,6 +65,7 @@ fn asks(request: &str) -> ExecutionEvent {
         prompt: "Which one?".into(),
         agent: Some("dev-2".into()),
         options: vec!["A".into(), "B".into()],
+        missing: Vec::new(),
     }
 }
 
@@ -250,6 +252,10 @@ fn a_document_shows_once_and_a_proposal_with_its_outcome() {
         version,
         by: Actor::Human,
         items: Vec::new(),
+        execution: None,
+        step: None,
+        code: None,
+        questions: Vec::new(),
     };
     let thread = task_thread(&envelopes(vec![
         published(1),

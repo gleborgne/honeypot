@@ -1,15 +1,19 @@
 //! Approving the last review of a task and closing it, in one call (spec §8 "Closing a task").
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use honeypot_core::{HumanAnswer, RequestId};
+use honeypot_core::answered::DeviceRef;
+use honeypot_core::{ExecutionId, OpenChoice, RequestId};
 use serde::Deserialize;
 
 use super::ApiJson;
 use super::inbox::is_final_review;
+use super::points::settle;
 use super::review::Words;
+use super::review::decision::{self, Decided, Review};
 use super::tasks::{self, CloseReport, TaskPath, is_active};
 use crate::AppState;
 use crate::core::Core;
@@ -25,36 +29,70 @@ pub struct ApproveAndClose {
     request: RequestId,
     #[serde(flatten)]
     words: Words,
+    #[serde(default)]
+    device: Option<DeviceRef>,
 }
 
 /// `POST /tasks/{t}/approve-and-close`: approves the review, waits for the end of its run, then
 /// closes the task as `close` does. Refused, without approving, when steps are left after the
 /// review or when another run works on the task. A review already answered is not an error: the
-/// call goes on with the closing, so it can be sent again.
+/// call goes on with the closing, so it can be sent again. With `open: "send_back"` the task goes
+/// on: it is not closed.
 pub async fn approve_and_close(
     State(state): State<AppState>,
     Path(path): Path<TaskPath>,
     ApiJson(body): ApiJson<ApproveAndClose>,
 ) -> ApiResult<Json<CloseReport>> {
-    approve(&state.core, &path, &body.request, body.words).await?;
-    tasks::close(State(state), Path(path)).await
+    let core = Arc::clone(&state.core);
+    let task = path.task.clone();
+    // Git looks at the code first.
+    let approving = tokio::task::spawn_blocking(move || {
+        let answer = approve(&core, &path, body);
+        answer.map(|answer| (path, answer))
+    });
+    let (path, approved) = approving.await.map_err(ApiError::internal)??;
+    let Some((execution, decided)) = approved else {
+        return tasks::close(State(state), Path(path)).await;
+    };
+    if decided.open == Some(OpenChoice::SendBack) {
+        return tasks::still_open(&state.core, &task, decided).map(Json);
+    }
+    finished(&state.core, &execution).await?;
+    let Json(mut report) = tasks::close(State(state), Path(path)).await?;
+    report.decided = decided;
+    Ok(Json(report))
 }
 
-async fn approve(core: &Core, path: &TaskPath, request: &RequestId, words: Words) -> ApiResult<()> {
-    let execution = {
-        let runtime = core.task(&path.task)?;
-        // No launch between the checks and the answer.
-        let _gate = runtime.gate.lock().await;
+/// `None`: the review was answered before.
+fn approve(
+    core: &Core,
+    path: &TaskPath,
+    body: ApproveAndClose,
+) -> ApiResult<Option<(ExecutionId, Decided)>> {
+    let request = &body.request;
+    let asking = || -> ApiResult<_> {
         let board = path.board(core)?;
-        let record = path.find(&board)?;
-        let asking = record.executions.iter().find_map(|e| {
+        let mut runs = path.find(&board)?.executions.iter();
+        Ok(runs.find_map(|e| {
             let run = core.engine.state(&e.execution)?;
             let pending = run.pending.get(request)?;
             Some((e.execution.clone(), is_final_review(&run, pending)))
-        });
-        let Some((execution, last)) = asking else {
-            return Ok(());
+        }))
+    };
+    let Some((run, _)) = asking()? else {
+        // Before the task closes: what a stop left on its way.
+        let runtime = core.task(&path.task)?;
+        let _gate = runtime.gate.blocking_lock();
+        settle(core, &path.task)?;
+        return Ok(None);
+    };
+    // No launch between the checks and the answer.
+    decision::with_accepted(core, &path.task, &run, |accepted| {
+        let Some((execution, last)) = asking()? else {
+            return Ok(None);
         };
+        let board = path.board(core)?;
+        let record = path.find(&board)?;
         if !last {
             return Err(ApiError::conflict(
                 "steps_left",
@@ -72,16 +110,19 @@ async fn approve(core: &Core, path: &TaskPath, request: &RequestId, words: Words
                 "the task has another execution in progress",
             ));
         }
-        core.engine.answer_gate(
-            &execution,
+        let review = Review {
+            task: &path.task,
+            run: &execution,
             request,
-            HumanAnswer::Approve { comment: None },
-            words.into(),
-        )?;
-        execution
-    };
+        };
+        let decided = decision::approve(core, review, accepted, None, body.words, body.device)?;
+        Ok(Some((execution, decided)))
+    })
+}
+
+async fn finished(core: &Core, execution: &ExecutionId) -> ApiResult<()> {
     let finished = async {
-        while core.engine.open_executions().contains(&execution) {
+        while core.engine.open_executions().contains(execution) {
             tokio::time::sleep(POLL).await;
         }
     };

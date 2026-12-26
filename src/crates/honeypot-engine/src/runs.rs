@@ -301,6 +301,7 @@ impl Following {
             }
         }
         SubAgentResult {
+            hand_back: None,
             agent: id,
             name: self.key.clone(),
             succeeded: true,

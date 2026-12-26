@@ -4,7 +4,7 @@ Proposed product behavior · 23 December 2026 · Desktop (GPUI)
 
 **Implemented** under a title below: the behavior is in the app. No mark: to do, or not checked in full.
 
-[Product scope and priorities](SPEC.md#later-next-steps) · [Design system](../DESIGN.md) · [Acceptance scenarios](#acceptance-scenarios)
+[Product scope and priorities](SPEC.md#later-next-steps) · [Design system](../DESIGN.md) · [Follow, understand, act](#follow-understand-act) · [Acceptance scenarios](#acceptance-scenarios)
 
 A person returning to HoneyPot should know within ten seconds how many tasks need them, why the first one is waiting and what they can do next. After answering, they can continue through the remaining decisions or return to their previous work.
 
@@ -25,7 +25,7 @@ This document specifies the target interactions. [SPEC.md](SPEC.md) defines task
 Keep the Board as the default destination. The initial reading order is the same at every width.
 
 1. **Live summary and scope.** Show active tasks and tasks needing the human, with the current project or group filter. If none need attention, say so explicitly.
-2. **Since the last visit.** One dated line with an expand control. When a concierge digest is available, show its publication time and keep refresh accessible.
+2. **Since the last visit.** The band of counts (F2). When a concierge digest is available, show its publication time and keep refresh accessible.
 3. **Your turn.** Count, queue entry and view controls, followed by the first actionable row. Hide the group and queue entry at zero. Keep the view controls available above the remaining groups, preserving their order and remembered folds.
 4. **For later.** A separate bottom drawer. Keep drafts and agent proposals distinguishable. Reserve its height when sizing the main view.
 
@@ -62,7 +62,7 @@ Use the same counting rules on the Board, in the Thread's task list and in Proje
 | Your turn | Distinct tasks requiring a human decision or recovery. A task with three requests counts once and shows “+2 autres demandes”. |
 | Waiting | Tasks waiting for a slot, quota reset, scheduled launch or resume. A scheduled task waiting on a prerequisite stays here. |
 | For later | Unscheduled drafts, including blocked ones, and proposals counted separately. Neither inflates the active count. |
-| Since your last visit | Completed work, ready PRs, new blockers and quota changes, grouped by task. Use the previous visit as a fixed starting point while reading. On first visit, omit the comparison. |
+| Since your last visit | New requests, finished tasks and documents published after the visit mark (F2). On first visit, omit the comparison. |
 | Concierge digest | A historical snapshot with date and scope. Label an installation-wide digest when viewing a single project. Keep its old totals inside the expanded text. |
 
 Apply a filter to the heading, groups, queue and recent activity together. A historical link opens the task in its current state. An answered question can be read but cannot be answered twice. With no matches, show the selected scope and “Effacer les filtres”. With no projects, offer to add one. With projects but no tasks, offer to create one.
@@ -90,7 +90,7 @@ While the concierge checks a question (§17), keep it accessible in the Thread. 
 
 ### B4 · Compact list, filters and dependencies · P1
 
-**Partly implemented:** the search by title, ticket or branch on the Board and in the task list of the Thread, with its count, its clear action and its empty state; the count of the tasks that wait only for this one, with its links and its sort. To do: the compact list.
+**Partly implemented:** the compact list, with its filter chips and their counts (F1); the search by title, ticket or branch on the Board and in the task list of the Thread, with its count, its clear action and its empty state; the count of the tasks that wait only for this one, with its links and its sort.
 
 - Switching between cards and list preserves scope, order, folds, selection and the top visible task. In a row, keep title, project, wait reason, age and next action visible. Move progress and counts into details first. Keep the card's safety rules in both layouts.
 - Keep the project picker searchable. Separate filter choices from project creation. Constrain the menu to the available height with a scrolling result list, visible search and reachable footer. Distinguish project counts from active task counts. A project with zero active tasks stays selectable.
@@ -242,6 +242,74 @@ Label the preview by task, worktree, branch and actual listening port. If two va
 - Keep shortcuts local to their context. Letters such as `A`, `R`, `J` and `K` remain text while typing. Escape dismisses one layer at a time and restores focus. Preserve the existing macOS modifier convention.
 - Keep the selected object stable when updates arrive. If it disappears, explain why and move focus to a neighboring heading. Never move focus to a destructive or approving control.
 - Preserve the current language, long names and scaling when measuring available space. Use the actual pane width. When space runs out, fold secondary panels before clipping controls or obscuring the main content.
+
+<a id="follow-understand-act"></a>
+
+## 7. Follow, understand, act
+
+The rules are in [SPEC.md](SPEC.md) §8 and §17; here, where the human does each thing. The words and the counts are worked out in `honeypot-view`, so the app and the phone say the same.
+
+### F1 · Read the Board · P0
+
+**Implemented.**
+
+- A card carries one sentence and one measure. Resting the pointer on it, or Space, opens its preview, which can be kept on the right. Enter or a click opens the task.
+- A switch shows **cards** or **one line per task**. The list keeps its filter chips over it, the arrows move from line to line, and a permission can be answered on the line.
+- On Windows, the icon on the task bar shows how many tasks wait for the human.
+- When the service stops answering, the page stays, says from when its state is, and reconnects by itself.
+
+### F2 · Come back · P0
+
+**Implemented.** Open the Board → the band says what is new since the mark and what is still to look at → a count keeps only these tasks → open one (its card is marked as new until then). “Mark all as seen” moves the mark and can be undone. “What happened?” asks the concierge to tell it.
+
+### F3 · Understand a task · P0
+
+**Implemented.**
+
+- The first page of a task shows the conversation, with a **logbook card** for each batch of work: the latest is open, the others take one line. A card of text can be corrected in place; its facts cannot.
+- Beside it, “Where it stands”: who works, the steps, the logbook, the documents, the points, the private notes, and the files an agent wrote without publishing them. In a narrow window it is a band over the conversation.
+- An agent that goes in circles has its card: what shows it and its tries; look, write to it, or hide the alert.
+
+### F4 · Read a document and react · P1
+
+**Implemented.**
+
+1. Open the document tab: what it says in short, what changed since the last reading, the questions that wait, then the text and its outline. Two versions are compared in one text.
+2. Answer a question with one click or one's own words. An answer no agent read yet can be changed.
+3. Select a passage: keep a private note, ask the author, keep a remark for the review, or add a point. What was done is said, with “Undo” while unsent.
+
+### F5 · Note, send and judge points · P0
+
+**Implemented.**
+
+- **Note**: in the “Points” tab of the task, from a selection in a document, a file, a message or a terminal, or from any program with the shortcut (a small window; the choice is a point or a new task). Pictures go beside the words. Noting never starts an agent.
+- **Send**: tick points → the band says who gets them and offers the other ways (now, at the next batch, with the review, as a new task).
+- **Follow**: the tab lists what waits for the human first, then what can be sent, then what is handled. An open point shows each round: the answer, its proof, the opinion of the human.
+- **Judge**: “good”, or “to do again” with a note. The points to review of all tasks have one page, from the Board.
+
+### F6 · Look over the work · P0
+
+**Implemented.** The review shows the requests one by one, the code of the open one at the right and the decision at the bottom (§8, “Guided review”). Asking for corrections takes the promised points along. Approving with points open asks what becomes of them. A service that sends no guide gives the review without it.
+
+### F7 · Ask an agent to read it first · P1
+
+**Implemented.** In the head of the task, or “Ask for a review at the end” at launch → the window says who reads what → the task moves forward alone, and the review can be stopped → its summary and remarks beside the report of the agent → tick remarks: fix, keep as points, or set aside. A remark opens its place in the changes. The human still gives the answer.
+
+### F8 · Work with a team · P2
+
+**Implemented.**
+
+- A plan whose parts can move at once offers “Start 3 agents?”, with the parts, the model of each, and keeping a single agent.
+- The team takes the place of the conversation: one row per agent, when it worked and waited. A failed agent, two versions of a file to settle, or a file changing in two copies has its card.
+- Once over, the team keeps a tab of its own.
+
+### F9 · Hand the work over · P2
+
+**Implemented.** On a task that succeeded or waits for review, “Copy as a pull request description” opens on a text at once; the concierge then writes it better. Choose the language, read, copy.
+
+### On the phone
+
+**Implemented:** F2, F3, F4, F5 (no shortcut), F6, the compact list of F1, the review by an agent and the team. Two versions of a file are read on the phone, which says what to keep; they are edited on the PC. What a phone may not do is listed in [phones.md](phones.md).
 
 ## Acceptance scenarios
 

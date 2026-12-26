@@ -1,29 +1,75 @@
 // The routes of the gateway (docs/MOBILE-BUILD.md), typed.
 
-import { get, post, setDeviceKey } from './http';
+import { ask, get, post, setDeviceKey, tell } from './http';
+import type { GuidedAnswer } from './types/GuidedAnswer';
+import type { GuidedApproveBody } from './types/GuidedApproveBody';
+import type { GuidedCorrectionsBody } from './types/GuidedCorrectionsBody';
+import type { GuidedDraftBody } from './types/GuidedDraftBody';
+import type { GuidedSaved } from './types/GuidedSaved';
+import type { GuidedView } from './types/GuidedView';
+import type { EditPointBody } from './types/EditPointBody';
+import type { AgentReviewView } from './types/AgentReviewView';
+import type { AnswerTeamBody } from './types/AnswerTeamBody';
+import type { ChooseForAgentBody } from './types/ChooseForAgentBody';
+import type { DecideRemarksBody } from './types/DecideRemarksBody';
+import type { RemarkCodeView } from './types/RemarkCodeView';
+import type { Said } from './types/Said';
+import type { SettleVersionsBody } from './types/SettleVersionsBody';
+import type { StartReviewBody } from './types/StartReviewBody';
+import type { StopReviewBody } from './types/StopReviewBody';
+import type { TeamPageView } from './types/TeamPageView';
+import type { VersionsPageView } from './types/VersionsPageView';
+import type { ActPointBody } from './types/ActPointBody';
 import type { AnswerBody } from './types/AnswerBody';
 import type { BoardView } from './types/BoardView';
 import type { BranchesView } from './types/BranchesView';
 import type { ChatRow } from './types/ChatRow';
 import type { ChatView } from './types/ChatView';
+import type { CompareView } from './types/CompareView';
 import type { ControlBody } from './types/ControlBody';
 import type { Created } from './types/Created';
 import type { DiffView } from './types/DiffView';
 import type { DocumentView } from './types/DocumentView';
+import type { ExplainedView } from './types/ExplainedView';
+import type { MadeView } from './types/MadeView';
 import type { MessageBody } from './types/MessageBody';
 import type { NewChatBody } from './types/NewChatBody';
 import type { NewTaskBody } from './types/NewTaskBody';
 import type { NewTaskChoices } from './types/NewTaskChoices';
+import type { JudgePointBody } from './types/JudgePointBody';
+import type { NewPointBody } from './types/NewPointBody';
 import type { PairBody } from './types/PairBody';
 import type { Paired } from './types/Paired';
+import type { PointBandAnswer } from './types/PointBandAnswer';
+import type { PointDoneView } from './types/PointDoneView';
+import type { PointPageView } from './types/PointPageView';
+import type { PointsMovedView } from './types/PointsMovedView';
+import type { PointsToTaskBody } from './types/PointsToTaskBody';
+import type { PointsView } from './types/PointsView';
+import type { PointUndoCall } from './types/PointUndoCall';
+import type { SendPointsBody } from './types/SendPointsBody';
+import type { ToCheckView } from './types/ToCheckView';
+import type { QuestionAnswerBody } from './types/QuestionAnswerBody';
+import type { ReactBody } from './types/ReactBody';
+import type { ReactedView } from './types/ReactedView';
 import type { RequestView } from './types/RequestView';
 import type { RunnerChoice } from './types/RunnerChoice';
+import type { SeenView } from './types/SeenView';
 import type { Session } from './types/Session';
 import type { StartBody } from './types/StartBody';
+import type { StoryView } from './types/StoryView';
 import type { TaskView } from './types/TaskView';
 import type { ThreadView } from './types/ThreadView';
+import type { UndoSeenBody } from './types/UndoSeenBody';
 
 const enc = encodeURIComponent;
+const pointsPath = (id: string) => `/api/tasks/${enc(id)}/points`;
+const privatePath = (id: string, point: string) => `/api/tasks/${enc(id)}/private-points/${enc(point)}`;
+const reviewPath = (id: string) => `/api/requests/${enc(id)}/review`;
+const agentReviewPath = (id: string) => `/api/tasks/${enc(id)}/review`;
+const teamPath = (id: string) => `/api/tasks/${enc(id)}/team`;
+const versionsPath = (id: string, which: string) => `/api/tasks/${enc(id)}/versions/${enc(which)}`;
+const documentPath = (id: string, name: string) => `/api/tasks/${enc(id)}/documents/${enc(name)}`;
 
 export const api = {
   strings: () => get<Record<string, string>>('/api/strings'),
@@ -36,16 +82,69 @@ export const api = {
   },
   unpair: () => post('/api/unpair'),
   board: () => get<BoardView>('/api/board'),
+  /** Somebody looks at the page. */
+  present: () => tell('/api/visit/present'),
+  seen: () => post<SeenView>('/api/visit/seen'),
+  undoSeen: (mark: string) => post('/api/visit/undo', { mark } satisfies UndoSeenBody),
+  /** The concierge writes it: it takes its time. */
+  story: () => post<StoryView>('/api/story'),
+  hideAlert: (id: string) => post(`/api/alerts/${enc(id)}/hide`),
   request: (id: string) => get<RequestView>(`/api/requests/${enc(id)}`),
   requestDiff: (id: string) => get<DiffView>(`/api/requests/${enc(id)}/diff`),
+  review: (id: string) => get<GuidedView>(reviewPath(id)),
+  /** The changes of one request (its point) or of one part of the rest. */
+  reviewDiff: (id: string, what: string) => get<DiffView>(`${reviewPath(id)}/diff/${enc(what)}`),
+  reviewDraft: (id: string, body: GuidedDraftBody) => post<GuidedSaved>(`${reviewPath(id)}/draft`, body),
+  reviewApprove: (id: string, body: GuidedApproveBody) => post<GuidedAnswer>(`${reviewPath(id)}/approve`, body),
+  reviewCorrections: (id: string, body: GuidedCorrectionsBody) => post<GuidedAnswer>(`${reviewPath(id)}/corrections`, body),
   answer: (id: string, body: AnswerBody) => post(`/api/requests/${enc(id)}/answer`, body),
   task: (id: string) => get<TaskView>(`/api/tasks/${enc(id)}`),
+  taskOpened: (id: string) => tell(`/api/tasks/${enc(id)}/opened`),
   branches: (id: string) => get<BranchesView>(`/api/tasks/${enc(id)}/branches`),
   thread: (id: string) => get<ThreadView>(`/api/tasks/${enc(id)}/thread`),
   taskMessage: (id: string, body: MessageBody) => post(`/api/tasks/${enc(id)}/messages`, body),
-  document: (id: string, name: string) => get<DocumentView>(`/api/tasks/${enc(id)}/documents/${enc(name)}`),
+  /** `version` null: the newest one. */
+  document: (id: string, name: string, version: number | null) =>
+    get<DocumentView>(`${documentPath(id, name)}${version === null ? '' : `/versions/${version}`}`),
+  /** Somebody read this version. */
+  documentRead: (id: string, name: string, version: number) => tell(`${documentPath(id, name)}/read/${version}`),
+  compare: (id: string, name: string, from: number) => get<CompareView>(`${documentPath(id, name)}/compare/${from}`),
+  explain: (id: string, name: string, from: number) => post<ExplainedView>(`${documentPath(id, name)}/explain/${from}`),
+  answerQuestion: (id: string, name: string, question: string, body: QuestionAnswerBody) =>
+    post(`${documentPath(id, name)}/questions/${enc(question)}/answer`, body),
+  react: (id: string, name: string, body: ReactBody) => post<ReactedView>(`${documentPath(id, name)}/react`, body),
+  undoReaction: (id: string, made: MadeView) => post(`/api/tasks/${enc(id)}/reactions/undo`, made),
+  toCheck: () => get<ToCheckView>('/api/points'),
+  points: (id: string) => get<PointsView>(pointsPath(id)),
+  point: (id: string, point: number) => get<PointPageView>(`${pointsPath(id)}/${point}`),
+  privatePoint: (id: string, point: string) => get<PointPageView>(privatePath(id, point)),
+  /** Only the words of a selection: a read, sent as a POST for its list. */
+  pointBand: (id: string, ids: number[]) => ask<PointBandAnswer>(`${pointsPath(id)}/band`, { ids }),
+  notePoint: (id: string, body: NewPointBody) => post<PointDoneView>(pointsPath(id), body),
+  judgePoint: (id: string, point: number, body: JudgePointBody) => post<PointDoneView>(`${pointsPath(id)}/${point}/judge`, body),
+  actPoint: (id: string, point: number, body: ActPointBody) => post<PointDoneView>(`${pointsPath(id)}/${point}/act`, body),
+  editPoint: (id: string, point: number, body: EditPointBody) => post(`${pointsPath(id)}/${point}/edit`, body),
+  editPrivatePoint: (id: string, point: string, body: EditPointBody) => post(`${privatePath(id, point)}/edit`, body),
+  sharePoint: (id: string, point: string, key: string) => post<PointDoneView>(`${privatePath(id, point)}/share`, { key }),
+  deletePrivatePoint: (id: string, point: string) => post(`${privatePath(id, point)}/delete`),
+  deletePrivatePointOnLeave: (id: string, point: string) => tell(`${privatePath(id, point)}/delete`),
+  undoPoint: (id: string, call: PointUndoCall) => post(`${pointsPath(id)}/undo`, call),
+  sendPoints: (id: string, body: SendPointsBody) => post<PointDoneView>(`${pointsPath(id)}/send`, body),
+  pointsToTask: (id: string, body: PointsToTaskBody) => post<PointsMovedView>(`${pointsPath(id)}/task`, body),
   diff: (id: string) => get<DiffView>(`/api/tasks/${enc(id)}/diff`),
   control: (id: string, body: ControlBody) => post(`/api/tasks/${enc(id)}/control`, body),
+  /** The review by an agent. The one of the human is `review`, by its request. */
+  agentReview: (id: string) => get<AgentReviewView>(agentReviewPath(id)),
+  startReview: (id: string, body: StartReviewBody) => post(agentReviewPath(id), body),
+  stopReview: (id: string, body: StopReviewBody) => post(`${agentReviewPath(id)}/stop`, body),
+  decideRemarks: (id: string, body: DecideRemarksBody) => post<Said>(`${agentReviewPath(id)}/remarks`, body),
+  remarkCode: (id: string, remark: string) => get<RemarkCodeView>(`${agentReviewPath(id)}/code/${enc(remark)}`),
+  /** `of` null: the offer, or the last team; else the team of the run that request or file comes from. */
+  team: (id: string, of: string | null) => get<TeamPageView>(of === null ? teamPath(id) : `${teamPath(id)}/requests/${enc(of)}`),
+  answerTeam: (id: string, body: AnswerTeamBody) => post(teamPath(id), body),
+  chooseForAgent: (id: string, agent: string, body: ChooseForAgentBody) => post(`${teamPath(id)}/agents/${enc(agent)}`, body),
+  versions: (id: string, which: string) => get<VersionsPageView>(versionsPath(id, which)),
+  settleVersions: (id: string, which: string, body: SettleVersionsBody) => post(versionsPath(id, which), body),
   newTaskChoices: () => get<NewTaskChoices>('/api/new-task'),
   createTask: (body: NewTaskBody) => post<Created>('/api/tasks', body),
   taskRunners: (id: string) => get<RunnerChoice[]>(`/api/tasks/${enc(id)}/runners`),

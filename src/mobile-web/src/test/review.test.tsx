@@ -38,7 +38,7 @@ function open(hash: string, extra: Record<string, Route> = {}) {
 }
 
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name });
-const writes = (sent: Sent[]) => sent.filter((call) => call.method === 'POST');
+const writes = (sent: Sent[]) => sent.filter((call) => call.method === 'POST' && !/\/(opened|present)$/.test(call.path));
 const read = async (act_: () => void = refresh) => {
   await act(async () => {
     act_();
@@ -97,7 +97,7 @@ describe('the key of the phone', () => {
     setDeviceKey('secret');
     const picture = { url: '/api/images/task/t1/a.png', name: 'a.png' };
     const thread = { ...sample.thread, blocks: [{ type: 'theirs', id: '9', author: 'builder', stamp: '10:07', text: '![shot](/api/images/task/t1/b.png)', images: [picture] }] };
-    const { sent } = open('#/tasks/t1', {
+    const { sent } = open('#/tasks/t1/thread', {
       'GET /api/tasks/t1/thread': thread,
       'GET /api/images/task/t1/a.png': () => new Response('png'),
       'GET /api/images/task/t1/b.png': () => new Response('png'),
@@ -109,7 +109,7 @@ describe('the key of the phone', () => {
 });
 
 describe('the Board', () => {
-  const two = { ...sample.board, requests: [quickCard, { ...quickCard, id: 'r9', task_title: 'Second one' }] };
+  const two = { ...sample.board, requests: [quickCard, { ...quickCard, id: 'r9', task: 't9', task_title: 'Second one' }] };
 
   it('takes a tap right after the cards moved for the second of a double tap', async () => {
     let shown = two;
@@ -118,7 +118,7 @@ describe('the Board', () => {
     const allows = () => screen.getAllByRole<HTMLButtonElement>('button', { name: 'Allow' });
     vi.useFakeTimers({ toFake: ['Date'] });
     fireEvent.click(allows()[0]!);
-    shown = { ...two, requests: [two.requests[1]!] };
+    shown = { ...two, groups: [], requests: [two.requests[1]!] };
     await read();
     await waitFor(() => expect(allows()).toHaveLength(1));
     fireEvent.click(allows()[0]!);
@@ -236,7 +236,7 @@ describe('an answer whose response was lost', () => {
 describe('a task', () => {
   it('sends the run that was shown, and drops the question when another one started', async () => {
     let task = sample.task;
-    const { sent } = open('#/tasks/t1', { 'GET /api/tasks/t1': () => task });
+    const { sent } = open('#/tasks/t1/thread', { 'GET /api/tasks/t1': () => task });
     await screen.findByText('I am on it.');
     fireEvent.click(button('Other actions'));
     fireEvent.click(button('Cancel the task'));
@@ -263,7 +263,7 @@ describe('a task', () => {
   it('asks before a start the PC wants confirmed', async () => {
     const confirm = { title: 'This costs a lot', text: 'Five agents.', button: 'Yes, start' };
     const runners = [{ ...sample.newTaskChoices.projects[0]!.runners[0]!, confirm }];
-    const { sent } = open('#/tasks/t1', { 'GET /api/tasks/t1/runners': runners });
+    const { sent } = open('#/tasks/t1/thread', { 'GET /api/tasks/t1/runners': runners });
     const runner = await picker();
     armed(() => fireEvent.click(runner));
     expect(writes(sent)).toEqual([]);
@@ -273,7 +273,7 @@ describe('a task', () => {
   });
 
   it('gives each start that went through a key of its own', async () => {
-    const { sent } = open('#/tasks/t1');
+    const { sent } = open('#/tasks/t1/thread');
     fireEvent.click(await picker());
     await waitFor(() => expect(writes(sent)).toHaveLength(1));
     await read();
@@ -284,7 +284,7 @@ describe('a task', () => {
   });
 
   it('offers the runners read for the task itself', async () => {
-    const { sent } = open('#/tasks/t1');
+    const { sent } = open('#/tasks/t1/thread');
     await picker();
     expect(sent.map((call) => call.path)).not.toContain('/api/new-task');
   });

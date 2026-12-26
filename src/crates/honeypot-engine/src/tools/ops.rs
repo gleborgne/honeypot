@@ -4,15 +4,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use honeypot_core::checks::ANSWER_LINES;
 use honeypot_core::models::HarnessModels;
-use honeypot_core::{ExecutionEvent, HarnessKind, HumanRequestKind, Progress, TaskUpdate};
+use honeypot_core::{
+    ExecutionEvent, HandBack, HarnessKind, HumanRequestKind, Progress, TaskUpdate,
+};
 
-use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
+use crate::artifacts::{ArtifactScope, is_reserved};
 use crate::checks::run_locked_check;
 use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, read_own_file};
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Question, Scope};
 use crate::execution::mail::{Delivered, NewMail, beside};
+use crate::execution::planned::{self, Asker};
 use crate::execution::team::{Crew, Needs, SpawnSpec, Team, Until, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
 use crate::notes::{self, NoteScope};
@@ -22,8 +26,9 @@ use crate::slot::AgentSlot;
 use crate::workspace::Workspace;
 
 use super::{
-    AgentId, AgentInfo, AgentStatus, CheckResult, ProfileInfo, Role, TaskProposal, ToolError,
-    ToolErrorCode, ToolRequest, ToolResponse, VerdictRecord,
+    AgentId, AgentInfo, AgentStatus, CheckResult, ItemChange, ProfileInfo, RefusedItem, Role,
+    TaskProposal, ToolError, ToolErrorCode, ToolRequest, ToolResponse, read_only, verdict,
+    verdict::Given,
 };
 
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
@@ -32,20 +37,22 @@ type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Sen
 const MAX_NAME_CHARS: usize = 40;
 /// More steps than this are no longer steps.
 const MAX_STEPS: usize = 50;
+/// Changes one `update_items` takes.
+const MAX_CHANGES: usize = 50;
 const ONE_SOURCE: &str = "give exactly one of `content` and `path`";
 
 /// What the engine knows about the caller.
-struct CallerView {
-    info: AgentInfo,
+pub(super) struct CallerView {
+    pub info: AgentInfo,
     slot: Arc<AgentSlot>,
-    scope: Scope,
+    pub scope: Scope,
     workdir: PathBuf,
     workspace: Arc<Workspace>,
     team: Arc<Team>,
     crew: Arc<Crew>,
 }
 
-fn internal(e: impl std::fmt::Display) -> ToolError {
+pub(super) fn internal(e: impl std::fmt::Display) -> ToolError {
     ToolError::new(ToolErrorCode::Internal, e.to_string())
 }
 
@@ -76,6 +83,9 @@ async fn run(
     caller: &CallerView,
     request: ToolRequest,
 ) -> Result<ToolResponse, ToolError> {
+    if ctx.resolved.read_only {
+        read_only::check(&request)?;
+    }
     let me = &caller.info;
     match request {
         ToolRequest::AskHuman { question, options } => {
@@ -87,6 +97,7 @@ async fn run(
                         kind: HumanRequestKind::AskHuman,
                         prompt: question,
                         options,
+                        missing: Vec::new(),
                     },
                     Some(&caller.slot),
                 )
@@ -109,6 +120,7 @@ async fn run(
             path,
             items,
             based_on,
+            questions,
         } => {
             let host = document_host(ctx)?;
             let text = match (content, path) {
@@ -125,6 +137,9 @@ async fn run(
                 items,
                 based_on,
                 artifact: false,
+                questions,
+                step: Some(me.step.clone()),
+                code: documents::code_of(&caller.workdir).await,
             };
             host.publish(&ctx.document_caller(&me.id), new)
                 .map(ToolResponse::Published)
@@ -137,12 +152,14 @@ async fn run(
             let host = document_host(ctx)?;
             let Some(name) = name.filter(|n| !n.trim().is_empty()) else {
                 return Ok(ToolResponse::Documents {
-                    documents: host.list(&ctx.task.id),
+                    documents: host.list(&ctx.document_caller(&me.id)),
                 });
             };
             let name = document_name(&name)?;
-            let (record, text) = host.read(&ctx.task.id, &name)?;
-            documents::excerpt(name, &record, &text, section.as_deref(), item.as_deref())
+            let document = host.read(&ctx.document_caller(&me.id), &name)?;
+            // A point of the human has the ids its edits gave it too.
+            let item = item.as_deref().map(|id| document.record.item_id(id));
+            documents::excerpt(name, &document, section.as_deref(), item)
                 .map(ToolResponse::Document)
         }
         ToolRequest::UpdateItem { item, status, note } => {
@@ -153,8 +170,10 @@ async fn run(
                 status,
                 note,
             )?;
+            ctx.told_news(&me.id);
             Ok(ToolResponse::Ok)
         }
+        ToolRequest::UpdateItems { items } => update_items(ctx, &me.id, items),
         ToolRequest::WriteNote {
             topic,
             text,
@@ -225,6 +244,12 @@ async fn run(
                 .map(|n| n.chars().take(MAX_NAME_CHARS).collect::<String>())
                 .filter(|n| !n.is_empty());
             ctx.set_agent_progress(&me.id, progress, name)?;
+            let after = ctx
+                .with_agent(&me.id, |e| e.info.progress.clone())
+                .flatten();
+            if after != before {
+                ctx.told_news(&me.id);
+            }
             Ok(ToolResponse::Ok)
         }
         ToolRequest::SendMessage {
@@ -378,7 +403,11 @@ async fn run(
                 },
                 runs_on: runs_on.trimmed(),
             };
+            let gives_items = !spec.items.is_empty();
             let spawned = spawn(ctx, &me.id, spec).await?;
+            if gives_items {
+                ctx.items_handed_out(&me.id);
+            }
             Ok(ToolResponse::Spawned {
                 agent: spawned.agent,
                 existing: spawned.existing,
@@ -387,12 +416,19 @@ async fn run(
                 warning: spawned.warning,
             })
         }
-        ToolRequest::IntegrateWorktree { name } => {
-            let done = worktrees::integrate(ctx, &me.id, name.trim()).await?;
+        ToolRequest::IntegrateWorktree { name, ask_human } => {
+            let asker = Asker {
+                agent: &me.id,
+                step: &me.step,
+                slot: Some(&caller.slot),
+                alone: false,
+            };
+            let merged = planned::integrate(ctx, &asker, name.trim(), ask_human).await?;
             Ok(ToolResponse::Integrated {
-                integrated: done.integrated,
-                branch: done.branch,
-                repos: done.repos,
+                integrated: merged.done.integrated,
+                branch: merged.done.branch,
+                repos: merged.done.repos,
+                advice: merged.advice,
             })
         }
         ToolRequest::CreateWorktree { name, repos, base } => {
@@ -490,34 +526,43 @@ async fn run(
             caller.team.complete();
             Ok(ToolResponse::Ok)
         }
+        ToolRequest::SubmitResult { done, left, risks } => {
+            let said = HandBack {
+                done,
+                left,
+                risks,
+                ..HandBack::default()
+            };
+            ctx.submit_hand_back(me, said)?;
+            Ok(ToolResponse::Ok)
+        }
         ToolRequest::WriteArtifact {
             name,
             content,
             path,
-        } => write_artifact(ctx, caller, &name, content, path),
+        } => {
+            // Data never becomes a document: no mark to wait for.
+            let code = match name.ends_with(".json") {
+                true => None,
+                false => documents::code_of(&caller.workdir).await,
+            };
+            write_artifact(ctx, caller, &name, content, path, code)
+        }
         ToolRequest::SubmitVerdict {
             verdict,
             points,
             criteria,
+            checked,
+            remarks,
         } => {
-            let step_local = me
-                .step
-                .as_str()
-                .strip_prefix(caller.scope.prefix.as_str())
-                .unwrap_or(me.step.as_str())
-                .to_owned();
-            let record = VerdictRecord {
+            let given = Given {
                 verdict,
                 points,
                 criteria,
-                agent: me.name.clone(),
-                step: me.step.clone(),
-                step_local,
+                checked,
+                remarks,
             };
-            let json = serde_json::to_vec_pretty(&record).map_err(internal)?;
-            ctx.put_artifact(&caller.scope, &me.step, VERDICT, &json)?;
-            ctx.record_verdict(record);
-            Ok(ToolResponse::Ok)
+            verdict::submit(ctx, caller, given)
         }
         ToolRequest::ProposeTask {
             title,
@@ -569,6 +614,40 @@ async fn run(
             })
         }
     }
+}
+
+/// Each change is one `update_item`: the same rules, one event, and a refusal that stops
+/// nothing else.
+fn update_items(
+    ctx: &ExecutionCtx,
+    agent: &AgentId,
+    items: Vec<ItemChange>,
+) -> Result<ToolResponse, ToolError> {
+    if items.is_empty() || items.len() > MAX_CHANGES {
+        return Err(ToolError::invalid(format!(
+            "`items` lists what changes: from 1 to {MAX_CHANGES} entries"
+        )));
+    }
+    let host = document_host(ctx)?;
+    let by = ctx.document_caller(agent);
+    let (mut updated, mut refused) = (Vec::new(), Vec::new());
+    for ItemChange { id, status, note } in items {
+        let note = note.filter(|n| !n.trim().is_empty());
+        let done = id
+            .parse::<ItemKey>()
+            .and_then(|key| host.update_item(&by, &key, status, note));
+        match done {
+            Ok(()) => updated.push(id),
+            Err(e) => refused.push(RefusedItem {
+                id,
+                reason: e.message,
+            }),
+        }
+    }
+    if !updated.is_empty() {
+        ctx.told_news(agent);
+    }
+    Ok(ToolResponse::ItemsUpdated { updated, refused })
 }
 
 fn document_host(ctx: &ExecutionCtx) -> Result<Arc<dyn DocumentHost>, ToolError> {
@@ -628,7 +707,7 @@ async fn run_check(
         command,
         exit_code: out.exit_code,
         success: out.success(),
-        output: out.tail(),
+        output: out.tail_lines(ANSWER_LINES),
     }))
 }
 
@@ -638,6 +717,7 @@ fn write_artifact(
     name: &str,
     content: Option<String>,
     path: Option<String>,
+    code: Option<String>,
 ) -> Result<ToolResponse, ToolError> {
     ArtifactScope::validate_name(name)?;
     if is_reserved(name) {
@@ -659,8 +739,9 @@ fn write_artifact(
     if name.ends_with(".json") && serde_json::from_slice::<serde_json::Value>(&bytes).is_err() {
         return Err(ToolError::invalid(format!("{name} is not valid JSON")));
     }
-    let written = ctx.put_artifact(&caller.scope, &caller.info.step, name, &bytes)?;
-    let published = ctx.publish_artifact(&caller.info.id, &caller.scope, name, &bytes);
+    let step = &caller.info.step;
+    let written = ctx.put_artifact(&caller.scope, step, name, &bytes)?;
+    let published = ctx.publish_artifact(&caller.info.id, &caller.scope, name, &bytes, step, code);
     let (document, warning) = match published.transpose() {
         Ok(document) => (document, None),
         Err(e) => (
@@ -668,10 +749,16 @@ fn write_artifact(
             Some(format!("not published as a document: {}", e.message)),
         ),
     };
+    // The agent gave no extension: it must know how the others will find its text.
+    let note = document
+        .as_ref()
+        .filter(|_| !name.ends_with(".md"))
+        .map(|d| format!("published in the documents of the task as `{}.md`", d.name));
     Ok(ToolResponse::ArtifactWritten {
         name: caller.scope.artifacts.journal_name(name),
         path: written.display().to_string(),
         document,
+        note,
         warning,
     })
 }

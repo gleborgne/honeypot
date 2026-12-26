@@ -37,6 +37,8 @@ pub struct Source {
     /// What the human chose; `None`: the changes when there are some.
     chosen: Option<Shown>,
     scroll: UniformListScrollHandle,
+    /// The line a document sent the human to, from 0.
+    lit: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +86,15 @@ impl Source {
 
     pub(super) fn show_whole(&mut self) {
         self.chosen = Some(Shown::Read);
+        self.lit = None;
+    }
+
+    /// The whole file, with this line in the middle of the page.
+    pub(super) fn show_line(&mut self, line: u32) {
+        let at = line.saturating_sub(1) as usize;
+        self.chosen = Some(Shown::Lines);
+        self.lit = Some(at);
+        self.scroll.scroll_to_item(at, ScrollStrategy::Center);
     }
 }
 
@@ -130,11 +141,7 @@ pub(super) fn render(
     let page = div().flex().flex_col().size_full();
     let page = file_editor::on_keys(page, tab, cx).child(head(shell, tab, place, path, closed, cx));
     if let Some(draft) = &kept.draft {
-        let conflict = source
-            .content
-            .as_ref()
-            .and_then(|content| file_editor::conflict(tab, draft, content, cx));
-        let page = page.children(conflict);
+        let page = page.children(file_editor::conflict(shell, tab, draft, cx));
         return match file_editor::preview(draft, cx) {
             Some(text) => page.child(read_page(shell, tab, place, path, text)),
             None => page.child(file_editor::field(draft, path)),
@@ -169,14 +176,17 @@ pub(super) fn render(
 fn read_page(shell: &Shell, tab: &Tab, place: &str, path: &str, text: String) -> Stateful<Div> {
     let id = super::panes::tab_id(tab);
     let place = shell.thread.places.iter().find(|p| p.id == place);
-    let (dir, path) = (place.map(|p| p.path.clone()), path.to_owned());
+    // The same path on this computer is another copy.
+    let here = shell.open_machine().is_none();
+    let dir = place.filter(|_| here).map(|p| p.path.clone());
+    let path = path.to_owned();
     let view = markdown_file(SharedString::from(format!("{id}-text")), text)
         .selectable(true)
         .text_size(theme::text_lead())
         .image_source(move |uri: &SharedUri| {
             match dir
                 .as_ref()
-                .and_then(|dir| model::local_image(dir, &path, uri.as_ref()))
+                .and_then(|dir| model::image_here(dir, &path, uri.as_ref()))
             {
                 Some(file) => ImageSource::from(file),
                 None => ImageSource::from(uri.clone()),
@@ -250,6 +260,7 @@ fn head(
                 let source = &mut this.thread.page_mut(&page).source;
                 source.chosen = Some(shown);
                 source.scroll = UniformListScrollHandle::default();
+                source.lit = None;
                 cx.notify();
             },
         )
@@ -369,6 +380,7 @@ fn lines(
 ) -> AnyElement {
     colors.start(cx);
     let (rows, colors) = (lines.clone(), colors.clone());
+    let lit = source.lit.filter(|_| source.shown() == Shown::Lines);
     let id = SharedString::from(format!(
         "{}-{:?}",
         super::panes::tab_id(tab),
@@ -379,7 +391,14 @@ fn lines(
         lines.len(),
         cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
             range
-                .filter_map(|ix| Some(line_view(rows.get(ix)?, colors.text(ix, &rows[ix].text))))
+                .filter_map(|ix| {
+                    let row = line_view(rows.get(ix)?, colors.text(ix, &rows[ix].text));
+                    Some(if lit == Some(ix) {
+                        row.bg(c(theme::RUNNING).opacity(0.18))
+                    } else {
+                        row
+                    })
+                })
                 .collect::<Vec<_>>()
         }),
     )

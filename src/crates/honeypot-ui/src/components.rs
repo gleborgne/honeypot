@@ -99,6 +99,32 @@ pub fn tall(button: Stateful<Div>) -> Stateful<Div> {
         .font_weight(FontWeight::SEMIBOLD)
 }
 
+/// Makes a button as low as it can be: the answers inside a card.
+pub fn low(button: Stateful<Div>) -> Stateful<Div> {
+    button.h(px(28.)).px(px(10.))
+}
+
+/// Height of the buttons of a card.
+pub const CARD_BUTTON: f32 = 36.;
+
+/// Makes a button one of a card: the title above it stays the strongest thing there.
+pub fn card_button(button: Stateful<Div>) -> Stateful<Div> {
+    button
+        .h(px(CARD_BUTTON))
+        .px(px(14.))
+        .rounded(theme::radius())
+        .text_size(theme::text_body())
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// A [`square_button`] as high as a [`card_button`].
+pub fn card_square(button: Stateful<Div>) -> Stateful<Div> {
+    button
+        .size(px(CARD_BUTTON))
+        .flex_none()
+        .rounded(theme::radius())
+}
+
 /// A turning loader, 16 px, in the color of its parent.
 pub fn spinner(id: impl Into<ElementId>) -> impl IntoElement {
     icon(AppIcon::Spinner, ICON).with_animation(
@@ -124,10 +150,22 @@ pub fn progress_bar(done: f32, color: theme::Color) -> Div {
         )
 }
 
+/// How much something fades when it cannot be used, or when nobody knows whether it still holds.
+pub const FADED: f32 = 0.45;
+
 /// A button shown but not usable now (an action in progress, or not possible yet). It leaves
 /// the keyboard tab order.
 pub fn disabled(button: Stateful<Div>) -> Stateful<Div> {
-    button.opacity(0.45).cursor_default().tab_stop(false)
+    button.opacity(FADED).cursor_default().tab_stop(false)
+}
+
+/// The same for a dark button: only its ground fades, so that its words stay readable.
+pub fn disabled_primary(button: Stateful<Div>) -> Stateful<Div> {
+    button
+        .bg(c(theme::TEXT).opacity(FADED))
+        .border_color(transparent_black())
+        .cursor_default()
+        .tab_stop(false)
 }
 
 /// Makes a clickable element reachable with Tab, activated with Enter or Space (GPUI turns
@@ -482,6 +520,22 @@ pub fn said_card(
     text: impl Into<SharedString>,
     actions: impl IntoIterator<Item = Stateful<Div>>,
 ) -> Stateful<Div> {
+    said_card_signed(id, None, text, actions)
+}
+
+/// A [`said_card`] with a sign before its words: done, at work, failed.
+pub fn said_card_signed(
+    id: impl Into<ElementId>,
+    sign: Option<AnyElement>,
+    text: impl Into<SharedString>,
+    actions: impl IntoIterator<Item = Stateful<Div>>,
+) -> Stateful<Div> {
+    let sign = sign.map(|sign| {
+        div()
+            .flex_none()
+            .text_color(c(theme::ON_INVERSE))
+            .child(sign)
+    });
     div()
         .id(id)
         .occlude()
@@ -496,7 +550,41 @@ pub fn said_card(
         .bg(c(theme::INVERSE))
         .text_color(c(theme::ON_INVERSE))
         .shadow(theme::shadow_floating())
+        .children(sign)
         .child(div().min_w_0().truncate().child(text.into()))
+        .children(actions)
+}
+
+/// The same in the status bar, one line high: its words are cut, and whole on hover.
+pub fn said_line(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    actions: impl IntoIterator<Item = Stateful<Div>>,
+) -> Stateful<Div> {
+    let text = text.into();
+    let words = div()
+        .id("said-words")
+        .min_w_0()
+        .truncate()
+        .child(text.clone());
+    let actions = actions
+        .into_iter()
+        .map(|action| action.h(px(20.)).font_weight(FontWeight::SEMIBOLD));
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_1()
+        .min_w_0()
+        .max_w(px(720.))
+        .h(px(22.))
+        .pl_3()
+        .pr_1()
+        .rounded(theme::radius_small())
+        .bg(c(theme::INVERSE))
+        .text_color(c(theme::ON_INVERSE))
+        .text_size(theme::text_meta())
+        .child(with_tooltip(words, text))
         .children(actions)
 }
 

@@ -6,7 +6,10 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::pulse::doer;
-use super::{AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, Projection};
+use super::{
+    AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, PointMarks, Projection, TeamSeen,
+    Tokens, WorkSeen,
+};
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
@@ -67,6 +70,18 @@ pub struct ExecutionState {
     /// The code around the `human_gate` steps.
     #[serde(default)]
     pub gates: Gates,
+    /// The code of the points.
+    #[serde(default)]
+    pub point_marks: PointMarks,
+    /// What its agents used, turn by turn.
+    #[serde(default)]
+    pub tokens: Tokens,
+    /// The tests, the files and the tries of its agents.
+    #[serde(default)]
+    pub work: WorkSeen,
+    /// Who shares a file, what was handed back, who failed.
+    #[serde(default)]
+    pub team: TeamSeen,
 }
 
 /// An agent of the execution: its step, definition name and scheduler status.
@@ -136,6 +151,9 @@ pub struct ErrorGroup {
     pub first_at: Timestamp,
     /// The first error text, shortened (not normalized).
     pub excerpt: String,
+    /// All of them are checks that failed: [`WorkSeen`] follows them closer.
+    #[serde(default)]
+    pub check: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -198,6 +216,9 @@ pub enum PendingKind {
         agent: Option<String>,
         #[serde(default)]
         options: Vec<String>,
+        /// The files a gate shows that nobody wrote.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        missing: Vec<String>,
     },
     Permission {
         agent: String,
@@ -268,6 +289,10 @@ impl Default for ExecutionState {
             coordination: Coordination::default(),
             accounts: AccountsInUse::default(),
             gates: Gates::default(),
+            point_marks: PointMarks::default(),
+            tokens: Tokens::default(),
+            work: WorkSeen::default(),
+            team: TeamSeen::default(),
         }
     }
 }
@@ -410,6 +435,7 @@ impl ExecutionState {
         at: (u64, Timestamp),
     ) {
         let (seq, ts) = at;
+        let check = self.work.awaits(agent, call_id);
         let Some(run) = self.step_runs.get_mut(step) else {
             return;
         };
@@ -425,6 +451,7 @@ impl ExecutionState {
         let signature = crate::stall::error_signature(&tool, output);
         if let Some(group) = run.errors.iter_mut().find(|g| g.signature == signature) {
             group.count += 1;
+            group.check &= check;
             return;
         }
         if run.errors.len() >= MAX_ERROR_GROUPS {
@@ -447,6 +474,7 @@ impl ExecutionState {
             first_seq: seq,
             first_at: ts,
             excerpt: crate::stall::error_excerpt(output),
+            check,
         });
     }
 }
@@ -464,14 +492,17 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    /// Version 10: the code around the gates, and how often an agent says where it is.
-    const STATE_VERSION: u32 = 10;
+    /// Version 14: what happens to the team. Version 15: the points worked on in another folder,
+    /// and the checks without the arguments of their commands. Version 16: the files written since
+    /// the last tests of an agent, their whole path, and the agents a call waits for.
+    const STATE_VERSION: u32 = 16;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
         let seq = envelope.seq;
         self.updated_at = Some(ts);
         self.last_seq = seq;
+        self.tokens.apply(&envelope.event);
         match &envelope.event {
             ExecutionEvent::Started {
                 task,
@@ -557,6 +588,8 @@ impl Projection for ExecutionState {
                 ..
             } => {
                 if let Some(track) = self.agents.get_mut(agent) {
+                    let (chief, before) = (track.parent.is_none(), track.progress.as_ref());
+                    self.work.plan_changed(agent, chief, before, progress, ts);
                     track.progress = Some(progress.clone());
                     if label.is_some() {
                         track.label.clone_from(label);
@@ -605,13 +638,16 @@ impl Projection for ExecutionState {
                 step,
                 repo,
                 git_ref,
-            } => self.checkpoints.push(CheckpointRecord {
-                step: step.clone(),
-                repo: repo.clone(),
-                git_ref: git_ref.clone(),
-                seq,
-                created_at: ts,
-            }),
+            } => {
+                self.point_marks.checkpoint(seq, repo, git_ref);
+                self.checkpoints.push(CheckpointRecord {
+                    step: step.clone(),
+                    repo: repo.clone(),
+                    git_ref: git_ref.clone(),
+                    seq,
+                    created_at: ts,
+                });
+            }
             ExecutionEvent::StatusChanged { status, reason } => {
                 self.lifecycle = *status;
                 self.status_reason.clone_from(reason);
@@ -622,6 +658,7 @@ impl Projection for ExecutionState {
                 }
                 if self.is_finished() || *status == ExecutionStatus::Interrupted {
                     // Its processes are gone, whatever they last said.
+                    self.work.ended();
                     for track in self.agents.values_mut().filter(|a| a.status.is_live()) {
                         track.status = AgentRunStatus::Failed;
                         track.pulse.ended(ts);
@@ -656,6 +693,7 @@ impl Projection for ExecutionState {
                 prompt,
                 agent,
                 options,
+                missing,
             } => {
                 self.pending.insert(
                     request.clone(),
@@ -666,6 +704,7 @@ impl Projection for ExecutionState {
                             prompt: prompt.clone(),
                             agent: agent.clone(),
                             options: options.clone(),
+                            missing: missing.clone(),
                         },
                         seq,
                         requested_at: ts,
@@ -682,6 +721,7 @@ impl Projection for ExecutionState {
                 git_ref,
                 safety_ref,
             } => {
+                self.point_marks.checkpoint(seq, repo, git_ref);
                 self.gates
                     .restored(&self.checkpoints, step, repo, safety_ref.as_deref());
                 self.restores.push(RestoreRecord {
@@ -693,9 +733,17 @@ impl Projection for ExecutionState {
                     restored_at: ts,
                 });
             }
-            ExecutionEvent::GateOpened(gate) => self.gates.opened(gate),
+            ExecutionEvent::GateOpened(gate) => {
+                self.gates.opened(gate);
+                self.point_marks.whole(seq, None, &gate.repos);
+            }
             ExecutionEvent::HandEdits(edits) => self.gates.edited(edits, seq),
-            ExecutionEvent::GateAnswered(gate) => self.gates.answered(gate, ts),
+            ExecutionEvent::GateAnswered(gate) => {
+                self.gates.answered(gate, envelope.seq, ts);
+                self.point_marks.whole(seq, None, &gate.repos);
+            }
+            ExecutionEvent::PointMarked(mark) => self.point_marks.marked(seq, mark),
+            ExecutionEvent::Team(event) => self.team.apply(event, ts),
             ExecutionEvent::WorkspacePrepared { mode, repos } => {
                 self.workspace = Some(WorkspaceRecord {
                     mode: *mode,
@@ -715,6 +763,7 @@ impl Projection for ExecutionState {
                 if let Some(tree) = self.worktrees.iter_mut().find(|w| w.name == *name) {
                     tree.integrated = true;
                 }
+                self.point_marks.merged(seq, name);
             }
             ExecutionEvent::WorktreeRemoved { name } => {
                 self.worktrees.retain(|w| w.name != *name);
@@ -736,6 +785,7 @@ impl Projection for ExecutionState {
                 rewound_at: ts,
             }),
         }
+        self.see_work(&envelope.event, seq, ts);
         if let Some(track) = doer(&envelope.event).and_then(|id| self.agents.get_mut(id)) {
             track.pulse.apply(&envelope.event, seq, ts);
         }

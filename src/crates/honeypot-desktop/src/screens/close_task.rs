@@ -11,12 +11,14 @@ use honeypot_core::{ExecutionStatus, ProjectId, RequestId, TaskId};
 use crate::app::Shell;
 use crate::screens::code_changed::{self, Resend};
 use crate::screens::decisions::sending;
+use crate::screens::review;
 use crate::screens::thread;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::review::is_approved;
 
 /// The dialog: a confirmation, then the report once the service answered.
 pub struct CloseTaskDialog {
@@ -40,28 +42,28 @@ pub fn can_close(status: Option<ExecutionStatus>) -> bool {
     status.is_some_and(api::is_final)
 }
 
-/// The "Close the task" button of a finished task's header; `None` while it runs.
+/// The "Close the task" button of a finished task's header; `None` while it runs. `square`: with
+/// a border, as its neighbours.
 pub fn close_button(
     card: &TaskCard,
     status: ExecutionStatus,
+    square: bool,
     cx: &mut Context<Shell>,
 ) -> Option<Stateful<Div>> {
     if !can_close(Some(status)) {
         return None;
     }
+    let (id, sign, label) = ("close-task", AppIcon::Archive, tr("ui.close_task.button"));
+    let button = if square {
+        super::lifecycle::square(id, sign, label, BtnKind::Secondary)
+    } else {
+        icon_button(id, sign, label, IconBtnKind::Ghost)
+    };
     let (project, task, title) = (card.project.clone(), card.id.clone(), card.title.clone());
-    Some(
-        icon_button(
-            "close-task",
-            AppIcon::Archive,
-            tr("ui.close_task.button"),
-            IconBtnKind::Ghost,
-        )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            ask(this, &project, &task, &title);
-            cx.notify();
-        })),
-    )
+    Some(button.on_click(cx.listener(move |this, _, _, cx| {
+        ask(this, &project, &task, &title);
+        cx.notify();
+    })))
 }
 
 /// Opens the confirmation.
@@ -83,6 +85,18 @@ pub fn ask_approved(shell: &mut Shell, review: &Decision) {
     ask(shell, &review.project, &review.task, &review.task_title);
     if let Some(dialog) = shell.close_task.as_mut() {
         dialog.approve = Some(review.id.clone());
+    }
+}
+
+/// The task was closed from its review: what was freed and what was kept.
+pub fn done(shell: &mut Shell, task: &TaskId, freed: Vec<ReleasedLine>) {
+    let Some(known) = shell.store.board_task(task) else {
+        return;
+    };
+    let (project, title) = (project_of(known), known.title.clone());
+    ask(shell, &project, task, &title);
+    if let Some(dialog) = shell.close_task.as_mut() {
+        dialog.report = Some(freed);
     }
 }
 
@@ -136,8 +150,13 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             })
         },
         move |shell, result, window, cx| {
+            // The review is approved, its run was still ending: only closing is left to do again.
+            let approved = result.as_ref().is_err_and(is_approved);
+            if approved && let Some(dialog) = shell.close_task.as_mut() {
+                dialog.approve = None;
+            }
             if let Some(review) = &answered {
-                let error = result.as_ref().err();
+                let error = result.as_ref().err().filter(|_| !approved);
                 sending::finish(shell, review.as_str(), error, window, cx);
             }
             shell.store.refresh();
@@ -149,13 +168,22 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                     }
                 }
                 Err(ClientError::Loading) => shell.close_task = None,
+                // What becomes of the open points is chosen in the review.
+                Err(error)
+                    if sending::opens_points(&error)
+                        && (answered.as_ref()).is_some_and(|id| {
+                            review::choose(shell, id.as_str(), true, window, cx)
+                        }) =>
+                {
+                    shell.close_task = None;
+                }
                 Err(error) => {
                     // The refusal stays in the dialog: the banner is cleared by the reload.
                     if let Some(dialog) = shell.close_task.as_mut() {
                         dialog.busy = false;
                         dialog.error = Some(error.to_string());
                     }
-                    if let Some(review) = &answered {
+                    if let Some(review) = answered.as_ref().filter(|_| !approved) {
                         let words = tr("ui.review.quick.approve_close");
                         let (id, resend) = (review.as_str(), Resend::CloseTask);
                         code_changed::ask(shell, id, &error, resend, words, window, cx);

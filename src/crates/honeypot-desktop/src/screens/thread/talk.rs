@@ -4,22 +4,22 @@
 use gpui_kit::*;
 use honeypot_core::event::Attachment;
 use honeypot_core::projection::ProposalResolution;
-use honeypot_core::{Actor, AgentRef, ExecutionId, RequestId, TaskUpdateKind};
+use honeypot_core::{Actor, AgentRef, ExecutionId, TaskUpdateKind};
 use jiff::Timestamp;
 
-use super::{agent_chip, open_tab, page_parts::column, spoken::spoken};
+use super::ask_card::{Ask, decision_view, in_talk, question};
+use super::{open_tab, page_parts::column, spoken::spoken};
 use crate::app::Shell;
 use crate::screens::board::proposal_view;
 use crate::screens::conversation;
-use crate::screens::decisions;
-use honeypot_client::{Answer, AttachmentSource, Decision, DecisionBody};
+use honeypot_client::{AttachmentSource, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, Block};
-use honeypot_view::viewmodel::{ImageRef, decision_choices, quick_review_of};
+use honeypot_view::viewmodel::ImageRef;
 
 /// Widest line of text: shorter than the cards around it.
 fn text_width() -> f32 {
@@ -246,27 +246,7 @@ pub(super) fn block_view(
             };
             to_you(sign, who, document_card(&id, name, title, line, cx)).into_any_element()
         }
-        Block::Ask {
-            id,
-            request,
-            prompt,
-            options,
-            from,
-            held,
-        } => {
-            let decision = shell.store.inbox.iter().find(|d| d.id == request).cloned();
-            match decision {
-                // A gate, a permission, a failure: the full card with its choices.
-                Some(decision)
-                    if held.is_none()
-                        && !matches!(decision.body, DecisionBody::Question { .. }) =>
-                {
-                    decision_view(shell, &decision, window, cx)
-                }
-                _ => question(shell, &id, request, prompt, &options, from, held, cx)
-                    .into_any_element(),
-            }
-        }
+        ask @ Block::Ask { .. } => ask_view(shell, row, ask, false, window, cx),
         Block::Answered {
             id,
             prompt,
@@ -378,7 +358,7 @@ pub fn asks_of(
     blocks
         .into_iter()
         .filter(|b| matches!(b, Block::Ask { from: Some(from), .. } if from == agent))
-        .map(|b| block_view(shell, row, b, window, cx))
+        .map(|b| in_talk(block_view(shell, row, b, window, cx)).into_any_element())
         .collect()
 }
 
@@ -493,155 +473,47 @@ fn document_card(
     .child(div().flex_none().child(icon(AppIcon::ChevronRight, ICON)))
 }
 
-/// A question: yellow while it waits for the human, plain while the concierge looks for the
-/// answer. Without options the message box answers it.
-#[allow(clippy::too_many_arguments)] // one card, one call
-fn question(
-    shell: &Shell,
-    id: &str,
-    request: RequestId,
-    prompt: String,
-    options: &[String],
-    from: Option<AgentRef>,
-    held: Option<String>,
-    cx: &mut Context<Shell>,
-) -> Div {
-    // The first line is the question, the rest explains it.
-    let (head, rest) = match prompt.split_once('\n') {
-        Some((head, rest)) => (head.trim().to_owned(), rest.trim().to_owned()),
-        None => (prompt, String::new()),
-    };
-    let mut buttons = div().flex().flex_wrap().w_full().gap_2();
-    for (ix, option) in options.iter().enumerate() {
-        let (request, reply) = (request.clone(), option.clone());
-        let kind = if ix == 0 && held.is_none() {
-            BtnKind::Primary
-        } else {
-            BtnKind::Secondary
-        };
-        buttons = buttons.child(
-            tall(button(
-                SharedString::from(format!("option-{id}-{ix}")),
-                option.clone(),
-                kind,
-            ))
-            .h_auto()
-            .min_h(px(TALL))
-            .py_2()
-            .flex_shrink_1()
-            .whitespace_normal()
-            .on_click(cx.listener(move |this, _, window, cx| {
-                decisions::answer(this, &request, Answer::Reply(reply.clone()), window, cx);
-            })),
-        );
-    }
-    let card = stack()
-        .gap_3()
-        .w_full()
-        .max_w(px(column()))
-        .p(px(18.))
-        .rounded(theme::radius_section())
-        .border_1()
-        .child(
-            selectable(format!("ask-head-{id}"), head)
-                .text_size(theme::text_heading())
-                .font_weight(FontWeight::SEMIBOLD),
-        )
-        .children((!rest.is_empty()).then(|| {
-            div()
-                .w_full()
-                .text_color(c(theme::TEXT_STRONG_MUTED))
-                .child(spoken(shell, format!("ask-{id}"), &rest, cx))
-        }))
-        .children(from.map(|agent| {
-            agent_chip(
-                SharedString::from(format!("ask-from-{id}")),
-                shell,
-                &agent,
-                cx,
-            )
-        }))
-        .children((!options.is_empty()).then_some(buttons))
-        .children(
-            (options.is_empty() && held.is_none()).then(|| muted(tr("ui.thread.answer_below"))),
-        );
-    match held {
-        None => card
-            .bg(c(theme::YOUR_TURN_BG))
-            .border_color(c(theme::ACCENT)),
-        Some(until) => card
-            .bg(c(theme::SURFACE_SOFT))
-            .border_color(c(theme::BORDER))
-            .child(muted(trf("ui.thread.held", &[("time", until)]))),
-    }
-}
-
-/// The decision card, for everything that is not a plain question.
-pub(super) fn decision_view(
+/// What is asked in the conversation. `on_lines`: the page has the room for one line each.
+pub(super) fn ask_view(
     shell: &mut Shell,
-    decision: &Decision,
+    row: &Row,
+    ask: Block,
+    on_lines: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    if let DecisionBody::DiffReview { summary, .. } = &decision.body {
-        let rule = quick_review_of(&decision.body);
-        let title = if rule.is_some_and(|rule| rule.is_blocked()) {
-            tr("ui.review.override.title")
-        } else {
-            tr("ui.board.say.review")
-        };
-        let mut row = div().flex().flex_wrap().w_full().gap_2();
-        for (ix, choice) in decision_choices(&decision.body).into_iter().enumerate() {
-            let kind = if ix == 0 {
-                BtnKind::Primary
-            } else {
-                BtnKind::Secondary
-            };
-            let target = decision.clone();
-            row = row.child(
-                with_tooltip(
-                    tall(button(
-                        SharedString::from(format!("review-{ix}-{}", decision.id)),
-                        decisions::review_label(decision, choice),
-                        kind,
-                    )),
-                    decisions::review_tip(decision, choice),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    decisions::run_choice(this, &target, choice, window, cx);
-                })),
-            );
+    let Block::Ask {
+        id,
+        request,
+        prompt,
+        options,
+        from,
+        held: concierge,
+        ..
+    } = ask
+    else {
+        return div().into_any_element();
+    };
+    let held = model::holds_ask(&row.task, &request, &shell.store.inbox);
+    let known = shell.store.inbox.iter().find(|d| d.id == request).cloned();
+    match known {
+        // A gate, a permission, a failure: the full card with its choices.
+        Some(decision)
+            if concierge.is_none() && !matches!(decision.body, DecisionBody::Question { .. }) =>
+        {
+            decision_view(shell, &decision, held, window, cx)
         }
-        return stack()
-            .gap_3()
-            .w_full()
-            .max_w(px(column()))
-            .p(px(18.))
-            .rounded(theme::radius_section())
-            .border_1()
-            .border_color(c(theme::ACCENT))
-            .bg(c(theme::YOUR_TURN_BG))
-            .child(
-                div()
-                    .text_size(theme::text_heading())
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
-            )
-            .children(decisions::review_notice(decision).map(|notice| notice.w_full()))
-            .children(
-                (!summary.trim().is_empty()).then(|| {
-                    selectable(format!("review-summary-{}", decision.id), summary.clone())
-                }),
-            )
-            .child(row)
-            .into_any_element();
+        _ => {
+            let ask = Ask {
+                id,
+                request,
+                prompt,
+                options,
+                from,
+                concierge,
+                held,
+            };
+            question(shell, ask, on_lines, cx).into_any_element()
+        }
     }
-    div()
-        .w_full()
-        .max_w(px(column()))
-        .rounded(theme::radius_section())
-        .border_1()
-        .border_color(c(theme::ACCENT))
-        .child(decisions::decision_card(shell, decision, window, cx))
-        .into_any_element()
 }

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::common::puppet::{Puppet, Puppets};
 use crate::common::*;
+use crate::points_sending::{send, wait_state};
 use honeypot_core::HarnessKind;
 use honeypot_engine::HarnessRegistry;
 use honeypot_service::HarnessSetup;
@@ -25,20 +26,24 @@ steps:
 const AUDIT: &str = "# Audit\n\n## F1 - Slow query\n\nAn index is missing.\n\n\
                      ## F2 - Big images\n\nCompress them.\n";
 
-struct Setup {
-    service: Running,
-    puppets: Puppets,
+pub struct Setup {
+    pub service: Running,
+    pub puppets: Puppets,
     /// `/tasks/{task}/documents`.
-    documents: String,
-    task: String,
-    run: String,
+    pub documents: String,
+    pub task: String,
+    pub run: String,
 }
 
-async fn start(env: &Env) -> Setup {
+pub async fn start(env: &Env) -> Setup {
     start_with(env, "team").await
 }
 
-async fn start_with(env: &Env, orchestration: &str) -> Setup {
+pub async fn start_with(env: &Env, orchestration: &str) -> Setup {
+    launch(env, json!({ "orchestration": orchestration })).await
+}
+
+pub async fn launch(env: &Env, body: Value) -> Setup {
     std::fs::write(env.root.join("agents/lead.yaml"), LEAD).unwrap();
     std::fs::write(env.root.join("orchestrations/team.yaml"), TEAM).unwrap();
     let puppets = Puppets::default();
@@ -51,7 +56,7 @@ async fn start_with(env: &Env, orchestration: &str) -> Setup {
     let run = service
         .post(
             &format!("/projects/{PROJECT}/tasks/{task}/executions"),
-            json!({ "orchestration": orchestration }),
+            body,
         )
         .await;
     Setup {
@@ -63,7 +68,7 @@ async fn start_with(env: &Env, orchestration: &str) -> Setup {
     }
 }
 
-fn audit() -> Value {
+pub fn audit() -> Value {
     json!({
         "name": "audit",
         "kind": "audit",
@@ -85,7 +90,7 @@ async fn spawn(lead: &Puppet, items: &[&str]) {
     .await;
 }
 
-fn update(item: &str, status: &str, note: &str) -> Value {
+pub fn update(item: &str, status: &str, note: &str) -> Value {
     json!({ "item": item, "status": status, "note": note })
 }
 
@@ -97,8 +102,9 @@ async fn items_go_from_the_audit_to_the_verification() {
     let published = lead.ok("publish_document", audit()).await;
     assert_eq!(published["version"], 1, "{published}");
     let task = s.service.get(&format!("/tasks/{}", s.task)).await;
-    let names = json!([{ "name": "audit", "title": "Audit of the site" }]);
-    assert_eq!(task["document_names"], names);
+    let name = &task["document_names"][0];
+    assert_eq!(name["name"], "audit");
+    assert_eq!(name["title"], "Audit of the site");
     // Publishing the same thing again changes nothing.
     assert_eq!(lead.ok("publish_document", audit()).await["version"], 1);
 
@@ -192,7 +198,7 @@ async fn agents_follow_the_points_of_the_human() {
     let env = Env::new();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
-    // Added while the agent works: nothing sent it.
+    // Added while the agent works: not its business until the human sends it.
     let points = format!("/tasks/{}/points", s.task);
     for text in ["The menu is slow", "The logo is blurred"] {
         let body = json!({ "text": text, "review": false, "replaces": null });
@@ -203,6 +209,11 @@ async fn agents_follow_the_points_of_the_human() {
     let id = task["points"][0]["id"].as_u64().unwrap();
     assert_eq!(task["points"][0]["item"]["status"], "todo");
 
+    let listed = lead.ok("read_document", json!({})).await.to_string();
+    assert!(!listed.contains("task-points"), "{listed}");
+    let second = task["points"][1]["id"].as_u64().unwrap();
+    assert_eq!(send(&s, &[id, second]).await.0, StatusCode::OK);
+    wait_state(&s, second, "doing").await;
     let listed = lead.ok("read_document", json!({})).await.to_string();
     assert!(listed.contains("task-points"), "{listed}");
     let read = lead.ok("read_document", json!({ "name": "task-points" }));
@@ -239,10 +250,95 @@ async fn agents_follow_the_points_of_the_human() {
     assert!(error.contains("update_item"), "{error}");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_planned_file_has_a_path_of_a_sensible_length() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let plan = |file: String| {
+        json!({
+            "name": "plan", "kind": "plan", "title": "Plan", "summary": "One part.",
+            "content": "# Plan",
+            "items": [{ "id": "1", "title": "Queries", "files": [file] }],
+        })
+    };
+    let error = lead.refused("publish_document", plan("a".repeat(1001)));
+    let error = error.await;
+    assert!(error.contains("1000 characters"), "{error}");
+    lead.ok("publish_document", plan("a".repeat(1000))).await;
+    s.service.shutdown();
+}
+
 fn audit_v2(what: &str) -> Value {
     let mut new = audit();
     new["content"] = json!(format!("{AUDIT}\nMore: {what}.\n"));
     new
+}
+
+/// An old version is read as it was published, with what became of its items next to it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_old_version_keeps_the_items_it_was_published_with() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let path = format!("{}/audit", s.documents);
+    lead.ok("publish_document", audit()).await;
+    lead.ok("update_item", update("audit#F1", "done", "Index added."))
+        .await;
+    lead.ok("publish_document", audit_v2("second")).await;
+    let mut third = audit_v2("third");
+    third["title"] = json!("Audit, third pass");
+    third["items"] = json!([
+        { "id": "F1", "title": "Slow query of the list", "severity": "low" },
+        { "id": "F2", "title": "Big images" },
+        { "id": "F3", "title": "Late fonts" }
+    ]);
+    let published = lead.ok("publish_document", third).await;
+    assert_eq!(published["version"], 3, "{published}");
+    lead.ok(
+        "update_item",
+        update("audit#F2", "dropped", "Not worth it."),
+    )
+    .await;
+
+    let rows = |items: &Value| -> Vec<String> {
+        let text = |v: &Value| v.as_str().unwrap().to_owned();
+        let row = |i: &Value| [&i["id"], &i["title"], &i["status"]].map(text).join("|");
+        items.as_array().unwrap().iter().map(row).collect()
+    };
+    let today = [
+        "F1|Slow query of the list|done",
+        "F2|Big images|dropped",
+        "F3|Late fonts|todo",
+    ];
+    let first = s.service.get(&format!("{path}?version=1")).await;
+    assert_eq!(first["shown_version"], 1, "{first}");
+    assert_eq!(first["version"], 3);
+    assert_eq!(first["text"], AUDIT);
+    assert_eq!(
+        rows(&first["items"]),
+        ["F1|Slow query|todo", "F2|Big images|todo"]
+    );
+    assert_eq!(first["title"], "Audit of the site");
+    assert_eq!(first["items"][0]["severity"], "high");
+    assert_eq!(first["items"][0]["log"], json!([]));
+    assert_eq!(first["counts"]["todo"], 2);
+    assert_eq!(rows(&first["tracking"]["items"]), today);
+    assert_eq!(first["tracking"]["counts"]["dropped"], 1);
+
+    // What was done before a version belongs to it.
+    let second = s.service.get(&format!("{path}?version=2")).await;
+    assert_eq!(
+        rows(&second["items"]),
+        ["F1|Slow query|done", "F2|Big images|todo"]
+    );
+
+    // The last version, without asking for one: as before.
+    let last = s.service.get(&path).await;
+    assert_eq!(rows(&last["items"]), today);
+    assert_eq!(last["title"], "Audit, third pass");
+    assert!(last.get("tracking").is_none(), "{last}");
+    s.service.shutdown();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -594,22 +690,97 @@ async fn a_silent_agent_is_asked_where_it_is_during_its_work() {
     tracking(14).await;
     assert_eq!(lead.prompts().len(), 1, "too early: {:?}", lead.prompts());
 
-    lead.works("Read", 14..15);
+    // The reminder waits for a HoneyPot tool: none comes, it is sent.
+    lead.works("Read", 14..18);
     let prompts = reminded(1).await;
     assert!(prompts[1].contains("audit#F1"), "{}", prompts[1]);
     assert!(prompts[1].contains("15 actions"), "{}", prompts[1]);
 
     // Without an answer, the next one waits twice as long.
-    lead.works("Read", 15..44);
+    lead.works("Read", 18..44);
     let count = tracking(44).await;
     assert_eq!(lead.prompts().len(), 2, "{:?}", lead.prompts());
     assert_eq!(count["reminders"], 1, "{count}");
 
     // It says where it is: counted, and the next reminder comes after 15 actions again.
     lead.works("mcp__honeypot__update_item", 0..1);
-    lead.works("Read", 44..59);
+    lead.works("Read", 44..62);
     reminded(2).await;
-    let count = tracking(59).await;
+    let count = tracking(62).await;
     assert_eq!(count["signs"], 1, "{count}");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn prose_without_extension_becomes_a_document_and_says_so() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let write = |name: &str, content: &str| json!({ "name": name, "content": content });
+    let text = "# Night report\n\nAll is well.\n";
+    let answer = lead.ok("write_artifact", write("summary", text)).await;
+    assert_eq!(answer["document"]["name"], "summary", "{answer}");
+    let note = answer["note"].as_str().unwrap();
+    assert!(note.contains("`summary.md`"), "{note}");
+    // The file keeps the name the agent gave, which a recipe may expect.
+    let folder = env.task_folder(&s.task);
+    let file = folder.run_artifacts(&s.run.as_str().into()).join("summary");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), text);
+    // The expected name needs no comment.
+    let answer = lead.ok("write_artifact", write("summary.md", text)).await;
+    assert_eq!(answer["document"]["version"], 1, "{answer}");
+    assert!(answer.get("note").is_none(), "{answer}");
+
+    for (name, content) in [
+        ("verdict", r#"{"verdict":"approved"}"#),
+        ("figures", r#"{ "slow": 3 }"#),
+        ("checks.txt", "All the checks pass."),
+        ("build-log", "Compiling the site."),
+        ("branch", "feature/menu"),
+    ] {
+        let answer = lead.ok("write_artifact", write(name, content)).await;
+        assert!(answer.get("document").is_none(), "{answer}");
+        let warning = answer["warning"].as_str().unwrap();
+        assert!(warning.contains("not published as a document"), "{warning}");
+    }
+    let list = s.service.get(&s.documents).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_point_is_read_whole_whatever_its_text() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let mut texts: Vec<String> = (1..=12).map(|n| format!("Request number {n}.")).collect();
+    texts[1] = "Before.\n\n# Critères\n\nAfter the criteria.".into();
+    texts[2] = "Read this:\n\n```\nnever closed\n\n# Étape 12\n\nA trap.".into();
+    let points = format!("/tasks/{}/points", s.task);
+    for text in &texts {
+        let body = json!({ "text": text, "review": false, "replaces": null });
+        s.service.post(&points, body).await;
+    }
+    let task = s.service.get(&format!("/tasks/{}", s.task)).await;
+    let added = task["points"].as_array().unwrap();
+    assert_eq!(added.len(), texts.len());
+    // The trap names a real point.
+    let last = added[11]["id"].as_u64().unwrap();
+    let trap = texts[2].replace("Étape 12", &format!("Étape {last}"));
+    let body = json!({ "text": trap, "review": false, "replaces": added[2]["id"] });
+    s.service.post(&points, body).await;
+    let ids: Vec<u64> = (added.iter()).filter_map(|p| p["id"].as_u64()).collect();
+    assert_eq!(send(&s, &ids).await.0, StatusCode::OK);
+    wait_state(&s, last, "doing").await;
+
+    let task = s.service.get(&format!("/tasks/{}", s.task)).await;
+    for point in task["points"].as_array().unwrap() {
+        let id = point["id"].as_u64().unwrap().to_string();
+        for part in ["item", "section"] {
+            let read = json!({ "name": "task-points", part: id });
+            let read = lead.ok("read_document", read).await;
+            assert_eq!(read["text"], point["text"], "{part} {id}");
+        }
+    }
     s.service.shutdown();
 }

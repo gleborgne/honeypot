@@ -17,11 +17,31 @@ pub struct ReviewComment {
     pub text: String,
 }
 
-/// The comments not sent yet, one per place at most.
+impl ReviewComment {
+    fn is_on(&self, anchor: &Anchor, code: &str) -> bool {
+        &self.anchor == anchor && self.code == code
+    }
+}
+
+/// The comments not sent yet, one per place at most. A place is the lines and their code: two
+/// requests can have changed the same line, one after the other.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReviewComments(Vec<ReviewComment>);
 
 impl ReviewComments {
+    /// The comments the service kept.
+    pub fn from_notes(notes: &[ReviewNote]) -> Self {
+        let comment = |note: &ReviewNote| ReviewComment {
+            anchor: Anchor {
+                path: note.path.clone(),
+                lines: note.lines,
+            },
+            code: note.code.clone(),
+            text: note.text.clone(),
+        };
+        Self(notes.iter().map(comment).collect())
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -34,8 +54,8 @@ impl ReviewComments {
         self.0.iter()
     }
 
-    pub fn at(&self, anchor: &Anchor) -> Option<&ReviewComment> {
-        self.0.iter().find(|comment| &comment.anchor == anchor)
+    pub fn at(&self, anchor: &Anchor, code: &str) -> Option<&ReviewComment> {
+        self.0.iter().find(|comment| comment.is_on(anchor, code))
     }
 
     /// How many are about this file or its lines.
@@ -47,10 +67,10 @@ impl ReviewComments {
     pub fn set(&mut self, anchor: Anchor, code: String, text: &str) {
         let text = text.trim();
         if text.is_empty() {
-            self.remove(&anchor);
+            self.remove(&anchor, &code);
             return;
         }
-        if let Some(comment) = self.0.iter_mut().find(|c| c.anchor == anchor) {
+        if let Some(comment) = self.0.iter_mut().find(|c| c.is_on(&anchor, &code)) {
             text.clone_into(&mut comment.text);
             return;
         }
@@ -61,14 +81,14 @@ impl ReviewComments {
         });
     }
 
-    pub fn remove(&mut self, anchor: &Anchor) {
-        self.0.retain(|comment| &comment.anchor != anchor);
+    pub fn remove(&mut self, anchor: &Anchor, code: &str) {
+        self.0.retain(|comment| !comment.is_on(anchor, code));
     }
 
     /// Puts them in the order of the changes; those whose line is gone come last.
     pub fn sort(&mut self, changes: &Changes) {
         self.0
-            .sort_by_key(|c| changes.flat_line(&c.anchor).unwrap_or(usize::MAX));
+            .sort_by_key(|c| changes.line_of(&c.anchor, &c.code).unwrap_or(usize::MAX));
     }
 
     /// What the service keeps, to show them again at the next review.
@@ -157,7 +177,7 @@ fn quoted(code: &str) -> String {
 }
 
 /// "line 12", "removed line 12", "lines 12 to 18"…
-fn line_text(lines: NoteLines) -> String {
+pub(crate) fn line_text(lines: NoteLines) -> String {
     if lines.start == lines.end {
         let key = match lines.side {
             NoteSide::New => "ui.review.comments.line",
@@ -222,9 +242,36 @@ mod tests {
         comments.set(place.clone(), "new".into(), "second");
         comments.set(on_file("src/a.rs"), String::new(), "   ");
         assert_eq!((comments.len(), comments.in_file("src/a.rs")), (1, 1));
-        assert_eq!(comments.at(&place).unwrap().text, "second");
+        assert_eq!(comments.at(&place, "new").unwrap().text, "second");
         comments.set(place, "new".into(), "");
         assert!(comments.is_empty());
+    }
+
+    #[test]
+    fn two_states_of_a_line_have_their_own_comments() {
+        let changes = Changes::all(two_files());
+        let mut comments = ReviewComments::default();
+        let place = on("src/a.rs", NoteSide::New, 5, 5);
+        comments.set(place.clone(), "before".into(), "of request 1");
+        comments.set(place.clone(), "  new".into(), "of request 2");
+        assert_eq!(comments.len(), 2);
+        assert_eq!(comments.at(&place, "before").unwrap().text, "of request 1");
+        comments.set(place.clone(), "  new".into(), "changed");
+        assert_eq!(comments.at(&place, "before").unwrap().text, "of request 1");
+        assert_eq!(comments.at(&place, "  new").unwrap().text, "changed");
+        // Only the one of the code on the screen is under its line.
+        assert_eq!(changes.line_of(&place, "before"), None);
+        assert_eq!(changes.line_of(&place, "  new"), Some(4));
+        let both = on("src/a.rs", NoteSide::New, 5, 6);
+        assert_eq!(changes.line_of(&both, "  new\n  more"), Some(5));
+        assert_eq!(changes.line_of(&both, "  new"), None);
+        assert_eq!(changes.line_of(&on_file("src/a.rs"), ""), Some(0));
+        // Written on an empty line: a line with words is not that one.
+        assert_eq!(changes.line_of(&place, ""), None);
+        assert_eq!(changes.find(&place, Some("")), None);
+        assert_eq!(changes.find(&place, None), Some(4));
+        comments.remove(&place, "before");
+        assert_eq!(comments.len(), 1);
     }
 
     #[test]
@@ -234,8 +281,10 @@ mod tests {
         comments.set(on_file("src/gone.rs"), String::new(), "gone");
         let old = on("src/b.rs", NoteSide::Old, 5, 5);
         comments.set(old.clone(), "  a `b`".into(), "Keep it\nplease");
+        let mut changes = two_files();
+        changes.files[1].lines[2].text = "  a `b`".into();
         comments.set(on_file("src/a.rs"), String::new(), "Split it");
-        comments.sort(&Changes::all(two_files()));
+        comments.sort(&Changes::all(changes));
         let message = comments.message("Hello");
         let title = tr("ui.review.comments.in_message");
         let line = line_text(old.lines.unwrap());

@@ -7,7 +7,9 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::execution::CheckpointRecord;
-use crate::event::{GateAnswered, GateOpened, HandEdits, RepoEdits, RepoMark, ReviewNote};
+use crate::event::{
+    GateAnswered, GateOpened, HandEdits, RepoEdits, RepoMark, ReviewNote, ReviewSeen,
+};
 use crate::{RequestId, StepId, StepState};
 
 /// See the module.
@@ -40,6 +42,9 @@ pub struct HandEditsRecord {
 /// The last review the human answered in this run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LastReview {
+    /// Its line in the journal: what was changed by hand before it was before their eyes.
+    #[serde(default)]
+    pub seq: u64,
     pub request: RequestId,
     pub step: StepId,
     pub at: Timestamp,
@@ -48,6 +53,9 @@ pub struct LastReview {
     pub message: Option<String>,
     #[serde(default)]
     pub comments: Vec<ReviewNote>,
+    /// What they had before them, and what they decided for the open points.
+    #[serde(default)]
+    pub saw: ReviewSeen,
 }
 
 /// When the checkpoint that `step` goes back to was taken in `repo`. `None`: there is none, and
@@ -117,17 +125,19 @@ impl Gates {
         }
     }
 
-    pub(super) fn answered(&mut self, gate: &GateAnswered, at: Timestamp) {
+    pub(super) fn answered(&mut self, gate: &GateAnswered, seq: u64, at: Timestamp) {
         self.open = None;
         self.suspended = None;
         if gate.review {
             self.last_review = Some(LastReview {
+                seq,
                 request: gate.request.clone(),
                 step: gate.step.clone(),
                 at,
                 repos: gate.repos.clone(),
                 message: gate.message.clone(),
                 comments: gate.comments.clone(),
+                saw: gate.saw.clone(),
             });
         }
     }

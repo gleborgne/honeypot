@@ -45,15 +45,16 @@ pub use honeypot_workspace::{actions, git_env, marks, release, workspace};
 pub use accounts::{AccountHost, AccountUse, AccountUser};
 pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequest};
 pub use concierge::{
-    ConciergeEnd, ConciergeHost, ConciergeOutcome, ConciergeRun, ConciergeToolError, SessionUse,
+    ConciergeEnd, ConciergeHost, ConciergeOutcome, ConciergeRun, ConciergeToolError, ConciergeWork,
+    JOB_ROLE, SessionUse,
 };
 pub use documents::{DocumentBrief, DocumentCaller, DocumentHost, ItemKey, NewDocument, Published};
 pub use error::EngineError;
 pub use events::EngineEvent;
 pub use execution::{
     AtRest, ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP, Engine,
-    EngineConfig, ExecutionHandle, ExecutionOutcome, GateEdits, Left, ReviewWords, StartRequest,
-    StartedRun, TaskSpec, at_rest,
+    EngineConfig, ExecutionHandle, ExecutionOutcome, GateEdits, INVALID_ANSWER, Left, NO_VERDICT,
+    ReviewRequest, ReviewWords, StartRequest, StartedRun, TaskSpec, at_rest,
 };
 pub use mcp::McpBackend;
 pub use registry::HarnessRegistry;

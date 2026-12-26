@@ -2,6 +2,7 @@
 
 use super::*;
 use honeypot_core::{RequestId, StepId, TaskId};
+use honeypot_i18n::trf;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
@@ -22,9 +23,25 @@ pub fn input_summary(input: Option<&Value>) -> String {
     }
 }
 
+/// "Report not provided: summary.md", when a gate shows files nobody wrote.
+fn missing_note(names: &[String]) -> Option<String> {
+    let count = ("n", names.len().to_string());
+    let names_list = ("names", names.join(", "));
+    (!names.is_empty()).then(|| trf("ui.review.missing", &[count, names_list]))
+}
+
+/// What a gate asks, then what it cannot show.
+pub fn with_missing(prompt: String, names: &[String]) -> String {
+    match missing_note(names) {
+        Some(note) if prompt.trim().is_empty() => note,
+        Some(note) => format!("{}\n\n{note}", prompt.trim_end()),
+        None => prompt,
+    }
+}
+
 pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
     let p = &item.pending;
-    let prompt = p.prompt.clone().unwrap_or_default();
+    let prompt = with_missing(p.prompt.clone().unwrap_or_default(), &p.missing);
     let body = match p.kind.as_str() {
         "permission" => DecisionBody::Permission {
             agent: p.agent.clone().unwrap_or_default(),
@@ -72,6 +89,7 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
         project_name: item.project_name.clone().unwrap_or_default(),
         step: p.step.clone(),
         minutes_ago: minutes_between(p.requested_at, now),
+        asked_at: Some(p.requested_at),
         body,
         overdue: item.overdue,
         concierge_until: item.concierge_until,
@@ -87,6 +105,7 @@ pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
         "long_action" => StallRule::LongAction,
         "repeated_error" => StallRule::RepeatedError,
         "loop_near_max" => StallRule::LoopNearMax,
+        "goes_in_circles" => StallRule::GoesInCircles,
         _ => return None,
     };
     Some(Decision {
@@ -98,6 +117,7 @@ pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
         project_name: item.project_name.clone().unwrap_or_default(),
         step: item.step.clone().unwrap_or_else(|| StepId::from("")),
         minutes_ago: minutes_between(item.since, now),
+        asked_at: Some(item.since),
         body: DecisionBody::StuckAlert {
             rule,
             agent: item.agent.clone().filter(|a| !a.is_empty()),
@@ -108,12 +128,20 @@ pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
                 error: item.details.error.clone(),
                 iteration: item.details.iteration,
                 max_iterations: item.details.max_iterations,
+                cause: item.details.cause.as_deref().and_then(circles_cause),
+                attempts: item.details.attempts.clone(),
+                subject: item.details.subject.clone(),
             },
         },
         overdue: false,
         concierge_until: None,
         agent_at_work: false,
     })
+}
+
+/// `None` for a cause a newer service invented: the alert still says that it goes in circles.
+fn circles_cause(name: &str) -> Option<CirclesCause> {
+    serde_json::from_value(Value::String(name.to_owned())).ok()
 }
 
 /// A task proposal as an inbox decision (its id is the proposal id).
@@ -127,6 +155,7 @@ pub fn proposal_decision(item: &ApiProposalItem, now: Timestamp) -> Decision {
         project_name: item.project_name.clone().unwrap_or_default(),
         step: item.proposal.step.clone(),
         minutes_ago: minutes_between(item.proposed_at, now),
+        asked_at: Some(item.proposed_at),
         body: DecisionBody::TaskProposal {
             title: item.proposal.title.clone(),
             description: item.proposal.description.clone(),
@@ -266,4 +295,62 @@ pub fn answer_body(answer: &AnswerRequest) -> Option<Value> {
         // Pausing and answering a proposal do not go through this route.
         Answer::PauseTask | Answer::AcceptProposal(_) | Answer::DismissProposal => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_decision_names_the_reports_nobody_wrote() {
+        let item = |missing: serde_json::Value| -> ApiInboxItem {
+            serde_json::from_value(json!({
+                "request": "r1", "step": "gate", "kind": "review", "prompt": "Read this", "seq": 3,
+                "requested_at": "2026-12-01T10:00:00Z", "execution": "e1", "project": "demo",
+                "task": "t1", "missing": missing
+            }))
+            .unwrap()
+        };
+        let now: Timestamp = "2026-12-01T10:05:00Z".parse().unwrap();
+        let told = format!("{:?}", decision(&item(json!(["summary.md"])), now).body);
+        assert!(told.contains("Read this"), "{told}");
+        assert_eq!(told.matches("summary.md").count(), 1, "{told}");
+        let silent = format!("{:?}", decision(&item(json!([])), now).body);
+        assert!(!silent.contains("summary.md"), "{silent}");
+    }
+
+    #[test]
+    fn an_agent_that_goes_in_circles_brings_its_tries() {
+        let read = |details: serde_json::Value| {
+            let alert: ApiAlert = serde_json::from_value(json!({
+                "id": "a1", "rule": "goes_in_circles", "execution": "e1", "project": "demo",
+                "task": "t1", "agent": "dev", "since": "2026-12-01T10:00:00Z", "details": details
+            }))
+            .unwrap();
+            let now: Timestamp = "2026-12-01T10:05:00Z".parse().unwrap();
+            match alert_decision(&alert, now).unwrap().body {
+                DecisionBody::StuckAlert { rule, details, .. } => {
+                    assert_eq!(rule, StallRule::GoesInCircles);
+                    details
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        let details = read(json!({
+            "count": 4, "cause": "same_check", "subject": "reads a ticket",
+            "attempts": [
+                {"at": "2026-12-01T09:50:00Z", "text": "expected a title"},
+                {"at": "2026-12-01T09:58:00Z", "text": "expected a title", "files": ["a.rs"]}
+            ]
+        }));
+        assert_eq!(details.cause, Some(CirclesCause::SameCheck));
+        assert_eq!(details.subject.as_deref(), Some("reads a ticket"));
+        assert_eq!(details.attempts.len(), 2);
+        assert_eq!(details.attempts[1].files, ["a.rs"]);
+        // A cause of a newer service: the alert stays, without it.
+        let newer = read(json!({ "count": 3, "cause": "from_the_future" }));
+        assert_eq!((newer.cause, newer.count), (None, Some(3)));
+    }
 }

@@ -2,7 +2,6 @@
 //! time and takes all the height. Folded, the column leaves one icon per section.
 
 use gpui_kit::*;
-use jiff::Timestamp;
 
 use super::{agent_list, files_drawer, git_actions, git_drawer, reload};
 use crate::app::Shell;
@@ -10,17 +9,20 @@ use crate::prefs;
 use crate::screens::board::mono_label;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::machine_notice;
-use crate::screens::prepare;
+use crate::screens::{prepare, task_filter};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::Row;
+use honeypot_view::board::{Row, agent_words, is_held_by_you};
 use honeypot_view::branches;
 use honeypot_view::row_actions::{LaunchBlocker, launch_blocker};
 use honeypot_view::thread::{self as model, AgentGroup, AgentState};
 
 /// The folded column.
-pub(super) const STRIP_WIDTH: f32 = 57.;
+pub(super) const STRIP_WIDTH: f32 = 52.;
+
+/// Space at left of what the column says.
+pub(super) const SIDE: f32 = 18.;
 
 /// A section of the column. Its place in [`Drawer::ALL`] is its place in the preferences.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,11 +71,21 @@ struct Note {
     alert: bool,
 }
 
-fn agent_groups(shell: &Shell) -> Vec<AgentGroup> {
-    model::agent_groups(&shell.thread.runs, &shell.thread.thread, Timestamp::now())
+/// The agents of the open task, in the words of the Board.
+pub(super) fn agent_groups(shell: &Shell, row: &Row) -> Vec<AgentGroup> {
+    let mut groups = model::agent_groups(
+        &shell.thread.runs,
+        &shell.thread.thread,
+        task_filter::scene(shell).now,
+    );
+    let scene = task_filter::scene(shell);
+    model::tell_agents(&mut groups, &agent_words(row, &scene));
+    model::add_reviewer(&mut groups, &row.task, scene.now);
+    groups
 }
 
-fn agents_note(groups: &[AgentGroup]) -> Option<Note> {
+/// `held`: nothing goes on in the task without the human.
+fn agents_note(groups: &[AgentGroup], held: bool) -> Option<Note> {
     let count = |states: &[AgentState]| {
         groups
             .iter()
@@ -86,7 +98,7 @@ fn agents_note(groups: &[AgentGroup]) -> Option<Note> {
     if asking > 0 {
         Some(Note {
             text: trn("ui.thread.agents.asking", asking),
-            alert: true,
+            alert: held,
         })
     } else if working > 0 {
         Some(Note {
@@ -115,7 +127,7 @@ fn title(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     let name = div()
         .flex_1()
         .min_w_0()
-        .text_size(theme::text_heading())
+        .text_size(theme::text_lead())
         .font_weight(FontWeight::SEMIBOLD)
         .line_clamp(2)
         .text_ellipsis()
@@ -144,7 +156,7 @@ pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shel
         .flex_none()
         .items_start()
         .gap_2()
-        .pl_4()
+        .pl(px(SIDE))
         .pr(px(8.))
         .pt(px(14.))
         .pb_3()
@@ -178,7 +190,8 @@ pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shel
                 cx.notify();
             })),
         );
-    let groups = agent_groups(shell);
+    let groups = agent_groups(shell, row);
+    let held = is_held_by_you(row);
     let mut column = div()
         .flex()
         .flex_col()
@@ -193,8 +206,8 @@ pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shel
         let open = prefs::drawer_open(ix);
         let (note, body, tools) = match drawer {
             Drawer::Agents => (
-                agents_note(&groups),
-                open.then(|| agent_list::agents(shell, &groups, cx)),
+                agents_note(&groups, held),
+                open.then(|| agent_list::agents(shell, &groups, held, cx)),
                 open.then(|| {
                     div()
                         .flex()
@@ -251,8 +264,8 @@ fn heading(
             .min_w_0()
             .h_full()
             .items_center()
-            .gap_2()
-            .pl(px(14.))
+            .gap(px(10.))
+            .pl(px(SIDE))
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(drawer.title())
@@ -263,15 +276,15 @@ fn heading(
                 cx.notify();
             })),
     )
-    .child(icon_colored(
-        if open {
+    // Open, the agents under it say it: only what is folded shows that it opens.
+    .children((!open || drawer != Drawer::Agents).then(|| {
+        let sign = if open {
             AppIcon::ChevronDown
         } else {
             AppIcon::ChevronRight
-        },
-        ICON_SMALL,
-        theme::TEXT_SUBTLE,
-    ))
+        };
+        icon_colored(sign, ICON, theme::TEXT_SUBTLE)
+    }))
     .child(
         div()
             .flex_none()
@@ -330,8 +343,8 @@ fn view_button(cx: &mut Context<Shell>) -> Stateful<Div> {
 }
 
 /// The folded column: a click on a section unfolds the column with this section open.
-pub(super) fn strip(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let groups = agent_groups(shell);
+pub(super) fn strip(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
+    let groups = agent_groups(shell, row);
     let mut strip = div()
         .flex()
         .flex_col()
@@ -343,10 +356,23 @@ pub(super) fn strip(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         .pt_3()
         .bg(c(theme::SURFACE_SOFT))
         .border_r_1()
-        .border_color(c(theme::BORDER));
+        .border_color(c(theme::BORDER))
+        .child(
+            square_button(
+                "column-unfold",
+                AppIcon::PanelShow,
+                vec![tr("ui.thread.column.unfold")],
+                SquareKind::Ghost,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                prefs::set_column_folded(false);
+                reload(this);
+                cx.notify();
+            })),
+        );
     for (ix, drawer) in Drawer::ALL.into_iter().enumerate() {
         let note = match drawer {
-            Drawer::Agents => agents_note(&groups),
+            Drawer::Agents => agents_note(&groups, is_held_by_you(row)),
             Drawer::Git => git_note(shell),
             Drawer::Files => None,
         };

@@ -280,7 +280,7 @@ fn revive(
 ) -> Result<(AgentRun, Option<String>), EngineError> {
     let (scope, step) = find_step(&ctx.resolved.root.steps, &ctx.root_scope, &saved.step)
         .ok_or_else(|| EngineError::Invalid(format!("step {} no longer exists", saved.step)))?;
-    let (first, crew, repo, inputs) = match step {
+    let (first, mut crew, repo, inputs) = match step {
         ResolvedStep::Agent(s) => (
             &s.agent,
             step_crew(ctx, &scope),
@@ -298,6 +298,12 @@ fn revive(
 
     // From the first agent of the step down to this one: what each may do.
     let line = line_of(agents, saved);
+    if let (ResolvedStep::Supervised(s), Some(root)) = (step, line.last()) {
+        // The plan went to the first supervisor of the step only (see `planned::is_over`).
+        let mut leaders = agents.iter();
+        let first = leaders.find(|a| a.step == saved.step && a.parent.is_none());
+        crew.planned = !s.seats.is_empty() && first.is_some_and(|f| f.id == root.id);
+    }
     let mut definitions: Vec<ResolvedAgent> = Vec::new();
     let mut above: Option<&Saved> = None;
     for member in line.iter().rev() {
@@ -481,6 +487,8 @@ async fn answer(ctx: &Arc<ExecutionCtx>, run: AgentRun, mut session: Option<Stri
         tracing::warn!(agent = %run.id, error = %e, "journaling the failure of a talk");
     }
     ctx.stop_descendants(&run.id, PARENT_ENDED).await;
+    // The gate that starts again looks at the code after the points of this agent.
+    ctx.settle_point_marks().await;
     drop(talk);
     if let Err(e) = ctx.reopen_gate() {
         tracing::warn!(agent = %run.id, error = %e, "keeping the code of the gate that waits");

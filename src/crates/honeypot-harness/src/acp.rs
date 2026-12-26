@@ -33,7 +33,9 @@
 //!
 //! - `session/update` with `sessionUpdate: usage_update` carries `used` and `size`: what the
 //!   context holds, emitted as [`HarnessEvent::ContextUse`]. The prompt response may carry
-//!   `usage.{inputTokens, outputTokens}`: the tokens of the turn.
+//!   `usage.{inputTokens, outputTokens}`, reported as the tokens of the turn. That field is
+//!   unstable and the protocol does not say whether an agent may count since the beginning of
+//!   the session: the figure is the agent's own, passed on as it is.
 //!
 //! The quota error wording is a heuristic.
 //!

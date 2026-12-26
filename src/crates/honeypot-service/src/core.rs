@@ -11,14 +11,17 @@ use honeypot_core::{
     ChatId, ExecutionId, ExecutionState, GlobalState, ProjectId, TaskBoard, TaskId,
 };
 use honeypot_engine::{Engine, GitHost};
-use honeypot_store::{DataLayout, StallAlertSettings};
+use honeypot_store::{DataLayout, StallAlertSettings, VisitStore};
 use tokio::sync::{broadcast, watch};
 
 use crate::accounts::Accounts;
-use crate::api::ChatDigest;
+use crate::api::{ChatDigest, Issued};
+use crate::batches::Batches;
 use crate::config::{Clock, SnapshotPolicy};
+use crate::file_count::FileCounts;
+use crate::folder_marks::FolderMarks;
 use crate::online::OnlineDesk;
-use crate::task_concierge::Desks;
+use crate::task_concierge::{Desks, Kept};
 
 mod executions;
 mod frames;
@@ -83,7 +86,15 @@ pub struct Core {
     pub(crate) accounts: Accounts,
     /// What the concierge of each task looks at.
     pub(crate) desks: Desks,
+    pub(crate) visit: Mutex<VisitStore>,
+    pub(crate) files: FileCounts,
+    pub(crate) folder_marks: FolderMarks,
+    pub(crate) batches: Batches,
+    /// The texts the small jobs wrote for a screen.
+    pub(crate) kept: Kept,
     pub(crate) online: OnlineDesk,
+    /// The versions of the code the reviews showed.
+    pub(crate) issued: Issued,
 }
 
 fn load_catalog(root: &Path) -> Catalog {

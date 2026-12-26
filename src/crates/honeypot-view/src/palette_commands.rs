@@ -20,6 +20,7 @@ pub enum Page {
     Projects,
     Settings,
     Agents,
+    Roles,
     Orchestrations,
     Chats,
     Accounts,
@@ -30,12 +31,13 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Board,
         Self::Thread,
         Self::Projects,
         Self::Settings,
         Self::Agents,
+        Self::Roles,
         Self::Orchestrations,
         Self::Chats,
         Self::Accounts,
@@ -99,6 +101,7 @@ impl Command {
                 Page::Projects => AppIcon::NavProjects,
                 Page::Settings => AppIcon::Folder,
                 Page::Agents => AppIcon::Agent,
+                Page::Roles => AppIcon::Team,
                 Page::Orchestrations => AppIcon::Workflow,
                 Page::Chats => AppIcon::Chat,
                 Page::Accounts => AppIcon::Accounts,
@@ -139,6 +142,7 @@ impl Command {
                 Page::Projects => "ui.nav.projects",
                 Page::Settings => "ui.settings.tab.projects",
                 Page::Agents => "ui.nav.agents",
+                Page::Roles => "ui.roles.title",
                 Page::Orchestrations => "ui.nav.orchestrations",
                 Page::Chats => "ui.nav.chats",
                 Page::Accounts => "ui.accounts.title",

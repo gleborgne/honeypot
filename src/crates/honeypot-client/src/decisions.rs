@@ -1,7 +1,9 @@
 //! What waits for the human, and the answers sent back.
 
+/// What shows that an agent goes in circles, and one of its tries, as the service sends them.
+pub use honeypot_core::{CirclesCause, StallAttempt};
 use honeypot_core::{ExecutionId, ProjectId, RequestId, StepId, TaskId};
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 
 use crate::review::VerdictView;
 use crate::review_code::ReviewWords;
@@ -68,6 +70,8 @@ pub enum StallRule {
     RepeatedError,
     /// A loop starts its last allowed turn without an `approved` verdict.
     LoopNearMax,
+    /// An agent works and gets nowhere: the same check fails, the same file is written again…
+    GoesInCircles,
 }
 
 /// What the rule saw; only the keys of the rule are set.
@@ -80,6 +84,12 @@ pub struct StallDetails {
     pub error: Option<String>,
     pub iteration: Option<u32>,
     pub max_iterations: Option<u32>,
+    /// `GoesInCircles`: what shows it. `None` for a cause a newer service invented.
+    pub cause: Option<CirclesCause>,
+    /// `GoesInCircles`: the last tries, oldest first. `count` says how many there were.
+    pub attempts: Vec<StallAttempt>,
+    /// `GoesInCircles`: the check or the file.
+    pub subject: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +104,8 @@ pub struct Decision {
     pub project_name: String,
     pub step: StepId,
     pub minutes_ago: u32,
+    /// The very moment of the request. `None`: only the minutes above are known (mock data).
+    pub asked_at: Option<Timestamp>,
     pub body: DecisionBody,
     /// The decision waits for longer than the human-wait threshold (`stall_alerts`).
     pub overdue: bool,
@@ -101,6 +113,15 @@ pub struct Decision {
     pub concierge_until: Option<Timestamp>,
     /// A review held while an agent works again on what there is to review.
     pub agent_at_work: bool,
+}
+
+impl Decision {
+    /// When it was asked. The minutes alone would call a request of the last minute newer than
+    /// a mark put just after it.
+    pub fn asked(&self, now: Timestamp) -> Timestamp {
+        self.asked_at
+            .unwrap_or_else(|| now - SignedDuration::from_mins(i64::from(self.minutes_ago)))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

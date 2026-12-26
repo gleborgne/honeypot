@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="{{ lang }}">
+  <head>
+    <meta charset="utf-8">
+    <title>{{ subject }}</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: sans-serif;
+      }
+
+      .page {
+        max-width: 600px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+
+      .button {
+        display: inline-block;
+        padding: 12px 20px;
+        border-radius: 6px;
+        color: #ffffff;
+        background: #1a1a1a;
+      }
+
+      .foot {
+        margin-top: 32px;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <p>{{ hello }}</p>
+
+      <!-- Le texte de l'e-mail. -->
+      {{ content }}
+
+      <!-- Le bouton, s'il y en a un. -->
+      {{# button }}
+      <p>
+        <a class="button" href="{{ url }}">
+          {{ label }}
+        </a>
+      </p>
+      {{/ button }}
+
+      <p class="foot">
+        {{ why }}
+        <a href="{{ unsubscribe }}">{{ unsubscribe_label }}</a>
+      </p>
+    </div>
+  </body>
+</html>

@@ -3,13 +3,11 @@
 
 use honeypot_client::{DiffKind, DiffLine};
 
+use crate::alignment::{Change, align};
 use crate::source;
 
 /// Unchanged lines kept around a change.
 const AROUND: usize = 3;
-/// Largest table compared line by line (lines before × lines after). A larger edit shows as
-/// "all this became all that".
-const LARGEST: usize = 250_000;
 
 /// The lines of an edit, without the ones far from a change. Places in the file are unknown.
 pub(super) fn edit_lines(before: &str, after: &str) -> Vec<DiffLine> {
@@ -33,56 +31,18 @@ pub(super) fn edit_lines(before: &str, after: &str) -> Vec<DiffLine> {
     for text in &old[start.saturating_sub(AROUND)..start] {
         push(DiffKind::Context, text);
     }
-    for (kind, text) in middle(&old[start..old.len() - end], &new[start..new.len() - end]) {
+    for (change, text) in align(&old[start..old.len() - end], &new[start..new.len() - end]) {
+        let kind = match change {
+            Change::Same => DiffKind::Context,
+            Change::Removed => DiffKind::Removed,
+            Change::Added => DiffKind::Added,
+        };
         push(kind, text);
     }
     for text in old[old.len() - end..].iter().take(AROUND) {
         push(DiffKind::Context, text);
     }
     lines
-}
-
-/// The changed part, by the longest common subsequence.
-fn middle<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(DiffKind, &'a str)> {
-    let removed = |t: &&'a str| (DiffKind::Removed, *t);
-    let added = |t: &&'a str| (DiffKind::Added, *t);
-    if old.is_empty() || new.is_empty() || old.len() * new.len() > LARGEST {
-        return old
-            .iter()
-            .map(removed)
-            .chain(new.iter().map(added))
-            .collect();
-    }
-    // common[i][j]: lines shared by old[i..] and new[j..].
-    let width = new.len() + 1;
-    let mut common = vec![0u32; (old.len() + 1) * width];
-    for i in (0..old.len()).rev() {
-        for j in (0..new.len()).rev() {
-            common[i * width + j] = if old[i] == new[j] {
-                common[(i + 1) * width + j + 1] + 1
-            } else {
-                common[(i + 1) * width + j].max(common[i * width + j + 1])
-            };
-        }
-    }
-    let (mut i, mut j) = (0, 0);
-    let mut out = Vec::with_capacity(old.len() + new.len());
-    while i < old.len() && j < new.len() {
-        if old[i] == new[j] {
-            out.push((DiffKind::Context, old[i]));
-            i += 1;
-            j += 1;
-        } else if common[(i + 1) * width + j] >= common[i * width + j + 1] {
-            out.push(removed(&old[i]));
-            i += 1;
-        } else {
-            out.push(added(&new[j]));
-            j += 1;
-        }
-    }
-    out.extend(old[i..].iter().map(removed));
-    out.extend(new[j..].iter().map(added));
-    out
 }
 
 /// `(added, removed)`.

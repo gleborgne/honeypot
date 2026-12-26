@@ -12,7 +12,9 @@ fn action(call: &str, tool: &str, activity: Activity, target: &str, minutes: i64
         call: call.into(),
         tool: tool.into(),
         activity,
+        purpose: None,
         target: Some(target.into()),
+        agents: Vec::new(),
         started_at: mock_ago(minutes * 60),
         seq: 1,
     }

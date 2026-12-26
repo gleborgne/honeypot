@@ -10,6 +10,8 @@ mod approvals;
 mod checkpoints;
 mod coordination;
 mod gates;
+mod point_marks;
+mod reminders;
 mod requests;
 mod talks;
 
@@ -46,6 +48,7 @@ use super::worktrees::NamedWorktree;
 
 pub(crate) use agents::{AgentEntry, NewAgent, Registered};
 pub use gates::{GateEdits, ReviewWords};
+pub(crate) use reminders::Due;
 pub(crate) use requests::{ParkedRequest, Question};
 pub(crate) use talks::Talk;
 
@@ -175,11 +178,20 @@ pub(crate) struct ExecutionCtx {
     pending: Mutex<HashMap<RequestId, Pending>>,
     /// See [`gates::GateHold`].
     gate_hold: Mutex<()>,
+    /// The snapshots of the points not taken yet.
+    point_queue: point_marks::PointQueue,
     learned: Mutex<HashMap<String, Learned>>,
+    /// Where a reviewer went with its shell.
+    reached: Mutex<crate::permissions::read_only::Reached>,
     agents: Mutex<BTreeMap<AgentId, AgentEntry>>,
+    /// Messages the human took back from agents that were not registered again yet. Only used
+    /// under the lock of `agents`.
+    taken_back: Mutex<BTreeSet<String>>,
     next_agent: AtomicU64,
     verdicts: Mutex<Vec<(u64, VerdictRecord)>>,
     verdict_counter: AtomicU64,
+    /// Wrong answers of a reviewer.
+    wrong_answers: AtomicU64,
     claims: Mutex<BTreeMap<String, BTreeSet<AgentId>>>,
     loop_exits: Mutex<HashSet<StepId>>,
     feedback_target: Mutex<Option<StepId>>,
@@ -188,6 +200,8 @@ pub(crate) struct ExecutionCtx {
     /// Held while the agent tree changes shape (see `team`).
     pub spawn_lock: Mutex<()>,
     pub abort: Mutex<Option<AbortHandle>>,
+    /// Held while somebody cancels the run.
+    pub cancelling: tokio::sync::Mutex<()>,
     /// True once the final status is in the journal.
     pub done: watch::Sender<bool>,
     /// Who keeps the run in memory: its driver, the agents the human talks to.
@@ -227,17 +241,22 @@ impl ExecutionCtx {
             folder,
             pending: Mutex::new(HashMap::new()),
             gate_hold: Mutex::new(()),
+            point_queue: point_marks::PointQueue::default(),
             learned: Mutex::new(HashMap::new()),
+            reached: Mutex::default(),
             agents: Mutex::new(BTreeMap::new()),
+            taken_back: Mutex::default(),
             next_agent: AtomicU64::new(1),
             verdicts: Mutex::new(Vec::new()),
             verdict_counter: AtomicU64::new(0),
+            wrong_answers: AtomicU64::new(0),
             claims: Mutex::new(BTreeMap::new()),
             loop_exits: Mutex::new(HashSet::new()),
             feedback_target: Mutex::new(None),
             restart: Mutex::new(None),
             spawn_lock: Mutex::new(()),
             abort: Mutex::new(None),
+            cancelling: tokio::sync::Mutex::default(),
             done: watch::Sender::new(false),
             talks: Mutex::default(),
             control: super::control::Control::default(),

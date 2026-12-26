@@ -4,6 +4,7 @@ import type { HandEditsPart } from "./HandEditsPart";
 import type { PermissionPart } from "./PermissionPart";
 import type { PlanPart } from "./PlanPart";
 import type { QuestionPart } from "./QuestionPart";
+import type { ReportView } from "./ReportView";
 import type { RequestCard } from "./RequestCard";
 import type { ReviewPart } from "./ReviewPart";
 
@@ -14,12 +15,20 @@ export type RequestView = { card: RequestCard,
 /**
  * What the agent says about it (Markdown); empty when it says nothing.
  */
-text: string, permission: PermissionPart | null, question: QuestionPart | null, review: ReviewPart | null, plan: PlanPart | null, 
+text: string, permission: PermissionPart | null, question: QuestionPart | null, review: ReviewPart | null, 
+/**
+ * This review is read request by request: `GET /api/requests/{id}/review`.
+ */
+guided: boolean, 
+/**
+ * What the run under review gave.
+ */
+result: ReportView | null, plan: PlanPart | null, 
 /**
  * What was changed by hand since a review or a question of the recipe opened.
  */
 hand_edits: HandEditsPart | null, 
 /**
- * The buttons, main one last. Always at least one.
+ * The buttons, main one last. None for what a team asks ([`RequestCard::team`]).
  */
 choices: Array<Choice>, };

@@ -2,12 +2,13 @@
 //! then the request that waits for the human or where the task stands. Short enough to read at a
 //! glance: the whole of it, and most answers, are in the task.
 
+use crate::agent_review;
 use crate::board::{Group, Row, Tone};
 use crate::task_mark::has_progress;
 use crate::viewmodel::{self, DecisionKind};
-use honeypot_client::DecisionBody;
 use honeypot_client::board::BoardTask;
 use honeypot_client::description::without_images;
+use honeypot_client::{Decision, DecisionBody};
 use honeypot_core::ProjectId;
 use honeypot_i18n::{tr, trf, trn};
 
@@ -58,14 +59,19 @@ pub struct TaskPreview {
 pub fn task_preview(row: &Row, project_name: impl Fn(&ProjectId) -> String) -> TaskPreview {
     let kind = row.decision.as_ref().map(viewmodel::decision_kind);
     let mut parts = match &row.decision {
-        Some(decision) => body_parts(&decision.body),
+        Some(decision) => body_parts(&row.task, decision),
         None => Vec::new(),
     };
     if parts.is_empty() {
         parts = standing(row);
     }
-    if row.more > 0 {
-        parts.push(Part::Note(trn("ui.board.more", row.more)));
+    let others = row.others_to_decide();
+    if others > 0 {
+        let key = match row.decision {
+            Some(_) => "ui.board.more",
+            None => "ui.glance.to_decide",
+        };
+        parts.push(Part::Note(trn(key, others)));
     }
     TaskPreview {
         kind,
@@ -122,7 +128,8 @@ fn standing(row: &Row) -> Vec<Part> {
     parts
 }
 
-fn body_parts(body: &DecisionBody) -> Vec<Part> {
+fn body_parts(task: &BoardTask, decision: &Decision) -> Vec<Part> {
+    let body = &decision.body;
     let mut parts = Vec::new();
     match body {
         DecisionBody::Permission {
@@ -174,7 +181,7 @@ fn body_parts(body: &DecisionBody) -> Vec<Part> {
             ..
         } => {
             let rule = viewmodel::quick_review(verdict.as_ref());
-            if let Some(notice) = rule.notice() {
+            if let Some(notice) = agent_review::notice(Some(task), decision) {
                 parts.push(if rule.is_blocked() {
                     Part::Warning(text(&notice))
                 } else {

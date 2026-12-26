@@ -64,6 +64,11 @@ impl WaitingCode {
         Ok(())
     }
 
+    /// What the service says of the code; empty when this request waits on none.
+    pub fn code(&self) -> &ReviewCode {
+        &self.code
+    }
+
     pub fn revision(&self) -> Option<String> {
         self.code.revision.clone()
     }

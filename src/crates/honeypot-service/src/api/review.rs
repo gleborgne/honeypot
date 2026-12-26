@@ -1,8 +1,10 @@
 //! What there is to review in a run (spec §8 "Reviewing the result"): all its changes, those since
-//! the last review, and the files changed by hand while the gate waits.
+//! the last review, and the files changed by hand while the gate waits. [`guide`] shows them
+//! request by request, [`decision`] takes the answer.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -15,40 +17,25 @@ use honeypot_core::projection::ExecutionState;
 use honeypot_core::{
     ExecutionId, ExecutionStatus, RepoEdits, RepoMark, RequestId, ReviewNote, StepId,
 };
-use honeypot_engine::ReviewWords;
 use honeypot_engine::marks::{self, Base, Place, RepoSince};
 use honeypot_git::Repo;
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use super::execution_id;
 use super::executions::lookup;
+use super::{ApiQuery, execution_id};
 use crate::AppState;
-use crate::core::ExecRef;
+use crate::core::{Core, ExecRef};
 use crate::error::{ApiError, ApiResult};
 
-/// What comes with an answer to a review, beside the answer itself.
-#[derive(Deserialize, Default)]
-pub struct Words {
-    /// `revision` of the review the human had before them.
-    #[serde(default)]
-    seen: Option<String>,
-    /// What they wrote, without the comments the feedback also holds.
-    #[serde(default)]
-    message: Option<String>,
-    #[serde(default)]
-    comments: Vec<ReviewNote>,
-}
+pub mod decision;
+pub mod guide;
+pub(in crate::api) mod issued;
+mod request_diff;
+mod words;
 
-impl From<Words> for ReviewWords {
-    fn from(words: Words) -> Self {
-        Self {
-            seen: words.seen,
-            message: words.message,
-            comments: words.comments,
-        }
-    }
-}
+pub use issued::Issued;
+pub use words::Words;
 
 #[derive(Serialize)]
 pub struct ReviewView {
@@ -124,6 +111,9 @@ pub async fn get(
     };
     let shared = gate.as_ref().is_some_and(|gate| gate.shared);
     let revision = gate.as_ref().map(|gate| gate.edits.revision.clone());
+    if let Some(revision) = &revision {
+        core.issued.note_revision(&exec.task, revision);
+    }
     let hand_edits = gate.map(|gate| gate.edits.repos).unwrap_or_default();
     Ok(Json(ReviewView {
         request: asked.map(|(request, _)| request),
@@ -165,15 +155,22 @@ fn goes_back_to(state: &ExecutionState, step: &StepId) -> Option<StepId> {
 }
 
 /// `GET /executions/{e}/diff`: unified diff of the repositories of the execution against the
-/// code before its first step.
+/// code before its first step; between two snapshots of a request of the guide with `from`.
 pub async fn diff(
     State(state): State<AppState>,
     Path(execution): Path<String>,
+    ApiQuery(query): ApiQuery<Vec<(String, String)>>,
 ) -> ApiResult<Response> {
     let core = &state.core;
     let id = execution_id(execution);
     let (exec, st) = lookup(core, &id)?;
-    let text = diff_of(&id, &exec, &st).await?;
+    let text = match request_diff::Between::read(query)? {
+        None => diff_of(&id, &exec, &st).await?,
+        Some(between) => {
+            let core = Arc::clone(core);
+            blocking(move || request_diff::text(&core, &exec, &id, &st, &between)).await?
+        }
+    };
     let mut response = text.into_response();
     response.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -247,7 +244,7 @@ impl Compared {
             }
             // Closing the task removes the checkpoints: nothing left to compare with.
             if let Some(base) = &base
-                && git.resolve(base).map_err(ApiError::internal)?.is_none()
+                && !git.holds_tree(base).map_err(ApiError::internal)?
             {
                 return Err(ApiError::conflict(
                     "diff_gone",
@@ -271,6 +268,21 @@ impl Compared {
     }
 }
 
+/// `places` in the order the engine names them in a revision. `None`: the run has no folder yet,
+/// or one of its repositories is not there any more.
+fn in_order(state: &ExecutionState, places: &[Place]) -> Option<Vec<Place>> {
+    let repos = &state.workspace.as_ref()?.repos;
+    let place = |name: &str| places.iter().find(|p| p.repo == name).cloned();
+    repos.iter().map(|repo| place(&repo.name)).collect()
+}
+
+/// [`in_order`] for the run `id`.
+pub(super) fn places_in_order(core: &Core, id: &ExecutionId) -> Option<Vec<Place>> {
+    let state = core.exec_state(id)?;
+    let run = Compared::new(id, &core.exec_ref(id)?, &state);
+    in_order(&state, &run.places)
+}
+
 pub(super) async fn diff_of(
     id: &ExecutionId,
     exec: &ExecRef,
@@ -278,6 +290,18 @@ pub(super) async fn diff_of(
 ) -> ApiResult<String> {
     let run = Compared::new(id, exec, st);
     blocking(move || run.diff(|_| None)).await
+}
+
+/// All the changes of a run, or those since `bases` (what each repository held, by name).
+/// Reads Git: off the async threads.
+pub(super) fn changes_of(
+    id: &ExecutionId,
+    exec: &ExecRef,
+    st: &ExecutionState,
+    bases: Option<&BTreeMap<String, String>>,
+) -> ApiResult<String> {
+    let run = Compared::new(id, exec, st);
+    run.diff(|place| bases?.get(&place.repo).cloned())
 }
 
 /// The changes since the last review, whose code is `marks`.

@@ -1,14 +1,17 @@
 //! The agents of a task: their rows, grouped by worktree or as a mailbox.
 
 use honeypot_client::TaskPlace;
-use honeypot_client::board::{RunAgents, TaskAgent, TaskThread};
+use honeypot_client::board::{BoardTask, RunAgents, TaskAgent, TaskThread};
+use honeypot_core::agent_review::AgentReviewState;
 use honeypot_core::projection::ThreadItem;
-use honeypot_core::{AgentRef, AgentRunStatus, Progress, RequestId};
+use honeypot_core::{AgentRef, AgentRunStatus, ExecutionStatus, Progress, RequestId};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
 use super::pulse::{Facts, facts};
 use super::{age, one_line};
+use crate::agent_review;
+use crate::board::{AgentWords, upper_first};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentState {
@@ -20,6 +23,8 @@ pub enum AgentState {
     Queued,
     Done,
     Failed,
+    /// Its run was stopped or cut while it worked: it did nothing wrong.
+    Cut,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -35,12 +40,20 @@ pub struct AgentRow {
     pub last: Option<String>,
     /// What its events show, when it is not over.
     pub facts: Facts,
+    /// It works and gets nowhere: see [`tell_agents`].
+    pub circles: bool,
+    /// The one that reads the work of the others: see [`add_reviewer`]. Its row opens the review,
+    /// not a conversation.
+    pub reviewer: bool,
     pub(super) at: Option<Timestamp>,
 }
 
 impl AgentRow {
     pub fn is_live(&self) -> bool {
-        !matches!(self.state, AgentState::Done | AgentState::Failed)
+        !matches!(
+            self.state,
+            AgentState::Done | AgentState::Failed | AgentState::Cut
+        )
     }
 }
 
@@ -108,6 +121,23 @@ fn asking(thread: &TaskThread, now: Timestamp) -> Vec<AgentRef> {
         .collect()
 }
 
+/// It was at work when its run was stopped or cut. The service counts it as failed.
+fn was_cut(run: &RunAgents, agent: &TaskAgent, thread: &TaskThread) -> bool {
+    let ended = (thread.entries.iter().rev()).find_map(|entry| match &entry.item {
+        ThreadItem::RunEnded {
+            execution, status, ..
+        } if *execution == run.execution => Some((entry.ts, *status)),
+        _ => None,
+    });
+    ended.is_some_and(|(at, status)| {
+        let stopped = matches!(
+            status,
+            ExecutionStatus::Interrupted | ExecutionStatus::Cancelled
+        );
+        stopped && agent.pulse.status_since == Some(at)
+    })
+}
+
 fn agent_row(
     run: &RunAgents,
     agent: &TaskAgent,
@@ -121,6 +151,7 @@ fn agent_row(
     };
     let state = match agent.status {
         AgentRunStatus::Succeeded => AgentState::Done,
+        AgentRunStatus::Failed if was_cut(run, agent, thread) => AgentState::Cut,
         AgentRunStatus::Failed => AgentState::Failed,
         _ if asks.contains(&id) => AgentState::Asks,
         AgentRunStatus::Queued => AgentState::Queued,
@@ -141,6 +172,10 @@ fn agent_row(
         AgentState::Failed => match lost_requests(agent) {
             Some(lost) => format!("{} · {lost}", tr("ui.thread.agent.failed")),
             None => tr("ui.thread.agent.failed"),
+        },
+        AgentState::Cut => match lost_requests(agent) {
+            Some(lost) => format!("{} · {lost}", tr("ui.thread.agent.cut")),
+            None => tr("ui.thread.agent.cut"),
         },
         AgentState::Asks => tr("ui.thread.agent.asks"),
         AgentState::Queued => tr("ui.thread.agent.queued"),
@@ -166,6 +201,8 @@ fn agent_row(
         worktree: agent.worktree.clone(),
         last,
         facts: facts(run, agent, now),
+        circles: false,
+        reviewer: false,
         at: agent.last_activity_at,
         agent: id,
     }
@@ -198,8 +235,8 @@ fn progress_line(progress: &Progress) -> String {
     }
 }
 
-/// The agents as a tree: those without a worktree, then each worktree where someone works, then
-/// the finished ones together.
+/// The agents as a tree: those without a worktree, then each worktree where someone works or
+/// failed, then the finished ones together.
 pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> Vec<AgentGroup> {
     let asks = asking(thread, now);
     // With nothing alive, the last run is the one to read.
@@ -224,7 +261,7 @@ pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> 
     }
     let (busy, over): (Vec<_>, Vec<_>) = worktrees
         .into_iter()
-        .partition(|(_, rows)| rows.iter().any(AgentRow::is_live));
+        .partition(|(_, rows)| rows.iter().any(|row| row.state != AgentState::Done));
     let group = |place, count, rows: Vec<AgentRow>| {
         (!rows.is_empty()).then_some(AgentGroup { place, count, rows })
     };
@@ -244,6 +281,76 @@ pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> 
         ])
         .flatten()
         .collect()
+}
+
+/// Puts the agent that reviews the work after those that did it. The service keeps its run apart:
+/// the task alone says that it reads.
+pub fn add_reviewer(groups: &mut Vec<AgentGroup>, task: &BoardTask, now: Timestamp) {
+    let Some(review) = agent_review::current(task) else {
+        return;
+    };
+    let (state, line) = match review.state {
+        AgentReviewState::Running => (AgentState::Working, tr("ui.agent_review.agent.reads")),
+        AgentReviewState::Failed { .. } => (AgentState::Failed, tr("ui.agent_review.agent.failed")),
+        _ => (AgentState::Done, String::new()),
+    };
+    let row = AgentRow {
+        agent: AgentRef {
+            execution: review.execution.clone(),
+            agent: "reviewer".into(),
+        },
+        title: agent_review::reviewer(),
+        state,
+        line,
+        age: agent_review::span(review, now),
+        worktree: None,
+        last: None,
+        facts: Facts::default(),
+        circles: false,
+        reviewer: true,
+        at: Some(review.ended_at.unwrap_or(review.started_at)),
+    };
+    match groups.iter_mut().find(|g| g.place == Place::Shared) {
+        Some(group) => {
+            group.rows.push(row);
+            group.count += 1;
+        }
+        None => groups.insert(
+            0,
+            AgentGroup {
+                place: Place::Shared,
+                count: 1,
+                rows: vec![row],
+            },
+        ),
+    }
+}
+
+/// Says under each agent what it does or waits for, in the words of the preview. What is over has
+/// nothing more to say, and what HoneyPot does not know keeps its line.
+pub fn tell_agents(groups: &mut [AgentGroup], told: &[AgentWords]) {
+    let rows = groups.iter_mut().flat_map(|group| &mut group.rows);
+    for row in rows.filter(|row| row.is_live() && !row.reviewer) {
+        let of_row =
+            |a: &&AgentWords| a.execution == row.agent.execution && a.id == row.agent.agent;
+        let found = told.iter().find(of_row);
+        row.line = match found.and_then(|a| a.words.clone()) {
+            Some(words) => words,
+            None => upper_first(&row.line),
+        };
+        if let Some(found) = found {
+            row.circles = found.circles;
+            // Its run is alive, but it only waits: nothing turns beside it.
+            row.state = match row.state {
+                AgentState::Working | AgentState::Asleep if found.asks => AgentState::Asks,
+                AgentState::Working if !found.working => AgentState::Asleep,
+                state => state,
+            };
+            if let Some(since) = &found.since {
+                row.age.clone_from(since);
+            }
+        }
+    }
 }
 
 /// The same agents as a mailbox: who waits for the human, then the latest activity first.

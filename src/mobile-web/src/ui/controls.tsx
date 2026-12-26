@@ -41,15 +41,6 @@ export function Disc({ icon, tone, small }: { icon: IconName; tone: 'accent' | '
   );
 }
 
-export function Progress({ done, label }: { done: number; label: string }) {
-  const percent = Math.round(Math.min(1, Math.max(0, done)) * 100);
-  return (
-    <span className="bar" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-      <span style={{ width: `${percent}%` }} />
-    </span>
-  );
-}
-
 export function Notice({ tone, icon, children, id }: { tone: 'ok' | 'danger' | 'muted'; icon: IconName; children: ReactNode; id?: string }) {
   return (
     <div id={id} className={`notice notice-${tone}`} role={tone === 'danger' ? 'alert' : 'status'}>

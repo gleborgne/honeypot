@@ -19,6 +19,8 @@
 .body {
   flex: 1;
   min-height: 0;
+  /* Holds what is said to screen readers only: placed from the page, it would make the page scroll. */
+  position: relative;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0.25rem 1rem 1.25rem;
@@ -238,29 +240,6 @@
   width: 1.5rem;
   height: 1.5rem;
 }
-.bar {
-  display: block;
-  height: 0.3125rem;
-  border-radius: 1rem;
-  background: var(--hp-surface-muted);
-  overflow: hidden;
-}
-.bar > span {
-  display: block;
-  height: 100%;
-  background: var(--hp-running);
-}
-.badge {
-  min-width: 1.5rem;
-  padding: 0 0.4rem;
-  border-radius: 1rem;
-  background: var(--hp-accent);
-  color: var(--hp-on-accent);
-  font-size: 0.8125rem;
-  font-weight: 700;
-  text-align: center;
-  line-height: 1.5rem;
-}
 .notice {
   display: flex;
   gap: 0.625rem;
@@ -320,9 +299,6 @@
   background: none;
   color: inherit;
   font-weight: 600;
-}
-.offline + * {
-  padding-top: 0.75rem;
 }
 
 /* Fields */
@@ -483,9 +459,3 @@
 }
 
 /* A line that must not push the screen down */
-.meta.one-line {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}

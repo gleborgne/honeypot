@@ -132,6 +132,9 @@ pub(crate) struct Team {
     closed: AtomicBool,
     /// Supervisors: `complete_step` was accepted.
     completed: AtomicBool,
+    /// Supervisors: the human stopped everything from the question about one of the agents,
+    /// which had failed for this reason.
+    given_up: watch::Sender<Option<String>>,
 }
 
 impl Team {
@@ -141,6 +144,18 @@ impl Team {
 
     pub fn is_completed(&self) -> bool {
         self.completed.load(Ordering::SeqCst)
+    }
+
+    pub fn give_up(&self, reason: String) {
+        self.given_up.send_replace(Some(reason));
+    }
+
+    /// Ends when the human wants none of the work, with the reason.
+    pub async fn given_up(&self) -> String {
+        let mut changes = self.given_up.subscribe();
+        let reason = changes.wait_for(Option::is_some).await;
+        // The sender is `self`: it outlives the wait.
+        reason.ok().and_then(|r| r.clone()).unwrap_or_default()
     }
 
     pub fn running(&self) -> Vec<AgentId> {

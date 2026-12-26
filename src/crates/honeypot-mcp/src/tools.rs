@@ -90,7 +90,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Publish an audit, a plan or a report in the documents of the task, where the human \
              and every agent read it. Write it to a file first and give its `path`. Declare as \
              `items` the points somebody has to handle: each one is then followed until it is \
-             verified. The same name again publishes a new version.",
+             verified. Put in `questions` the decisions you leave to the human. The same name \
+             again publishes a new version.",
         ),
         spec::<ReadDocumentRequest>(
             "read_document",
@@ -102,6 +103,11 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Say where an item of a document stands: `done` with a short proof as soon as you \
              have handled it, `dropped` with the reason, `verified` after checking the work of \
              another agent, `todo` with the reason to reopen it.",
+        ),
+        spec::<UpdateItemsRequest>(
+            "update_items",
+            "`update_item` for several items in one call. The answer says which ones were \
+             refused and why; the others are done.",
         ),
         spec::<WriteNoteRequest>(
             "write_note",
@@ -180,7 +186,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "integrate_worktree",
             "Merge the work of a worktree into your own files, once the agents working in it have \
              finished, then remove it. Commit your own changes first. On a conflict nothing \
-             changes in that repository, and the answer lists the files to resolve.",
+             changes in that repository, and the answer lists the files to resolve. With \
+             `ask_human`, the human chooses between the two versions of each file.",
         ),
         spec::<WaitAgentRequest>(
             "wait_agent",
@@ -204,16 +211,24 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Supervisor only. Declare the supervised step finished, with a summary. Call it once, \
              after all sub-agents are done and the expected artifacts are written.",
         ),
+        spec::<SubmitResultRequest>(
+            "submit_result",
+            "When another agent created you: hand your work back to it in a few lines, just before \
+             you finish. HoneyPot adds the files you changed and the last tests it saw. The agent \
+             that created you reads this first, and your last message only if it asks for it.",
+        ),
         spec::<WriteArtifactRequest>(
             "write_artifact",
             "Write one of the artifacts the current step must produce (for example a plan or a \
-             report). Replaces any previous content of the same artifact. A Markdown artifact is \
-             also published in the documents of the task: do not publish it again.",
+             report). Replaces any previous content of the same artifact. Markdown, and \
+             prose without extension, is also published in the documents of the task: do not \
+             publish it again. The answer says under which name, or why it is not one.",
         ),
         spec::<SubmitVerdictRequest>(
             "submit_verdict",
             "Submit your review verdict for the current step: approve, request_changes or \
-             reject, with comments. Call it exactly once when your review is complete.",
+             reject, with comments and what you checked: the human reads it, and decides. Call it \
+             exactly once when your review is complete.",
         ),
         spec::<ProposeTaskRequest>(
             "propose_task",
@@ -359,6 +374,7 @@ pub async fn dispatch(
         "publish_document" => run(args, |r| backend.publish_document(caller, r)).await,
         "read_document" => run(args, |r| backend.read_document(caller, r)).await,
         "update_item" => run(args, |r| backend.update_item(caller, r)).await,
+        "update_items" => run(args, |r| backend.update_items(caller, r)).await,
         "write_note" => run(args, |r| backend.write_note(caller, r)).await,
         "read_notes" => run(args, |r| backend.read_notes(caller, r)).await,
         "report_progress" => run(args, |r| backend.report_progress(caller, r)).await,
@@ -375,6 +391,7 @@ pub async fn dispatch(
         "stop_agent" => run(args, |r| backend.stop_agent(caller, r)).await,
         "start_run" => run(args, |r| backend.start_run(caller, r)).await,
         "complete_step" => run(args, |r| backend.complete_step(caller, r)).await,
+        "submit_result" => run(args, |r| backend.submit_result(caller, r)).await,
         "write_artifact" => run(args, |r| backend.write_artifact(caller, r)).await,
         "submit_verdict" => run(args, |r| backend.submit_verdict(caller, r)).await,
         "propose_task" => run(args, |r| backend.propose_task(caller, r)).await,

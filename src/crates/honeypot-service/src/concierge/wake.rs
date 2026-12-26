@@ -6,7 +6,7 @@ use honeypot_core::concierge::{
     ConciergeEvent, ScheduleState, SkipReason, WakeFailure, WakeTrigger, covers_since, digest_due,
     wakeups_on_day,
 };
-use honeypot_engine::{ConciergeOutcome, ConciergeRun};
+use honeypot_engine::{ConciergeOutcome, ConciergeRun, ConciergeWork};
 use jiff::Timestamp;
 use std::sync::Arc;
 use std::time::Duration;
@@ -140,7 +140,7 @@ async fn run_wake(
             prompt: prompt.clone(),
             max_duration,
             max_wait: None,
-            task: None,
+            work: ConciergeWork::Digest,
         };
         let end = core.engine.run_concierge(run).await;
         let session = WakeSession {

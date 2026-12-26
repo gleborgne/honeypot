@@ -154,6 +154,9 @@ pub struct ApiPending {
     pub prompt: Option<String>,
     #[serde(default)]
     pub options: Vec<String>,
+    /// Files a gate shows and nobody wrote (older services: never said).
+    #[serde(default)]
+    pub missing: Vec<String>,
     #[serde(default)]
     pub agent: Option<String>,
     #[serde(default)]
@@ -344,7 +347,7 @@ pub struct ApiInboxItem {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiAlert {
     pub id: String,
-    /// `no_progress`, `repeated_error`, `loop_near_max`; others are ignored (newer service).
+    /// `no_progress`, `goes_in_circles`…; those not known here are ignored (newer service).
     pub rule: String,
     pub execution: ExecutionId,
     pub project: ProjectId,
@@ -376,6 +379,12 @@ pub struct ApiAlertDetails {
     pub iteration: Option<u32>,
     #[serde(default)]
     pub max_iterations: Option<u32>,
+    #[serde(default)]
+    pub cause: Option<String>,
+    #[serde(default)]
+    pub attempts: Vec<honeypot_core::StallAttempt>,
+    #[serde(default)]
+    pub subject: Option<String>,
 }
 
 /// A task proposed by an agent (`proposals` of `GET /inbox`).

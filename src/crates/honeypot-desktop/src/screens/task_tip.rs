@@ -1,9 +1,6 @@
-//! The card shown when the pointer rests on a task.
-//! In the list and the rail of the Thread it opens beside the task, so that it never covers the
-//! buttons of the list. The pointer can go to it: when the task waits for the human, it takes the
-//! answer.
-//! On the Board a task leaves no room beside it: the card opens under it. It only shows, and the
-//! pointer goes through it to the next task; the answers are on the Board already.
+//! The card shown when the pointer rests on a task, in the list and the rail of the Thread. It
+//! opens beside the task, so that it never covers the buttons of the list. The pointer can go to
+//! it: when the task waits for the human, it takes the answer. The Board has its own preview.
 
 use std::time::Duration;
 
@@ -32,8 +29,6 @@ const CLOSE_AFTER: Duration = Duration::from_millis(300);
 #[derive(Default)]
 pub struct TaskTip {
     card: HoverCard<TaskId>,
-    /// Where the pointer was when the card opened.
-    pointer: Point<Pixels>,
     /// Dropped, it no longer opens nor closes anything.
     timer: Option<Task<()>>,
 }
@@ -78,13 +73,10 @@ fn moved(
     };
     tip.timer = Some(cx.spawn_in(window, async move |this, cx| {
         cx.background_executor().timer(after).await;
-        let _ = this.update_in(cx, |shell, window, cx| {
+        let _ = this.update(cx, |shell, cx| {
             let tip = &mut shell.thread.tip;
             match open {
-                Some(task) => {
-                    tip.pointer = window.mouse_position();
-                    tip.card.open(task);
-                }
+                Some(task) => tip.card.open(task),
                 None => {
                     tip.card.hide();
                 }
@@ -102,18 +94,6 @@ pub fn with_task_tip(
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let card = shows(row, shell).then(|| beside(row, shell, cx));
-    watched(element, row, cx).children(card)
-}
-
-/// The same for an element that leaves no room beside it, as on the Board: the card opens under
-/// it, at the pointer, or above it at the bottom of the window.
-pub fn with_task_tip_under(
-    element: Stateful<Div>,
-    row: &Row,
-    shell: &Shell,
-    cx: &mut Context<Shell>,
-) -> Stateful<Div> {
-    let card = shows(row, shell).then(|| under(row, shell));
     watched(element, row, cx).children(card)
 }
 
@@ -170,34 +150,6 @@ fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
         .child(deferred(
             anchored().snap_to_window_with_margin(px(GAP)).child(card),
         ))
-}
-
-/// The card under its task, or above it when there is more room there. It has no listener and does
-/// not hide what is behind it from the pointer.
-fn under(row: &Row, shell: &Shell) -> impl IntoElement {
-    let preview = task_preview(row, |id| shell.store.at(&row.task.id).project_name(id));
-    let pointer = shell.thread.tip.pointer;
-    // Where the task is in the window is known only once the page is laid out.
-    canvas(
-        move |task, window, cx| {
-            let target = Bounds::new(
-                point(pointer.x, task.top()),
-                size(Pixels::ZERO, task.size.height),
-            );
-            let mut card = anchored()
-                .attach(target, Anchor::BottomLeft)
-                .anchor(Anchor::TopLeft)
-                .offset(point(Pixels::ZERO, px(GAP)))
-                .snap_to_window_with_margin(px(GAP))
-                .child(body(&preview).font_family(theme::sans()))
-                .into_any_element();
-            card.layout_as_root(AvailableSpace::min_size(), window, cx);
-            window.defer_draw(card, Point::default(), 0, None);
-        },
-        |_, _, _, _| {},
-    )
-    .absolute()
-    .inset_0()
 }
 
 fn body(preview: &TaskPreview) -> Div {

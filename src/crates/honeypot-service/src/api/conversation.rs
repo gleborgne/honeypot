@@ -72,6 +72,8 @@ async fn edit_message(
     ApiJson(body): ApiJson<EditBody>,
 ) -> ApiResult<StatusCode> {
     let id = known_execution(&state.core, execution)?;
+    super::documents::check_no_answer(&state.core, &id, &message)?;
+    super::points::check_no_points(&state.core, &id, &message)?;
     let engine = &state.core.engine;
     engine.edit_message(&id, &agent, &message, body.text)?;
     Ok(StatusCode::NO_CONTENT)

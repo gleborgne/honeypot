@@ -25,6 +25,9 @@ pub(crate) struct InboxMessage {
     pub delivery: MessageDelivery,
     /// It waits for the end of a turn, whatever the harness could do.
     pub hold: bool,
+    /// It can be changed until the agent really has it, also when the harness takes messages
+    /// during a turn: its delivery is journaled then, not before.
+    pub tracked: bool,
 }
 
 #[derive(Debug, Default)]
@@ -74,6 +77,7 @@ impl Mailbox {
             // The harness takes nothing during a turn: it waits like one the human holds.
             message.hold |= state.turn
                 && message.delivery == MessageDelivery::NextTurn
+                && !message.tracked
                 && !self.is_stop_asked();
             state.waiting.push(message);
         }
@@ -227,6 +231,13 @@ impl Mailbox {
         }
     }
 
+    /// These messages wait until the human calls the agent.
+    pub fn hold(&self, ids: &[String]) {
+        for message in &mut lock(&self.state).waiting {
+            message.hold |= ids.contains(&message.id);
+        }
+    }
+
     /// Messages the agent did not read after all wait again, before the others.
     pub fn put_back(&self, messages: Vec<InboxMessage>) {
         lock(&self.state).waiting.splice(0..0, messages);
@@ -295,6 +306,7 @@ mod tests {
             by: Actor::Human,
             delivery: MessageDelivery::NextTurn,
             hold,
+            tracked: false,
         }
     }
 
@@ -367,5 +379,27 @@ mod tests {
         assert!(!mailbox.is_called());
         assert_eq!(ids(&mailbox.close()), ["z", "a"]);
         assert!(mailbox.push(message("c", false), || Ok(())).is_err());
+    }
+
+    #[test]
+    fn a_tracked_message_goes_in_the_running_turn_and_can_be_changed_until_then() {
+        let mailbox = mailbox(&[]);
+        mailbox.begin_turn();
+        mailbox.push(message("held", false), || Ok(())).unwrap();
+        let tracked = InboxMessage {
+            tracked: true,
+            ..message("points", false)
+        };
+        mailbox.push(tracked, || Ok(())).unwrap();
+        mailbox
+            .edit("points", "other words".to_owned(), || Ok(()))
+            .unwrap();
+        let taken = mailbox.take_mid_turn();
+        assert_eq!(ids(&taken), ["points"]);
+        assert_eq!(taken[0].message.text, "other words");
+        assert!(matches!(
+            mailbox.remove("points", || Ok(())),
+            Err(EngineError::MessageDelivered(_))
+        ));
     }
 }

@@ -47,17 +47,19 @@ pub fn handled_text(counts: &ItemCounts) -> String {
     )
 }
 
-/// "3 verified, 2 to verify"; empty when neither.
-pub fn verified_text(counts: &ItemCounts) -> String {
-    [
+/// "6 handled out of 9, 3 verified, 2 to verify", without the counts that are zero.
+pub fn counts_text(counts: &ItemCounts) -> String {
+    let checked = [
         ("ui.thread.items.verified_count", counts.verified),
         ("ui.thread.items.to_verify_count", counts.done),
     ]
     .into_iter()
     .filter(|(_, n)| *n > 0)
-    .map(|(key, n)| trn(key, n).to_string())
-    .collect::<Vec<_>>()
-    .join(", ")
+    .map(|(key, n)| trn(key, n).to_string());
+    std::iter::once(handled_text(counts))
+        .chain(checked)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub fn author_name(author: &Author) -> String {

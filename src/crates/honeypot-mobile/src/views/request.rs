@@ -9,15 +9,18 @@ use honeypot_client::{
 use honeypot_core::RequestId;
 use honeypot_core::answered::{AnsweredBy, AnsweredOutcome, AnsweredRequest};
 use honeypot_i18n::{tr, trf};
+use honeypot_view::team::team_ask;
 use honeypot_view::viewmodel::{quick_review, relative_when};
 use jiff::Timestamp;
 
+use super::logbook::report_view;
+use super::task::result_of;
 use super::waiting_code::WaitingCode;
-use super::{accept, board, effects, labelled, permission, task};
+use super::{accept, board, effects, labelled, permission, review as guided, task, team};
 use crate::caller::Pc;
 use crate::dto::{
-    AnswerBody, AnswerKind, Choice, Confirm, DiffView, PlanPart, QuestionPart, RequestView,
-    ReviewPart,
+    AnswerBody, AnswerKind, Choice, Confirm, DiffView, FactKind, PlanPart, QuestionPart,
+    ReportView, RequestView, ReviewPart,
 };
 use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
@@ -26,7 +29,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
     let decision = find(pc, id)?;
     let row = board::row_of(pc, &decision.task)?;
     let card =
-        board::card(&decision, row.as_ref(), pc.now).ok_or_else(|| unknown_or_answered(pc, id))?;
+        board::card(pc, &decision, row.as_ref()).ok_or_else(|| unknown_or_answered(pc, id))?;
     let asked = permission::of(&decision, workdir(pc, &decision).as_deref());
     let mut code = WaitingCode::of(pc, &decision)?;
     if matches!(decision.body, DecisionBody::DiffReview { .. }) {
@@ -38,6 +41,8 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
         permission: None,
         question: None,
         review: None,
+        guided: false,
+        result: None,
         plan: None,
         hand_edits: code.hand_edits(),
         choices: choices(pc, &decision, &code),
@@ -69,11 +74,30 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
         }
         DecisionBody::DiffReview { summary, .. } => {
             view.review = Some(review(pc, &decision, summary, &code)?);
+            // The guide ends with an approval, which the offer of a team takes the place of.
+            view.guided = !team::is_offered(pc, &decision) && guided::has_guide(pc, &decision);
+            let run = result_of(&decision.task, Some(decision.execution.clone()));
+            view.result = report_view(pc, &run)?;
+            if view.guided {
+                view.result = view.result.and_then(beside_guide);
+            }
         }
         DecisionBody::StepFailure { error, .. } => view.text = without_folders(error),
         DecisionBody::TaskProposal { .. } | DecisionBody::StuckAlert { .. } => {}
     }
     Ok(view)
+}
+
+/// Beside a guided review, the report leaves out the points, which the guide shows itself, and
+/// is nothing at all when it said only that.
+fn beside_guide(mut report: ReportView) -> Option<ReportView> {
+    report.facts.retain(|fact| fact.kind != FactKind::Points);
+    let says = report.failed
+        || report.text.is_some()
+        || report.document.is_some()
+        || !report.facts.is_empty()
+        || !report.notes.is_empty();
+    says.then_some(report)
 }
 
 pub(crate) fn answer(pc: &Pc<'_>, id: &RequestId, body: AnswerBody) -> Answer<()> {
@@ -148,7 +172,7 @@ pub(crate) fn diff(pc: &Pc<'_>, id: &RequestId) -> Answer<DiffView> {
 }
 
 /// The request, while it waits.
-fn find(pc: &Pc<'_>, id: &RequestId) -> Answer<Decision> {
+pub(super) fn find(pc: &Pc<'_>, id: &RequestId) -> Answer<Decision> {
     let waiting = (pc.inbox()?.into_iter())
         .find(|decision| &decision.id == id && board::kind_of(decision).is_some());
     waiting.ok_or_else(|| unknown_or_answered(pc, id))
@@ -165,17 +189,20 @@ pub(super) fn unknown_or_answered(pc: &Pc<'_>, id: &RequestId) -> Refusal {
 
 /// The refusal of the service to an answer; someone else may have been faster.
 pub(super) fn taken(pc: &Pc<'_>, id: &RequestId, error: ClientError) -> Refusal {
-    let gone = match &error {
+    if is_gone(&error) {
+        unknown_or_answered(pc, id)
+    } else {
+        error.into()
+    }
+}
+
+fn is_gone(error: &ClientError) -> bool {
+    match error {
         ClientError::NotFound(_) => true,
         ClientError::Api { code, .. } => {
             matches!(code.as_str(), "unknown_request" | "already_answered")
         }
         _ => false,
-    };
-    if gone {
-        unknown_or_answered(pc, id)
-    } else {
-        error.into()
     }
 }
 
@@ -205,8 +232,31 @@ fn answered_text(answered: &AnsweredRequest, now: Timestamp) -> String {
     )
 }
 
-/// The buttons of a request, main one last.
-fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> {
+/// The options of a question short enough for two or three buttons, when one tap answers it:
+/// nothing to confirm, no code to look at. Else none.
+pub(super) fn short_options(pc: &Pc<'_>, decision: &Decision) -> Answer<Vec<String>> {
+    const MOST: usize = 3;
+    const CHARS: usize = 24;
+    let DecisionBody::Question { options, .. } = &decision.body else {
+        return Ok(Vec::new());
+    };
+    if team_ask(&decision.body).is_some() {
+        return Ok(Vec::new());
+    }
+    let short = |option: &String| option.chars().count() <= CHARS;
+    if options.is_empty() || options.len() > MOST || !options.iter().all(short) {
+        return Ok(Vec::new());
+    }
+    let code = WaitingCode::of(pc, decision)?;
+    let choices = choices(pc, decision, &code);
+    let free = |choice: &Choice| choice.confirm.is_none() && choice.blocked.is_none();
+    let simple = code.revision().is_none() && choices.iter().all(free);
+    Ok(if simple { options.clone() } else { Vec::new() })
+}
+
+/// The buttons of a request, main one last. None for what a team asks: its own screen says what
+/// each choice does.
+pub(super) fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> {
     let choice = |kind, key: &str, needs_text, confirm: Option<Confirm>| Choice {
         kind,
         label: tr(key),
@@ -215,6 +265,9 @@ fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> 
         confirm,
         blocked: code.forbids(kind).map(WaitingCode::why),
     };
+    if team_ask(&decision.body).is_some() {
+        return Vec::new();
+    }
     let mut choices = match &decision.body {
         DecisionBody::Permission { .. } => {
             return permission::of(decision, None).map_or_else(Vec::new, |asked| asked.choices());
@@ -260,7 +313,10 @@ fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> 
                 }),
             );
             // Like on the PC, the main button follows the advice of the reviewer.
-            if blocked {
+            if team::is_offered(pc, decision) {
+                // Approved by the choice between a team and a single agent.
+                vec![changes]
+            } else if blocked {
                 vec![approve, changes]
             } else {
                 vec![changes, approve]

@@ -14,28 +14,45 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::accounts::AccountRef;
+use crate::agent_review::RemarkRef;
 use crate::answered::DeviceRef;
 use crate::code::CodeStart;
 use crate::session::{ContextUse, SessionSettings};
 use crate::{
-    Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DocumentKind, ExecutionId, ExecutionStatus,
+    Actor, AgentRef, AgentRole, AgentRunStatus, DocumentKind, ExecutionId, ExecutionStatus,
     GroupId, HarnessKind, ItemSpec, ItemStatus, LaunchEnd, Progress, ProjectId, RequestId, RunsOn,
-    StepId, StepState, TaskId,
+    StepId, StepState, TaskId, TokenUsage,
 };
 
 mod account;
+mod agent_review;
 mod background;
+mod batches;
+mod document_questions;
 mod gate;
 mod global;
 mod human;
 mod mail;
 mod permission;
+mod point_mark;
+mod points;
+mod project;
 mod repos;
+mod review_seen;
+pub mod team;
 mod update;
 
 pub use account::{AccountSwitched, AgentOutOfCredit, SwitchCause};
+pub use agent_review::{
+    AgentReviewChange, AgentReviewEvent, DecidedRemark, ReviewDone, ReviewStarted,
+};
 pub use background::{
     BackgroundCommand, BackgroundCommandChanged, BackgroundKind, BackgroundStatus,
+};
+pub use batches::{BatchClosed, BatchNoted};
+pub use document_questions::{
+    AnswerDelivery, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered,
+    MAX_OPTIONS, MAX_QUESTIONS, QuestionOption,
 };
 pub use gate::{
     EditedFile, FileChange, GateAnswered, GateOpened, HandCommit, HandEdits, NoteLines, NoteSide,
@@ -45,7 +62,14 @@ pub use global::GlobalEvent;
 pub use human::{AnswerSource, HumanAnswer, HumanRequestKind, SourceKind};
 pub use mail::{AgentMailSent, MailOutcome};
 pub use permission::{LearnScope, PermissionDecision};
+pub use point_mark::{PointEdge, PointMark};
+pub use points::{
+    PlaceLines, PointChange, PointChanged, PointPlace, PointPromise, PointsOrdered, PointsPromised,
+    PointsReceived, PointsSending, PointsTo, TaskFollows,
+};
+pub use project::ProjectEvent;
 pub use repos::{WorkMode, WorkspaceRepo, WorktreeRepo};
+pub use review_seen::{OpenChoice, OpenPoints, ReviewSeen};
 pub use update::{TaskUpdate, TaskUpdateKind};
 
 /// Envelope shared by all journal lines.
@@ -112,15 +136,40 @@ pub enum TaskEvent {
         #[serde(default)]
         external_content: bool,
     },
-    /// A human note. Its sequence number identifies this revision.
+    /// A human note, or a new text for the one `replaces` names. The sequence number of the
+    /// first event is its id for ever; those of its edits are other names for it.
     PointAdded {
         text: String,
         review: bool,
         replaces: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<Box<PointPlace>>,
+        /// The point of the task this one follows that it takes over: see `TaskFollows`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        came_from: Option<u64>,
+        /// The remark of a reviewer it was made from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remark: Option<RemarkRef>,
     },
+    /// The human takes back a point nobody took yet. Now `PointChange::Withdrawn`.
+    PointRemoved {
+        id: u64,
+    },
+    PointChanged(PointChanged),
+    PointsOrdered(PointsOrdered),
+    PointsPromised(PointsPromised),
+    PointsReceived(PointsReceived),
+    TaskFollows(TaskFollows),
+    /// `ids` went to `execution`. With `sending` nothing went out yet: `ids` is empty, and
+    /// `execution` too when no run exists. With `settles` and no `ids`, nothing went out at all.
     PointsSubmitted {
         ids: Vec<u64>,
         execution: ExecutionId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sending: Option<PointsSending>,
+        /// The key of the intention that ends here.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        settles: Option<String>,
     },
     TaskUpdated {
         title: Option<String>,
@@ -167,6 +216,9 @@ pub enum TaskEvent {
         /// The points to add to the request.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         points: Vec<u64>,
+        /// An agent reviews the work when it is ready.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        agent_review: bool,
         /// The commits to start from; elsewhere, what the copy of this machine is on.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         code: Vec<CodeStart>,
@@ -249,7 +301,20 @@ pub enum TaskEvent {
         /// Items added or renamed. Those left out stay.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         items: Vec<ItemSpec>,
+        /// The run whose result it is. Absent: the one of its author.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        execution: Option<ExecutionId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<StepId>,
+        /// The code the author had before its eyes: a commit, or the id of a tree.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        /// Every question this version leaves open. One answered before keeps its answer.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        questions: Vec<DocumentQuestion>,
     },
+    DocumentQuestionAnswered(DocumentQuestionAnswered),
+    DocumentAnswerDelivery(DocumentAnswerDelivery),
     ItemUpdated {
         document: String,
         item: String,
@@ -267,23 +332,16 @@ pub enum TaskEvent {
         text: String,
         by: Actor,
     },
-}
-
-/// Project journal: its free chats.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ProjectEvent {
-    /// A free chat (§9) was opened: an agent session on the project outside any execution.
-    ChatCreated {
-        chat: ChatId,
-        harness: HarnessKind,
-        model: Option<String>,
-        /// Agent definition the chat runs (`chat` by default).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        agent: Option<String>,
-        /// Title shown in the chat list (the first message, shortened).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        title: Option<String>,
+    BatchClosed(Box<BatchClosed>),
+    BatchNoted(BatchNoted),
+    AgentReview(AgentReviewEvent),
+    /// The human answered the team offered for this version of a plan. The offer never returns
+    /// for it.
+    TeamAnswered {
+        document: String,
+        version: u32,
+        /// Several agents, or one.
+        start: bool,
     },
 }
 
@@ -302,13 +360,19 @@ pub struct RunOrigin {
 }
 
 impl EventPayload for TaskEvent {
-    const SCHEMA_VERSION: u32 = 1;
-}
+    /// Version 2: the logbook ([`BatchClosed`], [`BatchNoted`]). Version 3: the review by an
+    /// agent ([`AgentReviewEvent`]). Older lines did not change.
+    const SCHEMA_VERSION: u32 = 3;
 
-impl EventPayload for ProjectEvent {
-    /// Version 2: the tasks left for their own journals ([`TaskEvent`]). Journals of
-    /// version 1 are converted as a whole by the store, not event by event.
-    const SCHEMA_VERSION: u32 = 2;
+    fn upgrade(from: u32, raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
+        match from {
+            1..=Self::SCHEMA_VERSION => Ok(raw),
+            found => Err(UpgradeError::Unsupported {
+                found,
+                current: Self::SCHEMA_VERSION,
+            }),
+        }
+    }
 }
 
 /// Execution journal.
@@ -391,6 +455,9 @@ pub enum ExecutionEvent {
         /// Answers the agent suggests.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         options: Vec<String>,
+        /// The files a gate shows that nobody wrote. The screens say so instead of showing nothing.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        missing: Vec<String>,
     },
     /// Human answer or verdict.
     HumanAnswered {
@@ -549,6 +616,9 @@ pub enum ExecutionEvent {
     AgentTurnCompleted {
         step: StepId,
         agent: String,
+        /// What this turn cost. Absent: the harness did not say, which is not zero.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<TokenUsage>,
     },
     /// The human stopped the running turn: the agent waits for a message. `waiting` are the
     /// messages it was sent but had not read, which wait again.
@@ -649,6 +719,10 @@ pub enum ExecutionEvent {
     /// A `human_gate` is answered: the code the human saw, and their comments. The answer
     /// itself follows, in `HumanAnswered`.
     GateAnswered(GateAnswered),
+    /// The code when an agent started or finished a point.
+    PointMarked(PointMark),
+    /// What happens to the agents of a team, beside their work.
+    Team(team::TeamEvent),
     /// Requests nobody will answer any more: their step was cancelled or rewound.
     RequestsWithdrawn {
         requests: Vec<RequestId>,
@@ -691,7 +765,8 @@ pub enum MessageDelivery {
 impl EventPayload for ExecutionEvent {
     /// Version 2: "allow always" carries its scope (`allow_always_project` /
     /// `allow_always_agent`) instead of the bare `allow_always` of version 1.
-    const SCHEMA_VERSION: u32 = 2;
+    /// Version 3: the code of the points (`point_marked`).
+    const SCHEMA_VERSION: u32 = 3;
 
     fn upgrade(from: u32, mut raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
         match from {
@@ -705,7 +780,7 @@ impl EventPayload for ExecutionEvent {
                 }
                 Ok(raw)
             }
-            v if v == Self::SCHEMA_VERSION => Ok(raw),
+            2..=Self::SCHEMA_VERSION => Ok(raw),
             _ => Err(UpgradeError::Unsupported {
                 found: from,
                 current: Self::SCHEMA_VERSION,

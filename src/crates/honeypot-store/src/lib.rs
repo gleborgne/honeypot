@@ -10,25 +10,37 @@
 //! - [`MachineSettings`]: the machine settings file (root folder, language, notifications,
 //!   harness limits).
 //! - [`MachineIdentity`]: the id and the name of this machine.
+//! - [`VisitStore`]: until when the human saw what the tasks did.
+//! - [`private_notes`], [`private_points`], [`review_draft`], [`ignored_files`]: what the human
+//!   keeps beside the journal of a task.
 //! - [`AccountBook`]: the accounts added to a harness, without their sign-in.
 //!
 //! No database: a single process writes (the service).
 
 mod accounts;
 mod event_log;
+mod ignored_files;
 mod json_file;
 mod layout;
 mod machine;
 mod migrate;
+mod private_drafts;
+mod private_notes;
 mod settings;
 mod snapshot;
+mod visit;
 
 pub use accounts::{AccountBook, AccountsError, HarnessBook, KnownAccount};
 pub use event_log::{EventLog, StoreError, read_from};
+pub use ignored_files::{ignore_file, ignored_files};
 pub use json_file::{read_json, write_json};
 pub use layout::{DataLayout, TaskLayout};
 pub use machine::MachineIdentity;
 pub use migrate::{MigrationReport, migrate_to_task_folders};
+pub use private_drafts::{
+    DraftWrite, private_points, review_draft, write_private_points, write_review_draft,
+};
+pub use private_notes::{add_private_note, private_notes, remove_private_note};
 pub use settings::{
     ConciergeSettings, HarnessLimits, LANGUAGES, MAX_CONCIERGE_WAKE_MINUTES,
     MAX_CONCIERGE_WAKEUPS_PER_DAY, MAX_HUMAN_WAIT_HOURS, MAX_LONG_WAIT_MINUTES,
@@ -36,3 +48,4 @@ pub use settings::{
     NotificationSettings, SETTINGS_VERSION, SettingsError, StallAlertSettings, parse_quota_key,
 };
 pub use snapshot::{Restored, SNAPSHOT_FORMAT_VERSION, SnapshotStore};
+pub use visit::VisitStore;

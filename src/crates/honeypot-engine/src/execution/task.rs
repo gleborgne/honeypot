@@ -106,8 +106,8 @@ impl TaskSpec {
         }
         if !self.success_criteria.is_empty() {
             out.push_str("\n## Success criteria\n\n");
-            for c in &self.success_criteria {
-                out.push_str(&format!("- {c}\n"));
+            for (i, c) in self.success_criteria.iter().enumerate() {
+                out.push_str(&format!("{}. {c}\n", i + 1));
             }
         }
         if let Some(context) = self.context.as_deref().filter(|c| !c.trim().is_empty()) {

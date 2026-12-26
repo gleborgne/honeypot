@@ -69,6 +69,7 @@ fn execution_script() -> Vec<ExecutionEvent> {
             prompt: "Review the diff".into(),
             agent: None,
             options: Vec::new(),
+            missing: Vec::new(),
         },
         ExecutionEvent::HumanAnswered {
             request: "r1".into(),
@@ -92,6 +93,7 @@ fn execution_script() -> Vec<ExecutionEvent> {
             prompt: "Review again".into(),
             agent: None,
             options: Vec::new(),
+            missing: Vec::new(),
         },
     ]
 }

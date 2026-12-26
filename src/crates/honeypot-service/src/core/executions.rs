@@ -16,6 +16,9 @@ pub struct ExecRef {
     /// Folder of the task.
     pub folder: TaskLayout,
     pub orchestration: String,
+    /// The run of a reviewer, not a work of the task. Its orchestration says nothing of it: a
+    /// recipe of the human may have the same name.
+    pub reviews: bool,
 }
 
 /// A task proposed by an agent (`propose_task`), waiting in the inbox.
@@ -38,10 +41,10 @@ impl Core {
     }
 
     /// The journal of every execution.
-    pub fn run_journals(&self) -> Vec<std::path::PathBuf> {
+    pub fn run_journals(&self) -> Vec<(ExecutionId, std::path::PathBuf)> {
         let execs = lock(&self.execs);
         (execs.iter())
-            .map(|(id, exec)| exec.folder.run_events(id))
+            .map(|(id, exec)| (id.clone(), exec.folder.run_events(id)))
             .collect()
     }
 
@@ -90,8 +93,20 @@ impl Core {
         Some(state)
     }
 
+    /// Reads the state of an execution without a copy. `read` must not call the core: its locks
+    /// are held meanwhile.
+    pub fn read_exec<T>(&self, id: &ExecutionId, read: impl Fn(&ExecutionState) -> T) -> Option<T> {
+        if let Some(found) = self.engine.read_state(id, &read) {
+            return Some(found);
+        }
+        if let Some(state) = lock(&self.exec_cache).get(id) {
+            return Some(read(state));
+        }
+        self.exec_state(id).as_ref().map(read)
+    }
+
     pub fn exec_status(&self, id: &ExecutionId) -> Option<ExecutionStatus> {
-        self.exec_state(id).map(|s| s.status())
+        self.read_exec(id, |s| s.status())
     }
 
     // -- proposals ----------------------------------------------------------

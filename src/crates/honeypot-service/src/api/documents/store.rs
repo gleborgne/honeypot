@@ -3,10 +3,12 @@
 use crate::core::{Core, TaskRuntime};
 use crate::error::{ApiError, ApiResult};
 use honeypot_core::projection::TaskState;
-use honeypot_core::{Actor, TaskEvent, TaskId};
+use honeypot_core::{Actor, DocumentRecord, TaskEvent, TaskId};
 use honeypot_engine::NewDocument;
 use honeypot_engine::documents::MAX_DOCUMENT_BYTES;
 use std::path::Path as FsPath;
+
+use super::still_open;
 
 /// Replaces a file in one go.
 fn write_file(path: &FsPath, text: &str) -> ApiResult<()> {
@@ -19,7 +21,7 @@ fn write_file(path: &FsPath, text: &str) -> ApiResult<()> {
 }
 
 /// An editor that only changed the line endings changed nothing.
-pub(super) fn same_text(a: &str, b: &str) -> bool {
+pub(crate) fn same_text(a: &str, b: &str) -> bool {
     a == b || a.lines().eq(b.lines())
 }
 
@@ -37,14 +39,28 @@ pub(super) fn store_version(
         &new.text,
     )?;
     write_file(&runtime.folder.document(&new.name), &new.text)?;
+    // Not said: the questions nobody answered yet are still asked.
+    let questions = new.questions.unwrap_or_else(|| {
+        runtime.read(|state| {
+            state
+                .documents
+                .get(&new.name)
+                .map(still_open)
+                .unwrap_or_default()
+        })
+    });
     let event = TaskEvent::DocumentPublished {
         document: new.name,
         kind: new.kind,
         title: new.title,
         summary: new.summary,
         version,
+        execution: by.agent().map(|a| a.execution.clone()),
         by,
         items: new.items,
+        step: new.step,
+        code: new.code,
+        questions,
     };
     core.append_task(task, event)?;
     Ok(())
@@ -100,11 +116,26 @@ pub(super) fn adopt_edits(
 pub(super) fn text_of(runtime: &TaskRuntime, name: &str, version: u32) -> ApiResult<String> {
     std::fs::read_to_string(runtime.folder.document_version(name, version)).map_err(|e| {
         match e.kind() {
-            std::io::ErrorKind::NotFound => ApiError::not_found(
-                "unknown_document_version",
-                format!("the document {name} has no version {version}"),
-            ),
+            std::io::ErrorKind::NotFound => unknown_version(name, version),
             _ => ApiError::internal(e),
         }
     })
+}
+
+pub(super) fn unknown_version(name: &str, version: u32) -> ApiError {
+    ApiError::not_found(
+        "unknown_document_version",
+        format!("the document {name} has no version {version}"),
+    )
+}
+
+/// The document as its version `version` was published, read from the journal of the task.
+pub(super) fn as_published(
+    runtime: &TaskRuntime,
+    name: &str,
+    version: u32,
+) -> ApiResult<DocumentRecord> {
+    let events = honeypot_store::read_from::<TaskEvent>(runtime.folder.events(), 1)?;
+    TaskState::document_as_published(&events, name, version)
+        .ok_or_else(|| unknown_version(name, version))
 }

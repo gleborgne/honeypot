@@ -28,6 +28,35 @@ pub struct PublishDocumentRequest {
     /// Version you read before writing this one. Needed when the human wrote the last one.
     #[serde(default)]
     pub based_on: Option<u32>,
+    /// The decisions you leave to the human, 5 at most. They answer in the document and you get
+    /// the answer as a message. Omit it to keep those still open; an empty list takes them back.
+    #[serde(default)]
+    pub questions: Option<Vec<AskedQuestion>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AskedQuestion {
+    /// Short id, unique in the document (e.g. `q1`). A new question takes a new id.
+    pub id: String,
+    /// The question, in one sentence.
+    pub text: String,
+    /// What the answer changes, in one sentence.
+    #[serde(default)]
+    pub why: String,
+    /// The answers you propose, 6 at most. The human can always answer in their own words.
+    #[serde(default)]
+    pub options: Vec<AskedOption>,
+    /// The id of the option you would take. Omit it when you have no opinion.
+    #[serde(default)]
+    pub recommended: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AskedOption {
+    /// Short id, unique in the question (e.g. `keep`).
+    pub id: String,
+    /// The answer, in a few words.
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -39,6 +68,14 @@ pub struct DocumentItem {
     /// For example `high`, `medium`, `low`.
     #[serde(default)]
     pub severity: Option<String>,
+    /// In a plan: the ids of the items that must be done before this one.
+    #[serde(default)]
+    pub waits_for: Vec<String>,
+    /// In a plan: the files this item will change, as paths from the root of the repository or
+    /// globs (`src/pages/**`). HoneyPot offers the human several agents when parts of the plan
+    /// share no file.
+    #[serde(default)]
+    pub files: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -70,6 +107,35 @@ pub struct UpdateItemRequest {
     /// The proof for `done` (commit, test, file), the reason for `dropped` and `todo`.
     #[serde(default)]
     pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct UpdateItemsRequest {
+    /// The changes, 50 at most.
+    pub items: Vec<ItemChange>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ItemChange {
+    /// `<document>#<item>`, e.g. `cache-audit#F1`.
+    pub id: String,
+    /// As in `update_item`.
+    pub status: ItemStatus,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct UpdateItemsResponse {
+    pub updated: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<RefusedChange>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RefusedChange {
+    pub id: String,
+    pub reason: String,
 }
 
 /// Who can read a note.

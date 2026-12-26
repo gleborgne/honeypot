@@ -76,6 +76,7 @@ impl HttpClient {
                 "end": options.end,
                 "points": options.points,
                 "code": options.code,
+                "agent_review": options.agent_review,
             })),
             start_limit(options),
         )?;
@@ -194,6 +195,7 @@ impl HttpClient {
                 "points": options.points,
                 "end": options.end,
                 "code": options.code,
+                "agent_review": options.agent_review,
                 "revision": revision,
             })),
             start_limit(options),

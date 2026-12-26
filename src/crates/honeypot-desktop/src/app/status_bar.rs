@@ -8,6 +8,7 @@ use jiff::tz::TimeZone;
 
 use super::{Route, Shell};
 use crate::screens::gauge as drawn;
+use crate::screens::points;
 use honeypot_core::accounts::HarnessAccounts;
 use honeypot_ui::components::*;
 use honeypot_ui::harness_logo::harness_logo;
@@ -62,30 +63,36 @@ pub fn refresh_button(shell: &Shell, id: &'static str, cx: &mut Context<Shell>) 
     .on_click(cx.listener(|this, _, window, cx| refresh(this, window, cx)))
 }
 
-/// Nothing while no harness says anything: an empty bar would only take room.
-pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+/// Always there, even while no harness says anything: what was just done with a point shows in it,
+/// and the page must not move for that.
+pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let view = &shell.store.accounts;
     let items = gauge::bar_items(view, Timestamp::now(), &TimeZone::system());
-    if items.is_empty() {
-        return None;
-    }
     let items: Vec<_> = items.into_iter().map(|it| item(shell, it, cx)).collect();
-    Some(
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_1()
-            .h(px(HEIGHT))
-            .px_3()
-            .bg(c(theme::SURFACE_SOFT))
-            .border_t_1()
-            .border_color(c(theme::BORDER))
-            .text_size(theme::text_meta())
-            .text_color(c(theme::TEXT_SUBTLE))
-            .children(items)
-            .child(refresh_button(shell, "gauge-refresh", cx).size(px(24.))),
-    )
+    let refresh =
+        (!items.is_empty()).then(|| refresh_button(shell, "gauge-refresh", cx).size(px(24.)));
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .h(px(HEIGHT))
+        .px_3()
+        .bg(c(theme::SURFACE_SOFT))
+        .border_t_1()
+        .border_color(c(theme::BORDER))
+        .text_size(theme::text_meta())
+        .text_color(c(theme::TEXT_SUBTLE))
+        .children(items)
+        .children(refresh)
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .justify_end()
+                .children(points::notice(shell, cx)),
+        )
 }
 
 fn item(shell: &Shell, item: BarItem, cx: &mut Context<Shell>) -> Stateful<Div> {

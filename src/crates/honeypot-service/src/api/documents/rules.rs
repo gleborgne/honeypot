@@ -2,13 +2,18 @@
 
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
-use honeypot_core::projection::{TASK_POINTS, TaskState};
+use honeypot_core::projection::{TASK_POINTS, TaskPoint, TaskState};
 use honeypot_core::{Actor, AgentRef, DocumentRecord, ItemRecord, ItemSpec, ItemStatus, TaskId};
 use honeypot_engine::documents::{MAX_DOCUMENT_BYTES, document_name};
 use honeypot_engine::{DocumentCaller, ItemKey, NewDocument};
 use std::collections::BTreeSet;
 
-use super::same_text;
+use super::{same_text, still_open};
+
+/// Most files, and most other items, one item of a plan names.
+const MAX_PLANNED: usize = 200;
+/// Longest planned file, in characters.
+const MAX_PATH_CHARS: usize = 1000;
 
 /// The agent that created `agent`; for the first ones of a run, the agent that started it.
 fn parent_of(core: &Core, task: &TaskId, agent: &AgentRef) -> Option<AgentRef> {
@@ -78,10 +83,15 @@ pub(super) fn document<'a>(state: &'a TaskState, name: &str) -> ApiResult<&'a Do
         .ok_or_else(|| unknown_document(state, name))
 }
 
-pub(super) fn item<'a>(state: &'a TaskState, key: &ItemKey) -> ApiResult<&'a ItemRecord> {
-    let items: Vec<&ItemRecord> = match &state.record {
-        Some(task) if key.document == TASK_POINTS => task.points.iter().map(|p| &p.item).collect(),
-        _ => document(state, &key.document)?.items.iter().collect(),
+/// `points`: those the caller may see.
+pub(super) fn item<'a>(
+    state: &'a TaskState,
+    key: &ItemKey,
+    points: &[&'a TaskPoint],
+) -> ApiResult<&'a ItemRecord> {
+    let items: Vec<&ItemRecord> = match key.document == TASK_POINTS {
+        true => points.iter().map(|p| &p.item).collect(),
+        false => document(state, &key.document)?.items.iter().collect(),
     };
     let known = || {
         let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
@@ -90,7 +100,7 @@ pub(super) fn item<'a>(state: &'a TaskState, key: &ItemKey) -> ApiResult<&'a Ite
     items
         .iter()
         .copied()
-        .find(|i| i.id.eq_ignore_ascii_case(&key.item))
+        .find(|i| i.is(&key.item))
         .ok_or_else(|| {
             ApiError::not_found(
                 "unknown_item",
@@ -129,6 +139,22 @@ pub(super) fn check_content(new: &NewDocument) -> ApiResult<()> {
                 format!("the item {id} has no title"),
             ));
         }
+        if item.files.len() > MAX_PLANNED || item.waits_for.len() > MAX_PLANNED {
+            return Err(ApiError::invalid(
+                "invalid_document",
+                format!("the item {id} names more than {MAX_PLANNED} files or items it waits for"),
+            ));
+        }
+        if item
+            .files
+            .iter()
+            .any(|f| f.chars().count() > MAX_PATH_CHARS)
+        {
+            return Err(ApiError::invalid(
+                "invalid_document",
+                format!("a file of the item {id} is longer than {MAX_PATH_CHARS} characters"),
+            ));
+        }
         if !ids.insert(id.to_ascii_lowercase()) {
             return Err(ApiError::invalid(
                 "invalid_document",
@@ -154,8 +180,22 @@ pub(super) fn normalized(items: Vec<ItemSpec>, current: Option<&DocumentRecord>)
             id: known(&spec.id).unwrap_or(spec.id),
             title: spec.title.trim().to_owned(),
             severity: spec.severity,
+            waits_for: said(spec.waits_for),
+            files: said(spec.files),
         })
         .collect()
+}
+
+/// Each one once, without what is empty.
+fn said(words: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for word in words {
+        let word = word.trim();
+        if !word.is_empty() && !out.iter().any(|w| w == word) {
+            out.push(word.to_owned());
+        }
+    }
+    out
 }
 
 /// Nothing to journal: the same document is published again.
@@ -165,9 +205,13 @@ pub(super) fn is_same(record: &DocumentRecord, new: &NewDocument, text: &str) ->
         && record.summary == new.summary
         && new.items.iter().all(|spec| {
             record.item(&spec.id).is_some_and(|i| {
-                i.title == spec.title && (spec.severity.is_none() || i.severity == spec.severity)
+                i.title == spec.title
+                    && (spec.severity.is_none() || i.severity == spec.severity)
+                    && (!spec.plans_something()
+                        || (&i.waits_for, &i.files) == (&spec.waits_for, &spec.files))
             })
         })
+        && (new.questions.as_ref()).is_none_or(|asked| *asked == still_open(record))
         && same_text(text, &new.text)
 }
 

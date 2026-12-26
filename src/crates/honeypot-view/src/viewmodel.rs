@@ -4,6 +4,7 @@
 mod activity;
 mod chats;
 mod checkpoints;
+mod circles;
 mod composer;
 mod decisions;
 mod diff;
@@ -24,6 +25,8 @@ pub use chats::{
     new_chat, task_draft, tool_chip_text, tool_use_text,
 };
 pub use checkpoints::{checkpoint_label, rewind_cost, rewind_text, rewind_undoes};
+pub use circles::{Attempt, attempts, circles_reason, circles_reason_with, circles_sentence};
+pub(crate) use circles::{circles_short, first_names};
 pub use composer::{
     MAX_IMAGE_BYTES, MAX_IMAGES, attach_image, can_send, message_hint, pasted_image_name,
 };
@@ -39,8 +42,8 @@ pub use lanes::{
     lane_status_text,
 };
 pub use lifecycle::{
-    PrimaryAction, can_cancel_execution, can_cancel_step, can_edit_task, is_live, primary_action,
-    reason_keys, resumable,
+    PrimaryAction, can_cancel_execution, can_cancel_step, can_edit_task, can_start, is_live,
+    primary_action, reason_keys, resumable,
 };
 pub use log::{LogFilter, LogRow, filter_log, log_kind_color, log_kind_key, log_row, log_to_text};
 pub use permissions::{

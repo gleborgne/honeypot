@@ -2,6 +2,7 @@
 
 mod accounts;
 mod afterword;
+mod agent_review;
 mod answered;
 mod approve_close;
 mod catalog;
@@ -19,36 +20,50 @@ mod folders;
 mod groups;
 mod inbox;
 mod launch_preview;
+mod logbook;
 mod mobile;
+mod orphans;
 mod place_files;
 mod places;
 mod planning;
 mod points;
 mod preflight;
+mod private_drafts;
+mod private_notes;
 mod projects;
+mod result;
 mod review;
+mod roles;
 mod runs;
 mod sessions;
 mod settings;
 mod sign_in;
 mod task_activity;
 mod task_attachments;
+mod task_glance;
 mod task_search;
 mod tasks;
+mod team;
 mod thread;
 mod verdict;
+mod visit;
 mod ws;
 
+pub(crate) use agent_review::{settle_all as settle_reviews, start_asked as start_asked_reviews};
 pub(crate) use chats::{ChatDigest, resume_signed_out as resume_signed_out_chats};
 pub(crate) use control::reopen_gates;
 pub(crate) use documents::{
-    install as install_document_host, part as document_part, text as document_text,
+    install as install_document_host, is_same_text, part as document_part, publish_as,
+    settle_answers, text as document_text, texts as document_texts, versions as document_versions,
 };
 pub(crate) use inbox::watch_stall_alerts;
 pub(crate) use planning::run_due_launches;
+pub(crate) use points::settle_all as settle_points;
 pub(crate) use runs::{install as install_run_host, on_execution_event, steps_brief, summary_path};
 pub(crate) use settings::apply_machine_settings;
+pub(crate) use task_glance::glance;
 pub(crate) use tasks::{is_active, task_progress, unknown_task};
+pub(crate) use team::settle_teams;
 pub(crate) use thread::{hand_over, recipient, thread_of};
 
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, State};
@@ -71,6 +86,7 @@ pub struct ApiJson<T>(pub T);
 pub struct ApiQuery<T>(pub T);
 
 pub use deletion::finish_deletions;
+pub use review::Issued;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -95,8 +111,6 @@ pub fn routes() -> Router<AppState> {
                 .patch(tasks::update_any)
                 .delete(deletion::remove_task),
         )
-        .route("/tasks/{task}/points", post(points::add))
-        .route("/tasks/{task}/points/review", post(points::review))
         .route("/tasks/{task}/deletion", get(deletion::preview))
         .route("/tasks/{task}/projects", put(tasks::link_projects))
         // The conversation of the task, over all its runs
@@ -124,6 +138,15 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/tasks/{task}/notes", get(documents::notes))
         .merge(place_routes())
+        .merge(visit::routes())
+        .merge(logbook::routes())
+        .merge(documents::reading_routes())
+        .merge(private_notes::routes())
+        .merge(private_drafts::routes())
+        .merge(points::routes())
+        .merge(team::routes())
+        .merge(result::routes())
+        .merge(orphans::routes())
         .route(
             "/projects/{project}/tasks",
             get(tasks::list).post(tasks::create),
@@ -163,6 +186,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/executions/{execution}/diff", get(review::diff))
         .route("/executions/{execution}/review", get(review::get))
+        .route(
+            "/executions/{execution}/review/guide",
+            get(review::guide::get),
+        )
         .route(
             "/executions/{execution}/requests/{request}/answer",
             post(inbox::answer_in_execution),
@@ -276,6 +303,7 @@ fn task_actions() -> Router<AppState> {
         .route("/close", post(tasks::close))
         .route("/approve-and-close", post(approve_close::approve_and_close))
         .route("/reopen", post(tasks::reopen))
+        .merge(agent_review::task_routes())
         .route(
             "/executions",
             get(executions::list_for_task).post(executions::start),
@@ -292,6 +320,8 @@ fn settings_routes() -> Router<AppState> {
     Router::new()
         .route("/settings", get(settings::get).put(settings::put))
         .route("/shutdown", post(settings::shutdown))
+        .merge(roles::routes())
+        .merge(agent_review::project_routes())
         // The concierge (spec §17)
         .route("/concierge", get(concierge::get))
         .route("/concierge/digest", post(concierge::digest))

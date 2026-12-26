@@ -1,7 +1,7 @@
-//! The concierge (spec §17): the "Point du concierge" panel at the top of the Board, and its
-//! page in the Configuration section (agent file, on/off, schedule, budget, state).
+//! The concierge (spec §17): its page in the Configuration section (agent file, on/off, schedule,
+//! budget, state). What it tells is drawn by the Board (`board::story`).
 //!
-//! The logic (when the panel shows, what the refresh button can do) is in `honeypot_view::concierge`.
+//! The logic (what the refresh button can do) is in `honeypot_view::concierge`.
 //! Settings are saved at once, like the machine page; the agent file is written by the service
 //! (`POST` / `PUT /concierge/agent`), never by the app.
 
@@ -13,12 +13,10 @@ use honeypot_client::concierge::*;
 use honeypot_ui::i18n::tr;
 
 mod agent_card;
-mod home_panel;
 mod requests;
 mod settings_page;
 
-pub use home_panel::home_panel;
-pub use requests::{load, reload_quietly};
+pub use requests::{is_loaded, load, reload_quietly};
 pub use settings_page::render;
 
 pub struct ConciergeState {

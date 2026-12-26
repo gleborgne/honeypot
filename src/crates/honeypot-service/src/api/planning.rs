@@ -14,7 +14,7 @@ use honeypot_engine::WorkspaceMode;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::executions::{StartBody, add_linked_repos, launch, resolve};
+use super::executions::{PLAN_GONE, StartBody, add_linked_repos, launch, resolve};
 use super::tasks::{TaskPath, TaskView, find_task, unknown_task, view_of};
 use super::{ApiJson, code, preflight, project_id};
 use crate::AppState;
@@ -127,6 +127,9 @@ pub struct ScheduleBody {
     /// The commits to start from, as for a launch now.
     #[serde(default)]
     code: Vec<CodeStart>,
+    /// As for a launch now: kept for the next launches of the project.
+    #[serde(default)]
+    agent_review: Option<bool>,
 }
 
 /// Plans the launch of a task (replaces a previous plan).
@@ -146,9 +149,12 @@ pub async fn schedule(
             "the task is closed: reopen it first",
         ));
     }
-    if !body.points.is_empty() {
-        super::points::append(record, &body.points, &mut String::new())?;
-    }
+    let points = if body.points.is_empty() {
+        Vec::new()
+    } else {
+        let points = super::points::chosen(core, record, &body.points)?;
+        points.iter().map(|p| p.id).collect()
+    };
     // Refuse at once what could never start; the configuration is frozen at launch.
     let catalog = core.catalog();
     let mut resolved = resolve(&catalog, &project, &body.orchestration)?;
@@ -176,10 +182,14 @@ pub async fn schedule(
             mode,
             repos: body.repos,
             end: body.end,
-            points: body.points,
+            points,
             code: body.code,
+            agent_review: body.agent_review == Some(true),
         },
     )?;
+    if let Some(on) = body.agent_review {
+        super::settings::remember_review(core, &project, on)?;
+    }
     Ok(Json(view_of(core, &task)?))
 }
 
@@ -225,14 +235,7 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
         .filter(|(_, plan)| plan.at <= now)
         .filter_map(|(task, plan)| {
             let record = board.tasks.get(task)?;
-            let mut plan = plan.clone();
-            // Those another run took meanwhile are done with.
-            let waits = |id: &u64| {
-                let mut points = record.points.iter();
-                points.any(|p| p.id == *id && p.is_waiting())
-            };
-            plan.points.retain(waits);
-            Some((record.main_project()?.clone(), task.clone(), plan))
+            Some((record.main_project()?.clone(), task.clone(), plan.clone()))
         })
         .collect();
     {
@@ -241,20 +244,28 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
                 WorkMode::Worktree => WorkspaceMode::Worktree,
                 WorkMode::CurrentBranch => WorkspaceMode::CurrentBranch,
             };
-            let body = StartBody::new(
+            let mut body = StartBody::new(
                 plan.orchestration.clone(),
                 Some(mode),
                 plan.repos.clone(),
                 plan.end.clone(),
                 plan.points.clone(),
                 plan.code.clone(),
+                plan.agent_review,
             );
+            body.plan = Some(plan.clone());
             match launch(Arc::clone(core), project.clone(), task.clone(), body).await {
                 Ok((id, _, _)) => {
                     tracing::info!(project = %project, task = %task, execution = %id, "planned launch started");
                 }
                 Err(e) if e.code == "task_blocked" => {
                     tracing::debug!(task = %task, code = e.code, "planned launch waits");
+                }
+                // Another plan may have taken its place while this one was tried.
+                Err(e)
+                    if e.code == PLAN_GONE || core.board().scheduled.get(&task) != Some(&plan) =>
+                {
+                    tracing::debug!(task = %task, code = e.code, "planned launch already over");
                 }
                 Err(e) => {
                     tracing::warn!(task = %task, error = %e, "planned launch dropped");

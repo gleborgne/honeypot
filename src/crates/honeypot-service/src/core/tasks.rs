@@ -25,14 +25,9 @@ impl TaskRuntime {
         lock(&self.journal).state().clone()
     }
 
-    /// The name and the title of each document.
-    pub fn document_titles(&self) -> Vec<(String, String)> {
-        let journal = lock(&self.journal);
-        let documents = &journal.state().documents;
-        documents
-            .iter()
-            .map(|(name, d)| (name.clone(), d.title.clone()))
-            .collect()
+    /// Reads the state without a copy. The journal is locked meanwhile.
+    pub fn read<T>(&self, read: impl FnOnce(&TaskState) -> T) -> T {
+        read(lock(&self.journal).state())
     }
 
     /// How many documents the task has, and their items.
@@ -102,7 +97,7 @@ impl Core {
             let state = global.state();
             (state.todo_order.clone(), state.tree.clone())
         };
-        let states = runtimes.iter().map(|t| t.state());
+        let states = runtimes.iter().map(|t| t.read(TaskState::for_board));
         *board = Arc::new(TaskBoard::new(states, &order, &tree));
     }
 
@@ -191,6 +186,7 @@ impl Core {
 
     /// Forgets a task whose folder is gone.
     pub(crate) fn drop_task(&self, id: &TaskId) {
+        self.issued.forget(id);
         let Some(runtime) = lock(&self.tasks).remove(id) else {
             return;
         };
@@ -210,6 +206,11 @@ impl Core {
         });
         drop((execs, cache));
         self.desks.forget(id);
+        self.files.forget(id);
+        self.batches.forget(id);
+        if let Err(e) = lock(&self.visit).keep_tasks(|task| task != id) {
+            tracing::warn!(error = %e, "the visit mark cannot be written");
+        }
         self.refresh_board();
         self.publish(Frame::TaskDeleted {
             task: id.clone(),

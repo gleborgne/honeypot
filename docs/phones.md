@@ -3,7 +3,10 @@
 # Use HoneyPot from a phone
 
 The phone shows your tasks and the requests waiting for you. You can answer them, write to the agents,
-chat, and create, start or pause a task. The PC must be on, with HoneyPot running.
+chat, and create, start or pause a task. It also shows what is new since your last visit, the logbook
+and the documents of a task, its points (note, photograph, send, judge) and the review of its work,
+request by request. You can ask another agent for a review, choose the remarks to fix, start a team of
+agents, follow it, and say which version of a file to keep. The PC must be on, with HoneyPot running.
 
 Phone access is off until you open it in **Configuration → Phones**.
 
@@ -35,7 +38,8 @@ the list of paired phones, each with its own access.
 ## What a phone cannot do
 
 A phone cannot open a terminal, change the configuration, merge, delete, or allow a command "always".
-It asks for a second yes before what cannot be undone, such as a push.
+It asks for a second yes before what cannot be undone, such as a push. It says which version of a file
+to keep, but the two versions are put together on the PC or by the supervisor.
 
 Anyone who holds the unlocked phone can answer your agents. If you lose it, cut the access of **every
 line** of that phone on the same page (one per pairing): each stops at once, the others keep working.

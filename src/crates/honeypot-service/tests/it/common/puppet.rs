@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use honeypot_core::{HarnessKind, PlanStatus, PlanStep};
-use honeypot_engine::{ENV_AGENT, ENV_MCP_URL};
+use honeypot_engine::{ENV_AGENT, ENV_MCP_URL, ENV_ROLE, JOB_ROLE};
 use honeypot_harness::{
     Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
     TokenUsage, UserMessage,
@@ -18,6 +18,9 @@ use super::wait_for;
 
 /// `honeypot_mcp::TOKEN_ENV_VAR` (the service does not depend on the MCP crate).
 const TOKEN_ENV_VAR: &str = "HONEYPOT_MCP_TOKEN";
+/// The [`Puppets`] name of the small jobs of the concierge.
+pub const JOB: &str = "concierge-job";
+
 /// One agent session: the test calls its tools and ends its turn.
 #[derive(Clone)]
 pub struct Puppet {
@@ -36,8 +39,16 @@ pub struct Puppet {
 impl Puppet {
     /// `tools/call`; returns `(is_error, text)`.
     pub async fn tool(&self, name: &str, arguments: Value) -> (bool, String) {
-        let response: Value = self
-            .http
+        let response = self.answer(name, arguments).await;
+        let text = response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name}: no text in {response}"))
+            .to_owned();
+        (response["result"]["isError"] == json!(true), text)
+    }
+
+    async fn answer(&self, name: &str, arguments: Value) -> Value {
+        self.http
             .post(&self.url)
             .bearer_auth(&self.token)
             .json(&json!({
@@ -49,12 +60,18 @@ impl Puppet {
             .unwrap()
             .json()
             .await
-            .unwrap();
-        let text = response["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{name}: no text in {response}"))
-            .to_owned();
-        (response["result"]["isError"] == json!(true), text)
+            .unwrap()
+    }
+
+    /// The texts of the answer: the result, then what HoneyPot joined to it.
+    #[allow(dead_code)] // not every test binary reads them
+    pub async fn blocks(&self, name: &str, arguments: Value) -> Vec<String> {
+        let response = self.answer(name, arguments).await;
+        let content = response["result"]["content"].as_array();
+        let texts = content.into_iter().flatten();
+        texts
+            .filter_map(|block| block["text"].as_str().map(str::to_owned))
+            .collect()
     }
 
     /// A call that must succeed; its JSON result.
@@ -102,6 +119,57 @@ impl Puppet {
         }
     }
 
+    /// It starts a command, which ends with [`Puppet::ran`].
+    #[allow(dead_code)] // not every test binary makes them work
+    pub fn runs(&self, command: &str) {
+        let _ = self.events.send(HarnessEvent::ToolCall {
+            id: format!("bash-{command}"),
+            name: "Bash".to_owned(),
+            input: json!({ "command": command }),
+        });
+    }
+
+    #[allow(dead_code)] // not every test binary makes them work
+    pub fn ran(&self, command: &str) {
+        let _ = self.events.send(HarnessEvent::ToolResult {
+            id: format!("bash-{command}"),
+            output: json!("ok"),
+            is_error: false,
+        });
+    }
+
+    /// It wrote the file, and its harness says so.
+    pub fn writes(&self, path: &str) {
+        let id = format!("write-{path}");
+        let _ = self.events.send(HarnessEvent::ToolCall {
+            id: id.clone(),
+            name: "Write".to_owned(),
+            input: json!({ "file_path": path, "content": "text" }),
+        });
+        let _ = self.events.send(HarnessEvent::ToolResult {
+            id,
+            output: json!("ok"),
+            is_error: false,
+        });
+    }
+
+    /// Its last words, and the end of its turn.
+    pub fn answers(&self, text: &str) {
+        let _ = self
+            .events
+            .send(HarnessEvent::Message { text: text.into() });
+        let _ = self
+            .events
+            .send(HarnessEvent::TurnCompleted { usage: None });
+    }
+
+    /// Its harness stops on an error.
+    #[allow(dead_code)] // not every test binary makes them fail
+    pub fn fails(&self, message: &str) {
+        let message = message.to_owned();
+        let _ = self.events.send(HarnessEvent::Error { message });
+    }
+
     /// The to-do list of its harness: `(title, status)`.
     #[allow(dead_code)] // not every test binary keeps one
     pub fn plan(&self, steps: &[(&str, PlanStatus)]) {
@@ -138,6 +206,8 @@ pub struct Puppets {
     started: Arc<Mutex<Vec<Puppet>>>,
     /// The harness forgot its sessions: none can be resumed.
     lost: Arc<AtomicBool>,
+    /// The harness takes nothing during a turn.
+    queues: Arc<AtomicBool>,
 }
 
 impl Puppets {
@@ -155,9 +225,31 @@ impl Puppets {
         .await
     }
 
+    /// The first session after the `skip` first ones that `is` recognises.
+    #[allow(dead_code)] // not every test binary looks for one
+    pub async fn find(&self, what: &str, skip: usize, is: impl Fn(&Puppet) -> bool) -> Puppet {
+        wait_for(what, || async {
+            let started = self.started.lock().unwrap();
+            started.iter().skip(skip).find(|p| is(p)).cloned()
+        })
+        .await
+    }
+
     #[allow(dead_code)] // not every test binary loses them
     pub fn lose_sessions(&self) {
         self.lost.store(true, Ordering::SeqCst);
+    }
+
+    /// From now on, a message waits for the end of the turn.
+    #[allow(dead_code)] // not every test binary needs it
+    pub fn queue_messages(&self) {
+        self.queues.store(true, Ordering::SeqCst);
+    }
+
+    /// What every session was sent so far.
+    pub fn all_prompts(&self) -> Vec<String> {
+        let started = self.started.lock().unwrap();
+        started.iter().flat_map(Puppet::prompts).collect()
     }
 
     /// How many sessions `agent` opened so far.
@@ -188,15 +280,18 @@ impl Harness for Puppets {
                 .cloned()
                 .ok_or_else(|| HarnessError::Script(format!("no {name} in the env")))
         };
+        // A small job has no tool to call.
+        let job = spec.env.get(ENV_ROLE).is_some_and(|role| role == JOB_ROLE);
+        let tools = |name: &str| if job { Ok(String::new()) } else { env(name) };
         if spec.resume.is_some() && self.lost.load(Ordering::SeqCst) {
             return Err(HarnessError::Script("no such conversation".into()));
         }
         let (tx, rx) = mpsc::unbounded_channel();
         Ok(Box::new(PuppetSession {
             puppet: Puppet {
-                agent: env(ENV_AGENT)?,
-                url: env(ENV_MCP_URL)?,
-                token: env(TOKEN_ENV_VAR)?,
+                agent: if job { JOB.to_owned() } else { env(ENV_AGENT)? },
+                url: tools(ENV_MCP_URL)?,
+                token: tools(TOKEN_ENV_VAR)?,
                 resume: spec.resume.clone(),
                 prompts: Arc::default(),
                 events: tx,
@@ -220,7 +315,10 @@ impl HarnessSession for PuppetSession {
     }
 
     fn mid_turn(&self) -> MidTurn {
-        MidTurn::Deliver
+        match self.registry.queues.load(Ordering::SeqCst) {
+            true => MidTurn::Queue,
+            false => MidTurn::Deliver,
+        }
     }
 
     async fn send(&mut self, message: UserMessage) -> Result<(), HarnessError> {

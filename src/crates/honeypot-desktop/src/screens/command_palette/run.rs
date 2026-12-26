@@ -221,7 +221,7 @@ fn run_on_task(shell: &mut Shell, command: Command, window: &mut Window, cx: &mu
         Command::Row(RowAction::Close) => close_task::ask(shell, &project, &id, &title),
         Command::Row(RowAction::Reopen) => close_task::reopen(shell, project, id, window, cx),
         Command::Row(RowAction::Delete) => delete_task::ask(shell, &id, &title, window, cx),
-        Command::AddPoint => points::open(shell, Some(id), window, cx),
+        Command::AddPoint => points::note_at(shell, Some(id), None, window, cx),
         Command::Ide(path) => {
             lifecycle::open_result(shell, crate::opener::open_in_ide(&path));
         }
@@ -243,6 +243,7 @@ fn route(page: Page) -> Route {
         Page::Projects => Route::Projects,
         Page::Settings => Route::Settings,
         Page::Agents => Route::Agents,
+        Page::Roles => Route::Roles,
         Page::Orchestrations => Route::Orchestrations,
         Page::Chats => Route::Chats,
         Page::Accounts => Route::Accounts,

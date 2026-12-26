@@ -3,7 +3,8 @@
 //! Reads answer from a snapshot. A missing entry answers [`ClientError::Loading`] and is fetched
 //! by a small pool of worker threads; a stale entry (older than [`TTL`], or older than the last
 //! service event) answers its old value and is fetched again. When a fetch brings a different
-//! value, subscribers receive [`ServiceEvent::Changed`] and the screens read again.
+//! value, subscribers receive [`ServiceEvent::Changed`] and the screens read again. While the
+//! service cannot be reached, what was read last stays: the screens say from when it is.
 //!
 //! Writes go straight to the wrapped client (they block: the shell runs them off the UI thread),
 //! then invalidate the snapshot.
@@ -18,6 +19,8 @@ use honeypot_core::code::{CodeAnswer, CodeHereQuestion, CodeQuestion, ProjectOri
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 
 use super::*;
+mod now;
+mod worker;
 
 /// How long a value is shown without being fetched again (events refresh it sooner).
 pub const TTL: Duration = Duration::from_secs(5);
@@ -54,12 +57,18 @@ pub(super) enum Key {
     Origins,
     TaskAttachments(ProjectId, TaskId),
     Board,
+    Visit,
+    Logbook(TaskId),
     BoardTask(TaskId),
     Thread(TaskId),
     TaskAgents(TaskId),
     Documents(TaskId),
     Document(TaskId, String),
     Notes(TaskId),
+    Results(results::ResultsKey),
+    Points(points::PointsKey),
+    AgentReview(agent_review::ReviewKey),
+    Team(team::TeamKey),
     Places(TaskId),
     Folder(TaskId, String, String),
     FoundFiles(TaskId, String),
@@ -96,12 +105,18 @@ pub(super) enum Value {
     Origins(Vec<ProjectOrigins>),
     TaskAttachments(Vec<TaskAttachment>),
     Board(Vec<board::BoardTask>),
+    Visit(Option<honeypot_core::Visit>),
+    Logbook(Box<Logbook>),
     BoardTask(Box<board::BoardTask>),
     Thread(Box<board::TaskThread>),
     TaskAgents(Vec<board::RunAgents>),
     Documents(Vec<board::DocumentSummary>),
     Document(Box<board::DocumentDetail>),
     Notes(Vec<board::TaskNote>),
+    Results(results::ResultsValue),
+    Points(points::PointsValue),
+    AgentReview(agent_review::ReviewValue),
+    Team(team::TeamValue),
     Places(Vec<TaskPlace>),
     Folder(Vec<FolderEntry>),
     FoundFiles(Vec<FoundFile>),
@@ -150,12 +165,18 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
             Value::TaskAttachments(client.task_attachments(project, task)?)
         }
         Key::Board => Value::Board(client.board()?),
+        Key::Visit => Value::Visit(client.visit()?),
+        Key::Logbook(task) => Value::Logbook(Box::new(client.logbook(task)?)),
         Key::BoardTask(task) => Value::BoardTask(Box::new(client.board_task(task)?)),
         Key::Thread(task) => Value::Thread(Box::new(client.thread(task)?)),
         Key::TaskAgents(task) => Value::TaskAgents(client.task_agents(task)?),
         Key::Documents(task) => Value::Documents(client.documents(task)?),
         Key::Document(task, name) => Value::Document(Box::new(client.document(task, name)?)),
         Key::Notes(task) => Value::Notes(client.notes(task)?),
+        Key::Results(key) => Value::Results(results::fetch(client, key)?),
+        Key::Points(key) => Value::Points(points::fetch(client, key)?),
+        Key::AgentReview(key) => Value::AgentReview(agent_review::fetch(client, key)?),
+        Key::Team(key) => Value::Team(team::fetch(client, key)?),
         Key::Places(task) => Value::Places(client.places(task)?),
         Key::Folder(task, place, path) => Value::Folder(client.folder(task, place, path)?),
         Key::FoundFiles(task, query) => Value::FoundFiles(client.find_files(task, query)?),
@@ -168,6 +189,10 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
 struct Entry {
     /// Generation of the snapshot when the fetch started.
     generation: u64,
+    /// Which read brought it: [`State::asks`] when it started. One that started before never
+    /// takes its place, whichever ends first.
+    asked: u64,
+    /// For its age only.
     fetched: Instant,
     value: ClientResult<Value>,
 }
@@ -176,9 +201,13 @@ struct Entry {
 struct State {
     /// Bumped by every service event and every write: older entries are stale.
     generation: u64,
+    /// The reads started so far.
+    asked: u64,
     entries: HashMap<Key, Entry>,
     queued: HashSet<Key>,
     queue: VecDeque<Key>,
+    /// Written while a worker was reading it: what that worker brings may be from before.
+    written: HashSet<Key>,
     stop: bool,
 }
 
@@ -187,7 +216,7 @@ struct Shared {
     state: Mutex<State>,
     work: Condvar,
     subscribers: Mutex<Vec<Sender<ServiceEvent>>>,
-    /// A service that cannot be reached leaves what was read ([`CachedClient::keeping`]).
+    /// What was never read is still on its way, not an error ([`CachedClient::keeping`]).
     keeps: bool,
 }
 
@@ -238,7 +267,7 @@ impl CachedClient {
             let inner = Arc::clone(&inner);
             thread::Builder::new()
                 .name(format!("honeypot-fetch-{index}"))
-                .spawn(move || work(&shared, inner.as_ref()))
+                .spawn(move || worker::work(&shared, inner.as_ref()))
                 .expect("fetch thread");
         }
         // Service events: invalidate, then tell the screens.
@@ -299,6 +328,15 @@ impl CachedClient {
         if result.is_ok() {
             self.shared.invalidate();
             self.shared.broadcast(ServiceEvent::Changed);
+        }
+        result
+    }
+
+    /// A write that changed one value only: the rest of the snapshot stays fresh.
+    pub(super) fn wrote_only<T>(&self, key: Key, result: ClientResult<T>) -> ClientResult<T> {
+        if result.is_ok() {
+            self.shared.state().read_again(key);
+            self.shared.work.notify_one();
         }
         result
     }
@@ -433,52 +471,6 @@ impl Drop for CachedClient {
     fn drop(&mut self) {
         self.shared.state().stop = true;
         self.shared.work.notify_all();
-    }
-}
-
-fn work(shared: &Shared, client: &dyn ServiceClient) {
-    loop {
-        let (key, generation) = {
-            let mut state = shared.state();
-            loop {
-                if state.stop {
-                    return;
-                }
-                if let Some(key) = state.queue.pop_front() {
-                    break (key, state.generation);
-                }
-                state = shared.work.wait(state).unwrap_or_else(|p| p.into_inner());
-            }
-        };
-        let value = fetch(client, &key);
-        let changed = {
-            let mut state = shared.state();
-            state.queued.remove(&key);
-            let silent = matches!(
-                value,
-                Err(ClientError::Unavailable(_) | ClientError::Unauthorized)
-            );
-            if shared.keeps && silent {
-                if let Some(old) = state.entries.get_mut(&key) {
-                    old.fetched = Instant::now();
-                    old.generation = generation;
-                }
-                continue;
-            }
-            let changed = state.entries.get(&key).is_none_or(|old| old.value != value);
-            state.entries.insert(
-                key,
-                Entry {
-                    generation,
-                    fetched: Instant::now(),
-                    value,
-                },
-            );
-            changed
-        };
-        if changed {
-            shared.broadcast(ServiceEvent::Changed);
-        }
     }
 }
 

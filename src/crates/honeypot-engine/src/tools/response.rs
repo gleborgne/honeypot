@@ -32,6 +32,13 @@ impl RepoMerge {
     }
 }
 
+/// An item `update_items` did not change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefusedItem {
+    pub id: String,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToolResponse {
@@ -51,6 +58,11 @@ pub enum ToolResponse {
     Document(DocumentExcerpt),
     Notes {
         content: String,
+    },
+    /// What `update_items` changed, and what it refused.
+    ItemsUpdated {
+        updated: Vec<String>,
+        refused: Vec<RefusedItem>,
     },
     Messages {
         messages: Vec<AgentMail>,
@@ -99,6 +111,9 @@ pub enum ToolResponse {
         integrated: bool,
         branch: String,
         repos: BTreeMap<String, RepoMerge>,
+        /// What the agent does next, when it is not over.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        advice: Option<String>,
     },
     Worktree {
         name: String,
@@ -132,9 +147,12 @@ pub enum ToolResponse {
     ArtifactWritten {
         name: String,
         path: String,
-        /// The document of the task it became (Markdown artifacts).
+        /// The document of the task it became (Markdown and prose).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         document: Option<Published>,
+        /// Under which name, when it is not the one the agent gave.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
         /// Why it did not become one. The artifact itself is written.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warning: Option<String>,

@@ -17,6 +17,9 @@ pub enum GitError {
         code: Option<i32>,
         stderr: String,
     },
+    /// A git command was killed: it took longer than its limit.
+    #[error("git took longer than {} s", .0.as_secs())]
+    TimedOut(std::time::Duration),
     /// An execution id, step name or branch name is not usable in a ref.
     #[error("invalid name for a git ref: {0:?}")]
     InvalidName(String),

@@ -9,12 +9,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::{Projection, TASK_POINTS, TaskPoint};
+use super::{
+    BatchEntry, OpenSending, Projection, Standing, TASK_POINTS, TaskPoint, WithdrawnPoint,
+};
+use crate::agent_review::{AgentReview, PastReview};
 use crate::code::CodeStart;
+use crate::document::Publication;
 use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
 use crate::{
-    DocumentRecord, ExecutionId, ExecutionStatus, GroupId, ItemRecord, LaunchEnd, ProjectId,
-    StepId, TaskId,
+    AgentRef, DocumentRecord, ExecutionId, ExecutionStatus, GroupId, ItemRecord, LaunchEnd,
+    ProjectId, StepId, TaskFollows, TaskId,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -35,6 +39,31 @@ pub struct TaskState {
     /// What the human wrote to the task and nobody took yet, oldest first.
     #[serde(default)]
     pub to_sort: Vec<UnsortedMessage>,
+    /// Points about to go out, nothing says yet how it ended.
+    #[serde(default)]
+    pub sending: Vec<OpenSending>,
+    /// The last batches of work, latest last. `logbook_more`: how many are older.
+    #[serde(default)]
+    pub logbook: Vec<BatchEntry>,
+    #[serde(default)]
+    pub logbook_more: u32,
+    #[serde(default)]
+    pub standing: Option<Standing>,
+    /// By run of the human: the end of its last batch. Nothing before enters the logbook again.
+    #[serde(default)]
+    pub batches_until: BTreeMap<ExecutionId, Timestamp>,
+    /// What the human answered to the team offered from a plan, by document.
+    #[serde(default)]
+    pub team_answers: BTreeMap<String, TeamAnswer>,
+}
+
+/// The last answer to an offer of several agents. A newer version of the plan is offered again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamAnswer {
+    pub version: u32,
+    /// Several agents, or one.
+    pub start: bool,
+    pub at: Timestamp,
 }
 
 /// A message of the human the concierge has not settled yet.
@@ -68,6 +97,8 @@ pub struct ScheduledLaunch {
     pub end: Option<LaunchEnd>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent_review: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub code: Vec<CodeStart>,
     pub scheduled_at: Timestamp,
@@ -77,6 +108,12 @@ pub struct ScheduledLaunch {
 pub struct TaskRecord {
     #[serde(default)]
     pub points: Vec<TaskPoint>,
+    /// What the human took back: shown and counted nowhere, kept to be given back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub withdrawn: Vec<WithdrawnPoint>,
+    /// The points of another task it was made of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<TaskFollows>,
     pub title: String,
     /// The projects the task covers, the main one first: the folders and repositories its
     /// agents can use. The linked ones, then on a [`super::TaskBoard`] those of the linked
@@ -100,6 +137,15 @@ pub struct TaskRecord {
     /// When the human closed the task (§8); `None` while it is open.
     #[serde(default)]
     pub closed_at: Option<Timestamp>,
+    /// The last review by an agent, running or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_review: Option<AgentReview>,
+    /// Every review by an agent, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_reviews: Vec<PastReview>,
+    /// The run an agent reviews as soon as its work is ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_review_asked: Option<ExecutionId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -228,10 +274,27 @@ fn unique<T: Ord + Clone>(ids: &[T]) -> Vec<T> {
 }
 
 impl TaskState {
+    /// A copy without what fills its own screens only: its documents and its logbook.
+    pub fn for_board(&self) -> Self {
+        Self {
+            task: self.task.clone(),
+            record: self.record.clone(),
+            scheduled: self.scheduled.clone(),
+            proposals: self.proposals.clone(),
+            dismissed_alerts: self.dismissed_alerts.clone(),
+            deleting: self.deleting,
+            ..Self::default()
+        }
+    }
+
+    fn point_named(&mut self, document: &str, id: &str) -> Option<&mut TaskPoint> {
+        let record = self.record.as_mut().filter(|_| document == TASK_POINTS)?;
+        record.point_mut(id)
+    }
+
     fn item_mut(&mut self, document: &str, item: &str) -> Option<&mut ItemRecord> {
         if document == TASK_POINTS {
-            let points = self.record.as_mut()?.points.iter_mut();
-            return points.map(|p| &mut p.item).find(|i| i.id == item);
+            return Some(&mut self.point_named(document, item)?.item);
         }
         self.documents.get_mut(document)?.item_mut(item)
     }
@@ -239,7 +302,14 @@ impl TaskState {
 
 impl Projection for TaskState {
     type Event = TaskEvent;
-    const STATE_VERSION: u32 = 5;
+    /// Version 10: the review by an agent. Version 11: the answers to the teams offered.
+    /// Version 12: an agent that comes late changes nothing to a point, and a question knows its
+    /// run.
+    /// Version 13: the answers on their way to another agent, where a point comes from, and the
+    /// promise of a point meant for the review.
+    /// Version 14: the promise of a point whose mark changed, a point the human judged belongs to
+    /// no agent, and a question whose answer was taken back may be asked otherwise.
+    const STATE_VERSION: u32 = 14;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -261,6 +331,8 @@ impl Projection for TaskState {
                     own_projects: unique(projects),
                     groups: unique(groups),
                     points: Vec::new(),
+                    withdrawn: Vec::new(),
+                    follows: None,
                     description: description.clone(),
                     success_criteria: success_criteria.clone(),
                     ticket_url: ticket_url.clone(),
@@ -270,32 +342,63 @@ impl Projection for TaskState {
                     created_at: ts,
                     updated_at: ts,
                     closed_at: None,
+                    agent_review: None,
+                    agent_reviews: Vec::new(),
+                    agent_review_asked: None,
                 });
             }
             TaskEvent::PointAdded {
                 text,
                 review,
                 replaces,
+                place,
+                came_from,
+                remark,
             } => {
                 if let Some(record) = self.record.as_mut() {
-                    if let Some(id) = replaces {
-                        record.points.retain(|p| p.id != *id);
-                        // A planned launch takes the point as it reads now.
-                        let planned = self.scheduled.iter_mut().flat_map(|s| &mut s.points);
-                        planned.filter(|p| *p == id).for_each(|p| *p = envelope.seq);
-                    }
-                    let point = TaskPoint::new(envelope.seq, ts, text, *review);
-                    record.points.push(point);
+                    let place = place.as_deref();
+                    let point =
+                        record.write_point(envelope.seq, ts, text, *review, *replaces, place);
+                    point.came_from = point.came_from.or(*came_from);
+                    point.remark = point.remark.take().or_else(|| remark.clone());
                 }
             }
-            TaskEvent::PointsSubmitted { ids, execution } => {
+            TaskEvent::PointRemoved { id } => self.remove_point(ts, *id),
+            TaskEvent::PointChanged(changed) => self.change_point(ts, changed),
+            TaskEvent::PointsOrdered(ordered) => {
                 if let Some(record) = self.record.as_mut() {
-                    for p in &mut record.points {
-                        if ids.contains(&p.id) {
-                            p.submitted = Some(execution.clone());
-                        }
+                    record.order_points(&ordered.ids);
+                }
+            }
+            TaskEvent::PointsPromised(promised) => {
+                if let Some(record) = self.record.as_mut() {
+                    record.promise_points(promised);
+                }
+            }
+            TaskEvent::PointsReceived(received) => {
+                let by = AgentRef {
+                    execution: received.execution.clone(),
+                    agent: received.agent.clone(),
+                };
+                for id in &received.ids {
+                    let record = self.record.as_mut();
+                    if let Some(point) = record.and_then(|r| r.point_mut(&id.to_string())) {
+                        point.receive(ts, &by);
                     }
                 }
+            }
+            TaskEvent::TaskFollows(follows) => {
+                if let Some(record) = self.record.as_mut() {
+                    record.follows = Some(follows.clone());
+                }
+            }
+            TaskEvent::PointsSubmitted {
+                ids,
+                execution,
+                sending,
+                settles,
+            } => {
+                self.points_submitted(ts, ids, execution, sending.as_ref(), settles.as_ref());
             }
             TaskEvent::TaskUpdated {
                 title,
@@ -340,6 +443,9 @@ impl Projection for TaskState {
                     });
                     record.updated_at = ts;
                 }
+                if origin.is_none() {
+                    self.announced_run(execution, project, orchestration);
+                }
             }
             TaskEvent::TaskDependencyAdded { depends_on } => {
                 if self.task.as_ref() != Some(depends_on)
@@ -362,15 +468,18 @@ impl Projection for TaskState {
                 repos,
                 end,
                 points,
+                agent_review,
                 code,
             } => {
+                let record = self.record.as_ref();
                 self.scheduled = Some(ScheduledLaunch {
                     at: *at,
                     orchestration: orchestration.clone(),
                     mode: *mode,
                     repos: repos.clone(),
                     end: end.clone(),
-                    points: points.clone(),
+                    points: record.map_or_else(Vec::new, |r| r.point_ids(points)),
+                    agent_review: *agent_review,
                     code: code.clone(),
                     scheduled_at: ts,
                 });
@@ -443,18 +552,40 @@ impl Projection for TaskState {
                 version,
                 by,
                 items,
+                execution,
+                step,
+                code,
+                questions,
             } => {
                 let record = self
                     .documents
                     .entry(document.clone())
                     .or_insert_with(|| DocumentRecord::new(ts, by));
-                record.kind = *kind;
-                record.title.clone_from(title);
-                record.summary.clone_from(summary);
-                record.version = *version;
-                record.updated_by = by.clone();
-                record.updated_at = ts;
-                record.declare(ts, items);
+                record.publish(
+                    ts,
+                    &Publication {
+                        kind: *kind,
+                        title,
+                        summary,
+                        version: *version,
+                        by,
+                        items,
+                        execution: execution.as_ref(),
+                        step: step.as_ref(),
+                        code: code.as_deref(),
+                        questions,
+                    },
+                );
+            }
+            TaskEvent::DocumentQuestionAnswered(answered) => {
+                if let Some(record) = self.documents.get_mut(&answered.document) {
+                    record.answer(ts, answered);
+                }
+            }
+            TaskEvent::DocumentAnswerDelivery(delivery) => {
+                if let Some(record) = self.documents.get_mut(&delivery.document) {
+                    record.answer_sent(ts, delivery);
+                }
             }
             TaskEvent::ItemUpdated {
                 document,
@@ -464,7 +595,13 @@ impl Projection for TaskState {
                 note,
                 agent,
             } => {
-                if let Some(record) = self.item_mut(document, item) {
+                let record = self.record.as_ref();
+                if record.is_some_and(|r| r.is_too_late(document, item, by)) {
+                    return;
+                }
+                if let Some(point) = self.point_named(document, item) {
+                    point.update(ts, by, *status, note.as_ref(), agent.as_ref());
+                } else if let Some(record) = self.item_mut(document, item) {
                     record.update(ts, by, *status, note.as_ref(), agent.as_ref());
                 }
             }
@@ -478,314 +615,28 @@ impl Projection for TaskState {
                     record.comment(ts, by, text);
                 }
             }
+            TaskEvent::BatchClosed(closed) => self.batch_closed(closed),
+            TaskEvent::BatchNoted(noted) => self.batch_noted(noted, ts),
+            TaskEvent::AgentReview(event) => {
+                if let Some(record) = self.record.as_mut() {
+                    record.agent_review_changed(ts, event);
+                }
+            }
+            TaskEvent::TeamAnswered {
+                document,
+                version,
+                start,
+            } => {
+                let answer = TeamAnswer {
+                    version: *version,
+                    start: *start,
+                    at: ts,
+                };
+                self.team_answers.insert(document.clone(), answer);
+            }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::projection::test_util::envelopes;
-    use crate::{Actor, AgentRef, DocumentKind, ItemSpec, ItemStatus};
-
-    fn created() -> TaskEvent {
-        TaskEvent::TaskCreated {
-            task: "t".into(),
-            title: "Task".into(),
-            projects: vec!["api".into(), "web".into(), "api".into()],
-            groups: vec![],
-            description: String::new(),
-            success_criteria: vec![],
-            ticket_url: None,
-            external_content: false,
-        }
-    }
-
-    fn replay(events: Vec<TaskEvent>) -> TaskState {
-        TaskState::replay(&envelopes(events))
-    }
-
-    #[test]
-    fn projects_are_linked_once_and_in_order() {
-        let record = replay(vec![created()]).record.unwrap();
-        assert_eq!(record.projects, ["api".into(), "web".into()]);
-        assert_eq!(record.main_project(), Some(&"api".into()));
-        let record = replay(vec![
-            created(),
-            TaskEvent::ProjectsLinked {
-                projects: vec!["web".into()],
-                groups: vec![],
-            },
-        ])
-        .record
-        .unwrap();
-        assert_eq!(record.main_project(), Some(&"web".into()));
-        let record = replay(vec![
-            created(),
-            TaskEvent::ProjectsLinked {
-                projects: vec![],
-                groups: vec![],
-            },
-        ])
-        .record
-        .unwrap();
-        assert_eq!(record.main_project(), None);
-    }
-
-    #[test]
-    fn a_message_waits_until_it_is_settled() {
-        let written = |id: &str, to_sort| TaskEvent::MessagePosted {
-            id: id.into(),
-            by: Actor::Human,
-            text: format!("text of {id}"),
-            to_sort,
-        };
-        let mut events = vec![
-            created(),
-            written("m1", true),
-            written("old", false),
-            written("m2", true),
-        ];
-        let waiting = |events: &[TaskEvent]| -> Vec<String> {
-            let state = replay(events.to_vec());
-            state.to_sort.into_iter().map(|m| m.id).collect()
-        };
-        assert_eq!(waiting(&events), ["m1", "m2"]);
-        events.push(TaskEvent::MessageSettled { id: "m1".into() });
-        assert_eq!(waiting(&events), ["m2"]);
-    }
-
-    #[test]
-    fn events_before_the_creation_are_ignored() {
-        let state = replay(vec![TaskEvent::TaskClosed]);
-        assert!(state.task.is_none() && state.record.is_none());
-    }
-
-    #[test]
-    fn runs_started_by_agents_hang_below_the_run_of_the_human() {
-        let run = |id: &str, parent: Option<&str>| TaskEvent::ExecutionCreated {
-            execution: id.into(),
-            project: "api".into(),
-            orchestration: "dev".into(),
-            origin: parent.map(|p| RunOrigin {
-                execution: p.into(),
-                agent: "lead-1".into(),
-                key: id.into(),
-                title: id.into(),
-                prompt: "Do it.".into(),
-            }),
-        };
-        let record = replay(vec![
-            created(),
-            run("old", None),
-            run("old-child", Some("old")),
-            run("root", None),
-            run("child", Some("root")),
-            run("grandchild", Some("child")),
-        ])
-        .record
-        .unwrap();
-        let humans: Vec<_> = record.human_executions().map(|e| e.as_str()).collect();
-        assert_eq!(humans, ["old", "root"]);
-        let below = |id: &str| -> Vec<String> {
-            record
-                .runs_below(&id.into())
-                .iter()
-                .map(|e| e.execution.to_string())
-                .collect()
-        };
-        assert_eq!(below("root"), ["child", "grandchild"]);
-        assert_eq!(below("old"), ["old-child"]);
-
-        use ExecutionStatus as S;
-        let status = |root: S| {
-            record.current_status(move |e| {
-                Some(match e.as_str() {
-                    "root" => root,
-                    "old" => S::Succeeded,
-                    "grandchild" => S::WaitingAnswer,
-                    _ => S::Running,
-                })
-            })
-        };
-        assert_eq!(status(S::Running), Some(S::WaitingAnswer));
-        // A run that is over says so, whatever its children left behind.
-        assert_eq!(status(S::Failed), Some(S::Failed));
-    }
-
-    #[test]
-    fn among_runs_side_by_side_the_one_that_needs_the_human_most_leads() {
-        use ExecutionStatus as S;
-        let run = |id: &str| TaskEvent::ExecutionCreated {
-            execution: id.into(),
-            project: "api".into(),
-            orchestration: "dev".into(),
-            origin: None,
-        };
-        let record = replay(vec![created(), run("first"), run("second")])
-            .record
-            .unwrap();
-        let leads = |first: Option<S>, second: Option<S>| {
-            let (id, status) = record
-                .leading_execution(|e| if e.as_str() == "first" { first } else { second })
-                .unwrap();
-            (id.to_string(), status)
-        };
-        let is = |id: &str, status| (id.to_owned(), status);
-        // The older one still works: the task is not done.
-        assert_eq!(
-            leads(Some(S::Running), Some(S::Succeeded)),
-            is("first", S::Running)
-        );
-        assert_eq!(
-            leads(Some(S::WaitingReview), Some(S::Running)),
-            is("first", S::WaitingReview)
-        );
-        assert_eq!(
-            leads(Some(S::Paused), Some(S::Running)),
-            is("second", S::Running)
-        );
-        // Equal, or both over: the most recent.
-        assert_eq!(
-            leads(Some(S::Running), Some(S::Running)),
-            is("second", S::Running)
-        );
-        assert_eq!(
-            leads(Some(S::Interrupted), Some(S::Succeeded)),
-            is("second", S::Succeeded)
-        );
-        // Without a known state, only the latest counts as queued.
-        assert_eq!(leads(None, None), is("second", S::Queued));
-        assert_eq!(leads(None, Some(S::Failed)), is("second", S::Failed));
-    }
-
-    #[test]
-    fn proposals_wait_until_resolved() {
-        let proposed = |id: &str| TaskEvent::TaskProposed {
-            proposal: id.into(),
-            execution: "e1".into(),
-            title: format!("Proposal {id}"),
-            description: String::new(),
-            success_criteria: vec![],
-            proposed_by: "reviewer".into(),
-            step: "review".into(),
-        };
-        let state = replay(vec![
-            created(),
-            proposed("p1"),
-            proposed("p2"),
-            TaskEvent::TaskProposalResolved {
-                proposal: "p1".into(),
-                accepted_as: Some("t1".into()),
-            },
-        ]);
-        assert_eq!(state.proposals.keys().collect::<Vec<_>>(), vec!["p2"]);
-        assert_eq!(state.proposals["p2"].proposed_by, "reviewer");
-    }
-
-    #[test]
-    fn documents_keep_their_items_across_versions() {
-        let me = Actor::Agent(AgentRef {
-            execution: "e1".into(),
-            agent: "auditor-1".into(),
-        });
-        let dev = AgentRef {
-            execution: "e1".into(),
-            agent: "dev-1".into(),
-        };
-        let item = |id: &str, title: &str| ItemSpec {
-            id: id.into(),
-            title: title.into(),
-            severity: Some("high".into()),
-        };
-        let published = |version, items| TaskEvent::DocumentPublished {
-            document: "audit".into(),
-            kind: DocumentKind::Audit,
-            title: "Audit".into(),
-            summary: format!("Version {version}"),
-            version,
-            by: me.clone(),
-            items,
-        };
-        let updated = |status, by: &Actor, agent: Option<&AgentRef>| TaskEvent::ItemUpdated {
-            document: "audit".into(),
-            item: "F1".into(),
-            status,
-            by: by.clone(),
-            note: None,
-            agent: agent.cloned(),
-        };
-        let state = replay(vec![
-            created(),
-            published(1, vec![item("F1", "Slow query"), item("F2", "Big images")]),
-            updated(ItemStatus::Doing, &me, Some(&dev)),
-            updated(ItemStatus::Done, &Actor::Agent(dev.clone()), None),
-            TaskEvent::ItemCommented {
-                document: "audit".into(),
-                item: "F1".into(),
-                text: "Nice".into(),
-                by: Actor::Human,
-            },
-            published(2, vec![item("F1", "Slow login query")]),
-        ]);
-        let audit = &state.documents["audit"];
-        assert_eq!((audit.version, audit.summary.as_str()), (2, "Version 2"));
-        assert_eq!(audit.items.len(), 2, "a dropped line is not a dropped item");
-        let f1 = audit.item("F1").unwrap();
-        assert_eq!(
-            (f1.title.as_str(), f1.status),
-            ("Slow login query", ItemStatus::Done)
-        );
-        assert_eq!(f1.agent.as_ref(), Some(&dev));
-        assert_eq!(f1.done_by, Some(Actor::Agent(dev)));
-        assert_eq!(f1.log.len(), 3);
-        let counts = audit.counts();
-        assert_eq!((counts.total, counts.todo, counts.handled()), (2, 1, 1));
-    }
-
-    #[test]
-    fn a_task_does_not_wait_for_itself() {
-        let record = replay(vec![
-            created(),
-            TaskEvent::TaskDependencyAdded {
-                depends_on: "t".into(),
-            },
-            TaskEvent::TaskDependencyAdded {
-                depends_on: "a".into(),
-            },
-            TaskEvent::TaskDependencyAdded {
-                depends_on: "b".into(),
-            },
-            TaskEvent::TaskDependencyRemoved {
-                depends_on: "a".into(),
-            },
-        ])
-        .record
-        .unwrap();
-        assert_eq!(record.depends_on, BTreeSet::from(["b".into()]));
-    }
-
-    #[test]
-    fn closing_withdraws_the_scheduled_launch() {
-        let at: Timestamp = "2030-01-01T08:00:00Z".parse().unwrap();
-        let mut events = vec![
-            created(),
-            TaskEvent::LaunchScheduled {
-                at,
-                orchestration: "default".into(),
-                mode: WorkMode::Worktree,
-                repos: None,
-                end: None,
-                points: vec![],
-                code: vec![],
-            },
-        ];
-        assert_eq!(replay(events.clone()).scheduled.unwrap().at, at);
-        events.push(TaskEvent::TaskClosed);
-        let closed = replay(events.clone());
-        assert!(closed.scheduled.is_none());
-        assert!(closed.record.unwrap().is_closed());
-        events.push(TaskEvent::TaskReopened);
-        assert!(!replay(events).record.unwrap().is_closed());
-    }
-}
+mod tests;

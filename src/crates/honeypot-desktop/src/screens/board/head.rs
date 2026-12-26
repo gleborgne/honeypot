@@ -1,0 +1,138 @@
+//! The first line of the Board: what it shows, in words, and what narrows it.
+
+use gpui_kit::*;
+
+use super::Drawn;
+use crate::app::Shell;
+use crate::screens::{machine_filter, task_filter};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
+use honeypot_ui::theme::{self, c};
+use honeypot_ui::view_switch::segmented_icons;
+use honeypot_view::board::{Board, list};
+
+/// How many tasks go on and wait; with a filter of the band, what it keeps. `all`: the tasks
+/// before that filter.
+pub(super) fn title(drawn: &Drawn, all: &Board) -> String {
+    match drawn.shell.board.filter {
+        // A filter with nothing left says so in place of the tasks.
+        filter if drawn.shell.board.list => {
+            let kept = list::title(all, filter, &drawn.scene, drawn.visit);
+            kept.unwrap_or_else(|| all.title())
+        }
+        Some(filter) => {
+            let left = filter.item(all, &drawn.scene, drawn.visit);
+            let count = left.map_or(0, |item| item.count);
+            filter.title(count, drawn.visit, drawn.clock)
+        }
+        None => all.title(),
+    }
+}
+
+pub(super) fn row(
+    drawn: &Drawn,
+    title: String,
+    board: &Board,
+    projects: Div,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let shell = drawn.shell;
+    let as_list = shell.board.list;
+    let empty = as_list && {
+        let found = shell
+            .board
+            .filter
+            .map(|f| f.item(board, &drawn.scene, drawn.visit));
+        found.is_some_and(|found| found.is_none())
+    };
+    let everything = (shell.board.filter.is_some() && !empty).then(|| {
+        tall(button_with_icon(
+            "board-show-all",
+            AppIcon::Close,
+            tr("ui.since.show_all"),
+            BtnKind::Secondary,
+        ))
+        .border_color(c(theme::TEXT))
+        .bg(c(theme::SURFACE_MUTED))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.board.set_filter(None);
+            cx.notify();
+        }))
+    });
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .min_w_0()
+                .mr_1()
+                .text_size(theme::text_page_title())
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .child(search(drawn, board, window, cx))
+        .child(projects)
+        .children(machine_filter::button(shell, false, cx))
+        .children(everything)
+        .children(nothing_waits(drawn, board).then(calm))
+        .child(
+            segmented_icons(
+                "board-view",
+                as_list,
+                &[
+                    (false, AppIcon::ViewCards, tr("ui.list.cards")),
+                    (true, AppIcon::ViewList, tr("ui.list.list")),
+                ],
+                cx,
+                |this: &mut Shell, list, _, cx| {
+                    this.board.set_list(list);
+                    cx.notify();
+                },
+            )
+            .ml_auto(),
+        )
+}
+
+/// The field of the words; one button on a narrow list, until it is used.
+fn search(drawn: &Drawn, board: &Board, window: &mut Window, cx: &mut Context<Shell>) -> Div {
+    let shell = drawn.shell;
+    if !shell.board.list {
+        return task_filter::field(shell, board, cx).w(px(260.));
+    }
+    let used = shell.filter.is_on() || shell.filter.has_keyboard(window, cx);
+    if list::is_wide(drawn.page) || used {
+        return task_filter::field(shell, board, cx).w(px(240.));
+    }
+    let button = square_button(
+        "board-search",
+        AppIcon::Search,
+        vec![tr("ui.list.search")],
+        SquareKind::Outline,
+    );
+    div().child(button.on_click(cx.listener(|this, _, window, cx| {
+        this.filter.take_keyboard(window, cx);
+        cx.notify();
+    })))
+}
+
+/// Work goes on and none of it needs the human. Never said while a filter hides tasks, nor when
+/// nobody knows any more.
+fn nothing_waits(drawn: &Drawn, board: &Board) -> bool {
+    let shell = drawn.shell;
+    let all = !shell.filter.is_on() && !task_filter::is_scoped(shell);
+    let known = shell.board.filter.is_none() && drawn.cut.is_none();
+    all && known && board.open() > 0 && board.your_turn.is_empty()
+}
+
+fn calm() -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_color(c(theme::TEXT_STRONG_MUTED))
+        .child(icon_colored(AppIcon::Check, ICON, theme::SUCCESS))
+        .child(tr("ui.board.calm"))
+}

@@ -54,6 +54,14 @@ app_icons! {
     Quiet,
     Bell,
     Private,
+    Longer,
+    CodePlace,
+    Tests,
+    NextBatch,
+    InReview,
+    // A review by an agent: ask for one, and the page of the roles.
+    AskReview,
+    Team,
     // Row actions.
     OpenTask,
     Ide,
@@ -91,6 +99,7 @@ app_icons! {
     FileRead,
     FileWrite,
     FileNew,
+    Files,
     Web,
     Tool,
     Home,
@@ -126,6 +135,7 @@ app_icons! {
     UnfoldAll,
     Tune,
     Filter,
+    OnlyLogbook,
     // Agents column of the thread.
     ViewTree,
     PanelFold,
@@ -136,8 +146,26 @@ app_icons! {
     Asking,
     Verified,
     Doing,
+    // What a task shows from outside.
+    SinceVisit,
+    Digest,
+    InCircles,
+    Points,
+    AllSeen,
+    ViewCards,
+    ViewList,
+    // The description of a pull request.
+    CopyAsText,
+    Language,
+    Offline,
+    Pin,
+    Unpin,
+    Order,
+    Reading,
+    Command,
     // Configuration sub-navigation.
     Folder,
+    NoProject,
     Machine,
     // The machines: this one, another, one that does not answer.
     Laptop,
@@ -184,4 +212,8 @@ app_icons! {
     // The accounts and what is left of them.
     Accounts,
     Gauge,
+    // Reading a document.
+    Compare,
+    KeepNote,
+    Unfold,
 }

@@ -1,0 +1,31 @@
+//! A read that does not wait for the snapshot.
+
+use super::*;
+
+impl CachedClient {
+    /// The review as the service has it now, also for the next readers. Blocks.
+    pub(crate) fn read_review_now(&self, task: &TaskId) -> ClientResult<ReviewView> {
+        let key = Key::Review(task.clone());
+        let (generation, asked) = {
+            let mut state = self.shared.state();
+            (state.generation, state.asks())
+        };
+        let review = self.inner.review_now(task)?;
+        let mut state = self.shared.state();
+        // A read that started later knows more than this one, even when it ended before.
+        if state.knows_newer(&key, asked) {
+            return match state.entries.get(&key).map(|entry| &entry.value) {
+                Some(Ok(Value::Review(newer))) => Ok(newer.as_ref().clone()),
+                _ => Ok(review),
+            };
+        }
+        let entry = Entry {
+            generation,
+            asked,
+            fetched: Instant::now(),
+            value: Ok(Value::Review(Box::new(review.clone()))),
+        };
+        state.entries.insert(key, entry);
+        Ok(review)
+    }
+}

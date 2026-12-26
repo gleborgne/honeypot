@@ -9,6 +9,7 @@ use honeypot_config::single_agent;
 use honeypot_core::ProjectId;
 
 use crate::app::Shell;
+use crate::screens::agent_review;
 use crate::screens::engine_fields::{ModelPlace, effort_field, model_field, offers};
 use crate::screens::launch;
 use crate::screens::launch_checks::{Start, Subject};
@@ -30,6 +31,8 @@ pub(super) struct Options {
     mode: WorkMode,
     /// Repos left out of the run.
     without: HashSet<String>,
+    /// "Ask for a review at the end". `None`: as the last launch of the project.
+    agent_review: Option<bool>,
 }
 
 /// What the file of an agent says.
@@ -71,6 +74,7 @@ impl Options {
             effort: None,
             mode: WorkMode::default(),
             without: HashSet::new(),
+            agent_review: None,
         }
     }
 
@@ -79,6 +83,7 @@ impl Options {
         self.agent = None;
         self.mode = WorkMode::default();
         self.without.clear();
+        self.agent_review = None;
     }
 
     /// `repos`: those of the projects of the task.
@@ -99,6 +104,8 @@ impl Options {
             engine: agent.and_then(|a| engine_of_launch(&a.engine, &model, self.effort.as_deref())),
             end: start.end.clone(),
             code: start.code(),
+            // What the box shows: read from its project by the caller.
+            agent_review: None,
         }
     }
 }
@@ -266,6 +273,25 @@ fn engine(shell: &Shell, agent: &Agent, cx: &mut Context<Shell>) -> Div {
                 .child(field("ui.agents.effort", efforts)),
         )
         .child(muted(tr("ui.new.options.engine_hint")))
+}
+
+/// What "Create and launch" says of the review: what the box shows.
+pub(super) fn review_answer(shell: &Shell, scope: &[ProjectId]) -> Option<bool> {
+    let chosen = shell.new_task.options.agent_review;
+    agent_review::launch_answer(shell, Place::NewTask, scope.first(), chosen)
+}
+
+/// "Ask for a review at the end".
+pub(super) fn review(shell: &Shell, scope: &[ProjectId], cx: &mut Context<Shell>) -> Option<Div> {
+    let chosen = shell.new_task.options.agent_review;
+    agent_review::launch_option(
+        shell,
+        Place::NewTask,
+        scope.first(),
+        chosen,
+        |shell, on| shell.new_task.options.agent_review = Some(on),
+        cx,
+    )
 }
 
 /// The line that says how the task starts, and the choices under it once unfolded.

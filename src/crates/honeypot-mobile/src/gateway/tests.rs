@@ -13,8 +13,14 @@ use tower::ServiceExt;
 
 use super::*;
 
+mod agent_review;
 mod credential;
 mod late;
+mod point_pictures;
+mod points;
+mod questions;
+mod review;
+mod team;
 
 const LAN: &str = "192.168.1.20:7422";
 const TAILNET: &str = "pc.example.ts.net:7443";
@@ -36,6 +42,8 @@ impl DeviceLog for Written {
 
 struct Site {
     gateway: Gateway,
+    /// The PC behind the gateway.
+    client: Arc<MockClient>,
     written: Written,
     /// Keeps the doors open.
     stop: watch::Sender<bool>,
@@ -122,14 +130,18 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
-const READS: [&str; 14] = [
+const READS: [&str; 27] = [
     "/api/session",
     "/api/board",
     "/api/requests/req-perm",
     "/api/requests/req-diff/diff",
+    "/api/requests/req-diff/review",
+    "/api/requests/req-diff/review/diff/core",
     "/api/tasks/t-vague",
     "/api/tasks/t-vague/thread",
     "/api/tasks/t-vague/documents/plan-lots",
+    "/api/tasks/t-vague/documents/audit-performance/versions/1",
+    "/api/tasks/t-vague/documents/audit-performance/compare/1",
     "/api/tasks/t-vague/diff",
     "/api/new-task",
     "/api/chats",
@@ -137,18 +149,58 @@ const READS: [&str; 14] = [
     "/api/images/task/t-azure/capture-1.png",
     "/api/images/execution/exec-t-azure/a.png",
     "/api/images/chat/chat-quotas/a.png",
+    "/api/points",
+    "/api/tasks/t-mails/points",
+    "/api/tasks/t-mails/points/1",
+    "/api/tasks/t-vague/private-points/private-1",
+    "/api/tasks/t-vague/review",
+    "/api/tasks/t-vague/review/code/1",
+    "/api/tasks/t-vague/team",
+    "/api/tasks/t-vague/team/requests/req-diff",
+    "/api/tasks/t-vague/versions/shared-0",
 ];
-const WRITES: [&str; 10] = [
+const WRITES: [&str; 41] = [
     "/api/unpair",
     "/api/requests/req-perm/answer",
+    "/api/requests/req-diff/review/draft",
+    "/api/requests/req-diff/review/approve",
+    "/api/requests/req-diff/review/corrections",
     "/api/tasks",
     "/api/tasks/t-vague/messages",
     "/api/tasks/t-vague/control",
     "/api/tasks/t-vague/start",
+    "/api/tasks/t-vague/opened",
+    "/api/tasks/t-vague/documents/audit-performance/explain/1",
+    "/api/tasks/t-vague/documents/audit-performance/read/2",
+    "/api/tasks/t-vague/documents/audit-performance/questions/q2/answer",
+    "/api/tasks/t-vague/documents/audit-performance/react",
+    "/api/tasks/t-vague/reactions/undo",
+    "/api/story",
+    "/api/visit/present",
+    "/api/visit/seen",
+    "/api/visit/undo",
+    "/api/alerts/alert-azure-circles/hide",
     "/api/chats",
     "/api/chats/chat-quotas/messages",
     "/api/chats/chat-quotas/stop",
     "/api/chats/chat-quotas/requests/chat-perm-1/answer",
+    "/api/tasks/t-mails/points",
+    "/api/tasks/t-mails/points/undo",
+    "/api/tasks/t-mails/points/band",
+    "/api/tasks/t-mails/points/send",
+    "/api/tasks/t-mails/points/task",
+    "/api/tasks/t-mails/points/1/judge",
+    "/api/tasks/t-mails/points/1/act",
+    "/api/tasks/t-mails/points/1/edit",
+    "/api/tasks/t-vague/private-points/private-1/share",
+    "/api/tasks/t-vague/private-points/private-1/edit",
+    "/api/tasks/t-vague/private-points/private-1/delete",
+    "/api/tasks/t-vague/review",
+    "/api/tasks/t-vague/review/stop",
+    "/api/tasks/t-vague/review/remarks",
+    "/api/tasks/t-vague/team",
+    "/api/tasks/t-vague/team/agents/dev-2",
+    "/api/tasks/t-vague/versions/req-perm",
 ];
 
 impl Site {
@@ -157,19 +209,20 @@ impl Site {
     }
 
     fn with(devices: Devices) -> Self {
+        Self::on(devices, MockClient::new())
+    }
+
+    fn on(devices: Devices, client: MockClient) -> Self {
         let written = Written::default();
-        let gateway = Gateway::new(
-            Arc::new(MockClient::new()),
-            devices,
-            Box::new(written.clone()),
-            "test",
-        );
+        let client = Arc::new(client);
+        let gateway = Gateway::new(client.clone(), devices, Box::new(written.clone()), "test");
         let (stop, closing) = watch::channel(false);
         let door = Door::lan(LAN.parse().expect("address"));
         let lan = gateway.router(door, closing.clone());
         let tailnet = gateway.router(Door::tailscale(TAILNET), closing);
         Self {
             gateway,
+            client,
             written,
             stop,
             lan,

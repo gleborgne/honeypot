@@ -284,12 +284,16 @@ impl State {
             Some(links) => links.scope(&self.tree),
             None => vec![card.project.clone()],
         };
+        let files = || match task.as_str() {
+            "t-mails" => tree::mails(),
+            _ => tree::small(),
+        };
         const IDS: [&str; 4] = ["p-1", "p-2", "p-3", "p-4"];
         Ok(projects
             .iter()
             .filter(|p| p.as_str() != api::NO_PROJECT)
             .zip(IDS)
-            .map(|(project, id)| MockPlace::project(id, project, tree::small()))
+            .map(|(project, id)| MockPlace::project(id, project, files()))
             .collect())
     }
 

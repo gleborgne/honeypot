@@ -64,3 +64,67 @@ fn every_demo_task_has_a_thread_and_a_deleted_one_is_gone() {
     client.delete_task(&task, &preview.token).unwrap();
     assert!(client.board_task(&task).is_err());
 }
+
+/// Every situation the screens tell apart is in the demo.
+#[test]
+fn the_glances_show_one_task_per_situation() {
+    use honeypot_core::projection::{PlanKind, WaitReason};
+    let client = MockClient::new();
+    let glance = |id: &str| client.board_task(&TaskId::from(id)).unwrap().glance;
+    let waits = |id: &str| -> Vec<_> { glance(id).agents.iter().filter_map(|a| a.wait).collect() };
+
+    let big = glance(BIG_TASK);
+    let kinds: Vec<_> = big.plans.iter().map(|p| p.kind).collect();
+    assert_eq!(kinds, [PlanKind::Plan, PlanKind::Agent, PlanKind::Audit]);
+    assert_eq!((big.plans[0].done, big.plans[0].total), (4, 7));
+    assert_eq!(big.points.todo, 1);
+    assert_eq!(big.points.next[0].number, 4);
+    assert_eq!(big.lead.unwrap().id, "lot-5");
+    assert_eq!(waits(BIG_TASK), [WaitReason::Children, WaitReason::Human]);
+
+    assert_eq!(waits("t-dates"), [WaitReason::Permission]);
+    assert_eq!(waits("t-docs"), [WaitReason::Quota]);
+    assert_eq!(glance("t-quota").tests.unwrap().changes_since, 3);
+    assert_eq!(glance("t-quota").plans[0].added, 3);
+    assert!(glance("t-mails").plans.is_empty() && glance("t-mails").action.is_some());
+    assert_eq!(glance("t-theme").points.to_check, 5);
+    assert_eq!(glance("t-sync").points.todo, 2);
+    assert!(glance("t-sync").agents.is_empty());
+    assert_eq!(glance("t-journal").files.unwrap().count, 5);
+}
+
+#[test]
+fn an_answer_puts_the_agent_back_to_work_in_its_glance() {
+    let client = MockClient::new();
+    let task = TaskId::from("t-csv");
+    let wait = |client: &MockClient| client.board_task(&task).unwrap().glance.agents[0].wait;
+    assert!(wait(&client).is_some());
+    client
+        .answer(
+            &RequestId::from("req-question"),
+            Answer::Reply("UTC".into()).into(),
+        )
+        .unwrap();
+    assert_eq!(wait(&client), None);
+}
+
+/// The glance counts what only a document asks; its answer takes it away.
+#[test]
+fn the_questions_of_the_documents_are_in_the_glance() {
+    use crate::results::{QuestionReply, ResultsClient};
+    let client = MockClient::new();
+    let task = TaskId::from(BIG_TASK);
+    let asked = || client.board_task(&task).unwrap().glance.questions;
+    assert_eq!(asked().count, 1);
+    assert_eq!(
+        asked().first.as_deref(),
+        Some("Viser quel temps d'affichage ?")
+    );
+    let open = client.task_questions(&task).unwrap();
+    let open = open.iter().find(|q| q.asked.answer.is_none()).unwrap();
+    let reply = QuestionReply::Text("1 seconde".into());
+    client
+        .answer_question(&task, &open.document, &open.asked.question.id, &reply)
+        .unwrap();
+    assert_eq!(asked(), Default::default());
+}

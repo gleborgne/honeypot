@@ -11,10 +11,10 @@ use gpui_kit::*;
 use honeypot_core::{GroupId, ProjectId, TaskId};
 
 use crate::screens::{
-    add_folder, agents, appearance, board, chats, close_task, cockpit, code_changed, concierge,
-    decision_queue, decisions, delete_task, global_settings, launch, launch_checks, link_picker,
-    new_task, onboarding, orchestrations, pickers, prepare, projects as tree, remove_project,
-    review, settings, sign_in, thread,
+    add_folder, agent_review, agents, appearance, board, chats, close_task, cockpit, code_changed,
+    concierge, decision_queue, decisions, delete_task, global_settings, launch, launch_checks,
+    link_picker, new_task, onboarding, orchestrations, pickers, prepare, projects as tree,
+    remove_project, review, settings, sign_in, thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -24,10 +24,12 @@ use honeypot_ui::layers;
 pub(crate) mod banner;
 mod header;
 mod navigation;
+mod outage;
 mod projects;
 mod render;
 mod service_events;
 pub mod status_bar;
+mod visit;
 
 // App-wide keyboard shortcuts (DESIGN.md "Keyboard"). Bound in `bind_keys`, handled on the
 // shell root, so they work from every screen.
@@ -65,6 +67,7 @@ pub(crate) use primary;
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some(KEY_CONTEXT);
     cx.bind_keys([KeyBinding::new("escape", CloseDialog, ctx)]);
+    cx.bind_keys(crate::screens::board::key_bindings());
     cx.bind_keys(crate::screens::thread::key_bindings());
     cx.bind_keys(crate::screens::review::key_bindings());
     cx.bind_keys(crate::screens::description::key_bindings());
@@ -102,7 +105,8 @@ impl NavTarget {
             | Route::Concierge
             | Route::Phones
             | Route::Dictation
-            | Route::Machines => Self::Config,
+            | Route::Machines
+            | Route::Roles => Self::Config,
         }
     }
 }
@@ -141,6 +145,8 @@ pub enum Route {
     Dictation,
     /// Settings › Machines: the computers the agents can work on.
     Machines,
+    /// Settings › Team: the model of each role.
+    Roles,
 }
 
 impl Route {
@@ -165,6 +171,8 @@ impl Route {
             | "review-moving"
             | "review-again"
             | "review-again-gone" => Self::Review(TaskId::from("t-theme")),
+            // One request at a time (`t-menu`).
+            name if name.starts_with("review-guide") => Self::Review(TaskId::from("t-menu")),
             // Editor demos (batch F): the screen and a state of it.
             "orchestrations" | "orch-yaml" | "orch-invalid" | "orch-form-error" | "orch-new"
             | "orch-delete" | "orch-conflict" | "orch-long" | "orch-guard" => Self::Orchestrations,
@@ -175,12 +183,15 @@ impl Route {
             "settings" => Self::Settings,
             name if settings::DEMOS.contains(&name) => Self::Settings,
             "shortcuts" => Self::Shortcuts,
+            name if name.starts_with("keys-") => Self::Shortcuts,
             "global-settings" => Self::GlobalSettings,
             "machines"
             | "machines-add"
             | "machines-add-silent"
             | "machines-rename"
             | "machines-remove" => Self::Machines,
+            "settings-roles" => Self::Roles,
+            name if name.starts_with("agent-review-") => Self::Thread,
             "phones" => Self::Phones,
             name if name.starts_with("phones-") => Self::Phones,
             "dictation" => Self::Dictation,
@@ -222,6 +233,9 @@ pub struct Shell {
     pub code_changed: Option<code_changed::CodeChanged>,
     /// "Delete the task" dialog: what would be lost, then the deletion.
     pub delete_task: Option<delete_task::DeleteTaskDialog>,
+    pub pull_request: Option<crate::screens::pull_request::PullRequestDialog>,
+    /// The number on the icon of the task bar.
+    badge: crate::badge::Badge,
     /// "Close all" or "Delete all" on a group of tasks: the question, then how it goes.
     pub group_batch: Option<honeypot_view::group_actions::Batch>,
     /// The menu open in a form (who does the work, projects to add).
@@ -245,6 +259,9 @@ pub struct Shell {
     /// The pass through what waits for the human.
     pub queue: decision_queue::DecisionQueueState,
     pub points: crate::screens::points::Points,
+    /// The reviews by another agent: what the human chose and did not send.
+    pub agent_review: agent_review::AgentReviews,
+    pub roles: crate::screens::roles::RolesPage,
     pub shortcuts: crate::screens::shortcuts::Shortcuts,
     pub palette: crate::screens::command_palette::Palette,
     /// The words that filter the tasks, on the Board and in the list of the Thread.
@@ -276,6 +293,8 @@ pub struct Shell {
     pub lightbox: Option<Arc<Image>>,
     /// The Description tab of the task screen: its drafts and uploads.
     pub description: crate::screens::description::DescriptionState,
+    /// What the service was told of the human's visit.
+    visit: visit::VisitWatch,
     events: Receiver<ServiceEvent>,
     tick: u32,
 }
@@ -312,6 +331,8 @@ impl Shell {
             close_task: None,
             code_changed: None,
             delete_task: None,
+            pull_request: None,
+            badge: Default::default(),
             group_batch: None,
             open_menu: None,
             picker_search: link_picker::search_box(window, cx),
@@ -320,13 +341,15 @@ impl Shell {
             accounts: None,
             cockpit: cockpit::CockpitState::new(window, cx),
             thread: thread::ThreadState::new(cx),
-            board: board::BoardState::default(),
+            board: board::BoardState::new(cx),
             tree: tree::TreeState::new(window, cx),
             last_config: Route::Settings,
             tooltip_gallery: false,
             decisions: decisions::DecisionsState::default(),
             queue: decision_queue::DecisionQueueState::new(cx),
-            points: crate::screens::points::Points::new(window, cx),
+            points: crate::screens::points::Points::default(),
+            agent_review: agent_review::AgentReviews::new(cx),
+            roles: crate::screens::roles::RolesPage::new(cx),
             shortcuts: crate::screens::shortcuts::Shortcuts::new(window, cx),
             palette: crate::screens::command_palette::Palette::new(window, cx),
             filter: crate::screens::task_filter::TaskFilter::new(window, cx),
@@ -350,6 +373,7 @@ impl Shell {
             appearance: appearance::AppearanceState::default(),
             lightbox: None,
             description: crate::screens::description::DescriptionState::new(window, cx),
+            visit: visit::VisitWatch::default(),
             events,
             tick: 0,
             store,
@@ -384,7 +408,7 @@ impl Shell {
     pub fn set_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
         honeypot_i18n::set_locale(code);
         self.cockpit = self.cockpit.rebuilt(&mut self.store, window, cx);
-        self.thread.forget_composers();
+        self.thread.say_hints(window, cx);
         self.picker_search = link_picker::search_box(window, cx);
         self.tree = tree::TreeState::new(window, cx);
         self.palette = crate::screens::command_palette::Palette::new(window, cx);
@@ -392,8 +416,9 @@ impl Shell {
         self.new_task = new_task::NewTaskState::new(window, cx);
         self.prepare = prepare::PrepareState::new(window, cx);
         self.review = self.review.rebuilt(window, cx);
+        agent_review::rebuild_reasons(self, window, cx);
         self.chats = chats::ChatsState::new(window, cx);
-        self.decisions = decisions::DecisionsState::default();
+        self.decisions.say_hints(window, cx);
         self.startup = self.startup.rebuilt(window, cx);
         self.enter_route(window, cx);
         cx.notify();
@@ -405,6 +430,11 @@ impl Shell {
     ///
     /// A new dialog adds one line here, so Esc closes it too.
     pub fn close_top_dialog(&mut self, cx: &App) -> bool {
+        // The list closes first, then the window it stands in.
+        if self.open_menu == Some(pickers::Menu::AskReview { models: true }) {
+            self.open_menu = Some(pickers::Menu::AskReview { models: false });
+            return true;
+        }
         if self.open_menu.take().is_some()
             || std::mem::take(&mut self.project_menu)
             || self.status_bar.close()
@@ -427,7 +457,7 @@ impl Shell {
         if self.code_changed.take().is_some() {
             return true;
         }
-        if !self.points.docked() && self.points.close() {
+        if self.points.close() {
             return true;
         }
         if new_task::close(self) {
@@ -439,10 +469,16 @@ impl Shell {
             }
             return true;
         }
-        if settings::close_guard(self) || self.thread.leaving.take().is_some() {
+        if settings::close_guard(self)
+            || self.thread.leaving.take().is_some()
+            || thread::close_notes(self)
+        {
             return true;
         }
         if crate::screens::description::close_dialog(self) {
+            return true;
+        }
+        if self.pull_request.take().is_some() {
             return true;
         }
         if let Some(dialog) = &self.delete_task {
@@ -479,7 +515,16 @@ impl Shell {
             return true;
         }
         // What a page opens in itself.
+        if agent_review::close(self) {
+            return true;
+        }
         if matches!(self.route, Route::Chats) && self.chats.close_drawer() {
+            return true;
+        }
+        if matches!(self.route, Route::Thread) && thread::close_passage(self) {
+            return true;
+        }
+        if matches!(self.route, Route::Board) && self.board.close_preview() {
             return true;
         }
         std::mem::take(&mut self.review.confirm_rollback) || tree::close(self)

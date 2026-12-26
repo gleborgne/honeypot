@@ -10,27 +10,27 @@ use honeypot_mcp::{
     PermissionDecision as McpDecision, PermissionRequest, ProposeTaskRequest, ProposeTaskResponse,
     PublishDocumentRequest, PublishedDocument, ReadDocumentRequest, ReadMessagesRequest,
     ReadMessagesResponse, ReadNotesRequest, ReadNotesResponse, ReadResultRequest,
-    ReadResultResponse, ReleaseFileRequest, ReportProgressRequest, Role as McpRole,
+    ReadResultResponse, RefusedChange, ReleaseFileRequest, ReportProgressRequest, Role as McpRole,
     RunCheckRequest, RunCheckResponse, SendMessageRequest, SendMessageResponse, SpawnAgentRequest,
     SpawnAgentResponse, StartRunRequest, StartRunResponse, StopAgentRequest, StopAgentResponse,
-    SubmitVerdictRequest, ToolBackend, ToolError as McpToolError, ToolResult, UpdateItemRequest,
-    VerdictKind, WaitAgentRequest, WaitAgentResponse, WriteArtifactRequest, WriteArtifactResponse,
-    WriteNoteRequest,
+    SubmitResultRequest, SubmitVerdictRequest, ToolBackend, ToolError as McpToolError, ToolResult,
+    UpdateItemRequest, UpdateItemsRequest, UpdateItemsResponse, VerdictKind, WaitAgentRequest,
+    WaitAgentResponse, WriteArtifactRequest, WriteArtifactResponse, WriteNoteRequest,
 };
 
 use crate::permissions::launches::started_agents;
-use crate::tools::{AgentId, AgentMail, RepoMerge, ToolRequest, ToolResponse, Verdict};
+use crate::tools::{AgentId, AgentMail, ItemChange, RepoMerge, ToolRequest, ToolResponse, Verdict};
 
 use super::mapping::{
-    answer_text, note_for_human, note_scope, progress_line, published, role_name, status_name,
-    unexpected,
+    answer_text, criterion_checked, note_for_human, note_scope, point_checked, progress_line,
+    published, questions, role_name, status_name, unexpected,
 };
 use super::{LAUNCH_DENIED_MESSAGE, McpBackend, PERMISSION_DENIED_MESSAGE, caller_of};
 
 #[async_trait]
 impl ToolBackend for McpBackend {
     fn mail_for(&self, caller: &CallerIdentity) -> Option<String> {
-        self.tools().ok()?.mail_to_attach(&caller_of(caller))
+        self.tools().ok()?.to_attach(&caller_of(caller))
     }
 
     async fn ask_human(
@@ -155,9 +155,12 @@ impl ToolBackend for McpBackend {
                     id: i.id,
                     title: i.title,
                     severity: i.severity,
+                    waits_for: i.waits_for,
+                    files: i.files,
                 })
                 .collect(),
             based_on: req.based_on,
+            questions: req.questions.map(questions),
         };
         match self.call(caller, request).await? {
             ToolResponse::Published(document) => Ok(published(document)),
@@ -196,6 +199,34 @@ impl ToolBackend for McpBackend {
             note: req.note,
         };
         self.call_ack(caller, request).await
+    }
+
+    async fn update_items(
+        &self,
+        caller: &CallerIdentity,
+        req: UpdateItemsRequest,
+    ) -> ToolResult<UpdateItemsResponse> {
+        let items = req.items.into_iter().map(|i| ItemChange {
+            id: i.id,
+            status: i.status,
+            note: i.note,
+        });
+        let request = ToolRequest::UpdateItems {
+            items: items.collect(),
+        };
+        match self.call(caller, request).await? {
+            ToolResponse::ItemsUpdated { updated, refused } => Ok(UpdateItemsResponse {
+                updated,
+                refused: refused
+                    .into_iter()
+                    .map(|r| RefusedChange {
+                        id: r.id,
+                        reason: r.reason,
+                    })
+                    .collect(),
+            }),
+            other => Err(unexpected(&other)),
+        }
     }
 
     async fn write_note(&self, caller: &CallerIdentity, req: WriteNoteRequest) -> ToolResult<Ack> {
@@ -423,20 +454,19 @@ impl ToolBackend for McpBackend {
         caller: &CallerIdentity,
         req: IntegrateWorktreeRequest,
     ) -> ToolResult<IntegrateWorktreeResponse> {
-        let request = ToolRequest::IntegrateWorktree { name: req.name };
+        let request = ToolRequest::IntegrateWorktree {
+            name: req.name,
+            ask_human: req.ask_human,
+        };
         match self.call(caller, request).await? {
             ToolResponse::Integrated {
                 integrated,
-                branch,
+                branch: _,
                 repos,
+                advice,
             } => Ok(IntegrateWorktreeResponse {
                 integrated,
-                next: (!integrated).then(|| {
-                    format!(
-                        "In each repository in conflict, run `git merge {branch}`, resolve the \
-                         conflicts, commit, then call `integrate_worktree` again."
-                    )
-                }),
+                next: advice,
                 repos: repos
                     .into_iter()
                     .map(|(repo, merge)| {
@@ -498,7 +528,7 @@ impl ToolBackend for McpBackend {
                 let first = results.into_iter().next();
                 let agent_id = (first.as_ref().filter(|_| any)).map(|r| r.agent.to_string());
                 let (status, result) = match first {
-                    Some(r) if r.succeeded => ("done", r.message),
+                    Some(r) if r.succeeded => ("done", r.report()),
                     Some(r) => ("failed", r.error),
                     None if any && remaining.is_empty() => ("read", None),
                     None => ("running", None),
@@ -528,7 +558,7 @@ impl ToolBackend for McpBackend {
         match self.call(caller, request).await? {
             ToolResponse::AgentResult { status, result } => Ok(ReadResultResponse {
                 status: status_name(status).to_owned(),
-                result: result.and_then(|r| r.message.or(r.error)),
+                result: result.and_then(|r| r.whole()),
             }),
             other => Err(unexpected(&other)),
         }
@@ -560,6 +590,16 @@ impl ToolBackend for McpBackend {
             .await
     }
 
+    async fn submit_result(
+        &self,
+        caller: &CallerIdentity,
+        req: SubmitResultRequest,
+    ) -> ToolResult<Ack> {
+        let SubmitResultRequest { done, left, risks } = req;
+        self.call_ack(caller, ToolRequest::SubmitResult { done, left, risks })
+            .await
+    }
+
     async fn write_artifact(
         &self,
         caller: &CallerIdentity,
@@ -572,10 +612,14 @@ impl ToolBackend for McpBackend {
         };
         match self.call(caller, request).await? {
             ToolResponse::ArtifactWritten {
-                document, warning, ..
+                document,
+                note,
+                warning,
+                ..
             } => Ok(WriteArtifactResponse {
                 ok: true,
                 document: document.map(published),
+                note,
                 warning,
             }),
             other => Err(unexpected(&other)),
@@ -602,7 +646,9 @@ impl ToolBackend for McpBackend {
         let request = ToolRequest::SubmitVerdict {
             verdict,
             points,
-            criteria: Vec::new(),
+            criteria: req.criteria.into_iter().map(criterion_checked).collect(),
+            checked: req.points.into_iter().map(point_checked).collect(),
+            remarks: req.remarks,
         };
         self.call_ack(caller, request).await
     }

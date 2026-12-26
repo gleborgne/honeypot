@@ -4,7 +4,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{DeviceId, HarnessKind};
+use crate::{DeviceId, ExecutionId, HarnessKind};
 
 /// The paired phone an answer came from. Absent: the answer was given on the PC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +17,9 @@ pub struct DeviceRef {
 /// `GET /requests/{id}/answer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnsweredRequest {
+    /// The run that asked. Absent: a chat, or an older service.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<ExecutionId>,
     pub outcome: AnsweredOutcome,
     pub by: AnsweredBy,
     /// With [`AnsweredBy::Phone`].

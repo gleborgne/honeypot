@@ -1,6 +1,9 @@
 //! What a tool call asks for, and the names of the tools.
 
-use honeypot_core::{DocumentKind, HarnessKind, ItemSpec, ItemStatus, RunsOn, TaskUpdateKind};
+use honeypot_core::review_guide::PointVerdict;
+use honeypot_core::{
+    DocumentKind, DocumentQuestion, HarnessKind, ItemSpec, ItemStatus, RunsOn, TaskUpdateKind,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::notes::NoteScope;
@@ -44,6 +47,9 @@ pub enum ToolRequest {
         /// Version it replaces. Needed when the human wrote the last one.
         #[serde(default)]
         based_on: Option<u32>,
+        /// Every question left to the human. Absent: those still open stay.
+        #[serde(default)]
+        questions: Option<Vec<DocumentQuestion>>,
     },
     ReadDocument {
         /// Absent: the list of the documents.
@@ -60,6 +66,9 @@ pub enum ToolRequest {
         status: ItemStatus,
         #[serde(default)]
         note: Option<String>,
+    },
+    UpdateItems {
+        items: Vec<ItemChange>,
     },
     WriteNote {
         topic: String,
@@ -160,6 +169,9 @@ pub enum ToolRequest {
     /// Merges a worktree into the files of the caller, then removes it.
     IntegrateWorktree {
         name: String,
+        /// The human chooses the version of each file where the merge stops.
+        #[serde(default)]
+        ask_human: bool,
     },
     WaitAgent {
         /// Empty: every agent the caller created and every run it started.
@@ -181,6 +193,15 @@ pub enum ToolRequest {
         #[serde(default)]
         summary: Option<String>,
     },
+    /// The short hand-back of an agent another one created (see [`honeypot_core::HandBack`]).
+    SubmitResult {
+        #[serde(default)]
+        done: Vec<String>,
+        #[serde(default)]
+        left: Vec<String>,
+        #[serde(default)]
+        risks: Vec<String>,
+    },
     WriteArtifact {
         name: String,
         #[serde(default)]
@@ -195,6 +216,12 @@ pub enum ToolRequest {
         points: Vec<String>,
         #[serde(default)]
         criteria: Vec<CriterionVerdict>,
+        /// See [`super::VerdictRecord::checked`].
+        #[serde(default)]
+        checked: Vec<PointVerdict>,
+        /// Read by `remarks`, which says what is wrong with them.
+        #[serde(default)]
+        remarks: Vec<serde_json::Value>,
     },
     ProposeTask {
         title: String,
@@ -227,6 +254,16 @@ pub enum ToolRequest {
     },
 }
 
+/// One change of `update_items`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ItemChange {
+    /// `<document>#<item>`.
+    pub id: String,
+    pub status: ItemStatus,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
 /// Names of the tools, as the MCP server exposes them.
 pub const TOOL_NAMES: &[&str] = &[
     "ask_human",
@@ -235,6 +272,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "publish_document",
     "read_document",
     "update_item",
+    "update_items",
     "write_note",
     "read_notes",
     "report_progress",
@@ -250,6 +288,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "read_result",
     "stop_agent",
     "complete_step",
+    "submit_result",
     "write_artifact",
     "submit_verdict",
     "propose_task",

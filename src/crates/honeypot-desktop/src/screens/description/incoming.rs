@@ -94,7 +94,7 @@ impl Incoming {
 
 /// The files of a clipboard item: copied images, then copied files. Text gives none (the paste
 /// stays a text paste).
-fn incoming(item: &ClipboardItem) -> Vec<Incoming> {
+pub fn incoming(item: &ClipboardItem) -> Vec<Incoming> {
     let mut out = Vec::new();
     for entry in item.entries() {
         match entry {
@@ -168,7 +168,7 @@ pub fn tools(
 }
 
 /// Opens the system file picker and hands over the chosen files.
-fn pick_files(receive: Receive, window: &mut Window, cx: &mut Context<Shell>) {
+pub fn pick_files(receive: Receive, window: &mut Window, cx: &mut Context<Shell>) {
     let chosen = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: false,

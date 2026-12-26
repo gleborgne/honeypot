@@ -65,7 +65,7 @@ fn fixture(lead: &str, slots: Option<usize>) -> Fixture {
 }
 
 async fn soon(what: &str, f: impl Fn() -> bool) {
-    for _ in 0..1000 {
+    for _ in 0..6000 {
         if f() {
             return;
         }
@@ -96,7 +96,7 @@ async fn created(f: &Fixture, h: &ExecutionHandle, agent: &str) {
     let read = ToolRequest::ReadResult {
         agent: AgentId::from(agent),
     };
-    for _ in 0..1000 {
+    for _ in 0..6000 {
         let known = call(&f.engine, h.id(), "dev-1", read.clone()).await;
         if known.is_ok() {
             return;

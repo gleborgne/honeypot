@@ -11,9 +11,11 @@ use honeypot_core::{AgentRef, TaskId};
 
 use crate::app::Shell;
 use crate::prefs;
+use crate::screens::agent_review;
 use crate::screens::pickers::Menu;
+use crate::screens::points;
 use crate::screens::side_edge;
-use crate::screens::task_filter::{board_of, scoped};
+use crate::screens::task_filter::{scene, scoped};
 use honeypot_client::OutgoingMessage;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -33,6 +35,20 @@ mod agent_talk;
 mod agent_tools;
 mod agent_waiting;
 mod agent_width;
+mod ask_card;
+mod circles_card;
+mod document_answers;
+mod document_compare;
+mod document_demo;
+mod document_items;
+mod document_links;
+mod document_notes;
+mod document_page;
+mod document_passage;
+mod document_popup;
+mod document_state;
+mod document_text;
+mod document_top;
 mod documents;
 mod drawers;
 mod file_editor;
@@ -40,32 +56,54 @@ mod file_page;
 mod files_drawer;
 mod git_actions;
 mod git_drawer;
+mod head_bar;
 mod home;
+mod home_demo;
+mod home_documents;
 mod home_points;
-mod home_recap;
 mod home_request;
+mod home_state;
 mod home_status;
+mod logbook;
+mod logbook_edit;
 mod page_parts;
 mod panes;
+mod points_places;
 mod reading;
+mod review_page;
 mod search_bar;
+mod side_rows;
 mod spoken;
+mod standing_band;
 mod state;
 mod tab_bar;
 mod talk;
 mod task_item;
 mod task_list;
 mod task_rail;
+mod team_cards;
+mod team_compare;
+mod team_offer;
+mod team_page;
+mod team_state;
+mod team_timeline;
 mod terminal;
 mod terminal_mouse;
 mod terminal_screen;
 mod terminal_search;
+mod waits;
 
+pub use document_notes::{close as close_notes, dialog as notes_dialog};
+pub use document_passage::close as close_passage;
 use drawers::Drawer;
 pub use file_editor::leave_dialog;
-use page_parts::agent_chip;
+pub use points_places::{
+    Passage, document_place, leave_passage, open_document_at, open_file, open_message,
+    terminal_selection,
+};
 pub use state::{ThreadState, reach, send};
 pub use task_list::next_to;
+pub(crate) use team_state::go_compare;
 pub use terminal::{
     Leave, let_go, may_leave, quit_dialog, runs_in, set_demo as set_demo_terminals, stop_all,
     terminal_has_keyboard,
@@ -99,7 +137,8 @@ pub fn reload(shell: &mut Shell) {
     if let Some(documents) = shell.store.keep(client.documents(&task)) {
         st.documents = documents;
     }
-    let visible: Vec<Tab> = st.tabs().visible().cloned().collect();
+    team_state::read(shell, client.as_ref(), &task);
+    let visible: Vec<Tab> = shell.thread.tabs().visible().cloned().collect();
     for tab in visible {
         let st = &mut shell.thread;
         match &tab {
@@ -107,6 +146,7 @@ pub fn reload(shell: &mut Shell) {
                 if let Some(notes) = shell.store.keep(client.notes(&task)) {
                     st.notes = notes;
                 }
+                home_state::read(shell, client.as_ref(), &task);
                 let summary = summary_document(&shell.thread.documents).map(|d| d.name.clone());
                 if let Some(name) = summary
                     && let Some(document) = shell.store.keep(client.document(&task, &name))
@@ -114,6 +154,7 @@ pub fn reload(shell: &mut Shell) {
                     shell.thread.page_mut(&tab).document = Some(document);
                 }
             }
+            Tab::Points => points::read(shell, client.as_ref(), &task),
             Tab::Agent(agent) => {
                 let read = client.transcript(&agent.execution, &agent.agent);
                 if let Some(transcript) = shell.store.keep(read) {
@@ -124,13 +165,10 @@ pub fn reload(shell: &mut Shell) {
                     }
                 }
             }
-            Tab::Document(name) => {
-                if let Some(document) = shell.store.keep(client.document(&task, name)) {
-                    st.page_mut(&tab).document = Some(document);
-                }
-            }
+            Tab::Document(name) => document_state::read(shell, &task, &tab, name),
             Tab::File { place, path } => file_page::read(shell, &task, &tab, place, path),
-            Tab::Terminal { .. } => {}
+            // The team is read whatever is on screen: its tab comes when it is over.
+            Tab::Team | Tab::Terminal { .. } => {}
         }
     }
     if let Some(places) = shell.store.keep(client.places(&task)) {
@@ -140,6 +178,8 @@ pub fn reload(shell: &mut Shell) {
     if Drawer::Files.is_open() {
         files_drawer::read(shell, &task);
     }
+    document_links::resume(shell);
+    document_notes::read(shell, &task);
 }
 
 /// Opens a part of the task: its tab when it has one, else a new tab.
@@ -151,6 +191,43 @@ pub fn open_tab(shell: &mut Shell, tab: Tab, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
+/// Opens an agent with the keyboard in its message box.
+/// Opens a task on the conversation of one of its agents, the keyboard in the message.
+pub fn open_to_write(
+    shell: &mut Shell,
+    task: &TaskId,
+    agent: &AgentRef,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    shell.open_task(task, window, cx);
+    write_to(shell, agent, window, cx);
+}
+
+fn write_to(shell: &mut Shell, agent: &AgentRef, window: &mut Window, cx: &mut Context<Shell>) {
+    let tab = Tab::Agent(agent.clone());
+    open_tab(shell, tab.clone(), cx);
+    state::message_box(shell, &tab, window, cx);
+    if let Some(message) = &shell.thread.page(&tab).message {
+        message.input.focus_handle(cx).focus(window, cx);
+    }
+}
+
+/// The conversation of the open task, when its review took its place.
+fn show_talk(shell: &mut Shell, cx: &mut Context<Shell>) {
+    if let Some(task) = shell.thread.task.clone() {
+        agent_review::show_talk(shell, &task, true, cx);
+    }
+}
+
+/// The review of the open task: its agent has no conversation to open.
+fn show_review(shell: &mut Shell, cx: &mut Context<Shell>) {
+    open_tab(shell, Tab::Home, cx);
+    if let Some(task) = shell.thread.task.clone() {
+        agent_review::show_talk(shell, &task, false, cx);
+    }
+}
+
 /// Opens the first page of the task on what was asked.
 pub fn open_description(shell: &mut Shell, cx: &mut Context<Shell>) {
     open_tab(shell, Tab::Home, cx);
@@ -158,10 +235,11 @@ pub fn open_description(shell: &mut Shell, cx: &mut Context<Shell>) {
     page.show_request = true;
     let top = point(px(0.), px(0.));
     page.request_scroll.set_offset(top);
-    // In one column, or under "where it stands".
-    page.scroll.set_offset(top);
+    // In the band of one column, or under "where it stands": the column with fewer parts stops at
+    // its end, which is the request too.
     page.side_scroll
-        .scroll_to_top_of_item(home::REQUEST_UNDER_STATUS);
+        .scroll_to_top_of_item(home_status::Place::REQUEST);
+    show_talk(shell, cx);
     reload(shell);
 }
 
@@ -299,6 +377,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
             demo_drawer(shell, Drawer::Files);
             terminal::demo(shell, name, cx);
         }
+        name if home_demo::NAMES.contains(&name) => home_demo::open(shell, name, window, cx),
         "thread-git" => demo_drawer(shell, Drawer::Git),
         "thread-git-commit" | "thread-git-push" => {
             demo_drawer(shell, Drawer::Git);
@@ -327,16 +406,20 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
         "thread-document" => open_tab(shell, document, cx),
         "thread-report" => {
             open_tab(shell, document.clone(), cx);
-            shell.thread.page_mut(&document).report = true;
+            let paper = &mut shell.thread.page_mut(&document).paper;
+            paper.go_to(document_text::title_place(0));
         }
         "thread-item" => {
             open_tab(shell, document.clone(), cx);
-            let page = shell.thread.page_mut(&document);
-            page.open_item = page
-                .document
-                .as_ref()
-                .and_then(|d| d.items.first())
-                .map(|i| i.id.clone());
+            let read = shell.thread.page(&document).document.as_ref();
+            let item = read.and_then(|d| d.items.first()).map(|i| i.id.clone());
+            if let Some(item) = item {
+                document_items::show(shell, &document, &item, window, cx);
+            }
+        }
+        name if name.starts_with("document") => document_demo::demo(shell, name, window, cx),
+        name if name.starts_with("thread-points") || name.starts_with("points-note") => {
+            points::demo(shell, name, window, cx);
         }
         _ => {}
     }
@@ -461,13 +544,13 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let width = viewport_width(window);
     let folds = Folds {
         tasks: tasks_folded(window),
-        column: prefs::column_folded().unwrap_or(width < 1000.),
+        column: prefs::column_folded().unwrap_or(width < 1100.),
     };
     let row: Option<Row> = shell
         .cockpit
         .selected
         .as_ref()
-        .and_then(|task| board_of(shell, None).find(task).cloned());
+        .and_then(|task| scene(shell).board(None).find(task).cloned());
     let side = |side, folded, narrow| {
         if folded {
             (narrow, false)
@@ -512,7 +595,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         files_drawer::prepare(shell, window, cx);
     }
     let column = if folds.column {
-        drawers::strip(shell, cx)
+        drawers::strip(shell, &row, cx)
     } else {
         let column = drawers::column(shell, &row, column_width, cx);
         side_edge::with_edge(Side::Task, column_width, column, cx)

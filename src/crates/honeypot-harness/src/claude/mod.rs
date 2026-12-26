@@ -33,6 +33,8 @@
 //!   runs it by hand: leaving out the user's own settings is an explicit choice, never an
 //!   implicit one. `claude --help`: "Comma-separated list of setting sources to load (user,
 //!   project, local)".
+//! - A session that only reads ([`SessionSpec::read_only`]) gets `--setting-sources ""` and
+//!   `--strict-mcp-config`: a rule or a server of the person could let it write without asking.
 //! - Agent MCP servers ([`SessionSpec::mcp_servers`]) are merged into the `--mcp-config`
 //!   JSON next to HoneyPot's `honeypot` entry, which is never replaced. Their tools are
 //!   **not** pre-approved: `mcp__honeypot` stays the only `--allowedTools` rule, so their
@@ -255,12 +257,23 @@ impl ClaudeHarness {
             args.push(name.into());
             args.push(value.into());
         };
-        // Precedence: the connector-wide override, then the agent's `user_settings: false`.
-        if let Some(sources) = &config.setting_sources {
+        // Precedence: the connector-wide override, a read-only session (no settings file: a rule
+        // of the project could allow a tool without asking), the agent's `user_settings: false`.
+        if spec.read_only {
+            flag("--setting-sources", "");
+        } else if let Some(sources) = &config.setting_sources {
             flag("--setting-sources", sources);
         } else if !spec.user_settings {
             flag("--setting-sources", "project,local");
         }
+        if spec.read_only {
+            // Without this, the servers of the person would start too.
+            args.push("--strict-mcp-config".into());
+        }
+        let mut flag = |name: &str, value: &str| {
+            args.push(name.into());
+            args.push(value.into());
+        };
         if let Some(model) = &spec.model {
             flag("--model", model);
         }

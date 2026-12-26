@@ -1,5 +1,6 @@
 //! Follow a draft through a partial launch and a review using only the fake harness.
 use super::*;
+use honeypot_core::projection::PointState;
 
 #[test]
 fn human_points_remain_on_the_task_until_selected() {
@@ -63,7 +64,8 @@ fn human_points_remain_on_the_task_until_selected() {
         )
     };
     let first = draft.points[0].id;
-    assert!(start(vec![old]).is_err());
+    // A new text keeps the id of the point.
+    assert_eq!(first, old);
     assert!(start(vec![first, first]).is_err());
     assert!(read().latest_execution.is_none());
     let run = start(vec![first]).unwrap();
@@ -100,11 +102,8 @@ fn human_points_remain_on_the_task_until_selected() {
         .unwrap();
     let during = read();
     assert_eq!(during.status, Some(ExecutionStatus::WaitingReview));
-    assert!(
-        client
-            .review_points(&task, &review.id, &[first], "", ReviewWords::default())
-            .is_err()
-    );
+    // Its agent stopped without a word about it: the human decides where it goes next.
+    assert_eq!(during.points[0].state, PointState::ToResume);
     let feedback = during.points[2].id;
     client
         .review_points(

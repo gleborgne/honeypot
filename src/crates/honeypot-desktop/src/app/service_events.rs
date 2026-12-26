@@ -8,7 +8,8 @@ use honeypot_core::{MachineId, RequestId, TaskId};
 use super::{Route, Shell};
 use crate::screens::decisions::sending;
 use crate::screens::{
-    agents, concierge, decision_queue, global_settings, orchestrations, settings,
+    agents, board, concierge, decision_queue, global_settings, orchestrations, points, review,
+    settings,
 };
 use crate::service_process::ServiceState;
 use crate::store::Side;
@@ -42,10 +43,15 @@ impl Shell {
             if up {
                 self.global.view = None;
                 global_settings::load(self, window, cx);
-                self.enter_route(window, cx);
+                self.come_back(window, cx);
             }
             changed = true;
         }
+        self.tick += 1;
+        dirty |= self.follow_outage();
+        self.follow_visit(window, cx);
+        board::follow(self, window, cx);
+        points::follow(self, window, cx);
         // The other machines, and the images that arrived.
         let news = self.store.hear();
         for (execution, entry) in news.logs {
@@ -53,7 +59,6 @@ impl Shell {
         }
         changed |= news.changed;
         dirty |= news.dirty;
-        self.tick += 1;
         // The time before a silent machine is looked at again.
         let silent = self.store.away.iter().any(|away| !away.is_ready());
         dirty |= silent && self.tick.is_multiple_of(4);
@@ -73,6 +78,8 @@ impl Shell {
     /// being typed is kept.
     pub fn reload_live(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.store.refresh();
+        let waiting = honeypot_view::board::list::badge(&self.store.scene().board(None));
+        self.badge.show(waiting, window);
         decision_queue::sync(self);
         sending::prune(self);
         self.cockpit.reload(&mut self.store);
@@ -82,7 +89,10 @@ impl Shell {
         crate::screens::command_palette::reload(self, cx);
         match self.route.clone() {
             Route::Thread | Route::Cockpit => self.open_first_task(window, cx),
-            Route::Review(task) => self.review.reload(&task, &mut self.store, cx),
+            Route::Review(task) => {
+                self.review.reload(&task, &mut self.store, cx);
+                review::follow_guided(self, window, cx);
+            }
             Route::Orchestrations => orchestrations::load(self, window, cx),
             Route::Agents => agents::load(self, window, cx),
             Route::Settings => settings::refresh(self, window, cx),
@@ -100,6 +110,7 @@ impl Shell {
             | Route::GlobalSettings
             | Route::Accounts
             | Route::Machines
+            | Route::Roles
             | Route::Dictation
             | Route::Shortcuts
             | Route::Appearance => {}

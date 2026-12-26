@@ -15,6 +15,9 @@ pub(crate) struct Crew {
     /// The human chose `allowed` in the recipe: the agents of a supervisor keep their own
     /// permissions (a read-only lead still runs developers that write).
     pub recipe: bool,
+    /// The agents below the supervisor come from a plan, with what the human chose for each
+    /// one: when one fails, the human decides (see `planned`).
+    pub planned: bool,
     /// Agents of the tree working at once, the root not counted.
     pub max_agents: Option<u32>,
 }

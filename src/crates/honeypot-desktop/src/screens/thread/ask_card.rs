@@ -1,0 +1,356 @@
+//! What an agent asks: the question, who asks it, the answers it offers and room for another one.
+//! Amber when nothing goes on without the human. In a page wide enough, a question that can wait
+//! takes one line.
+
+use gpui_kit::component::input::Input;
+use gpui_kit::*;
+use honeypot_core::{AgentRef, RequestId};
+
+use super::{open_tab, page_parts::column, spoken::spoken};
+use crate::app::{CloseDialog, Shell};
+use crate::screens::decisions::{self, sending};
+use crate::screens::{cut_notice, machine_notice};
+use honeypot_client::{Answer, Decision, DecisionBody};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::board::RequestHead;
+use honeypot_view::tabs::Tab;
+use honeypot_view::thread::{self as model, question_parts};
+use honeypot_view::viewmodel::{self, decision_choices, quick_review_of};
+
+/// A question of the conversation.
+pub(super) struct Ask {
+    pub(super) id: String,
+    pub(super) request: RequestId,
+    pub(super) prompt: String,
+    pub(super) options: Vec<String>,
+    pub(super) from: Option<AgentRef>,
+    /// Until when the concierge looks for the answer.
+    pub(super) concierge: Option<String>,
+    /// Nothing goes on without the answer.
+    pub(super) held: bool,
+}
+
+/// The card of what waits, with its title: "Your turn", or "To decide".
+pub(super) fn frame(held: bool) -> Div {
+    let head = RequestHead::of(held);
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .min_w_0()
+        .gap_2()
+        .px_4()
+        .py(px(14.))
+        .rounded(theme::radius_section())
+        .border_1()
+        .border_color(c(if held { theme::ACCENT } else { theme::BORDER }))
+        .bg(c(if held {
+            theme::YOUR_TURN_BG
+        } else {
+            theme::SURFACE
+        }))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .justify_between()
+                .gap_x_3()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(head.title))
+                .child(small(held).child(head.detail)),
+        )
+}
+
+/// A small text, that stays readable over amber.
+pub(super) fn small(held: bool) -> Div {
+    div().text_size(theme::text_meta()).text_color(c(if held {
+        theme::TEXT_STRONG_MUTED
+    } else {
+        theme::TEXT_SUBTLE
+    }))
+}
+
+/// What can wait, on one line: the question, its answers at the right, and under it what explains
+/// it, in small.
+pub(super) fn one_line(
+    sign: impl IntoElement,
+    head: impl Styled + IntoElement,
+    answers: impl IntoElement,
+    under: Option<Div>,
+) -> Div {
+    let line = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x_3()
+        .gap_y_2()
+        .w_full()
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(260.))
+                .items_center()
+                .gap_2()
+                .child(sign)
+                .child(head.min_w_0()),
+        )
+        .child(answers);
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap_1()
+        .pl_4()
+        .pr(px(10.))
+        .py(px(9.))
+        .rounded(theme::radius_section())
+        .border_1()
+        .border_color(c(theme::BORDER))
+        .bg(c(theme::SURFACE))
+        .child(line)
+        // Under the words of the question, not under its sign.
+        .children(under.map(|under| under.pl(px(ICON + 8.))))
+}
+
+/// `on_lines`: the page has the room for one line each.
+pub(super) fn question(shell: &Shell, ask: Ask, on_lines: bool, cx: &mut Context<Shell>) -> Div {
+    let (head, rest) = question_parts(&ask.prompt);
+    let held = ask.held && ask.concierge.is_none();
+    let key = ask.request.to_string();
+    let field = reply_field(shell, &ask.request, cx);
+    if on_lines
+        && !held
+        && ask.concierge.is_none()
+        && model::fits_one_line(&head, &rest, &ask.options)
+    {
+        let head = selectable(format!("ask-head-{}", ask.id), head);
+        let why = (!rest.is_empty())
+            .then(|| small(held).child(selectable(format!("ask-why-{}", ask.id), rest)));
+        return one_line(
+            icon(AppIcon::Asking, ICON),
+            head,
+            answers(shell, &ask, cx),
+            why,
+        )
+        .children(sending::failed_line(shell, &key))
+        .children(field);
+    }
+    let by = ask
+        .from
+        .as_ref()
+        .map(|agent| asked_by(shell, &ask.id, agent, held, cx));
+    frame(held)
+        .child(selectable(format!("ask-head-{}", ask.id), head))
+        .children((!rest.is_empty()).then(|| {
+            div()
+                .w_full()
+                .text_color(c(theme::TEXT_STRONG_MUTED))
+                .child(spoken(shell, format!("ask-{}", ask.id), &rest, cx))
+        }))
+        .children(by)
+        .children(sending::failed_line(shell, &key))
+        .child(answers(shell, &ask, cx))
+        .children(field)
+        .children(
+            ask.concierge
+                .clone()
+                .map(|until| small(held).child(trf("ui.thread.held", &[("time", until)]))),
+        )
+}
+
+/// "Asked by Dev": a click opens its work.
+fn asked_by(shell: &Shell, id: &str, agent: &AgentRef, held: bool, cx: &mut Context<Shell>) -> Div {
+    let name = model::agent_title(&shell.thread.runs, agent);
+    let text = trf("ui.thread.ask.by", &[("agent", name)]);
+    let agent = agent.clone();
+    let link = div()
+        .id(SharedString::from(format!("ask-from-{id}")))
+        .min_w_0()
+        .truncate()
+        .rounded(theme::radius_tiny())
+        .cursor_pointer()
+        .role(Role::Link)
+        .aria_label(text.clone())
+        .hover(|s| s.underline())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            open_tab(this, Tab::Agent(agent.clone()), cx);
+        }));
+    small(held).flex().child(focusable(link).child(text))
+}
+
+/// The answers offered, then "Answer otherwise". No dark button: nothing says which one is right.
+fn answers(shell: &Shell, ask: &Ask, cx: &mut Context<Shell>) -> Div {
+    let key = ask.request.to_string();
+    if let Some(line) = sending::busy_line(shell, &key) {
+        return line;
+    }
+    if machine_notice::open_is_silent(shell) {
+        return small(ask.held).child(tr("ui.machines.thread.answer_later"));
+    }
+    let mut row = div().flex().flex_wrap().items_center().min_w_0().gap_2();
+    for (ix, option) in ask.options.iter().enumerate() {
+        let (request, reply) = (ask.request.clone(), option.clone());
+        row = row.child(
+            low(button(
+                SharedString::from(format!("option-{}-{ix}", ask.id)),
+                option.clone(),
+                BtnKind::Secondary,
+            ))
+            // A long answer is read whole.
+            .h_auto()
+            .min_h(px(28.))
+            .py(px(3.))
+            .flex_shrink_1()
+            .whitespace_normal()
+            .font_weight(FontWeight::SEMIBOLD)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                decisions::answer(this, &request, Answer::Reply(reply.clone()), window, cx);
+            })),
+        );
+    }
+    let request = ask.request.clone();
+    let open = shell.decisions.is_replying(&key);
+    let id = SharedString::from(format!("otherwise-{}", ask.id));
+    // Without a ready answer, writing one is the gesture, not another way.
+    let other = if ask.options.is_empty() {
+        low(button(id, tr("ui.thread.ask.reply"), BtnKind::Secondary))
+    } else {
+        low(button(id, tr("ui.thread.ask.other"), BtnKind::Ghost))
+            .px_2()
+            .border_color(gpui_kit::transparent_black())
+    };
+    let row = row.child(other.aria_expanded(open).on_click(cx.listener(
+        move |this, _, window, cx| {
+            decisions::toggle_reply(this, &request, window, cx);
+        },
+    )));
+    still(shell, &key, row, ask.held)
+}
+
+/// The buttons of a card, and why they do nothing while HoneyPot does not answer.
+fn still(shell: &Shell, key: &str, buttons: Div, held: bool) -> Div {
+    let cut = cut_notice::open_cut(shell).is_some();
+    let why = cut.then(|| small(held).child(cut_notice::refused()));
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .gap_1p5()
+        .child(cut_notice::still(format!("cut-{key}"), buttons, cut))
+        .children(why)
+}
+
+/// The field of "Answer otherwise", once it is asked for. Escape folds it, its words are kept.
+fn reply_field(shell: &Shell, request: &RequestId, cx: &mut Context<Shell>) -> Option<Div> {
+    let key = request.to_string();
+    let quiet = cut_notice::open_cut(shell).is_some();
+    if quiet || !shell.decisions.is_replying(&key) || sending::is_busy(shell, &key) {
+        return None;
+    }
+    let input = shell.decisions.reply(&key)?;
+    let (send, fold) = (request.clone(), request.clone());
+    Some(
+        div()
+            .flex()
+            .w_full()
+            .gap_2()
+            .pt_1()
+            .on_action(cx.listener(move |this, _: &CloseDialog, window, cx| {
+                decisions::toggle_reply(this, &fold, window, cx);
+            }))
+            .child(div().flex_1().min_w_0().child(Input::new(&input)))
+            .child(
+                button_with_icon(
+                    SharedString::from(format!("reply-{key}")),
+                    AppIcon::Send,
+                    tr("ui.inbox.reply.send"),
+                    BtnKind::Secondary,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    decisions::send_reply(this, &send, window, cx);
+                })),
+            ),
+    )
+}
+
+/// The card of a permission, of a review, of a plan, of a failed step.
+pub(super) fn decision_view(
+    shell: &mut Shell,
+    decision: &Decision,
+    held: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
+        return decisions::decision_card(shell, decision, window, cx).into_any_element();
+    }
+    let kind = viewmodel::decision_kind(decision);
+    if let DecisionBody::DiffReview { summary, .. } = &decision.body {
+        let rule = quick_review_of(&decision.body);
+        let title = if rule.is_some_and(|rule| rule.is_blocked()) {
+            tr("ui.review.override.title")
+        } else {
+            tr("ui.board.say.review")
+        };
+        let summary = summary.trim().to_owned();
+        return frame(held)
+            .child(div().font_weight(FontWeight::MEDIUM).child(title))
+            .children(decisions::review_notice(shell, decision))
+            .children(
+                (!summary.is_empty())
+                    .then(|| selectable(format!("review-summary-{}", decision.id), summary)),
+            )
+            .children(sending::failed_line(shell, decision.id.as_str()))
+            .child(review_buttons(shell, decision, cx))
+            .into_any_element();
+    }
+    // The task is the page itself: only what is asked, by whom and where.
+    let mut meta = vec![tr(kind.label_key()).to_string()];
+    meta.extend(
+        decisions::agent_of(decision)
+            .map(|agent| trf("ui.inbox.by", &[("agent", agent)]).to_string()),
+    );
+    meta.extend(Some(decision.step.to_string()).filter(|step| !step.trim().is_empty()));
+    let body = decisions::decision_body(shell, decision, window, cx);
+    frame(held)
+        .child(small(held).child(meta.join(" · ")))
+        .child(body)
+        .into_any_element()
+}
+
+fn review_buttons(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>) -> Div {
+    if let Some(line) = sending::busy_line(shell, decision.id.as_str()) {
+        return line;
+    }
+    let mut row = div().flex().flex_wrap().w_full().gap_2();
+    for (ix, choice) in decision_choices(&decision.body).into_iter().enumerate() {
+        let kind = if ix == 0 {
+            BtnKind::Primary
+        } else {
+            BtnKind::Secondary
+        };
+        let target = decision.clone();
+        row = row.child(
+            with_tooltip(
+                low(button(
+                    SharedString::from(format!("review-{ix}-{}", decision.id)),
+                    decisions::review_label(decision, choice),
+                    kind,
+                )),
+                decisions::review_tip(decision, choice),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                decisions::run_choice(this, &target, choice, window, cx);
+            })),
+        );
+    }
+    still(shell, decision.id.as_str(), row, true)
+}
+
+/// In the conversation of an agent, no card is wider than what is said.
+pub(super) fn in_talk(card: impl IntoElement) -> Div {
+    div().w_full().max_w(px(column())).child(card)
+}

@@ -387,7 +387,7 @@ fn the_reason_of_a_wait_is_known_or_absent() {
         registered("dev-2", Some("dev-1")),
         registered("dev-3", Some("dev-1")),
         status("dev-2", AgentRunStatus::Succeeded),
-        call(Some("a"), "wait_agent", json!({"agent": "dev-3"})),
+        call(Some("a"), "wait_agent", json!({"agent_id": "dev-3"})),
     ];
     assert_eq!(
         reason(children),
@@ -403,6 +403,7 @@ fn the_reason_of_a_wait_is_known_or_absent() {
             prompt: "?".into(),
             agent: Some("dev-1".into()),
             options: Vec::new(),
+            missing: Vec::new(),
         },
     ];
     assert_eq!(reason(asks), alone(WaitReason::Human));

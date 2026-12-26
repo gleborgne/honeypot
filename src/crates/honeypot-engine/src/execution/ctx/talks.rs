@@ -5,10 +5,10 @@
 //! Lock order: `Services::executions`, then `ExecutionCtx::talks`; no other lock is taken
 //! under them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use honeypot_core::ExecutionEvent;
+use honeypot_core::{ExecutionEvent, ExecutionId};
 use tokio::task::AbortHandle;
 
 use crate::sync::lock;
@@ -92,7 +92,7 @@ impl Drop for Talk {
         let mut talks = lock(&ctx.talks);
         talks.open.remove(agent);
         if !talks.driven && talks.open.is_empty() {
-            executions.remove(&ctx.id);
+            ctx.leave(&mut executions);
         }
     }
 }
@@ -116,6 +116,14 @@ impl ExecutionCtx {
         let mut talks = lock(&self.talks);
         talks.driven = false;
         if talks.open.is_empty() {
+            self.leave(&mut executions);
+        }
+    }
+
+    /// Only this form of the run: it may be back in memory under another one already.
+    fn leave(&self, executions: &mut HashMap<ExecutionId, Arc<ExecutionCtx>>) {
+        let known = executions.get(&self.id);
+        if known.is_some_and(|known| std::ptr::eq(Arc::as_ptr(known), self)) {
             executions.remove(&self.id);
         }
     }

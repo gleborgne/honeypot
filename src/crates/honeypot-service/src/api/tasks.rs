@@ -6,24 +6,30 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use honeypot_config::model::RepoConfig;
-use honeypot_core::projection::{Coordination, ExecutionRef, ScheduledLaunch, TaskRecord};
+use honeypot_core::agent_review::AgentReview;
+use honeypot_core::projection::{
+    Coordination, ExecutionRef, ScheduledLaunch, TaskGlance, TaskRecord,
+};
 use honeypot_core::{
     ExecutionId, ExecutionStatus, GroupId, ItemCounts, KanbanColumn, PlanStatus, PlanStep,
     ProjectId, TaskBoard, TaskEvent, TaskId,
 };
-use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, release_execution};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::afterword::check_quiet;
 use super::runs::{OriginView, StepsBrief, lone_agent_brief, steps_brief};
 use super::task_activity::{Doing, WorktreeView, activity};
+use super::task_glance::{ended_at, glance};
 use super::task_search::{DocumentName, branches, document_names};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
 use crate::core::{Core, NewTask};
 use crate::error::{ApiError, ApiResult};
+
+mod close;
+
+pub use close::{CloseReport, close, reopen};
+pub(super) use close::{release_target, still_open};
 
 /// Statuses in which an execution is still going (no new execution, no deletion).
 pub fn is_active(status: ExecutionStatus) -> bool {
@@ -70,7 +76,10 @@ pub struct TaskView {
     /// Human name of the main project (`project.yaml`); `null` when it left the root folder.
     project_name: Option<String>,
     title: String,
-    points: Vec<honeypot_core::projection::TaskPoint>,
+    points: Vec<honeypot_core::projection::PointView>,
+    /// Its points come from another task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    follows: Option<honeypot_core::TaskFollows>,
     description: String,
     success_criteria: Vec<String>,
     ticket_url: Option<String>,
@@ -79,6 +88,8 @@ pub struct TaskView {
     /// A dependency is not done: the task stays in `todo` with a blocked badge.
     blocked: bool,
     column: KanbanColumn,
+    /// The last review by an agent; `null` when there was none.
+    agent_review: Option<AgentReview>,
     /// The execution of the human that says where the task stands: one that waits for them,
     /// else one that works, else the latest.
     latest_execution: Option<ExecutionId>,
@@ -86,6 +97,9 @@ pub struct TaskView {
     status: Option<ExecutionStatus>,
     created_at: Timestamp,
     updated_at: Timestamp,
+    /// When the run that says where the task stands ended; `null` while it goes on. A task
+    /// renamed since did not finish again.
+    ended_at: Option<Timestamp>,
     /// Place in the `To do` order chosen by the human (0 = first); `null` = after the
     /// ordered tasks, by creation date.
     todo_rank: Option<usize>,
@@ -110,6 +124,8 @@ pub struct TaskView {
     worktree_list: Vec<WorktreeView>,
     /// What an agent says it does now, the one in charge first; `null` when none says it.
     doing: Option<Doing>,
+    /// The same and more, in facts: tests, files, points, last sentence.
+    glance: TaskGlance,
     #[serde(skip_serializing_if = "Option::is_none")]
     executions: Option<Vec<ExecutionSummary>>,
 }
@@ -176,6 +192,7 @@ pub fn task_view(
         .unwrap_or_default();
     let now = activity(core, record);
     let tree = core.tree();
+    let ended = ended_at(core, leading);
     TaskView {
         id: id.clone(),
         project: project.cloned(),
@@ -189,18 +206,21 @@ pub fn task_view(
             .collect(),
         project_name: project.and_then(|p| core.project_name(p)),
         title: record.title.clone(),
-        points: record.points.clone(),
+        points: super::points::views(core, record),
+        follows: record.follows.clone(),
         description: record.description.clone(),
         success_criteria: record.success_criteria.clone(),
         ticket_url: record.ticket_url.clone(),
         external_content: record.external_content,
         depends_on: record.depends_on.iter().cloned().collect(),
         blocked: board.is_blocked(id, status_of),
-        column: KanbanColumn::of_task(status, now.agents > 0),
+        column: record.column_with_review(KanbanColumn::of_task(status, now.agents > 0)),
+        agent_review: record.agent_review.clone(),
         latest_execution: leading.cloned(),
         status,
         created_at: record.created_at,
-        updated_at: record.updated_at,
+        updated_at: record.updated_at.max(ended.unwrap_or_default()),
+        ended_at: ended,
         todo_rank: board.todo_rank(id),
         scheduled: board.scheduled.get(id).cloned(),
         closed_at: record.closed_at,
@@ -215,6 +235,7 @@ pub fn task_view(
         worktrees: now.worktrees,
         worktree_list: now.worktree_list,
         doing: now.doing,
+        glance: glance(core, id, record, leading),
         executions: detail.then(|| {
             record
                 .executions
@@ -242,7 +263,7 @@ impl ExecutionSummary {
 
 /// `/tasks/{task}/…`, or `/projects/{project}/tasks/{task}/…`: the same task, which must then
 /// be linked to that project.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct TaskPath {
     #[serde(default)]
     project: Option<ProjectId>,
@@ -664,107 +685,4 @@ pub async fn global_kanban(
 ) -> ApiResult<Json<Kanban>> {
     let all = views_of(&state.core, None, query.include_closed)?;
     Ok(Json(build_kanban(None, all, query.include_closed)))
-}
-
-/// Answer of `close`: the task, and what happened to each resource of its executions.
-#[derive(Serialize)]
-pub struct CloseReport {
-    task: TaskView,
-    /// Worktrees, checkpoint refs, branches and session directories handled, one line
-    /// each (freed, kept with a reason, or failed with an error).
-    resources: Vec<ReleasedResource>,
-}
-
-/// `POST /tasks/{t}/close` (§8): only when every execution of the task is
-/// finished and nobody answers the human. Journals `TaskClosed`, then frees the resources of each execution, best
-/// effort. Closing a closed task again retries the freeing.
-pub async fn close(
-    State(state): State<AppState>,
-    Path(path): Path<TaskPath>,
-) -> ApiResult<Json<CloseReport>> {
-    let core = &state.core;
-    let runtime = core.task(&path.task)?;
-    // No launch, and no message to a finished agent, until the end.
-    let _gate = runtime.gate.lock().await;
-    let pstate = path.board(core)?;
-    let record = path.find(&pstate)?;
-    let task = path.task;
-    let live = record
-        .executions
-        .iter()
-        .any(|e| core.exec_status(&e.execution).is_some_and(is_active));
-    if live {
-        return Err(ApiError::conflict(
-            "execution_active",
-            "the task has an execution in progress",
-        ));
-    }
-    check_quiet(core, &task, record)?;
-    if !record.is_closed() {
-        core.append_task(&task, TaskEvent::TaskClosed)?;
-    }
-    let targets: Vec<ReleaseTarget> = record
-        .executions
-        .iter()
-        .filter_map(|e| release_target(core, &e.execution))
-        .collect();
-    let resources = tokio::task::spawn_blocking(move || {
-        targets
-            .iter()
-            .flat_map(release_execution)
-            .collect::<Vec<_>>()
-    })
-    .await
-    .map_err(ApiError::internal)?;
-    for line in &resources {
-        tracing::info!(task = %task, resource = ?line, "closing a task");
-    }
-    Ok(Json(CloseReport {
-        task: view_of(core, &task)?,
-        resources,
-    }))
-}
-
-/// What an execution may have left: the repositories of its frozen configuration
-/// (only those it worked on, when known), its worktrees and session directories.
-pub(super) fn release_target(core: &Core, execution: &ExecutionId) -> Option<ReleaseTarget> {
-    let state = core.exec_state(execution);
-    let mut repos: Vec<RepoConfig> = state
-        .as_ref()
-        .and_then(|st| st.resolved_config.get("project")?.get("repos").cloned())
-        .and_then(|r| serde_json::from_value(r).ok())
-        .unwrap_or_default();
-    if let Some(workspace) = state.as_ref().and_then(|st| st.workspace.as_ref()) {
-        repos.retain(|r| workspace.repos.iter().any(|w| w.name == r.name));
-    }
-    Some(ReleaseTarget {
-        execution: execution.clone(),
-        folder: core.exec_ref(execution)?.folder,
-        worktrees: state
-            .iter()
-            .flat_map(|st| st.worktrees.iter().map(|w| w.name.clone()))
-            .collect(),
-        repos: repos
-            .into_iter()
-            .map(|r| ReleaseRepo {
-                name: r.name,
-                source: r.path.into(),
-            })
-            .collect(),
-    })
-}
-
-/// `POST /tasks/{t}/reopen`: the task is back in the kanban. Worktrees
-/// are not recreated: the next launch prepares a new workspace.
-pub async fn reopen(
-    State(state): State<AppState>,
-    Path(path): Path<TaskPath>,
-) -> ApiResult<Json<TaskView>> {
-    let core = &state.core;
-    let closed = path.find(&*path.board(core)?)?.is_closed();
-    let task = path.task;
-    if closed {
-        core.append_task(&task, TaskEvent::TaskReopened)?;
-    }
-    Ok(Json(view_of(core, &task)?))
 }

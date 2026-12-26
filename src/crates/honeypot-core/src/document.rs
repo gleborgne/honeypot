@@ -9,6 +9,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ExecutionId, PlanStep};
 
+mod questions;
+#[cfg(test)]
+mod tests;
+mod versions;
+
+pub use questions::{AnswerRecord, QuestionRecord, SentAnswer, asks_question, same_question};
+pub(crate) use versions::Publication;
+pub use versions::VersionRecord;
+
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
@@ -95,6 +104,19 @@ pub struct ItemSpec {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub severity: Option<String>,
+    /// The items that must be done before this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits_for: Vec<String>,
+    /// The files it plans to change: paths from the root of the repository, or globs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+impl ItemSpec {
+    /// It says what it waits for or what it changes.
+    pub fn plans_something(&self) -> bool {
+        !(self.waits_for.is_empty() && self.files.is_empty())
+    }
 }
 
 /// Where an agent is in its own work. Says nothing about the task as a whole.
@@ -191,14 +213,33 @@ pub struct DocumentRecord {
     pub updated_at: Timestamp,
     /// In the order the document declared them.
     pub items: Vec<ItemRecord>,
+    /// How many of them came after its first version. A version that keeps none of the items
+    /// before it is another plan: it starts at 0 again.
+    #[serde(default)]
+    pub added: u32,
+    /// Oldest first.
+    #[serde(default)]
+    pub versions: Vec<VersionRecord>,
+    /// What it asks the human, and what they answered.
+    #[serde(default)]
+    pub questions: Vec<QuestionRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemRecord {
     pub id: String,
+    /// Other ids that name it: those a point of the human got when it was edited.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub severity: Option<String>,
+    /// See [`ItemSpec::waits_for`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits_for: Vec<String>,
+    /// See [`ItemSpec::files`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     pub status: ItemStatus,
     /// The agent in charge.
     pub agent: Option<AgentRef>,
@@ -225,14 +266,22 @@ impl ItemRecord {
     pub(crate) fn new(spec: &ItemSpec, at: Timestamp) -> Self {
         Self {
             id: spec.id.clone(),
+            aliases: Vec::new(),
             title: spec.title.clone(),
             severity: spec.severity.clone(),
+            waits_for: spec.waits_for.clone(),
+            files: spec.files.clone(),
             status: ItemStatus::Todo,
             agent: None,
             done_by: None,
             log: Vec::new(),
             updated_at: at,
         }
+    }
+
+    /// Whether `id` names it, whatever the case.
+    pub fn is(&self, id: &str) -> bool {
+        self.id.eq_ignore_ascii_case(id) || self.aliases.iter().any(|a| a.eq_ignore_ascii_case(id))
     }
 
     pub(crate) fn update(
@@ -317,17 +366,32 @@ impl DocumentRecord {
             created_at: at,
             updated_at: at,
             items: Vec::new(),
+            added: 0,
+            versions: Vec::new(),
+            questions: Vec::new(),
         }
     }
 
     /// Adds and renames items. An item the new version leaves out stays: it was promised.
     pub(crate) fn declare(&mut self, at: Timestamp, items: &[ItemSpec]) {
+        let known = |spec: &&ItemSpec| self.items.iter().any(|i| i.id == spec.id);
+        let kept = items.iter().filter(known).count();
+        if kept > 0 {
+            self.added += (items.len() - kept) as u32;
+        } else if !items.is_empty() {
+            self.added = 0;
+        }
         for spec in items {
             match self.items.iter_mut().find(|i| i.id == spec.id) {
                 Some(item) => {
                     item.title.clone_from(&spec.title);
                     if spec.severity.is_some() {
                         item.severity.clone_from(&spec.severity);
+                    }
+                    // A version that says nothing of them keeps what was said.
+                    if spec.plans_something() {
+                        item.waits_for.clone_from(&spec.waits_for);
+                        item.files.clone_from(&spec.files);
                     }
                 }
                 None => self.items.push(ItemRecord::new(spec, at)),
@@ -337,6 +401,13 @@ impl DocumentRecord {
 
     pub fn item(&self, id: &str) -> Option<&ItemRecord> {
         self.items.iter().find(|i| i.id == id)
+    }
+
+    /// The id its document gives to the item `id` names; `id` itself when it names none.
+    pub fn item_id<'a>(&'a self, id: &'a str) -> &'a str {
+        let id = id.trim();
+        let found = self.items.iter().find(|i| i.is(id));
+        found.map_or(id, |i| i.id.as_str())
     }
 
     pub(crate) fn item_mut(&mut self, id: &str) -> Option<&mut ItemRecord> {
@@ -349,7 +420,7 @@ impl DocumentRecord {
 }
 
 #[cfg(test)]
-mod tests {
+mod progress_tests {
     use super::*;
     use crate::PlanStatus;
 

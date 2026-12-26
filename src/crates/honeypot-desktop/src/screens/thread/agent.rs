@@ -5,24 +5,25 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use honeypot_core::{AgentRef, AgentRunStatus, Progress};
-use jiff::Timestamp;
 
 use super::agent_talk::{self, Reader};
-use super::page_parts::{PAGE_SIDE, agent_state, column, follow, older, segment_line, step_rows};
+use super::page_parts::{
+    PAGE_SIDE, agent_state, column, follow, older, segment_line, step_rows, told_agent,
+};
 use super::reading::{self, Jump};
 use super::state::message_box;
 use super::{agent_controls, agent_map, agent_search, agent_waiting, agent_width, talk};
 use crate::app::Shell;
 use crate::screens::account_choice;
 use crate::screens::background_row::background_row;
-use crate::screens::{conversation, machine_notice};
+use crate::screens::{conversation, cut_notice, machine_notice};
 use honeypot_client::board::TaskAgent;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::Row;
+use honeypot_view::board::{Row, at_work, is_held_by_you};
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{self as model, AgentState, Piece, Talk};
+use honeypot_view::thread::{self as model, AgentRow, AgentState, Piece, Talk};
 use honeypot_view::viewmodel;
 
 /// Height of the line over the conversation.
@@ -42,8 +43,9 @@ pub fn render(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let agent = model::find_agent(&shell.thread.runs, id).cloned();
-    let state = agent_state(shell, id);
-    let working = state == Some(AgentState::Working);
+    let told = told_agent(shell, row, id);
+    // A tool of its turn may run while it waits: what turns beside a tool follows its run.
+    let working = agent_state(shell, id) == Some(AgentState::Working);
     let tab = Tab::Agent(id.clone());
     let worktree = agent.as_ref().and_then(|a| a.worktree.as_deref());
     let roots = model::agent_places(&shell.thread.places, id, worktree)
@@ -70,8 +72,9 @@ pub fn render(
         shell,
         tab: &tab,
         agent: id,
-        working,
-        now: Timestamp::now(),
+        // While nothing is known any more, nothing turns.
+        working: working && !cut_notice::open_is_quiet(shell),
+        now: shell.store.scene().now,
     };
     let scroll = reader.page().scroll.clone();
     let mut shown = Shown::default();
@@ -89,10 +92,13 @@ pub fn render(
             shown.push(None, ask);
         }
         // Nobody knows what the agent does while its machine is silent.
-        let known = working && !machine_notice::open_is_silent(reader.shell);
-        let last = talk.as_ref().filter(|_| known);
+        let known = working && !cut_notice::open_is_quiet(reader.shell);
+        // What it asks is already there, just above.
+        let asks = told.as_ref().is_some_and(|a| a.state == AgentState::Asks);
+        let last = talk.as_ref().filter(|_| known && !asks);
         if let Some(talk) = last {
-            shown.push(None, running(&reader, talk).into_any_element());
+            let now = running(&reader, talk, told.as_ref());
+            shown.push(None, now.into_any_element());
         }
         if let Some(cut) = machine_notice::nothing_since(reader.shell) {
             shown.push(None, cut.into_any_element());
@@ -127,7 +133,7 @@ pub fn render(
         .flex()
         .flex_col()
         .size_full()
-        .child(head(&reader, agent.as_ref(), state, cx))
+        .child(head(&reader, row, agent.as_ref(), told.as_ref(), cx))
         .child(
             div()
                 .relative()
@@ -250,8 +256,14 @@ fn conversation_of(
     }
 }
 
-/// "Runs the tests for 42 s": what the agent does at this moment.
-fn running(reader: &Reader, talk: &Talk) -> Div {
+/// "Runs the tests for 42 s": what the agent does at this moment, or what it waits for.
+fn running(reader: &Reader, talk: &Talk, told: Option<&AgentRow>) -> Div {
+    let line = div().flex().items_center().gap(px(10.));
+    if let Some(told) = told.filter(|told| told.state == AgentState::Asleep) {
+        return line
+            .child(icon_colored(AppIcon::Waiting, ICON, theme::TEXT_SUBTLE))
+            .child(muted(told.line.clone()).min_w_0().truncate());
+    }
     let since = |at| viewmodel::format_span(viewmodel::seconds_since(at, reader.now));
     let text = match talk.turns.last() {
         None => tr("ui.chats.working"),
@@ -266,11 +278,7 @@ fn running(reader: &Reader, talk: &Talk) -> Div {
             },
         },
     };
-    div()
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .text_color(c(theme::RUNNING))
+    line.text_color(c(theme::RUNNING))
         .child(spinner("agent-working"))
         .child(muted(text).min_w_0().truncate())
 }
@@ -305,30 +313,55 @@ fn to_the_end(scroll: ScrollHandle, cx: &mut Context<Shell>) -> Div {
 /// search.
 fn head(
     reader: &Reader,
+    row: &Row,
     agent: Option<&TaskAgent>,
-    state: Option<AgentState>,
+    told: Option<&AgentRow>,
     cx: &mut Context<Shell>,
 ) -> Div {
     let status = agent.map(|agent| agent.status);
+    let state = told.map(|told| told.state);
+    // Amber only when nothing goes on in the task without the human.
+    let held = is_held_by_you(row) || at_work(&row.task) == 0;
+    let asking = if held {
+        theme::ACCENT
+    } else {
+        theme::TEXT_SUBTLE
+    };
     let (color, key) = match state {
         Some(AgentState::Asleep) if status == Some(AgentRunStatus::WaitingMessage) => {
-            (theme::ACCENT, "ui.talk.state.waiting_message")
+            (asking, "ui.talk.state.waiting_message")
         }
         Some(AgentState::Asleep) if status == Some(AgentRunStatus::WaitingSignIn) => {
-            (theme::ACCENT, "ui.talk.state.waiting_sign_in")
+            (asking, "ui.talk.state.waiting_sign_in")
         }
-        Some(AgentState::Asks) => (theme::ACCENT, "ui.talk.state.asks"),
+        Some(AgentState::Asks) => (asking, "ui.talk.state.asks"),
         Some(AgentState::Working) => (theme::RUNNING, "ui.talk.state.working"),
-        Some(AgentState::Asleep) => (theme::RUNNING, "ui.talk.state.asleep"),
+        Some(AgentState::Asleep) => (theme::TEXT_SUBTLE, "ui.talk.state.asleep"),
         Some(AgentState::Failed) => (theme::DANGER, "ui.talk.state.failed"),
+        Some(AgentState::Cut) => (theme::TEXT_SUBTLE, "ui.talk.state.cut"),
         Some(AgentState::Done) => (theme::SUCCESS, "ui.talk.state.done"),
         Some(AgentState::Queued) | None => (theme::TEXT_SUBTLE, "ui.talk.state.queued"),
     };
+    // Its run goes on, but it waits: for what, in the words of the Board.
+    let words = match told {
+        Some(told)
+            if told.state == AgentState::Asleep && status == Some(AgentRunStatus::Running) =>
+        {
+            told.line.clone().into()
+        }
+        _ => tr(key),
+    };
     let page = reader.page();
     let search = agent_search::bar(reader, cx);
-    let steps = agent
-        .filter(|_| search.is_none())
-        .and_then(|agent| steps(reader, agent, state, cx));
+    let steps = agent.filter(|_| search.is_none()).and_then(|agent| {
+        let quiet = state == Some(AgentState::Asks) && !held;
+        let state = if quiet {
+            Some(AgentState::Asleep)
+        } else {
+            state
+        };
+        steps(reader, agent, state, cx)
+    });
     let list = agent
         .and_then(|agent| agent.progress.as_ref())
         .filter(|progress| page.show_steps && !progress.steps.is_empty());
@@ -361,7 +394,7 @@ fn head(
             div()
                 .flex_none()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(tr(key)),
+                .child(words),
         )
         .children(steps);
     let line = match search {
@@ -512,7 +545,7 @@ fn foot(
         (Some(message), Some(task)) => {
             let to = conversation::WriteTo::Task(task.clone(), reader.tab.clone());
             let mut extras = agent_controls::extras(reader, message, cx);
-            extras.held = machine_notice::open_is_silent(reader.shell);
+            extras.kept = cut_notice::kept(reader.shell);
             // What writing does is said when the human is about to write.
             let hints = !message.folded();
             let over = agent.filter(|_| hints && !live && !closed);

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use honeypot_core::answered::DeviceRef;
 use honeypot_core::{
     Actor, AnswerSource, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
-    PermissionDecision, RequestId, StepId,
+    PermissionDecision, PointEdge, RequestId, StepId,
 };
 use honeypot_store::TaskLayout;
 
@@ -73,6 +73,22 @@ impl Engine {
     ) -> Result<(), EngineError> {
         self.live(execution)?
             .answer_human(request, answer, Actor::Human, None, words, device)
+    }
+
+    /// An agent of a run starts a point, or finished it: keeps the code as it is now, to show
+    /// what changed for this point (`ExecutionState::point_marks`). Returns at once; nothing
+    /// happens for a run that is over.
+    pub fn mark_point(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        point: u64,
+        round: u32,
+        edge: PointEdge,
+    ) {
+        if let Some(ctx) = self.services.execution(execution) {
+            ctx.ask_point_mark(agent, point, round, edge);
+        }
     }
 
     /// What changed by hand since the gate that waits opened. `None` when no gate waits.
@@ -223,6 +239,17 @@ impl Engine {
             .map(|ctx| ctx.journal.state())
     }
 
+    /// Reads the state of a live execution without a copy. `read` must not call the engine: the
+    /// journal is locked meanwhile.
+    pub fn read_state<T>(
+        &self,
+        execution: &ExecutionId,
+        read: impl FnOnce(&ExecutionState) -> T,
+    ) -> Option<T> {
+        let ctx = self.services.execution(execution)?;
+        Some(ctx.journal.with_state(read))
+    }
+
     /// Agents of a live execution (what `list_agents` shows).
     pub fn agents(&self, execution: &ExecutionId) -> Vec<AgentInfo> {
         self.services
@@ -260,21 +287,30 @@ impl Engine {
     /// `Cancelled` is journaled. A finished one only stops the agents that answer the human.
     pub async fn cancel(&self, execution: &ExecutionId) -> Result<(), EngineError> {
         let ctx = self.live(execution)?;
+        // One at a time: who comes second waits, and finds the run ended.
+        let _alone = ctx.cancelling.lock().await;
         let driven = ctx.is_driven();
         let talks = ctx.stop_talks("cancelled by the human").await;
         super::control::processes_gone(talks.iter()).await;
         if !driven {
             return Ok(());
         }
-        let driver = lock(&ctx.abort).take();
+        // Left there: whoever asked may go away before the end, and another one asks again.
+        let driver = lock(&ctx.abort).clone();
         if let Some(driver) = &driver {
             driver.abort();
         }
         let agents = ctx.shutdown_agents().await;
         super::control::processes_gone(driver.iter().chain(&agents)).await;
-        lock(&self.services.executions).remove(execution);
+        ctx.settle_point_marks().await;
         ctx.tell_the_other_runs();
-        let journaled = ctx.set_status(ExecutionStatus::Cancelled, None);
+        // Written before the run leaves the memory: who finds it gone finds it finished. It may
+        // have come to its end by itself meanwhile, or somebody else cancelled it.
+        let journaled = match ctx.journal.with_state(|state| state.is_finished()) {
+            true => Ok(()),
+            false => ctx.set_status(ExecutionStatus::Cancelled, None),
+        };
+        ctx.driver_left();
         ctx.done.send_replace(true);
         journaled
     }

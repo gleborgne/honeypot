@@ -15,10 +15,11 @@ import { Icon } from '../ui/icons';
 import { Foot, Loaded, Screen, Title, useOnline } from '../ui/layout';
 import { PickPictures, PictureList } from '../ui/pictures';
 import { useConfirm } from '../ui/sheet';
+import { ReviewAtLaunch } from './agent-review-entry';
 import { failure } from './failure';
 
 /** What a creation asks for besides the words and the pictures. */
-type Asked = { project: NewTaskBody['project']; start: NewTaskBody['start']; revision: NewTaskBody['revision']; confirmed: boolean };
+type Asked = { project: NewTaskBody['project']; start: NewTaskBody['start']; revision: NewTaskBody['revision']; confirmed: boolean; agent_review: NewTaskBody['agent_review'] };
 
 export function NewTask() {
   const words = useWords();
@@ -27,6 +28,8 @@ export function NewTask() {
   const choices = useResource('new-task', api.newTaskChoices);
   const store = draft('new-task');
   const current = useStore(store);
+  /** The box of the review, as the human left it for this project. */
+  const [reviewed, setReviewed] = useState<{ project: string; on: boolean } | null>(null);
   const [started, setStarted] = useState<{ id: string; warning: string } | null>(null);
   const { sheet, ask } = useConfirm(!online);
 
@@ -40,6 +43,10 @@ export function NewTask() {
   const ready = online && !current.sending && current.pending === 0 && placed && current.text.trim() !== '';
   // A creation whose answer never came: it is asked again as it was, not as something else.
   const lost = current.uncertain === null ? null : (JSON.parse(current.uncertain) as Asked);
+
+  const launch = chosen?.agent_review ?? null;
+  const own = reviewed !== null && reviewed.project === chosen?.id ? reviewed.on : null;
+  const review = launch === null || launch.problem !== null ? null : (own ?? launch.ticked);
 
   const create = async (wanted: Asked) => {
     let asked = wanted;
@@ -112,14 +119,14 @@ export function NewTask() {
               </Button>
             ) : (
               <>
-                <Button disabled={!ready} onClick={() => void create({ project: chosen?.id ?? null, start: null, revision: null, confirmed: false })}>
+                <Button disabled={!ready} onClick={() => void create({ project: chosen?.id ?? null, start: null, revision: null, confirmed: false, agent_review: null })}>
                   {t('new.create')}
                 </Button>
                 <Button
                   tone="primary"
                   className="wide"
                   disabled={!ready || !who}
-                  onClick={() => void create({ project: chosen?.id ?? null, start: who?.id ?? null, revision: who?.revision ?? null, confirmed: false })}
+                  onClick={() => void create({ project: chosen?.id ?? null, start: who?.id ?? null, revision: who?.revision ?? null, confirmed: false, agent_review: review })}
                 >
                   {current.sending ? t('write.sending') : t('new.create_start')}
                 </Button>
@@ -191,6 +198,14 @@ export function NewTask() {
           )}
         </Loaded>
         {who?.description ? <p className="subtle">{who.description}</p> : null}
+        {launch && chosen && runners.length > 0 ? (
+          <ReviewAtLaunch
+            view={launch}
+            on={lost ? lost.agent_review === true : review === true}
+            disabled={current.sending || lost !== null}
+            set={(on) => setReviewed({ project: chosen.id, on })}
+          />
+        ) : null}
       </div>
       {sheet}
     </Screen>

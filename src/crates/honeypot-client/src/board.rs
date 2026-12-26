@@ -24,7 +24,7 @@ mod http;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct BoardTask {
     #[serde(default)]
-    pub points: Vec<honeypot_core::projection::TaskPoint>,
+    pub points: Vec<honeypot_core::projection::PointView>,
     pub id: TaskId,
     /// Every project it covers, the main one first. Empty: a task without a project.
     #[serde(default)]
@@ -59,6 +59,9 @@ pub struct BoardTask {
     pub status: Option<ExecutionStatus>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// When the run that says where it stands ended. An older service does not say it.
+    #[serde(default)]
+    pub ended_at: Option<Timestamp>,
     /// Place in the order chosen by the human (0 = first).
     #[serde(default)]
     pub todo_rank: Option<usize>,
@@ -89,6 +92,12 @@ pub struct BoardTask {
     /// What an agent says it does now.
     #[serde(default)]
     pub doing: Option<Doing>,
+    /// What the task shows from outside (older services: nothing).
+    #[serde(default)]
+    pub glance: honeypot_core::projection::TaskGlance,
+    /// The last review by an agent. [`Self::column`] already follows it.
+    #[serde(default)]
+    pub agent_review: Option<Box<honeypot_core::agent_review::AgentReview>>,
     /// Only in the answer for one task.
     #[serde(default)]
     pub executions: Vec<TaskRun>,
@@ -149,6 +158,9 @@ pub struct Scheduled {
 pub struct DocumentName {
     pub name: String,
     pub title: String,
+    /// When its last version was published (older services: nothing).
+    #[serde(default)]
+    pub published_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -362,6 +374,12 @@ pub struct DocumentSummary {
     pub updated_at: Timestamp,
     #[serde(default)]
     pub counts: ItemCounts,
+    /// The questions nobody answered yet.
+    #[serde(default)]
+    pub open_questions: usize,
+    /// The last version the human read.
+    #[serde(default)]
+    pub read_version: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -373,6 +391,22 @@ pub struct DocumentDetail {
     /// Markdown.
     #[serde(default)]
     pub text: String,
+    #[serde(default)]
+    pub items: Vec<DocumentItem>,
+    /// Those asked up to the version shown, with their answer of today.
+    #[serde(default)]
+    pub questions: Vec<crate::results::AskedQuestion>,
+    /// Only when a version was asked for: where the items stand today. The title, the counts
+    /// and `items` are then those of the day this version was published.
+    #[serde(default)]
+    pub tracking: Option<DocumentTracking>,
+}
+
+/// The current tracking of a document, next to one of its versions.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct DocumentTracking {
+    #[serde(default)]
+    pub counts: ItemCounts,
     #[serde(default)]
     pub items: Vec<DocumentItem>,
 }
@@ -622,6 +656,35 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_version_of_a_document_reads_with_the_current_tracking() {
+        let read = |tracking: &str| -> DocumentDetail {
+            let item = |status: &str| {
+                format!(
+                    r#"{{"id":"F1","title":"Slow","status":"{status}",
+                        "updated_at":"2026-12-01T08:00:00Z"}}"#
+                )
+            };
+            let tracking = tracking.replace("ITEM", &item("done"));
+            serde_json::from_str(&format!(
+                r#"{{"name":"audit","kind":"audit","title":"Audit","version":3,
+                    "author":{{"by":"human"}},"updated_by":{{"by":"human"}},
+                    "created_at":"2026-12-01T08:00:00Z","updated_at":"2026-12-01T08:00:00Z",
+                    "shown_version":1,"text":"","items":[{}]{tracking}}}"#,
+                item("todo")
+            ))
+            .unwrap()
+        };
+        let old = read(
+            r#","tracking":{"counts":{"total":1,"todo":0,"doing":0,"done":1,"verified":0,"dropped":0},"items":[ITEM]}"#,
+        );
+        assert_eq!(old.items[0].status, ItemStatus::Todo);
+        let tracking = old.tracking.unwrap();
+        assert_eq!(tracking.items[0].status, ItemStatus::Done);
+        assert_eq!(tracking.counts.done, 1);
+        assert_eq!(read("").tracking, None);
     }
 
     #[test]

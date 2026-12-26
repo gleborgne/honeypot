@@ -5,10 +5,9 @@ use honeypot_core::TaskId;
 
 use super::{NavTarget, Route, Shell};
 use crate::screens::{
-    agents, cockpit, concierge, decision_queue, global_settings, new_task, orchestrations,
+    agents, cockpit, concierge, decision_queue, global_settings, new_task, orchestrations, review,
     settings, thread,
 };
-use crate::service_process::ServiceState;
 use honeypot_ui::layers;
 use honeypot_view::tabs::Tab;
 
@@ -46,6 +45,7 @@ impl Shell {
             self.review.from = Some(self.route.clone());
         }
         self.thread.tip.hide();
+        self.board.leave();
         self.shortcuts.cancel();
         self.route = route;
         self.settings.dialog = false;
@@ -71,7 +71,10 @@ impl Shell {
     pub(super) fn enter_route(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.route.clone() {
             Route::Thread | Route::Cockpit => self.open_first_task(window, cx),
-            Route::Review(task) => self.review.load(&task, &mut self.store, window, cx),
+            Route::Review(task) => {
+                self.review.load(&task, &mut self.store, window, cx);
+                review::follow_guided(self, window, cx);
+            }
             Route::Orchestrations => orchestrations::load(self, window, cx),
             Route::Agents => agents::load(self, window, cx),
             Route::Settings => {
@@ -89,10 +92,22 @@ impl Shell {
                 self.chats
                     .load(self.project.clone(), &projects, &mut self.store)
             }
+            Route::Roles => crate::screens::roles::load(self, window, cx),
             Route::Shortcuts | Route::Machines => {}
             Route::Appearance => self.appearance.enter(cx),
             Route::Decisions => decision_queue::enter(self, window, cx),
             Route::Board | Route::Projects => {}
+        }
+    }
+
+    /// The service is back: reads what the screen shows, and keeps what the person is writing.
+    pub(super) fn come_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.route.clone() {
+            Route::Settings if settings::come_back(self, window, cx) => {}
+            Route::Concierge if concierge::is_loaded(self) => concierge::reload_quietly(self),
+            Route::Review(task) if self.review.is_of(task) => {}
+            Route::Decisions | Route::Appearance | Route::Dictation => {}
+            _ => self.enter_route(window, cx),
         }
     }
 
@@ -106,15 +121,14 @@ impl Shell {
         thread::reload(self);
     }
 
-    /// Opens a header section from the keyboard. Not while the service is down: the start-up
-    /// screens have no sections.
+    /// Opens a header section from the keyboard. The start-up screens have no sections.
     pub(crate) fn go_nav(
         &mut self,
         target: NavTarget,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.service.state(), ServiceState::Running { .. }) {
+        if self.shows_screens() {
             self.go_section(target, window, cx);
         }
     }

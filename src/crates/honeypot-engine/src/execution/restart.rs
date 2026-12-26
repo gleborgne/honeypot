@@ -4,12 +4,13 @@
 //! same parents and the same files. Those that had not finished resume their harness
 //! session; the results of the others are still there to read. Nothing is rolled back.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
 use honeypot_core::{
-    Attachment, ContextUse, EventEnvelope, ExecutionEvent, Progress, RunsOn, SessionSettings,
-    StepId, projection,
+    Attachment, ContextUse, EventEnvelope, ExecutionEvent, HandBack, Progress, RunsOn,
+    SessionSettings, StepId, TeamChoice, TeamEvent, projection,
 };
 use honeypot_harness::UserMessage;
 
@@ -24,6 +25,7 @@ use crate::unread::Sent;
 use super::StartedRun;
 use super::agent::{AgentRun, run_sub_agent};
 use super::ctx::{ExecutionCtx, NewAgent, Scope};
+use super::planned;
 use super::team::{Crew, Ending, Grant, Needs, Team, runs_on};
 
 /// How an agent takes its work up again.
@@ -43,8 +45,13 @@ pub(crate) struct Restart {
     pub heard: bool,
     /// What its harness, signed out or without credit, left without an answer.
     pub unanswered: Option<Outgoing>,
-    /// Human messages it never read.
-    pub messages: Vec<InboxMessage>,
+    /// Ids of the human messages it never read. They wait in its mailbox since it is registered,
+    /// where the human can still change them.
+    pub messages: Vec<String>,
+    /// It had failed, for this reason, and what the human chose if they did (see `planned`).
+    pub down: Option<(String, Option<TeamChoice>)>,
+    /// The human puts it back to work: what it is told instead of the restart of the service.
+    pub again: Option<String>,
 }
 
 /// One agent as the journal left it.
@@ -78,6 +85,10 @@ pub(crate) struct Saved {
     pub context: ContextUse,
     unanswered: Option<(String, Vec<Attachment>)>,
     sent: Sent,
+    down: Option<(String, Option<TeamChoice>)>,
+    /// It had failed for this reason, the human puts it back to work, and it has not begun yet.
+    again: Option<String>,
+    hand_back: Option<HandBack>,
 }
 
 /// The step that was cut, with its agents.
@@ -106,6 +117,14 @@ impl Interrupted {
 }
 
 impl Saved {
+    /// The human messages that wait for it, when it goes on: with their images from `dir`.
+    pub fn unread(&self, dir: &Path) -> Vec<InboxMessage> {
+        match self.status.is_live() {
+            true => self.sent.unread(dir),
+            false => Vec::new(),
+        }
+    }
+
     /// The same agent, which does not work: whatever it was doing was cut.
     pub fn over(&self) -> Self {
         let mut saved = self.clone();
@@ -170,6 +189,9 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     context: projection::agent_context(events, agent),
                     unanswered: projection::unanswered(events, agent),
                     sent: Sent::of(events, agent),
+                    down: None,
+                    again: None,
+                    hand_back: None,
                 });
             }
             ExecutionEvent::AgentStatusChanged { agent, status, .. } => {
@@ -201,6 +223,7 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                 ..
             } => {
                 find(&mut out, agent, &mut |s| {
+                    s.again = None;
                     // The session of another harness means nothing to this one, and one that
                     // did not follow to this account is lost.
                     if s.running_as.as_ref() != Some(name) || *handover {
@@ -230,6 +253,29 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     s.last_error = Some(message.clone())
                 });
             }
+            ExecutionEvent::Team(TeamEvent::Down { agent, reason }) => {
+                find(&mut out, agent, &mut |s| {
+                    s.again = None;
+                    s.down = Some((reason.clone(), None));
+                });
+            }
+            ExecutionEvent::Team(TeamEvent::Chosen { agent, choice }) => {
+                find(&mut out, agent, &mut |s| match (choice, &mut s.down) {
+                    (TeamChoice::Restart, down) => {
+                        s.again = down.take().map(|(reason, _)| reason);
+                        // Its status still says that it waits for the human.
+                        s.status = AgentStatus::Queued;
+                        s.status_seq = env.seq;
+                    }
+                    (choice, Some((_, chosen))) => *chosen = Some(*choice),
+                    _ => {}
+                });
+            }
+            ExecutionEvent::Team(TeamEvent::HandedBack { agent, hand_back }) => {
+                find(&mut out, agent, &mut |s| {
+                    s.hand_back = Some(hand_back.clone())
+                });
+            }
             _ => {}
         }
     }
@@ -252,7 +298,15 @@ pub(crate) fn find(
         .rev()
         .find(|s| s.step.as_str() == step.id() && s.parent.is_none())
         .filter(|s| {
-            s.status.is_live() && (s.session.is_some() || s.status == AgentStatus::WaitingMessage)
+            // Without a session but with agents: they were created for it before it began. The
+            // team of a plan may be cut before its first agent.
+            s.status.is_live()
+                && (s.session.is_some()
+                    || s.status == AgentStatus::WaitingMessage
+                    || s.down.is_some()
+                    || s.again.is_some()
+                    || matches!(step, ResolvedStep::Supervised(step) if !step.seats.is_empty())
+                    || agents.iter().any(|a| a.parent.as_ref() == Some(&s.id)))
         })?
         .clone();
     Some(Interrupted {
@@ -382,13 +436,15 @@ fn restart_of(ctx: &ExecutionCtx, saved: &Saved, agents: &str) -> Restart {
         facts.push_str(&format!("\n{runs}"));
     }
     let dir = ctx.folder.run_attachments(&ctx.id);
+    let unread = saved.sent.unread(&dir);
     Restart {
-        session: saved.session.clone(),
+        // As without a restart of the service: what it never read is lost.
+        session: (saved.session.clone()).filter(|_| saved.again.is_none() || saved.heard),
         account: saved.account.clone(),
         facts,
         // The runs it waited for stopped: it has to start them again.
         asleep: saved.status == AgentStatus::Asleep && saved.session.is_some() && runs.is_none(),
-        waiting: saved.status == AgentStatus::WaitingMessage,
+        waiting: saved.status == AgentStatus::WaitingMessage && saved.down.is_none(),
         heard: saved.heard,
         unanswered: saved
             .unanswered
@@ -401,7 +457,9 @@ fn restart_of(ctx: &ExecutionCtx, saved: &Saved, agents: &str) -> Restart {
                 attachments: attachments.clone(),
                 humans: Vec::new(),
             }),
-        messages: saved.sent.unread(&dir),
+        messages: unread.into_iter().map(|m| m.id).collect(),
+        down: saved.down.clone(),
+        again: saved.again.as_deref().map(planned::asked_to_go_on),
     }
 }
 
@@ -521,11 +579,11 @@ fn restore_child(
                 name: saved.name.clone(),
                 succeeded,
                 message: saved.last_message.clone().filter(|_| succeeded),
-                error: (!succeeded).then(|| {
-                    saved
-                        .last_error
-                        .clone()
-                        .unwrap_or_else(|| "it failed or was stopped".to_owned())
+                hand_back: saved.hand_back.clone().filter(|_| succeeded),
+                error: (!succeeded).then(|| match &saved.down {
+                    Some((reason, Some(choice))) => planned::told(reason, *choice),
+                    _ => (saved.last_error.clone())
+                        .unwrap_or_else(|| "it failed or was stopped".to_owned()),
                 }),
             };
             // A sleeping parent has not read what ended since.
@@ -549,11 +607,10 @@ fn restore_child(
             )
         }
         Some(Ok((agent, _, prompt))) => {
-            // Never started: nothing to go on with, it simply starts.
-            let restart = saved
-                .running_as
-                .is_some()
-                .then(|| restart_of(ctx, saved, &below));
+            // Never started: nothing to go on with, it simply starts. Unless it could not, and
+            // the human decides.
+            let known = saved.running_as.is_some() || saved.down.is_some() || saved.again.is_some();
+            let restart = known.then(|| restart_of(ctx, saved, &below));
             let task = run_sub_agent(
                 Arc::clone(ctx),
                 registered,

@@ -9,7 +9,10 @@ use super::pulse::bare;
 /// Whether a call of this tool says where the agent is. The to-do list of a harness is not a
 /// tool of ours: it comes as `AgentProgress`.
 pub fn tells_progress(tool: &str) -> bool {
-    matches!(bare(tool), "report_progress" | "update_item")
+    matches!(
+        bare(tool),
+        "report_progress" | "update_item" | "update_items"
+    )
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

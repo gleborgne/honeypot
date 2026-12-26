@@ -28,7 +28,8 @@ use honeypot_view::viewmodel;
 pub(super) enum Under {
     /// A comment of the last review, by its place in the list.
     Previous(usize),
-    Comment(Anchor),
+    /// Its lines, with their code.
+    Comment(Anchor, String),
     /// The comment being written.
     Editor(Anchor),
 }
@@ -51,6 +52,10 @@ pub(super) struct DiffView {
     /// The user chose the unified view on a wide window (side by side is the default there).
     /// Kept while the app runs, not across restarts.
     pub(super) prefer_unified: bool,
+    /// The code of one request: one column, one number per line.
+    pub(super) one_column: bool,
+    /// What is said beside the path of a file changed by hand, by repository and path.
+    pub(super) by_hand: HashMap<(String, String), String>,
     pub(super) selection: Option<Selection>,
     /// The mouse button is down on a line.
     pub(super) dragging: bool,
@@ -75,6 +80,8 @@ impl DiffView {
             unified_starts: vec![],
             split_starts: vec![],
             prefer_unified: false,
+            one_column: false,
+            by_hand: HashMap::new(),
             selection: None,
             dragging: false,
             under: HashMap::new(),
@@ -110,11 +117,34 @@ impl DiffView {
         // With no base left, "since" would show the same as "all".
         let last = last.filter(|l| l.repos.iter().any(|r| r.base == ReviewBase::LastReview));
         let since = last.map(|last| Changes::since(last.diff.clone(), &last.repos));
-        if all == self.all.diff() && since == self.since {
+        let all = Changes::all(all.clone());
+        if all == self.all && since == self.since {
             return false;
         }
-        self.all = Changes::all(all.clone());
+        self.put(all, since);
+        true
+    }
+
+    /// Takes the code of one request, or of a part of the changes.
+    pub(super) fn set_changes(&mut self, changes: Changes) {
+        if changes == self.all && self.since.is_none() {
+            return;
+        }
+        self.put(changes, None);
+    }
+
+    fn put(&mut self, all: Changes, since: Option<Changes>) {
+        let paths = |changes: &Changes| -> Vec<_> {
+            let files = changes.diff().files.iter();
+            files.map(|f| (f.repo.clone(), f.path.clone())).collect()
+        };
+        let same = paths(&self.all) == paths(&all);
+        self.all = all;
         self.since = since;
+        if !same {
+            self.fill();
+            return;
+        }
         // The human may be reading: what they look at does not jump to the top.
         let tops = [&self.list, &self.split_list].map(|rows| rows.logical_scroll_top());
         self.fill();
@@ -123,7 +153,19 @@ impl DiffView {
                 rows.scroll_to(top);
             }
         }
-        true
+    }
+
+    /// Whether the head of a file, or some of its lines, is on screen.
+    pub(super) fn is_in_view(&self, file: usize) -> bool {
+        let Some(first) = self.unified_starts.get(file).copied() else {
+            return false;
+        };
+        let end = self.unified_starts.get(file + 1).copied();
+        let end = end.unwrap_or(self.lines.len());
+        let view = self.list.viewport_bounds();
+        let top = self.list.logical_scroll_top().item_ix;
+        (first..end).contains(&top)
+            || (self.list.bounds_for_item(first)).is_some_and(|b| b.top() < view.bottom())
     }
 
     /// Shows all the changes, or those since the last review.
@@ -150,7 +192,7 @@ impl DiffView {
 
     /// Side by side only where both halves keep a readable width.
     pub(super) fn is_split(&self, window: &Window) -> bool {
-        is_wide(window) && !self.prefer_unified
+        is_wide(window) && !self.prefer_unified && !self.one_column
     }
 
     fn rows(&self, split: bool) -> &ListState {
@@ -297,6 +339,23 @@ fn note(text: String) -> Div {
         .child(div().flex_1().min_w_0().child(text))
 }
 
+/// The lines, one under the other, with nothing around: the code of one request.
+pub(super) fn one_column(shell: &mut Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
+    selection::fit_columns(&mut shell.review.changes, false);
+    shell.review.changes.colors.start(cx);
+    let view = &shell.review.changes;
+    let entity = cx.entity();
+    let rows = list(view.list.clone(), move |ix, _, cx| {
+        diff_row(&entity, ix, false, cx)
+    })
+    .size_full();
+    // On what is around: a list does not hand its own text style to its rows.
+    selection::surface(view, rows, cx)
+        .min_h_0()
+        .font_family(theme::mono())
+        .text_size(theme::text_secondary())
+}
+
 /// `room`: the width left by the other column.
 pub(super) fn pane(
     shell: &mut Shell,
@@ -329,10 +388,11 @@ pub(super) fn pane(
         let rows = list(view.rows(split).clone(), move |ix, _, cx| {
             diff_row(&entity, ix, split, cx)
         })
-        .size_full()
-        .font_family(theme::mono())
-        .text_size(theme::text_log());
-        selection::surface(view, rows, cx).into_any_element()
+        .size_full();
+        selection::surface(view, rows, cx)
+            .font_family(theme::mono())
+            .text_size(theme::text_log())
+            .into_any_element()
     };
     div()
         .flex_1()

@@ -2,6 +2,7 @@
 
 use honeypot_client::{ChangedFile, Decision, TaskPlace};
 use honeypot_core::TaskId;
+use honeypot_core::projection::plain;
 
 use super::Block;
 
@@ -86,9 +87,11 @@ pub fn home_talk(blocks: Vec<Block>, inbox: &[Decision], task: &TaskId) -> HomeT
     }
 }
 
-/// The first words of a Markdown text, on one line: no title marks, no bullets, no images.
+/// The first words of a Markdown text, on one line: no title marks, no bullets, no images, no
+/// marks of bold or of code.
 pub fn excerpt(text: &str) -> String {
-    text.lines()
+    let line = text
+        .lines()
         .map(|line| {
             line.trim()
                 .trim_start_matches(['#', '>', '-', '*'])
@@ -96,10 +99,8 @@ pub fn excerpt(text: &str) -> String {
         })
         .filter(|line| !line.is_empty() && !line.starts_with("!["))
         .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(400)
-        .collect()
+        .join(" ");
+    plain(&line).chars().take(400).collect()
 }
 
 /// The files changed and not committed yet, each with the place it is in.
@@ -118,6 +119,7 @@ mod tests {
     use honeypot_client::mock::board::BIG_TASK;
     use honeypot_client::{PlacesClient, ServiceClient};
     use honeypot_core::RequestId;
+    use honeypot_core::event::HumanRequestKind;
 
     #[test]
     fn the_columns_follow_the_width() {
@@ -154,6 +156,7 @@ mod tests {
         Block::Ask {
             id: request.to_string(),
             request: request.clone(),
+            ask: Some(HumanRequestKind::Review),
             prompt: "Ready?".into(),
             options: Vec::new(),
             from: None,
@@ -195,9 +198,12 @@ mod tests {
 
     #[test]
     fn an_excerpt_keeps_the_words_only() {
-        let text = "# Title\n\n![capture 1](attachments/capture-1.png)\n- one\n- two\n";
-        assert_eq!(excerpt(text), "Title one two");
+        let text = "# Title\n\n![capture 1](attachments/capture-1.png)\n- **one:** `a`\n- two\n";
+        assert_eq!(excerpt(text), "Title one: a two");
         assert_eq!(excerpt("  \n"), "");
+        // The title of a point is cut: a mark may never be closed.
+        let cut = "**trop lourd** : voir [la page](https://a.b/c) *vite* **et l";
+        assert_eq!(excerpt(cut), "trop lourd : voir la page vite et l");
     }
 
     #[test]

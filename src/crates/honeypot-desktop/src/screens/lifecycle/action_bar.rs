@@ -6,12 +6,42 @@ use honeypot_core::{ExecutionId, ExecutionStatus, MachineId};
 use super::{Confirm, open_result, run, show_error};
 use crate::app::{Route, Shell};
 use crate::screens::launch::LaunchDialog;
-use crate::screens::thread;
+use crate::screens::pull_request::copy_square;
+use crate::screens::{close_task, delete_task, thread};
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::pull_request;
+use honeypot_view::team::Leads;
 use honeypot_view::viewmodel::{self, PrimaryAction};
+
+/// Where the actions are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarLook {
+    /// The technical page: with their labels, and the tools that open the worktree.
+    Page,
+    /// The head of the task: icons in squares. `leads`: what has the dark button of the page.
+    Head { leads: Leads },
+}
+
+/// Side of the squares in the head of a task.
+const SQUARE: f32 = 36.;
+
+/// An action of the head of a task, as an icon.
+pub fn square(
+    id: &'static str,
+    name: AppIcon,
+    label: SharedString,
+    kind: BtnKind,
+) -> Stateful<Div> {
+    let b = square_button(id, name, vec![label], SquareKind::Outline).size(px(SQUARE));
+    if kind == BtnKind::Danger {
+        b.text_color(c(theme::DANGER))
+    } else {
+        b
+    }
+}
 
 /// The main action of a view, icon and label; it shows "Working…" while its action runs.
 pub(super) fn action_button(
@@ -47,12 +77,7 @@ fn steer_button(
     if !compact {
         return action_button(shell, id, name, label, kind);
     }
-    let b = square_button(id, name, vec![label], SquareKind::Outline);
-    let b = if kind == BtnKind::Danger {
-        b.text_color(c(theme::DANGER))
-    } else {
-        b
-    };
+    let b = square(id, name, label, kind);
     if shell.cockpit.life.busy.is_some() {
         disabled(b)
     } else {
@@ -63,16 +88,26 @@ fn steer_button(
 // ---------------------------------------------------------------- action bar
 
 /// The actions on the execution: the likely next one first, then pause, cancel, edit, open the
-/// worktree, and "Close" last. `compact` (the thread of the task): icons, without the tools that
-/// open the worktree.
+/// worktree, and "Close" last.
 pub fn action_bar(
     shell: &Shell,
     card: &TaskCard,
     exec: &ExecutionView,
-    compact: bool,
+    look: BarLook,
     cx: &mut Context<Shell>,
 ) -> Div {
     let status = exec.status;
+    let compact = look != BarLook::Page;
+    let (asks, main) = match look {
+        BarLook::Page | BarLook::Head { leads: Leads::Head } => (false, BtnKind::Primary),
+        BarLook::Head {
+            leads: Leads::Offer,
+        } => (false, BtnKind::Secondary),
+        BarLook::Head {
+            leads: Leads::Asked,
+        } => (true, BtnKind::Secondary),
+    };
+    let sized = |b: Stateful<Div>| if compact { b.h(px(SQUARE)) } else { b };
     let mut bar = div().flex().flex_wrap().items_center().gap_2();
     // Its machine does not answer: no order would reach it.
     if shell.store.silent_place(&card.id).is_some() {
@@ -90,14 +125,19 @@ pub fn action_bar(
     match viewmodel::primary_action(status, waiting) {
         Some(PrimaryAction::Resume) => {
             let id = exec.id.clone();
+            let label = if asks {
+                "ui.thread.head.go_on"
+            } else {
+                "ui.lifecycle.action.resume"
+            };
             bar = bar.child(
-                action_button(
+                sized(action_button(
                     shell,
                     "resume",
                     AppIcon::Play,
-                    tr("ui.lifecycle.action.resume"),
-                    BtnKind::Primary,
-                )
+                    tr(label),
+                    main,
+                ))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let id = id.clone();
                     run(
@@ -113,13 +153,18 @@ pub fn action_bar(
         }
         Some(PrimaryAction::OpenReview) => {
             let task = task.clone();
+            // In the head of the task, the word of its card.
+            let label = match compact {
+                true => "ui.board.act.review",
+                false => "ui.cockpit.open_review",
+            };
             bar = bar.child(
-                button_with_icon(
+                sized(button_with_icon(
                     "open-review",
                     AppIcon::Diff,
-                    tr("ui.cockpit.open_review"),
-                    BtnKind::Primary,
-                )
+                    tr(label),
+                    main,
+                ))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.go(Route::Review(task.clone()), window, cx)
                 })),
@@ -128,12 +173,12 @@ pub fn action_bar(
         Some(PrimaryAction::Relaunch) => {
             let task = task.clone();
             bar = bar.child(
-                button_with_icon(
+                sized(button_with_icon(
                     "relaunch",
                     AppIcon::Relaunch,
                     tr("ui.lifecycle.action.relaunch"),
-                    BtnKind::Primary,
-                )
+                    main,
+                ))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.launch = Some(LaunchDialog::for_task(&task, &this.store));
                     cx.notify();
@@ -201,6 +246,14 @@ pub fn action_bar(
             })),
         );
     }
+    if compact {
+        if pull_request::is_offered(status) {
+            bar = bar.child(copy_square(&card.id, cx));
+        }
+        bar = bar.children(close_task::close_button(card, status, true, cx));
+        let over = close_task::can_close(Some(status));
+        return bar.children(over.then(|| delete_task::delete_square(&card.id, &card.title, cx)));
+    }
     // Opening, as icons: edit, IDE, terminal, folder; "Close" last.
     let mut tools = div().flex().items_center().gap_0p5();
     if viewmodel::can_edit_task(Some(status)) {
@@ -218,7 +271,7 @@ pub fn action_bar(
             })),
         );
     }
-    let here = !compact && shell.store.is_here(&card.id);
+    let here = shell.store.is_here(&card.id);
     if let Some(dir) = exec.workdirs.first().cloned().filter(|_| here) {
         let terminal = dir.clone();
         let folder = dir.clone();
@@ -260,16 +313,9 @@ pub fn action_bar(
                 })),
             );
     }
-    tools = tools.children(crate::screens::close_task::close_button(card, status, cx));
-    if crate::screens::close_task::can_close(Some(status)) {
-        tools = tools.child(crate::screens::delete_task::delete_icon(
-            &card.id,
-            &card.title,
-            cx,
-        ));
-    }
-    if compact {
-        return bar.child(tools);
+    tools = tools.children(close_task::close_button(card, status, false, cx));
+    if close_task::can_close(Some(status)) {
+        tools = tools.child(delete_task::delete_icon(&card.id, &card.title, cx));
     }
     bar.child(div().w(px(1.)).h(px(20.)).mx_1().bg(c(theme::BORDER)))
         .child(tools)

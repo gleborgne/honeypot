@@ -12,6 +12,9 @@
 //! back on the rules without a model: the message goes to the agent in charge, the question to
 //! the human ([`Timings::hold`] at most after it was asked).
 //!
+//! Apart from these wake-ups, it writes small texts that help to read ([`jobs`]): first of all the
+//! note of each batch of work, for a task with one agent too.
+//!
 //! Everything it says is journaled in the task or in its runs. So is what became of each message
 //! of the human: those nobody took come back after a restart ([`restore`]). What is only in
 //! memory (the questions held back, the alerts) concerns live runs, which stop with the service.
@@ -36,13 +39,18 @@ use crate::error::ApiError;
 #[cfg(doc)]
 use tools::check_quote;
 
+mod checked;
+mod extract;
 pub(crate) mod facts;
+pub(crate) mod jobs;
 mod messages;
 mod prompt;
 mod size;
 mod tools;
 mod wake;
 
+pub(crate) use jobs::Kept;
+pub(crate) use jobs::note::batch_closed;
 use messages::Messages;
 use prompt::{agent_named, human_texts, prompt};
 pub use tools::{is_wake, tool};
@@ -51,7 +59,8 @@ use wake::{say, settle, start};
 /// How long the concierge takes before and after it looks at something.
 #[derive(Debug, Clone, Copy)]
 pub struct Timings {
-    /// Wait after a question, so that several wake it up only once.
+    /// Wait after a question, so that several wake it up only once. Also how long the agents
+    /// must be quiet for a batch of work to be over (`crate::batches`).
     pub group: Duration,
     /// Longest time a question stays with the concierge before the human gets it.
     pub hold: Duration,
@@ -319,6 +328,14 @@ pub fn consider(
 ) -> Option<Timestamp> {
     if let Some(known) = core.desks.held_until(task, request) {
         return known;
+    }
+    // Between two versions of a file, the human chooses from the comparison.
+    let compares = core.read_exec(execution, |state| {
+        let mut versions = state.team.versions.iter();
+        versions.any(|v| v.versions.request == *request)
+    });
+    if compares == Some(true) {
+        return None;
     }
     let board = core.board();
     let record = board.tasks.get(task)?;

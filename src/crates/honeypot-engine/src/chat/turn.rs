@@ -4,7 +4,7 @@
 use honeypot_core::{
     BackgroundCommandChanged, ExecutionEvent, MessageDelivery, PermissionDecision,
 };
-use honeypot_harness::{HarnessEvent, HarnessSession, LiveSettings, MidTurn};
+use honeypot_harness::{HarnessEvent, HarnessSession, LiveSettings, MidTurn, TokenUsage};
 use tokio::time::Instant;
 
 use crate::error::EngineError;
@@ -359,7 +359,7 @@ impl Player<'_> {
                 self.reopen = true;
             }
             HarnessEvent::TurnStopped { unread } => self.stopped(unread)?,
-            HarnessEvent::TurnCompleted { .. } => {
+            HarnessEvent::TurnCompleted { usage } => {
                 if ctx.inbox.end_turn() || self.stopping.is_some() {
                     self.stopped(0)?;
                     return Ok(None);
@@ -369,6 +369,7 @@ impl Player<'_> {
                 ctx.append(ExecutionEvent::AgentTurnCompleted {
                     step: step(),
                     agent,
+                    usage: usage.and_then(TokenUsage::counted),
                 })?;
                 let waiting = ctx.inbox.take_next();
                 if !waiting.is_empty() {
