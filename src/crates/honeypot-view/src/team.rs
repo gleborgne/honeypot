@@ -19,9 +19,10 @@ mod steer;
 mod timeline;
 mod versions;
 
+pub(crate) use asked::versions_path;
 pub use asked::{
-    Leads, TeamAsk, is_offered_beside, offer_notes_stay, offer_sentence, offered, team_ask,
-    team_sentence, what_leads,
+    Leads, TeamAsk, is_offered_beside, is_plan_gate, offer_notes_stay, offer_sentence, offered,
+    team_ask, team_sentence, what_leads,
 };
 pub use compare::{
     CodeLine, Comparison, Instead, Keep, ReadVersions, Say, Settle, Side, Unite, comparison,

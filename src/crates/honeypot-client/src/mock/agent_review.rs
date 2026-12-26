@@ -384,6 +384,15 @@ impl MockClient {
         self
     }
 
+    /// A demo whose review failed on `agent`.
+    pub fn with_failed_review_on(self, agent: RoleModel) -> Self {
+        let mock = self.with_agent_review(MockAgentReview::Failed);
+        for review in mock.lock().agent_review.reviews.values_mut() {
+            review.agent = agent.clone();
+        }
+        mock
+    }
+
     /// The remarks 1 and 2 went to the agent and came back; the 3 was set aside.
     fn handle_the_story(&self, task: &TaskId) -> ClientResult<()> {
         let sent = self.points_from(task, &[1, 2])?;

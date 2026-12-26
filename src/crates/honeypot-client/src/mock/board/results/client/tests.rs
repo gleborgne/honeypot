@@ -131,6 +131,53 @@ fn an_answer_changes_until_an_agent_read_it() {
     );
 }
 
+/// The demo answers as the service: no test may count on two calls.
+#[test]
+fn a_question_asked_twice_has_one_answer() {
+    let task = TaskId::from("t-csv");
+    let twice = || MockClient::new().with_a_question_asked_twice();
+    let waits = |client: &MockClient| {
+        let inbox = client.inbox().unwrap();
+        inbox.iter().any(|d| d.id.as_str() == "req-question")
+    };
+    let given = |client: &MockClient| {
+        let asked = client.document(&task, "plan").unwrap().questions.remove(0);
+        asked
+            .answer
+            .map(|a| (a.option.or(a.text).unwrap(), a.state))
+    };
+    let request = RequestId::from("req-question");
+    let say = |client: &MockClient, words: &str| {
+        client.answer(&request, Answer::Reply(words.into()).into())
+    };
+    let write = |client: &MockClient, reply: QuestionReply| {
+        client.answer_question(&task, "plan", "q1", &reply)
+    };
+
+    let client = twice();
+    write(&client, QuestionReply::Option("o1".into())).unwrap();
+    assert!(!waits(&client));
+    let had = |words: &str| Some((words.to_owned(), AnswerState::Delivered));
+    assert_eq!(given(&client), had("o1"));
+
+    let client = twice();
+    say(&client, "Both").unwrap();
+    assert_eq!(given(&client), had("Both"));
+    assert_eq!(
+        code(write(&client, QuestionReply::Text("UTC".into()))),
+        "answer_delivered"
+    );
+
+    let client = twice();
+    let long = "é".repeat(4_001);
+    assert_eq!(code(say(&client, &long)), "invalid_answer");
+    assert_eq!(
+        code(write(&client, QuestionReply::Text(long))),
+        "invalid_answer"
+    );
+    assert!(waits(&client) && given(&client).is_none());
+}
+
 #[test]
 fn every_reaction_can_be_taken_back() {
     let client = MockClient::new();

@@ -14,7 +14,6 @@ use honeypot_view::documents::{
 
 use super::links::document_text;
 use super::logbook::{Known, or_nothing, question_view, questions};
-use super::{request, same_question};
 use crate::caller::Pc;
 use crate::dto::{
     CompareView, ComparedView, DocumentView, ExplainedView, GestureKind, GestureView, MadeView,
@@ -204,8 +203,7 @@ pub(crate) fn read(pc: &Pc<'_>, id: &TaskId, name: &str, version: u32) -> Answer
     Ok(pc.mark_read(id, name, version)?)
 }
 
-/// One answer, given to the document, then to the conversation when it waits for the same one:
-/// the gateway finds that out, the phone never says it.
+/// One answer: when the agent asks the same in the conversation, the service gives it there too.
 pub(crate) fn answer(
     pc: &Pc<'_>,
     id: &TaskId,
@@ -214,7 +212,6 @@ pub(crate) fn answer(
     body: QuestionAnswerBody,
 ) -> Answer<()> {
     let refused = |code| Refusal::new(StatusCode::BAD_REQUEST, code);
-    let known = Known::of(pc, id)?;
     let detail = pc.document(id, name)?;
     let asked = (detail.questions.iter())
         .find(|asked| asked.question.id == question)
@@ -226,23 +223,18 @@ pub(crate) fn answer(
         return Err(ClientError::Api { code, message }.into());
     }
     let written = body.text.as_deref().map(str::trim);
-    let (reply, words) = match (body.option, written) {
-        (Some(option), None) => {
-            let chosen = asked.question.option(&option);
-            let words = chosen.ok_or_else(|| refused("not_a_choice"))?.label.clone();
-            (QuestionReply::Option(option), words)
+    let reply = match (body.option, written) {
+        (Some(option), None) if asked.question.option(&option).is_none() => {
+            return Err(refused("not_a_choice"));
         }
+        (Some(option), None) => QuestionReply::Option(option),
         (None, Some("") | None) => return Err(refused("words_needed")),
-        (None, Some(text)) => (QuestionReply::Text(text.to_owned()), text.to_owned()),
+        (None, Some(text)) => QuestionReply::Text(text.to_owned()),
         (Some(_), Some(_)) => return Err(Refusal::bad_request()),
     };
-    let twin = same_question::in_conversation(&known.thread, &asked.question.text);
-    pc.answer_question_seen(id, name, (question, body.mark.as_deref()), &reply)?;
-    // The document first: when the conversation then refuses, its own card still asks.
-    match twin {
-        Some(request) => request::reply(pc, &request, words),
-        None => Ok(()),
-    }
+    let asked = (question, body.mark.as_deref());
+    pc.answer_question_from(&pc.device, id, name, asked, &reply)?;
+    Ok(())
 }
 
 pub(crate) fn react(pc: &Pc<'_>, id: &TaskId, name: &str, body: &ReactBody) -> Answer<ReactedView> {

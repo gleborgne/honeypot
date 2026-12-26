@@ -196,6 +196,10 @@ async fn the_human_starts_the_team_with_the_models_they_chose() {
         assert_eq!(status, StatusCode::OK, "{view}");
     }
     let proposal = offer(&s).await;
+    let inbox = s.service.get("/inbox").await;
+    let waits = &inbox["items"][0];
+    assert_eq!(waits["kind"], "review", "{inbox}");
+    assert_eq!(proposal["request"], waits["request"], "{inbox}");
     assert_eq!(proposal["parts"][0]["agent"]["model"], "sonnet");
     assert_eq!(proposal["supervisor"]["harness"], "fake", "{proposal}");
     let said = json!([{ "role": "chief", "wanted": opus, "reason": "no_account" }]);
@@ -412,6 +416,19 @@ async fn the_human_keeps_one_of_two_versions() {
     let merge = tokio::spawn(async move { again.tool("integrate_worktree", second).await });
     let found = to_settle(&s).await;
     let request = found["request"].as_str().unwrap();
+    // The answer to a document that asks the very same words chooses nothing here.
+    let inbox = s.service.get("/inbox").await;
+    let mut waiting = inbox["items"].as_array().unwrap().iter();
+    let words = waiting.find(|i| i["request"] == request).unwrap()["prompt"].clone();
+    let mut notes =
+        json!({ "name": "notes", "kind": "other", "title": "Notes", "summary": "One." });
+    notes["content"] = json!("# Notes");
+    notes["questions"] = json!([{ "id": "q1", "text": words }]);
+    crew.supervisor.ok("publish_document", notes).await;
+    let given = path(&s, "documents/notes/questions/q1/answer");
+    let answered = s.service.post(&given, json!({ "text": "Later" })).await;
+    let state = answered["questions"][0]["answer"]["state"].clone();
+    assert_eq!(state, "waiting", "{answered}");
     let view = s
         .service
         .get(&path(&s, &format!("team/versions?request={request}")))

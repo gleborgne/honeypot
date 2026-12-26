@@ -142,7 +142,7 @@ export function screenFor(route: Route) {
     case 'remark-code':
       return <RemarkCode key={`${route.id}/${route.remark}`} id={route.id} remark={route.remark} />;
     case 'team':
-      return <Team key={route.id} id={route.id} />;
+      return <Team key={`${route.id}/${route.of ?? ''}`} id={route.id} of={route.of} />;
     case 'versions':
       return <Versions key={`${route.id}/${route.which}`} id={route.id} which={route.which} />;
     case 'chats':

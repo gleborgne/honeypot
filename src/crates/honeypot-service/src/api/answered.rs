@@ -9,7 +9,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use honeypot_core::answered::{AnsweredBy, AnsweredOutcome, AnsweredRequest, DeviceRef};
 use honeypot_core::{
-    Actor, EventEnvelope, ExecutionEvent, HumanAnswer, PermissionDecision, RequestId,
+    Actor, EventEnvelope, ExecutionEvent, ExecutionId, HumanAnswer, PermissionDecision, RequestId,
 };
 
 use crate::AppState;
@@ -50,30 +50,39 @@ async fn anywhere(core: &Arc<Core>, request: &RequestId) -> ApiResult<Option<Ans
     let (core, request) = (Arc::clone(core), request.clone());
     tokio::task::spawn_blocking(move || {
         let journals = journals(&core);
-        journals.iter().find_map(|path| in_journal(path, &request))
+        journals.into_iter().find_map(|(run, path)| {
+            let answered = in_journal(&path, &request)?;
+            Some(AnsweredRequest {
+                execution: run,
+                ..answered
+            })
+        })
     })
     .await
     .map_err(ApiError::internal)
 }
 
-fn journals(core: &Core) -> Vec<PathBuf> {
-    let mut found: Vec<(SystemTime, PathBuf)> = Vec::new();
-    let mut add = |path: PathBuf| {
+/// The run of each journal; `None`: a chat.
+fn journals(core: &Core) -> Vec<(Option<ExecutionId>, PathBuf)> {
+    let mut found: Vec<(SystemTime, (Option<ExecutionId>, PathBuf))> = Vec::new();
+    let mut add = |run: Option<ExecutionId>, path: PathBuf| {
         if let Ok(written) = std::fs::metadata(&path).and_then(|m| m.modified()) {
-            found.push((written, path));
+            found.push((written, (run, path)));
         }
     };
-    core.run_journals().into_iter().for_each(&mut add);
+    for (run, path) in core.run_journals() {
+        add(Some(run), path);
+    }
     for project in core.project_ids() {
         let Ok(state) = core.project_state(&project) else {
             continue;
         };
         for chat in state.chats.keys() {
-            add(core.layout.chat_events(&project, chat));
+            add(None, core.layout.chat_events(&project, chat));
         }
     }
     found.sort_by_key(|(written, _)| std::cmp::Reverse(*written));
-    found.into_iter().map(|(_, path)| path).collect()
+    found.into_iter().map(|(_, journal)| journal).collect()
 }
 
 fn in_journal(path: &FsPath, request: &RequestId) -> Option<AnsweredRequest> {
@@ -129,6 +138,7 @@ fn answer(event: &EventEnvelope<ExecutionEvent>, wanted: &RequestId) -> Option<A
         _ => return None,
     };
     Some(AnsweredRequest {
+        execution: None,
         outcome,
         by,
         device: device.clone(),

@@ -163,8 +163,9 @@ writes! {
     fn add_private_point(task: &TaskId, text: &str, place: Option<&PointPlace>) -> PrivatePoint;
     fn add_task(new: NewTask) -> TaskId;
     fn answer_chat_from(device: &DeviceRef, chat: &ChatId, request: &RequestId, allow: bool) -> ();
-    fn answer_question_seen(
-        task: &TaskId, document: &str, asked: (&str, Option<&str>), reply: &QuestionReply
+    fn answer_question_from(
+        device: &DeviceRef, task: &TaskId, document: &str, asked: (&str, Option<&str>),
+        reply: &QuestionReply
     ) -> DocumentDetail;
     fn answer_team(task: &TaskId, answer: &TeamAnswer) -> ExecutionId;
     fn answer_from(device: &DeviceRef, request: &RequestId, answer: AnswerRequest) -> ();
@@ -387,7 +388,7 @@ mod tests {
             )
             .err(),
             pc.save_review_draft(&task, &ReviewDraft::default()).err(),
-            pc.answer_question_seen(&task, "d", ("q", None), &reply)
+            pc.answer_question_from(&pc.device, &task, "d", ("q", None), &reply)
                 .err(),
             pc.explain_versions(&task, "d", 1, 2).err(),
             pc.mark_read(&task, "d", 1).err(),

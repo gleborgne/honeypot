@@ -38,6 +38,9 @@ pub struct TeamProposal {
     /// The plan and its version: the answer counts for them only.
     pub document: String,
     pub version: u32,
+    /// The review of the plan, which this answer settles. `None`: the run that wrote it is over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<RequestId>,
     pub title: String,
     pub supervisor: TeamAgent,
     pub parts: Vec<ProposedPart>,

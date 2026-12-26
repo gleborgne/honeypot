@@ -63,8 +63,8 @@ function Settle({ view, which, settle, fresh }: { view: VersionsPageView; which:
     // Answered elsewhere: the page says by whom once it is read again.
     if (done !== 'done') return;
     edit(store, { text: '' });
-    // The choice is made: the team says what goes on.
-    go(href('tasks', view.task, 'team'), true);
+    // The choice is made: the team it was asked by says what goes on.
+    go(href('tasks', view.task, 'team', which), true);
   };
   return (
     <Foot>
@@ -117,11 +117,11 @@ export function Versions({ id, which }: { id: string; which: string }) {
   return (
     <Screen
       className="team"
-      header={<Head title={t('team.versions')} home={href('tasks', id, 'team')} />}
+      header={<Head title={t('team.versions')} home={href('tasks', id, 'team', which)} />}
       foot={
         answered ? (
           <Foot>
-            <ButtonLink tone="primary" to={href('tasks', id, 'team')}>
+            <ButtonLink tone="primary" to={href('tasks', id, 'team', which)}>
               {t('team.open')}
             </ButtonLink>
           </Foot>

@@ -72,7 +72,6 @@ fn the_same_question_in_both_places_is_answered_once() {
     assert_eq!(fr.list.len(), 2, "{:?}", fr.list);
     let card = cards(&fr)[0];
     assert_eq!(card.request.as_ref(), Some(&open.one.inbox[0].id));
-    assert_eq!(card.words_of("no"), Some("No"));
     // Nothing goes on without it: amber, and the note does not say the contrary.
     assert_eq!(card.head.mood, Mood::Yours);
     assert_eq!(fr.note, None);
@@ -94,6 +93,17 @@ fn only_the_question_of_an_agent_takes_the_answer_of_a_document() {
         assert!(!same(Some(ask)), "{ask:?}");
     }
     assert!(!same(None), "a permission");
+}
+
+/// The engine asks it as a question of the agent: any words would choose a version of the file.
+#[test]
+fn a_document_never_answers_for_the_versions_of_a_file() {
+    for locale in honeypot_i18n::supported_locales() {
+        let file = [("path", "src/menu.rs".to_owned())];
+        let prompt = honeypot_i18n::translate_in(&locale, "engine.human.versions", &file);
+        let ask = Some(HumanRequestKind::AskHuman);
+        assert!(!asks_the_same(ask, &prompt, &prompt), "{prompt}");
+    }
 }
 
 #[test]

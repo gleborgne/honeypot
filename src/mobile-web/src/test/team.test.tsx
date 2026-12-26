@@ -137,6 +137,23 @@ describe('an agent that failed', () => {
     expect(row.getAttribute('href')).toBe('#/tasks/t1/thread');
   });
 
+  it('is the one of the run its request comes from, on the way there and once answered', async () => {
+    const which = `${TEAM}/requests/req-down`;
+    const path = `${TEAM}/agents/dev-3`;
+    let view = failed;
+    const sent = open('#/tasks/t1/team/req-down', {
+      [`GET ${which}`]: () => view,
+      [`POST ${path}`]: () => {
+        view = { ...failed, team: failed.team && { ...failed.team, down: [] } };
+        return { text: 'Done' };
+      },
+    });
+    fireEvent.click(await button('Restart Service'));
+    await screen.findByText('Done');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Restart Service' })).toBeNull());
+    expect(sent.some((call) => call.method === 'GET' && call.path === TEAM)).toBe(false);
+  });
+
   it('a task without a team says so', async () => {
     open('#/tasks/t1/team', { [`GET ${TEAM}`]: nobody });
     await screen.findByText('No team works on this task.');
@@ -149,7 +166,7 @@ describe('two versions', () => {
     const keep = await button('Keep the version of Service');
     fireEvent.click(keep);
     fireEvent.click(keep);
-    await waitFor(() => expect(location.hash).toBe('#/tasks/t1/team'));
+    await waitFor(() => expect(location.hash).toBe('#/tasks/t1/team/req-v'));
     expect(posts(sent).map((call) => call.body)).toEqual([expect.objectContaining({ keep: 'right', text: null })]);
   });
 
@@ -172,7 +189,7 @@ describe('two versions', () => {
   });
 
   it('only shows them while an agent works', async () => {
-    open('#/tasks/t1/versions/shared-0', { 'GET /api/tasks/t1/versions/shared-0': { ...versions, settle: null, read_only: 'Service still works.' } });
+    open('#/tasks/t1/versions/shared-0-run-a', { 'GET /api/tasks/t1/versions/shared-0-run-a': { ...versions, settle: null, read_only: 'Service still works.' } });
     await screen.findByText('Service still works.');
     expect(screen.queryByRole('button', { name: /Keep/ })).toBeNull();
   });
@@ -180,20 +197,21 @@ describe('two versions', () => {
   it('settled on the PC: says it and leads to the team', async () => {
     open('#/tasks/t1/versions/req-v', { [`GET ${VERSIONS}`]: taken });
     await screen.findByText('Answered on the PC at 11:09.');
-    expect(screen.getByRole('link', { name: 'See the team' }).getAttribute('href')).toBe('#/tasks/t1/team');
+    expect(screen.getByRole('link', { name: 'See the team' }).getAttribute('href')).toBe('#/tasks/t1/team/req-v');
   });
 });
 
 describe('a request of a team', () => {
   it('opens on the screen of the team', () => {
     expect(requestHref(permissionCard)).toBe(`#/requests/${permissionCard.id}`);
-    expect(requestHref({ ...permissionCard, team: 'team' })).toBe(`#/tasks/${permissionCard.task}/team`);
+    expect(requestHref({ ...permissionCard, team: 'offer' })).toBe(`#/tasks/${permissionCard.task}/team`);
+    expect(requestHref({ ...permissionCard, team: 'team' })).toBe(`#/tasks/${permissionCard.task}/team/${permissionCard.id}`);
     expect(requestHref({ ...permissionCard, team: 'versions' })).toBe(`#/tasks/${permissionCard.task}/versions/${permissionCard.id}`);
   });
 
   it('an old address of the request leads there', async () => {
     const card = { ...permission.card, team: 'team' as const };
     open('#/requests/r1', { 'GET /api/requests/r1': { ...permission, card, choices: [] } });
-    await waitFor(() => expect(location.hash).toBe(`#/tasks/${card.task}/team`));
+    await waitFor(() => expect(location.hash).toBe(`#/tasks/${card.task}/team/${card.id}`));
   });
 });

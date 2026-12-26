@@ -276,7 +276,7 @@ export function useAnswer(id: string, view: GuidedView, fresh: boolean, changed:
         // Said yes to, without looking: the answer is about the code this screen knows of. What
         // moved since the last read is refused again, and asked again.
         showCode(id, view.seen);
-        reviewChanged(id, view.seen, view.documents);
+        reviewChanged(id, view.seen, view.documents, fresh);
         return void send(asked);
       case 'retry':
         return void again((now) => send(asked, now));

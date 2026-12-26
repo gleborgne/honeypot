@@ -46,6 +46,8 @@ pub struct ReviewAskView {
     pub label: String,
     /// The last one failed: it starts again at once, on this scope. `None`: the form opens.
     pub again: Option<ReviewScopeView>,
+    /// With `again`: the agent it failed on, [`ReviewModelView::id`].
+    pub model: Option<String>,
     /// Why it cannot be pressed.
     pub problem: Option<String>,
 }
@@ -228,7 +230,8 @@ pub struct RemarkCodeView {
 pub struct StartReviewBody {
     /// Like [`super::MessageBody::key`].
     pub key: String,
-    /// [`ReviewModelView::id`]; `None`: the model of the role. One that is no longer offered: 409
+    /// [`ReviewModelView::id`]; `None`: the model of the role, or the one
+    /// of the review that starts again. One that is no longer offered: 409
     /// `state_changed`.
     #[serde(default)]
     pub model: Option<String>,

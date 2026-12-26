@@ -37,7 +37,7 @@ async fn ask(site: &Site, pass: &str) -> Value {
 async fn a_team_is_started_once_for_the_plan_shown() {
     let (site, pass) = site(MockTeam::Proposal).await;
     let card = ask(&site, &pass).await;
-    assert_eq!(card["team"], "team", "{card}");
+    assert_eq!(card["team"], "offer", "{card}");
     assert_eq!(card["sentence"], "Start 3 agents?", "{card}");
     let page = read(&site, TEAM, &pass).await;
     let offer = &page["offer"];
@@ -48,6 +48,13 @@ async fn a_team_is_started_once_for_the_plan_shown() {
     let plan = read(&site, &format!("/api/requests/{plan}"), &pass).await;
     assert_eq!(plan["choices"].as_array().map(Vec::len), Some(1), "{plan}");
     assert_eq!(plan["choices"][0]["kind"], "request_changes");
+    assert_eq!(plan["guided"], false, "{plan}");
+    let id = plan["card"]["id"].as_str().expect("an id");
+    let approve = json!({ "kind": "approve", "seen": plan["seen"], "confirmed": true });
+    let approve = site
+        .write(&format!("/api/requests/{id}/answer"), &pass, approve)
+        .await;
+    assert_eq!(approve.refusal(), refused(400, "not_a_choice"));
 
     let version = offer["version"].as_u64().expect("a version");
     let name = offer["document"].clone();
@@ -90,7 +97,7 @@ async fn the_agents_are_in_groups() {
     assert_eq!(shared["path"], "src/Speakers.tsx");
     // The file is named by its place in the team, and only read.
     let which = shared["compare"]["which"].as_str().expect("a name");
-    assert_eq!(which, "shared-0");
+    assert_eq!(which, "shared-0-exec-t-intervenants");
     let path = format!("{TASK}/versions/{which}");
     let versions = read(&site, &path, &pass).await;
     assert!(versions["settle"].is_null(), "{versions}");
@@ -139,6 +146,44 @@ async fn an_agent_that_failed_gets_one_choice() {
     }
     let late = site.write(SERVICE, &pass, body("d", "without_it")).await;
     assert_eq!(late.refusal(), refused(409, "already_answered"));
+}
+
+#[tokio::test]
+async fn a_request_opens_the_team_of_its_own_run() {
+    // The last team waits for a choice between versions; an agent of the one before failed.
+    let client = MockClient::new()
+        .with_team(MockTeam::TwoVersions)
+        .with_earlier_team();
+    let site = Site::on(Devices::in_memory(), client);
+    let pass = site.phone("Phone").await;
+    let last = read(&site, TEAM, &pass).await["team"].clone();
+    assert_eq!(last["down"], json!([]), "{last}");
+    let board = read(&site, "/api/board", &pass).await;
+    let failed = (board["requests"].as_array().expect("cards").iter())
+        .find(|card| card["team"] == "team")
+        .unwrap_or_else(|| panic!("no failed agent: {board}"));
+    let request = failed["id"].as_str().expect("an id");
+
+    let its_team = format!("{TEAM}/requests/{request}");
+    let team = read(&site, &its_team, &pass).await["team"].clone();
+    assert_ne!(team["run"], last["run"]);
+    assert_eq!(team["down"][0]["request"], request, "{team}");
+    // Its files are those of its run, and lead back to it.
+    let which = team["shared"][0]["compare"]["which"].as_str();
+    let which = which.expect("a name");
+    assert_ne!(which, last["shared"][0]["compare"]["which"], "{last}");
+    read(&site, &format!("{TASK}/versions/{which}"), &pass).await;
+    let back = read(&site, &format!("{TEAM}/requests/{which}"), &pass).await;
+    assert_eq!(back["team"]["run"], team["run"]);
+
+    let body = json!({
+        "key": "a", "run": team["run"], "request": request,
+        "choice": "restart", "confirmed": true,
+    });
+    let reply = site.write(SERVICE, &pass, body).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+    let team = read(&site, &format!("{TEAM}/requests/{which}"), &pass).await["team"].clone();
+    assert_eq!(team["down"], json!([]), "{team}");
 }
 
 #[tokio::test]
@@ -208,7 +253,9 @@ async fn versions_of_another_task_or_of_a_path_are_not_found() {
     let (site, pass) = site(MockTeam::TwoVersions).await;
     for which in [
         "req-perm",
-        "shared-9",
+        "shared-0",
+        "shared-9-exec-t-intervenants",
+        "shared-0-exec-t-vague",
         "shared-",
         "src%2FSpeakers.tsx",
         "..%2Fsecret",

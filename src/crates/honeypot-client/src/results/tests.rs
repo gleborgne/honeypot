@@ -1,12 +1,14 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use honeypot_core::answered::DeviceRef;
 use serde_json::json;
 
 use super::*;
 use crate::cache::CachedClient;
 use crate::mock::MockClient;
 use crate::mock::board::BIG_TASK;
+use crate::remote::RemoteClient;
 use crate::visit::tests::serve;
 
 fn target(task: &str, execution: Option<&str>, version: Option<u32>) -> ResultTarget {
@@ -110,6 +112,24 @@ fn an_answer_names_the_question_the_human_saw() {
         let sent: serde_json::Value = serde_json::from_str(sent).unwrap();
         assert_eq!(sent, expected);
     }
+}
+
+#[test]
+fn the_answer_of_a_phone_names_it() {
+    let (client, server) = serve("404 Not Found", "");
+    let device = DeviceRef {
+        id: "d1".into(),
+        name: "Pixel".into(),
+    };
+    let reply = QuestionReply::Option("no".into());
+    let asked = ("q1", Some("a1b2"));
+    let _ = client.answer_question_from(&device, &"t1".into(), "plan", asked, &reply);
+    let asked = server.join().unwrap();
+    let (line, sent) = asked.split_once('\n').unwrap();
+    assert!(line.contains("/tasks/t1/documents/plan/questions/q1/answer "));
+    let sent: serde_json::Value = serde_json::from_str(sent).unwrap();
+    let expected = json!({ "option": "no", "mark": "a1b2", "device": device });
+    assert_eq!(sent, expected);
 }
 
 /// Asks again until the cache has it.

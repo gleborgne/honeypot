@@ -99,8 +99,10 @@ impl Given {
     /// What the human has to say yes to first.
     fn confirmed(&self, pc: &Pc<'_>, kind: AnswerKind, confirmed: bool) -> Answer<()> {
         let choices = choices(pc, &self.read.decision, &self.read.code);
-        let asks = (choices.iter()).any(|c| c.kind == kind && c.confirm.is_some());
-        match asks && !confirmed {
+        // A team is offered since: the plan is answered on its page.
+        let choice = (choices.iter().find(|choice| choice.kind == kind))
+            .ok_or_else(|| Refusal::conflict("state_changed"))?;
+        match choice.confirm.is_some() && !confirmed {
             true => Err(Refusal::conflict("confirmation_required")),
             false => Ok(()),
         }

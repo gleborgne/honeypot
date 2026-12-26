@@ -11,6 +11,7 @@
 use honeypot_engine::DocumentHost;
 
 mod answers;
+mod asked_twice;
 mod host;
 mod passage;
 mod questions;
@@ -23,6 +24,7 @@ mod views;
 
 pub(super) use answers::{check_no_answer, take_back};
 pub(crate) use answers::{look_all as settle_answers, on_execution_event};
+pub(super) use asked_twice::reply;
 
 pub(crate) use host::{drop_items_of, install, part, text, versions};
 use host::{publish_for_agent, with_documents};

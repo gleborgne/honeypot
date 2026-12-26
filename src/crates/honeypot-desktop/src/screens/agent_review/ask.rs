@@ -70,14 +70,10 @@ pub fn head_buttons(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) ->
             button = with_tooltip(button, why);
         }
         let id = task.id.clone();
-        let button = match (ask.problem.is_some() || busy, ask.again) {
+        let button = match (ask.problem.is_some() || busy, ask.again.clone()) {
             (true, _) => disabled(button),
-            (false, Some(scope)) => button.on_click(cx.listener(move |shell, _, window, cx| {
-                let model = shell
-                    .agent_review
-                    .of(&id)
-                    .and_then(|k| k.form.model.clone());
-                start(shell, &id, AskForm { model, scope }, window, cx);
+            (false, Some(form)) => button.on_click(cx.listener(move |shell, _, window, cx| {
+                start(shell, &id, form.clone(), window, cx);
             })),
             (false, None) => button.on_click(cx.listener(|shell, _, window, cx| {
                 open_window(shell, window, cx);

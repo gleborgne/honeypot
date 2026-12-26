@@ -181,7 +181,7 @@ api:
     unknown_document: "document inconnu"
     unknown_document_version: "cette version du document n'existe pas"
     unknown_question: "cette question n'est plus dans le document"
-    invalid_answer: "choisis une réponse, ou écris la tienne"
+    invalid_answer: "choisis une réponse, ou écris la tienne en 4 000 caractères au plus"
     answer_delivered: "trop tard : l'agent a déjà lu ta réponse. Écris-lui un message pour la corriger"
     answer_message: "ce message répond à une question d'un document : change ta réponse dans le document"
     invalid_reaction: "choisis un passage plus court, et écris ta demande"

@@ -16,7 +16,9 @@ use super::{
     AnswerRequest, ChatSummary, ClientError, ClientResult, ExecutionView, LaunchOptions,
     OutgoingMessage, ServiceClient, api,
 };
+use crate::board::DocumentDetail;
 use crate::board::Written;
+use crate::results::QuestionReply;
 
 /// A chat in a list, with what its session does.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +47,17 @@ pub trait RemoteClient: ServiceClient {
         request: &RequestId,
         allow: bool,
     ) -> ClientResult<()>;
+
+    /// [`crate::results::ResultsClient::answer_question_seen`], recorded as the answer of `device`
+    /// when an agent asks the same in the conversation.
+    fn answer_question_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        document: &str,
+        asked: (&str, Option<&str>),
+        reply: &QuestionReply,
+    ) -> ClientResult<DocumentDetail>;
 
     /// Who answered a request, and when. `NotFound`: nobody did, or it never existed.
     fn answered(&self, request: &RequestId) -> ClientResult<AnsweredRequest>;
@@ -124,6 +137,17 @@ struct ApiChatActivity {
 }
 
 impl RemoteClient for HttpClient {
+    fn answer_question_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        document: &str,
+        asked: (&str, Option<&str>),
+        reply: &QuestionReply,
+    ) -> ClientResult<DocumentDetail> {
+        self.answer_document(Some(device), task, document, asked, reply)
+    }
+
     fn answer_from(
         &self,
         device: &DeviceRef,

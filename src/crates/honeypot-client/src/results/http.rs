@@ -2,12 +2,14 @@
 
 use std::time::Duration;
 
+use honeypot_core::answered::DeviceRef;
 use reqwest::Method;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::*;
 use crate::http::{HttpClient, segment};
+use crate::remote::signed;
 
 /// A question to an author that finished may create its folder again, with the setup of the
 /// repository.
@@ -43,6 +45,32 @@ fn result_path(target: &ResultTarget) -> String {
     match query.is_empty() {
         true => path,
         false => format!("{path}?{}", query.join("&")),
+    }
+}
+
+impl HttpClient {
+    /// `device`: the phone that answers.
+    pub(crate) fn answer_document(
+        &self,
+        device: Option<&DeviceRef>,
+        task: &TaskId,
+        document: &str,
+        (question, mark): (&str, Option<&str>),
+        reply: &QuestionReply,
+    ) -> ClientResult<DocumentDetail> {
+        let path = format!(
+            "{}/questions/{}/answer",
+            document_path(task, document),
+            segment(question)
+        );
+        let mut answer = body(reply)?;
+        if let Some(mark) = mark {
+            answer["mark"] = mark.into();
+        }
+        if let Some(device) = device {
+            answer = signed(answer, device);
+        }
+        parse(&self.send(Method::POST, &path, Some(&answer))?)
     }
 }
 
@@ -113,19 +141,10 @@ impl ResultsClient for HttpClient {
         &self,
         task: &TaskId,
         document: &str,
-        (question, mark): (&str, Option<&str>),
+        asked: (&str, Option<&str>),
         reply: &QuestionReply,
     ) -> ClientResult<DocumentDetail> {
-        let path = format!(
-            "{}/questions/{}/answer",
-            document_path(task, document),
-            segment(question)
-        );
-        let mut answer = body(reply)?;
-        if let Some(mark) = mark {
-            answer["mark"] = mark.into();
-        }
-        parse(&self.send(Method::POST, &path, Some(&answer))?)
+        self.answer_document(None, task, document, asked, reply)
     }
 
     fn react(&self, task: &TaskId, document: &str, reaction: &Reaction) -> ClientResult<Reacted> {

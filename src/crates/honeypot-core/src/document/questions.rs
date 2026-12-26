@@ -7,6 +7,7 @@ use super::{Actor, AgentRef, DocumentRecord};
 use crate::ExecutionId;
 use crate::event::{
     AnswerDelivery, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered,
+    HumanRequestKind,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +59,18 @@ pub fn same_question(a: &str, b: &str) -> bool {
     };
     let (a, b) = (bare(a), bare(b));
     !a.is_empty() && a == b
+}
+
+/// What is asked in the conversation is this question of a document: its first line says the same.
+/// Only an agent asks a question twice: a review, a step of the recipe that waits, a failure and a
+/// permission are answered on their own card, because any words given to them let the work go on.
+pub fn asks_question(ask: HumanRequestKind, prompt: &str, question: &str) -> bool {
+    let by_an_agent = matches!(
+        ask,
+        HumanRequestKind::AskHuman | HumanRequestKind::AskParent
+    );
+    let first = prompt.trim().lines().next().unwrap_or_default();
+    by_an_agent && same_question(first, question)
 }
 
 impl AnswerRecord {

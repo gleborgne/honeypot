@@ -166,6 +166,7 @@ impl Offer {
                 .collect(),
             document: self.document,
             version: self.version,
+            request: self.planning.map(|gate| gate.request),
             title: self.title,
             fallbacks: models.fallbacks,
             // Nothing says yet what a team used.

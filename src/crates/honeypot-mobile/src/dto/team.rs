@@ -13,7 +13,9 @@ use super::Confirm;
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum TeamPlace {
-    /// `GET /api/tasks/{id}/team`: the offer, or an agent that failed.
+    /// `GET /api/tasks/{id}/team`: the offer.
+    Offer,
+    /// `GET /api/tasks/{id}/team/requests/{request}`: an agent that failed.
     Team,
     /// `GET /api/tasks/{id}/versions/{request}`.
     Versions,

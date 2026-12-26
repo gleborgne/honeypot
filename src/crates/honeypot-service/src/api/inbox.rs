@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 use super::review::Words;
 use super::review::decision::{self, Decided};
 use super::runs::{OriginView, is_last_step};
-use super::{ApiJson, answered, execution_id, verdict};
+use super::{ApiJson, answered, documents, execution_id, verdict};
 use crate::AppState;
 use crate::core::{Core, Frame, NewTask, StoredProposal};
 use crate::error::{ApiError, ApiResult};
@@ -449,6 +449,16 @@ fn answer_in(
             },
         ) => {
             return decision::answer(core, execution, request, answer, words, device);
+        }
+        (
+            PendingKind::Human { .. },
+            AnswerBody::Human {
+                answer: HumanAnswer::Reply { text },
+                words,
+                device,
+            },
+        ) => {
+            documents::reply(core, execution, request, text, words.plain(), device)?;
         }
         (
             PendingKind::Human { .. },

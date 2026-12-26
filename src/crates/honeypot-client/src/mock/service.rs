@@ -607,6 +607,7 @@ impl MockClient {
     ) -> ClientResult<()> {
         let mut s = self.lock();
         s.check_review(request, &answer)?;
+        s.check_reply(request, &answer.answer)?;
         if answer.answer == Answer::Approve && !chosen && !s.left_behind(request).is_empty() {
             return Err(ClientError::Api {
                 code: "open_points".into(),
@@ -619,8 +620,10 @@ impl MockClient {
             .position(|d| &d.id == request)
             .ok_or_else(|| ClientError::NotFound(request.to_string()))?;
         let decision = s.decisions.remove(pos);
-        remote::note(&mut s.answers, request, &answer.answer);
+        let run = Some(&decision.execution);
+        remote::note(&mut s.answers, request, run, &answer.answer);
         s.board.answered(&decision, &answer);
+        s.settle_document(&decision, &answer.answer);
         s.agent_review.stop(&decision.task);
         if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
             if let Answer::AcceptProposal(edits) = answer.answer {

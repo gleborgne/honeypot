@@ -43,7 +43,7 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
             Key::Recovery { .. } => None,
         })
         .chain(aside)
-        .filter_map(|decision| card(decision, board.find(&decision.task), pc.now))
+        .filter_map(|decision| card(pc, decision, board.find(&decision.task)))
         .collect();
     let groups = Group::ALL
         .into_iter()
@@ -168,7 +168,7 @@ pub(super) fn kind_of(decision: &Decision) -> Option<RequestKind> {
     }
 }
 
-pub(super) fn card(decision: &Decision, row: Option<&Row>, now: Timestamp) -> Option<RequestCard> {
+pub(super) fn card(pc: &Pc<'_>, decision: &Decision, row: Option<&Row>) -> Option<RequestCard> {
     let kind = kind_of(decision)?;
     let asked = permission::of(decision, None);
     let of_team = row.and_then(|row| team_sentence(&row.task, decision));
@@ -185,10 +185,10 @@ pub(super) fn card(decision: &Decision, row: Option<&Row>, now: Timestamp) -> Op
         sentence: without_folders(&of_team.unwrap_or_else(|| decision_text(decision))),
         quick: asked.as_ref().is_some_and(|asked| asked.quick),
         command: asked.map(|asked| asked.command),
-        since: since(decision.minutes_ago, now),
+        since: since(decision.minutes_ago, pc.now),
         overdue: decision.overdue,
         held: (decision.agent_at_work).then(|| tr("mobile_gateway.held")),
-        team: team::place(decision, row.map(|row| &row.task)),
+        team: team::place(pc, decision, row.map(|row| &row.task)),
     })
 }
 

@@ -198,7 +198,7 @@ pub(super) fn ask_view(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>) -> Answer<Opti
     let (Some(decision), Some(head)) = (&row.decision, request_head(row)) else {
         return Ok(None);
     };
-    let Some(card) = card(decision, Some(row), pc.now) else {
+    let Some(card) = card(pc, decision, Some(row)) else {
         return Ok(None);
     };
     let say = sentence(row, scene);

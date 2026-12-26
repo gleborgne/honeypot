@@ -229,7 +229,7 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
   const review = task.agent_review;
   // Beside the reading of the human, when that is what the card asks for.
   const beside = task.ask?.card.kind === 'review' && !answersHere(task.ask.card, task.ask.options);
-  const asking = review?.ask && beside ? <AskReviewButton task={task.id} ask={review.ask} fresh={fresh} /> : null;
+  const asking = review?.ask && beside && !review.failed ? <AskReviewButton task={task.id} ask={review.ask} fresh={fresh} /> : null;
   const ask = task.ask ? <Ask ask={task.ask} fresh={fresh} review={asking} /> : null;
   const urgent = task.ask?.mood === 'yours';
   const waiting = task.questions.filter((question) => !question.answered);
@@ -247,7 +247,7 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
       {urgent ? null : ask}
       <Questions task={task.id} questions={later} fresh={fresh} />
       <Questions task={task.id} questions={task.questions.filter((question) => question.answered)} fresh={fresh} />
-      {task.team && task.ask?.card.team !== 'team' ? (
+      {task.team && task.ask?.card.team !== 'team' && task.ask?.card.team !== 'offer' ? (
         <a className="row-card" href={href('tasks', task.id, 'team')}>
           <Icon name="users" />
           <span className="stack grow">

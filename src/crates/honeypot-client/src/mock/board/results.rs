@@ -20,6 +20,7 @@ use super::*;
 use crate::mock::State;
 use crate::results::{AskedQuestion, DocumentVersion};
 
+mod asked_twice;
 mod client;
 
 /// A version another one replaced.

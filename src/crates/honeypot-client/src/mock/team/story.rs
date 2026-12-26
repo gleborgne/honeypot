@@ -13,22 +13,25 @@ use super::*;
 use crate::mock::board::glance::{Facts, action, fact, plan};
 use crate::{Decision, DecisionBody};
 
+/// The review of the plan the team is offered for.
+pub(super) const PLAN_GATE: &str = "req-plan-equipe";
+
 /// How long the agents work before what comes next: long enough to be seen.
 const MOMENT: Duration = Duration::from_secs(6);
 
 impl Demo {
     /// The requests of the team that wait, as the inbox carries them.
-    fn asks(&self) -> Vec<Decision> {
+    pub(super) fn asks(&self) -> Vec<Decision> {
         let plan = self.proposal.as_ref().filter(|_| self.reviewed);
         let plan = plan.map(|plan| {
-            let body = DecisionBody::PlanReview {
-                plan_file: "plan.md".into(),
-                author: "dev".into(),
-                title: plan.title.clone(),
-                steps: Vec::new(),
-                criteria: Vec::new(),
+            // The service has one kind of review, whatever there is to read.
+            let body = DecisionBody::DiffReview {
+                summary: plan.title.clone(),
+                files: 0,
+                last_step: true,
+                verdict: None,
             };
-            decision("req-plan-equipe", 2, body)
+            decision(PLAN_GATE, 2, body)
         });
         let agents = self.view.iter().flat_map(|view| &view.agents);
         let failed = agents.filter_map(|member| {
@@ -57,7 +60,9 @@ impl Demo {
             };
             decision(v.request.as_str(), 5, body)
         });
-        plan.into_iter().chain(failed).chain(versions).collect()
+        let earlier = self.asks_of_the_earlier();
+        let now = plan.into_iter().chain(failed).chain(versions);
+        now.chain(earlier).collect()
     }
 
     /// The next scene of the journey; the models the human picked stay.

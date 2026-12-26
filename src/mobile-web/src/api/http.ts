@@ -175,11 +175,24 @@ function pcAnswers(): Promise<boolean> {
  * Reads. One read that fails says nothing of the PC: a phone that wakes up, or changes network,
  * loses some. It is tried again, then the PC is asked whether it is there.
  */
-export async function get<T>(path: string): Promise<T> {
+export function get<T>(path: string): Promise<T> {
+  return read(path, () => ({ headers: authorised() }));
+}
+
+/** Reads what needs a body to be asked: nothing is done on the PC, so it is tried again like any read. */
+export function ask<T>(path: string, body: unknown): Promise<T> {
+  return read(path, () => ({
+    method: 'POST',
+    headers: authorised({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  }));
+}
+
+async function read<T>(path: string, init: () => RequestInit): Promise<T> {
   const before = answers;
   for (let tries = 0; ; tries += 1) {
     try {
-      return (await exchange(path, { headers: authorised(), signal: AbortSignal.timeout(patience.read) })) as T;
+      return (await exchange(path, { ...init(), signal: AbortSignal.timeout(patience.read) })) as T;
     } catch (error) {
       if (!(error instanceof Lost)) throw error;
       const wait = patience.retries[tries];

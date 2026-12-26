@@ -7,7 +7,7 @@ use honeypot_client::{ClientError, Decision, DiffData, DiffFile, RemarkAction, R
 use honeypot_core::agent_review::{AgentReview, RemarkPlace, RemarkSeverity, ReviewScope};
 use honeypot_core::answered::OutwardAction;
 use honeypot_core::roles::RoleModel;
-use honeypot_core::{ProjectId, RequestId, TaskId};
+use honeypot_core::{ExecutionId, ProjectId, RequestId, TaskId};
 use honeypot_i18n::tr;
 use honeypot_view::agent_review::{
     self as model, Ask, AskForm, Opinion, RemarkRow, RemarkTarget, ReviewPane, Ticks,
@@ -35,8 +35,8 @@ impl Read {
     fn of(pc: &Pc<'_>, id: &TaskId) -> Answer<Self> {
         let task = pc.board_task(id)?;
         let inbox = pc.inbox()?;
-        let gate = gate_of(&task, &inbox).cloned();
-        let offer = offer_of(pc, &task, gate.is_some())?;
+        let offer = offer_of(pc, &task, &inbox)?;
+        let gate = gate_of(&task, &inbox, offer.as_ref()).cloned();
         Ok(Self { task, gate, offer })
     }
 
@@ -62,7 +62,13 @@ impl Read {
     fn confirm_fix(&self, pc: &Pc<'_>) -> Answer<Option<Confirm>> {
         const YES: &str = "mobile_gateway.confirm.changes";
         let unknown = || effects::confirm(&[OutwardAction::Unknown], YES);
-        let Some(gate) = &self.gate else {
+        // The remarks go to the run that was read: another gate says nothing of it.
+        let is_read = |gate: &&Decision| {
+            (self.review()).is_some_and(|review| {
+                review.reviewed == gate.execution && review.request.as_ref() == Some(&gate.id)
+            })
+        };
+        let Some(gate) = self.gate.as_ref().filter(is_read) else {
             return Ok(unknown());
         };
         let effects = effects::of(pc, gate);
@@ -86,14 +92,28 @@ pub(super) fn already_done() -> String {
     tr("mobile_gateway.answered.already")
 }
 
-fn gate_of<'a>(task: &BoardTask, inbox: &'a [Decision]) -> Option<&'a Decision> {
-    let id = model::gate(task, inbox.iter())?;
+/// The review by the human that goes with the one of the agent: the gate of the run it read. When
+/// that run no longer waits, or nothing was read yet, the one of the run the service would read.
+fn gate_of<'a>(
+    task: &BoardTask,
+    inbox: &'a [Decision],
+    offer: Option<&ReviewOffer>,
+) -> Option<&'a Decision> {
+    let review = task.agent_review.as_deref();
+    let of_run = |run: &ExecutionId| {
+        let gates = || inbox.iter().filter(|d| &d.execution == run);
+        let same = |d: &&Decision| review.and_then(|r| r.request.as_ref()) == Some(&d.id);
+        model::gate(task, gates().filter(same)).or_else(|| model::gate(task, gates()))
+    };
+    let id = (review.and_then(|review| of_run(&review.reviewed)))
+        .or_else(|| of_run(offer?.reviewed.as_ref()?))
+        .or_else(|| model::gate(task, inbox.iter()))?;
     inbox.iter().find(|decision| &decision.id == id)
 }
 
 /// Asked only when it can serve: the service reads the changes to answer.
-fn offer_of(pc: &Pc<'_>, task: &BoardTask, waits: bool) -> Answer<Option<ReviewOffer>> {
-    match waits {
+fn offer_of(pc: &Pc<'_>, task: &BoardTask, inbox: &[Decision]) -> Answer<Option<ReviewOffer>> {
+    match model::gate(task, inbox.iter()).is_some() {
         true => or_nothing(pc.review_offer(&task.id)),
         false => Ok(None),
     }
@@ -105,8 +125,8 @@ pub(super) fn entry(
     task: &BoardTask,
     inbox: &[Decision],
 ) -> Answer<Option<ReviewEntryView>> {
-    let gate = gate_of(task, inbox).map(|gate| &gate.id);
-    let offer = offer_of(pc, task, gate.is_some())?;
+    let offer = offer_of(pc, task, inbox)?;
+    let gate = gate_of(task, inbox, offer.as_ref()).map(|gate| &gate.id);
     let Some(entry) = model::review_entry(task, offer.as_ref(), gate, pc.now) else {
         return Ok(None);
     };
@@ -133,7 +153,8 @@ fn bar(review: &AgentReview, text: String) -> ReviewRunningView {
 fn ask_view(button: model::AskButton) -> ReviewAskView {
     ReviewAskView {
         label: button.label,
-        again: button.again.map(scope_view),
+        again: button.again.as_ref().map(|again| scope_view(again.scope)),
+        model: (button.again).and_then(|again| Some(model_id(&again.model?))),
         problem: button.problem,
     }
 }
@@ -392,12 +413,12 @@ pub(crate) fn start(pc: &Pc<'_>, id: &TaskId, body: StartReviewBody) -> Answer<(
             let choice = offered.models.iter().find(|m| &model_id(&m.model) == id);
             Some(choice.ok_or_else(changed)?.model.clone())
         }
-        None => None,
+        None => button.again.as_ref().and_then(|again| again.model.clone()),
     };
     let scope = scope_of(body.scope);
     // One that starts again keeps its scope, even when it is no longer a choice.
     let known = offered.scopes.iter().any(|choice| choice.scope == scope);
-    if !known && button.again != Some(scope) {
+    if !known && button.again.is_none_or(|again| again.scope != scope) {
         return Err(changed());
     }
     match pc.start_agent_review(id, model.as_ref(), scope) {
@@ -505,7 +526,63 @@ pub(super) fn at_launch(pc: &Pc<'_>, project: &ProjectId) -> Option<ReviewAtLaun
 
 #[cfg(test)]
 mod tests {
+    use honeypot_client::mock::{MockAgentReview, MockClient};
+    use honeypot_core::answered::DeviceRef;
+
     use super::*;
+
+    fn device() -> DeviceRef {
+        DeviceRef {
+            id: "phone-1".into(),
+            name: "Phone".into(),
+        }
+    }
+
+    /// Another run of the task waits for a longer time than the one the reviewer read.
+    #[test]
+    fn the_gate_is_the_one_of_the_run_reviewed() {
+        let client = MockClient::new().with_agent_review(MockAgentReview::Done);
+        let free = || Ok(());
+        let pc = Pc::new(&client, &free, device());
+        let mut read = Read::of(&pc, &"t-intervenants".into()).expect("the story");
+        let review = read.review().cloned().expect("a review");
+        let mut inbox = pc.inbox().expect("an inbox");
+        let of_review = inbox
+            .iter()
+            .find(|d| Some(&d.id) == review.request.as_ref());
+        let mut older = of_review.cloned().expect("the gate of the review");
+        older.id = "req-older".into();
+        older.execution = "exec-older".into();
+        inbox.insert(0, older.clone());
+
+        let found = gate_of(&read.task, &inbox, read.offer.as_ref());
+        assert_eq!(found.map(|gate| &gate.id), review.request.as_ref());
+
+        // The remarks go to the run reviewed: what another gate does says nothing of it.
+        read.gate = Some(older);
+        let asked = read.confirm_fix(&pc).expect("read");
+        let unknown = effects::confirm(&[OutwardAction::Unknown], "mobile_gateway.confirm.changes");
+        assert!(asked.is_some());
+        assert_eq!(asked, unknown);
+    }
+
+    /// Nothing was reviewed yet: the gate is the one of the run the service would have read.
+    #[test]
+    fn before_a_review_the_gate_is_the_one_of_the_offer() {
+        let client = MockClient::new().with_agent_review(MockAgentReview::Ask);
+        let free = || Ok(());
+        let pc = Pc::new(&client, &free, device());
+        let read = Read::of(&pc, &"t-intervenants".into()).expect("the story");
+        let newer = read.gate.clone().expect("a gate");
+        let mut older = newer.clone();
+        older.id = "req-older".into();
+        older.execution = "exec-older".into();
+        let mut offer = read.offer.clone().expect("an offer");
+        offer.reviewed = Some(newer.execution.clone());
+        let inbox = [older, newer.clone()];
+        let found = gate_of(&read.task, &inbox, Some(&offer));
+        assert_eq!(found.map(|gate| &gate.id), Some(&newer.id));
+    }
 
     #[test]
     fn a_criterion_that_is_not_met_is_said_on_the_phone_too() {

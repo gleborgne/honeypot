@@ -17,12 +17,12 @@ import { useSaid } from './points-parts';
 
 /** Starts the one that failed again, as it was. */
 export function reviewAgain(acting: Acting, task: string, ask: ReviewAskView): void {
-  const { again } = ask;
+  const { again, model } = ask;
   if (!again) return;
   void acting.act({
-    what: ['review', again],
+    what: ['review', again, model],
     label: ask.label,
-    send: (key) => api.startReview(task, { key, model: null, scope: again }),
+    send: (key) => api.startReview(task, { key, model, scope: again }),
   });
 }
 
@@ -94,7 +94,7 @@ export function ReviewBand({ task, entry, beside, fresh }: { task: string; entry
           <Icon name="chevron-right" size={18} />
         </a>
       ) : null}
-      {ask && !beside ? <AskReviewButton task={task} ask={ask} fresh={fresh} /> : null}
+      {ask && (!beside || entry.failed) ? <AskReviewButton task={task} ask={ask} fresh={fresh} /> : null}
       {ask?.problem ? <p className="tm-meta">{ask.problem}</p> : null}
       {acting.notice}
       {said}

@@ -103,6 +103,16 @@ describe('ticked points', () => {
     expect(screen.queryByText('These points cannot leave.')).toBeNull();
   });
 
+  it('reads the words of the band like a page: no news of them does not read the list again and again', async () => {
+    const sent = open('#/tasks/t1/points', { [`GET ${LIST}`]: list([row(1)]), [`POST ${LIST}/band`]: 'offline' });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Send point 1' }));
+    await waitFor(() => expect(sent.some((call) => call.path === `${LIST}/band`)).toBe(true));
+    await act(async () => new Promise((end) => setTimeout(end, 200)));
+    const of = (method: string, path: string) => sent.filter((call) => call.method === method && call.path === path).length;
+    expect(of('POST', `${LIST}/band`)).toBeLessThanOrEqual(6);
+    expect(of('GET', LIST)).toBe(1);
+  });
+
   it('forgets the band of a selection that is over', async () => {
     let of = 'first';
     const band = (ids: number[]) => ({ ids, detail: `${of} words`, button: 'Send', way: { kind: 'next' }, other: 'Other', choices: [], to_task: null });
