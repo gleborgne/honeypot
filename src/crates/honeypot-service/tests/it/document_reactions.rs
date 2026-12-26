@@ -149,19 +149,31 @@ async fn a_private_note_never_reaches_an_agent() {
         let (_, text) = lead.tool(tool, arguments).await;
         events.push(text);
     }
-    // The concierge of the task wakes up for a message of the human.
-    let message = json!({ "text": "Where are we?" });
-    let path = format!("/tasks/{}/messages", s.task);
-    s.service.call(Method::POST, &path, Some(message)).await;
-    let concierge = s.puppets.wait("concierge", 0).await;
-    let (_, digest) = concierge
-        .tool("task_digest", json!({ "project": PROJECT, "task": s.task }))
+    // The concierge of the whole app. Asked for: the one of the day only comes after its hour.
+    let asked = Some(json!({}));
+    let digest = s.service.call(Method::POST, "/concierge/digest", asked);
+    digest.await;
+    let task = json!({ "project": PROJECT, "task": s.task });
+    let app = s.puppets.wait("concierge", 0).await;
+    events.push(app.tool("task_digest", task).await.1);
+    app.ok("post_note", json!({ "kind": "digest", "text": "Fine." }))
         .await;
-    events.push(digest);
+    app.end_turn();
     // An agent that starts gets the documents and the points.
     let child = json!({ "profile": "fake-analyst", "task": "Fix it.", "items": ["audit#F1"] });
     let spawned = lead.ok("spawn_agent", child).await;
     let analyst = s.puppets.wait("fake-analyst", 0).await;
+    // Two agents are a team: the concierge of the task reads what the human writes.
+    let path = format!("/tasks/{}/messages", s.task);
+    s.service
+        .post(&path, json!({ "text": "Where are we?" }))
+        .await;
+    let ours = s.puppets.wait("concierge", 1).await;
+    let document = json!({ "name": "audit" });
+    events.push(ours.tool("read_document", document).await.1);
+    events.extend(ours.prompts());
+    ours.ok("reply", json!({ "text": "One index left." })).await;
+    ours.end_turn();
     // An item left `doing` would open another turn.
     let fixed = json!({ "item": "audit#F1", "status": "done", "note": "Index added." });
     analyst.ok("update_item", fixed).await;
