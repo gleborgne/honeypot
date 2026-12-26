@@ -3,7 +3,7 @@
 
 use axum::http::StatusCode;
 use honeypot_client::board::BoardTask;
-use honeypot_client::{Decision, DecisionBody, WhichVersions};
+use honeypot_client::{Decision, DecisionBody, TeamAnswer, WhichVersions};
 use honeypot_core::answered::{AnswerEffects, OutwardAction};
 use honeypot_core::team_view::{TeamProposal, TeamView, VersionAction, VersionsView};
 use honeypot_core::{ExecutionId, RequestId, TaskId, TeamChoice};
@@ -15,6 +15,7 @@ use honeypot_view::team::{
 
 use super::agent_review::already_done;
 use super::logbook::or_nothing;
+use super::waiting_code::WaitingCode;
 use super::{effects, request};
 use crate::caller::Pc;
 use crate::dto::*;
@@ -146,7 +147,8 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TeamPageView> {
         let plan = plan_of(pc, &proposal)?;
         view.plan = plan.as_ref().map(|plan| plan.id.to_string());
         let confirm = confirm_start(pc, plan.as_ref());
-        view.offer = Some(offer_view(&proposal, confirm));
+        let code = code_of(pc, plan.as_ref())?;
+        view.offer = Some(offer_view(&proposal, code.revision(), confirm));
         return Ok(view);
     }
     if let Some(team) = or_nothing(pc.team(id, None))? {
@@ -160,11 +162,24 @@ fn confirm_start(pc: &Pc<'_>, plan: Option<&Decision>) -> Option<Confirm> {
     effects::confirm(&next, "mobile_gateway.confirm.approve")
 }
 
-fn offer_view(proposal: &TeamProposal, confirm: Option<Confirm>) -> TeamOfferView {
+/// The code that waits with the plan: both answers approve it. Nothing without a review.
+fn code_of(pc: &Pc<'_>, plan: Option<&Decision>) -> Answer<WaitingCode> {
+    plan.map_or_else(
+        || Ok(WaitingCode::default()),
+        |plan| WaitingCode::of(pc, plan),
+    )
+}
+
+fn offer_view(
+    proposal: &TeamProposal,
+    seen: Option<String>,
+    confirm: Option<Confirm>,
+) -> TeamOfferView {
     let offer = model::offer(proposal, &Picks::new());
     TeamOfferView {
         document: proposal.document.clone(),
         version: proposal.version,
+        seen,
         lead: format!("{}. {}", offer.title, offer.question),
         parts: (offer.parts.into_iter())
             .map(|part| TeamPartView {
@@ -360,10 +375,23 @@ pub(crate) fn answer(pc: &Pc<'_>, id: &TaskId, body: &AnswerTeamBody) -> Answer<
     if (&proposal.document, proposal.version) != (&body.document, body.version) {
         return Err(changed());
     }
-    if !body.confirmed && confirm_start(pc, plan_of(pc, &proposal)?.as_ref()).is_some() {
+    let plan = plan_of(pc, &proposal)?;
+    let code = code_of(pc, plan.as_ref())?;
+    if let Some(why) = code.forbids(AnswerKind::Approve) {
+        return Err(Refusal::conflict(why));
+    }
+    // The service looks once more when it takes the answer.
+    if body.seen != code.revision() {
+        return Err(Refusal::conflict("code_changed"));
+    }
+    if !body.confirmed && confirm_start(pc, plan.as_ref()).is_some() {
         return Err(Refusal::conflict("confirmation_required"));
     }
-    let answer = model::answer(&proposal, &Picks::new(), body.start);
+    let answer = TeamAnswer {
+        seen: body.seen.clone(),
+        device: Some(pc.device.clone()),
+        ..model::answer(&proposal, &Picks::new(), body.start)
+    };
     match pc.answer_team(id, &answer) {
         Ok(_) => Ok(()),
         Err(error) if is_code(&error, "no_team_proposal") => Err(already()),
@@ -411,7 +439,8 @@ pub(crate) fn choose(
     if !body.confirmed && confirm_choice(wanted, &effects).is_some() {
         return Err(Refusal::conflict("confirmation_required"));
     }
-    match pc.choose_for_agent(id, &team.execution, agent, Some(&asked), wanted) {
+    let of = (&team.execution, agent);
+    match pc.choose_for_agent_from(&pc.device, id, of, &asked, wanted) {
         Ok(()) => Ok(()),
         Err(error) if is_code(&error, "agent_not_down") => {
             Err(Refusal::already_answered(already_done()))
@@ -529,7 +558,7 @@ pub(crate) fn settle(
     if !body.confirmed && confirm_settle(pc, request)?.is_some() {
         return Err(Refusal::conflict("confirmation_required"));
     }
-    match pc.settle_versions(id, request, &action) {
+    match pc.settle_versions_from(&pc.device, id, request, &action) {
         Ok(_) => Ok(()),
         Err(error) if is_code(&error, "unknown_versions") => Err(gone(pc, request)),
         Err(error) => Err(request::taken(pc, request, error)),

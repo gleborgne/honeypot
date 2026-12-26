@@ -82,6 +82,32 @@ async fn a_team_waits_for_the_files_changed_by_hand() {
     s.service.shutdown();
 }
 
+/// A phone shows the code that waits with the plan: it answers for that one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_phone_starts_a_team_for_the_code_it_showed() {
+    let env = Env::new();
+    let s = planned(&env).await;
+    let phone = json!({ "id": "d1", "name": "Pixel" });
+    for start in [true, false] {
+        for seen in [Value::Null, json!("before")] {
+            let body = json!({ "start": start, "seen": seen, "device": phone });
+            assert_eq!(refused(&s, "team-proposal", body).await, "code_changed");
+        }
+    }
+    assert_eq!(s.puppets.count("lead"), 1, "nothing started");
+    assert_ne!(offer(&s).await, Value::Null, "nor is it answered");
+
+    let review = format!("/executions/{}/review", s.run);
+    let revision = s.service.get(&review).await["revision"].clone();
+    assert!(revision.is_string(), "{revision}");
+    let body = json!({ "start": true, "seen": revision, "device": phone });
+    let (status, run) = answer(&s, body).await;
+    assert_eq!(status, StatusCode::CREATED, "{run}");
+    // The phone also answered the review of the plan.
+    s.service.wait_for_status(&s.run, "succeeded").await;
+    s.service.shutdown();
+}
+
 /// The review of the plan is answered as from its own screen.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_team_leaves_no_point_of_the_plan_behind() {

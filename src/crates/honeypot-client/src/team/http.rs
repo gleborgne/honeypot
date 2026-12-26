@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::http::{HttpClient, segment};
+use crate::remote::signed;
 
 fn of_task(task: &TaskId, rest: &str) -> String {
     format!("/tasks/{}/{rest}", segment(task.as_str()))
@@ -103,6 +104,21 @@ impl TeamClient for HttpClient {
         Ok(())
     }
 
+    fn choose_for_agent_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        (execution, agent): (&ExecutionId, &str),
+        request: &RequestId,
+        choice: TeamChoice,
+    ) -> ClientResult<()> {
+        let path = of_task(task, &format!("team/{}", segment(agent)));
+        let mut body = signed(about(execution, Some(request)), device);
+        body["action"] = json!(choice);
+        self.send(Method::POST, &path, Some(&body))?;
+        Ok(())
+    }
+
     fn restart_supervisor(
         &self,
         task: &TaskId,
@@ -126,6 +142,18 @@ impl TeamClient for HttpClient {
         action: &VersionAction,
     ) -> ClientResult<Option<MarkedFile>> {
         let mut body: Value = json!(action);
+        body["request"] = json!(request);
+        read(&self.send(Method::POST, &of_task(task, "team/versions"), Some(&body))?)
+    }
+
+    fn settle_versions_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        request: &RequestId,
+        action: &VersionAction,
+    ) -> ClientResult<Option<MarkedFile>> {
+        let mut body = signed(json!(action), device);
         body["request"] = json!(request);
         read(&self.send(Method::POST, &of_task(task, "team/versions"), Some(&body))?)
     }

@@ -124,8 +124,8 @@ pub fn close(shell: &mut Shell) -> bool {
     kept.reason.take().is_some()
 }
 
-fn gate(shell: &Shell, task: &BoardTask) -> Option<RequestId> {
-    model::gate(task, shell.store.inbox.iter()).cloned()
+fn gate(shell: &Shell, task: &BoardTask, offer: Option<&ReviewOffer>) -> Option<RequestId> {
+    model::gate_reviewed(task, &shell.store.inbox, offer).cloned()
 }
 
 /// What a review would read, and by whom. Through the cache: it never waits. `None`: not known
@@ -145,7 +145,7 @@ pub fn pane(shell: &Shell, task: &BoardTask) -> Option<ReviewPane> {
     let offer = offer(shell, &task.id);
     model::review_pane(
         task,
-        gate(shell, task).as_ref(),
+        gate(shell, task, offer.as_ref()).as_ref(),
         offer.as_ref().map(|offer| &offer.files),
         shell
             .agent_review

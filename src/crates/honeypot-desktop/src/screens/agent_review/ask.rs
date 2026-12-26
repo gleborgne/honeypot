@@ -41,12 +41,12 @@ pub fn head_buttons(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) ->
         .on_click(cx.listener(move |shell, _, _, cx| show_talk(shell, &id, false, cx)));
         all.push(back.into_any_element());
     }
-    let gate = gate(shell, task);
+    let offer = offer(shell, &task.id);
+    let gate = gate(shell, task, offer.as_ref());
     if model::standing(task, gate.as_ref()) == Some(Standing::Running) {
         let stop = cut_notice::still("review-stop-cut", stop(shell, task, cx), cut);
         all.push(stop.into_any_element());
     }
-    let offer = offer(shell, &task.id);
     if let Some(ask) = model::ask_button(task, offer.as_ref(), gate.as_ref()) {
         let (busy, failed) = state_of(shell, &task.id, Act::Start);
         let open = matches!(shell.open_menu, Some(Menu::AskReview { .. }));

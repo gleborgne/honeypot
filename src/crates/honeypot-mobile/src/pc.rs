@@ -178,8 +178,8 @@ writes! {
     ) -> ();
     fn save_review_draft(task: &TaskId, draft: &ReviewDraft) -> DraftSaved;
     fn cancel_execution(execution: &ExecutionId) -> ();
-    fn choose_for_agent(
-        task: &TaskId, execution: &ExecutionId, agent: &str, request: Option<&RequestId>,
+    fn choose_for_agent_from(
+        device: &DeviceRef, task: &TaskId, of: (&ExecutionId, &str), request: &RequestId,
         choice: TeamChoice
     ) -> ();
     fn control(execution: &ExecutionId, action: ControlAction) -> ();
@@ -213,8 +213,7 @@ writes! {
     fn send_chat(chat: &ChatId, message: OutgoingMessage) -> MessageDelivery;
     fn send_points(task: &TaskId, ids: &[u64], to: Option<&AgentRef>) -> PointsRoute;
     fn set_task_description(project: &ProjectId, task: &TaskId, description: &str) -> ();
-    fn settle_versions(
-        task: &TaskId, request: &RequestId, action: &VersionAction
+    fn settle_versions_from(device: &DeviceRef, task: &TaskId, request: &RequestId, action: &VersionAction
     ) -> Option<MarkedFile>;
     fn share_private_point(task: &TaskId, id: &str, review: bool) -> PointView;
     fn start_agent_review(
@@ -366,12 +365,7 @@ mod tests {
             quote: "q".into(),
             text: None,
         };
-        let no_team = TeamAnswer {
-            start: false,
-            parts: Vec::new(),
-            document: None,
-            version: None,
-        };
+        let no_team = TeamAnswer::default();
         let allow = || honeypot_client::Answer::Retry.into();
         let refused = [
             pc.add_task(new_task()).err(),
@@ -426,9 +420,15 @@ mod tests {
             pc.share_private_point(&task, "private-1", false).err(),
             pc.take_back_point(&task, 1).err(),
             pc.answer_team(&task, &no_team).err(),
-            pc.choose_for_agent(&task, &execution, "a", None, TeamChoice::Restart)
-                .err(),
-            pc.settle_versions(&task, &request, &VersionAction::Left)
+            pc.choose_for_agent_from(
+                &pc.device,
+                &task,
+                (&execution, "a"),
+                &request,
+                TeamChoice::Restart,
+            )
+            .err(),
+            pc.settle_versions_from(&pc.device, &task, &request, &VersionAction::Left)
                 .err(),
             pc.start_agent_review(&task, None, ReviewScope::All).err(),
             pc.stop_agent_review(&task, &execution).err(),

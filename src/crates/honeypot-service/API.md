@@ -242,7 +242,7 @@ is `null` or absent.
 | Method | Path | Answer |
 |---|---|---|
 | GET | `/tasks/{t}/team-proposal` | the team HoneyPot offers for the plan, or `null` |
-| POST | `/tasks/{t}/team-proposal` | `{start: true, parts?: [{id, model}], document?, version?, device?}` or `{start: false, document?, version?, device?}` -> 201 `{execution}`. When it also approves the run that wrote the plan, 409 `open_points` `{open_points}` and 409 `hand_edits` as at its own review: nothing starts |
+| POST | `/tasks/{t}/team-proposal` | `{start: true, parts?: [{id, model}], document?, version?, seen?, device?}` or `{start: false, document?, version?, seen?, device?}` -> 201 `{execution}`. When it also approves the run that wrote the plan, 409 `open_points` `{open_points}` and 409 `hand_edits` as at its own review: nothing starts. `seen`: the `revision` of that review; with a `device`, 409 `code_changed` when it is missing or is no longer that of now |
 | GET | `/tasks/{t}/team?execution=` | the agents of a run; without `execution`, the last run with several agents; `null` when there is none |
 | POST | `/tasks/{t}/team/{agent}` | `{action: restart\|let_supervisor\|without_it, execution?, request?, device?}` -> 204. `supervisor` stands for the agent that leads |
 | POST | `/tasks/{t}/team/supervisor/restart` | `{execution?, request?, device?}` -> 204 |

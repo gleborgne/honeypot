@@ -52,6 +52,8 @@ pub struct TeamOfferView {
     pub document: String,
     /// The version of that plan, sent back too.
     pub version: u32,
+    /// The code that waits with the plan, sent back too. `None`: nothing waits with it.
+    pub seen: Option<String>,
     /// "3 parts of the plan can move at the same time. Start 3 agents? …"
     pub lead: String,
     pub parts: Vec<TeamPartView>,
@@ -259,6 +261,9 @@ pub struct AnswerTeamBody {
     pub document: String,
     /// [`TeamOfferView::version`], in the same way.
     pub version: u32,
+    /// [`TeamOfferView::seen`]: 409 `code_changed` when it is no longer the code of the PC.
+    #[serde(default)]
+    pub seen: Option<String>,
     /// `false`: a single agent.
     pub start: bool,
     #[serde(default)]

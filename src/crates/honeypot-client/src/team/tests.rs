@@ -59,6 +59,7 @@ fn an_answer_holds_only_what_was_changed() {
         }],
         document: Some("plan-b".into()),
         version: Some(3),
+        ..TeamAnswer::default()
     };
     assert_eq!(client.answer_team(&task(), &answer).unwrap(), "r2".into());
     let asked = server.join().unwrap();
@@ -66,6 +67,48 @@ fn an_answer_holds_only_what_was_changed() {
     let body =
         r#"{"document":"plan-b","parts":[{"id":"4","model":"haiku"}],"start":true,"version":3}"#;
     assert!(asked.ends_with(body), "{asked}");
+}
+
+#[test]
+fn what_a_phone_decides_says_which_phone() {
+    let device = DeviceRef {
+        id: "d1".into(),
+        name: "Pixel".into(),
+    };
+    let (run, request) = (ExecutionId::from("r1"), RequestId::from("q1"));
+    let signed = |asked: String| {
+        let body = asked[asked.find('{').expect("a body")..].to_owned();
+        assert!(
+            body.contains(r#""device":{"id":"d1","name":"Pixel"}"#),
+            "{body}"
+        );
+        assert!(!body.contains("null"), "{body}");
+        body
+    };
+    let (client, server) = serve("201 Created", r#"{"execution":"r2"}"#);
+    let answer = TeamAnswer {
+        seen: Some("rev-1".into()),
+        device: Some(device.clone()),
+        ..TeamAnswer::default()
+    };
+    client.answer_team(&task(), &answer).unwrap();
+    let body = signed(server.join().unwrap());
+    assert!(body.contains(r#""seen":"rev-1""#), "{body}");
+
+    let (client, server) = serve("204 No Content", "");
+    let of = (&run, "dev-2");
+    client
+        .choose_for_agent_from(&device, &task(), of, &request, TeamChoice::Restart)
+        .unwrap();
+    let body = signed(server.join().unwrap());
+    assert!(body.contains(r#""request":"q1""#), "{body}");
+
+    let (client, server) = serve("200 OK", "null");
+    client
+        .settle_versions_from(&device, &task(), &request, &VersionAction::Left)
+        .unwrap();
+    let body = signed(server.join().unwrap());
+    assert!(body.contains(r#""request":"q1""#), "{body}");
 }
 
 #[test]

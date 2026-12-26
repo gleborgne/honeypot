@@ -58,9 +58,15 @@ async fn a_team_is_started_once_for_the_plan_shown() {
 
     let version = offer["version"].as_u64().expect("a version");
     let name = offer["document"].clone();
+    let seen = offer["seen"].clone();
+    assert!(
+        seen.is_string(),
+        "the code that waits with the plan: {page}"
+    );
     let body = |key: &str, version: u64| {
         json!({
-            "key": key, "document": name, "version": version, "start": true, "confirmed": true,
+            "key": key, "document": name, "version": version, "seen": seen,
+            "start": true, "confirmed": true,
         })
     };
     let other = site.write(TEAM, &pass, body("a", version + 1)).await;
@@ -70,8 +76,16 @@ async fn a_team_is_started_once_for_the_plan_shown() {
     other["document"] = json!("other-plan");
     let other = site.write(TEAM, &pass, other).await;
     assert_eq!(other.refusal(), refused(409, "state_changed"));
+    // The code moved since the phone showed it, or an older page says nothing of it.
+    for (key, old) in [("e", json!("before")), ("f", Value::Null)] {
+        let mut other = body(key, version);
+        other["seen"] = old;
+        let other = site.write(TEAM, &pass, other).await;
+        assert_eq!(other.refusal(), refused(409, "code_changed"));
+    }
     if offer["confirm"].is_object() {
-        let unasked = json!({ "key": "b", "document": name, "version": version, "start": true });
+        let mut unasked = body("b", version);
+        unasked["confirmed"] = json!(false);
         let reply = site.write(TEAM, &pass, unasked).await;
         assert_eq!(reply.refusal(), refused(409, "confirmation_required"));
     }

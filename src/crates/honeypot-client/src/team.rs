@@ -4,6 +4,7 @@
 //! What the screens show is worked out by `honeypot_core::team_view`, as the service sends it.
 //! The demo is in `mock/team.rs`. Routes: `honeypot-service/API.md`, "Team".
 
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::team_view::{MarkedFile, TeamProposal, TeamView, VersionAction, VersionsView};
 use honeypot_core::{ExecutionId, RequestId, TaskId, TeamChoice};
 use serde::Serialize;
@@ -33,6 +34,13 @@ pub struct TeamAnswer {
     /// [`TeamProposal::version`]: refused (`team_plan_changed`) when the plan changed since.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<u32>,
+    /// The revision of the code that waits with the plan, as it was shown. Refused
+    /// (`code_changed`) when a phone answers for another one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<String>,
+    /// The paired phone it comes from; `None`: this machine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<DeviceRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -107,6 +115,18 @@ pub trait TeamClient {
         let _ = (task, execution, agent, request, choice);
         unknown()
     }
+    /// [`Self::choose_for_agent`], recorded as the choice of `device`.
+    fn choose_for_agent_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        (execution, agent): (&ExecutionId, &str),
+        request: &RequestId,
+        choice: TeamChoice,
+    ) -> ClientResult<()> {
+        let _ = device;
+        self.choose_for_agent(task, execution, agent, Some(request), choice)
+    }
     /// `request`: as in [`TeamClient::choose_for_agent`].
     fn restart_supervisor(
         &self,
@@ -131,5 +151,16 @@ pub trait TeamClient {
     ) -> ClientResult<Option<MarkedFile>> {
         let _ = (task, request, action);
         unknown()
+    }
+    /// [`Self::settle_versions`], recorded as the choice of `device`.
+    fn settle_versions_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        request: &RequestId,
+        action: &VersionAction,
+    ) -> ClientResult<Option<MarkedFile>> {
+        let _ = device;
+        self.settle_versions(task, request, action)
     }
 }

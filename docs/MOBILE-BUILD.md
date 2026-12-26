@@ -78,7 +78,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/review/code/{remark}` | → `RemarkCodeView`, the code a remark is about; `{remark}` is its number, never a path |
 | `GET /api/tasks/{id}/team` | → `TeamPageView`, the offer of a team, or its agents and what they ask |
 | `GET /api/tasks/{id}/team/requests/{which}` | → `TeamPageView`, the team of the run `{which}` comes from: a request, or a shared file |
-| `POST /api/tasks/{id}/team` | `AnswerTeamBody` → `Said`, a team or a single agent, for the plan (`document`) and the version that were shown |
+| `POST /api/tasks/{id}/team` | `AnswerTeamBody` → `Said`, a team or a single agent, for the plan (`document`), its version and the code (`seen`) that were shown; 409 `code_changed` when the code moved since |
 | `POST /api/tasks/{id}/team/agents/{agent}` | `ChooseForAgentBody` → `Said`, what to do of an agent that failed |
 | `GET /api/tasks/{id}/versions/{which}` | → `VersionsPageView`, two versions of a file. `{which}`: the request that asks to choose, or `shared-<n>-<run>`, the nth file of `TeamDetailView.shared`, read only |
 | `POST /api/tasks/{id}/versions/{which}` | `SettleVersionsBody` (`left`, `right` or `say`) → `Said` |

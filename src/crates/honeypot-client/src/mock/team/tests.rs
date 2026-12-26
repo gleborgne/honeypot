@@ -54,6 +54,7 @@ fn a_team_starts_with_the_models_that_were_picked() {
             id: "1".into(),
             model: "opus".into(),
         }],
+        ..TeamAnswer::default()
     };
     // Another plan that is at its first version too.
     let mut other = answer.clone();

@@ -123,8 +123,15 @@ pub(in crate::api) fn with_accepted<T>(
 }
 
 /// What a plain approval of the review that waits in `run` would be refused for: points still
-/// open, or files changed by hand that nobody saw. Reads Git.
-pub(in crate::api) fn check_plain(core: &Core, task: &TaskId, run: &ExecutionId) -> ApiResult<()> {
+/// open, or files changed by hand that nobody saw. A phone answers for the code it showed
+/// (`seen`) and no other. Reads Git.
+pub(in crate::api) fn check_plain(
+    core: &Core,
+    task: &TaskId,
+    run: &ExecutionId,
+    seen: Option<&str>,
+    from_device: bool,
+) -> ApiResult<()> {
     let board = core.board();
     let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
     if let Some(state) = core.engine.state(run) {
@@ -134,10 +141,14 @@ pub(in crate::api) fn check_plain(core: &Core, task: &TaskId, run: &ExecutionId)
         }
     }
     let gate = core.engine.gate_edits(run)?;
-    match gate.is_some_and(|gate| !gate.edits.repos.is_empty()) {
-        true => Err(EngineError::HandEdits.into()),
-        false => Ok(()),
+    if (gate.as_ref()).is_some_and(|gate| !gate.edits.repos.is_empty()) {
+        return Err(EngineError::HandEdits.into());
     }
+    let now = gate.as_ref().map(|gate| gate.edits.revision.as_str());
+    if from_device && (now.is_none() || now != seen) {
+        return Err(EngineError::CodeChanged.into());
+    }
+    Ok(())
 }
 
 fn still_open(left: Vec<u64>) -> ApiError {

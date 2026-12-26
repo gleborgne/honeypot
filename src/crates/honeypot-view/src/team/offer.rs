@@ -201,5 +201,6 @@ pub fn answer(proposal: &TeamProposal, picks: &Picks, start: bool) -> TeamAnswer
         parts: changed.collect(),
         document: Some(proposal.document.clone()),
         version: Some(proposal.version),
+        ..TeamAnswer::default()
     }
 }

@@ -199,6 +199,9 @@ pub struct AnswerBody {
     document: Option<String>,
     #[serde(default)]
     version: Option<u32>,
+    /// `revision` of the review of the plan they had before them. A phone always sends it.
+    #[serde(default)]
+    seen: Option<String>,
     #[serde(default)]
     device: Option<DeviceRef>,
 }
@@ -236,6 +239,7 @@ async fn begin(core: &Arc<Core>, task: TaskId, body: AnswerBody) -> ApiResult<Ex
         parts,
         document,
         version,
+        seen,
         device,
     } = body;
     let (offer, review) = {
@@ -261,18 +265,21 @@ async fn begin(core: &Arc<Core>, task: TaskId, body: AnswerBody) -> ApiResult<Ex
         version: offer.version,
         team: start.then_some((models.supervisor, picks)),
     };
+    // Its review is approved, now or once the team works: what would refuse it is said before.
+    if let Some(gate) = (offer.planning.as_ref()).filter(|gate| gate.last || !start) {
+        let (core, task, run) = (Arc::clone(core), task.clone(), gate.run.clone());
+        let (seen, from_device) = (seen.clone(), device.is_some());
+        tokio::task::spawn_blocking(move || {
+            decision::check_plain(&core, &task, &run, seen.as_deref(), from_device)
+        })
+        .await
+        .map_err(ApiError::internal)??;
+    }
     // The recipe of the plan goes on: its next step carries the plan out.
     if let Some(gate) = offer.planning.as_ref().filter(|gate| !start && !gate.last) {
-        settle(core, gate, true, device).await?;
+        settle(core, gate, true, seen, device).await?;
         answer.note(core, &task);
         return Ok(gate.run.clone());
-    }
-    // Its review is answered once the team works: what would refuse it is said before.
-    if let Some(gate) = offer.planning.as_ref().filter(|gate| gate.last) {
-        let (core, task, run) = (Arc::clone(core), task.clone(), gate.run.clone());
-        tokio::task::spawn_blocking(move || decision::check_plain(&core, &task, &run))
-            .await
-            .map_err(ApiError::internal)??;
     }
     let recipe = format!("agent:{}", offer.agent.name);
     let mut run = StartBody::new(recipe, None, None, None, Vec::new(), Vec::new(), review);
@@ -280,7 +287,7 @@ async fn begin(core: &Arc<Core>, task: TaskId, body: AnswerBody) -> ApiResult<Ex
     let (execution, ..) = launch(Arc::clone(core), offer.project, task.clone(), run).await?;
     if let Some(gate) = &offer.planning {
         // The team works already: what waits for the human beside it only confuses them.
-        if let Err(e) = settle(core, gate, gate.last, device).await {
+        if let Err(e) = settle(core, gate, gate.last, seen, device).await {
             tracing::warn!(task = %task, error = %e.message, "cannot end the run that wrote the plan");
         }
     }
@@ -293,6 +300,7 @@ async fn settle(
     core: &Arc<Core>,
     gate: &Planning,
     approve: bool,
+    seen: Option<String>,
     device: Option<DeviceRef>,
 ) -> ApiResult<()> {
     if !approve {
@@ -302,7 +310,7 @@ async fn settle(
     let (run, request) = (gate.run.clone(), gate.request.clone());
     let approved = tokio::task::spawn_blocking(move || {
         let approve = HumanAnswer::Approve { comment: None };
-        decision::answer(&core, &run, &request, approve, Words::default(), device)
+        decision::answer(&core, &run, &request, approve, Words::about(seen), device)
     });
     approved.await.map_err(ApiError::internal)??;
     Ok(())

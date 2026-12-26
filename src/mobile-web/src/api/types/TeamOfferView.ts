@@ -12,6 +12,10 @@ document: string,
  */
 version: number, 
 /**
+ * The code that waits with the plan, sent back too. `None`: nothing waits with it.
+ */
+seen: string | null, 
+/**
  * "3 parts of the plan can move at the same time. Start 3 agents? …"
  */
 lead: string, parts: Array<TeamPartView>, 

@@ -11,7 +11,7 @@ use jiff::Timestamp;
 
 use super::*;
 use crate::mock::board::glance::{Facts, action, fact, plan};
-use crate::{Decision, DecisionBody};
+use crate::{Decision, DecisionBody, ReviewCode};
 
 /// The review of the plan the team is offered for.
 pub(super) const PLAN_GATE: &str = "req-plan-equipe";
@@ -92,6 +92,19 @@ impl Demo {
                 }
             });
         plans.next().into_iter().collect()
+    }
+}
+
+impl State {
+    /// The code that waits with the plan: nobody touched it since.
+    pub(in crate::mock) fn plan_code(&self, execution: &ExecutionId) -> Option<ReviewCode> {
+        let gate = RequestId::from(PLAN_GATE);
+        let waits = |d: &Decision| d.id == gate && &d.execution == execution;
+        self.decisions.iter().any(waits).then(|| ReviewCode {
+            request: Some(gate.clone()),
+            revision: Some("planned".into()),
+            ..ReviewCode::default()
+        })
     }
 }
 

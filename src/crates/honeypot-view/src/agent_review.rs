@@ -6,9 +6,9 @@
 //! always called by its role: [`reviewer`].
 
 use honeypot_client::board::BoardTask;
-use honeypot_client::{Decision, DecisionBody};
+use honeypot_client::{Decision, DecisionBody, ReviewOffer};
 use honeypot_core::agent_review::{AgentReview, AgentReviewState};
-use honeypot_core::{ExecutionStatus, RequestId};
+use honeypot_core::{ExecutionId, ExecutionStatus, RequestId};
 use honeypot_i18n::{tr, trf};
 use jiff::Timestamp;
 
@@ -61,6 +61,25 @@ pub fn gate<'a>(
         d.task == task.id && matches!(d.body, DecisionBody::DiffReview { .. }) && !d.agent_at_work
     };
     inbox.find(waits).map(|decision| &decision.id)
+}
+
+/// The reading by the human that goes with the review of the agent: the gate of the run it read.
+/// When that run no longer waits, or nothing was read yet, the one of the run the service would
+/// read.
+pub fn gate_reviewed<'a>(
+    task: &BoardTask,
+    inbox: &'a [Decision],
+    offer: Option<&ReviewOffer>,
+) -> Option<&'a RequestId> {
+    let review = task.agent_review.as_deref();
+    let of_run = |run: &ExecutionId| {
+        let gates = || inbox.iter().filter(|d| &d.execution == run);
+        let same = |d: &&Decision| review.and_then(|r| r.request.as_ref()) == Some(&d.id);
+        gate(task, gates().filter(same)).or_else(|| gate(task, gates()))
+    };
+    (review.and_then(|review| of_run(&review.reviewed)))
+        .or_else(|| of_run(offer?.reviewed.as_ref()?))
+        .or_else(|| gate(task, inbox.iter()))
 }
 
 /// The review read the work that waits now, not the one before a correction.

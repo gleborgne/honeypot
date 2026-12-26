@@ -145,6 +145,9 @@ impl Demo {
 impl ReviewClient for MockClient {
     fn review_code(&self, execution: &ExecutionId) -> ClientResult<ReviewCode> {
         let mut state = self.lock();
+        if let Some(code) = state.plan_code(execution) {
+            return Ok(code);
+        }
         let demo = state.review.as_mut();
         let demo = demo.filter(|_| execution == &exec_id(TASK));
         Ok(demo.map(Demo::code).unwrap_or_default())

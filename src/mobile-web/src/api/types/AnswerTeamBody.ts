@@ -14,6 +14,10 @@ document: string,
  */
 version: number, 
 /**
+ * [`TeamOfferView::seen`]: 409 `code_changed` when it is no longer the code of the PC.
+ */
+seen: string | null, 
+/**
  * `false`: a single agent.
  */
 start: boolean, confirmed: boolean, };

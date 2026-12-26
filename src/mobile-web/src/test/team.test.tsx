@@ -22,6 +22,7 @@ const offered: TeamPageView = {
   offer: {
     document: 'plan-b',
     version: 3,
+    seen: 'rev-1',
     lead: '2 parts can go on together.',
     parts: [{ name: 'Screen', model: 'Sonnet', work: 'The list', detail: 'Step 1' }],
     apart: 'No file in common.',
@@ -87,7 +88,7 @@ describe('the offer of a team', () => {
     fireEvent.click(start);
     fireEvent.click(start);
     await screen.findByText('2 agents start');
-    expect(posts(sent).map((call) => call.body)).toEqual([expect.objectContaining({ document: 'plan-b', version: 3, start: true, confirmed: false })]);
+    expect(posts(sent).map((call) => call.body)).toEqual([expect.objectContaining({ document: 'plan-b', version: 3, seen: 'rev-1', start: true, confirmed: false })]);
     expect(screen.getByRole('link', { name: 'Open the plan' }).getAttribute('href')).toBe('#/requests/req-plan');
   });
 

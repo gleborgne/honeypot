@@ -76,6 +76,18 @@ impl TeamClient for CachedClient {
         self.wrote(inner.choose_for_agent(task, execution, agent, request, choice))
     }
 
+    fn choose_for_agent_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        of: (&ExecutionId, &str),
+        request: &RequestId,
+        choice: TeamChoice,
+    ) -> ClientResult<()> {
+        let inner = self.inner();
+        self.wrote(inner.choose_for_agent_from(device, task, of, request, choice))
+    }
+
     fn restart_supervisor(
         &self,
         task: &TaskId,
@@ -96,5 +108,16 @@ impl TeamClient for CachedClient {
         action: &VersionAction,
     ) -> ClientResult<Option<MarkedFile>> {
         self.wrote(self.inner().settle_versions(task, request, action))
+    }
+
+    fn settle_versions_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        request: &RequestId,
+        action: &VersionAction,
+    ) -> ClientResult<Option<MarkedFile>> {
+        let inner = self.inner();
+        self.wrote(inner.settle_versions_from(device, task, request, action))
     }
 }

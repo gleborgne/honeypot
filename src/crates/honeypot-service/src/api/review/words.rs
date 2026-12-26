@@ -34,6 +34,14 @@ pub struct Words {
 }
 
 impl Words {
+    /// An answer without a word, about this code.
+    pub(in crate::api) fn about(seen: Option<String>) -> Self {
+        Self {
+            seen,
+            ..Self::default()
+        }
+    }
+
     /// For something else than a review.
     pub(in crate::api) fn plain(self) -> ReviewWords {
         self.into_review(Vec::new(), None)

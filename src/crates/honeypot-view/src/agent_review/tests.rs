@@ -16,6 +16,7 @@ use crate::board::{Group, Row, Scene, phone as board_phone, sentence, task_head}
 use crate::thread::{AgentState, add_reviewer, agent_groups};
 
 mod gestures;
+mod its_gate;
 mod no_gate;
 mod phone;
 mod refusing;

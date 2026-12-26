@@ -7,7 +7,7 @@ use honeypot_client::{ClientError, Decision, DiffData, DiffFile, RemarkAction, R
 use honeypot_core::agent_review::{AgentReview, RemarkPlace, RemarkSeverity, ReviewScope};
 use honeypot_core::answered::OutwardAction;
 use honeypot_core::roles::RoleModel;
-use honeypot_core::{ExecutionId, ProjectId, RequestId, TaskId};
+use honeypot_core::{ProjectId, RequestId, TaskId};
 use honeypot_i18n::tr;
 use honeypot_view::agent_review::{
     self as model, Ask, AskForm, Opinion, RemarkRow, RemarkTarget, ReviewPane, Ticks,
@@ -92,22 +92,13 @@ pub(super) fn already_done() -> String {
     tr("mobile_gateway.answered.already")
 }
 
-/// The review by the human that goes with the one of the agent: the gate of the run it read. When
-/// that run no longer waits, or nothing was read yet, the one of the run the service would read.
+/// The review by the human that goes with the one of the agent.
 fn gate_of<'a>(
     task: &BoardTask,
     inbox: &'a [Decision],
     offer: Option<&ReviewOffer>,
 ) -> Option<&'a Decision> {
-    let review = task.agent_review.as_deref();
-    let of_run = |run: &ExecutionId| {
-        let gates = || inbox.iter().filter(|d| &d.execution == run);
-        let same = |d: &&Decision| review.and_then(|r| r.request.as_ref()) == Some(&d.id);
-        model::gate(task, gates().filter(same)).or_else(|| model::gate(task, gates()))
-    };
-    let id = (review.and_then(|review| of_run(&review.reviewed)))
-        .or_else(|| of_run(offer?.reviewed.as_ref()?))
-        .or_else(|| model::gate(task, inbox.iter()))?;
+    let id = model::gate_reviewed(task, inbox, offer)?;
     inbox.iter().find(|decision| &decision.id == id)
 }
 
