@@ -20,6 +20,8 @@ use honeypot_client::board::{BoardClient, NewTask, TaskChange};
 use honeypot_client::http::{HttpClient, ServiceAddress};
 use honeypot_client::*;
 
+#[path = "service/plan_gate.rs"]
+mod plan_gate;
 #[path = "service/points.rs"]
 mod points;
 
@@ -111,8 +113,13 @@ struct Running {
 
 impl Running {
     fn start(root: &Path, layout: DataLayout) -> Self {
+        Self::playing(FAKE_SCRIPT, root, layout)
+    }
+
+    /// Its agents do what `script` says.
+    fn playing(script: &str, root: &Path, layout: DataLayout) -> Self {
         let mut registry = HarnessRegistry::new();
-        let script = FakeScript::from_yaml(FAKE_SCRIPT).unwrap();
+        let script = FakeScript::from_yaml(script).unwrap();
         registry.register_bridged(HarnessKind::Fake, Arc::new(FakeHarness::new(script)));
         let mut config = ServiceConfig::new(layout, root);
         config.addr = SocketAddr::from(([127, 0, 0, 1], 0));

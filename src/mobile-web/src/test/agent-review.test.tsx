@@ -12,7 +12,7 @@ import { forgetTicks } from '../state/remark-ticks';
 import { refresh } from '../state/resource';
 import { parseRoute } from '../state/router';
 import { draw, gateway, type Route } from './gateway';
-import { newTaskChoices, task } from './samples';
+import { newTaskChoices, permissionCard, task } from './samples';
 
 const REVIEW = '/api/tasks/t1/review';
 
@@ -172,14 +172,22 @@ describe('on the page of the task', () => {
   });
 
   it('a failed one starts again as it was', async () => {
-    const sent = shows({ ...entry, failed: 'The review failed.', ask: { label: 'Start again', again: 'last_batch', problem: null } }, { [`POST ${REVIEW}`]: { text: 'Started' } });
+    const sent = shows({ ...entry, failed: 'The review failed.', ask: { label: 'Start again', again: 'last_batch', model: 'claude|sonnet|', problem: null } }, { [`POST ${REVIEW}`]: { text: 'Started' } });
     fireEvent.click(await button('Start again'));
     await screen.findByText('Started');
-    expect(posts(sent).find((call) => call.path === REVIEW)?.body).toMatchObject({ model: null, scope: 'last_batch' });
+    expect(posts(sent).find((call) => call.path === REVIEW)?.body).toMatchObject({ model: 'claude|sonnet|', scope: 'last_batch' });
+  });
+
+  it('a failed one whose agent is gone leads to the form, beside the review of the human too', async () => {
+    const card = { ...permissionCard, kind: 'review' as const, quick: false };
+    const agent_review: ReviewEntryView = { ...entry, failed: 'The review failed.', ask: { label: 'Start again', again: null, model: null, problem: null } };
+    open('#/tasks/t1', { 'GET /api/tasks/t1': { ...task, agent_review, ask: { card, title: 'Your turn', detail: '', mood: 'yours', sentence: 'Read it', options: [] } } });
+    const links = await screen.findAllByRole('link', { name: 'Start again' });
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['#/tasks/t1/review/ask']);
   });
 
   it('asking for one leads to its form; not possible, it says why', async () => {
-    shows({ ...entry, ask: { label: 'Ask for a review', again: null, problem: null } });
+    shows({ ...entry, ask: { label: 'Ask for a review', again: null, model: null, problem: null } });
     expect((await screen.findByRole('link', { name: 'Ask for a review' })).getAttribute('href')).toBe('#/tasks/t1/review/ask');
   });
 });

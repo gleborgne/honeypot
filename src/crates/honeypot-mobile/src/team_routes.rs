@@ -17,6 +17,7 @@ use crate::views::team;
 pub(crate) fn routes() -> Router<Phone> {
     Router::new()
         .route("/api/tasks/{id}/team", get(view).post(answer))
+        .route("/api/tasks/{id}/team/requests/{which}", get(view_of))
         .route("/api/tasks/{id}/team/agents/{agent}", post(choose))
         .route(
             "/api/tasks/{id}/versions/{which}",
@@ -26,7 +27,14 @@ pub(crate) fn routes() -> Router<Phone> {
 
 async fn view(caller: Caller, Names([id]): Names<1>) -> Answer<Json<TeamPageView>> {
     let id = id.as_str().into();
-    caller.ask(move |pc| team::view(pc, &id)).await.map(Json)
+    let view = caller.ask(move |pc| team::view(pc, &id));
+    view.await.map(Json)
+}
+
+async fn view_of(caller: Caller, Names([id, which]): Names<2>) -> Answer<Json<TeamPageView>> {
+    let id = id.as_str().into();
+    let view = caller.ask(move |pc| team::view_of(pc, &id, &which));
+    view.await.map(Json)
 }
 
 async fn versions(caller: Caller, Names([id, which]): Names<2>) -> Answer<Json<VersionsPageView>> {

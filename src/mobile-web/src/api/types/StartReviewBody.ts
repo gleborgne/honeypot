@@ -10,7 +10,8 @@ export type StartReviewBody = {
  */
 key: string, 
 /**
- * [`ReviewModelView::id`]; `None`: the model of the role. One that is no longer offered: 409
+ * [`ReviewModelView::id`]; `None`: the model of the role, or the one
+ * of the review that starts again. One that is no longer offered: 409
  * `state_changed`.
  */
 model: string | null, scope: ReviewScopeView, };

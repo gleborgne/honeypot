@@ -3,7 +3,6 @@
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
-use honeypot_core::RequestId;
 
 use super::ask_card::{frame, one_line, small};
 use super::home_state::{self, Key};
@@ -11,10 +10,7 @@ use super::{ask_card, circles_card, document_page, reload, talk};
 use crate::app::{CloseDialog, Shell};
 use crate::screens::decisions::alerts_card;
 use crate::screens::{account_choice, cut_notice};
-use honeypot_client::board::DocumentDetail;
 use honeypot_client::results::QuestionReply;
-use honeypot_client::{Answer, ClientError, ClientResult, ServiceClient};
-use honeypot_core::TaskId;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -296,7 +292,7 @@ fn reply_field(shell: &Shell, card: &QuestionCard, cx: &mut Context<Shell>) -> O
     )
 }
 
-/// Answers the document and, when the same question waits in the conversation, that one too.
+/// One answer: when the agent asks the same in the conversation, the service gives it there too.
 fn answer(
     shell: &mut Shell,
     card: &QuestionCard,
@@ -304,11 +300,6 @@ fn answer(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let words = match &reply {
-        QuestionReply::Option(id) => card.words_of(id).map(str::to_owned),
-        QuestionReply::Text(text) => Some(text.clone()),
-    };
-    let also = card.request.clone().zip(words);
     let (document, id) = place(card);
     let mark = card.mark.clone();
     let done = place(card);
@@ -319,7 +310,7 @@ fn answer(
         cx,
         move |client, task| {
             let asked = (id.as_str(), mark.as_deref());
-            both(client, task, &document, asked, &reply, also)
+            client.answer_question_seen(task, &document, asked, &reply)
         },
         move |shell, task, _, _, _| {
             if let Some(home) = shell.thread.home_of(task) {
@@ -330,25 +321,6 @@ fn answer(
             reload(shell);
         },
     );
-}
-
-fn both(
-    client: &dyn ServiceClient,
-    task: &TaskId,
-    document: &str,
-    asked: (&str, Option<&str>),
-    reply: &QuestionReply,
-    also: Option<(RequestId, String)>,
-) -> ClientResult<DocumentDetail> {
-    let read = client.answer_question_seen(task, document, asked, reply)?;
-    if let Some((request, words)) = also {
-        match client.answer(&request, Answer::Reply(words).into()) {
-            // It no longer waits: the agent already reads the answer of the document.
-            Ok(()) | Err(ClientError::NotFound(_)) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(read)
 }
 
 /// Answered: what was chosen, what becomes of it, and "Change" while nobody read it.

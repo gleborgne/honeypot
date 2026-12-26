@@ -61,12 +61,6 @@ impl QuestionCard {
         self.answered.is_none()
     }
 
-    /// The words to send for a choice, when `request` is answered too.
-    pub fn words_of(&self, choice: &str) -> Option<&str> {
-        let mut choices = self.choices.iter();
-        choices.find(|c| c.id == choice).map(|c| c.label.as_str())
-    }
-
     /// The same question waits in the conversation, where it holds the work or not.
     pub(crate) fn also_asked(mut self, request: RequestId, held: bool) -> Self {
         self.head = RequestHead::of(held);

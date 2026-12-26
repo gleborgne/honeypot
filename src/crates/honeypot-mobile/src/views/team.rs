@@ -6,7 +6,7 @@ use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody, WhichVersions};
 use honeypot_core::answered::{AnswerEffects, OutwardAction};
 use honeypot_core::team_view::{TeamProposal, TeamView, VersionAction, VersionsView};
-use honeypot_core::{RequestId, TaskId, TeamChoice};
+use honeypot_core::{ExecutionId, RequestId, TaskId, TeamChoice};
 use honeypot_i18n::tr;
 use honeypot_view::team::{
     self as model, AgentState, Choice, Comparison, DownCard, Picks, SharedCard, Side, TeamAsk,
@@ -24,13 +24,18 @@ use crate::refusal::{Answer, Refusal, is_code};
 /// The most a phone gets of one version: the service sends up to 400 kB of each.
 const VERSION_LINES: usize = 2_000;
 const LINE_CHARS: usize = 500;
-/// Before the place of a file in the team, where a request has its id.
+/// Before the place of a file in the team and its run (`shared-0-<run>`), where a request has its
+/// id.
 const SHARED: &str = "shared-";
 
 /// Where this request is answered. `None`: on its own page.
-pub(super) fn place(decision: &Decision, task: Option<&BoardTask>) -> Option<TeamPlace> {
-    if matches!(decision.body, DecisionBody::PlanReview { .. }) {
-        return task.and_then(model::offered).map(|_| TeamPlace::Team);
+pub(super) fn place(
+    pc: &Pc<'_>,
+    decision: &Decision,
+    task: Option<&BoardTask>,
+) -> Option<TeamPlace> {
+    if task.is_some_and(|task| offers(pc, task, decision)) {
+        return Some(TeamPlace::Offer);
     }
     Some(match model::team_ask(&decision.body)? {
         TeamAsk::AgentDown { .. } | TeamAsk::SupervisorDown { .. } => TeamPlace::Team,
@@ -41,9 +46,23 @@ pub(super) fn place(decision: &Decision, task: Option<&BoardTask>) -> Option<Tea
 /// The plan of this request waits for a choice between a team and a single agent: it is not
 /// approved on its own.
 pub(super) fn is_offered(pc: &Pc<'_>, decision: &Decision) -> bool {
-    matches!(decision.body, DecisionBody::PlanReview { .. })
-        && (pc.board_task(&decision.task)).is_ok_and(|task| model::offered(&task).is_some())
-        && (pc.team_proposal(&decision.task)).is_ok_and(|proposal| proposal.is_some())
+    is_review(decision)
+        && (pc.board_task(&decision.task)).is_ok_and(|task| offers(pc, &task, decision))
+}
+
+fn is_review(decision: &Decision) -> bool {
+    matches!(
+        decision.body,
+        DecisionBody::DiffReview { .. } | DecisionBody::PlanReview { .. }
+    )
+}
+
+/// The service is asked only for a task that offers a team.
+fn offers(pc: &Pc<'_>, task: &BoardTask, decision: &Decision) -> bool {
+    let is_gate = |offer: &TeamProposal| model::is_plan_gate(offer, &decision.id);
+    is_review(decision)
+        && model::offered(task).is_some()
+        && (pc.team_proposal(&task.id)).is_ok_and(|offer| offer.as_ref().is_some_and(is_gate))
 }
 
 /// The line of the team on the page of its task.
@@ -74,10 +93,10 @@ pub(super) fn entry(pc: &Pc<'_>, task: &BoardTask) -> Answer<Option<TeamEntryVie
     }))
 }
 
-/// The review of the plan that waits on this task.
-fn plan_of(pc: &Pc<'_>, id: &TaskId) -> Answer<Option<Decision>> {
-    let plan = |d: &Decision| &d.task == id && matches!(d.body, DecisionBody::PlanReview { .. });
-    Ok(pc.inbox()?.into_iter().find(plan))
+/// The review of the plan this offer is for, while it waits.
+fn plan_of(pc: &Pc<'_>, offer: &TeamProposal) -> Answer<Option<Decision>> {
+    let is_gate = |d: &Decision| model::is_plan_gate(offer, &d.id);
+    Ok(pc.inbox()?.into_iter().find(is_gate))
 }
 
 /// The worst when the request is not known: the human confirms.
@@ -94,24 +113,41 @@ fn effects_of(pc: &Pc<'_>, decision: Option<&Decision>) -> AnswerEffects {
     )
 }
 
-pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TeamPageView> {
-    let task = pc.board_task(id)?;
-    let mut view = TeamPageView {
-        task: id.to_string(),
+fn no_team(task: &BoardTask) -> TeamPageView {
+    TeamPageView {
+        task: task.id.to_string(),
         title: task.title.clone(),
         plan: None,
         open_plan: tr("ui.team.head.open_plan"),
         offer: None,
         team: None,
+    }
+}
+
+/// The team that asks this, or has these versions: a task may have had another one since.
+pub(crate) fn view_of(pc: &Pc<'_>, id: &TaskId, name: &str) -> Answer<TeamPageView> {
+    let Some(run) = run_of(pc, id, name)? else {
+        return view(pc, id);
     };
-    if model::offered(&task).is_some() {
-        let plan = plan_of(pc, id)?;
+    let team = or_nothing(pc.team(id, Some(&run)))?;
+    Ok(TeamPageView {
+        team: team.map(|team| detail(pc, &team)).transpose()?,
+        ..no_team(&pc.board_task(id)?)
+    })
+}
+
+/// The offer while it waits, else the last team.
+pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TeamPageView> {
+    let task = pc.board_task(id)?;
+    let mut view = no_team(&task);
+    if model::offered(&task).is_some()
+        && let Some(proposal) = or_nothing(pc.team_proposal(id))?
+    {
+        let plan = plan_of(pc, &proposal)?;
         view.plan = plan.as_ref().map(|plan| plan.id.to_string());
-        if let Some(proposal) = or_nothing(pc.team_proposal(id))? {
-            let confirm = confirm_start(pc, plan.as_ref());
-            view.offer = Some(offer_view(&proposal, confirm));
-            return Ok(view);
-        }
+        let confirm = confirm_start(pc, plan.as_ref());
+        view.offer = Some(offer_view(&proposal, confirm));
+        return Ok(view);
     }
     if let Some(team) = or_nothing(pc.team(id, None))? {
         view.team = Some(detail(pc, &team)?);
@@ -272,9 +308,28 @@ fn name_of(team: &TeamView, which: &WhichVersions) -> Option<String> {
                 &s.file.repo == repo && &s.file.path == path
             };
             let at = team.shared.iter().position(same)?;
-            Some(format!("{SHARED}{at}"))
+            Some(format!("{SHARED}{at}-{}", team.execution))
         }
     }
+}
+
+/// The place of a file two agents wrote, and the run of its team.
+fn shared_of(name: &str) -> Option<(usize, ExecutionId)> {
+    let (at, run) = name.strip_prefix(SHARED)?.split_once('-')?;
+    Some((at.parse().ok()?, run.into()))
+}
+
+/// The run a request or two versions are of. `None`: nobody knows it any more.
+fn run_of(pc: &Pc<'_>, id: &TaskId, name: &str) -> Answer<Option<ExecutionId>> {
+    if let Some((_, run)) = shared_of(name) {
+        return Ok(Some(run));
+    }
+    let request: RequestId = name.into();
+    let mut inbox = pc.inbox()?.into_iter();
+    if let Some(waits) = inbox.find(|d| d.id == request && &d.task == id) {
+        return Ok(Some(waits.execution));
+    }
+    or_nothing(pc.answered(&request).map(|answered| answered.execution))
 }
 
 /// `None`: these versions are not of this team.
@@ -283,7 +338,7 @@ fn named(team: &TeamView, name: &str) -> Option<WhichVersions> {
     if let Some(versions) = settled {
         return Some(WhichVersions::Request(versions.request.clone()));
     }
-    let at: usize = name.strip_prefix(SHARED)?.parse().ok()?;
+    let (at, _) = shared_of(name).filter(|(_, run)| run == &team.execution)?;
     let shared = team.shared.get(at).filter(|s| !s.file.same_copy)?;
     Some(WhichVersions::Shared {
         execution: team.execution.clone(),
@@ -304,7 +359,7 @@ pub(crate) fn answer(pc: &Pc<'_>, id: &TaskId, body: &AnswerTeamBody) -> Answer<
     if proposal.version != body.version {
         return Err(changed());
     }
-    if !body.confirmed && confirm_start(pc, plan_of(pc, id)?.as_ref()).is_some() {
+    if !body.confirmed && confirm_start(pc, plan_of(pc, &proposal)?.as_ref()).is_some() {
         return Err(Refusal::conflict("confirmation_required"));
     }
     let answer = model::answer(&proposal, &Picks::new(), body.start);
@@ -320,9 +375,10 @@ fn not_offered() -> Refusal {
     Refusal::new(StatusCode::BAD_REQUEST, "not_a_choice")
 }
 
-/// The last team of the task. 404 when it never had one.
-fn team_of(pc: &Pc<'_>, id: &TaskId) -> Answer<TeamView> {
-    pc.team(id, None)?.ok_or_else(Refusal::not_found)
+/// The team this request or these versions are of. 404 when it is not one of this task.
+fn team_of(pc: &Pc<'_>, id: &TaskId, name: &str) -> Answer<TeamView> {
+    let run = run_of(pc, id, name)?;
+    pc.team(id, run.as_ref())?.ok_or_else(Refusal::not_found)
 }
 
 pub(crate) fn choose(
@@ -331,10 +387,8 @@ pub(crate) fn choose(
     agent: &str,
     body: &ChooseForAgentBody,
 ) -> Answer<()> {
-    let team = team_of(pc, id)?;
-    if team.execution.as_str() != body.run {
-        return Err(Refusal::conflict("state_changed"));
-    }
+    let team = or_nothing(pc.team(id, Some(&body.run.as_str().into())))?
+        .ok_or_else(|| Refusal::conflict("state_changed"))?;
     if !team.agents.iter().any(|member| member.id == agent) {
         return Err(Refusal::not_found());
     }
@@ -366,7 +420,7 @@ pub(crate) fn choose(
 }
 
 pub(crate) fn versions(pc: &Pc<'_>, id: &TaskId, name: &str) -> Answer<VersionsPageView> {
-    let team = team_of(pc, id)?;
+    let team = team_of(pc, id, name)?;
     let which = named(&team, name).ok_or_else(Refusal::not_found)?;
     let versions = pc.versions(id, &which)?;
     let Comparison {
@@ -442,7 +496,7 @@ pub(crate) fn settle(
     name: &str,
     body: &SettleVersionsBody,
 ) -> Answer<()> {
-    let team = team_of(pc, id)?;
+    let team = team_of(pc, id, name)?;
     let of_team = |v: &&honeypot_core::team_view::VersionsToSettle| v.request.as_str() == name;
     let waits = (team.versions.iter().find(of_team)).ok_or_else(Refusal::not_found)?;
     let request = &waits.request;

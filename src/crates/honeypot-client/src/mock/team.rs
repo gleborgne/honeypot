@@ -16,11 +16,12 @@ use honeypot_core::{
 use jiff::Timestamp;
 
 use super::sample::{activity, task};
-use super::{MockClient, State, exec_id, mock_ago};
+use super::{MockClient, State, exec_id, mock_ago, remote};
 use crate::board::TaskAgent;
 use crate::team::{TeamAnswer, TeamClient, WhichVersions};
-use crate::{ClientError, ClientResult, TaskCard};
+use crate::{Answer, ClientError, ClientResult, TaskCard};
 
+mod earlier;
 mod story;
 mod talk;
 
@@ -120,6 +121,8 @@ impl MockTeam {
 pub(super) struct Demo {
     proposal: Option<TeamProposal>,
     view: Option<TeamView>,
+    /// The team of a run before this one, whose requests still wait.
+    earlier: Option<TeamView>,
     /// The file to unite was opened, then found with its marks once.
     opened: bool,
     checked: bool,
@@ -133,6 +136,7 @@ impl Demo {
         Self {
             proposal: (case == MockTeam::Proposal).then(proposal),
             view: team.then(|| view(case)),
+            earlier: None,
             opened: false,
             checked: false,
             turn: 0,
@@ -151,11 +155,11 @@ impl Demo {
         Some(view.agents.iter().map(task_agent).collect())
     }
 
-    fn member(&mut self, agent: &str) -> ClientResult<&mut TeamMember> {
-        let agents = self.view.iter_mut().flat_map(|view| &mut view.agents);
-        let mut found = agents.filter(|m| m.id == agent);
-        found
-            .next()
+    fn member(&mut self, run: &ExecutionId, agent: &str) -> ClientResult<&mut TeamMember> {
+        let agents = self.of_run(run)?.agents.iter_mut();
+        agents
+            .into_iter()
+            .find(|m| m.id == agent)
             .ok_or_else(|| ClientError::NotFound(agent.to_owned()))
     }
 }
@@ -203,6 +207,7 @@ fn proposal() -> TeamProposal {
     TeamProposal {
         document: "plan".into(),
         version: 1,
+        request: Some(story::PLAN_GATE.into()),
         title: "Page des intervenants".into(),
         supervisor: on("opus"),
         parts: vec![
@@ -603,38 +608,46 @@ impl TeamClient for MockClient {
         Ok(exec_id(TASK))
     }
 
-    fn team(&self, task: &TaskId, _: Option<&ExecutionId>) -> ClientResult<Option<TeamView>> {
+    fn team(&self, task: &TaskId, run: Option<&ExecutionId>) -> ClientResult<Option<TeamView>> {
         let mut state = self.lock();
-        Ok(state.team_of(task).ok().and_then(|t| t.view.clone()))
+        let Ok(team) = state.team_of(task) else {
+            return Ok(None);
+        };
+        match run {
+            Some(run) => Ok(Some(team.of_run(run)?.clone())),
+            None => Ok(team.view.clone()),
+        }
     }
 
     fn choose_for_agent(
         &self,
         task: &TaskId,
-        _: &ExecutionId,
+        run: &ExecutionId,
         agent: &str,
         choice: TeamChoice,
     ) -> ClientResult<()> {
         let mut state = self.lock();
         let team = state.team_of(task)?;
-        let member = team.member(agent)?;
+        let member = team.member(run, agent)?;
         let leads = member.leads;
         let down = member.down.as_mut();
         let down = down.filter(|down| down.choices.contains(&choice));
-        choose(
-            down.ok_or_else(|| refused("agent_not_down"))?,
-            choice,
-            Timestamp::now(),
-        );
+        let down = down.ok_or_else(|| refused("agent_not_down"))?;
+        let asked = down.request.clone();
+        choose(down, choice, Timestamp::now());
         if choice == TeamChoice::Restart {
             story::works_again(member);
         }
-        if let Some(view) = &mut team.view {
-            view.without_supervisor |= leads && choice == TeamChoice::WithoutIt;
+        team.of_run(run)?.without_supervisor |= leads && choice == TeamChoice::WithoutIt;
+        let goes_on = !team.is_earlier(run);
+        if let Some(request) = asked {
+            remote::note(&mut state.answers, &request, Some(run), &Answer::Retry);
         }
         state.team_task_is(ExecutionStatus::Running);
         drop(state);
-        self.after_choice(leads, choice);
+        if goes_on {
+            self.after_choice(leads, choice);
+        }
         Ok(())
     }
 
@@ -644,8 +657,7 @@ impl TeamClient for MockClient {
 
     fn versions(&self, task: &TaskId, which: &WhichVersions) -> ClientResult<VersionsView> {
         let mut state = self.lock();
-        let view = state.team_of(task)?.view.as_ref();
-        let view = view.ok_or_else(|| refused("no_team"))?;
+        let view = state.team_of(task)?.that_shows(which)?;
         let asked = match which {
             WhichVersions::Request(id) => {
                 let found = view.versions.iter().find(|v| v.request == *id);
@@ -664,7 +676,7 @@ impl TeamClient for MockClient {
         let open = asked.is_some_and(|v| v.open);
         let alone = asked.is_some_and(|v| v.alone);
         Ok(VersionsView {
-            execution: exec_id(TASK),
+            execution: view.execution.clone(),
             repo: REPO.into(),
             path: FILE.into(),
             request: asked.map(|v| v.request.clone()),
@@ -719,12 +731,14 @@ impl TeamClient for MockClient {
         found.chosen_at = Some(Timestamp::now());
         // Alone, the last file settled ends the work.
         let alone = found.alone;
+        let run = team.view.as_ref().map(|view| view.execution.clone());
         if let Some(view) = &mut team.view {
             view.over |= alone;
             // It asked: with the answer, it unites the versions.
             let leads = view.agents.iter_mut().filter(|m| m.leads && !alone);
             leads.for_each(story::works_again);
         }
+        remote::note(&mut state.answers, request, run.as_ref(), &Answer::Retry);
         state.team_task_is(match alone {
             true => ExecutionStatus::WaitingReview,
             false => ExecutionStatus::Running,
@@ -734,6 +748,14 @@ impl TeamClient for MockClient {
             self.after_versions();
         }
         Ok(None)
+    }
+}
+
+impl State {
+    /// The request is about two versions of a file.
+    pub(super) fn is_versions(&self, request: &RequestId) -> bool {
+        let view = self.team.as_ref().and_then(|team| team.view.as_ref());
+        view.is_some_and(|view| view.versions.iter().any(|v| v.request == *request))
     }
 }
 

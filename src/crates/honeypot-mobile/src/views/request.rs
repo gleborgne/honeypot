@@ -16,9 +16,7 @@ use jiff::Timestamp;
 use super::logbook::report_view;
 use super::task::result_of;
 use super::waiting_code::WaitingCode;
-use super::{
-    accept, board, effects, labelled, permission, review as guided, same_question, task, team,
-};
+use super::{accept, board, effects, labelled, permission, review as guided, task, team};
 use crate::caller::Pc;
 use crate::dto::{
     AnswerBody, AnswerKind, Choice, Confirm, DiffView, FactKind, PlanPart, QuestionPart,
@@ -31,7 +29,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
     let decision = find(pc, id)?;
     let row = board::row_of(pc, &decision.task)?;
     let card =
-        board::card(&decision, row.as_ref(), pc.now).ok_or_else(|| unknown_or_answered(pc, id))?;
+        board::card(pc, &decision, row.as_ref()).ok_or_else(|| unknown_or_answered(pc, id))?;
     let asked = permission::of(&decision, workdir(pc, &decision).as_deref());
     let mut code = WaitingCode::of(pc, &decision)?;
     if matches!(decision.body, DecisionBody::DiffReview { .. }) {
@@ -76,7 +74,8 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
         }
         DecisionBody::DiffReview { summary, .. } => {
             view.review = Some(review(pc, &decision, summary, &code)?);
-            view.guided = guided::has_guide(pc, &decision);
+            // The guide ends with an approval, which the offer of a team takes the place of.
+            view.guided = !team::is_offered(pc, &decision) && guided::has_guide(pc, &decision);
             let run = result_of(&decision.task, Some(decision.execution.clone()));
             view.result = report_view(pc, &run)?;
             if view.guided {
@@ -155,20 +154,8 @@ pub(crate) fn answer(pc: &Pc<'_>, id: &RequestId, body: AnswerBody) -> Answer<()
         AnswerKind::Skip => Reply::Skip.into(),
         AnswerKind::Abort => Reply::Abort.into(),
     };
-    if body.kind == AnswerKind::Reply && matches!(decision.body, DecisionBody::Question { .. }) {
-        same_question::answer_document(pc, &decision, &words)?;
-    }
     pc.answer_from(&pc.device, id, request)
         .map_err(|error| taken(pc, id, error))
-}
-
-/// The answer a document got, given to the agent that asks the same in the conversation. One that
-/// no longer waits has read it already.
-pub(super) fn reply(pc: &Pc<'_>, id: &RequestId, words: String) -> Answer<()> {
-    match pc.answer_from(&pc.device, id, Reply::Reply(words).into()) {
-        Err(error) if !is_gone(&error) => Err(error.into()),
-        _ => Ok(()),
-    }
 }
 
 /// The changes the request is about: those of its own run, with the revision they were read at.

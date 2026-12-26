@@ -276,7 +276,7 @@ export function useAnswer(id: string, view: GuidedView, fresh: boolean, changed:
         return void again((now) => {
           // Said yes to, without looking: the answer is about this code from now on.
           showCode(id, now.seen);
-          reviewChanged(id, now.seen, now.documents);
+          reviewChanged(id, now.seen, now.documents, true);
           return send(asked, now);
         });
       case 'retry':

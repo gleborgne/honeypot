@@ -21,8 +21,9 @@ const NO_REVIEWER: &str = "no_reviewer";
 pub struct AskButton {
     pub label: String,
     pub icon: AppIcon,
-    /// The last one failed: no window, it starts again at once, on the same scope.
-    pub again: Option<ReviewScope>,
+    /// The last one failed: no window, it starts again at once, on the same agent and scope.
+    /// `None` too when that agent is no longer offered: the human chooses another.
+    pub again: Option<AskForm>,
     /// Why it cannot be pressed: "No account can review now…".
     pub problem: Option<String>,
 }
@@ -48,12 +49,22 @@ pub fn ask_button(
                 .as_ref()
                 .is_none_or(|run| *run == review.reviewed)
     });
-    let again = match same_work.map(|review| (&review.state, review.scope)) {
+    let failed = match same_work.map(|review| (&review.state, review)) {
         Some((AgentReviewState::Running | AgentReviewState::Done, _)) => return None,
-        Some((AgentReviewState::Failed { .. }, scope)) => Some(scope),
+        Some((AgentReviewState::Failed { .. }, review)) => Some(review),
         Some((AgentReviewState::Stopped, _)) | None => None,
     };
-    let (label, icon) = match again {
+    let offered = |model: &RoleModel| {
+        offer.models.iter().any(|choice| choice.model == *model)
+            || offer.who.reviewer.as_ref() == Some(model)
+    };
+    let again = failed
+        .filter(|review| offered(&review.agent))
+        .map(|review| AskForm {
+            model: Some(review.agent.clone()),
+            scope: review.scope,
+        });
+    let (label, icon) = match failed {
         Some(_) => ("ui.agent_review.again", AppIcon::Relaunch),
         None => ("ui.agent_review.ask", AppIcon::AskReview),
     };

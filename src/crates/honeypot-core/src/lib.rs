@@ -59,7 +59,8 @@ pub use concierge::{
 };
 pub use document::{
     Actor, AgentRef, AnswerRecord, DocumentKind, DocumentRecord, ItemCounts, ItemEntry, ItemRecord,
-    ItemSpec, ItemStatus, Progress, QuestionRecord, SentAnswer, VersionRecord, same_question,
+    ItemSpec, ItemStatus, Progress, QuestionRecord, SentAnswer, VersionRecord, asks_question,
+    same_question,
 };
 pub use event::team::{
     FileVersion, HandBack, SameFile, TeamChoice, TeamEvent, VersionChoice, Versions,

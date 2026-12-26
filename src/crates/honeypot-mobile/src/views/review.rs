@@ -103,7 +103,7 @@ pub(super) fn has_guide(pc: &Pc<'_>, decision: &Decision) -> bool {
 pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<GuidedView> {
     let read = Read::of(pc, id)?;
     let row = board::row_of(pc, &read.decision.task)?;
-    let card = board::card(&read.decision, row.as_ref(), pc.now)
+    let card = board::card(pc, &read.decision, row.as_ref())
         .ok_or_else(|| request::unknown_or_answered(pc, id))?;
     let writing = read.writing();
     let review = read.review(&writing, pc.now);

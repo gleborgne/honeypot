@@ -3,4 +3,4 @@
 /**
  * Where a request about a team is answered: not on its own page.
  */
-export type TeamPlace = "team" | "versions";
+export type TeamPlace = "offer" | "team" | "versions";

@@ -39,7 +39,24 @@ fn a_review_is_offered_once_for_each_work() {
     let [fr, en] = button(&Shown::new("agent-review-failed")).map(Option::unwrap);
     assert_eq!(fr.label, "Relancer la revue");
     assert_eq!(en.label, "Start the review again");
-    assert_eq!(fr.again, Some(ReviewScope::All));
+    let again = fr.again.unwrap();
+    assert_eq!(again.scope, ReviewScope::All);
+    assert!(again.model.is_some());
+}
+
+/// "Again" is on the agent that failed; one that is gone cannot, and the window opens.
+#[test]
+fn a_review_starts_again_on_the_agent_that_failed() {
+    let mut shown = Shown::new("agent-review-failed");
+    let on = |shown: &mut Shown, name: &str| {
+        let review = shown.task.agent_review.as_mut().unwrap();
+        review.agent.model = Some(name.into());
+        let [_, en] = button(shown).map(Option::unwrap);
+        assert_eq!(en.label, "Start the review again");
+        en.again
+    };
+    assert_eq!(on(&mut shown, "sonnet").unwrap().model, Some(sonnet()));
+    assert_eq!(on(&mut shown, "gone"), None);
 }
 
 /// Nobody can review: the button stays, and says why.

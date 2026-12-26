@@ -218,10 +218,10 @@ function Page({ view, fresh }: { view: TeamPageView; fresh: boolean }) {
   );
 }
 
-export function Team({ id }: { id: string }) {
+export function Team({ id, of }: { id: string; of: string | null }) {
   const { t } = useWords();
   useKeptFocus();
-  const team = useResource(`team:${id}`, () => api.team(id));
+  const team = useResource(`team:${id}/${of ?? ''}`, () => api.team(id, of));
   if (team.data) return <Page view={team.data} fresh={team.fresh} />;
   return (
     <Screen className="team" header={<Head title={t('team.title')} home={href('tasks', id)} />}>

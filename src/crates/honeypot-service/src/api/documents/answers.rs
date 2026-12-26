@@ -10,16 +10,20 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, State};
+use honeypot_core::answered::DeviceRef;
+use honeypot_core::event::HumanAnswer;
 use honeypot_core::projection::{TaskRecord, TaskState};
 use honeypot_core::{
     Actor, AgentRef, AnswerDelivery, AnswerRecord, DocumentAnswerDelivery,
     DocumentQuestionAnswered, DocumentRecord, EventEnvelope, ExecutionEvent, ExecutionId,
     ExecutionStatus, MessageDelivery, QuestionRecord, SentAnswer, TaskEvent, TaskId,
 };
+use honeypot_engine::{EngineError, ReviewWords};
 use honeypot_harness::UserMessage;
 use jiff::Timestamp;
 use serde::Deserialize;
 
+use super::asked_twice;
 use super::questions::mark_of;
 use super::{DocumentDetail, clean, detail, document, is_live, line_of, name_of, with_documents};
 use crate::AppState;
@@ -40,6 +44,10 @@ pub struct AnswerBody {
     /// The `mark` of the question the human had before them. Absent: not compared.
     #[serde(default)]
     mark: Option<String>,
+    /// The paired phone it comes from: the journal of a run keeps it, when an agent asks the same
+    /// in the conversation.
+    #[serde(default)]
+    device: Option<DeviceRef>,
 }
 
 /// `POST /tasks/{t}/documents/{name}/questions/{question}/answer`.
@@ -75,11 +83,16 @@ fn answer(core: &Core, task: &TaskId, name: &str, id: &str, body: AnswerBody) ->
     if body.mark.as_ref().is_some_and(|mark| *mark != seen) {
         return Err(question_changed(id));
     }
+    let device = body.device.clone();
     let (option, text) = checked(asked, body)?;
+    // Asked in the conversation too: this answer is also the one of that request.
+    let twin = (state.record.as_ref())
+        .and_then(|record| asked_twice::waiting(core, record, &asked.question.text));
     if let Some(before) = &asked.answer {
         let sent = before.sent.as_ref();
         let gone = sent.is_some_and(|s| s.status == AnswerDelivery::Removed);
-        if before.option == option && before.text == text && !gone {
+        let is_same = before.option == option && before.text == text && !gone;
+        if is_same && (twin.is_none() || before.is_delivered()) {
             return Ok(());
         }
         let waiting = sent.filter(|s| s.status == AnswerDelivery::Waiting);
@@ -95,6 +108,46 @@ fn answer(core: &Core, task: &TaskId, name: &str, id: &str, body: AnswerBody) ->
             ));
         }
     }
+    let told = match twin {
+        Some((run, request)) => {
+            let label = |id: &String| asked.question.option(id).map(|o| o.label.clone());
+            let words = option.as_ref().and_then(label).or_else(|| text.clone());
+            let text = words.unwrap_or_default();
+            let (answer, words) = (HumanAnswer::Reply { text }, ReviewWords::default());
+            match (core.engine).answer_gate_from(&run, &request, answer, words, device) {
+                Ok(()) => true,
+                // Somebody was faster there, or it does not wait any more.
+                Err(EngineError::UnknownRequest(_) | EngineError::UnknownExecution(_)) => false,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        None => false,
+    };
+    match note(core, task, name, (id, &seen), (option, text)) {
+        // The agent has the answer, and already wrote its document again.
+        Err(e) if told => {
+            tracing::debug!(task = %task, error = %e.message, "the question left with its answer");
+            return Ok(());
+        }
+        noted => noted?,
+    }
+    // The answer is safe: what remains is done again at the next occasion. Who has it from the
+    // conversation comes first: it is not sent there again.
+    let known = if told { look(core, task, &[]) } else { Ok(()) };
+    if let Err(e) = known.and_then(|()| send_kept(core, task)) {
+        tracing::warn!(task = %task, error = %e.message, "an answer is kept for later");
+    }
+    Ok(())
+}
+
+/// Journals the answer to the question `id`, if the document still asks it in the words of `seen`.
+pub(super) fn note(
+    core: &Core,
+    task: &TaskId,
+    name: &str,
+    (id, seen): (&str, &str),
+    (option, text): (Option<String>, Option<String>),
+) -> ApiResult<()> {
     let event = TaskEvent::DocumentQuestionAnswered(DocumentQuestionAnswered {
         document: name.to_owned(),
         question: id.to_owned(),
@@ -106,15 +159,10 @@ fn answer(core: &Core, task: &TaskId, name: &str, id: &str, body: AnswerBody) ->
     with_documents(core, task, |_, state| {
         let now = document(state, name)?.question(id);
         match now.is_some_and(|now| mark_of(&now.question) == seen) {
-            true => Ok(core.append_task(task, event)?),
+            true => Ok(core.append_task(task, event).map(drop)?),
             false => Err(question_changed(id)),
         }
-    })?;
-    // The answer is safe: what remains is done again at the next occasion.
-    if let Err(e) = send_kept(core, task) {
-        tracing::warn!(task = %task, error = %e.message, "an answer is kept for later");
-    }
-    Ok(())
+    })
 }
 
 fn question_changed(id: &str) -> ApiError {
@@ -145,11 +193,21 @@ fn checked(
         (Some(option), None) if asked.question.option(&option).is_none() => {
             invalid("the question has no such option")
         }
-        (None, Some(text)) if text.chars().count() > MAX_ANSWER_CHARS => {
-            invalid("the answer is too long")
-        }
         (Some(_), Some(_)) | (None, None) => invalid("give either an option or a text"),
-        given => Ok(given),
+        (option, text) => {
+            check_length(text.as_deref().unwrap_or_default())?;
+            Ok((option, text))
+        }
+    }
+}
+
+pub(super) fn check_length(text: &str) -> ApiResult<()> {
+    match text.trim().chars().count() > MAX_ANSWER_CHARS {
+        true => Err(ApiError::invalid(
+            "invalid_answer",
+            "the answer is too long",
+        )),
+        false => Ok(()),
     }
 }
 
@@ -169,7 +227,7 @@ pub(in crate::api) fn take_back(core: &Core, to: &AgentRef, message: &str) -> Ap
 }
 
 /// Takes the answer out of the mailbox it waits in. `false`: it was read.
-fn leaves(core: &Core, task: &TaskId, sent: &SentAnswer) -> ApiResult<bool> {
+pub(super) fn leaves(core: &Core, task: &TaskId, sent: &SentAnswer) -> ApiResult<bool> {
     if sent.moving {
         // A stop may have come after it was taken out.
         let journal = core.task(task)?.folder.run_events(&sent.to.execution);
@@ -236,9 +294,11 @@ pub(in crate::api) fn check_no_answer(
 // What became of them
 // ---------------------------------------------------------------------------
 
-/// Brings the task up to date with the journals of its runs: which answers were sent, which were
-/// read. `stopped`: the messages a stopped turn gave back, that wait again.
-fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<()> {
+/// Brings the task up to date with the journals of its runs: which answers were given in the
+/// conversation, which were sent, which were read. `stopped`: the messages a stopped turn gave
+/// back, that wait again.
+pub(super) fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<()> {
+    asked_twice::settle(core, task)?;
     let runtime = core.task(task)?;
     let state = runtime.state();
     let mut journals: HashMap<ExecutionId, Vec<EventEnvelope<ExecutionEvent>>> = HashMap::new();
@@ -356,16 +416,13 @@ fn outcome(events: &[EventEnvelope<ExecutionEvent>], id: &str) -> Option<AnswerD
 
 /// Sends the answers nobody has to an agent that works now. [`look`] comes first, unless the
 /// answer was just journaled.
-fn send_kept(core: &Core, task: &TaskId) -> ApiResult<()> {
+pub(super) fn send_kept(core: &Core, task: &TaskId) -> ApiResult<()> {
     let state = core.task(task)?.state();
     let Some(record) = &state.record else {
         return Ok(());
     };
     // Read once: which agent sits where does not depend on the question.
-    let live: BTreeMap<AgentRef, bool> = reachable(core, record)
-        .into_iter()
-        .map(|(_, agent, info)| (agent, info.parent.is_none()))
-        .collect();
+    let live = at_work(core, record);
     if live.is_empty() {
         return Ok(());
     }
@@ -426,10 +483,18 @@ fn send_kept(core: &Core, task: &TaskId) -> ApiResult<()> {
     Ok(())
 }
 
+/// The agents that can read a message now; `true`: it is in charge of its run.
+pub(super) fn at_work(core: &Core, record: &TaskRecord) -> BTreeMap<AgentRef, bool> {
+    reachable(core, record)
+        .into_iter()
+        .map(|(_, agent, info)| (agent, info.parent.is_none()))
+        .collect()
+}
+
 /// The agents that may take the answer, the best one first: the author and those above it, then
 /// whoever is in charge of the same run, or of a run the human started after the question. Never
 /// a variant that worked beside it: it does not know the document.
-fn takers(
+pub(super) fn takers(
     core: &Core,
     task: &TaskId,
     record: &TaskRecord,
@@ -479,7 +544,7 @@ pub(crate) fn look_all(core: &Core) {
     for id in core.board().tasks.keys().filter(|t| !deleting.contains(*t)) {
         let Ok(task) = core.task(id) else { continue };
         let unsettled = |state: &TaskState| answers(state).any(|(.., a)| is_unsettled(a));
-        if task.read(unsettled)
+        if task.read(|state| unsettled(state) || asked_twice::is_open(state))
             && let Err(e) = look(core, id, &[])
         {
             tracing::error!(task = %id, error = %e.message, "cannot tell which answers were sent");
@@ -496,7 +561,12 @@ pub(crate) fn on_execution_event(
     let stopped = match event {
         ExecutionEvent::AgentSessionStarted { .. }
         | ExecutionEvent::HumanMessageDelivered { .. }
-        | ExecutionEvent::HumanMessageRemoved { .. } => Vec::new(),
+        | ExecutionEvent::HumanMessageRemoved { .. }
+        | ExecutionEvent::HumanAnswered {
+            answer: HumanAnswer::Reply { .. },
+            by: Actor::Human,
+            ..
+        } => Vec::new(),
         ExecutionEvent::AgentTurnStopped { waiting, .. } if !waiting.is_empty() => waiting.clone(),
         ExecutionEvent::StatusChanged {
             status:
@@ -511,9 +581,11 @@ pub(crate) fn on_execution_event(
     let Ok(runtime) = core.task(&run.task) else {
         return;
     };
+    let said = matches!(event, ExecutionEvent::HumanAnswered { .. });
     // Without the gate: an answer is journaled before it is sent, so none is missed.
     let concerned = runtime.read(|state| {
-        answers(state).any(|(.., answer)| {
+        let said = said && asked_twice::is_open(state);
+        said || answers(state).any(|(.., answer)| {
             let given_back = |s: &SentAnswer| stopped.contains(&s.message);
             is_unsettled(answer) || answer.sent.as_ref().is_some_and(given_back)
         })

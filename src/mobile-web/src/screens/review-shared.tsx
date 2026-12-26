@@ -35,7 +35,7 @@ export function backToSummary(id: string): void {
 /** `changed`: the code is no longer what the person was shown first, on any screen of the review. */
 export function useReview(id: string): Resource<GuidedView> & { changed: boolean } {
   const review = useResource(`review:${id}`, () => api.review(id));
-  const changed = review.data ? reviewChanged(id, review.data.seen, review.data.documents) : false;
+  const changed = review.data ? reviewChanged(id, review.data.seen, review.data.documents, review.fresh) : false;
   const draft = review.data?.draft;
   useEffect(() => {
     if (draft) adopt(id, draft);

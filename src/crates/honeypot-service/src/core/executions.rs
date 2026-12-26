@@ -38,10 +38,10 @@ impl Core {
     }
 
     /// The journal of every execution.
-    pub fn run_journals(&self) -> Vec<std::path::PathBuf> {
+    pub fn run_journals(&self) -> Vec<(ExecutionId, std::path::PathBuf)> {
         let execs = lock(&self.execs);
         (execs.iter())
-            .map(|(id, exec)| exec.folder.run_events(id))
+            .map(|(id, exec)| (id.clone(), exec.folder.run_events(id)))
             .collect()
     }
 

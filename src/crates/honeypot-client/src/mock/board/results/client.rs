@@ -388,6 +388,7 @@ impl ResultsClient for MockClient {
     ) -> ClientResult<DocumentDetail> {
         let mut s = self.lock();
         let working = works(s.card(task)?.0);
+        let twin = s.asked_too(task, document, question);
         let found = document_mut(&mut s, task, document)?;
         let author = found.summary.updated_by.clone();
         let mut asked = found.questions.iter_mut();
@@ -402,8 +403,19 @@ impl ResultsClient for MockClient {
                 return Err(refused("invalid_answer", "no such option"));
             }
             QuestionReply::Option(id) => (Some(id.clone()), None),
-            QuestionReply::Text(text) => (None, Some(text.clone())),
+            QuestionReply::Text(text) => {
+                super::asked_twice::check_length(text)?;
+                (None, Some(text.clone()))
+            }
         };
+        let label = |id: &String| asked.question.option(id).map(|o| o.label.clone());
+        let words = option.as_ref().and_then(label).or_else(|| text.clone());
+        // The agent that waits for it in the conversation has it at once, and the document knows.
+        if let (Some(request), Some(words)) = (twin, words) {
+            drop(s);
+            self.answer(&request, Answer::Reply(words).into())?;
+            return self.document(task, document);
+        }
         asked.answer = Some(GivenAnswer {
             option,
             text,

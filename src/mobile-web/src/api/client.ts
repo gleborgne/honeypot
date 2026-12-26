@@ -1,6 +1,6 @@
 // The routes of the gateway (docs/MOBILE-BUILD.md), typed.
 
-import { get, post, setDeviceKey, tell } from './http';
+import { ask, get, post, setDeviceKey, tell } from './http';
 import type { GuidedAnswer } from './types/GuidedAnswer';
 import type { GuidedApproveBody } from './types/GuidedApproveBody';
 import type { GuidedCorrectionsBody } from './types/GuidedCorrectionsBody';
@@ -118,7 +118,8 @@ export const api = {
   points: (id: string) => get<PointsView>(pointsPath(id)),
   point: (id: string, point: number) => get<PointPageView>(`${pointsPath(id)}/${point}`),
   privatePoint: (id: string, point: string) => get<PointPageView>(privatePath(id, point)),
-  pointBand: (id: string, ids: number[]) => post<PointBandAnswer>(`${pointsPath(id)}/band`, { ids }),
+  /** Only the words of a selection: a read, sent as a POST for its list. */
+  pointBand: (id: string, ids: number[]) => ask<PointBandAnswer>(`${pointsPath(id)}/band`, { ids }),
   notePoint: (id: string, body: NewPointBody) => post<PointDoneView>(pointsPath(id), body),
   judgePoint: (id: string, point: number, body: JudgePointBody) => post<PointDoneView>(`${pointsPath(id)}/${point}/judge`, body),
   actPoint: (id: string, point: number, body: ActPointBody) => post<PointDoneView>(`${pointsPath(id)}/${point}/act`, body),
@@ -138,7 +139,8 @@ export const api = {
   stopReview: (id: string, body: StopReviewBody) => post(`${agentReviewPath(id)}/stop`, body),
   decideRemarks: (id: string, body: DecideRemarksBody) => post<Said>(`${agentReviewPath(id)}/remarks`, body),
   remarkCode: (id: string, remark: string) => get<RemarkCodeView>(`${agentReviewPath(id)}/code/${enc(remark)}`),
-  team: (id: string) => get<TeamPageView>(teamPath(id)),
+  /** `of` null: the offer, or the last team; else the team of the run that request or file comes from. */
+  team: (id: string, of: string | null) => get<TeamPageView>(of === null ? teamPath(id) : `${teamPath(id)}/requests/${enc(of)}`),
   answerTeam: (id: string, body: AnswerTeamBody) => post(teamPath(id), body),
   chooseForAgent: (id: string, agent: string, body: ChooseForAgentBody) => post(`${teamPath(id)}/agents/${enc(agent)}`, body),
   versions: (id: string, which: string) => get<VersionsPageView>(versionsPath(id, which)),

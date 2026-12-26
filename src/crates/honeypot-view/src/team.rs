@@ -18,7 +18,8 @@ mod shared;
 mod timeline;
 mod versions;
 
-pub use asked::{TeamAsk, offer_sentence, offered, team_ask, team_sentence};
+pub(crate) use asked::versions_path;
+pub use asked::{TeamAsk, is_plan_gate, offer_sentence, offered, team_ask, team_sentence};
 pub use compare::{CodeLine, Comparison, Instead, Keep, Say, Settle, Side, Unite, comparison};
 pub use down::{Choice, DownCard, Weight, down_cards};
 pub use hand_back::{HandBackCard, HandBackLine, hand_backs};

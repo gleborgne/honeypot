@@ -72,14 +72,15 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/private-points/{point}` | → `PointPageView`, a private point of this task |
 | `POST /api/tasks/{id}/private-points/{point}/share`, `…/edit`, `…/delete` | Shares it (`PointDoneView`), rewrites or deletes it (204) |
 | `GET /api/tasks/{id}/review` | → `AgentReviewView`, the review by an agent: its form, that it runs, why it failed, or its remarks |
-| `POST /api/tasks/{id}/review` | `StartReviewBody` → `Said`; `model` `null`: the advised one |
+| `POST /api/tasks/{id}/review` | `StartReviewBody` → `Said`; `model` `null`: the advised one, or the one of the review that starts again |
 | `POST /api/tasks/{id}/review/stop` | `StopReviewBody` → `Said` |
 | `POST /api/tasks/{id}/review/remarks` | `DecideRemarksBody` (`fix`, `keep` or `dismiss`) → `Said` |
 | `GET /api/tasks/{id}/review/code/{remark}` | → `RemarkCodeView`, the code a remark is about; `{remark}` is its number, never a path |
 | `GET /api/tasks/{id}/team` | → `TeamPageView`, the offer of a team, or its agents and what they ask |
+| `GET /api/tasks/{id}/team/requests/{which}` | → `TeamPageView`, the team of the run `{which}` comes from: a request, or a shared file |
 | `POST /api/tasks/{id}/team` | `AnswerTeamBody` → `Said`, a team or a single agent, for the version of the plan that was shown |
 | `POST /api/tasks/{id}/team/agents/{agent}` | `ChooseForAgentBody` → `Said`, what to do of an agent that failed |
-| `GET /api/tasks/{id}/versions/{which}` | → `VersionsPageView`, two versions of a file. `{which}`: the request that asks to choose, or `shared-<n>`, the nth file of `TeamDetailView.shared`, read only |
+| `GET /api/tasks/{id}/versions/{which}` | → `VersionsPageView`, two versions of a file. `{which}`: the request that asks to choose, or `shared-<n>-<run>`, the nth file of `TeamDetailView.shared`, read only |
 | `POST /api/tasks/{id}/versions/{which}` | `SettleVersionsBody` (`left`, `right` or `say`) → `Said` |
 | `GET /api/tasks/{id}/diff` | → `DiffView` |
 | `POST /api/tasks/{id}/control` | `ControlBody` → 204 |
@@ -223,7 +224,7 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   - One dark button: "Have 2 remarks fixed", or "Review it yourself" when none is ticked.
   - The option of a new task is that of the project (`ProjectChoice.agent_review`). A task that exists is started without
     the question: `agent_review` is `null`: no review is asked, and the choice kept for the project stays.
-- `#/tasks/<id>/team`: the offer, then the agents by group. `…/versions/<which>`: two versions of a file.
+- `#/tasks/<id>/team`: the offer, then the agents by group; `…/team/<request>`: the team of the run of that request. `…/versions/<which>`: two versions of a file.
   The words are those of `honeypot_view::team` (`team/phone.rs`).
   - A request of a team opens there (`RequestCard.team`), never on its own page: each choice needs the line that says what
     it does. The models are changed on the PC only.

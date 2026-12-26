@@ -27,8 +27,11 @@ export type Route =
   | { name: 'ask-review'; id: string }
   /** The code one of its remarks is about. */
   | { name: 'remark-code'; id: string; remark: string }
-  /** The team of agents of a task, and two versions of one of its files. */
-  | { name: 'team'; id: string }
+  /**
+   * The team of agents of a task, and two versions of one of its files. `of`: what names the run the
+   * team worked for, a request or a shared file; null: the offer, or the last team.
+   */
+  | { name: 'team'; id: string; of: string | null }
   | { name: 'versions'; id: string; which: string }
   | { name: 'chats' }
   | { name: 'chat'; id: string }
@@ -67,7 +70,7 @@ export function parseRoute(hash: string): Route {
   }
   if (head === 'tasks' && id) {
     if (sub === 'diff') return { name: 'diff', id };
-    if (sub === 'team') return { name: 'team', id };
+    if (sub === 'team') return { name: 'team', id, of: rest ?? null };
     if (sub === 'versions' && rest) return { name: 'versions', id, which: rest };
     if (sub === 'review') {
       if (rest === 'ask') return { name: 'ask-review', id };
@@ -101,7 +104,9 @@ export function href(...parts: string[]): string {
 
 /** Where a request is answered: a team has its own screens. */
 export function requestHref(card: RequestCard): string {
-  if (card.team === 'team') return href('tasks', card.task, 'team');
+  if (card.team === 'offer') return href('tasks', card.task, 'team');
+  // A task may have had several teams: the request names the one it comes from.
+  if (card.team === 'team') return href('tasks', card.task, 'team', card.id);
   if (card.team === 'versions') return href('tasks', card.task, 'versions', card.id);
   return href('requests', card.id);
 }

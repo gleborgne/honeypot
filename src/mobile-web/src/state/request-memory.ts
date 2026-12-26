@@ -19,10 +19,14 @@ export function codeChanged(request: string, seen: string | null): boolean {
   return first !== undefined && first !== seen;
 }
 
-/** The same for a guided review, with its documents. */
-export function reviewChanged(request: string, seen: string | null, documents: Record<string, number>): boolean {
-  if (!papers.has(request)) papers.set(request, documents);
-  return codeChanged(request, seen);
+/**
+ * The same for a guided review, with its documents. They go with the code that was shown: those of
+ * another code, or kept from an earlier read (`fresh` false), are not the ones an answer is about.
+ */
+export function reviewChanged(request: string, seen: string | null, documents: Record<string, number>, fresh: boolean): boolean {
+  const changed = codeChanged(request, seen);
+  if (fresh && (!changed || blind.has(request)) && !papers.has(request)) papers.set(request, documents);
+  return changed;
 }
 
 /** What an answer to a review is about: what was shown, whatever was read since. */

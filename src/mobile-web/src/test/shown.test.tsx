@@ -104,6 +104,37 @@ describe('a guided review whose code changed on the PC', () => {
     expect(posts(first.sent, `${REVIEW}/corrections`)[0]?.body).toMatchObject({ seen: 'code-2', documents: { 'plan.md': 3 } });
   });
 
+  it.each([
+    ['Approve', 'approve'],
+    ['Changes', 'corrections'],
+  ])('keeps the documents that go with the code of its changes, not those read before: %s', async (gesture, path) => {
+    let view = guided();
+    const first = open('#/requests/r3', {
+      [`GET ${REVIEW}`]: () => view,
+      [`GET ${REQUEST}/diff`]: { ...sample.diff, seen: 'code-2' },
+      [`POST ${REVIEW}/${path}`]: done,
+      [`POST ${REVIEW}/draft`]: { revision: 4, conflict: null },
+    });
+    await screen.findByText('Title 11');
+    first.unmount();
+    // The review is still the old one in memory when its changes, then itself, are on screen.
+    view = newer;
+    const diff = show('#/requests/r3/diff');
+    await screen.findByText('src/price.ts');
+    diff.unmount();
+    show('#/requests/r3');
+    await waitFor(() => expect(first.sent.filter((call) => call.method === 'GET' && call.path === REVIEW)).toHaveLength(2));
+    await again();
+    expect(screen.queryByText(MOVED)).toBeNull();
+    await tap(gesture);
+    if (path === 'corrections') {
+      fireEvent.change(field(), { target: { value: 'Shorter' } });
+      await tap('Send the changes');
+    }
+    await screen.findByText('Sent');
+    expect(posts(first.sent, `${REVIEW}/${path}`)[0]?.body).toMatchObject({ seen: 'code-2', documents: { 'plan.md': 3 } });
+  });
+
   it('is judged request by request on the code that was shown, as a gesture of the review', async () => {
     let view = guided();
     const { sent } = open('#/requests/r3/review/11', { [`GET ${REVIEW}`]: () => view, [`POST ${JUDGE}`]: { done: null } });

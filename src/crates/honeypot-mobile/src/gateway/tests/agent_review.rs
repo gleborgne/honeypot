@@ -1,6 +1,9 @@
 //! The review by an agent: asked, stopped, decided, and what a phone cannot name.
 
+use honeypot_client::board::BoardClient;
 use honeypot_client::mock::MockAgentReview;
+use honeypot_core::HarnessKind;
+use honeypot_core::roles::RoleModel;
 
 use super::*;
 
@@ -9,7 +12,10 @@ const STOP: &str = "/api/tasks/t-intervenants/review/stop";
 const DECIDE: &str = "/api/tasks/t-intervenants/review/remarks";
 
 async fn site(case: MockAgentReview) -> (Site, String) {
-    let client = MockClient::new().with_agent_review(case);
+    on(MockClient::new().with_agent_review(case)).await
+}
+
+async fn on(client: MockClient) -> (Site, String) {
     let site = Site::on(Devices::in_memory(), client);
     let pass = site.phone("Phone").await;
     (site, pass)
@@ -102,6 +108,35 @@ async fn a_failed_review_starts_again_on_the_same_files() {
     let reply = site.write(REVIEW, &pass, body).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
     assert!(view(&site, &pass).await["running"].is_object());
+}
+
+/// On the agent it failed on, not on the usual one; when that agent is gone, the human chooses.
+#[tokio::test]
+async fn a_failed_review_starts_again_on_its_agent() {
+    let model = |name: &str| RoleModel {
+        harness: HarnessKind::Claude,
+        model: Some(name.into()),
+        effort: None,
+    };
+    let (site, pass) = on(MockClient::new().with_failed_review_on(model("sonnet"))).await;
+    let ask = entry(&site, &pass).await["ask"].clone();
+    let body = json!({ "key": "a", "model": ask["model"], "scope": ask["again"] });
+    let reply = site.write(REVIEW, &pass, body).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+    let task = site.client.board_task(&"t-intervenants".into());
+    let review = task.expect("the task").agent_review.expect("a review");
+    assert!(review.is_running());
+    assert_eq!(review.agent, model("sonnet"));
+
+    let (site, pass) = on(MockClient::new().with_failed_review_on(model("gone"))).await;
+    let ask = entry(&site, &pass).await["ask"].clone();
+    assert_eq!(ask["label"], "Start the review again");
+    assert_eq!((&ask["again"], &ask["model"]), (&json!(null), &json!(null)));
+    let page = view(&site, &pass).await;
+    assert!(
+        page["failed"].is_string() && page["form"].is_object(),
+        "{page}"
+    );
 }
 
 #[tokio::test]

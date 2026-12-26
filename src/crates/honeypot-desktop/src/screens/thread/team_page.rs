@@ -12,7 +12,6 @@ use super::page_parts::PAGE_SIDE;
 use super::{team_cards, team_compare, team_offer, team_state, team_timeline, waits};
 use crate::app::{CloseDialog, Shell};
 use crate::screens::lifecycle;
-use honeypot_client::DecisionBody;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, Color, c};
 use honeypot_view::board::Row;
@@ -174,9 +173,12 @@ fn other_waits(
 
 /// "Approve the plan": the offer is the answer to it.
 fn plan_reviews(shell: &Shell, row: &Row) -> Vec<RequestId> {
+    let Some(offer) = &shell.thread.team().proposal else {
+        return Vec::new();
+    };
     let asked = shell.store.inbox.iter().filter(|d| d.task == row.task.id);
     asked
-        .filter(|d| matches!(d.body, DecisionBody::PlanReview { .. }))
+        .filter(|d| model::is_plan_gate(offer, &d.id))
         .map(|d| d.id.clone())
         .collect()
 }

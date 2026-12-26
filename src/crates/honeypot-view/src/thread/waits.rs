@@ -5,12 +5,13 @@ use honeypot_client::{Decision, DecisionBody};
 use honeypot_i18n::trn;
 
 use honeypot_core::event::HumanRequestKind;
-use honeypot_core::{RequestId, same_question};
+use honeypot_core::{RequestId, asks_question};
 
 use super::page::Page;
 use super::{Block, HomeLayout, HomeTalk, home_layout};
 use crate::board::{Mood, at_work, holds, is_circles};
 use crate::documents::{QuestionCard, question_card, standing_answer};
+use crate::team::versions_path;
 use crate::viewmodel::decisions_by_card;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -84,15 +85,10 @@ pub fn question_parts(prompt: &str) -> (String, String) {
     (question.trim().to_owned(), rest.trim().to_owned())
 }
 
-/// What is asked in the conversation is this question of a document. Only an agent asks a question
-/// twice: a review, a step of the recipe that waits, a failure and a permission are answered on
-/// their own card, because any words given to them let the work go on.
+/// What is asked in the conversation is this question of a document ([`asks_question`]). Never the
+/// two versions of a file: a team asks them itself, and any words given to them choose one.
 pub fn asks_the_same(ask: Option<HumanRequestKind>, prompt: &str, question: &str) -> bool {
-    let by_an_agent = matches!(
-        ask,
-        Some(HumanRequestKind::AskHuman | HumanRequestKind::AskParent)
-    );
-    by_an_agent && same_question(&question_parts(prompt).0, question)
+    ask.is_some_and(|ask| asks_question(ask, prompt, question)) && versions_path(prompt).is_none()
 }
 
 /// The narrowest page where a question and its answers share a line, in logical pixels.
