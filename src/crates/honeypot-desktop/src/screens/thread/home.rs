@@ -35,6 +35,12 @@ const COLUMN_SIDE: f32 = 20.;
 /// Between the cards above what scrolls, then over and under them.
 const WAITING_GAP: f32 = 10.;
 const WAITING_TOP: f32 = 14.;
+/// The part of the height they may take: enough for a request with its buttons.
+const MOST_OF_PAGE: f32 = 0.72;
+const MOST_OF_COLUMN: f32 = 0.75;
+/// In a window lower than this, the buttons of a request come before where the task stands.
+const LOW_WINDOW: f32 = 780.;
+const MOST_OF_LOW_PAGE: f32 = 0.8;
 /// The part of the height the offer of a team takes on top of theirs.
 const OFFER_MORE: f32 = 0.12;
 
@@ -73,15 +79,21 @@ pub(super) fn render(
         // Its own page from the first draw, for the place it is scrolled to.
         shell.thread.page_mut(&Tab::Home);
         return page(shell, row, cx)
-            .children(waiting(shell, cards, PAGE_SIDE, 0.45))
+            .children(waiting(shell, cards, PAGE_SIDE, MOST_OF_PAGE))
             .child(review_page::page(shell, &row.task, &told, &pane, width, cx))
             .into_any_element();
     }
     let mut columns = div().flex().flex_1().min_h_0().w_full();
     match layout {
         HomeLayout::One => {
-            let band = standing_band::band(shell, row, &told, window, cx);
-            let waiting = waiting(shell, cards, PAGE_SIDE, 0.45);
+            let low = window.viewport_size().height < px(LOW_WINDOW);
+            let asked_first = low && !cards.cards.is_empty() && cards.offer.is_none();
+            let band = (!asked_first).then(|| standing_band::band(shell, row, &told, window, cx));
+            let most = match asked_first {
+                true => MOST_OF_LOW_PAGE,
+                false => MOST_OF_PAGE,
+            };
+            let waiting = waiting(shell, cards, PAGE_SIDE, most);
             let talk = talk_column(shell, row, &mut told, window, cx);
             columns = columns.child(
                 div()
@@ -90,14 +102,14 @@ pub(super) fn render(
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(band)
+                    .children(band)
                     .children(waiting)
                     .child(talk),
             );
         }
         HomeLayout::Two { side } => {
             let scroll = shell.thread.page(&Tab::Home).side_scroll.clone();
-            let waiting = waiting(shell, cards, COLUMN_SIDE, 0.55);
+            let waiting = waiting(shell, cards, COLUMN_SIDE, MOST_OF_COLUMN);
             let status = status(shell, row, &told, &scroll, cx);
             let talk = talk_column(shell, row, &mut told, window, cx);
             let request = home_request::request(shell, row, window, cx);
@@ -123,7 +135,7 @@ pub(super) fn render(
             let (left, right) = (page.request_scroll.clone(), page.side_scroll.clone());
             let far = page.details_scroll.clone();
             let asked = home_request::request(shell, row, window, cx);
-            let waiting = waiting(shell, cards, COLUMN_SIDE, 0.55);
+            let waiting = waiting(shell, cards, COLUMN_SIDE, MOST_OF_COLUMN);
             let side = self::status(shell, row, &told, &right, cx);
             let talk = talk_column(shell, row, &mut told, window, cx);
             columns = columns

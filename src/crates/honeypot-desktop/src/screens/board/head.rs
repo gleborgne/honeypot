@@ -10,6 +10,7 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch::segmented_icons;
 use honeypot_view::board::{Board, list};
+use honeypot_view::board_layout::is_tight;
 
 /// How many tasks go on and wait; with a filter of the band, what it keeps. `all`: the tasks
 /// before that filter.
@@ -96,15 +97,17 @@ pub(super) fn row(
         )
 }
 
-/// The field of the words; one button on a narrow list, until it is used.
+/// The field of the words; one button on a narrow page, until it is used.
 fn search(drawn: &Drawn, board: &Board, window: &mut Window, cx: &mut Context<Shell>) -> Div {
     let shell = drawn.shell;
-    if !shell.board.list {
-        return task_filter::field(shell, board, cx).w(px(260.));
-    }
     let used = shell.filter.is_on() || shell.filter.has_keyboard(window, cx);
-    if list::is_wide(drawn.page) || used {
-        return task_filter::field(shell, board, cx).w(px(240.));
+    let (room, width) = if shell.board.list {
+        (list::is_wide(drawn.page), 240.)
+    } else {
+        (!is_tight(drawn.page), 260.)
+    };
+    if room || used {
+        return task_filter::field(shell, board, cx).w(px(width));
     }
     let button = square_button(
         "board-search",
@@ -124,7 +127,7 @@ fn nothing_waits(drawn: &Drawn, board: &Board) -> bool {
     let shell = drawn.shell;
     let all = !shell.filter.is_on() && !task_filter::is_scoped(shell);
     let known = shell.board.filter.is_none() && drawn.cut.is_none();
-    all && known && board.open() > 0 && board.your_turn.is_empty()
+    all && known && board.open() > 0 && board.your_turn.is_empty() && board.watched().is_empty()
 }
 
 fn calm() -> Div {

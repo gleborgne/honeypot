@@ -11,6 +11,12 @@ const PIN_FROM: f32 = 1100.;
 /// Below this window height the parts of the page come closer.
 const LOW_WINDOW: f32 = 640.;
 
+/// Below this height "For later" follows the page: kept in view, it would hide the tasks.
+const PINS_DRAWER_FROM: f32 = 860.;
+
+/// Below this width the words of the first lines give way to icons, to stay on one line each.
+const TIGHT_PAGE: f32 = 1250.;
+
 /// The space on each side of the page.
 pub const PAGE_SIDE: f32 = 28.;
 
@@ -22,6 +28,15 @@ pub fn page_top(window_height: f32) -> f32 {
 /// Between two parts of the page.
 pub fn page_gap(window_height: f32) -> f32 {
     if window_height < LOW_WINDOW { 12. } else { 18. }
+}
+
+/// Does "For later" stay at the bottom of the window, whatever is scrolled?
+pub fn pins_drawer(window_height: f32) -> bool {
+    window_height >= PINS_DRAWER_FROM
+}
+
+pub fn is_tight(page: f32) -> bool {
+    page < TIGHT_PAGE
 }
 
 pub fn can_pin(window: f32) -> bool {
@@ -111,5 +126,10 @@ mod tests {
     fn a_low_window_has_smaller_gaps() {
         assert!(page_gap(509.) < page_gap(663.));
         assert!(page_top(509.) < page_top(663.));
+    }
+
+    #[test]
+    fn for_later_leaves_a_low_window_to_the_tasks() {
+        assert_eq!([663., 800., 1000.].map(pins_drawer), [false, false, true]);
     }
 }

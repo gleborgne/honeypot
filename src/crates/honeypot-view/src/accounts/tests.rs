@@ -119,6 +119,21 @@ fn a_run_that_changed_its_account_says_nothing_any_more() {
 }
 
 #[test]
+fn only_a_run_that_waits_for_credit_is_said_to_be_stopped() {
+    let client = MockClient::new();
+    let mut tasks = client.board().unwrap();
+    let docs = tasks.iter_mut().find(|t| t.id.as_str() == "t-docs");
+    let docs = docs.unwrap();
+    let run = docs.latest_execution.clone().unwrap();
+    assert!(stopped_by_credit(docs, &run));
+    assert!(!stopped_by_credit(docs, &"another-run".into()));
+    // Its account is empty, but the agent has what it needs and works.
+    docs.status = Some(ExecutionStatus::Running);
+    docs.glance.agents.clear();
+    assert!(!stopped_by_credit(docs, &run));
+}
+
+#[test]
 fn a_chat_without_credit_says_it() {
     let client = MockClient::new();
     let view = client.accounts().unwrap();

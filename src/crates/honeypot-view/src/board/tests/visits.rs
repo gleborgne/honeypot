@@ -134,8 +134,8 @@ fn the_title_of_a_filter_says_what_it_keeps() {
     assert_eq!(
         title(Filter::Decisions, 3, 5 * 24 * 60),
         [
-            "3 décisions depuis ta dernière visite",
-            "3 decisions since your last visit"
+            "3 tâches à décider depuis ta dernière visite",
+            "3 tasks to decide since your last visit"
         ]
     );
     // These are here, new or not.
@@ -209,8 +209,8 @@ fn a_board_of_twenty_tasks_counts_each_thing_once() {
     let told = both(|| since(&board, &scene, Some(&visit)));
     let texts = |items: &[SinceItem]| items.iter().map(|i| i.text.clone()).collect::<Vec<_>>();
     assert_eq!(told[0].when.as_deref(), Some("11 h 30"));
-    assert_eq!(texts(&told[0].news), ["8 décisions", "4 finies"]);
-    assert_eq!(texts(&told[1].news), ["8 decisions", "4 finished"]);
+    assert_eq!(texts(&told[0].news), ["8 tâches à décider", "4 finies"]);
+    assert_eq!(texts(&told[1].news), ["8 tasks to decide", "4 finished"]);
     assert_eq!(
         texts(&told[0].standing),
         [

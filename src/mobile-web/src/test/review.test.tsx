@@ -221,7 +221,8 @@ describe('an answer whose response was lost', () => {
       'POST /api/requests/r2/answer': () => (++tries === 1 ? 'offline' : [409, { error: answered }]),
       'GET /api/requests/r2': () => (back && tries > 1 ? [409, { error: answered }] : sample.question),
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Send the answer' }));
+    fireEvent.click(await screen.findByLabelText('Yearly'));
+    fireEvent.click(button('Send the answer'));
     await screen.findByText('No answer from the PC: this may or may not have gone through. Check before trying again.');
     back = true;
     await read(() => connection.set({ online: true, lastSeen: 1 }));

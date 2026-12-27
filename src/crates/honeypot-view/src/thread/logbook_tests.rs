@@ -164,7 +164,7 @@ fn an_interrupted_batch_says_why() {
     let stopped = |open: Open| last(&open).map(|card| card.stopped.expect("why"));
     let of = |status| stopped(Open::idle(status).batches([cut()]));
     let [fr, en] = of(ExecutionStatus::PausedQuota);
-    assert_eq!(fr, "Arrêté avant la fin : le quota est épuisé.");
+    assert_eq!(fr, "Arrêté avant la fin : le crédit est épuisé.");
     assert!(en.starts_with("Stopped before the end"));
     assert_eq!(
         of(ExecutionStatus::Paused)[0],

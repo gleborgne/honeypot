@@ -99,7 +99,10 @@ pub struct TaskHead {
 
 pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
     let measure = measure(row);
-    let count = measure.as_ref().map(|m| m.words.clone());
+    let count = measure.as_ref().map(|m| match &m.fixes {
+        Some(fixes) => format!("{}, {fixes}", m.words),
+        None => m.words.clone(),
+    });
     let stands = standing(row, scene);
     let ended = matches!(
         row.task.status,
@@ -168,7 +171,7 @@ fn stopped(row: &Row, scene: &Scene<'_>) -> Option<String> {
     Some(trf("ui.glance.head.stopped", &[("when", when)]))
 }
 
-/// The title has room for one: "Waits for the quota. Starts again by itself.".
+/// The title has room for one: "The credit is used up. Try again when it is back.".
 fn first_sentence(text: &str) -> String {
     let first = text.split_once(". ").map_or(text, |(first, _)| first);
     first.trim_end_matches('.').to_owned()

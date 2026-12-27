@@ -92,8 +92,22 @@ async fn a_task_in_circles_says_why_and_its_alert_can_be_hidden() {
     phone.write(&hide, json!({})).await;
     // Hidden from the PC meanwhile: the same.
     phone.write(&hide, json!({})).await;
-    let task = phone.read("/api/tasks/t-azure").await;
-    assert_eq!(task["circles"], Value::Null);
+    // The Board says what else is wrong, and so does the page.
+    let mut hidden = vec![alert.to_owned()];
+    loop {
+        let task = phone.read("/api/tasks/t-azure").await;
+        let Some(other) = task["circles"]["alert"].as_str() else {
+            assert_eq!(task["circles"], Value::Null);
+            break;
+        };
+        assert!(!hidden.iter().any(|id| id == other), "{other} came back");
+        assert_ne!(task["circles"]["title"], circles["title"]);
+        phone
+            .write(&format!("/api/alerts/{other}/hide"), json!({}))
+            .await;
+        hidden.push(other.to_owned());
+    }
+    assert!(hidden.len() > 1, "{hidden:?}");
 }
 
 #[tokio::test]

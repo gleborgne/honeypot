@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 use super::sample::{Open, at, batch, dev, document, stands};
 use super::*;
-use crate::board::tests::sample::{ago, both, files, noon, passed, said};
+use crate::board::tests::sample::{action, ago, both, files, noon, passed, said};
+use honeypot_core::projection::Activity;
 
 fn texts(facts: &[BatchFact]) -> Vec<&str> {
     facts.iter().map(|f| f.text.as_str()).collect()
@@ -49,6 +50,32 @@ fn where_it_stands_falls_back_from_the_note_to_the_words() {
     assert_eq!(fr.author.as_deref(), Some("Écrit par le concierge"));
     assert_eq!(fr.when, Some(at(5)));
     assert_eq!(fr.facts.len(), 2);
+}
+
+#[test]
+fn an_old_note_gives_way_to_what_happens_now() {
+    let tell = |open: &Open| open.both(|page| standing(page).unwrap());
+    let mut open = Open::running();
+    open.logbook.standing = Some(stands("One step is left", Actor::Concierge, 60));
+    // Nothing newer is known: the note stays.
+    let [fr, _] = tell(&open);
+    assert_eq!(fr.before, None);
+    open.one.glance().action = Some(action("Edit", Activity::Editing, "board.rs", 3));
+    let [fr, en] = tell(&open);
+    assert!(matches!(&fr.text, StandingText::Plain(text) if text.contains("board.rs")));
+    assert_eq!(fr.when, Some(at(3)));
+    let before = Some(format!("Avant, {} : One step is left.", at(60)));
+    assert_eq!(fr.before, before);
+    assert!(en.before.unwrap().starts_with("Before, "));
+    // Words say more than an action.
+    open.one.glance().said = Some(said("It works.", 20));
+    let [fr, _] = tell(&open);
+    assert_eq!(fr.text, StandingText::Quote("« It works. »".into()));
+    assert!(fr.before.is_some());
+    // Older than the note: nothing changed since.
+    open.one.glance().action = None;
+    open.logbook.standing = Some(stands("One step is left", Actor::Concierge, 5));
+    assert_eq!(tell(&open)[0].before, None);
 }
 
 #[test]

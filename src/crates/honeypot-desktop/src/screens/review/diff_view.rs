@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use gpui_kit::*;
 
 use super::selection::{self, diff_row};
-use super::verdict_and_files::{file_list, layout_toggle};
+use super::verdict_and_files::{file_list, files_toggle, layout_toggle};
 use crate::app::Shell;
 use crate::code_colors::CodeColors;
 use crate::prefs;
@@ -356,6 +356,9 @@ pub(super) fn one_column(shell: &mut Shell, cx: &mut Context<Shell>) -> Stateful
         .text_size(theme::text_secondary())
 }
 
+/// With less, the list of the files leaves its place to the code until the human asks for it.
+const ROOM_FOR_FILES: f32 = 820.;
+
 /// `room`: the width left by the other column.
 pub(super) fn pane(
     shell: &mut Shell,
@@ -374,7 +377,10 @@ pub(super) fn pane(
     let notes = review.code.last_review.as_ref();
     let notes = notes.map(|last| base_notes(view, last)).unwrap_or_default();
     let toggle = is_wide(window).then(|| layout_toggle(split, cx));
-    let files = (diff.files.len() > 1).then(|| {
+    let several = diff.files.len() > 1;
+    let folded = prefs::review_files_folded().unwrap_or(room < ROOM_FOR_FILES);
+    let fold = several.then(|| files_toggle(folded, cx));
+    let files = (several && !folded).then(|| {
         let files_width = fit_files(room, prefs::side_width(Side::ReviewFiles));
         let files = file_list(shell, &diff, split, cx).w(px(files_width));
         let column = div().h_full().child(files);
@@ -412,6 +418,7 @@ pub(super) fn pane(
                 .min_h(px(44.))
                 .border_b_1()
                 .border_color(c(theme::BORDER))
+                .children(fold)
                 .children(range)
                 .child(div().flex_1().min_w(px(140.)).child(muted(trf(
                     "ui.diff.stats",

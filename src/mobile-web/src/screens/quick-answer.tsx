@@ -47,15 +47,16 @@ export function answersHere(card: RequestCard, options: string[] = []): boolean 
 export function SeeRequest({ card, children }: { card: RequestCard; children?: ReactNode }) {
   const { t } = useWords();
   const online = useOnline();
+  const label = t(`request.see.${card.team ? 'permission' : card.kind}`);
   return (
     <div className={`buttons gl-buttons${children ? ' tm-beside' : ''}`}>
       {online ? (
         <ButtonLink tone="secondary" to={requestHref(card)}>
-          {t('task.see_request')}
+          {label}
         </ButtonLink>
       ) : (
         <Button tone="secondary" disabled>
-          {t('task.see_request')}
+          {label}
         </Button>
       )}
       {children}
@@ -75,7 +76,7 @@ export function QuickAnswers({ card, options = [], fresh, guard }: { card: Reque
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ tone: 'ok' | 'danger'; text: string } | null>(null);
 
-  const plain = { blocked: null, needs_text: false, confirm: null };
+  const plain = { explains: null, blocked: null, needs_text: false, confirm: null };
   const choices: (Choice & { text?: string })[] = options.length
     ? options.map((text) => ({ ...plain, kind: 'reply', label: text, text, primary: false }))
     : (['allow', 'deny'] as const).map((kind) => ({ ...plain, kind, label: t(`request.${kind}`), primary: kind === 'allow' }));

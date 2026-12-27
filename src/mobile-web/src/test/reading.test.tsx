@@ -30,6 +30,7 @@ const told: TaskView = {
       { kind: 'document', text: 'The plan, version 2', document: { name: 'plan.md', version: 2 }, changes: false },
       { kind: 'tests_failed', text: '3 tests fail of 212', document: null, changes: false },
     ],
+    before: 'Before, at 9:10: the menu is drawn.',
   },
   logbook: sample.logbook,
 };
@@ -78,6 +79,7 @@ describe('what a task did', () => {
     open('#/tasks/t1');
     await screen.findByText('Written by the concierge');
     screen.getByText('keyboard');
+    screen.getByText('Before, at 9:10: the menu is drawn.');
     expect(link('23 files in the task')).toBe('#/tasks/t1/diff');
     expect(link('The plan, version 2')).toBe('#/tasks/t1/documents/plan.md/versions/2');
     expect(screen.getByText('3 tests fail of 212').closest('a')).toBeNull();

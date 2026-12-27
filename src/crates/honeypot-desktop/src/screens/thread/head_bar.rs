@@ -15,7 +15,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::agent_review::ReviewPane;
-use honeypot_view::board::{Row, is_held_by_you, task_head};
+use honeypot_view::board::{Row, is_held_by_you, linked_text, task_head};
 use honeypot_view::tabs::Tab;
 use honeypot_view::team;
 
@@ -32,12 +32,26 @@ pub(super) fn head_bar(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div
         head.beside = told.beside;
         (head.measure, head.added) = (None, None);
     }
+    let project = Some(linked_text(&row.task)).filter(|project| !project.is_empty());
+    let project = project.map(|project| {
+        div()
+            .truncate()
+            .text_size(theme::text_meta())
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(project)
+    });
     let title = div()
+        .flex()
+        .flex_col()
         .flex_shrink_0()
         .max_w_full()
-        .text_size(theme::text_heading())
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(head.title);
+        .children(project)
+        .child(
+            div()
+                .text_size(theme::text_heading())
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(head.title),
+        );
     // The pieces get narrower before the words are cut.
     let cut = shell.store.cut_for(&row.task.id).is_some();
     let bar = head.measure.as_ref().map(|measure| {

@@ -354,6 +354,16 @@
   accent-color: var(--hp-text);
 }
 
+.options .tag {
+  flex: none;
+  margin-left: auto;
+  padding: 0.125rem 0.5rem;
+  border-radius: 1rem;
+  background: var(--hp-surface-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
 /* Markdown written by agents */
 .md {
   display: flex;

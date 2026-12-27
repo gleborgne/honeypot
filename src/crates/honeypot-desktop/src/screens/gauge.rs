@@ -104,7 +104,7 @@ pub fn board_notice(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
             .gap_2()
             .pl_4()
             .pr(px(14.))
-            .py(px(11.))
+            .py(px(5.))
             .rounded(theme::radius_section())
             .bg(c(theme::SURFACE_SOFT))
             .border_1()
@@ -144,9 +144,24 @@ fn notice(warning: Warning, cx: &mut Context<Shell>) -> Div {
         .items_center()
         .gap_2()
         .child(sign(warning.level))
-        .child(words(&warning))
+        .child(short_words(&warning))
         .child(see)
         .child(close)
+}
+
+/// One line on the Board: the tasks are what the page is for. What it touches is in the tooltip.
+fn short_words(warning: &Warning) -> Stateful<Div> {
+    let words = div()
+        .id(SharedString::from(format!("gauge-words-{}", warning.quota)))
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .child(warning.text.clone());
+    let mut lines: Vec<SharedString> = vec![warning.text.clone().into()];
+    if !warning.concerns.is_empty() {
+        lines.push(warning.concerns.clone().into());
+    }
+    with_tooltip_lines(words, lines)
 }
 
 fn words(warning: &Warning) -> Div {

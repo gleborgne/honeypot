@@ -18,7 +18,7 @@ import type { TaskView } from '../api/types/TaskView';
 import type { ThreadView } from '../api/types/ThreadView';
 
 export function choice(kind: Choice['kind'], label: string, over: Partial<Choice> = {}): Choice {
-  return { kind, label, primary: false, needs_text: false, confirm: null, blocked: null, ...over };
+  return { kind, label, explains: null, primary: false, needs_text: false, confirm: null, blocked: null, ...over };
 }
 
 export const permissionCard: RequestCard = {
@@ -68,7 +68,12 @@ export const board: BoardView = {
     story: null,
   },
   digest: { title: 'Since this morning', text: 'One task is [done](#/tasks/t2).' },
+  turns: [
+    { task: 't1', request: 'r1', holds: true },
+    { task: 't1', request: 'r2', holds: true },
+  ],
   requests: [permissionCard, questionCard],
+  stopped: [],
   groups: [
     {
       kind: 'your_turn',
@@ -141,7 +146,7 @@ export const board: BoardView = {
 export const permission: RequestView = {
   card: permissionCard,
   text: 'I need to **clean** before building.',
-  permission: { risk: 'Deletes files', command: 'rm -rf dist', facts: [{ label: 'Folder', value: 'website' }] },
+  permission: { says: 'Runs a command in the folder website.', acts: [], risk: 'Deletes files', command: 'rm -rf dist', facts: [{ label: 'Folder', value: 'website' }] },
   question: null,
   review: null,
   result: null,
@@ -186,6 +191,7 @@ export const review: RequestView = {
     seen: 'abc123',
     next: 'Then the branch is merged.',
     unreadable: null,
+    blocking: null,
   },
   result: null,
   plan: null,

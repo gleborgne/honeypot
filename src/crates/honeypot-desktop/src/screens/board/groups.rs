@@ -40,6 +40,23 @@ pub fn group_heading(
         .children(more)
 }
 
+/// "To watch 2", folded until the app stops at most: a problem must not stay hidden.
+pub(super) fn watch_heading(count: usize, open: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let title = tr("ui.board.group.watch");
+    fold_line("group-watch".into(), &title, count, open)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.board.watch_folded = open;
+            cx.notify();
+        }))
+        .h(px(32.))
+        .gap(px(10.))
+        .pr_2()
+        .text_size(theme::text_heading())
+        .child(chevron(open))
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(number(count, false))
+}
+
 /// The title of a group in the task list. Only "Your turn" is written large, with its count on
 /// amber: the other titles stay quieter than the tasks under them.
 pub fn list_heading(
@@ -104,10 +121,19 @@ fn folding(
     cx: &mut Context<Shell>,
     set_open: fn(&mut Shell, Group, bool),
 ) -> Stateful<Div> {
-    let title = tr(group.title_key());
+    let id = SharedString::from(format!("group-{group:?}"));
+    fold_line(id, &tr(group.title_key()), count, open).on_click(cx.listener(
+        move |this, _, _, cx| {
+            set_open(this, group, !open);
+            cx.notify();
+        },
+    ))
+}
+
+fn fold_line(id: SharedString, title: &str, count: usize, open: bool) -> Stateful<Div> {
     focusable(
         div()
-            .id(SharedString::from(format!("group-{group:?}")))
+            .id(id)
             .flex()
             .flex_none()
             .items_center()
@@ -117,10 +143,6 @@ fn folding(
             .role(Role::Button)
             .aria_label(format!("{title} {count}"))
             .aria_expanded(open)
-            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                set_open(this, group, !open);
-                cx.notify();
-            })),
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED))),
     )
 }

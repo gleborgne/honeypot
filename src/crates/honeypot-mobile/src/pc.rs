@@ -23,6 +23,7 @@ use honeypot_client::{
     RemoteClient, ReviewAtLaunch, ReviewCode, ReviewDecision, ReviewOffer, ReviewView, TaskCard,
     TaskFields, TaskPlace, TeamAnswer, UploadedAttachment, WhichVersions,
 };
+use honeypot_core::accounts::AccountsView;
 use honeypot_core::agent_review::{AgentReview, ReviewScope};
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
 use honeypot_core::document::AgentRef;
@@ -112,6 +113,7 @@ macro_rules! writes {
 
 // Only what changes nothing on the PC.
 reads! {
+    fn accounts() -> AccountsView;
     fn agents(project: Option<&ProjectId>) -> Vec<AgentDetail>;
     fn answer_effects(execution: &ExecutionId, request: &RequestId) -> AnswerEffects;
     fn answered(request: &RequestId) -> AnsweredRequest;

@@ -1,6 +1,6 @@
 //! What `honeypot_view` says of a task, as the phone receives it: without the folders of the PC.
 
-use honeypot_client::{Decision, DecisionBody};
+use honeypot_client::{Decision, DecisionBody, StallRule};
 use honeypot_core::Visit;
 use honeypot_i18n::tr;
 use honeypot_view::board::list::{self, FilterCount, Part};
@@ -8,13 +8,13 @@ use honeypot_view::board::phone::{
     Stands, agents_at_work, circles_alert, circles_sentence, stands,
 };
 use honeypot_view::board::{
-    Board, Chip, ChipKind, Filter, Group, Measure, Mood, Row, SayKind, Scene, Segment, chips,
-    decision_text, measure, request_head, sentence, since,
+    Board, Chip, ChipKind, Filter, Group, Measure, Mood, Row, SayKind, Scene, Segment, at_work,
+    chips, decision_text, measure, request_head, sentence, since,
 };
-use honeypot_view::viewmodel::attempts;
+use honeypot_view::viewmodel::{attempts, stall_sentence};
 
 use super::board::card;
-use super::request;
+use super::{credit, request};
 use crate::caller::Pc;
 use crate::dto::{
     AgentLine, AskView, AttemptView, ChipKindView, ChipView, CirclesView, FilterView, GroupKind,
@@ -33,8 +33,20 @@ pub(super) fn mood_view(mood: Mood) -> MoodView {
 }
 
 pub(super) fn measure_view(row: &Row) -> Option<MeasureView> {
-    measure(row).map(|measure: Measure| MeasureView {
-        segments: (measure.segments.iter())
+    let measure: Measure = measure(row)?;
+    // A full bar says that it is over: not while the work is read again or corrected.
+    let full = measure.segments.iter().all(|s| *s == Segment::Done);
+    let over = matches!(
+        row.group,
+        Group::DoneToday | Group::DoneEarlier | Group::Closed
+    );
+    let goes_on = (full && !over).then(|| tr(all_done_key(row)));
+    let segments = match goes_on {
+        Some(_) => &[],
+        None => measure.segments.as_slice(),
+    };
+    Some(MeasureView {
+        segments: (segments.iter())
             .map(|segment| match segment {
                 Segment::Done => SegmentView::Done,
                 Segment::Doing => SegmentView::Doing,
@@ -42,10 +54,19 @@ pub(super) fn measure_view(row: &Row) -> Option<MeasureView> {
                 Segment::Added => SegmentView::Added,
             })
             .collect(),
-        words: measure.line(),
+        words: goes_on.unwrap_or_else(|| measure.line()),
         mood: mood_view(measure.mood),
         others: measure.others,
     })
+}
+
+/// Every step is done, no fix is asked for, and the task is not over.
+fn all_done_key(row: &Row) -> &'static str {
+    match row.decision.as_ref().map(|decision| &decision.body) {
+        Some(DecisionBody::DiffReview { .. }) => "mobile_gateway.measure.to_review",
+        _ if at_work(&row.task) > 0 => "mobile_gateway.measure.goes_on",
+        _ => "mobile_gateway.measure.not_over",
+    }
 }
 
 pub(super) fn chip_views(row: &Row, scene: &Scene<'_>, said: SayKind) -> Vec<ChipView> {
@@ -143,6 +164,7 @@ pub(super) fn list_filters(
 fn section_kind(part: Part) -> GroupKind {
     match part {
         Part::Yesterday => GroupKind::DoneYesterday,
+        Part::Watch => GroupKind::Watch,
         Part::Of(group) => group_kind(group),
     }
 }
@@ -176,10 +198,25 @@ fn filter_view(filter: Filter) -> FilterView {
 // ------------------------------------------------------------- the page of a task
 
 pub(super) fn circles_view(row: &Row, scene: &Scene<'_>) -> Option<CirclesView> {
-    let alert: &Decision = circles_alert(row, scene)?;
-    let DecisionBody::StuckAlert { details, .. } = &alert.body else {
+    let circles = circles_alert(row, scene);
+    // Any other alert: when it is what the Board says of the task.
+    let said = || sentence(row, scene).kind == SayKind::Alert;
+    let alert: &Decision = circles.or_else(|| scene.alert(&row.task).filter(|_| said()))?;
+    let DecisionBody::StuckAlert { rule, details, .. } = &alert.body else {
         return None;
     };
+    if circles.is_none() {
+        return Some(CirclesView {
+            alert: alert.id.to_string(),
+            // A long action or the same error again is not "no progress".
+            title: tr(match rule {
+                StallRule::NoProgress => "mobile_gateway.stuck",
+                _ => "mobile_gateway.watch",
+            }),
+            reason: without_folders(&stall_sentence(*rule, details)),
+            attempts: Vec::new(),
+        });
+    }
     Some(CirclesView {
         alert: alert.id.to_string(),
         title: tr("ui.since.filter.circles"),
@@ -216,7 +253,7 @@ pub(super) fn ask_view(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>) -> Answer<Opti
     }))
 }
 
-pub(super) fn stands_view(row: &Row, scene: &Scene<'_>) -> StandsView {
+pub(super) fn stands_view(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>) -> StandsView {
     let Stands {
         say,
         when,
@@ -227,7 +264,10 @@ pub(super) fn stands_view(row: &Row, scene: &Scene<'_>) -> StandsView {
         mood: say
             .as_ref()
             .map_or(MoodView::Plain, |say| mood_view(say.mood)),
-        sentence: say.map(|say| without_folders(&say.whole())),
+        sentence: say.map(|say| {
+            let credit = credit::sentence(pc, row, &say);
+            without_folders(&credit.unwrap_or_else(|| say.whole()))
+        }),
         when,
         measure: measure_view(row),
         tests,

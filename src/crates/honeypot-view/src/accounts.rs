@@ -1,11 +1,11 @@
 //! Several accounts of one harness (spec §14, "Several accounts"), in words: what can be done
 //! with each one, what to choose from when one has nothing left, and which one worked.
 
-use honeypot_client::board::{RunAgents, TaskAgent};
+use honeypot_client::board::{BoardTask, RunAgents, TaskAgent};
 use honeypot_client::{AccountUse, AccountUseKind, LiveSession, SignInState, SignInStatus};
-use honeypot_core::HarnessKind;
 use honeypot_core::accounts::{AccountRef, AccountView, AccountsView, HarnessAccounts};
-use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
+use honeypot_core::projection::{TranscriptEntry, TranscriptItem, WaitReason};
+use honeypot_core::{ExecutionId, ExecutionStatus, HarnessKind};
 use honeypot_i18n::{tr, trf};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -306,6 +306,15 @@ pub fn run_out_of_credit(
     found
         .filter_map(|quota| out_of_credit(view, quota, now, tz))
         .collect()
+}
+
+/// Is this run of the task stopped until its account has credit? An agent that still works, or
+/// waits for something else, is not.
+pub fn stopped_by_credit(task: &BoardTask, run: &ExecutionId) -> bool {
+    let mut agents = task.glance.agents.iter();
+    task.latest_execution.as_ref() == Some(run)
+        && (task.status == Some(ExecutionStatus::PausedQuota)
+            || agents.any(|agent| agent.wait == Some(WaitReason::Quota)))
 }
 
 /// The same for one agent.

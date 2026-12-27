@@ -1,7 +1,7 @@
 //! The buttons that act on executions, the refusal line and the header's times.
 
 use gpui_kit::*;
-use honeypot_core::{ExecutionId, ExecutionStatus, MachineId};
+use honeypot_core::{ExecutionId, ExecutionStatus, MachineId, TaskId};
 
 use super::{Confirm, open_result, run, show_error};
 use crate::app::{Route, Shell};
@@ -12,7 +12,9 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::board;
 use honeypot_view::pull_request;
+use honeypot_view::tabs::Tab;
 use honeypot_view::team::Leads;
 use honeypot_view::viewmodel::{self, PrimaryAction};
 
@@ -83,6 +85,59 @@ fn steer_button(
     } else {
         b
     }
+}
+
+/// What there is to read once the work is done.
+enum ResultOf {
+    Document(String),
+    Changes,
+}
+
+/// The summary, else the changed files. `None`: the task left nothing to read.
+fn result_of(shell: &Shell, task: &TaskId) -> Option<ResultOf> {
+    if let Some(name) = thread::summary_name(shell) {
+        return Some(ResultOf::Document(name));
+    }
+    let files = shell.store.board_task(task)?.glance.files?;
+    (files.count > 0).then_some(ResultOf::Changes)
+}
+
+fn see_result(
+    task: &TaskId,
+    result: ResultOf,
+    kind: BtnKind,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let task = task.clone();
+    button_with_icon(
+        "see-result",
+        AppIcon::FileRead,
+        tr("ui.lifecycle.action.see_result"),
+        kind,
+    )
+    .on_click(cx.listener(move |this, _, window, cx| {
+        if this.route != Route::Thread {
+            this.open_task(&task, window, cx);
+        }
+        match &result {
+            ResultOf::Document(name) => thread::open_tab(this, Tab::Document(name.clone()), cx),
+            ResultOf::Changes => thread::open_changes(cx),
+        }
+    }))
+}
+
+/// `small`: an icon alone, beside the main button of the head.
+fn relaunch(task: &TaskId, kind: BtnKind, small: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let task = task.clone();
+    let label = tr("ui.lifecycle.action.relaunch");
+    let button = match small {
+        true => square("relaunch", AppIcon::Relaunch, label, kind),
+        false => button_with_icon("relaunch", AppIcon::Relaunch, label, kind),
+    };
+    button.on_click(cx.listener(move |this, _, _, cx| {
+        this.launch = Some(LaunchDialog::for_task(&task, &this.store));
+        cx.notify();
+    }))
 }
 
 // ---------------------------------------------------------------- action bar
@@ -170,27 +225,26 @@ pub fn action_bar(
                 })),
             );
         }
+        Some(PrimaryAction::SeeResult) => match result_of(shell, &task) {
+            Some(result) => {
+                bar = bar
+                    .child(sized(see_result(&task, result, main, cx)))
+                    .child(relaunch(&task, BtnKind::Secondary, compact, cx));
+            }
+            None => bar = bar.child(sized(relaunch(&task, main, false, cx))),
+        },
         Some(PrimaryAction::Relaunch) => {
-            let task = task.clone();
-            bar = bar.child(
-                sized(button_with_icon(
-                    "relaunch",
-                    AppIcon::Relaunch,
-                    tr("ui.lifecycle.action.relaunch"),
-                    main,
-                ))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.launch = Some(LaunchDialog::for_task(&task, &this.store));
-                    cx.notify();
-                })),
-            );
+            bar = bar.child(sized(relaunch(&task, main, false, cx)));
         }
         Some(PrimaryAction::Answer(_)) | None => {}
     }
-    if matches!(
+    // Nothing to pause while the task only waits for the human.
+    let works = (shell.store.board_task(&card.id)).is_none_or(|task| board::at_work(task) > 0);
+    let waits = matches!(
         status,
-        ExecutionStatus::Running | ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
-    ) {
+        ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
+    );
+    if status == ExecutionStatus::Running || (waits && works) {
         let id = exec.id.clone();
         bar = bar.child(
             steer_button(

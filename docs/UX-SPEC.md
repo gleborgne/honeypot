@@ -27,7 +27,8 @@ Keep the Board as the default destination. The initial reading order is the same
 1. **Live summary and scope.** Show active tasks and tasks needing the human, with the current project or group filter. If none need attention, say so explicitly.
 2. **Since the last visit.** The band of counts (F2). When a concierge digest is available, show its publication time and keep refresh accessible.
 3. **Your turn.** Count, queue entry and view controls, followed by the first actionable row. Hide the group and queue entry at zero. Keep the view controls available above the remaining groups, preserving their order and remembered folds.
-4. **For later.** A separate bottom drawer. Keep drafts and agent proposals distinguishable. Reserve its height when sizing the main view.
+4. **To watch.** Tasks that stopped or slowed down without needing an answer yet. The band is absent when it is empty.
+5. **For later.** A separate bottom drawer. Keep drafts and agent proposals distinguishable. Reserve its height when sizing the main view.
 
 Illustrative layout with a collapsed digest and two columns. The examples describe actions and hierarchy, independent of exact label widths.
 
@@ -60,6 +61,7 @@ Use the same counting rules on the Board, in the Thread's task list and in Proje
 |---|---|
 | Active | Your turn + Moving without you + Waiting |
 | Your turn | Distinct tasks requiring a human decision or recovery. A task with three requests counts once and shows “+2 autres demandes”. |
+| To watch | Tasks taken out of Moving without you or Waiting because something looks wrong. They stay in the active count, once, and never in “Your turn”. |
 | Waiting | Tasks waiting for a slot, quota reset, scheduled launch or resume. A scheduled task waiting on a prerequisite stays here. |
 | For later | Unscheduled drafts, including blocked ones, and proposals counted separately. Neither inflates the active count. |
 | Since your last visit | New requests, finished tasks and documents published after the visit mark (F2). On first visit, omit the comparison. |

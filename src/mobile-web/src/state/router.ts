@@ -7,6 +7,9 @@ import type { RequestCard } from '../api/types/RequestCard';
 export type Route =
   | { name: 'board'; only?: FilterView }
   | { name: 'request'; id: string }
+  /** In the pass of "Handle all": a task that stopped without a request, and the end of the pass. */
+  | { name: 'stopped'; id: string }
+  | { name: 'turns' }
   | { name: 'request-diff'; id: string }
   /** One request of a guided review. */
   | { name: 'review-point'; id: string; point: number }
@@ -60,6 +63,7 @@ export function parseRoute(hash: string): Route {
   }
   const [head, id, sub, rest, part, number] = parts;
   if (head === 'only' && id && Object.hasOwn(FILTERS, id)) return { name: 'board', only: id as FilterView };
+  if (head === 'turns') return id ? { name: 'stopped', id } : { name: 'turns' };
   if (head === 'requests' && id) {
     if (sub === 'review') {
       if (rest === 'diff' && part) return { name: 'review-diff', id, what: part };

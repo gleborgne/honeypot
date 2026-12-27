@@ -24,9 +24,13 @@ async fn a_task_tells_what_it_did_batch_after_batch() {
     let task = phone.read(VAGUE).await;
     let standing = &task["standing"];
     assert_eq!(standing["title"], "Where it stands");
-    assert_eq!(standing["author"], "Written by the concierge");
-    assert_eq!(standing["facts"][0]["kind"], "tests_failed");
-    assert_eq!(standing["facts"][1]["changes"], true);
+    // The note of the concierge is older than what the agents do now.
+    assert_eq!(standing["author"], "Observed by HoneyPot");
+    let before = standing["before"].as_str().expect("the note");
+    assert!(before.starts_with("Before, "), "{before}");
+    // The tests are the text itself: they are not said again under it.
+    assert_eq!(standing["facts"][0]["kind"], "files");
+    assert_eq!(standing["facts"][0]["changes"], true);
     let batches = task["logbook"]["batches"].as_array().expect("batches");
     let numbers: Vec<_> = batches.iter().map(|b| b["number"].as_u64()).collect();
     assert_eq!(numbers, [Some(3), Some(2), Some(1)], "the newest first");
@@ -55,7 +59,12 @@ async fn a_task_that_is_over_says_what_was_done_and_a_failed_one_why() {
     let failed = phone.read("/api/tasks/t-perf").await;
     assert_eq!(failed["result"]["failed"], true, "{}", failed["result"]);
     let review = phone.read(REVIEW).await;
-    assert_eq!(review["result"]["facts"][1]["kind"], "tests_passed");
+    // The files are counted once, from git: another count beside it would contradict it.
+    assert_eq!(
+        texts(&review["result"]["facts"], "kind"),
+        ["tests_passed", "points"]
+    );
+    assert!(review["review"]["files"].is_number());
     // Nothing was asked of an agent: no box.
     let empty = phone.read("/api/tasks/t-docs").await;
     assert_eq!(empty["logbook"], Value::Null);

@@ -183,6 +183,13 @@ pub fn reload(shell: &mut Shell) {
 }
 
 /// Opens a part of the task: its tab when it has one, else a new tab.
+pub(in crate::screens) use logbook::open_changes;
+
+/// The document that sums up the open task.
+pub(in crate::screens) fn summary_name(shell: &Shell) -> Option<String> {
+    summary_document(&shell.thread.documents).map(|document| document.name.clone())
+}
+
 pub fn open_tab(shell: &mut Shell, tab: Tab, cx: &mut Context<Shell>) {
     // Another task may have been opened by the same click.
     reload(shell);

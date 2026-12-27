@@ -65,7 +65,7 @@ export function Chats() {
         <Nav
           on="chats"
           waiting={{
-            tasks: (board.data?.requests.length ?? 0) > 0,
+            tasks: (board.data?.turns.length ?? 0) > 0,
             chats: chats.data?.some((chat) => chat.waiting) ?? false,
           }}
         />

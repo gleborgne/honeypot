@@ -25,6 +25,7 @@ export function Told({ standing, measure, task }: { standing: StandingView; meas
       {measure ? <Measure measure={measure} /> : null}
       <Facts facts={standing.facts} task={task} changes={href('tasks', task, 'diff')} />
       {standing.author ? <span className="gl-small">{standing.author}</span> : null}
+      {standing.before ? <span className="gl-small">{standing.before}</span> : null}
       {standing.document ? (
         <a className="gl-link lb-link" href={documentHref(task, standing.document.name)}>
           {standing.document.title}

@@ -8,16 +8,13 @@ use honeypot_core::{TaskId, Visit};
 use honeypot_i18n::{tr, trf, trn};
 use honeypot_view::board::list::Part;
 use honeypot_view::board::phone::{circles_alert, finished_yesterday, title};
-use honeypot_view::board::{
-    Group, Row, Scene, decision_text, is_new, linked_text, needs_you, sentence,
-};
+use honeypot_view::board::{Group, Row, Say, Scene, decision_text, is_new, linked_text, sentence};
 use honeypot_view::concierge::{panel, parse_task_link, published_text};
-use honeypot_view::decision_queue::{Key, pending};
 use honeypot_view::team::team_sentence;
 use honeypot_view::viewmodel::{local_clock, local_day_start, relative_when};
 use jiff::{SignedDuration, Timestamp};
 
-use super::{glance, permission, team};
+use super::{credit, glance, permission, team, turns};
 use crate::caller::{Pc, is_name};
 use crate::dto::{BoardGroup, BoardView, DigestCard, GroupKind, RequestCard, RequestKind, TaskRow};
 use crate::paths::without_folders;
@@ -25,36 +22,29 @@ use crate::refusal::Answer;
 
 pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
     let read = Read::of(pc)?;
-    let (scene, inbox) = (read.scene(pc), &read.inbox);
+    let scene = read.scene(pc);
     let board = scene.board(None);
     let visit = pc.visit().ok().flatten();
-    // What does not hold up the work comes after what does.
-    let aside = (Group::ALL.into_iter())
-        .filter(|group| *group != Group::YourTurn && *group != Group::Closed)
-        .flat_map(|group| board.rows(group))
-        .flat_map(|row| inbox.iter().filter(|asked| asked.task == row.task.id))
-        .filter(|asked| needs_you(asked, pc.now));
-    let requests = pending(&board, inbox, pc.now)
-        .iter()
-        .filter_map(|item| match &item.key {
-            Key::Request { run, request } => {
-                (inbox.iter()).find(|d| &d.id == request && &d.execution == run)
-            }
-            Key::Recovery { .. } => None,
-        })
-        .chain(aside)
-        .filter_map(|decision| card(pc, decision, board.find(&decision.task)))
-        .collect();
+    let turns = turns::of(pc, &board, &scene);
+    let shown = |rows: Vec<&Row>| -> Vec<TaskRow> {
+        let rows = rows.into_iter();
+        rows.map(|row| task_row(pc, row, &scene, visit.as_ref()))
+            .collect()
+    };
+    let watched = board.watched();
+    let mut watch = (!watched.is_empty()).then(|| BoardGroup {
+        kind: GroupKind::Watch,
+        title: Part::Watch.title(),
+        rows: shown(watched.iter().collect()),
+    });
+    let rest = board.clone().without_watched();
     let groups = Group::ALL
         .into_iter()
         .flat_map(|group| {
-            let (yesterday, rows): (Vec<&Row>, Vec<&Row>) = (board.rows(group).iter())
+            let (yesterday, rows): (Vec<&Row>, Vec<&Row>) = (rest.rows(group).iter())
                 .partition(|row| finished_yesterday(row, &scene).is_some());
-            let shown = |rows: Vec<&Row>| -> Vec<TaskRow> {
-                let rows = rows.into_iter();
-                rows.map(|row| task_row(row, &scene, visit.as_ref()))
-                    .collect()
-            };
+            // Before the tasks that go on: something looks wrong in these ones.
+            let watch = watch.take_if(|_| group == Group::Moving);
             let group = BoardGroup {
                 kind: glance::group_kind(group),
                 title: Part::Of(group).title(),
@@ -65,7 +55,7 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
                 title: Part::Yesterday.title(),
                 rows: shown(yesterday),
             });
-            yesterday.into_iter().chain([group])
+            watch.into_iter().chain(yesterday).chain([group])
         })
         .collect();
     // A project whose chats cannot be read hides a dot, not the Board.
@@ -80,7 +70,9 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
         title: title(&board),
         since: glance::since_view(&board, &scene, visit.as_ref(), tells),
         digest: concierge.and_then(|view| digest(&view, pc.now)),
-        requests,
+        turns: turns.turns,
+        requests: turns.requests,
+        stopped: turns.stopped,
         groups,
         filters: glance::list_filters(&board, &scene, visit.as_ref()),
         chats_waiting: chats_waiting as u32,
@@ -123,15 +115,23 @@ pub(super) fn row_of(pc: &Pc<'_>, task: &TaskId) -> Answer<Option<Row>> {
     Ok(Read::of(pc)?.scene(pc).board(None).find(task).cloned())
 }
 
-fn task_row(row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> TaskRow {
+/// The one sentence of a task, and the same without the folders of the PC.
+pub(super) fn said(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>) -> (Say, String) {
     let say = sentence(row, scene);
+    let text = credit::sentence(pc, row, &say).unwrap_or_else(|| say.whole());
+    let text = without_folders(&text);
+    (say, text)
+}
+
+fn task_row(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> TaskRow {
+    let (say, text) = said(pc, row, scene);
     let mine = row.group == Group::YourTurn && row.decision.is_some();
     let others = row.others_to_decide();
     TaskRow {
         id: row.task.id.to_string(),
         title: row.task.title.clone(),
         project: project_of(&row.task),
-        sentence: without_folders(&say.whole()),
+        sentence: text,
         mood: glance::mood_view(say.mood),
         circles: circles_alert(row, scene).is_some(),
         measure: glance::measure_view(row),

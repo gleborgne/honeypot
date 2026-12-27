@@ -11,6 +11,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Filter, Since, SinceItem};
+use honeypot_view::board_layout::is_tight;
 
 /// `None` when this service keeps no mark and nothing is left to look at.
 pub(super) fn band(drawn: &Drawn, since: &Since, cx: &mut Context<Shell>) -> Option<Div> {
@@ -50,25 +51,25 @@ pub(super) fn band(drawn: &Drawn, since: &Since, cx: &mut Context<Shell>) -> Opt
     let story = story::of(drawn);
     let told = story.is_some();
     let ask = can_ask.then(|| {
-        button_with_icon(
-            "board-story",
-            AppIcon::Concierge,
-            tr("ui.since.what_happened"),
-            BtnKind::Secondary,
-        )
-        .font_weight(FontWeight::SEMIBOLD)
-        .aria_expanded(told)
-        .when(told, |ask| {
-            ask.border_color(c(theme::TEXT)).bg(c(theme::SURFACE_MUTED))
-        })
-        .on_click(cx.listener(move |this, _, window, cx| {
-            if told {
-                this.board.story = None;
-                cx.notify();
-            } else {
-                story::ask(this, window, cx);
-            }
-        }))
+        let label = tr("ui.since.what_happened");
+        let ask = if is_tight(drawn.page) {
+            icon_button("board-story", AppIcon::Concierge, label, IconBtnKind::Ghost)
+        } else {
+            button_with_icon("board-story", AppIcon::Concierge, label, BtnKind::Secondary)
+                .font_weight(FontWeight::SEMIBOLD)
+        };
+        ask.aria_expanded(told)
+            .when(told, |ask| {
+                ask.border_color(c(theme::TEXT)).bg(c(theme::SURFACE_MUTED))
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if told {
+                    this.board.story = None;
+                    cx.notify();
+                } else {
+                    story::ask(this, window, cx);
+                }
+            }))
     });
     let seen = (!since.news.is_empty()).then(|| {
         let cut = drawn.cut.is_some();
@@ -83,7 +84,7 @@ pub(super) fn band(drawn: &Drawn, since: &Since, cx: &mut Context<Shell>) -> Opt
             .items_center()
             .gap_x_2()
             .gap_y_1p5()
-            .py(px(10.))
+            .py(px(5.))
             .pl_4()
             .pr_3()
             .rounded(theme::radius_section())

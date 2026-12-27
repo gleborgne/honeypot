@@ -2,7 +2,11 @@
 import type { AnswerKind } from "./AnswerKind";
 import type { Confirm } from "./Confirm";
 
-export type Choice = { kind: AnswerKind, label: string, primary: boolean, 
+export type Choice = { kind: AnswerKind, label: string, 
+/**
+ * What it does, when the label does not say it all: "The same step starts again."
+ */
+explains: string | null, primary: boolean, 
 /**
  * The answer needs words (`text`).
  */

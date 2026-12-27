@@ -1,5 +1,6 @@
 //! The count and the bar: singular, plural, added steps, several plans, none, finished.
 
+use honeypot_client::{DecisionBody, VerdictKind};
 use honeypot_core::ExecutionStatus;
 use honeypot_core::projection::{PlanCount, PlanKind, TaskGlance};
 
@@ -167,4 +168,55 @@ fn the_colour_says_who_must_move() {
     assert_eq!(measure.segments, [Segment::Done; 6]);
     let given_up = with(vec![plan(PlanKind::Plan, 2, 6)]).idle(ExecutionStatus::Cancelled);
     assert_eq!(of(&given_up).mood, Mood::Plain);
+}
+
+#[test]
+fn the_fixes_asked_for_are_work_left() {
+    use super::sentences::verdict_of_the_demo;
+    let asked = |kind| {
+        let mut verdict = verdict_of_the_demo();
+        verdict.kind = kind;
+        verdict.points = vec!["One".into(), "Two".into()];
+        let body = DecisionBody::DiffReview {
+            summary: String::new(),
+            verdict: Some(verdict),
+            files: 0,
+            last_step: false,
+        };
+        let mut one = One::running()
+            .idle(ExecutionStatus::WaitingReview)
+            .asks(body);
+        one.glance().plans = vec![plan(PlanKind::Plan, 5, 5)];
+        one
+    };
+    let one = asked(VerdictKind::ChangesRequested);
+    assert_eq!(
+        lines(&one),
+        ["5 faits sur 5, +2 corrections", "5 of 5 done, +2 fixes"]
+    );
+    assert_eq!(of(&one).segments[5..], [Segment::Added; 2]);
+    assert_eq!(
+        lines(&asked(VerdictKind::Approved)),
+        ["5 faits sur 5", "5 of 5 done"]
+    );
+}
+
+#[test]
+fn a_card_says_in_one_word_what_it_asks() {
+    let word = |one: &One| one.both(|row, _| kind_word(row));
+    let failure = DecisionBody::StepFailure {
+        agent: None,
+        error: "exit 1".into(),
+    };
+    let told = |fr: &str, en: &str| [Some(fr.to_owned()), Some(en.to_owned())];
+    assert_eq!(
+        word(&One::running().asks(failure)),
+        told("Échec", "Failure")
+    );
+    assert_eq!(
+        word(&One::running().idle(ExecutionStatus::Interrupted)),
+        told("Arrêt", "Stopped")
+    );
+    // It works: nothing is asked.
+    assert_eq!(word(&One::running()), [None, None]);
 }

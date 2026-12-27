@@ -40,7 +40,8 @@ fn open_fact(shell: &mut Shell, opens: &Opens, window: &mut Window, cx: &mut Con
     }
 }
 
-fn open_changes(cx: &mut Context<Shell>) {
+/// The changed files, in the column of the task.
+pub(in crate::screens) fn open_changes(cx: &mut Context<Shell>) {
     prefs::set_column_folded(false);
     Drawer::Git.open();
     cx.notify();

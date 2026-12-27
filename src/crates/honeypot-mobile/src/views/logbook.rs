@@ -204,6 +204,7 @@ pub(super) fn standing_view(
         facts: (standing.facts.iter())
             .map(|fact| fact_view(fact, true, passed))
             .collect(),
+        before: standing.before.map(|before| without_folders(&before)),
     }))
 }
 

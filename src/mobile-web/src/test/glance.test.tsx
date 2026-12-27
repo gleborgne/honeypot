@@ -40,6 +40,20 @@ const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeA
 
 afterEach(() => void vi.useRealTimers());
 
+describe('the tasks to watch', () => {
+  it('are shown open, before those that go on', async () => {
+    const [yours, moving] = sample.board.groups;
+    const watch = { kind: 'watch', title: 'To watch', rows: moving!.rows };
+    const calm = { ...moving!, rows: [{ ...moving!.rows[0]!, id: 't3', title: 'Sort the icons', circles: false }] };
+    open('#/', { 'GET /api/board': { ...sample.board, groups: [yours!, watch, calm] } });
+    const watched = await screen.findByText('Translate the docs');
+    screen.getByText('To watch');
+    expect(watched.closest('a')?.textContent).toContain(moving!.rows[0]!.project);
+    const after = watched.compareDocumentPosition(screen.getByText('Sort the icons'));
+    expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe('since the last visit', () => {
   it('gives each count an address of its own', async () => {
     open('#/');

@@ -3,9 +3,17 @@ import type { Fact } from "./Fact";
 
 export type PermissionPart = { 
 /**
- * "Leaves your PC", "Cannot be undone"; `None` for a harmless request.
+ * "Runs 8 commands in a row, in the folder api". Says when the PC does not know it all.
+ */
+says: string, 
+/**
+ * "Leaves your PC", "Cannot be undone"; `None`: nothing known, which is not "safe".
  */
 risk: string | null, 
+/**
+ * Of several commands, those that may do more than read.
+ */
+acts: Array<string>, 
 /**
  * The whole command, or the file or address it acts on.
  */
