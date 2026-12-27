@@ -7,6 +7,7 @@ use gpui_kit::*;
 use super::git_actions::{self, Conflict, Form, Solver};
 use super::open_tab;
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::board::mono_label;
 use crate::screens::{cut_notice, machine_notice};
 use honeypot_client::{ChangedFile, PlaceCommit, PlaceFileChange};
@@ -412,7 +413,7 @@ fn form_view(branch: &Branch, form: &Form, cx: &mut Context<Shell>) -> Div {
         .children(
             form.message
                 .as_ref()
-                .map(|input| Input::new(input).disabled(form.busy)),
+                .map(|input| dictation::beside(input, Input::new(input).disabled(form.busy), cx)),
         )
         .children(form.error.clone().map(|error| {
             div()

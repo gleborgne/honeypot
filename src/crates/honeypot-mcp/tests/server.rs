@@ -118,6 +118,7 @@ impl ToolBackend for Fake {
         _: SendMessageRequest,
     ) -> ToolResult<SendMessageResponse> {
         Ok(SendMessageResponse {
+            note: None,
             ok: true,
             id: None,
             answer: None,
@@ -137,6 +138,8 @@ impl ToolBackend for Fake {
         _: ListAgentsRequest,
     ) -> ToolResult<ListAgentsResponse> {
         Ok(ListAgentsResponse {
+            you: String::new(),
+            task: None,
             agents: vec![],
             available_profiles: vec![],
             available_harnesses: vec![],
@@ -263,6 +266,9 @@ impl ToolBackend for Fake {
             task_id: "t-1".into(),
         })
     }
+    async fn task_call(&self, _: &CallerIdentity, call: TaskCall) -> ToolResult<Value> {
+        Ok(json!({ "call": format!("{call:?}") }))
+    }
 }
 
 fn identity(role: Role) -> CallerIdentity {
@@ -366,8 +372,8 @@ async fn initialize_and_role_filtering() {
 
     let agent_tools = tool_names(&h.rpc(agent.expose(), "tools/list", json!({})).await);
     let sup_tools = tool_names(&h.rpc(sup.expose(), "tools/list", json!({})).await);
-    assert_eq!(sup_tools.len(), 27);
-    assert_eq!(agent_tools.len(), 25);
+    assert_eq!(sup_tools.len(), 32);
+    assert_eq!(agent_tools.len(), 30);
     // Every agent may create agents.
     for t in [
         "spawn_agent",
@@ -415,7 +421,7 @@ async fn a_tool_left_out_of_the_list_still_answers() {
     caller.hidden = vec!["read_notes".to_owned()];
     let t = h.registry.register(caller);
     let tools = tool_names(&h.rpc(t.expose(), "tools/list", json!({})).await);
-    assert_eq!(tools.len(), 24);
+    assert_eq!(tools.len(), 29);
     assert!(!tools.contains(&"read_notes".to_owned()));
     let r = h.call(t.expose(), "read_notes", json!({})).await;
     assert_eq!(r["result"]["isError"], false);

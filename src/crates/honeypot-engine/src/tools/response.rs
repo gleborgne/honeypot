@@ -59,6 +59,10 @@ pub enum ToolResponse {
     Notes {
         content: String,
     },
+    /// What a tool on the tasks or the settings says.
+    Facts {
+        facts: serde_json::Value,
+    },
     /// What `update_items` changed, and what it refused.
     ItemsUpdated {
         updated: Vec<String>,
@@ -75,6 +79,9 @@ pub enum ToolResponse {
         /// The answer the caller waited for. It did not wait, or it did not come: nothing.
         #[serde(default)]
         answer: Option<AgentMail>,
+        /// What its author has to know: its reader had finished, and works again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
     },
     Agents {
         agents: Vec<AgentInfo>,

@@ -7,6 +7,7 @@ use honeypot_core::{AgentRef, TaskId};
 
 use super::agent_talk::Reader;
 use crate::app::Shell;
+use crate::dictation;
 use honeypot_client::ConversationRef;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -163,12 +164,11 @@ fn edit_row(reader: &Reader, editing: &Editing, cx: &mut Context<Shell>) -> AnyE
         .flex()
         .items_end()
         .gap_2()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(Textarea::new(&editing.input)),
-        )
+        .child(div().flex_1().min_w_0().child(dictation::beside(
+            &editing.input,
+            Textarea::new(&editing.input),
+            cx,
+        )))
         .child(
             icon_button(
                 "waiting-save",

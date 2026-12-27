@@ -3,6 +3,7 @@
 mod accounts;
 mod afterword;
 mod agent_review;
+mod agent_tasks;
 mod answered;
 mod approve_close;
 mod catalog;
@@ -50,6 +51,7 @@ mod visit;
 mod ws;
 
 pub(crate) use agent_review::{settle_all as settle_reviews, start_asked as start_asked_reviews};
+pub(crate) use agent_tasks::install as install_task_host;
 pub(crate) use chats::{ChatDigest, resume_signed_out as resume_signed_out_chats};
 pub(crate) use control::reopen_gates;
 pub(crate) use documents::{

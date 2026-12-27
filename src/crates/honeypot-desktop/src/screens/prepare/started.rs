@@ -7,6 +7,7 @@ use gpui_kit::*;
 use super::fields::lines;
 use super::sync;
 use crate::app::Shell;
+use crate::dictation;
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -52,7 +53,11 @@ pub fn name_input(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> O
             .flex_1()
             .min_w_0()
             .on_action(cx.listener(|this, _: &Escape, window, cx| stop_naming(this, window, cx)))
-            .child(Input::new(&st.title).aria_label(tr("ui.prepare.title"))),
+            .child(dictation::beside(
+                &st.title,
+                Input::new(&st.title).aria_label(tr("ui.prepare.title")),
+                cx,
+            )),
     )
 }
 
@@ -97,6 +102,11 @@ fn start_listing(shell: &mut Shell, add: bool, window: &mut Window, cx: &mut Con
         input.set_cursor_position(Position::new(last as u32, end as u32), window, cx);
     });
     cx.notify();
+}
+
+/// Is the box of the criteria open?
+pub fn writes_criteria(shell: &Shell) -> bool {
+    shell.prepare.listing
 }
 
 /// A click elsewhere: the list shows again.
@@ -160,10 +170,12 @@ pub fn criteria_section(
                         this.prepare.listing = false;
                         cx.notify();
                     }))
-                    .child(
+                    .child(dictation::beside(
+                        &shell.prepare.criteria,
                         Textarea::new(&shell.prepare.criteria)
                             .aria_label(tr("ui.prepare.criteria")),
-                    )
+                        cx,
+                    ))
                     .child(muted(tr("ui.prepare.criteria_hint"))),
             ),
         );

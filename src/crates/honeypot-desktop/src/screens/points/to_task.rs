@@ -8,6 +8,7 @@ use honeypot_core::TaskId;
 
 use super::notice::{Told, tell};
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::{catalog_kit::field, description};
 use honeypot_ui::components::*;
 use honeypot_view::points::{self as model, Done, ToTaskForm};
@@ -115,7 +116,11 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         .child(field(
             form.name.clone().into(),
             None,
-            Input::new(&asked.name).aria_label(form.name.clone()),
+            dictation::beside(
+                &asked.name,
+                Input::new(&asked.name).aria_label(form.name.clone()),
+                cx,
+            ),
         ))
         .child(muted(form.detail.clone()))
         .child(

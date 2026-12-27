@@ -25,7 +25,7 @@ pub(super) async fn next_turn(
     last_message: &mut Option<String>,
 ) -> Option<Outgoing> {
     if !inbox.has_messages() && news.is_none() && !run.epilogue && !run.reminder.is_sent() {
-        news = reminder_of(ctx, run).await;
+        news = reminder_of(ctx, run, last_message.as_deref()).await;
         if news.is_some() {
             run.reminder.sent(last_message.take());
         }
@@ -118,8 +118,17 @@ pub(super) async fn sleep_until_news(
     )
 }
 
+/// To an agent that ends without a word: its creator would receive nothing of its work.
+const SILENT: &str = "you said nothing to the agent that created you: call `submit_result`, then \
+     end with a message that gives what you found or did. If a file could not be written, give its \
+     text to `publish_document` (`content`)";
+
 /// What the agent forgot, if anything.
-async fn reminder_of(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Option<String> {
+async fn reminder_of(
+    ctx: &Arc<ExecutionCtx>,
+    run: &AgentRun,
+    said: Option<&str>,
+) -> Option<String> {
     if ctx.gave_up_on_answer() {
         return None;
     }
@@ -133,6 +142,10 @@ async fn reminder_of(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Option<String> 
         })
         .unwrap_or_default();
     let step_open = run.role == Role::Supervisor && !run.team.is_completed();
-    let loose = crate::execution::worktrees::loose_ends(ctx, &run.id).await;
+    let mut loose = crate::execution::worktrees::loose_ends(ctx, &run.id).await;
+    let silent = said.is_none_or(|text| text.trim().is_empty());
+    if run.role == Role::SubAgent && silent && !ctx.has_handed_back(&run.id) {
+        loose.push(SILENT.to_owned());
+    }
     ctx.reminder(&run.id, &missing, loose, step_open)
 }

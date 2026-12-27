@@ -9,6 +9,7 @@ use super::home_state::{self, Key};
 use super::logbook::{body, labelled};
 use super::reload;
 use crate::app::{CloseDialog, Shell};
+use crate::dictation;
 use crate::screens::{cut_notice, task_filter};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -140,9 +141,10 @@ pub(super) fn form(shell: &mut Shell, card: &BatchCard, cx: &mut Context<Shell>)
     let Some(edit) = shell.thread.home().edits.get(&card.batch) else {
         return div().id("note-edit-none");
     };
-    let field = |part: NotePart, state: &Entity<TextareaState>| {
+    let mut field = |part: NotePart, state: &Entity<TextareaState>| {
         let wrong = edit.fault.filter(|fault| fault.part() == part);
         let input = Textarea::new(state).aria_label(part.label()).disabled(busy);
+        let input = dictation::beside(state, input, cx);
         let content = div()
             .flex()
             .flex_col()

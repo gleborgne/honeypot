@@ -8,6 +8,7 @@ use gpui_kit::*;
 
 use super::document_state::shown;
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::cut_notice::{writing, writing_main};
 use crate::screens::description::spawn_on;
 use honeypot_client::{ClientError, QuestionReply};
@@ -67,7 +68,15 @@ pub(super) fn words_field(
 }
 
 /// The field, in the frame of the mockups.
-pub(super) fn words_box(field: &Entity<TextareaState>, label: SharedString) -> Div {
+pub(super) fn words_box(
+    field: &Entity<TextareaState>,
+    label: SharedString,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let area = Textarea::new(field)
+        .appearance(false)
+        .bordered(false)
+        .aria_label(label);
     div()
         .min_h(px(62.))
         .px(px(4.))
@@ -75,12 +84,7 @@ pub(super) fn words_box(field: &Entity<TextareaState>, label: SharedString) -> D
         .rounded(theme::radius_small())
         .border(px(1.5))
         .border_color(c(theme::FOCUS_RING))
-        .child(
-            Textarea::new(field)
-                .appearance(false)
-                .bordered(false)
-                .aria_label(label),
-        )
+        .child(dictation::beside(field, area, cx))
 }
 
 /// "Ctrl + Enter", at the right of the buttons that send.
@@ -423,7 +427,7 @@ fn own_words(
         .flex()
         .flex_col()
         .gap_2()
-        .child(words_box(words, card.text.clone().into()))
+        .child(words_box(words, card.text.clone().into(), cx))
         .child(
             div()
                 .flex()

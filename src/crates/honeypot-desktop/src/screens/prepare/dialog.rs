@@ -9,6 +9,7 @@ use super::autosave::sync;
 use super::launching::receive;
 use super::{block, criteria, files_block, links_block, text_box};
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::description;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -49,6 +50,7 @@ pub fn render(
         muted(tr("ui.edit_task.saved"))
     };
     let name = Input::new(&st.title).aria_label(tr("ui.prepare.title"));
+    let name = dictation::beside(&st.title, name, cx);
     let fields = div()
         .id("edit-task-fields")
         .flex()
@@ -63,7 +65,7 @@ pub fn render(
         .child(block("ui.prepare.what", text_box(shell, &task, window, cx)).flex_none())
         .children(files_block(shell, &task, cx).map(Styled::flex_none))
         .child(links_block(shell, &task, cx).flex_none())
-        .child(block("ui.prepare.criteria", criteria(shell)).flex_none());
+        .child(block("ui.prepare.criteria", criteria(shell, cx)).flex_none());
     let page = button(
         "edit-task-page",
         tr("ui.board.act.open"),

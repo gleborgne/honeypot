@@ -8,6 +8,7 @@ use gpui_kit::*;
 use super::SAVE_AFTER;
 use super::fields::{Fields, is_news};
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::description::{self};
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
@@ -98,6 +99,14 @@ pub(super) fn sync(
     shell.prepare.writing = false;
     let same = shell.prepare.task.as_ref() == Some(&task.id);
     if !same {
+        // Words said for the previous task do not go in this one.
+        for field in [
+            shell.prepare.title.clone().into(),
+            shell.prepare.text.editor().clone().into(),
+            shell.prepare.criteria.clone().into(),
+        ] {
+            dictation::leave(shell, &field);
+        }
         // The last keys of the previous task.
         let st = &mut shell.prepare;
         if let Some(previous) = st.task.take()

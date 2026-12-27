@@ -10,6 +10,7 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::agent_review;
 use crate::screens::description::{self};
 use crate::screens::launch_checks;
@@ -35,7 +36,7 @@ use autosave::{edited, sync};
 use fields::{Fields, lines};
 use launching::{receive, set_links};
 use options_card::{label, options_card};
-pub use started::{criteria_section, name, name_input, start_naming};
+pub use started::{criteria_section, name, name_input, start_naming, writes_criteria};
 use top_bar::{blocked, note, top_bar};
 
 /// Pause in the typing before it is saved.
@@ -190,12 +191,14 @@ fn block(title: &str, content: impl IntoElement) -> Div {
         .child(content)
 }
 
-fn criteria(shell: &Shell) -> Div {
+fn criteria(shell: &Shell, cx: &mut Context<Shell>) -> Div {
+    let field = &shell.prepare.criteria;
+    let area = Textarea::new(field).aria_label(tr("ui.prepare.criteria"));
     div()
         .flex()
         .flex_col()
         .gap_1p5()
-        .child(Textarea::new(&shell.prepare.criteria).aria_label(tr("ui.prepare.criteria")))
+        .child(dictation::beside(field, area, cx))
         .child(muted(tr("ui.prepare.criteria_hint")))
 }
 
@@ -212,7 +215,8 @@ fn text_box(shell: &Shell, task: &BoardTask, window: &mut Window, cx: &mut Conte
         label: tr("ui.prepare.what"),
         pictures,
         on_paste: description::on_paste(receive, cx),
-        tools: description::tools("prepare-attach", text, receive, cx),
+        tools: description::tools("prepare-attach", receive, cx),
+        voice: description::voice("prepare-dictate", text, cx),
         toggle: true,
         framed: true,
         rows: 10,
@@ -345,7 +349,8 @@ pub fn render(
                 .children(notice)
                 .children(blocked(shell, task))
                 .children(checks)
-                .child(
+                .child(dictation::beside(
+                    &st.title,
                     Input::new(&st.title)
                         .appearance(false)
                         .aria_label(tr("ui.prepare.title"))
@@ -354,7 +359,8 @@ pub fn render(
                         .text_size(theme::text_page_title())
                         .line_height(px(38.))
                         .font_weight(FontWeight::SEMIBOLD),
-                )
+                    cx,
+                ))
                 .child(what)
                 .children(review)
                 .child(options_card(shell, task, cx)),

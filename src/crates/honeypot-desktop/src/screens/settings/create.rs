@@ -7,6 +7,7 @@ use honeypot_core::GroupId;
 use super::guard::hold;
 use super::{Create, Pending, page};
 use crate::app::{Route, Shell};
+use crate::dictation;
 use crate::screens::project_form::{self, FormTarget, field_error, labelled};
 use honeypot_client::config::{ProjectConfigDraft, WriteOutcome};
 use honeypot_client::*;
@@ -177,7 +178,7 @@ pub(super) fn render_create(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .child(labelled(
             tr("ui.project.prompt"),
             Some(tr("ui.project.prompt_help")),
-            Textarea::new(&st.prompt),
+            dictation::beside(&st.prompt, Textarea::new(&st.prompt), cx),
             vec![],
         ));
     let unplaced = project_form::unplaced(&st.diagnostics);

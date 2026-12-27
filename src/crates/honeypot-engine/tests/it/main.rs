@@ -33,6 +33,7 @@ mod planned_restart;
 mod planned_team;
 mod point_marks;
 mod quota;
+mod rouse;
 mod run_checks;
 mod runs;
 mod sign_in;

@@ -165,6 +165,31 @@ enum Admission {
     New(Box<Admitted>),
 }
 
+/// Whether one more agent may work below the one at the top of `parent`.
+pub(super) fn check_room(
+    ctx: &ExecutionCtx,
+    parent: &AgentId,
+    crew: &Crew,
+) -> Result<(), ToolError> {
+    let Some(max) = crew.max_agents else {
+        return Ok(());
+    };
+    // The caller leaves its place while it waits for the new agent.
+    let working = ctx
+        .descendants(&ctx.root_of(parent))
+        .iter()
+        .filter(|id| *id != parent)
+        .filter_map(|id| ctx.with_agent(id, |e| e.info.status))
+        .filter(|status| matches!(status, AgentStatus::Queued | AgentStatus::Running))
+        .count();
+    if working >= max as usize {
+        return Err(ToolError::refused(format!(
+            "{max} sub-agent(s) already running: wait for one first"
+        )));
+    }
+    Ok(())
+}
+
 /// Checks the rights and the limits. The caller holds `spawn_lock`.
 fn admit(ctx: &ExecutionCtx, parent: &AgentId, spec: &SpawnSpec) -> Result<Admission, ToolError> {
     let Some((info, scope, place, team, crew, depth, grant)) = ctx.with_agent(parent, |e| {
@@ -224,24 +249,7 @@ fn admit(ctx: &ExecutionCtx, parent: &AgentId, spec: &SpawnSpec) -> Result<Admis
             "this run already created {MAX_SUB_AGENTS} agents, the maximum: do this work yourself"
         )));
     }
-    if let Some(max) = crew.max_agents {
-        // The caller leaves its place while it waits for the new agent.
-        let working = ctx
-            .descendants(&ctx.root_of(parent))
-            .iter()
-            .filter(|id| *id != parent)
-            .filter(|id| {
-                agents.iter().any(|a| {
-                    a.id == **id && matches!(a.status, AgentStatus::Queued | AgentStatus::Running)
-                })
-            })
-            .count();
-        if working >= max as usize {
-            return Err(ToolError::refused(format!(
-                "{max} sub-agent(s) already running: wait for one first"
-            )));
-        }
-    }
+    check_room(ctx, parent, &crew)?;
     let free = crew.recipe && info.role == Role::Supervisor;
     let own_harness = agent.harness;
     runs_on::apply(&spec.runs_on, &mut agent, &crew, grant.as_ref()).map_err(ToolError::invalid)?;
@@ -349,6 +357,10 @@ fn start(
         saved: None,
     })?;
     let id = registered.id.clone();
+    // The agents of a recipe have the rights the recipe gives them.
+    if !free {
+        ctx.inherit_access(parent, &id)?;
+    }
     // Before it runs: it may be done with an item at once.
     if let Some(host) = assignment {
         let (by, to) = (ctx.document_caller(parent), ctx.document_caller(&id).agent);

@@ -68,6 +68,13 @@ pub struct AgentInfo {
     pub progress: Option<Progress>,
 }
 
+impl AgentInfo {
+    /// `name` is its name, or its label.
+    pub fn is_called(&self, name: &str) -> bool {
+        self.name == name || self.label.as_deref() == Some(name)
+    }
+}
+
 /// A profile an agent can create agents from, with what it runs on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProfileInfo {

@@ -153,18 +153,16 @@ pub fn on_paste(receive: Receive, cx: &Context<Shell>) -> OnPaste {
     })
 }
 
-/// The buttons of an editor after the formatting ones: "add a file", and the microphone.
-pub fn tools(
-    id: &'static str,
-    text: &MarkdownBox,
-    receive: Receive,
-    cx: &mut Context<Shell>,
-) -> Vec<AnyElement> {
+/// The button of an editor after the formatting ones: "add a file".
+pub fn tools(id: &'static str, receive: Receive, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let attach = icon_button(id, AppIcon::Attach, tr("ui.files.add"), IconBtnKind::Ghost)
         .on_click(cx.listener(move |_, _, window, cx| pick_files(receive, window, cx)));
-    let id = SharedString::from(format!("{id}-dictate"));
-    let microphone = dictation::button(id, text.editor().clone(), cx);
-    vec![attach.into_any_element(), microphone.into_any_element()]
+    vec![attach.into_any_element()]
+}
+
+/// The button to dictate in an editor.
+pub fn voice(id: &'static str, text: &MarkdownBox, cx: &mut Context<Shell>) -> AnyElement {
+    dictation::named_button(id, text.editor().clone(), cx).into_any_element()
 }
 
 /// Opens the system file picker and hands over the chosen files.

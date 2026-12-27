@@ -43,7 +43,9 @@ impl Activity {
         match lower.as_str() {
             "read" | "glob" | "grep" | "ls" | "read_file" | "read_artifact" | "notebookread"
             | "webfetch" | "websearch" | "web_fetch" | "web_search" | "codesearch"
-            | "read_document" | "read_notes" => Self::Exploring,
+            | "read_document" | "read_notes" | "list_tasks" | "read_task" | "read_settings" => {
+                Self::Exploring
+            }
             "write" | "edit" | "multiedit" | "notebookedit" | "write_file" | "delete"
             | "apply_patch" => Self::Editing,
             "run_check" => Self::Checking,
@@ -51,9 +53,9 @@ impl Activity {
             "send_message" | "read_messages" | "list_agents" | "spawn_agent" | "read_result"
             | "stop_agent" | "report_progress" | "publish_document" | "update_item"
             | "update_items" | "write_note" | "claim_file" | "release_file" | "create_worktree"
-            | "integrate_worktree" | "start_run" | "propose_task" | "submit_verdict"
-            | "complete_step" | "submit_result" | "write_artifact" | "todowrite" | "taskcreate"
-            | "taskupdate" => Self::Coordinating,
+            | "integrate_worktree" | "start_run" | "propose_task" | "create_task"
+            | "add_task_note" | "submit_verdict" | "complete_step" | "submit_result"
+            | "write_artifact" | "todowrite" | "taskcreate" | "taskupdate" => Self::Coordinating,
             _ => Self::Unknown,
         }
     }

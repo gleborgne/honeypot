@@ -108,11 +108,10 @@ impl AcpSession {
         self.turn_active = true;
         self.flush_message();
         let (tool, input) = self.asked_about(&params["toolCall"]);
-        let pre_approved = self
-            .options
-            .tools
-            .as_ref()
-            .is_some_and(|tools| tools.pre_approved(&tool, &input));
+        let pre_approved = self.options.tools.as_ref().is_some_and(|tools| {
+            tools.pre_approved(&tool, &input)
+                || tools.reads_own_output(&self.session_id, &tool, &input)
+        });
         let options = params
             .get("options")
             .and_then(Value::as_array)

@@ -228,6 +228,29 @@ impl AgyTools {
             (!tool.is_empty()).then(|| format!("mcp__{server}__{tool}"))
         })
     }
+
+    /// Whether the call reads a file below a `folder` of the home of `agy`.
+    fn reads_below(
+        &self,
+        tool: &str,
+        input: &Value,
+        folder: impl FnOnce(&Path) -> PathBuf,
+    ) -> bool {
+        let path = input.get("file_path").and_then(Value::as_str);
+        match (tool, path.map(Path::new), &self.home) {
+            ("Read", Some(path), Some(home)) => {
+                path.starts_with(folder(home))
+                    && !path.components().any(|c| c == Component::ParentDir)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The id of a session that can name a folder, and nothing else.
+fn is_plain_id(session: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    !session.is_empty() && session.chars().all(plain)
 }
 
 impl ToolTranslator for AgyTools {
@@ -266,17 +289,18 @@ impl ToolTranslator for AgyTools {
                 .strip_prefix(HONEYPOT_MCP_SERVER)
                 .is_some_and(|rest| rest.starts_with("__"));
         }
-        let path = input
-            .get("file_path")
-            .and_then(Value::as_str)
-            .map(Path::new);
-        match (tool, path, &self.home) {
-            ("Read", Some(path), Some(home)) => {
-                path.starts_with(home.join("mcp").join(HONEYPOT_MCP_SERVER))
-                    && !path.components().any(|c| c == Component::ParentDir)
-            }
-            _ => false,
-        }
+        self.reads_below(tool, input, |home| {
+            home.join("mcp").join(HONEYPOT_MCP_SERVER)
+        })
+    }
+
+    /// `agy` writes a long result of a tool in a file of the conversation, and reads it there.
+    /// The folders of the other conversations stay closed: they may be private.
+    fn reads_own_output(&self, session: &str, tool: &str, input: &Value) -> bool {
+        is_plain_id(session)
+            && self.reads_below(tool, input, |home| {
+                home.join("brain").join(session).join(".system_generated")
+            })
     }
 
     fn drawn(
@@ -286,8 +310,7 @@ impl ToolTranslator for AgyTools {
         input: &Value,
         since: SystemTime,
     ) -> Option<PathBuf> {
-        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
-        if tool != "generate_image" || session.is_empty() || !session.chars().all(plain) {
+        if tool != "generate_image" || !is_plain_id(session) {
             return None;
         }
         let folder = self.home.as_ref()?.join("brain").join(session);
@@ -570,6 +593,24 @@ mod tests {
         assert!(!tools.pre_approved("Read", &read(folder.join("../../settings.json"))));
         assert!(!tools.pre_approved("Read", &read(std::env::temp_dir().join("a"))));
         assert!(!tools.pre_approved("Bash", &json!({"command": "ls"})));
+    }
+
+    #[test]
+    fn a_session_reads_its_own_long_results_and_no_others() {
+        let mut tools = AgyTools::new(Vec::new());
+        let home = std::env::temp_dir();
+        tools.home = Some(home.clone());
+        let output = |session: &str| {
+            let steps = home.join("brain").join(session).join(".system_generated");
+            json!({"file_path": steps.join("steps/4/output.txt")})
+        };
+        assert!(tools.reads_own_output("s-1", "Read", &output("s-1")));
+        assert!(!tools.reads_own_output("s-1", "Write", &output("s-1")));
+        assert!(!tools.reads_own_output("s-1", "Read", &output("s-2")));
+        assert!(!tools.reads_own_output("s-1", "Read", &output("s-1/../s-2")));
+        assert!(!tools.reads_own_output("", "Read", &output("")));
+        let picture = json!({"file_path": home.join("brain/s-1/private.md")});
+        assert!(!tools.reads_own_output("s-1", "Read", &picture));
     }
 
     #[test]

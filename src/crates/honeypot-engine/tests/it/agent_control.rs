@@ -395,6 +395,21 @@ async fn full_access_asks_nothing_but_keeps_the_denials() {
     run.succeeds().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn full_access_also_settles_what_was_already_asked() {
+    let mut run = Run::of("", EDIT_THEN_PUSH);
+    run.said("Working.").await;
+    run.send("Test and push.", false);
+    next_journal(&mut run.rx, &run.id, |e| {
+        matches!(e, ExecutionEvent::PermissionRequested { .. }).then_some(())
+    })
+    .await;
+    run.change(mode(AccessMode::Full));
+    // Nobody answers the request that was open.
+    run.said("Done.").await;
+    run.succeeds().await;
+}
+
 const ALLOWS_ALL: &str = "permissions: { edit_files: allow, run_commands: allow, \
                           network: allow, delete_files: allow, git_push: allow }";
 

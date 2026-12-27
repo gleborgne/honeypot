@@ -6,6 +6,7 @@ use gpui_kit::*;
 use super::answers::{ask_changes, decide, roll_back, verdict_rule};
 use super::hand_edits;
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::points;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -165,7 +166,11 @@ pub(super) fn action_bar(
     if shell.review.asking_changes {
         return bar
             .child(section_label(tr("ui.review.message")))
-            .child(Textarea::new(&shell.review.comment))
+            .child(dictation::beside(
+                &shell.review.comment,
+                Textarea::new(&shell.review.comment),
+                cx,
+            ))
             .child(
                 div()
                     .flex()

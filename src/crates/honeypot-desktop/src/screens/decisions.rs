@@ -11,6 +11,7 @@ use gpui_kit::*;
 use honeypot_core::RequestId;
 
 use crate::app::{Route, Shell};
+use crate::dictation;
 use crate::screens::board::proposal_view;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -338,7 +339,11 @@ pub fn decision_body(
                     div()
                         .flex()
                         .gap_2()
-                        .child(div().flex_1().child(Input::new(&input)))
+                        .child(div().flex_1().child(dictation::beside(
+                            &input,
+                            Input::new(&input),
+                            cx,
+                        )))
                         .child(
                             with_tooltip(
                                 button_with_icon(
@@ -454,7 +459,7 @@ pub fn decision_body(
                         .flex_col()
                         .gap_1()
                         .child(section_label(tr("ui.inbox.failure.message")))
-                        .child(Input::new(&input)),
+                        .child(dictation::beside(&input, Input::new(&input), cx)),
                 )
                 .child(choice_row(shell, decision, None, cx))
         }

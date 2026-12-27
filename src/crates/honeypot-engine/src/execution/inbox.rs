@@ -282,6 +282,9 @@ impl ExecutionCtx {
             settings: settings.clone(),
         })?;
         self.with_agent(&id, |e| e.settings = settings.clone());
+        if settings.mode != before.mode {
+            self.settle_asked(&id);
+        }
         inbox.nudge();
         Ok(settings)
     }

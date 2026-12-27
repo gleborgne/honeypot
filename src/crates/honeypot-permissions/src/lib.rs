@@ -481,6 +481,12 @@ pub fn is_full_access(policy: &PermissionPolicy) -> bool {
     .all(|category| allows(policy, category))
 }
 
+/// The request edits a file of the artifacts folder.
+fn is_artifact(touch: &Touch, artifacts: &[PathBuf]) -> bool {
+    touch.category == Category::EditFiles
+        && (touch.subject.as_deref()).is_some_and(|path| inside_absolute(path, artifacts))
+}
+
 /// Judges a request against `policy`.
 pub fn evaluate(
     policy: &PermissionPolicy,
@@ -504,11 +510,9 @@ pub fn evaluate(
     let dialect = Dialect::of_tool(tool);
     let verdicts: Vec<PolicyVerdict> = touches
         .iter()
-        .map(|t| match (t.category, t.subject.as_deref()) {
+        .map(|t| match t {
             // Artifacts are written through `write_artifact`, never directly.
-            (Category::EditFiles, Some(path)) if inside_absolute(path, dirs.artifacts) => {
-                PolicyVerdict::Deny
-            }
+            _ if is_artifact(t, dirs.artifacts) => PolicyVerdict::Deny,
             _ => judge(t, t.category.rule(policy), dialect, dirs.workspace),
         })
         .collect();
@@ -524,6 +528,13 @@ pub fn evaluate(
     }
 }
 
+/// Whether the request writes in the artifacts folder: always denied, whatever the rules say.
+pub fn writes_artifacts(tool: &str, input: &Value, dirs: &Dirs<'_>) -> bool {
+    categorize(tool, input)
+        .iter()
+        .any(|t| is_artifact(t, dirs.artifacts))
+}
+
 /// True when every category the request touches has a rule in `learned` that
 /// allows it (unset categories do not fall back to the defaults).
 pub fn allowed_by(learned: &PermissionPolicy, tool: &str, input: &Value, dirs: &Dirs<'_>) -> bool {
@@ -535,11 +546,7 @@ pub fn allowed_by(learned: &PermissionPolicy, tool: &str, input: &Value, dirs: &
     let dialect = Dialect::of_tool(tool);
     !touches.is_empty()
         && touches.iter().all(|t| {
-            let in_artifacts = t.category == Category::EditFiles
-                && t.subject
-                    .as_deref()
-                    .is_some_and(|p| inside_absolute(p, dirs.artifacts));
-            !in_artifacts
+            !is_artifact(t, dirs.artifacts)
                 && t.category.rule(learned).is_some_and(|rule| {
                     judge(t, Some(rule), dialect, dirs.workspace) == PolicyVerdict::Allow
                 })

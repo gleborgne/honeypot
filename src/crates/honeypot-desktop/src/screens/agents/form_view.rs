@@ -9,6 +9,7 @@ use super::form::AgentForm;
 use super::learned::learned_section;
 use super::safety::safety_modes;
 use crate::app::Shell;
+use crate::dictation;
 use crate::harness_models;
 use crate::screens::catalog_kit::*;
 use crate::screens::engine_fields::{ModelPlace, effort_field, model_field};
@@ -126,7 +127,7 @@ pub(super) fn form_view(
         field(
             tr("ui.catalog.agent.instructions_label"),
             Some(tr("ui.catalog.agent.instructions_hint")),
-            Textarea::new(&form.instructions),
+            dictation::beside(&form.instructions, Textarea::new(&form.instructions), cx),
         ),
     );
 

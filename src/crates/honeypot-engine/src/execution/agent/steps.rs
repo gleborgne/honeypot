@@ -376,6 +376,9 @@ pub(crate) fn run_sub_agent(
         };
         let succeeded = error.is_none();
         let hand_back = ctx.close_hand_back(&run.id).filter(|_| succeeded);
+        if succeeded {
+            ctx.result_answers(&run.id);
+        }
         let status = if succeeded {
             AgentStatus::Succeeded
         } else {

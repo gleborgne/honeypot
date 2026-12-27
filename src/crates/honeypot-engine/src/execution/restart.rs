@@ -344,14 +344,23 @@ pub(crate) fn child_definition(
     parent: &ResolvedAgent,
     saved: &Saved,
 ) -> Result<ResolvedAgent, String> {
+    definition_within(crew, parent_role, &Grant::of(parent), saved)
+}
+
+/// The same, from what the parent hands down.
+pub(crate) fn definition_within(
+    crew: &Crew,
+    parent_role: Role,
+    grant: &Grant,
+    saved: &Saved,
+) -> Result<ResolvedAgent, String> {
     let mut agent = crew
         .allowed
         .iter()
         .find(|a| a.name == saved.name)
         .cloned()
         .ok_or_else(|| no_profile(&saved.name))?;
-    let grant = Grant::of(parent);
-    runs_on::apply(&saved.runs_on, &mut agent, crew, Some(&grant))?;
+    runs_on::apply(&saved.runs_on, &mut agent, crew, Some(grant))?;
     if !keeps_rights(crew, parent_role) {
         grant.restrict(&mut agent);
     }

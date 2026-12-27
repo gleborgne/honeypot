@@ -9,6 +9,10 @@ use super::Team;
 /// Longest report copied in a wake-up prompt; `read_result` gives the whole text.
 pub(super) const MAX_REPORT_CHARS: usize = 8_000;
 
+/// An agent that ended without a word can still be asked.
+pub(crate) const NO_REPORT: &str = "It ended without a report. It can still give one: ask it with \
+     `send_message` and `needs_reply: true`, rather than create another agent.";
+
 impl ExecutionCtx {
     /// The prompt that wakes `id` up: messages of other agents, and the results it has not
     /// read once no agent of its own works any more. The failure of an agent it needs, and the
@@ -90,7 +94,7 @@ pub(super) fn wake_text(
             let outcome = if r.succeeded { "succeeded" } else { "failed" };
             out.push_str(&format!("\n## {} ({outcome})\n\n", r.agent));
             let report = r.report();
-            let text = report.as_deref().unwrap_or("(no report)").trim();
+            let text = report.as_deref().unwrap_or(NO_REPORT).trim();
             match text.char_indices().nth(MAX_REPORT_CHARS) {
                 Some((cut, _)) => {
                     out.push_str(&text[..cut]);

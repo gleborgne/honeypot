@@ -212,7 +212,7 @@ fn words(shell: &Shell, tab: &Tab, kind: ReactionKind, cx: &mut Context<Shell>) 
         buttons = buttons.child(go).child(other).child(send_keys());
     }
     view.child(head)
-        .child(words_box(field, form.title.into()))
+        .child(words_box(field, form.title.into(), cx))
         .children(passage.failed.as_deref().map(failure))
         .child(buttons)
 }

@@ -8,6 +8,7 @@ use honeypot_core::{AgentRef, RequestId};
 
 use super::{open_tab, page_parts::column, spoken::spoken};
 use crate::app::{CloseDialog, Shell};
+use crate::dictation;
 use crate::screens::decisions::{self, sending};
 use crate::screens::{cut_notice, machine_notice};
 use honeypot_client::{Answer, Decision, DecisionBody};
@@ -261,7 +262,11 @@ fn reply_field(shell: &Shell, request: &RequestId, cx: &mut Context<Shell>) -> O
             .on_action(cx.listener(move |this, _: &CloseDialog, window, cx| {
                 decisions::toggle_reply(this, &fold, window, cx);
             }))
-            .child(div().flex_1().min_w_0().child(Input::new(&input)))
+            .child(div().flex_1().min_w_0().child(dictation::beside(
+                &input,
+                Input::new(&input),
+                cx,
+            )))
             .child(
                 button_with_icon(
                     SharedString::from(format!("reply-{key}")),

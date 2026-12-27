@@ -19,6 +19,16 @@ pub fn button(
     field: impl Into<AnyInputState>,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
+    button_in(id, field, &cx.weak_entity(), cx)
+}
+
+/// The same, for what is drawn without the context of the shell.
+fn button_in(
+    id: impl Into<ElementId>,
+    field: impl Into<AnyInputState>,
+    shell: &WeakEntity<Shell>,
+    cx: &App,
+) -> Stateful<Div> {
     let field = field.into();
     let on = is_on(&field, cx);
     let (icon, lines) = says(on);
@@ -29,7 +39,63 @@ pub fn button(
     } else {
         icon_button_lines(id, icon, lines, IconBtnKind::Ghost)
     };
-    pressed(button, field, cx)
+    pressed(button, field, shell, cx)
+}
+
+/// `control`, the editor of `field`, with its microphone at its right.
+pub fn beside<T: 'static>(
+    field: &Entity<T>,
+    control: impl IntoElement,
+    cx: &mut Context<Shell>,
+) -> Div
+where
+    Entity<T>: Into<AnyInputState>,
+{
+    beside_in(field, control, &cx.weak_entity(), cx)
+}
+
+/// The same, for what is drawn without the context of the shell.
+pub fn beside_in<T: 'static>(
+    field: &Entity<T>,
+    control: impl IntoElement,
+    shell: &WeakEntity<Shell>,
+    cx: &App,
+) -> Div
+where
+    Entity<T>: Into<AnyInputState>,
+{
+    let id = ("dictate", field.entity_id());
+    let microphone = button_in(id, field.clone(), shell, cx);
+    div()
+        .flex()
+        .w_full()
+        .min_w_0()
+        .items_end()
+        .gap_1()
+        .child(div().flex_1().min_w_0().child(control))
+        .child(microphone)
+}
+
+/// The same with its name, for the large editors: an icon alone is lost among their tools.
+pub fn named_button(
+    id: impl Into<ElementId>,
+    field: impl Into<AnyInputState>,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let field = field.into();
+    let on = is_on(&field, cx);
+    let (icon, lines) = says(on);
+    let kind = if on {
+        BtnKind::Danger
+    } else {
+        BtnKind::Secondary
+    };
+    let button = button_with_icon(id, icon, lines[0].clone(), kind);
+    let button = match lines.get(1) {
+        Some(keys) => with_tooltip(button, keys.clone()),
+        None => button,
+    };
+    pressed(button, field, &cx.weak_entity(), cx)
 }
 
 /// The same, as large as the buttons of a message box.
@@ -48,15 +114,17 @@ pub fn large_button(
         SquareKind::Ghost
     };
     let button = square_button(id, icon, lines, kind).size(side);
-    pressed(button, field, cx)
+    pressed(button, field, &cx.weak_entity(), cx)
 }
 
 /// Whether `field` is the one being written in. It is on screen, since its button is drawn.
-fn is_on(field: &AnyInputState, cx: &mut App) -> bool {
-    let target = cx.default_global::<Target>();
-    let on = target.field.as_ref() == Some(field);
-    target.drawn |= on;
-    on
+fn is_on(field: &AnyInputState, cx: &App) -> bool {
+    let target = cx.try_global::<Target>();
+    let target = target.filter(|target| target.field.as_ref() == Some(field));
+    if let Some(target) = target {
+        target.drawn.set(true);
+    }
+    target.is_some()
 }
 
 fn says(on: bool) -> (AppIcon, Vec<SharedString>) {
@@ -69,15 +137,24 @@ fn says(on: bool) -> (AppIcon, Vec<SharedString>) {
     (icon, lines.collect())
 }
 
-fn pressed(button: Stateful<Div>, field: AnyInputState, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn pressed(
+    button: Stateful<Div>,
+    field: AnyInputState,
+    shell: &WeakEntity<Shell>,
+    cx: &App,
+) -> Stateful<Div> {
     if !field::accepts(&field, cx) {
         return disabled(button);
     }
-    button.on_click(cx.listener(move |shell, _, window, cx| {
-        // The box around may take the click to give the keyboard to its field.
-        cx.stop_propagation();
-        toggle(shell, field.clone(), window, cx);
-    }))
+    let shell = shell.clone();
+    button
+        // The field keeps the keyboard: some close when they lose it, and their button with them.
+        .capture_any_mouse_down(|_, window, _| window.prevent_default())
+        .on_click(move |_, window, cx| {
+            // The box around may take the click to give the keyboard to its field.
+            cx.stop_propagation();
+            let _ = shell.update(cx, |shell, cx| toggle(shell, field.clone(), window, cx));
+        })
 }
 
 /// Over the page while the microphone is open, or when it cannot be.

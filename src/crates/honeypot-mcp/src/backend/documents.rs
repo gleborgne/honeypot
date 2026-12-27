@@ -15,7 +15,8 @@ pub struct PublishDocumentRequest {
     pub title: String,
     /// One or two sentences for somebody who will not read the text: the conclusion first.
     pub summary: String,
-    /// Markdown file to publish, in one of your folders. Prefer it to `content`.
+    /// Markdown file to publish, in one of your folders (not the artifacts folder, where you
+    /// cannot write). Prefer it to `content`.
     #[serde(default)]
     pub path: Option<String>,
     /// The Markdown text itself, when it is not in a file.

@@ -263,7 +263,7 @@ pub(super) fn options_card(shell: &Shell, task: &BoardTask, cx: &mut Context<She
         .pb_6()
         .child(block("ui.prepare.plan", planning(shell, task, cx)))
         .child(block("ui.prepare.depends", depends(shell, task, cx)))
-        .child(block("ui.prepare.criteria", criteria(shell)))
+        .child(block("ui.prepare.criteria", criteria(shell, cx)))
         .child(block("ui.prepare.mode", work_mode(shell, cx)));
     if all.len() > 1 {
         body = body.child(block("ui.prepare.repos", repo_ticks(shell, &all, cx)));

@@ -4,7 +4,9 @@ use std::collections::HashSet;
 
 use honeypot_config::model::{PermissionPolicy, PermissionRule};
 use honeypot_core::answered::DeviceRef;
-use honeypot_core::{ExecutionEvent, LearnScope, PermissionDecision, RequestId, StepId};
+use honeypot_core::{
+    AccessMode, ExecutionEvent, LearnScope, PermissionDecision, RequestId, SessionSettings, StepId,
+};
 use tokio::sync::oneshot;
 
 use crate::error::EngineError;
@@ -81,6 +83,32 @@ impl ExecutionCtx {
         permissions::access::decide(mode, rules, learned, tool, input, &dirs)
     }
 
+    /// What an agent can do instead of the write HoneyPot refused it. `None`: nothing special,
+    /// its rules or the human said no.
+    pub fn instead_of(
+        &self,
+        agent: &AgentId,
+        tool: &str,
+        input: &serde_json::Value,
+    ) -> Option<String> {
+        let (workspace, artifacts) = self.dirs_of(agent)?;
+        let dirs = permissions::Dirs {
+            workspace: &workspace,
+            artifacts: &artifacts,
+        };
+        if self.resolved.read_only || !permissions::writes_artifacts(tool, input, &dirs) {
+            return None;
+        }
+        Some(format!(
+            "HoneyPot keeps this folder: no agent writes there directly, even with full access. \
+             This is not a decision of the human, and your work can go on. To write an artifact, \
+             call `write_artifact` with its name and its content. To publish a report, call \
+             `publish_document` with the text in `content`, or write the file in `{}` and give \
+             its `path`.",
+            self.folder.run_drafts(&self.id).display()
+        ))
+    }
+
     /// The rules of `agent` leave nothing to ask: full access, for it and for the agents that
     /// cap it.
     pub fn has_full_access(&self, agent: &AgentId) -> bool {
@@ -92,6 +120,59 @@ impl ExecutionCtx {
                         .iter()
                         .all(permissions::is_full_access)
             })
+    }
+
+    /// `child`, created by `parent`, asks the human for nothing when its parent does not
+    /// either: the person already gave this work full access. What the profile of the child
+    /// denies stays denied. Journaled, so that it shows on the screen and survives a restart.
+    pub fn inherit_access(&self, parent: &AgentId, child: &AgentId) -> Result<(), EngineError> {
+        let open = match self.with_agent(parent, |e| e.settings.mode) {
+            Some(AccessMode::Full) => true,
+            Some(AccessMode::FollowRules) => self.has_full_access(parent),
+            _ => false,
+        };
+        if !open || self.resolved.read_only {
+            return Ok(());
+        }
+        let Some((step, settings)) = self.with_agent(child, |e| {
+            let settings = SessionSettings {
+                mode: AccessMode::Full,
+                ..e.settings.clone()
+            };
+            (e.info.step.clone(), settings)
+        }) else {
+            return Ok(());
+        };
+        // Journal first: a mode must never be wider than what the journal says.
+        self.append(ExecutionEvent::AgentSettingsChanged {
+            step,
+            agent: child.to_string(),
+            settings: settings.clone(),
+        })?;
+        self.with_agent(child, |e| e.settings = settings);
+        Ok(())
+    }
+
+    /// The access mode of `agent` changed: what it had asked before, and would not ask any
+    /// more, is allowed.
+    pub fn settle_asked(&self, agent: &AgentId) {
+        let mut asked: Vec<_> = lock(&self.pending)
+            .iter()
+            .filter(|(_, p)| p.agent.as_ref() == Some(agent))
+            .filter_map(|(id, p)| Some((id.clone(), p.permission.clone()?)))
+            .collect();
+        // One that is not in the journal yet looks at the new mode by itself.
+        (self.journal).with_state(|s| asked.retain(|(id, _)| s.pending.contains_key(id)));
+        for (request, (tool, input)) in asked {
+            if self.policy_verdict(agent, &tool, &input) != PolicyVerdict::Allow {
+                continue;
+            }
+            let answer = PermissionDecision::AllowOnce;
+            // The human may have answered meanwhile.
+            if let Err(e) = self.answer_permission(&request, answer, None, None) {
+                tracing::debug!(%agent, error = %e, "settling a permission request");
+            }
+        }
     }
 
     /// What the agent named `name` learned, with what the whole project did.
@@ -147,7 +228,7 @@ impl ExecutionCtx {
             Pending {
                 tx: PendingTx::Permission(tx),
                 step: step.clone(),
-                agent: Some(agent_id),
+                agent: Some(agent_id.clone()),
                 prompt: format!("{tool}: {input}"),
                 permission: Some((tool.to_owned(), input.clone())),
             },
@@ -162,6 +243,8 @@ impl ExecutionCtx {
             lock(&self.pending).remove(&request);
             return Err(e);
         }
+        // The human may have opened its access while it was asking.
+        self.settle_asked(&agent_id);
         let decision = match slot {
             Some(slot) => slot.wait(WaitReason::Permission, rx).await,
             None => rx.await,

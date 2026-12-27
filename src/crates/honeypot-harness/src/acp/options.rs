@@ -70,6 +70,11 @@ pub trait ToolTranslator: std::fmt::Debug + Send + Sync {
     /// Allowed at once, without asking the permission policy or the human. Takes what
     /// [`ToolTranslator::translate`] returned.
     fn pre_approved(&self, tool: &str, input: &Value) -> bool;
+    /// Whether the call only reads what the agent itself wrote down during this session (a long
+    /// result, for example): allowed at once too. `session` is the id of the ACP session.
+    fn reads_own_output(&self, _session: &str, _tool: &str, _input: &Value) -> bool {
+        false
+    }
     /// The file of the picture a finished call made, for an agent whose result does not name
     /// it. `session` is the id of the ACP session, `since` when the call began.
     fn drawn(

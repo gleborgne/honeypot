@@ -15,6 +15,7 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionId, StepId, TaskId};
 
 use crate::app::{CloseDialog, Route, Shell};
+use crate::dictation;
 use crate::screens::agent_review;
 use crate::store::Store;
 use honeypot_client::*;
@@ -457,7 +458,11 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     if can_answer && !shell.review.asking_changes {
         content = content
             .child(section_label(tr("ui.review.message")))
-            .child(Textarea::new(&shell.review.comment));
+            .child(dictation::beside(
+                &shell.review.comment,
+                Textarea::new(&shell.review.comment),
+                cx,
+            ));
     }
     let window_width = layout::viewport_width(window);
     let width = layout::clamp_width(window_width, 380., 30., 520.);

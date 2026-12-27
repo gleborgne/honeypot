@@ -184,6 +184,7 @@ impl Engine {
             chats: Default::default(),
             runs: std::sync::RwLock::new(None),
             documents: std::sync::RwLock::new(None),
+            tasks: std::sync::RwLock::new(None),
             accounts: std::sync::RwLock::new(None),
             concierge: std::sync::RwLock::new(None),
         });
@@ -239,6 +240,15 @@ impl Engine {
         *self
             .services
             .documents
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(host);
+    }
+
+    /// Injects what keeps the tasks. Without it, their tools are refused.
+    pub fn set_task_host(&self, host: Arc<dyn crate::tasks::TaskHost>) {
+        *self
+            .services
+            .tasks
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(host);
     }

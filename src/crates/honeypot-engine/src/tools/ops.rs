@@ -6,9 +6,7 @@ use std::time::Duration;
 
 use honeypot_core::checks::ANSWER_LINES;
 use honeypot_core::models::HarnessModels;
-use honeypot_core::{
-    ExecutionEvent, HandBack, HarnessKind, HumanRequestKind, Progress, TaskUpdate,
-};
+use honeypot_core::{HandBack, HarnessKind, HumanRequestKind, Progress};
 
 use crate::artifacts::{ArtifactScope, is_reserved};
 use crate::checks::run_locked_check;
@@ -17,9 +15,9 @@ use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Question, Scope};
 use crate::execution::mail::{Delivered, NewMail, beside};
 use crate::execution::planned::{self, Asker};
-use crate::execution::team::{Crew, Needs, SpawnSpec, Team, Until, spawn};
+use crate::execution::team::{Crew, Needs, SpawnSpec, Team, Until, rouse, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
-use crate::notes::{self, NoteScope};
+use crate::notes;
 use crate::runs::{self, RunSpec};
 use crate::scheduler::WaitReason;
 use crate::slot::AgentSlot;
@@ -27,8 +25,8 @@ use crate::workspace::Workspace;
 
 use super::{
     AgentId, AgentInfo, AgentStatus, CheckResult, ItemChange, ProfileInfo, RefusedItem, Role,
-    TaskProposal, ToolError, ToolErrorCode, ToolRequest, ToolResponse, read_only, verdict,
-    verdict::Given,
+    TaskProposal, ToolError, ToolErrorCode, ToolRequest, ToolResponse, noting, read_only, tasks,
+    verdict, verdict::Given,
 };
 
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
@@ -179,31 +177,9 @@ async fn run(
             text,
             scope,
             for_human,
-        } => {
-            // Refused rather than cut: its author can say it in fewer words.
-            if for_human.is_some() && text.trim().chars().count() > notes::MAX_UPDATE_CHARS {
-                return Err(ToolError::invalid(format!(
-                    "a note for the human has {} characters at most: say the essential, and put \
-                     the rest in a document",
-                    notes::MAX_UPDATE_CHARS
-                )));
-            }
-            let now = jiff::Timestamp::now();
-            let dir = notes_dir(ctx, scope);
-            let topic = notes::write(&dir, &topic, me.id.as_str(), now, &text)?;
-            if let Some(kind) = for_human {
-                ctx.append(ExecutionEvent::TaskUpdate(TaskUpdate {
-                    step: me.step.clone(),
-                    agent: me.id.to_string(),
-                    kind,
-                    topic,
-                    text: text.trim().to_owned(),
-                }))?;
-            }
-            Ok(ToolResponse::Ok)
-        }
+        } => noting::write(ctx, me, &topic, &text, scope, for_human),
         ToolRequest::ReadNotes { topic, scope } => Ok(ToolResponse::Notes {
-            content: notes::read(&notes_dir(ctx, scope), topic.as_deref())?,
+            content: notes::read(&noting::notes_dir(ctx, scope), topic.as_deref())?,
         }),
         ToolRequest::ReportProgress {
             current,
@@ -272,6 +248,7 @@ async fn run(
                 Some(request) => Some(ctx.author_of(&me.id, request)?),
                 None => None,
             };
+            let to = ctx.own_address(&to).to_owned();
             let reader = ctx.reader(me, &to)?;
             let to = match author {
                 // Someone else would make nothing of it, and the author would go on waiting.
@@ -305,9 +282,18 @@ async fn run(
                 sent = ctx.deliver_beside(me, &to, &mail)?;
             }
             if sent.is_empty() {
-                return Err(ToolError::not_found(format!(
-                    "no live agent or run called {to:?}"
-                )));
+                let roused = rouse(ctx, me, &to, &mail).await?;
+                let roused = roused.ok_or_else(|| {
+                    ToolError::not_found(format!(
+                        "no agent or run called {to:?}: `list_agents` gives their ids"
+                    ))
+                })?;
+                return Ok(ToolResponse::MessageSent {
+                    note: Some(roused.note()),
+                    recipients: vec![roused.agent],
+                    id: Some(roused.message),
+                    answer: None,
+                });
             }
             if let Some(request) = &mail.reply_to {
                 ctx.mail_answered(request);
@@ -334,6 +320,7 @@ async fn run(
                 recipients: sent.into_iter().map(|d| d.reader).collect(),
                 id,
                 answer,
+                note: None,
             })
         }
         ToolRequest::ReadMessages => {
@@ -613,6 +600,7 @@ async fn run(
                 existing: started.existing,
             })
         }
+        on_tasks => tasks::run(ctx, me, on_tasks),
     }
 }
 
@@ -654,13 +642,6 @@ fn document_host(ctx: &ExecutionCtx) -> Result<Arc<dyn DocumentHost>, ToolError>
     ctx.services
         .document_host()
         .ok_or_else(|| ToolError::refused("documents are not available here"))
-}
-
-fn notes_dir(ctx: &ExecutionCtx, scope: NoteScope) -> PathBuf {
-    match scope {
-        NoteScope::Task => ctx.folder.notes(),
-        NoteScope::Project => ctx.services.layout.project_notes(&ctx.project),
-    }
 }
 
 fn supervisor_only(caller: &CallerView) -> Result<(), ToolError> {
