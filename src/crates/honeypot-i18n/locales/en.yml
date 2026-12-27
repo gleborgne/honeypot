@@ -3979,8 +3979,25 @@ mobile:
     more: "Other choices"
   request:
     title: "Request"
-    position: "Decision %{n} of %{total}"
+    kind:
+      permission: "Permission"
+      question: "Question"
+      plan_review: "Plan"
+      review: "Review"
+      step_failure: "Failure"
+    see:
+      permission: "See the request"
+      question: "Answer"
+      plan_review: "Read the plan"
+      review: "Review it"
+      step_failure: "See the failure"
     skip: "Skip"
+    recommended: "Recommended"
+    acts: "Those that may change something:"
+    show_command: "Show the whole command"
+    hide_command: "Fold the command"
+    send_changes: "Send the changes"
+    text_kept: "Your text is kept here, but the ticked answer is what leaves."
     open_task: "Open the task: %{title}"
     allow: "Allow"
     deny: "Deny"
@@ -4002,6 +4019,35 @@ mobile:
     files:
       one: "%{count} file changed"
       other: "%{count} files changed"
+  # "Handle all"
+  turns:
+    position: "Task %{n} of %{total}"
+    aside: "No rush · %{n} of %{total}"
+    request: "request %{n} of %{total}"
+    next: "Next task"
+    see_left: "See what is left"
+    end: "End of the list"
+    nothing_left: "Everything is handled"
+    left:
+      one: "%{count} task is left"
+      other: "%{count} tasks are left"
+    passed:
+      one: "You skipped %{count}."
+      other: "You skipped %{count}."
+    stopped:
+      one: "%{count} task has stopped and waits for you to look at it."
+      other: "%{count} tasks have stopped and wait for you to look at them."
+    again: "Go through them again"
+    gone: "This task no longer waits for you."
+  stopped:
+    failed: "Failure"
+    interrupted: "Stopped"
+    look: "To look at"
+    see_failed: "See the failure"
+    see_interrupted: "See the task"
+    see_look: "See the result"
+    resume: "Resume"
+    resumed: "The task starts again."
   answered:
     allow: "Allowed, this time only."
     deny: "Denied."
@@ -4044,7 +4090,6 @@ mobile:
     write_agent: "Write to the agent"
     hide_alert: "Hide this alert"
     alert_hidden: "Alert hidden."
-    see_request: "See the request"
     other_answer: "Answer another way"
     documents: "Documents"
     changes: "See the changes"
@@ -4052,6 +4097,8 @@ mobile:
   step:
     done: "Done"
     running: "In progress"
+    waiting: "Waits for your answer"
+    stopped: "Stopped on the way"
     todo: "To do"
     failed: "Failed"
   thread:
@@ -4177,6 +4224,33 @@ mobile_gateway:
   not_checked: "Not checked yet"
   held: "An agent still works on this. Wait until it is done."
   for_command: "For the command: %{command}"
+  stuck: "No progress"
+  watch: "Worth a look"
+  credit:
+    none: "The account has no credit left."
+    then: "Once the credit is back, press “Try again” on the PC."
+  measure:
+    to_review: "Work done, to review"
+    to_correct: "Work done, changes suggested"
+    goes_on: "Planned steps done, the work goes on"
+    not_over: "Planned steps done, the task is not over"
+  does:
+    command: "Runs a command."
+    command_in: "Runs a command, in the folder “%{folder}”."
+    commands: "Runs %{n} commands in a row."
+    commands_in: "Runs %{n} commands in a row, in the folder “%{folder}”."
+    unknown_command: "Runs a command the PC cannot read in detail. It does not know what it does."
+    not_all_known: "The PC does not know everything it does."
+    read: "Reads the file “%{file}”."
+    edit: "Writes to the file “%{file}”."
+    delete: "Deletes “%{file}”."
+    network: "Gets something from the Internet."
+    folder: "Writes anywhere in a folder, without asking again."
+    unknown_tool: "Uses the tool “%{tool}”. The PC does not know what it does."
+  explain:
+    abort: "The task stops here. What is already written stays on the PC."
+    skip: "This step stays failed, and what follows starts."
+    retry: "The same step starts again."
   risk:
     leaves: "Leaves your PC"
     lost: "Cannot be undone"

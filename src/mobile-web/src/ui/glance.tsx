@@ -44,11 +44,13 @@ export function Measure({ measure, brief = false }: { measure: MeasureView; brie
     <>
       <span className="gl-measure">
         {/* The words beside it say the same to a screen reader. */}
-        <span className={`gl-bar gl-bar-${measure.mood}${many ? ' gl-bar-many' : ''}`} aria-hidden="true">
-          {measure.segments.map((segment, index) => (
-            <i key={index} className={`gl-${segment}`} />
-          ))}
-        </span>
+        {measure.segments.length > 0 ? (
+          <span className={`gl-bar gl-bar-${measure.mood}${many ? ' gl-bar-many' : ''}`} aria-hidden="true">
+            {measure.segments.map((segment, index) => (
+              <i key={index} className={`gl-${segment}`} />
+            ))}
+          </span>
+        ) : null}
         <span className="gl-num">{measure.words}</span>
       </span>
       {(brief ? [] : measure.others).map((words) => (

@@ -1,43 +1,33 @@
 // One request to answer: permission, question, review, plan or failed step.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { answer } from '../api/answer';
 import { api } from '../api/client';
 import { ApiError, mayHaveArrived, Unreachable } from '../api/http';
-import type { BoardView } from '../api/types/BoardView';
 import type { Choice } from '../api/types/Choice';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestView } from '../api/types/RequestView';
 import { useWords } from '../i18n/strings';
 import { draft, edit } from '../state/draft';
+import { markAnswered, placeOf, type Place } from '../state/pass';
 import { answerLost, codeChanged, mayHaveAnswered } from '../state/request-memory';
 import { refresh, useResource } from '../state/resource';
 import { go, href, requestHref } from '../state/router';
 import { useStore } from '../state/store';
 import { confirmSpec } from '../ui/confirm-answer';
-import { Button, ButtonLink, IconLink, Notice } from '../ui/controls';
+import { Button, ButtonLink, Notice } from '../ui/controls';
 import { Icon } from '../ui/icons';
-import { Foot, Loaded, Screen, Title, useOnline } from '../ui/layout';
+import { Foot, Loaded, Screen, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
-import { useConfirm } from '../ui/sheet';
+import { ARM_MS, useConfirm } from '../ui/sheet';
 import { failure } from './failure';
 import { Report } from './logbook';
-import { HandEdits, Permission, Plan, Question, Review } from './request-parts';
+import { Explained, HandEdits, Permission, Plan, Question, Review } from './request-parts';
 import { ReviewSummary } from './review';
 import { CodeMoved } from './review-shared';
-
-/** The order "Handle all" goes through, kept while the Board changes under it. */
-let queue: string[] = [];
+import { NextTurn, TurnHead } from './turn';
 
 type Outcome = { sent: Choice } | { elsewhere: string } | null;
-
-function place(board: BoardView | undefined, id: string) {
-  const open = board?.requests.map((card) => card.id) ?? [];
-  if (!queue.includes(id)) queue = open;
-  const index = queue.indexOf(id);
-  const next = queue.slice(index + 1).find((other) => open.includes(other)) ?? open.find((other) => other !== id);
-  return { number: index + 1, total: queue.length, next };
-}
 
 function TaskLink({ card }: { card: RequestCard }) {
   const { t } = useWords();
@@ -59,7 +49,49 @@ interface BodyProps {
   /** The view was read since the last cut. */
   fresh: boolean;
   gone: string | null;
-  next: string | undefined;
+  next: Place['next'];
+}
+
+/**
+ * The message of the corrections, opened by a first tap and sent by a second one. It starts with what
+ * the reviewer wants changed, for the person to edit; left as it was, it goes away with the screen.
+ */
+function useCorrections(id: string, blocking: string | null) {
+  const store = draft(`request:${id}`);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [writing, setWriting] = useState(false);
+  const from = useRef(0);
+  const prefilled = useRef<string | null>(null);
+  const forget = () => {
+    if (prefilled.current !== null && store.get().text === prefilled.current) edit(store, { text: '' });
+    prefilled.current = null;
+  };
+  useEffect(() => forget, []);
+  useLayoutEffect(() => {
+    const box = field.current;
+    if (!writing || !box) return;
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }, [writing]);
+  return {
+    field,
+    writing,
+    open: () => {
+      if (blocking && store.get().text.trim() === '') {
+        prefilled.current = blocking;
+        edit(store, { text: blocking });
+      }
+      from.current = Date.now() + ARM_MS;
+      setWriting(true);
+    },
+    close: () => {
+      if (Date.now() < from.current) return;
+      forget();
+      setWriting(false);
+    },
+    /** Two buttons take the place of the one that opened: a double tap is not a yes, nor a no. */
+    armed: () => Date.now() >= from.current,
+  };
 }
 
 function Body({ id, view, fresh, gone, next }: BodyProps) {
@@ -69,11 +101,12 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
   const { sheet, ask, dismiss } = useConfirm(!online || !fresh);
   const store = draft(`request:${id}`);
   const typed = useStore(store).text;
-  const [picked, setPicked] = useState(view.question?.options[0] ?? '');
+  const [picked, setPicked] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const corrections = useCorrections(id, view.review?.blocking ?? null);
+  const { field } = corrections;
 
   const elsewhere = outcome && 'elsewhere' in outcome ? outcome.elsewhere : outcome ? null : gone;
   const sent = outcome && 'sent' in outcome ? outcome.sent : null;
@@ -105,10 +138,19 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
     if (other) setProblem(t('request.consequence_changed'));
   });
   const wantsText = view.choices.some((choice) => choice.needs_text);
+  const correct = view.choices.find((choice) => choice.kind === 'request_changes' && choice.needs_text);
+  const writing = corrections.writing && correct !== undefined;
+  // Nothing is chosen for the person: there is an answer to send once they ticked or typed one.
+  const unanswered = (choice: Choice) => question !== null && choice.needs_text && !picked && !typed.trim();
 
   const send = async (choice: Choice) => {
-    const text = typed.trim() || (question && choice.needs_text ? picked : '');
+    // A ticked option is the last thing they did: typing takes the tick away.
+    const text = question && choice.needs_text && picked ? picked : typed.trim();
+    if (choice === correct && !text && !writing) corrections.open();
+    if (choice === correct && writing && !corrections.armed()) return;
     if (choice.needs_text && !text) {
+      // Opened with the words of the reviewer: there is something to read, not something missing.
+      if (store.get().text.trim()) return;
       setProblem(t('request.text_required'));
       field.current?.focus();
       return;
@@ -127,6 +169,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
         },
       });
       if (done === 'sent') {
+        markAnswered(id);
         setOutcome({ sent: choice });
         edit(store, { text: '' });
         refresh();
@@ -144,15 +187,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
     }
   };
 
-  const nextLink = next ? (
-    <ButtonLink tone="primary" to={href('requests', next)}>
-      {t('request.next')}
-    </ButtonLink>
-  ) : (
-    <ButtonLink tone="primary" to="#/">
-      {t('request.back_to_tasks')}
-    </ButtonLink>
-  );
+  const nextLink = <NextTurn next={next} />;
 
   return (
     <>
@@ -180,11 +215,8 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
             {question ? (
               <Question
                 options={question.options}
-                picked={typed.trim() ? '' : picked}
-                pick={(option) => {
-                  setPicked(option);
-                  edit(store, { text: '' });
-                }}
+                picked={picked}
+                pick={setPicked}
                 disabled={!open || busy}
               />
             ) : null}
@@ -203,10 +235,15 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
                   value={typed}
                   readOnly={busy}
                   placeholder={question ? t('request.answer_placeholder') : t('request.message_placeholder')}
-                  onChange={(event) => edit(store, { text: event.target.value })}
+                  onChange={(event) => {
+                    setPicked('');
+                    edit(store, { text: event.target.value });
+                  }}
                 />
+                {question && picked && typed.trim() ? <span className="meta">{t('request.text_kept')}</span> : null}
               </label>
             ) : null}
+            {open ? <Explained choices={view.choices} /> : null}
           </>
         )}
       </div>
@@ -236,10 +273,22 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
             {changed ? (
               <CodeMoved id={id} />
             ) : null}
+            {/* What follows is read before the button that starts it. */}
+            {review?.next && !writing ? <p className="note">{review.next}</p> : null}
             <div className="buttons">
-              {view.choices.map((choice) => (
-                <Button key={choice.kind} tone={choice.primary ? 'primary' : 'secondary'} disabled={!online || !fresh || busy || stale(choice) || !!choice.blocked} onClick={() => void send(choice)}>
-                  {choice.label}
+              {writing ? (
+                <Button disabled={busy} onClick={corrections.close}>
+                  {t('common.cancel')}
+                </Button>
+              ) : null}
+              {(writing ? [correct] : view.choices).map((choice) => (
+                <Button
+                  key={writing ? 'send' : choice.kind}
+                  tone={writing || choice.primary ? 'primary' : 'secondary'}
+                  disabled={!online || !fresh || busy || stale(choice) || !!choice.blocked || unanswered(choice)}
+                  onClick={() => void send(choice)}
+                >
+                  {writing ? t('request.send_changes') : choice.label}
                 </Button>
               ))}
             </div>
@@ -250,7 +299,6 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
               </p>
             ))}
             {permission ? <p className="note">{t('request.once_only')}</p> : null}
-            {review?.next ? <p className="note">{review.next}</p> : null}
           </>
         )}
       </Foot>
@@ -265,7 +313,8 @@ export function Request({ id }: { id: string }) {
   const request = useResource(`request:${id}`, () => api.request(id));
   const error = request.error instanceof ApiError ? request.error : null;
   const gone = error?.body.answered?.sentence ?? (error?.code === 'unknown_request' ? t('request.gone') : null);
-  const { number, total, next } = place(board.data, id);
+  const place = placeOf(board.data, id);
+  const { next } = place;
 
   useEffect(() => {
     document.querySelector('[data-scroll]')?.scrollTo?.(0, 0);
@@ -285,8 +334,7 @@ export function Request({ id }: { id: string }) {
         id={id}
         request={request.data}
         gone={gone}
-        next={next}
-        position={total > 1 && number > 0 ? t('request.position', { n: number, total }) : null}
+        place={place}
       />
     );
   }
@@ -294,26 +342,7 @@ export function Request({ id }: { id: string }) {
   return (
     <Screen
       className="request"
-      header={
-        <header className="queue-head">
-          <IconLink icon="x" label={t('common.close')} to="#/" />
-          <Title>{number > 0 ? t('request.position', { n: number, total }) : t('request.title')}</Title>
-          {next ? (
-            <button type="button" className="link-btn" onClick={() => go(href('requests', next), true)}>
-              {t('request.skip')}
-            </button>
-          ) : (
-            <span className="spacer" />
-          )}
-          {total > 1 ? (
-            <div className="queue-bar" aria-hidden="true">
-              {queue.map((other, index) => (
-                <span key={other} className={index < number ? 'on' : ''} />
-              ))}
-            </div>
-          ) : null}
-        </header>
-      }
+      header={<TurnHead turn={id} place={place} />}
     >
       {request.data ? (
         <Body key={id} id={id} view={request.data} fresh={request.fresh} gone={gone} next={next} />
@@ -322,9 +351,7 @@ export function Request({ id }: { id: string }) {
           <Notice tone="ok" icon="check">
             {gone}
           </Notice>
-          <ButtonLink tone="primary" to={next ? href('requests', next) : '#/'}>
-            {t(next ? 'request.next' : 'request.back_to_tasks')}
-          </ButtonLink>
+          <NextTurn next={next} />
         </div>
       ) : (
         <Loaded resource={request}>{() => null}</Loaded>

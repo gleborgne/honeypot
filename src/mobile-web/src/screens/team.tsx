@@ -22,6 +22,7 @@ import { Away, useActing, type Acting } from './acting';
 import { useSaid } from './points-parts';
 import { useShiftGuard, type Guard } from './quick-answer';
 import { Head } from './reading';
+import { SkipTeam } from './turn';
 
 const STATE: Record<TeamAgentState, { icon: IconName; tone: string }> = {
   works: { icon: 'loader-circle', tone: 'gl-run' },
@@ -170,7 +171,7 @@ function Members({ task, team, acting, guard }: { task: string; team: TeamDetail
   );
 }
 
-function Page({ view, fresh }: { view: TeamPageView; fresh: boolean }) {
+function Page({ view, of, fresh }: { view: TeamPageView; of: string | null; fresh: boolean }) {
   const { t } = useWords();
   const { task, offer, team, plan } = view;
   const acting = useActing(task, fresh);
@@ -190,7 +191,11 @@ function Page({ view, fresh }: { view: TeamPageView; fresh: boolean }) {
   return (
     <Screen
       className="team"
-      header={<Head title={t(offer ? 'team.offer' : 'team.title')} home={href('tasks', task)} />}
+      header={
+        <Head title={t(offer ? 'team.offer' : 'team.title')} home={href('tasks', task)}>
+          <SkipTeam task={task} request={of} place={of === null ? 'offer' : 'team'} />
+        </Head>
+      }
       foot={
         offer || acting.notice || said ? (
           <Foot>
@@ -222,7 +227,7 @@ export function Team({ id, of }: { id: string; of: string | null }) {
   const { t } = useWords();
   useKeptFocus();
   const team = useResource(`team:${id}/${of ?? ''}`, () => api.team(id, of));
-  if (team.data) return <Page view={team.data} fresh={team.fresh} />;
+  if (team.data) return <Page view={team.data} of={of} fresh={team.fresh} />;
   return (
     <Screen className="team" header={<Head title={t('team.title')} home={href('tasks', id)} />}>
       <Loaded resource={team}>{() => null}</Loaded>

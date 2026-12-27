@@ -11,6 +11,7 @@ mod logbook;
 mod points;
 mod review;
 mod team;
+mod turns;
 
 pub use agent_review::*;
 pub use document::*;
@@ -19,6 +20,7 @@ pub use logbook::*;
 pub use points::*;
 pub use review::*;
 pub use team::*;
+pub use turns::*;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -87,9 +89,13 @@ pub struct BoardView {
     pub title: String,
     pub since: Option<SinceView>,
     pub digest: Option<DigestCard>,
-    /// What the human is asked, in the order "Handle all" goes through: first what holds a task
-    /// (the group `your_turn`), then what does not.
+    /// What "Handle all" goes through, in this order: first what holds a task (the group
+    /// `your_turn`), then what does not.
+    pub turns: Vec<TurnView>,
+    /// What the human is asked, in the same order.
     pub requests: Vec<RequestCard>,
+    /// The tasks that stopped without a request.
+    pub stopped: Vec<StoppedCard>,
     pub groups: Vec<BoardGroup>,
     /// "All" first, then every filter, with or without a chip.
     pub filters: Vec<ListFilter>,
@@ -208,8 +214,12 @@ pub struct RequestView {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct PermissionPart {
-    /// "Leaves your PC", "Cannot be undone"; `None` for a harmless request.
+    /// "Runs 8 commands in a row, in the folder api". Says when the PC does not know it all.
+    pub says: String,
+    /// "Leaves your PC", "Cannot be undone"; `None`: nothing known, which is not "safe".
     pub risk: Option<String>,
+    /// Of several commands, those that may do more than read.
+    pub acts: Vec<String>,
     /// The whole command, or the file or address it acts on.
     pub command: String,
     pub facts: Vec<Fact>,
@@ -270,6 +280,8 @@ pub struct ReviewPart {
     pub seen: Option<String>,
     /// "Then the branch is pushed and the pull request opens."; `None` when nothing follows.
     pub next: Option<String>,
+    /// What the reviewer wants changed: the first words of a message, for the human to edit.
+    pub blocking: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -309,6 +321,8 @@ pub enum AnswerKind {
 pub struct Choice {
     pub kind: AnswerKind,
     pub label: String,
+    /// What it does, when the label does not say it all: "The same step starts again."
+    pub explains: Option<String>,
     pub primary: bool,
     /// The answer needs words (`text`).
     pub needs_text: bool,
@@ -401,6 +415,10 @@ pub struct BranchesView {
 pub enum StepState {
     Done,
     Running,
+    /// Nothing happens there before the human answers.
+    Waiting,
+    /// Started, and left there: the run was paused or cut short.
+    Stopped,
     Todo,
     Failed,
 }

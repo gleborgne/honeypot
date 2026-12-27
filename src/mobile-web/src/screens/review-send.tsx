@@ -22,7 +22,7 @@ import { useStore } from '../state/store';
 import { Button, IconButton, Notice } from '../ui/controls';
 import { Icon, type IconName } from '../ui/icons';
 import { useOnline } from '../ui/layout';
-import { Sheet, useConfirm, type ConfirmSpec } from '../ui/sheet';
+import { ARM_MS, Sheet, useConfirm, type ConfirmSpec } from '../ui/sheet';
 import { failure } from './failure';
 import { CodeMoved } from './review-shared';
 
@@ -170,8 +170,11 @@ function CorrectionsSheet({ view, written, edit, off, busy, above, send, onClose
   );
 }
 
-/** `changed`: the code is no longer the one that was shown. */
-export function useAnswer(id: string, view: GuidedView, fresh: boolean, changed: boolean): { foot: ReactNode; sheets: ReactNode; done: GuidedDone | null } {
+/**
+ * `changed`: the code is no longer the one that was shown. `blocking`: what the reviewer wants
+ * changed, the first words of the message when there are none.
+ */
+export function useAnswer(id: string, view: GuidedView, fresh: boolean, changed: boolean, blocking: string | null): { foot: ReactNode; sheets: ReactNode; done: GuidedDone | null } {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
@@ -241,6 +244,24 @@ export function useAnswer(id: string, view: GuidedView, fresh: boolean, changed:
     }
   };
 
+  const prefilled = useRef<{ text: string; from: number } | null>(null);
+  const correct = () => {
+    const now = message(id).get();
+    // Points to do again already say what to change: nothing is added to them.
+    if (blocking && now.known && !now.conflict && now.text.trim() === '' && view.corrections.leaving.length === 0) {
+      prefilled.current = { text: blocking, from: Date.now() + ARM_MS };
+      write(id, blocking);
+    }
+    setSheet('corrections');
+  };
+  /** Words the person neither wrote nor changed do not stay as theirs. */
+  const leave = () => {
+    if (prefilled.current && message(id).get().text === prefilled.current.text) write(id, '');
+    prefilled.current = null;
+    setSheet(null);
+    void flush(id).catch(() => {});
+  };
+
   /** Reads the review again, then does what needs it. */
   const again = async (then: (fresh: GuidedView) => unknown) => {
     setBusy(true);
@@ -281,7 +302,7 @@ export function useAnswer(id: string, view: GuidedView, fresh: boolean, changed:
       case 'retry':
         return void again((now) => send(asked, now));
       case 'write':
-        return setSheet('corrections');
+        return correct();
       case 'leave':
         return go('#/');
       case 'close':
@@ -347,7 +368,7 @@ export function useAnswer(id: string, view: GuidedView, fresh: boolean, changed:
         {sheet === 'corrections' ? null : above}
         {foot.text ? <p className="meta">{foot.text}</p> : null}
         <div className="buttons rv-foot">
-          <Button tone={foot.corrections.dark ? 'primary' : 'secondary'} disabled={!foot.corrections.enabled || view.held !== null} onClick={() => setSheet('corrections')}>
+          <Button tone={foot.corrections.dark ? 'primary' : 'secondary'} disabled={!foot.corrections.enabled || view.held !== null} onClick={correct}>
             {foot.corrections.label}
           </Button>
           <Button tone={foot.approve.dark ? 'primary' : 'secondary'} disabled={off || !foot.approve.enabled || view.unreadable !== null} onClick={approve}>
@@ -371,11 +392,12 @@ export function useAnswer(id: string, view: GuidedView, fresh: boolean, changed:
             off={off || !!conflict}
             busy={busy}
             above={above}
-            send={() => void send({ what: 'corrections' })}
-            onClose={() => {
-              setSheet(null);
-              void flush(id).catch(() => {});
+            send={() => {
+              // The sheet opens ready to send: a double tap is not a yes.
+              if (prefilled.current && Date.now() < prefilled.current.from) return;
+              void send({ what: 'corrections' });
             }}
+            onClose={leave}
           />
         ) : null}
         {sheet === 'choices' && open ? (

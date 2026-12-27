@@ -17,6 +17,7 @@ import { Foot, Loaded, Screen } from '../ui/layout';
 import { WritingSheet } from '../ui/writing';
 import { Away, useActing } from './acting';
 import { Head } from './reading';
+import { SkipTeam } from './turn';
 
 function Version({ version }: { version: VersionView }) {
   const box = useRef<HTMLPreElement>(null);
@@ -117,7 +118,11 @@ export function Versions({ id, which }: { id: string; which: string }) {
   return (
     <Screen
       className="team"
-      header={<Head title={t('team.versions')} home={href('tasks', id, 'team', which)} />}
+      header={
+        <Head title={t('team.versions')} home={href('tasks', id, 'team', which)}>
+          <SkipTeam task={id} request={which} place="versions" />
+        </Head>
+      }
       foot={
         answered ? (
           <Foot>

@@ -5,6 +5,7 @@
 pub(crate) mod agent_review;
 pub(crate) mod board;
 pub(crate) mod chat;
+mod credit;
 pub(crate) mod document;
 pub(crate) mod effects;
 mod glance;
@@ -19,10 +20,12 @@ pub(crate) mod request;
 pub(crate) mod review;
 pub(crate) mod review_writes;
 mod same_question;
+mod steps;
 pub(crate) mod story;
 pub(crate) mod task;
 pub(crate) mod team;
 pub(crate) mod thread;
+mod turns;
 pub(crate) mod visit;
 mod waiting_code;
 

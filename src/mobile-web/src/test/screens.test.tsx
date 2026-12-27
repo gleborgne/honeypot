@@ -48,7 +48,7 @@ describe('screens', () => {
   });
 
   it('says the board is empty', async () => {
-    open('#/', { 'GET /api/board': { ...sample.board, digest: null, requests: [], groups: [] } });
+    open('#/', { 'GET /api/board': { ...sample.board, digest: null, turns: [], requests: [], groups: [] } });
     await screen.findByText('Nothing yet');
   });
 
@@ -83,7 +83,8 @@ describe('screens', () => {
   it('says who answered elsewhere', async () => {
     const answered = { code: 'already_answered', message: 'Answered', answered: { sentence: 'Answered on the PC at 10:40.' } };
     open('#/requests/r2', { 'POST /api/requests/r2/answer': [409, { error: answered }] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Send the answer' }));
+    fireEvent.click(await screen.findByLabelText('Yearly'));
+    fireEvent.click(button('Send the answer'));
     await screen.findByText('Answered on the PC at 10:40.');
     screen.getByText('Your answer from here was not sent.');
   });
@@ -100,9 +101,12 @@ describe('screens', () => {
     const sent = open('#/requests/r3');
     await screen.findByText('The reviewer approves');
     screen.getByText('4 files changed');
+    vi.useFakeTimers({ toFake: ['Date'] });
     fireEvent.click(button('Ask for changes'));
     screen.getByText('Write your message first.');
     expect(writes(sent)).toEqual([]);
+    vi.setSystemTime(Date.now() + ARM_MS);
+    fireEvent.click(button('Cancel'));
     fireEvent.click(button('Approve'));
     await screen.findByText('Approved.');
     expect(writes(sent)[0]?.body).toMatchObject({ seen: 'abc123' });

@@ -34,7 +34,10 @@ export function Task({ id, tab }: { id: string; tab: 'thread' | 'progress' }) {
         <header className="task-head">
           <div className="task-head-row">
             <IconLink icon="chevron-left" label={t('task.back')} to="#/" />
-            <Title>{data?.title ?? ''}</Title>
+            <div className="task-head-name">
+              <Title>{data?.title ?? ''}</Title>
+              {data?.project ? <span className="meta">{data.project}</span> : null}
+            </div>
             {data ? <TaskActions task={data} fresh={task.fresh} /> : null}
           </div>
           <nav className="tabs" aria-label={t('task.views')}>

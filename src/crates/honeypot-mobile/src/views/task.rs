@@ -1,16 +1,13 @@
 //! One task: where it stands, its documents, its changes, and what the human does to its run.
 
 use honeypot_client::board::BoardTask;
-use honeypot_client::{
-    ControlAction, DiffData, DiffKind, ExecutionView, Proof, TaskPlace, api, description,
-};
-use honeypot_core::plan::{PlanStatus, PlanStep};
+use honeypot_client::{ControlAction, DiffData, DiffKind, Proof, TaskPlace, api, description};
 use honeypot_core::projection::ResultTarget;
-use honeypot_core::{ExecutionId, ExecutionStatus, StepState as RunStep, TaskId};
+use honeypot_core::{ExecutionId, ExecutionStatus, TaskId};
 use honeypot_i18n::{tr, trf, trn};
 use honeypot_view::thread::{Page, Waits};
 use honeypot_view::viewmodel::{
-    can_cancel_execution, can_start as can_start_run, is_live, proof_text, step_meta,
+    can_cancel_execution, can_start as can_start_run, is_live, proof_text,
 };
 
 use super::board::project_of;
@@ -20,7 +17,7 @@ use super::same_question;
 use crate::caller::{Pc, is_name};
 use crate::dto::{
     AskView, BranchesView, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind,
-    DiffLineView, DiffView, DocumentLink, StepRow, StepState, TaskView,
+    DiffLineView, DiffView, DocumentLink, TaskView,
 };
 use crate::refusal::{Answer, Refusal};
 
@@ -64,14 +61,14 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         ask: glance::ask_view(pc, row, scene)?.filter(|ask| !asked_too(ask)),
         questions: (logbook::questions(waits).map(logbook::question_view)).collect(),
         circles: glance::circles_view(row, scene),
-        stands: glance::stands_view(row, scene),
+        stands: glance::stands_view(pc, row, scene),
         standing,
         result,
         agent_review: super::agent_review::entry(pc, task, scene.inbox)?,
         team: super::team::entry(pc, task)?,
         logbook: logbook::logbook_view(page),
         agents: glance::agent_lines(row, scene),
-        steps: steps(task, run.as_ref()),
+        steps: super::steps::of(task, run.as_ref()),
         documents: (task.document_names.iter())
             .filter(|document| is_name(&document.name))
             .map(|document| DocumentLink {
@@ -100,11 +97,13 @@ pub(super) fn can_start(task: &BoardTask, status: Option<ExecutionStatus>) -> bo
     can_start_run(status) && task.closed_at.is_none() && task.project().is_some()
 }
 
-fn allows(action: ControlKind, status: ExecutionStatus) -> bool {
+/// A run that waits for credit is not paused: asking it to go on does nothing. It is tried again
+/// from the PC.
+pub(super) fn allows(action: ControlKind, status: ExecutionStatus) -> bool {
     use ExecutionStatus::*;
     match action {
         ControlKind::Pause => matches!(status, Running | WaitingAnswer | WaitingReview),
-        ControlKind::Resume => matches!(status, Paused | Interrupted | PausedQuota),
+        ControlKind::Resume => matches!(status, Paused | Interrupted),
         ControlKind::Cancel => can_cancel_execution(status),
     }
 }
@@ -180,39 +179,6 @@ pub(super) fn cut_diff(diff: DiffData, mut room: usize) -> DiffView {
         files,
         cut,
         seen: None,
-    }
-}
-
-fn steps(task: &BoardTask, run: Option<&ExecutionView>) -> Vec<StepRow> {
-    let planned = task.progress.iter().flat_map(|progress| &progress.steps);
-    let planned: Vec<StepRow> = planned.map(planned_step).collect();
-    if !planned.is_empty() {
-        return planned;
-    }
-    let steps = run.iter().flat_map(|run| &run.steps);
-    steps
-        .map(|step| StepRow {
-            title: step.id.to_string(),
-            detail: step_meta(step),
-            state: match step.state {
-                RunStep::Succeeded | RunStep::Skipped => StepState::Done,
-                RunStep::Running | RunStep::WaitingHuman => StepState::Running,
-                RunStep::Queued => StepState::Todo,
-                RunStep::Failed => StepState::Failed,
-            },
-        })
-        .collect()
-}
-
-fn planned_step(step: &PlanStep) -> StepRow {
-    StepRow {
-        title: step.title.clone(),
-        detail: String::new(),
-        state: match step.status {
-            PlanStatus::Pending => StepState::Todo,
-            PlanStatus::InProgress => StepState::Running,
-            PlanStatus::Completed => StepState::Done,
-        },
     }
 }
 
@@ -314,6 +280,7 @@ mod tests {
             (Running, [true, false, true]),
             (Paused, [false, true, true]),
             (Interrupted, [false, true, true]),
+            (PausedQuota, [false, false, true]),
             (Succeeded, [false, false, false]),
         ] {
             let all = [ControlKind::Pause, ControlKind::Resume, ControlKind::Cancel];

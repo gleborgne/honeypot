@@ -129,6 +129,10 @@ section > .list {
   align-items: center;
   padding: 0.5rem 0.75rem;
 }
+.queue-where {
+  min-width: 0;
+  text-align: center;
+}
 .queue-head h1 {
   text-align: center;
   font-size: 1rem;
@@ -195,6 +199,36 @@ section > .list {
   background: var(--hp-your-turn-bg);
   color: var(--hp-accent-text-on-soft);
   font-size: 0.8125rem;
+}
+.risk-acts {
+  padding: 0.75rem 0.875rem 0;
+  font-size: 0.8125rem;
+}
+.risk .risk-acts code {
+  padding: 0.25rem 0 0;
+}
+.risk .risk-folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.risk-more {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 0;
+  background: none;
+  color: var(--hp-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+}
+.facts.explained > div {
+  grid-template-columns: 1fr;
+  gap: 0.125rem;
 }
 .risk code {
   display: block;
@@ -264,6 +298,10 @@ ul.plan {
   align-items: center;
   gap: 0.25rem;
 }
+.task-head-name {
+  flex: 1;
+  min-width: 0;
+}
 .head-problem {
   white-space: pre-line;
   position: absolute;
@@ -308,6 +346,16 @@ ul.plan {
   padding-block: 0.625rem;
   border-color: var(--hp-running);
   background: var(--hp-running-bg);
+  font-weight: 600;
+}
+.steps .step-waiting {
+  padding-block: 0.625rem;
+  border-color: var(--hp-accent-text-on-soft);
+  background: var(--hp-your-turn-bg);
+  font-weight: 600;
+}
+.steps .step-failed {
+  color: var(--hp-danger);
   font-weight: 600;
 }
 .steps .step-todo {

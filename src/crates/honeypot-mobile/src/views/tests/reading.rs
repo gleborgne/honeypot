@@ -55,7 +55,12 @@ async fn a_task_that_is_over_says_what_was_done_and_a_failed_one_why() {
     let failed = phone.read("/api/tasks/t-perf").await;
     assert_eq!(failed["result"]["failed"], true, "{}", failed["result"]);
     let review = phone.read(REVIEW).await;
-    assert_eq!(review["result"]["facts"][1]["kind"], "tests_passed");
+    // The files are counted once, from git: another count beside it would contradict it.
+    assert_eq!(
+        texts(&review["result"]["facts"], "kind"),
+        ["tests_passed", "points"]
+    );
+    assert!(review["review"]["files"].is_number());
     // Nothing was asked of an agent: no box.
     let empty = phone.read("/api/tasks/t-docs").await;
     assert_eq!(empty["logbook"], Value::Null);

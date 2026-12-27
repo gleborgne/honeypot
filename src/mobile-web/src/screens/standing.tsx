@@ -28,9 +28,11 @@ import { Undo } from './since';
 export const HIDE_MS = 6000;
 const LAST_ATTEMPTS = 3;
 
-const STEP: Record<StepState, { icon: IconName; tone: 'ok' | 'run' | 'muted' | 'danger' }> = {
+const STEP: Record<StepState, { icon: IconName; tone: 'accent' | 'ok' | 'run' | 'muted' | 'danger' }> = {
   done: { icon: 'check', tone: 'ok' },
   running: { icon: 'loader-circle', tone: 'run' },
+  waiting: { icon: 'hand', tone: 'accent' },
+  stopped: { icon: 'pause', tone: 'muted' },
   todo: { icon: 'circle', tone: 'muted' },
   failed: { icon: 'triangle-alert', tone: 'danger' },
 };
@@ -54,7 +56,7 @@ function Ask({ ask, fresh, review }: { ask: AskView; fresh: boolean; review: Rea
         <>
           <QuickAnswers key={ask.card.id} card={ask.card} options={ask.options} fresh={fresh} guard={guard} />
           <a className="gl-quiet" href={href('requests', ask.card.id)}>
-            {t(ask.options.length > 0 ? 'task.other_answer' : 'task.see_request')}
+            {t(ask.options.length > 0 ? 'task.other_answer' : 'request.see.permission')}
           </a>
         </>
       ) : (
@@ -115,11 +117,11 @@ function Circles({ circles, write }: { circles: CirclesView; write: (() => void)
   return (
     <section className="card gl-card">
       <div className="gl-head gl-alert">
-        <Icon name="refresh-cw-off" size={16} />
+        <Icon name={count > 0 ? 'refresh-cw-off' : 'triangle-alert'} size={16} />
         <h2 className="gl-title">{circles.title}</h2>
       </div>
       <p>{circles.reason}</p>
-      <div>
+      <div hidden={count === 0}>
         <ul>
           {circles.attempts.slice(0, all ? count : LAST_ATTEMPTS).map((attempt, index) => (
             <li className="gl-try" key={index}>
@@ -308,10 +310,7 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
         <section className="gl-list">
           <GroupTitle title={t('task.description')} />
           <Markdown text={task.description} />
-          {task.project ? <span className="gl-small">{task.project}</span> : null}
         </section>
-      ) : task.project ? (
-        <span className="gl-small">{task.project}</span>
       ) : null}
     </div>
   );

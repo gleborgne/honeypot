@@ -230,7 +230,8 @@ describe('an outcome the PC could not confirm', () => {
     open('#/requests/r2', {
       'POST /api/requests/r2/answer': () => (++tries === 1 ? refusal(409, 'not_confirmed', 'Not confirmed.') : answeredElsewhere),
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Send the answer' }));
+    fireEvent.click(await screen.findByLabelText('Yearly'));
+    fireEvent.click(button('Send the answer'));
     await screen.findByText(strings.en['write.check_board']!);
     await read();
     fireEvent.click(button('Send the answer'));

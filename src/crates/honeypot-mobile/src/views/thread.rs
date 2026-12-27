@@ -6,6 +6,7 @@ use honeypot_core::{Actor, AgentRef, TaskId};
 use honeypot_i18n::tr;
 use honeypot_view::thread::{Block, agent_title, blocks, find_agent};
 
+use super::board::{card, row_of};
 use crate::caller::{Pc, is_name};
 use crate::dto::{ImageLink, MessageBody, ThreadBlock, ThreadView};
 use crate::images;
@@ -21,7 +22,8 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<ThreadView> {
     let shown = blocks(&thread, &runs, pc.now)
         .into_iter()
         .filter_map(|block| phone_block(&runs, block))
-        .collect();
+        .map(|block| as_asked(pc, block))
+        .collect::<Answer<_>>()?;
     let (blocks, cut) = latest(shown);
     let (busy, accepts_images) = listener(pc, &thread, &runs);
     Ok(ThreadView {
@@ -58,6 +60,18 @@ pub(super) fn latest(mut blocks: Vec<ThreadBlock>) -> (Vec<ThreadBlock>, bool) {
     let old = blocks.len().saturating_sub(BLOCKS);
     blocks.drain(..old);
     (blocks, old > 0)
+}
+
+/// What waits is asked in the words of its own screen: the prompt of an agent may be a whole
+/// command, or a summary that leaves out what blocks.
+fn as_asked(pc: &Pc<'_>, mut block: ThreadBlock) -> Answer<ThreadBlock> {
+    if let ThreadBlock::Ask { request, text, .. } = &mut block
+        && let Some(decision) = (pc.inbox()?.iter()).find(|asked| asked.id.as_str() == request)
+        && let Some(card) = card(pc, decision, row_of(pc, &decision.task)?.as_ref())
+    {
+        *text = card.sentence;
+    }
+    Ok(block)
 }
 
 fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {
