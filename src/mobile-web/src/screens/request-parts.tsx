@@ -1,5 +1,7 @@
 // What each kind of request shows above its buttons.
 
+import { useId, useState } from 'react';
+import type { Choice } from '../api/types/Choice';
 import type { HandEditsPart } from '../api/types/HandEditsPart';
 import type { PermissionPart } from '../api/types/PermissionPart';
 import type { PlanPart } from '../api/types/PlanPart';
@@ -10,12 +12,42 @@ import { Notice } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { Markdown } from '../ui/markdown';
 
+/** Longer than this, a command hides the buttons and the warning. */
+const LONG_COMMAND = { characters: 160, lines: 4 };
+
+const isLong = (command: string) => command.length > LONG_COMMAND.characters || command.split('\n').length > LONG_COMMAND.lines;
+
+/** First what it does and what it risks, in words, then the command itself: never cut without saying so. */
 export function Permission({ part }: { part: PermissionPart }) {
+  const { t } = useWords();
+  const id = useId();
+  const [whole, setWhole] = useState(false);
+  const long = isLong(part.command);
   return (
     <>
+      <p className="strong">{part.says}</p>
       <div className={`risk${part.risk ? '' : ' harmless'}`}>
         {part.risk ? <strong>{part.risk}</strong> : null}
-        <code>{part.command}</code>
+        {part.acts.length > 0 ? (
+          <div className="risk-acts">
+            <span>{t('request.acts')}</span>
+            <ul>
+              {part.acts.map((act, index) => (
+                <li key={index}>
+                  <code>{act}</code>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <code id={id} className={long && !whole ? 'risk-folded' : undefined}>
+          {part.command}
+        </code>
+        {long ? (
+          <button type="button" className="risk-more" aria-expanded={whole} aria-controls={id} onClick={() => setWhole(!whole)}>
+            {t(whole ? 'request.hide_command' : 'request.show_command')}
+          </button>
+        ) : null}
       </div>
       {part.facts.length > 0 ? (
         <dl className="facts">
@@ -31,6 +63,25 @@ export function Permission({ part }: { part: PermissionPart }) {
   );
 }
 
+/** What each answer does, when its label does not say it all. */
+export function Explained({ choices }: { choices: Choice[] }) {
+  const explained = choices.filter((choice) => choice.explains);
+  if (explained.length === 0) return null;
+  return (
+    <dl className="facts explained">
+      {explained.map((choice) => (
+        <div key={choice.kind}>
+          <dt>{choice.label}</dt>
+          <dd>{choice.explains}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The agent itself wrote which one it recommends, at the end of the option: nothing else says it. */
+const RECOMMENDED = /\s*\((?:recommended|recommandée?|conseillée?)\)\s*$/i;
+
 export function Question({ options, picked, pick, disabled }: {
   options: string[];
   picked: string;
@@ -45,7 +96,8 @@ export function Question({ options, picked, pick, disabled }: {
       {options.map((option) => (
         <label key={option}>
           <input type="radio" name="option" checked={picked === option} onChange={() => pick(option)} />
-          <span>{option}</span>
+          <span>{option.replace(RECOMMENDED, '') || option}</span>
+          {RECOMMENDED.test(option) ? <span className="tag">{t('request.recommended')}</span> : null}
         </label>
       ))}
     </fieldset>

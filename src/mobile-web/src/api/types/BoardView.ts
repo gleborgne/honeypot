@@ -4,6 +4,8 @@ import type { DigestCard } from "./DigestCard";
 import type { ListFilter } from "./ListFilter";
 import type { RequestCard } from "./RequestCard";
 import type { SinceView } from "./SinceView";
+import type { StoppedCard } from "./StoppedCard";
+import type { TurnView } from "./TurnView";
 
 /**
  * `GET /api/board?lang=fr`.
@@ -14,10 +16,18 @@ export type BoardView = {
  */
 title: string, since: SinceView | null, digest: DigestCard | null, 
 /**
- * What the human is asked, in the order "Handle all" goes through: first what holds a task
- * (the group `your_turn`), then what does not.
+ * What "Handle all" goes through, in this order: first what holds a task (the group
+ * `your_turn`), then what does not.
  */
-requests: Array<RequestCard>, groups: Array<BoardGroup>, 
+turns: Array<TurnView>, 
+/**
+ * What the human is asked, in the same order.
+ */
+requests: Array<RequestCard>, 
+/**
+ * The tasks that stopped without a request.
+ */
+stopped: Array<StoppedCard>, groups: Array<BoardGroup>, 
 /**
  * "All" first, then every filter, with or without a chip.
  */

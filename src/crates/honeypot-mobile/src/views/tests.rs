@@ -22,6 +22,7 @@ mod counts;
 mod glance;
 mod reading;
 mod said_alike;
+mod turns;
 
 const HOST: &str = "192.168.1.20:7422";
 const REVIEW: &str = "/api/requests/req-diff";

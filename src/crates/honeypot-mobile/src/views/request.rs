@@ -7,7 +7,7 @@ use honeypot_client::{
     ReviewView, ReviewWords, VerdictKind,
 };
 use honeypot_core::RequestId;
-use honeypot_core::answered::{AnsweredBy, AnsweredOutcome, AnsweredRequest};
+use honeypot_core::answered::{AnsweredBy, AnsweredOutcome, AnsweredRequest, OutwardAction};
 use honeypot_i18n::{tr, trf};
 use honeypot_view::team::team_ask;
 use honeypot_view::viewmodel::{quick_review, relative_when};
@@ -49,7 +49,10 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
     };
     match &decision.body {
         DecisionBody::Permission { agent, reason, .. } => {
-            view.text = reason.clone();
+            // The sentence of the card often is the reason: it is not said twice.
+            let said = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let twice = said(&view.card.sentence).contains(&said(&without_folders(reason)));
+            view.text = if twice { String::new() } else { reason.clone() };
             view.permission = asked.map(|asked| asked.part(agent));
         }
         DecisionBody::Question { text, options } => {
@@ -78,6 +81,11 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
             view.guided = !team::is_offered(pc, &decision) && guided::has_guide(pc, &decision);
             let run = result_of(&decision.task, Some(decision.execution.clone()));
             view.result = report_view(pc, &run)?;
+            // The changes under review are counted below, from git. What the agents touched on the
+            // way is another number, and would contradict it.
+            if let Some(report) = &mut view.result {
+                report.facts.retain(|fact| fact.kind != FactKind::Files);
+            }
             if view.guided {
                 view.result = view.result.and_then(beside_guide);
             }
@@ -260,6 +268,7 @@ pub(super) fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> V
     let choice = |kind, key: &str, needs_text, confirm: Option<Confirm>| Choice {
         kind,
         label: tr(key),
+        explains: None,
         primary: false,
         needs_text,
         confirm,
@@ -326,7 +335,14 @@ pub(super) fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> V
             let effects = effects::of(pc, decision);
             // Skipping goes on with what follows, trying again does the step and goes on too.
             let again = [effects.again, effects.next.clone()].concat();
-            vec![
+            let explained = |choice: Choice, key: &str, actions: &[OutwardAction]| {
+                let then = effects::sentence(actions).map(|then| format!(" {then}"));
+                Choice {
+                    explains: Some(tr(key) + &then.unwrap_or_default()),
+                    ..choice
+                }
+            };
+            let [abort, skip, retry] = [
                 choice(
                     AnswerKind::Abort,
                     "ui.thread.answer.abort",
@@ -345,6 +361,11 @@ pub(super) fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> V
                     false,
                     effects::confirm(&again, "mobile_gateway.confirm.retry"),
                 ),
+            ];
+            vec![
+                explained(abort, "mobile_gateway.explain.abort", &[]),
+                explained(skip, "mobile_gateway.explain.skip", &effects.next),
+                explained(retry, "mobile_gateway.explain.retry", &again),
             ]
         }
         DecisionBody::TaskProposal { .. } | DecisionBody::StuckAlert { .. } => Vec::new(),
@@ -376,6 +397,11 @@ fn review(
     }
     .or_else(|| whole.as_ref().and_then(|review| review.verdict.clone()));
     let approved = (verdict.as_ref()).is_some_and(|verdict| verdict.kind == VerdictKind::Approved);
+    let blocking = (verdict.iter().filter(|_| !approved))
+        .flat_map(|verdict| &verdict.points)
+        .map(|point| point.trim())
+        .find(|point| !point.is_empty())
+        .map(without_folders);
     let said = verdict.as_ref().map(|verdict| {
         let key = if approved {
             "ui.review.verdict.approved"
@@ -418,5 +444,6 @@ fn review(
             .then(|| WaitingCode::why("diff_unavailable")),
         seen: code.revision(),
         next: effects::sentence(&effects::of(pc, decision).next),
+        blocking,
     })
 }

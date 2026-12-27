@@ -7,6 +7,7 @@ import { useWords } from './i18n/strings';
 import { Live, type SocketLike } from './live/socket';
 import { markPaired, markUnpaired, pairing, wasPaired } from './state/connection';
 import { forgetDrafts } from './state/draft';
+import { forgetPass } from './state/pass';
 import { forgetPointWords } from './state/points-done';
 import { forgetTicks } from './state/remark-ticks';
 import { forgetRequests } from './state/request-memory';
@@ -28,6 +29,7 @@ import { Request } from './screens/request';
 import { ReviewDiff, ReviewPartScreen } from './screens/review-code';
 import { ReviewPoint } from './screens/review-request';
 import { Settings } from './screens/settings';
+import { Stopped, TurnsEnd } from './screens/stopped';
 import { Task } from './screens/task';
 import { Team } from './screens/team';
 import { Versions } from './screens/versions';
@@ -113,6 +115,10 @@ export function screenFor(route: Route) {
       return <Board only={route.only ?? null} />;
     case 'request':
       return <Request key={route.id} id={route.id} />;
+    case 'stopped':
+      return <Stopped key={route.id} task={route.id} />;
+    case 'turns':
+      return <TurnsEnd />;
     case 'task':
       return <Task key={route.id} id={route.id} tab={route.tab} />;
     case 'document':
@@ -197,6 +203,7 @@ export function App() {
       forgetDrafts();
       forgetReviews();
       forgetRequests();
+      forgetPass();
       forgetPointWords();
       forgetTicks();
     }

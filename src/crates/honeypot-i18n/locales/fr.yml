@@ -3996,8 +3996,25 @@ mobile:
     more: "Autres choix"
   request:
     title: "Demande"
-    position: "Décision %{n} sur %{total}"
+    kind:
+      permission: "Permission"
+      question: "Question"
+      plan_review: "Plan"
+      review: "Relecture"
+      step_failure: "Échec"
+    see:
+      permission: "Voir la demande"
+      question: "Répondre"
+      plan_review: "Lire le plan"
+      review: "Relire"
+      step_failure: "Voir l'échec"
     skip: "Passer"
+    recommended: "Conseillé"
+    acts: "Celles qui peuvent changer quelque chose :"
+    show_command: "Voir toute la commande"
+    hide_command: "Replier la commande"
+    send_changes: "Envoyer la correction"
+    text_kept: "Ton texte est gardé ici, mais c'est la réponse cochée qui part."
     open_task: "Ouvrir la tâche : %{title}"
     allow: "Autoriser"
     deny: "Refuser"
@@ -4019,6 +4036,35 @@ mobile:
     files:
       one: "%{count} fichier changé"
       other: "%{count} fichiers changés"
+  # « Tout traiter »
+  turns:
+    position: "Tâche %{n} sur %{total}"
+    aside: "Sans urgence · %{n} sur %{total}"
+    request: "demande %{n} sur %{total}"
+    next: "Tâche suivante"
+    see_left: "Voir ce qui reste"
+    end: "Fin de la liste"
+    nothing_left: "Tout est traité"
+    left:
+      one: "Il reste %{count} tâche"
+      other: "Il reste %{count} tâches"
+    passed:
+      one: "Tu en as passé %{count}."
+      other: "Tu en as passé %{count}."
+    stopped:
+      one: "%{count} tâche est arrêtée et attend que tu la regardes."
+      other: "%{count} tâches sont arrêtées et attendent que tu les regardes."
+    again: "Les revoir"
+    gone: "Cette tâche ne t'attend plus."
+  stopped:
+    failed: "Échec"
+    interrupted: "Arrêtée"
+    look: "À regarder"
+    see_failed: "Voir l'échec"
+    see_interrupted: "Voir la tâche"
+    see_look: "Voir le résultat"
+    resume: "Reprendre"
+    resumed: "La tâche repart."
   answered:
     allow: "Autorisé, pour cette fois."
     deny: "Refusé."
@@ -4061,7 +4107,6 @@ mobile:
     write_agent: "Écrire à l'agent"
     hide_alert: "Cacher cette alerte"
     alert_hidden: "Alerte cachée."
-    see_request: "Voir la demande"
     other_answer: "Répondre autrement"
     documents: "Documents"
     changes: "Voir les changements"
@@ -4069,6 +4114,8 @@ mobile:
   step:
     done: "Fait"
     running: "En cours"
+    waiting: "Attend ta réponse"
+    stopped: "Arrêtée en route"
     todo: "À faire"
     failed: "En échec"
   thread:
@@ -4194,6 +4241,33 @@ mobile_gateway:
   not_checked: "Pas encore vérifié"
   held: "Un agent travaille encore dessus. Attends qu'il ait fini."
   for_command: "Pour la commande : %{command}"
+  stuck: "Aucun progrès"
+  watch: "À surveiller"
+  credit:
+    none: "Le compte n'a plus de crédit."
+    then: "Quand le crédit revient, appuie sur « Réessayer » sur le PC."
+  measure:
+    to_review: "Travail fait, à relire"
+    to_correct: "Travail fait, corrections proposées"
+    goes_on: "Étapes prévues faites, le travail continue"
+    not_over: "Étapes prévues faites, tâche pas finie"
+  does:
+    command: "Lance une commande."
+    command_in: "Lance une commande, dans le dossier « %{folder} »."
+    commands: "Lance %{n} commandes à la suite."
+    commands_in: "Lance %{n} commandes à la suite, dans le dossier « %{folder} »."
+    unknown_command: "Lance une commande que le PC ne sait pas lire en détail. Il ne connaît pas son effet."
+    not_all_known: "Le PC ne connaît pas tout son effet."
+    read: "Lit le fichier « %{file} »."
+    edit: "Écrit dans le fichier « %{file} »."
+    delete: "Supprime « %{file} »."
+    network: "Va chercher quelque chose sur Internet."
+    folder: "Écrit partout dans un dossier, sans redemander."
+    unknown_tool: "Utilise l'outil « %{tool} ». Le PC ne connaît pas son effet."
+  explain:
+    abort: "La tâche s'arrête ici. Ce qui est déjà écrit reste sur le PC."
+    skip: "Cette étape reste en échec, et la suite démarre."
+    retry: "La même étape recommence."
   risk:
     leaves: "Sort de ton PC"
     lost: "Impossible à annuler"

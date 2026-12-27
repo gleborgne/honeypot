@@ -24,6 +24,22 @@ markdown.renderer.rules['image'] = (tokens, index, options, env, self) => {
   // No `src`: it is read with the key of the phone, once on screen.
   return isOwnImage(src) ? `<img data-private="${escape(src)}" alt="${escape(alt)}">` : escape(alt);
 };
+// One whose address is refused (a file beside the document, for example) is not read as a picture at
+// all: without this its raw Markdown is shown. Its words, else the name of its file.
+const REFUSED_PICTURE = /!\[([^\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)/y;
+markdown.inline.ruler.after('image', 'refused_picture', (state, silent) => {
+  if (state.src[state.pos] !== '!') return false;
+  REFUSED_PICTURE.lastIndex = state.pos;
+  const found = REFUSED_PICTURE.exec(state.src);
+  if (!found || state.pos + found[0].length > state.posMax) return false;
+  if (!silent) {
+    const address = found[2]?.trim().split(/\s/)[0] ?? '';
+    const file = /^data:/i.test(address) ? '' : (address.split(/[\\/]/).pop() ?? '');
+    state.push('text', '', 0).content = found[1]?.trim() || file;
+  }
+  state.pos += found[0].length;
+  return true;
+});
 markdown.renderer.rules['link_open'] = (tokens, index, options, _env, self) => {
   const token = tokens[index];
   if (token && !String(token.attrGet('href')).startsWith('#/')) {

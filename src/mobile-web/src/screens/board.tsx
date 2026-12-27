@@ -8,10 +8,12 @@ import type { GroupKind } from '../api/types/GroupKind';
 import type { ListFilter } from '../api/types/ListFilter';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestKind } from '../api/types/RequestKind';
+import type { StoppedCard } from '../api/types/StoppedCard';
 import type { TaskRow } from '../api/types/TaskRow';
 import { useWords } from '../i18n/strings';
 import { boardLook, chooseLook } from '../state/board-look';
 import { useKeptFocus } from '../state/kept-focus';
+import { forgetPass, startPass, turnHref } from '../state/pass';
 import { useResource } from '../state/resource';
 import { href, requestHref } from '../state/router';
 import { useStore } from '../state/store';
@@ -23,6 +25,7 @@ import { Loaded, Nav, Screen, Title, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
 import { CompactList, FilterChips } from './board-list';
 import { answersHere, QuickAnswers, SeeRequest, useShiftGuard, type Guard } from './quick-answer';
+import { STOPPED_ICON, StoppedAnswer } from './stopped';
 import { SeenSaid, Since, useAllSeen } from './since';
 import { ToCheck } from './points-to-check';
 
@@ -53,14 +56,32 @@ interface Mine {
   id: string;
   row: TaskRow | null;
   card: RequestCard | null;
+  /** It asks nothing: it stopped. */
+  stopped: StoppedCard | null;
 }
 
-function YourCard({ one: { row, card }, fresh, guard }: { one: Mine; fresh: boolean; guard: Guard }) {
+/** What is waited for, and in which project: read before the title. */
+function Kind({ card, stopped, project }: { card: RequestCard | null; stopped: StoppedCard | null; project: string | null }) {
+  const { t } = useWords();
+  const icon = card?.team ? 'users' : card ? KIND_ICON[card.kind] : stopped ? STOPPED_ICON[stopped.kind] : null;
+  // What a team asks is none of the usual kinds: its sentence says it.
+  const word = card ? (card.team ? null : t(`request.kind.${card.kind}`)) : stopped ? t(`stopped.${stopped.kind}`) : null;
+  const text = [word, project].filter(Boolean).join(' · ');
+  return text ? (
+    <span className="gl-kind">
+      {icon ? <Icon name={icon} size={14} /> : null}
+      {text}
+    </span>
+  ) : null;
+}
+
+function YourCard({ one: { row, card, stopped }, fresh, guard }: { one: Mine; fresh: boolean; guard: Guard }) {
   const sentence = row?.sentence ?? card?.sentence ?? '';
   const here = card !== null && answersHere(card);
   return (
     <article className="card waiting gl-card">
       <a className="gl-enter" href={row ? href('tasks', row.id) : card ? requestHref(card) : '#/'}>
+        <Kind card={card} stopped={stopped} project={row?.project ?? card?.project ?? null} />
         <CardHead mark="yours" title={row?.title ?? card?.task_title ?? ''} when={row?.when ?? card?.since ?? ''} isNew={row?.is_new ?? false} />
         <Sentence text={sentence} mood="plain" whole />
       </a>
@@ -69,6 +90,7 @@ function YourCard({ one: { row, card }, fresh, guard }: { one: Mine; fresh: bool
       {card?.held ? <span className="gl-small gl-mood-alert">{card.held}</span> : null}
       {here ? <QuickAnswers card={card} fresh={fresh} guard={guard} /> : null}
       {card && !here ? <SeeRequest card={card} /> : null}
+      {!card && stopped ? <StoppedAnswer card={stopped} fresh={fresh} guard={guard} /> : null}
       {row?.more ? <span className="gl-small">{row.more}</span> : null}
     </article>
   );
@@ -97,14 +119,17 @@ function Content({ board, search, only, fresh }: { board: BoardView; search: str
       id: row.request ?? row.id,
       row,
       card: board.requests.find((card) => card.id === row.request) ?? null,
+      stopped: board.stopped.find((card) => card.task === row.id) ?? null,
     })),
     ...board.requests
       .filter((card) => !all.has(card.task) && kept(card.task) && match(card.task_title, card.project, card.sentence))
-      .map((card) => ({ id: card.id, row: null, card })),
+      .map((card) => ({ id: card.id, row: null, card, stopped: null })),
   ];
   // "Handle all" goes through everything: not offered while some of it is hidden.
   const narrowed = search.trim() !== '' || only !== null;
-  const first = narrowed ? undefined : board.requests[0];
+  const first = narrowed ? undefined : board.turns[0];
+  // Tasks, like the title of the screen: one of them may ask several things.
+  const tasks = new Set(mine.map((one) => one.row?.id ?? one.card?.task)).size;
   const guard = useShiftGuard(mine.map((one) => one.id));
 
   if (mine.length === 0 && groups.length === 0) {
@@ -127,9 +152,9 @@ function Content({ board, search, only, fresh }: { board: BoardView; search: str
     <>
       {mine.length > 0 ? (
         <section className="gl-list">
-          <GroupTitle title={board.groups.find((group) => group.kind === 'your_turn')?.title ?? t('board.your_turn')} count={mine.length}>
+          <GroupTitle title={board.groups.find((group) => group.kind === 'your_turn')?.title ?? t('board.your_turn')} count={tasks}>
             {first && online ? (
-              <a className="gl-all" href={href('requests', first.id)}>
+              <a className="gl-all" href={turnHref(first, board)} onClick={() => startPass(board)}>
                 {t('board.handle_all')} <Icon name="chevron-right" size={16} />
               </a>
             ) : null}
@@ -202,6 +227,8 @@ function Tasks({ only }: { only: FilterView | null }) {
   const news = (data?.since?.news.length ?? 0) > 0;
   const match = matching(search ?? '');
   useKeptFocus();
+  // Back on the Board, the pass is over: the next one goes through everything again.
+  useEffect(forgetPass, []);
 
   return (
     <Screen
@@ -228,7 +255,7 @@ function Tasks({ only }: { only: FilterView | null }) {
           {listed && data ? <FilterChips filters={data.filters} on={found} /> : null}
         </>
       }
-      foot={<Nav on="tasks" waiting={{ tasks: (data?.requests.length ?? 0) > 0, chats: (data?.chats_waiting ?? 0) > 0 }} />}
+      foot={<Nav on="tasks" waiting={{ tasks: (data?.turns.length ?? 0) > 0, chats: (data?.chats_waiting ?? 0) > 0 }} />}
     >
       {search === null ? null : (
         <input

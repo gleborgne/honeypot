@@ -22,4 +22,8 @@ seen: string | null,
 /**
  * "Then the branch is pushed and the pull request opens."; `None` when nothing follows.
  */
-next: string | null, };
+next: string | null, 
+/**
+ * What the reviewer wants changed: the first words of a message, for the human to edit.
+ */
+blocking: string | null, };
