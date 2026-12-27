@@ -133,17 +133,27 @@ fn open_settings(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>
 
 /// The accounts of the runs of a task that have nothing left.
 pub fn of_task(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
-    of_runs(shell, shell.thread.runs.iter().collect(), cx)
+    of_runs(shell, shell.thread.runs.iter().collect(), false, cx)
+}
+
+/// The same under what the task asks: one line each, the request keeps the room.
+pub fn beside_requests(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+    of_runs(shell, shell.thread.runs.iter().collect(), true, cx)
 }
 
 /// The same for one run.
 pub fn of_run(shell: &Shell, run: &ExecutionId, cx: &mut Context<Shell>) -> Option<Div> {
     let mut runs: Vec<_> = shell.thread.runs.iter().collect();
     runs.retain(|r| &r.execution == run);
-    of_runs(shell, runs, cx)
+    of_runs(shell, runs, false, cx)
 }
 
-fn of_runs(shell: &Shell, runs: Vec<&RunAgents>, cx: &mut Context<Shell>) -> Option<Div> {
+fn of_runs(
+    shell: &Shell,
+    runs: Vec<&RunAgents>,
+    short: bool,
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
     // What its accounts have left is not known, and nothing can be asked of it.
     if cut_notice::open_is_quiet(shell) {
         return None;
@@ -152,10 +162,22 @@ fn of_runs(shell: &Shell, runs: Vec<&RunAgents>, cx: &mut Context<Shell>) -> Opt
     let mut cards = Vec::new();
     for run in runs {
         for out in accounts::run_out_of_credit(&shell.open_side().accounts, run, now, &tz) {
-            cards.push(card(shell, out, &Work::Run(run.execution.clone()), cx));
+            let work = Work::Run(run.execution.clone());
+            cards.push(if short || !is_stopped(shell, run) {
+                line_of(shell, out, &work, cx)
+            } else {
+                card(shell, out, &work, cx)
+            });
         }
     }
     (!cards.is_empty()).then(|| div().flex().flex_col().gap_3().children(cards))
+}
+
+/// Does this run wait for credit, as far as the Board knows?
+fn is_stopped(shell: &Shell, run: &RunAgents) -> bool {
+    let mut tasks = shell.store.board.iter();
+    let task = tasks.find(|task| Some(&task.id) == shell.thread.task.as_ref());
+    task.is_some_and(|task| accounts::stopped_by_credit(task, &run.execution))
 }
 
 /// The same for one agent, over its message box.
@@ -169,7 +191,13 @@ pub fn of_agent(shell: &Shell, agent: &AgentRef, cx: &mut Context<Shell>) -> Opt
     let (now, tz) = (Timestamp::now(), TimeZone::system());
     let view = &shell.open_side().accounts;
     let out = accounts::agent_out_of_credit(view, run, found, now, &tz)?;
-    Some(card(shell, out, &Work::Run(run.execution.clone()), cx).mb_2())
+    let work = Work::Run(run.execution.clone());
+    let said = if is_stopped(shell, run) {
+        card(shell, out, &work, cx)
+    } else {
+        line_of(shell, out, &work, cx)
+    };
+    Some(said.mb_2())
 }
 
 pub fn of_chat(shell: &Shell, detail: &ChatDetail, cx: &mut Context<Shell>) -> Option<Div> {
@@ -183,6 +211,81 @@ pub fn of_chat(shell: &Shell, detail: &ChatDetail, cx: &mut Context<Shell>) -> O
     Some(card(shell, out, &Work::Chat(detail.summary.id.clone()), cx).mb_2())
 }
 
+/// "Go on with Pro".
+fn go_on(
+    quota: &str,
+    account: Choice,
+    work: &Work,
+    kind: BtnKind,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let id = SharedString::from(format!("go-on-{quota}-{}", account.quota));
+    let label = trf("ui.accounts.out.go_on", &[("name", account.name)]);
+    let (work, to) = (work.clone(), account.quota);
+    button_plain(id, label, kind, account.level).on_click(
+        cx.listener(move |shell, _, window, cx| {
+            switch(shell, work.clone(), to.clone(), window, cx)
+        }),
+    )
+}
+
+fn retry(quota: String, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let id = SharedString::from(format!("retry-{quota}"));
+    let tip = tr("ui.accounts.out.retry_tip").to_string();
+    let retry = button_plain(id, tr("ui.accounts.out.retry"), BtnKind::Secondary, tip);
+    retry.on_click(cx.listener(move |shell, _, window, cx| {
+        let quota = quota.clone();
+        shell.call_to(
+            shell.open_machine(),
+            window,
+            cx,
+            move |client| client.retry_quota(&quota),
+            |_, _, _, _| {},
+        );
+    }))
+}
+
+/// The same on one quiet line: something else asks for the human, or the work still goes on.
+fn line_of(shell: &Shell, out: OutOfCredit, work: &Work, cx: &mut Context<Shell>) -> Div {
+    let Work::Run(run) = work else {
+        return card(shell, out, work, cx);
+    };
+    let mut runs = shell.thread.runs.iter();
+    let stopped = (runs.find(|r| &r.execution == run)).is_some_and(|run| is_stopped(shell, run));
+    let help = if stopped {
+        out.help.into()
+    } else {
+        tr("ui.accounts.out.soon")
+    };
+    let ready = out.others.into_iter().find(|other| other.ready);
+    let button = match ready {
+        Some(account) => Some(go_on(&out.quota, account, work, BtnKind::Secondary, cx)),
+        None => stopped.then(|| retry(out.quota.clone(), cx)),
+    };
+    let words = div()
+        .id(SharedString::from(format!("no-credit-{}", out.quota)))
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .child(out.title);
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .w_full()
+        .pl_3()
+        .pr(px(6.))
+        .py(px(5.))
+        .rounded(theme::radius())
+        .border_1()
+        .border_color(c(theme::BORDER))
+        .bg(c(theme::SURFACE_SOFT))
+        .text_size(theme::text_secondary())
+        .child(icon_colored(AppIcon::Accounts, ICON, theme::TEXT_SUBTLE))
+        .child(with_tooltip(words, help))
+        .children(button.map(|button| low(button).flex_none()))
+}
+
 /// "Claude has no credit left", the accounts that can take over, and "try again".
 fn card(shell: &Shell, out: OutOfCredit, work: &Work, cx: &mut Context<Shell>) -> Div {
     let chat = matches!(work, Work::Chat(_));
@@ -190,30 +293,11 @@ fn card(shell: &Shell, out: OutOfCredit, work: &Work, cx: &mut Context<Shell>) -
     let mut kind = BtnKind::Primary;
     let mut buttons = div().flex().flex_wrap().items_center().gap_2();
     for account in ready {
-        let id = SharedString::from(format!("go-on-{}-{}", out.quota, account.quota));
-        let label = trf("ui.accounts.out.go_on", &[("name", account.name)]);
-        let (work, to) = (work.clone(), account.quota);
-        let go = button_plain(id, label, kind, account.level).on_click(cx.listener(
-            move |shell, _, window, cx| switch(shell, work.clone(), to.clone(), window, cx),
-        ));
-        buttons = buttons.child(go);
+        buttons = buttons.child(go_on(&out.quota, account, work, kind, cx));
         kind = BtnKind::Secondary;
     }
     if !chat {
-        let quota = out.quota.clone();
-        let id = SharedString::from(format!("retry-{quota}"));
-        let tip = tr("ui.accounts.out.retry_tip").to_string();
-        let retry = button_plain(id, tr("ui.accounts.out.retry"), BtnKind::Secondary, tip);
-        buttons = buttons.child(retry.on_click(cx.listener(move |shell, _, window, cx| {
-            let quota = quota.clone();
-            shell.call_to(
-                shell.open_machine(),
-                window,
-                cx,
-                move |client| client.retry_quota(&quota),
-                |_, _, _, _| {},
-            );
-        })));
+        buttons = buttons.child(retry(out.quota.clone(), cx));
     }
     let id = SharedString::from(format!("accounts-of-{}", out.quota));
     buttons = buttons.children(set_here(shell, work).then(|| {

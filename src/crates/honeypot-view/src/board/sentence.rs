@@ -253,7 +253,10 @@ fn decision_say(decision: &Decision) -> Say {
     };
     let flow = |text: String| text.split_whitespace().collect::<Vec<_>>().join(" ");
     Say {
-        mood: Mood::Yours,
+        mood: match decision.body {
+            DecisionBody::StepFailure { .. } => Mood::Alert,
+            _ => Mood::Yours,
+        },
         short: flow(short),
         ..Say::plain(SayKind::Decision, flow(text))
     }

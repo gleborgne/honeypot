@@ -1,11 +1,14 @@
 //! The text at the top of a task: where it stands, or what was done once it is over.
 
 use honeypot_i18n::{tr, trf, trn};
+use jiff::Timestamp;
 
 use super::logbook::{BatchFact, Opens};
 use super::page::{Page, written_by};
 use super::{recap, summary_document};
-use crate::board::{at_words, full_stop, last_result, quoted, tests_standing};
+use crate::board::{
+    action_sentence, at_words, at_work, full_stop, last_result, quoted, tests_standing,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Standing {
@@ -17,6 +20,8 @@ pub struct Standing {
     /// "Written by the concierge", "Last words of Dev, at 10:24".
     pub author: Option<String>,
     pub facts: Vec<BatchFact>,
+    /// "Before, at 18:43: …": the last note, once the work went further.
+    pub before: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +42,33 @@ pub fn standing(page: &Page<'_>) -> Option<Standing> {
     if page.is_over() {
         return Some(what_was_done(page));
     }
+    let Some((text, author, at)) = written(page) else {
+        return seen(page, None);
+    };
+    let when = at_words(at, page.now());
+    if at_work(&page.row.task) > 0
+        && let Some(newer) = seen(page, Some(at))
+    {
+        let before = trf("ui.standing.before", &[("when", when), ("text", text)]);
+        return Some(Standing {
+            before: Some(before),
+            ..newer
+        });
+    }
+    Some(Standing {
+        title: tr("ui.thread.status"),
+        when: Some(when),
+        text: StandingText::Plain(text),
+        author: Some(author),
+        facts: facts(page, true),
+        before: None,
+    })
+}
+
+/// What HoneyPot saw or an agent said, and nobody wrote a note about. `after`: only what came
+/// after that note, down to what an agent does now.
+fn seen(page: &Page<'_>, after: Option<Timestamp>) -> Option<Standing> {
+    let is_newer = |at: Timestamp| after.is_none_or(|after| at > after);
     let now = page.now();
     let glance = &page.row.task.glance;
     let title = tr("ui.thread.status");
@@ -46,15 +78,9 @@ pub fn standing(page: &Page<'_>) -> Option<Standing> {
         text,
         author,
         facts: facts(page, true),
+        before: None,
     };
-    if let Some((text, author, at)) = written(page) {
-        return Some(base(
-            StandingText::Plain(text),
-            at_words(at, now),
-            Some(author),
-        ));
-    }
-    if let Some((at, say)) = last_result(glance) {
+    if let Some((at, say)) = last_result(glance).filter(|(at, _)| is_newer(*at)) {
         let author = tr("ui.logbook.observed");
         let of_tests = glance.tests.as_ref().is_some_and(|t| t.at == at);
         return Some(Standing {
@@ -66,17 +92,23 @@ pub fn standing(page: &Page<'_>) -> Option<Standing> {
             )
         });
     }
-    if let Some((words, author, at)) = last_words(page) {
+    if let Some((words, author, at)) = last_words(page).filter(|(_, _, at)| is_newer(*at)) {
         return Some(base(
             StandingText::Quote(words),
             at_words(at, now),
             Some(author),
         ));
     }
-    None
+    let doing = glance.action.as_ref().filter(|_| after.is_some());
+    let doing = doing.filter(|action| is_newer(action.started_at))?;
+    Some(base(
+        StandingText::Plain(full_stop(&action_sentence(doing, now)?)),
+        at_words(doing.started_at, now),
+        Some(tr("ui.logbook.observed")),
+    ))
 }
 
-fn written(page: &Page<'_>) -> Option<(String, String, jiff::Timestamp)> {
+fn written(page: &Page<'_>) -> Option<(String, String, Timestamp)> {
     let known = page.logbook.standing.as_ref();
     let known = known.filter(|s| !s.text.trim().is_empty())?;
     let author = written_by(&known.by, known.at, page.now());
@@ -84,7 +116,7 @@ fn written(page: &Page<'_>) -> Option<(String, String, jiff::Timestamp)> {
 }
 
 /// Those of the task, else those of its last batch.
-fn last_words(page: &Page<'_>) -> Option<(String, String, jiff::Timestamp)> {
+fn last_words(page: &Page<'_>) -> Option<(String, String, Timestamp)> {
     let batches = page.logbook.entries.iter().rev();
     let said = page.row.task.glance.said.as_ref();
     let mut said = said
@@ -124,6 +156,7 @@ fn what_was_done(page: &Page<'_>) -> Standing {
         text,
         author,
         facts: facts(page, true),
+        before: None,
     }
 }
 

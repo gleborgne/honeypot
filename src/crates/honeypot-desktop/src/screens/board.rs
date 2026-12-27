@@ -25,7 +25,9 @@ use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::layout::{viewport_height, viewport_width};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Asked, Board, Filter, Group, KnownState, Scene, since};
-use honeypot_view::board_layout::{PAGE_SIDE, can_pin, page_gap, page_top, page_width};
+use honeypot_view::board_layout::{
+    PAGE_SIDE, can_pin, page_gap, page_top, page_width, pins_drawer,
+};
 use honeypot_view::dependents::{Sort, sort_by_held};
 use honeypot_view::undo::Undo;
 
@@ -77,6 +79,8 @@ pub struct BoardState {
     list: bool,
     /// "Finished yesterday" was folded by hand while the list filters.
     yesterday_folded: bool,
+    /// "To watch" was folded by hand, until the app stops.
+    watch_folded: bool,
     /// The chosen line of the list must come in view.
     reveal: Rc<Cell<bool>>,
     /// Where the lines of the list were at the last drawing.
@@ -99,6 +103,7 @@ impl BoardState {
             preview: preview::PreviewState::new(cx),
             list: prefs::board_list(),
             yesterday_folded: false,
+            watch_folded: false,
             reveal: Rc::default(),
             measured: Rc::default(),
             width: 0.,
@@ -119,6 +124,7 @@ impl BoardState {
             self.filter = filter;
             self.folds.clear();
             self.yesterday_folded = false;
+            self.watch_folded = false;
             if self.list {
                 prefs::set_list_filter(filter);
             }
@@ -333,8 +339,17 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         let tasks = rows.map(|row| (&row.task, card_head::row_sign(drawn, row)));
         page = page.child(points::to_check(shell, tasks.collect(), drawn.page, cx));
     }
+    let (watched, rest) = (board.watched(), board.clone().without_watched());
     for group in groups.iter().copied().filter(|_| !to_check) {
-        let rows = board.rows(group);
+        // Under what waits for the human, over what goes well.
+        if group == Group::Moving && !watched.is_empty() {
+            let open = !shell.board.watch_folded;
+            let heading = groups::watch_heading(watched.len(), open, cx);
+            page = page
+                .child(div().flex().child(heading))
+                .children(open.then(|| moving::grid(drawn, &watched, cx)));
+        }
+        let rows = rest.rows(group);
         // "For later" is the drawer under the page.
         if group == Group::Later || rows.is_empty() {
             continue;
@@ -380,6 +395,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             }
         }))
         .child(page);
+    let later = later::drawer(drawn, &board, width, cx);
+    let (pinned, later) = match pins_drawer(height) {
+        true => (later, None),
+        false => (None, later),
+    };
+    let scrolled = scrolled.children(later.map(|later| later.max_h_full()));
     div()
         .relative()
         .size_full()
@@ -393,7 +414,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .child(div().flex_1().min_w_0().h_full().child(scrolled))
                 .children(keeps.then(|| pinned::panel(drawn, cx)).flatten()),
         )
-        .children(later::drawer(drawn, &board, width, cx))
+        .children(pinned)
         .children(floating::preview(drawn, width, height, cx))
         .children(notice::render(shell, cx))
         .into_any_element()

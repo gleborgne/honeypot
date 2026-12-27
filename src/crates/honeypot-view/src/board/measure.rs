@@ -1,5 +1,6 @@
 //! How far a task is: counted steps, never a percentage, never the sum of several plans.
 
+use honeypot_client::{DecisionBody, VerdictKind};
 use honeypot_core::KanbanColumn;
 use honeypot_core::projection::{PlanCount, PlanKind, TaskGlance};
 use honeypot_i18n::{tr, trf, trn};
@@ -31,6 +32,8 @@ pub struct Measure {
     pub short: String,
     /// "+3 steps": the plan grew.
     pub added: Option<String>,
+    /// "+2 fixes", also at the end of `added`: the reviewer asks for them.
+    pub fixes: Option<String>,
     /// The other plans, in words only: "Service: 2 of 6 done".
     pub others: Vec<String>,
     /// `Yours`: amber; `Good`: green, the task is over; else the colour of the work.
@@ -71,6 +74,7 @@ pub fn measure(row: &Row) -> Option<Measure> {
             words: plan_words(first, several || owned(first), false),
             short: plan_words(first, several || owned(first), true),
             added: added_words(first),
+            fixes: None,
             others: plans[1..]
                 .iter()
                 .map(|plan| plan_words(plan, true, false))
@@ -91,6 +95,19 @@ pub fn measure(row: &Row) -> Option<Measure> {
         let doing = u32::from(progress.current.is_some() && done < total);
         plain(done, doing, total, done_words(done, total))
     };
+    let fixes = fixes_asked(row);
+    if fixes > 0 {
+        // "5 of 5 done" alone would say that nothing is left.
+        let words = trn("ui.glance.measure.fixes", fixes);
+        let more = std::iter::repeat_n(Segment::Added, fixes);
+        measure.segments.extend(more);
+        measure.short = format!("{}, {words}", measure.short);
+        measure.fixes = Some(words.clone());
+        measure.added = Some(match measure.added.take() {
+            Some(added) => format!("{added}, {words}"),
+            None => words,
+        });
+    }
     let finished = task.column == KanbanColumn::Done
         || matches!(row.group, Group::DoneToday | Group::DoneEarlier);
     measure.mood = if finished && task.column != KanbanColumn::Cancelled {
@@ -103,12 +120,24 @@ pub fn measure(row: &Row) -> Option<Measure> {
     Some(measure)
 }
 
+/// How many fixes the reviewer asks for, in the review that waits for the human.
+fn fixes_asked(row: &Row) -> usize {
+    match row.decision.as_ref().map(|decision| &decision.body) {
+        Some(DecisionBody::DiffReview {
+            verdict: Some(verdict),
+            ..
+        }) if verdict.kind != VerdictKind::Approved => verdict.points.len().max(1),
+        _ => 0,
+    }
+}
+
 fn plain(done: u32, doing: u32, total: u32, words: String) -> Measure {
     Measure {
         segments: bar(done, doing, total, 0),
         short: words.clone(),
         words,
         added: None,
+        fixes: None,
         others: Vec::new(),
         mood: Mood::Plain,
     }

@@ -11,11 +11,15 @@ use honeypot_client::{Decision, DecisionBody, TaskCard};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_view::board::Row;
+use honeypot_view::request_summary::irreversible;
 use honeypot_view::team::team_sentence;
 use honeypot_view::viewmodel::{Choice, TaskState, decision_choices};
 
 /// The longest option of a question that still fits a button of a card.
 const SHORT_OPTION: usize = 28;
+
+/// The words of the button when the answer has to be written.
+const ANSWER: &str = "ui.board.act.answer";
 
 pub(super) struct Actions {
     /// The answer that moves the work on, then the other one; or what became of the last one.
@@ -110,6 +114,11 @@ pub(super) fn on_line(
     if !asked {
         return failed.map(|line| vec![line.into_any_element()]);
     }
+    if cannot_be_undone(&decision.body) {
+        let failed = failed.map(IntoElement::into_any_element);
+        let see = open_to(row, "ui.board.act.see_request", low, false, cx);
+        return Some(failed.into_iter().chain([see]).collect());
+    }
     let choices = [
         (tr("ui.board.act.allow"), Choice::AllowOnce),
         (tr("ui.board.act.deny"), Choice::Deny),
@@ -177,7 +186,7 @@ fn to_request(
 ) -> (Vec<AnyElement>, bool) {
     // Its choices need more than a card says.
     if team_sentence(&row.task, decision).is_some() {
-        return (vec![write_answer(row, cut, cx)], !cut);
+        return (vec![open_to(row, ANSWER, card_button, cut, cx)], !cut);
     }
     let mut answers = |choices: Vec<(SharedString, Choice)>| {
         let choices = choices.into_iter().enumerate();
@@ -194,12 +203,19 @@ fn to_request(
                     .collect(),
             )
         }
+        // Read whole before anybody allows it, with all its buttons in the task.
+        body if cannot_be_undone(body) => {
+            let see = open_to(row, "ui.board.act.see_request", card_button, false, cx);
+            (vec![see], true)
+        }
         DecisionBody::Permission { .. } => answers(vec![
             (tr("ui.board.act.allow"), Choice::AllowOnce),
             (tr("ui.board.act.deny"), Choice::Deny),
         ]),
         DecisionBody::PlanReview { .. } => {
-            answers(vec![(tr("ui.board.act.run_plan"), Choice::ApprovePlan)])
+            // Nobody runs a plan they did not read.
+            let read = open_to(row, "ui.board.act.read_plan", card_button, false, cx);
+            (vec![read], true)
         }
         DecisionBody::DiffReview { .. } => {
             let choices = decision_choices(&decision.body).into_iter();
@@ -214,7 +230,9 @@ fn to_request(
         }
         DecisionBody::Question { .. }
         | DecisionBody::TaskProposal { .. }
-        | DecisionBody::StuckAlert { .. } => (vec![write_answer(row, cut, cx)], !cut),
+        | DecisionBody::StuckAlert { .. } => {
+            (vec![open_to(row, ANSWER, card_button, cut, cx)], !cut)
+        }
     }
 }
 
@@ -223,12 +241,23 @@ fn are_short(options: &[String]) -> bool {
     !options.is_empty() && options.iter().all(short)
 }
 
-/// The answer is written in the task.
-fn write_answer(row: &Row, cut: bool, cx: &mut Context<Shell>) -> AnyElement {
+/// No checkpoint brings back what this request would do.
+fn cannot_be_undone(body: &DecisionBody) -> bool {
+    matches!(body, DecisionBody::Permission { tool, input, .. } if irreversible(tool, input))
+}
+
+/// The answer is given in the task. `cut`: nobody can answer now; to read is always possible.
+fn open_to(
+    row: &Row,
+    label: &str,
+    shape: fn(Stateful<Div>) -> Stateful<Div>,
+    cut: bool,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
     let task = row.task.id.clone();
-    let button = card_button(button(
+    let button = shape(button(
         format!("answer-{task}"),
-        tr("ui.board.act.answer"),
+        tr(label),
         BtnKind::Primary,
     ));
     writing_main(button, cut, cx, move |this, window, cx| {
@@ -247,10 +276,12 @@ fn without_request(row: &Row, cut: bool, cx: &mut Context<Shell>) -> Vec<AnyElem
             BtnKind::Primary,
         ))
     };
-    match (
-        TaskState::of_status(row.task.status, false),
-        row.task.latest_execution.clone(),
-    ) {
+    let state = TaskState::of_status(row.task.status, false);
+    let again = match state {
+        TaskState::Failed => "ui.board.act.retry",
+        _ => "ui.board.act.resume",
+    };
+    match (state, row.task.latest_execution.clone()) {
         (TaskState::Review, _) => vec![
             act("ui.board.act.review")
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -260,14 +291,9 @@ fn without_request(row: &Row, cut: bool, cx: &mut Context<Shell>) -> Vec<AnyElem
                 .into_any_element(),
         ],
         (TaskState::Failed | TaskState::Interrupted, Some(execution)) => vec![
-            writing_main(
-                act("ui.board.act.resume"),
-                cut,
-                cx,
-                move |this, window, cx| {
-                    decision_queue::resume(this, &task, &execution, window, cx);
-                },
-            )
+            writing_main(act(again), cut, cx, move |this, window, cx| {
+                decision_queue::resume(this, &task, &execution, window, cx);
+            })
             .into_any_element(),
         ],
         _ => Vec::new(),

@@ -48,6 +48,11 @@ pub(super) fn title_row(drawn: &Drawn, row: &Row, say: &Say) -> Div {
         Some(known) => known.hour(drawn.clock),
         None => row.when.clone(),
     };
+    let when = match board::kind_word(row) {
+        Some(kind) if !when.is_empty() => format!("{kind} · {when}"),
+        Some(kind) => kind,
+        None => when,
+    };
     let title = div()
         .flex_1()
         .min_w_0()

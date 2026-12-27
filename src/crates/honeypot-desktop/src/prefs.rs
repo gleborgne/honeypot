@@ -77,6 +77,8 @@ struct Prefs {
     column_width: Option<f32>,
     /// The same for the list of the files of a review.
     review_files_width: Option<f32>,
+    /// That list is folded; `None`: by the room there is.
+    review_files_folded: Option<bool>,
     /// How wide the conversations are.
     reading_width: ReadingWidth,
     /// The last place read in the conversation of each agent, the latest read at the end.
@@ -120,6 +122,7 @@ impl Default for Prefs {
             tasks_width: None,
             column_width: None,
             review_files_width: None,
+            review_files_folded: None,
             reading_width: ReadingWidth::default(),
             last_seen: Vec::new(),
             groups_folded: Vec::new(),
@@ -363,6 +366,19 @@ pub fn set_column_folded(folded: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.column_folded = Some(folded);
+    save(st);
+}
+
+pub fn review_files_folded() -> Option<bool> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.review_files_folded
+}
+
+pub fn set_review_files_folded(folded: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.review_files_folded = Some(folded);
     save(st);
 }
 

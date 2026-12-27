@@ -111,6 +111,8 @@ pub struct DigestCard {
 #[ts(export)]
 pub enum GroupKind {
     YourTurn,
+    /// They go on or will, with a problem or a request.
+    Watch,
     Moving,
     Waiting,
     Later,

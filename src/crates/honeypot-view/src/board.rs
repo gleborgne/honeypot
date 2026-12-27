@@ -10,6 +10,7 @@ mod agent_words;
 mod chips;
 mod groups;
 mod head;
+mod kind_word;
 mod known_state;
 pub mod list;
 mod measure;
@@ -27,14 +28,17 @@ mod signs;
 mod since;
 mod told;
 pub mod visits;
+mod watch;
 
 pub use crate::dependents::{Sort as Order, held_text};
+pub(crate) use action::action_sentence;
 pub use agent_words::{AgentLine, AgentWords, agent_words};
 pub(crate) use agent_words::{agent_line, wait_words};
 pub(crate) use chips::files_text;
 pub use chips::{Chip, ChipKind, chips};
 pub use groups::{Board, Group, Row, Tone, board};
 pub use head::{RequestHead, TaskHead, request_head, standing, task_head};
+pub use kind_word::kind_word;
 pub use known_state::KnownState;
 pub(crate) use measure::done_words;
 pub use measure::{Measure, Segment, measure};
@@ -53,6 +57,7 @@ pub(crate) use sentence::{full_stop, quoted, upper_first};
 pub use signs::{Sign, chip_icon, sign};
 pub use since::{Filter, Since, SinceItem, is_new, since};
 pub use told::{Asked, Told, ToldState, told};
+pub use watch::needs_watch;
 
 #[cfg(test)]
 pub(crate) mod tests;

@@ -3,6 +3,7 @@
 use gpui_kit::*;
 
 use crate::app::Shell;
+use crate::prefs;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -136,6 +137,20 @@ pub(super) fn file_list(
         ));
     }
     list
+}
+
+/// Shows or hides the list of the changed files.
+pub(super) fn files_toggle(folded: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let (name, label) = match folded {
+        true => (AppIcon::PanelShow, "ui.review.files.show"),
+        false => (AppIcon::PanelFold, "ui.review.files.hide"),
+    };
+    icon_button("review-files-fold", name, tr(label), IconBtnKind::Ghost).on_click(cx.listener(
+        move |_, _, _, cx| {
+            prefs::set_review_files_folded(!folded);
+            cx.notify();
+        },
+    ))
 }
 
 /// "Unified" and "Side by side": two icon buttons, the chosen one on a neutral fill.

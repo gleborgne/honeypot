@@ -35,8 +35,11 @@ fn the_counts_of_the_list_are_those_of_the_board() {
                 .filter(|s| match s.part {
                     Part::Of(part) => part == group,
                     Part::Yesterday => group == Group::DoneEarlier,
+                    Part::Watch => matches!(group, Group::Moving | Group::Waiting),
                 })
-                .flat_map(|s| ids(&s.rows))
+                .flat_map(|s| &s.rows)
+                .filter(|row| row.group == group)
+                .map(|row| row.task.id.clone())
                 .collect();
             let mut cards = ids(board.rows(group));
             listed.sort();

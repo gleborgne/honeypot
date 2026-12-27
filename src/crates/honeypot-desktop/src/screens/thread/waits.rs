@@ -28,9 +28,7 @@ pub(super) fn cards(
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
     let mut cards = Vec::new();
-    if let Some(out) = account_choice::of_task(shell, cx) {
-        cards.push(out.into_any_element());
-    }
+    let asked = !waits.list.is_empty();
     // One card says by itself what it is.
     if let Some(title) = waits.title.filter(|_| waits.list.len() > 1) {
         cards.push(
@@ -62,6 +60,13 @@ pub(super) fn cards(
             }
         });
     }
+    // What is asked comes first, whole: the credit takes one line under it.
+    let out = if asked {
+        account_choice::beside_requests(shell, cx)
+    } else {
+        account_choice::of_task(shell, cx)
+    };
+    cards.extend(out.map(IntoElement::into_any_element));
     cards
 }
 

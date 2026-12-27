@@ -73,8 +73,13 @@ async fn the_board_the_list_and_the_phone_count_the_same() {
             .filter(|section| match section.part {
                 Part::Of(part) => part == group,
                 Part::Yesterday => group == Group::DoneEarlier,
+                // Taken out of these two.
+                Part::Watch => matches!(group, Group::Moving | Group::Waiting),
             })
-            .flat_map(|section| names(section.rows.iter().map(|row| &row.task.id)))
+            .flat_map(|section| {
+                let rows = section.rows.iter().filter(|row| row.group == group);
+                names(rows.map(|row| &row.task.id))
+            })
             .collect();
         let cards = sorted(cards);
         assert_eq!(cards, sorted(lines), "{group:?} in the list");

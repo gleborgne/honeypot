@@ -396,7 +396,7 @@ fn the_head_has_words_when_no_plan_is_known() {
     let works = One::running();
     assert_eq!(heads(&works)[0], ["En cours", "Aucun plan annoncé"]);
     let quota = One::running().idle(ExecutionStatus::PausedQuota);
-    assert_eq!(heads(&quota)[0], ["Le quota est épuisé", ""]);
+    assert_eq!(heads(&quota)[0], ["Le crédit est épuisé", ""]);
     let over = One::running().idle(ExecutionStatus::Succeeded);
     assert_eq!(heads(&over)[0], ["Finie", ""]);
 }

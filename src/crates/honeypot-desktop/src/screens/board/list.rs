@@ -28,7 +28,9 @@ use honeypot_view::board::{self, Board, Filter, Group, Mood, Row, Sign, sign};
 /// Between the parts of the page: closer than the cards.
 pub(super) const GAP_OF_PAGE: f32 = 14.;
 
-const LINE: f32 = 40.;
+const LINE: f32 = 46.;
+/// The project, under the title.
+const PROJECT_LINE: f32 = 15.;
 /// The line that shows its two buttons.
 const LINE_CHOSEN: f32 = 54.;
 const HEADING: f32 = 38.;
@@ -71,6 +73,7 @@ pub(super) fn sections(shell: &Shell, all: &Board, kept: &Board) -> Vec<Section>
 fn shows(shell: &Shell, kept: &Board, part: Part) -> bool {
     match part {
         Part::Of(group) => is_open(shell, kept, group),
+        Part::Watch => !shell.board.watch_folded,
         Part::Yesterday => {
             let filtered = shell.board.filter.is_some() || shell.filter.is_on();
             if filtered {
@@ -85,6 +88,7 @@ fn shows(shell: &Shell, kept: &Board, part: Part) -> bool {
 fn set_shown(shell: &mut Shell, part: Part, open: bool) {
     match part {
         Part::Of(group) => super::set_open(shell, group, open),
+        Part::Watch => shell.board.watch_folded = !open,
         Part::Yesterday if shell.board.filter.is_some() || shell.filter.is_on() => {
             shell.board.yesterday_folded = !open;
         }
@@ -397,7 +401,7 @@ fn heading(drawn: &Drawn, section: &Section, open: bool, cx: &mut Context<Shell>
     let yours = part == Part::Of(Group::YourTurn);
     let more = match part {
         Part::Of(group) => group_actions::more(drawn.shell, group, &section.rows, cx),
-        Part::Yesterday => None,
+        Part::Watch | Part::Yesterday => None,
     };
     let count = if yours && !open {
         number(section.rows.len(), true).into_any_element()
@@ -491,9 +495,7 @@ fn line(drawn: &Drawn, row: &Row, held: bool, cx: &mut Context<Shell>) -> Statef
         .flex()
         .items_center()
         .gap(px(7.))
-        .flex_grow(1.1)
-        .flex_basis(px(0.))
-        .min_w(px(if columns.open.is_some() { 150. } else { 130. }))
+        .min_w_0()
         .child(
             div()
                 .min_w_0()
@@ -506,6 +508,20 @@ fn line(drawn: &Drawn, row: &Row, held: bool, cx: &mut Context<Shell>) -> Statef
             with_tooltip(dot.role(Role::Image), tr("ui.since.badge"))
         }))
         .children(machine_notice::sign(&shell.store, id));
+    let project = says.project.clone().map(|project| {
+        meta(project)
+            .truncate()
+            .line_height(px(PROJECT_LINE))
+            .text_size(theme::text_tiny())
+    });
+    let title = div()
+        .flex()
+        .flex_col()
+        .flex_grow(1.1)
+        .flex_basis(px(0.))
+        .min_w(px(if columns.open.is_some() { 150. } else { 130. }))
+        .child(title)
+        .children(project);
     let when = match cut.filter(|_| row.group == Group::Moving) {
         Some(known) => known.hour(drawn.clock),
         None => says.when.clone(),
@@ -609,6 +625,10 @@ fn progress(
         .overflow_hidden();
     if let Some(news) = silent.and_then(machine_notice::last_news) {
         return place.child(news.truncate());
+    }
+    if let Some(kind) = &says.kind {
+        let kind = meta(kind.clone()).font_weight(FontWeight::MEDIUM);
+        return place.child(kind.truncate());
     }
     // A finished task says what came out of it.
     let finished = matches!(

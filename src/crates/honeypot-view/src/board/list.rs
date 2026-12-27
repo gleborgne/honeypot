@@ -7,7 +7,10 @@ use honeypot_core::{KanbanColumn, TaskId, Visit};
 use honeypot_i18n::{tr, trf, trn};
 
 use super::phone::finished_yesterday;
-use super::{Board, Filter, Group, Row, Say, Scene, files_text, is_new, measure, sentence};
+use super::{
+    Board, Filter, Group, Row, Say, Scene, files_text, is_new, kind_word, linked_text, measure,
+    needs_watch, sentence,
+};
 
 pub mod in_view;
 
@@ -90,10 +93,12 @@ pub fn nothing(
     empty.then(|| filter.title(0, visit, scene.now))
 }
 
-/// The groups of the Board; the tasks finished yesterday have their own.
+/// The groups of the Board; the tasks to watch and the ones finished yesterday have their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Part {
     Of(Group),
+    /// Taken out of the moving and the waiting ones, see [`needs_watch`].
+    Watch,
     Yesterday,
 }
 
@@ -101,6 +106,7 @@ impl Part {
     pub fn title(self) -> String {
         match self {
             Self::Of(group) => tr(group.title_key()),
+            Self::Watch => tr("ui.board.group.watch"),
             Self::Yesterday => tr("ui.board.group.done_yesterday"),
         }
     }
@@ -150,25 +156,42 @@ pub fn sections(
 
 /// The same, when the screen already worked out what its filter keeps: in the order of `kept`.
 pub fn of_kept(board: &Board, kept: &Board, scene: &Scene<'_>) -> Vec<Section> {
-    let is_yesterday = |row: &Row| finished_yesterday(row, scene).is_some();
-    let in_part = |rows: &[Row], part: Part| -> Vec<Row> {
+    let part_of = |row: &Row, group: Group| {
+        if finished_yesterday(row, scene).is_some() {
+            Part::Yesterday
+        } else if needs_watch(row) {
+            Part::Watch
+        } else {
+            Part::Of(group)
+        }
+    };
+    let in_part = |group: Group, rows: &[Row], part: Part| -> Vec<Row> {
         let rows = rows.iter();
-        rows.filter(|row| is_yesterday(row) == (part == Part::Yesterday))
+        rows.filter(|row| part_of(row, group) == part)
             .cloned()
             .collect()
     };
     let section = |group: Group, part: Part| {
-        let (before, rows) = (board.rows(group), in_part(kept.rows(group), part));
+        let (before, rows) = (board.rows(group), in_part(group, kept.rows(group), part));
         // A task set aside for later that the filter keeps comes with those that wait.
         let moved = rows.iter().filter(|row| row.group != group).count();
-        let total = in_part(before, part).len() + moved;
+        let total = in_part(group, before, part).len() + moved;
+        (!rows.is_empty()).then_some(Section { part, total, rows })
+    };
+    let watch = || {
+        let rows = kept.watched();
+        let total = board.watched().len().max(rows.len());
+        let part = Part::Watch;
         (!rows.is_empty()).then_some(Section { part, total, rows })
     };
     Group::ALL
         .into_iter()
         .flat_map(|group| {
-            let yesterday = section(group, Part::Yesterday);
-            yesterday.into_iter().chain(section(group, Part::Of(group)))
+            let before = match group {
+                Group::Moving => watch(),
+                _ => section(group, Part::Yesterday),
+            };
+            before.into_iter().chain(section(group, Part::Of(group)))
         })
         .collect()
 }
@@ -180,6 +203,10 @@ pub struct Line {
     pub is_new: bool,
     /// "2 of 7 done", "Audit: 4 of 9"; what came out of a finished task: "5 files".
     pub measure: Option<String>,
+    /// "Permission", "Question": what the human is asked for. It takes the place of the measure.
+    pub kind: Option<String>,
+    /// The project, small under the title. `None`: a task without one.
+    pub project: Option<String>,
     /// "41 min", "yesterday".
     pub when: String,
     /// "Allow" and "Deny" may show on the line. A question is answered in its task.
@@ -207,6 +234,8 @@ pub fn line(row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> Line {
     Line {
         say: sentence(row, scene),
         is_new: is_new(row, scene, visit),
+        kind: kind_word(row),
+        project: Some(linked_text(&row.task)).filter(|project| !project.is_empty()),
         measure: measured.filter(|_| row.task.column != KanbanColumn::Cancelled),
         when: if yesterday {
             tr("ui.list.yesterday")

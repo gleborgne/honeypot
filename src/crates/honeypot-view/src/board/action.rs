@@ -76,7 +76,7 @@ pub(super) fn is_quoted(action: &GlanceAction) -> bool {
 }
 
 /// "Changes board.rs, for 2 min now".
-pub(super) fn action_sentence(action: &GlanceAction, now: Timestamp) -> Option<String> {
+pub(crate) fn action_sentence(action: &GlanceAction, now: Timestamp) -> Option<String> {
     timed("ui.glance.act.since", action, now)
 }
 

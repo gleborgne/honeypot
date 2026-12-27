@@ -12,6 +12,8 @@ pub enum PrimaryAction {
     /// Requests of this execution wait in the inbox.
     Answer(usize),
     OpenReview,
+    /// It worked: read what came out of it.
+    SeeResult,
     /// Ended: launch a new execution of the task.
     Relaunch,
 }
@@ -23,9 +25,8 @@ pub fn primary_action(status: ExecutionStatus, waiting: usize) -> Option<Primary
         }
         ExecutionStatus::WaitingReview => Some(PrimaryAction::OpenReview),
         _ if waiting > 0 => Some(PrimaryAction::Answer(waiting)),
-        ExecutionStatus::Succeeded | ExecutionStatus::Failed | ExecutionStatus::Cancelled => {
-            Some(PrimaryAction::Relaunch)
-        }
+        ExecutionStatus::Succeeded => Some(PrimaryAction::SeeResult),
+        ExecutionStatus::Failed | ExecutionStatus::Cancelled => Some(PrimaryAction::Relaunch),
         _ => None,
     }
 }

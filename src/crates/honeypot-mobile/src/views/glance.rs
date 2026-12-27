@@ -143,6 +143,7 @@ pub(super) fn list_filters(
 fn section_kind(part: Part) -> GroupKind {
     match part {
         Part::Yesterday => GroupKind::DoneYesterday,
+        Part::Watch => GroupKind::Watch,
         Part::Of(group) => group_kind(group),
     }
 }

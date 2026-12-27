@@ -15,7 +15,7 @@ use crate::viewmodel;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Filter {
-    /// New requests.
+    /// Tasks with a new request.
     Decisions,
     /// Tasks finished since the mark.
     Finished,
@@ -91,9 +91,11 @@ impl Filter {
         let asked = scene.inbox.iter().filter(|d| d.task == task.id && open);
         let one = usize::from;
         match self {
-            Self::Decisions => asked
-                .filter(|d| needs_you(d, scene.now) && new(d.asked(scene.now)))
-                .count(),
+            // Tasks, as the title and the cards count them; not the requests inside.
+            Self::Decisions => {
+                let mut asked = asked;
+                one(asked.any(|d| needs_you(d, scene.now) && new(d.asked(scene.now))))
+            }
             Self::Finished => {
                 let over = matches!(row.group, Group::DoneToday | Group::DoneEarlier);
                 let given_up = task.column == KanbanColumn::Cancelled;

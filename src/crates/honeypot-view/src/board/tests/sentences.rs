@@ -46,7 +46,7 @@ fn a_failed_step_needs_the_human_even_when_others_work() {
         error: "cargo test: exit 101".into(),
     });
     let say = one.say();
-    assert_eq!((say.kind, say.mood), (SayKind::Decision, Mood::Yours));
+    assert_eq!((say.kind, say.mood), (SayKind::Decision, Mood::Alert));
     one.on(|row, _| assert_eq!(row.group, Group::YourTurn));
 }
 
@@ -111,7 +111,7 @@ fn a_review_nobody_gave_an_opinion_on_says_so() {
     );
 }
 
-fn verdict_of_the_demo() -> honeypot_client::VerdictView {
+pub(super) fn verdict_of_the_demo() -> honeypot_client::VerdictView {
     let verdict = data().inbox.into_iter().find_map(|d| match d.body {
         DecisionBody::DiffReview { verdict, .. } => verdict,
         _ => None,
@@ -217,8 +217,8 @@ fn then_a_wait_when_nobody_works() {
     let mut one = full();
     one.glance().agents = vec![waits("dev", "Dev", WaitReason::Quota)];
     let quota = [
-        "Le quota est épuisé. Réessaie quand il revient, ou change de compte.",
-        "The quota is used up. Try again when it is back, or change account.",
+        "Le crédit est épuisé. Réessaie quand il revient, ou change de compte.",
+        "The credit is used up. Try again when it is back, or change account.",
     ];
     assert_eq!(one.says(), quota);
     assert_eq!(

@@ -177,6 +177,14 @@ pub(super) fn words(shell: &Shell, standing: &Standing, cx: &mut Context<Shell>)
             .text_color(c(theme::TEXT_SUBTLE))
             .child(author)
     });
+    let before = standing.before.clone().map(|before| {
+        div()
+            .line_clamp(3)
+            .text_ellipsis()
+            .text_size(theme::text_secondary())
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(before)
+    });
     let facts = logbook::facts("standing", &standing.facts, cx);
     div()
         .flex()
@@ -189,6 +197,7 @@ pub(super) fn words(shell: &Shell, standing: &Standing, cx: &mut Context<Shell>)
             (!facts.is_empty())
                 .then(|| div().flex().flex_wrap().gap_x_4().gap_y_1().children(facts)),
         )
+        .children(before)
 }
 
 /// Only the agents that work; the ones that wait are in the list of agents.

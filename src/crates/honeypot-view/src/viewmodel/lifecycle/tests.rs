@@ -17,7 +17,7 @@ fn the_action_bar_puts_the_likely_next_action_first() {
     );
     assert_eq!(primary_action(Running, 0), None);
     assert_eq!(primary_action(Failed, 0), Some(PrimaryAction::Relaunch));
-    assert_eq!(primary_action(Succeeded, 0), Some(PrimaryAction::Relaunch));
+    assert_eq!(primary_action(Succeeded, 0), Some(PrimaryAction::SeeResult));
     assert!(can_cancel_execution(Interrupted));
     assert!(!can_cancel_execution(Failed));
     assert!(can_cancel_step(Running));
