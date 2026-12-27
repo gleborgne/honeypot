@@ -48,6 +48,7 @@ describe('the tasks to watch', () => {
     open('#/', { 'GET /api/board': { ...sample.board, groups: [yours!, watch, calm] } });
     const watched = await screen.findByText('Translate the docs');
     screen.getByText('To watch');
+    expect(watched.closest('a')?.textContent).toContain(moving!.rows[0]!.project);
     const after = watched.compareDocumentPosition(screen.getByText('Sort the icons'));
     expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

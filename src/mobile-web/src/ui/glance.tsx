@@ -96,6 +96,7 @@ export function CardHead({ mark, title, when, isNew = false }: { mark: Mark; tit
 export function TaskCard({ row, group }: { row: TaskRow; group: GroupKind }) {
   return (
     <a className="card gl-card" href={href('tasks', row.id)}>
+      {row.project ? <span className="gl-kind">{row.project}</span> : null}
       <CardHead mark={markOf(row, group)} title={row.title} when={row.when} isNew={row.is_new} />
       <Sentence text={row.sentence} mood={row.mood} />
       {row.measure ? <Measure measure={row.measure} brief /> : null}
