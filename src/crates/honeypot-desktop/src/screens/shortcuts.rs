@@ -1,5 +1,5 @@
 //! Configurable shell and quick capture commands. Local editor bindings stay with their views.
-use super::{board, command_palette, points};
+use super::{board, command_palette, onboarding, points};
 use crate::{
     app::{NavTarget, Shell},
     dictation, prefs,
@@ -173,7 +173,8 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
         // Only the microphone closes: the dialog around the field stays.
     } else if chord(key) == this.shortcuts.binding("dictate") {
         // In every field, those of the dialogs too. A terminal keeps its own keys.
-        if !dictation::toggle_focused(this, window, cx) {
+        // The first-launch guide has no model yet, and no room for the sign.
+        if onboarding::shows_guide(this) || !dictation::toggle_focused(this, window, cx) {
             return;
         }
     } else if this.palette.open && this.lightbox.is_none() {

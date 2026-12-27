@@ -706,8 +706,10 @@ reviews, the other decisions, and a service too old to give the guide keep the s
 
 ## Dictation
 
-- **Microphone button**: after the paperclip, in the message boxes and in the tools of the text
-  editors. While it listens, the button is red and shows the stop icon.
+- **Microphone button**: every field where the person writes sentences has one: at its right, or after the
+  paperclip in the message boxes. The large editors (the text of a task) show it with its name, « Dicter »,
+  at the right of the bar: an icon alone is lost among the formatting ones. Searches, paths and settings have
+  none; the key works there. While it listens, the button is red and shows the stop icon.
 - **Sign**: a floating line at the top centre, under the header, over the dialogs too: the
   microphone, « J'écoute », how loud the sound is, and a stop button. It never covers the text
   being written. When dictation cannot start, the same line says why and leads to the settings.

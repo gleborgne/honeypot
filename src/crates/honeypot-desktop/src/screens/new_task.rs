@@ -394,7 +394,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         label: tr("ui.new.title"),
         pictures,
         on_paste: description::on_paste(receive, cx),
-        tools: description::tools("new-attach", &st.text, receive, cx),
+        tools: description::tools("new-attach", receive, cx),
+        voice: description::voice("new-dictate", &st.text, cx),
         toggle: true,
         framed: false,
         // What another machine needs to know takes the room.

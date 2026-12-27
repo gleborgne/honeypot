@@ -9,6 +9,7 @@ use super::diff_view::Under;
 use super::guided;
 use super::previous::previous_card;
 use crate::app::Shell;
+use crate::dictation;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -225,11 +226,12 @@ pub(super) fn under_row(
     note: &Under,
     can_change: bool,
     view: &Entity<Shell>,
+    cx: &App,
 ) -> Option<Div> {
     let state = &shell.review;
     Some(match note {
         Under::Previous(ix) => band(previous_card(state.previous.get(*ix)?)),
-        Under::Editor(anchor) => editor(anchor, &state.comments.input, view),
+        Under::Editor(anchor) => editor(anchor, &state.comments.input, view, cx),
         Under::Comment(anchor, code) => {
             comment_card(state.comments.list.at(anchor, code)?, can_change, view)
         }
@@ -304,7 +306,8 @@ fn comment_card(comment: &ReviewComment, can_change: bool, view: &Entity<Shell>)
     band(content)
 }
 
-fn editor(anchor: &Anchor, input: &Entity<TextareaState>, view: &Entity<Shell>) -> Div {
+fn editor(anchor: &Anchor, input: &Entity<TextareaState>, view: &Entity<Shell>, cx: &App) -> Div {
+    let area = dictation::beside_in(input, Textarea::new(input), &view.downgrade(), cx);
     let (add, close) = (view.clone(), view.clone());
     band(
         div()
@@ -312,7 +315,7 @@ fn editor(anchor: &Anchor, input: &Entity<TextareaState>, view: &Entity<Shell>) 
             .flex_col()
             .gap_2()
             .child(place_label(anchor))
-            .child(Textarea::new(input))
+            .child(area)
             .child(
                 div()
                     .flex()

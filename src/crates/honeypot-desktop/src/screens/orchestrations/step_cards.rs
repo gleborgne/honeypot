@@ -6,6 +6,7 @@ use gpui_kit::*;
 use super::form::{OrchForm, StepRow, add_step, form_mut, move_step, remove_step};
 use super::step_fields::step_fields;
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::catalog_kit::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -54,7 +55,7 @@ pub(super) fn form_view(
         field(
             tr("ui.catalog.orch.description"),
             Some(tr("ui.catalog.orch.description_hint")),
-            Textarea::new(&form.description),
+            dictation::beside(&form.description, Textarea::new(&form.description), cx),
         ),
     );
     let mut list = div().flex().flex_col().gap_2();

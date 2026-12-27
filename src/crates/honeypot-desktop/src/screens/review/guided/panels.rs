@@ -9,6 +9,7 @@ use super::foot::{frame, is_sending, left, settling};
 use super::screen::{Shown, small_words};
 use super::{close, column};
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::cut_notice;
 use honeypot_core::review_guide::RequestState;
 use honeypot_ui::components::*;
@@ -117,6 +118,7 @@ fn corrections(
     let message = Textarea::new(&shell.review.guided.message)
         .aria_label(panel.placeholder.clone())
         .disabled(busy);
+    let message = dictation::beside(&shell.review.guided.message, message, cx);
     let room = (leaving.is_some() || edits.is_some()).then(|| {
         div()
             .id("review-corrections")

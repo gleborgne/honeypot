@@ -14,6 +14,7 @@ use super::reload;
 use super::team_page::{buttons, frame, small};
 use super::team_state::{self, Key, close_compare, red_line};
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::lifecycle;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -321,6 +322,7 @@ fn say(
     let field = Input::new(&words)
         .disabled(quiet)
         .aria_label(say.label.clone());
+    let field = dictation::beside(&words, field, cx);
     Some(
         div()
             .flex()

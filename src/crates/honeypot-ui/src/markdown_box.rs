@@ -131,6 +131,8 @@ pub struct BoxView {
     pub on_paste: OnPaste,
     /// Buttons of the screen, after the formatting ones.
     pub tools: Vec<AnyElement>,
+    /// The button to dictate, apart from the tools, at the right of the bar.
+    pub voice: AnyElement,
     /// The bar has a "page as read" button.
     pub toggle: bool,
     /// A border around the bar and the text.
@@ -231,7 +233,7 @@ impl MarkdownBox {
     /// The bar, then the text being written or the page it gives.
     pub fn view(&self, view: BoxView, window: &mut Window, cx: &mut App) -> Div {
         let preview = view.toggle && self.shared.preview.get();
-        let bar = self.bar(view.id, view.tools, view.toggle, preview);
+        let bar = self.bar(view.id, view.tools, view.voice, view.toggle, preview);
         let body = if preview {
             let text = self.value(cx);
             div()
@@ -272,7 +274,14 @@ impl MarkdownBox {
         }
     }
 
-    fn bar(&self, id: &'static str, tools: Vec<AnyElement>, toggle: bool, preview: bool) -> Div {
+    fn bar(
+        &self,
+        id: &'static str,
+        tools: Vec<AnyElement>,
+        voice: AnyElement,
+        toggle: bool,
+        preview: bool,
+    ) -> Div {
         let groups: [&[(Format, AppIcon, &str, &str)]; 3] = [
             &[
                 (Format::Heading, AppIcon::FormatHeading, "heading", ""),
@@ -318,6 +327,11 @@ impl MarkdownBox {
                 bar = bar.child(separator()).children(tools);
             }
         }
+        bar = bar.child(div().flex_1());
+        // A page as read has no cursor to write at.
+        if !preview {
+            bar = bar.child(voice);
+        }
         if toggle {
             let (icon, name) = if preview {
                 (AppIcon::Edit, "write")
@@ -325,7 +339,7 @@ impl MarkdownBox {
                 (AppIcon::Preview, "preview")
             };
             let this = self.clone();
-            bar = bar.child(div().flex_1()).child(
+            bar = bar.child(
                 icon_button(
                     SharedString::from(format!("{id}-{name}")),
                     icon,

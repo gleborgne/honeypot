@@ -62,6 +62,10 @@ fn criteria(
     let known = row.task.success_criteria.iter();
     let count = known.filter(|line| !line.trim().is_empty()).count();
     if count == 0 {
+        // The first line is saved while it is being written or dictated: its box stays open then.
+        if prepare::writes_criteria(shell) {
+            shell.thread.home_mut().open.insert(Part::Criteria);
+        }
         return prepare::criteria_section(shell, &row.task, None, window, cx);
     }
     let head = side_rows::fold(

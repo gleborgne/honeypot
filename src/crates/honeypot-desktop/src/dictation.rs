@@ -11,6 +11,7 @@
 mod field;
 mod view;
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -22,7 +23,7 @@ use honeypot_dictation::{Command, Event, Listener, ListenerSpec, PROGRAM, Proble
 use crate::app::Shell;
 use crate::{prefs, service_process};
 
-pub use view::{button, large_button, sign};
+pub use view::{beside, beside_in, button, large_button, named_button, sign};
 
 /// How long the model stays in memory after the last dictation.
 const KEEP: Duration = Duration::from_secs(5 * 60);
@@ -79,7 +80,7 @@ enum Trouble {
 struct Target {
     field: Option<AnyInputState>,
     /// Its button was drawn since the last look.
-    drawn: bool,
+    drawn: Cell<bool>,
 }
 
 impl Global for Target {}
@@ -199,7 +200,7 @@ pub fn watch(shell: &mut Shell, window: &Window, cx: &mut Context<Shell>) {
         return;
     };
     let field = current.field.clone();
-    let drawn = std::mem::take(&mut cx.default_global::<Target>().drawn);
+    let drawn = cx.default_global::<Target>().drawn.take();
     if !drawn && !field.focus_handle(cx).is_focused(window) {
         leave(shell, &field);
     }
@@ -232,7 +233,7 @@ fn begin(shell: &mut Shell, field: AnyInputState, window: &mut Window, cx: &mut 
     field.focus_handle(cx).focus(window, cx);
     *cx.default_global::<Target>() = Target {
         field: Some(field.clone()),
-        drawn: true,
+        drawn: Cell::new(true),
     };
     let st = &mut shell.dictation;
     st.uses += 1;

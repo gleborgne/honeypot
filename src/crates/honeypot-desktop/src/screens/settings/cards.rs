@@ -6,6 +6,7 @@ use gpui_kit::*;
 use super::saving::{cancel_edits, cancel_prompt, reload, save, save_prompt, switch_view};
 use super::{Detail, SAVED_FOR, mono_meta};
 use crate::app::{Route, Shell};
+use crate::dictation;
 use crate::screens::project_form::{self, FormTarget, field_error};
 use honeypot_client::Scope;
 use honeypot_ui::components::*;
@@ -235,7 +236,7 @@ pub(super) fn prompt_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
             },
         ));
     }
-    panel = panel.child(Textarea::new(&d.prompt));
+    panel = panel.child(dictation::beside(&d.prompt, Textarea::new(&d.prompt), cx));
     if let Some(e) = &d.prompt_error {
         panel = panel.child(field_error(e.clone()));
     }

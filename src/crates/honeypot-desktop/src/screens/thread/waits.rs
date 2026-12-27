@@ -8,6 +8,7 @@ use super::ask_card::{frame, one_line, small};
 use super::home_state::{self, Key};
 use super::{ask_card, circles_card, document_page, reload, talk};
 use crate::app::{CloseDialog, Shell};
+use crate::dictation;
 use crate::screens::decisions::alerts_card;
 use crate::screens::{account_choice, cut_notice};
 use honeypot_client::results::QuestionReply;
@@ -277,7 +278,12 @@ fn reply_field(shell: &Shell, card: &QuestionCard, cx: &mut Context<Shell>) -> O
             .on_action(cx.listener(move |this, _: &CloseDialog, window, cx| {
                 toggle_reply(this, &fold, window, cx);
             }))
-            .child(div().flex_1().min_w_0().child(Input::new(input)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(dictation::beside(input, Input::new(input), cx)),
+            )
             .child(
                 button_with_icon(
                     SharedString::from(format!("send-{}-{}", card.document, card.id)),

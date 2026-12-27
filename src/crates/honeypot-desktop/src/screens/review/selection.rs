@@ -258,7 +258,7 @@ pub(super) fn diff_row(view: &Entity<Shell>, ix: usize, split: bool, cx: &App) -
     let mut row = div().w_full().flex().flex_col().child(line);
     for flat in flats {
         for note in state.under(flat) {
-            row = row.children(under_row(shell, note, can_comment, view));
+            row = row.children(under_row(shell, note, can_comment, view, cx));
         }
     }
     row.into_any_element()
