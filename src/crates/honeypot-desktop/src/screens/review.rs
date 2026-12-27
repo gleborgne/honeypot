@@ -49,7 +49,7 @@ use answers::{on_key, pending_request};
 use comments::{CommentState, comment_list};
 use diff_view::DiffView;
 use guided::GuidedState;
-pub use guided::{choose, follow as follow_guided};
+pub use guided::{choose, follow as follow_guided, open_line};
 use previous::previous_list;
 use remark_place::RemarkPlace;
 pub use remark_place::open_remark;

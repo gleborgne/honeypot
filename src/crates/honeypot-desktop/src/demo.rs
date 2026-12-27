@@ -11,7 +11,7 @@ use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::{Route, Shell};
-use crate::screens::close_task::CloseTaskDialog;
+use crate::screens::close_task::{self, CloseTaskDialog, Closed};
 use crate::screens::cockpit::Tab;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::Confirm;
@@ -20,7 +20,7 @@ use crate::tool_setup::Stage;
 use honeypot_client::machine::MachineInfo;
 use honeypot_client::mock::MockTeam;
 use honeypot_client::mock::board::BIG_TASK;
-use honeypot_client::{HarnessHealth, LaunchOptions, ReleaseOutcome, ReleasedLine};
+use honeypot_client::{ClientError, HarnessHealth, LaunchOptions, ReleaseOutcome, ReleasedLine};
 use honeypot_ui::components::tooltip_body;
 use honeypot_ui::i18n::{tr, trf};
 
@@ -153,6 +153,9 @@ pub fn mock_setups(screen: Option<&str>) -> BTreeMap<String, Stage> {
 /// The dialog demos this module opens itself, with the screen they open on.
 const OWN: &[(&str, &str)] = &[
     ("dialog-close-task", "cockpit"),
+    ("dialog-approve-close-edits", "board"),
+    ("dialog-approve-close-moving", "board"),
+    ("dialog-approve-close-points", "board"),
     ("gauge", "board"),
     // The states of the Board.
     ("board-cases", "board"),
@@ -413,16 +416,30 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 .task(&task)
                 .map(|t| t.title.clone())
                 .unwrap_or_default();
-            shell.close_task = Some(CloseTaskDialog {
+            let closed = Closed {
                 project: ProjectId::from("honeypot"),
                 task,
                 title,
-                approve: None,
-                seen: None,
-                busy: false,
-                report: (name == "dialog-close-task-report").then(report),
-                error: None,
-            });
+                lines: report(),
+            };
+            if name == "dialog-close-task-report" {
+                close_task::show_report(shell, closed);
+            } else {
+                // The service did not answer: closing is offered again.
+                let mut dialog = CloseTaskDialog::new(closed);
+                dialog.error = Some(ClientError::Unavailable("127.0.0.1:7420".into()).to_string());
+                shell.close_task = Some(dialog);
+            }
+        }
+        name if name.starts_with("dialog-approve-close-") => {
+            let of = match name {
+                "dialog-approve-close-points" => "t-menu",
+                _ => "t-theme",
+            };
+            let review = shell.store.inbox.iter().find(|d| d.task.as_str() == of);
+            if let Some(review) = review.cloned() {
+                close_task::ask_approved(shell, &review, window, cx);
+            }
         }
         "new-task-machines" | "new-task-machines-menu" => {
             crate::screens::new_task::demo_machine(shell, name.ends_with("-menu"));
@@ -664,7 +681,7 @@ pub fn tooltip_gallery(_shell: &Shell) -> AnyElement {
         // A button with a hint sentence.
         vec![tr("ui.review.approve"), tr("ui.review.approve_hint")],
         // One long sentence.
-        vec![tr("ui.close_task.keeps")],
+        vec![tr("ui.close_task.explain_approve")],
     ];
     let mut column = div()
         .absolute()

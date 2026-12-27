@@ -728,13 +728,14 @@ Both start from a message the human picks in the conversation of an agent, or in
 
 ### Closing a task **[MVP]**
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
-- **"Approve and close"**, next to "Review" on a task whose last review waits: approves without opening the review, waits for the end of the run, then closes, after the same confirmation. When steps are left after the review (push, PR…), the button is **"Approve"**: the run goes on and the task stays open.
+- **No question for what can be undone**: a finished task closes at once. The status bar says it, with "Reopen", and with "See details" when something was kept or could not be removed. HoneyPot asks first only when a command still runs in a terminal of the task.
+- **"Approve and close"**, next to "Review" on a task whose last review waits: approves without opening the review, waits for the end of the run, then closes. **One dialog at most**: it reads the review first, then shows together what was changed by hand and what can become of the open points. When something moves meanwhile, the same dialog shows it, and nothing is approved. When steps are left after the review (push, PR…), the button is **"Approve"**: the run goes on and the task stays open.
   Both stay available when no agent reviewed the work, with the words "No review verdict."; they give way to "See blocker" when the reviewer agent asks for changes.
   The Board, the task list, the Thread and the command palette share this one rule. An approval of the reviewer agent no longer counts when the code changed since; a request for changes stays until a new verdict. Any new place that approves must use it too.
 - A closed task **leaves the kanban** and moves to a folded **"Closed"** group, last on the Board and in the task list. There it is reopened, or deleted for good. Its history, artifacts and journals are kept.
 - Its changes can no longer be compared, since the checkpoints are gone: the service answers `diff_gone` and the Diff tab says so.
 - Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed.
-- HoneyPot shows a **report**: what was freed, what was kept and why. Closing again retries the release. Reopening does not recreate the worktrees; writing to an agent does.
+- A **report** says what was freed, what was kept and why: "See details" in the status bar opens it. Closing again retries the release. Reopening does not recreate the worktrees; writing to an agent does.
 
 ### Deleting a task **[MVP]**
 - "Closed" keeps the history. **"Delete"** removes everything: runs, worktrees, branches `hp/<task>/…`, hidden references, files and the task folder.

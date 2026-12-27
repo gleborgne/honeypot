@@ -40,6 +40,7 @@ pub use decide::choose;
 pub(super) use decide::{key_approve, press_corrections};
 pub(super) use judge::{key_bindings, on_keys};
 pub(super) use line::slim_line;
+pub use panels::open_line;
 pub use reads::follow;
 pub(super) use screen::{render, waiting};
 

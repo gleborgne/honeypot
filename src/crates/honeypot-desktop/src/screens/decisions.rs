@@ -176,7 +176,7 @@ pub fn run_choice(
             return;
         }
         Choice::ApproveReview if ends_run(decision) => {
-            super::close_task::ask_approved(shell, decision);
+            super::close_task::ask_approved(shell, decision, window, cx);
             cx.notify();
             return;
         }

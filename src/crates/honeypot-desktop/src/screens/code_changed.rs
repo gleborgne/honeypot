@@ -8,7 +8,7 @@ use honeypot_core::{ExecutionId, TaskId};
 use crate::app::{Route, Shell};
 use crate::screens::decisions::sending;
 use crate::screens::review::hand_edits;
-use crate::screens::{close_task, points, review};
+use crate::screens::{points, review};
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -23,9 +23,7 @@ pub enum Resend {
         request: AnswerRequest,
         draft: Option<TaskId>,
     },
-    /// "Approve and close", from its dialog, which stays under this one.
-    CloseTask,
-    /// Corrections with the points of the task, from their dialog, under this one too.
+    /// Corrections with the points of the task, from their dialog, which stays under this one.
     Points,
 }
 
@@ -33,7 +31,6 @@ impl Resend {
     fn asks_corrections(&self) -> bool {
         match self {
             Self::Answer { request, .. } => asks_corrections(&request.answer),
-            Self::CloseTask => false,
             Self::Points => true,
         }
     }
@@ -122,7 +119,6 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 review::back_to_work(shell, &task, window, cx);
             }
         }
-        Resend::CloseTask => close_task::close_seen(shell, seen, window, cx),
         Resend::Points => points::submit_seen(shell, seen, window, cx),
     }
     cx.notify();
@@ -133,10 +129,6 @@ fn see(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(dialog) = shell.code_changed.take() else {
         return;
     };
-    match dialog.resend {
-        Resend::CloseTask => shell.close_task = None,
-        Resend::Points | Resend::Answer { .. } => {}
-    }
     shell.go(Route::Review(dialog.decision.task), window, cx);
 }
 

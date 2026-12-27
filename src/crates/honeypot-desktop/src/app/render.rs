@@ -171,7 +171,7 @@ impl Render for Shell {
             root = root.child(remove_project::render(self, cx));
         }
         if self.close_task.is_some() {
-            root = root.child(close_task::render(self, cx));
+            root = root.child(close_task::render(self, window, cx));
         }
         if self.delete_task.is_some() {
             root = root.child(delete_task::render(self, cx));

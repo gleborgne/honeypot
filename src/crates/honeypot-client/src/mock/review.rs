@@ -44,9 +44,11 @@ pub enum MockReview {
 impl MockReview {
     pub fn of_screen(name: &str) -> Option<Self> {
         Some(match name {
-            "review-hand-edits" | "dialog-hand-edits" => Self::HandEdits,
+            "review-hand-edits" | "dialog-hand-edits" | "dialog-approve-close-edits" => {
+                Self::HandEdits
+            }
             "review-shared-edits" => Self::SharedEdits,
-            "review-moving" => Self::Moving,
+            "review-moving" | "dialog-approve-close-moving" => Self::Moving,
             "review-again" => Self::Again,
             "review-again-gone" => Self::AgainGone,
             "review-held" => Self::Held,

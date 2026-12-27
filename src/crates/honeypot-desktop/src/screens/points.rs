@@ -43,7 +43,7 @@ mod window;
 pub use across::render as to_check;
 pub use demo::demo;
 pub use included::{included, list};
-pub use notice::{follow, render as notice, say, was_last};
+pub use notice::{follow, render as notice, say, say_closed, was_last};
 pub use pick::{picking, step};
 pub use places::message;
 pub use quick::{note_at, note_here, render as note};

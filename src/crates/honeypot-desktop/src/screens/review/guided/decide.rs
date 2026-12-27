@@ -302,10 +302,10 @@ fn answered(
     let ours = decision_queue::holds(shell, request.as_str());
     let closed = match taken {
         Taken::Closed(done) if !done.decided.goes_on() => {
-            close_task::done(shell, task, done.resources);
-            true
+            let known = shell.store.board_task(task);
+            known.map(|known| close_task::Closed::new(known, done.resources))
         }
-        _ => false,
+        _ => None,
     };
     sending::finish(shell, request.as_str(), None, window, cx);
     let choice = match asked {
@@ -324,14 +324,16 @@ fn answered(
         if ours {
             shell.review.from = None;
             shell.go(Route::Decisions, window, cx);
-        } else if closed {
+        } else if closed.is_some() {
             shell.review.from = None;
             shell.go(Route::Board, window, cx);
         } else {
             shell.open_task(task, window, cx);
         }
     }
-    if let Some(After { text, opens, .. }) = after {
+    if let Some(closed) = closed {
+        points::say_closed(shell, closed, after, window, cx);
+    } else if let Some(After { text, opens, .. }) = after {
         points::say(shell, task, text, opens, window, cx);
     }
 }
@@ -381,12 +383,16 @@ fn close_task_now(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell
             let Ok(freed) = result else {
                 return;
             };
-            close_task::done(shell, &task, freed);
+            let known = shell.store.board_task(&task);
+            let closed = known.map(|known| close_task::Closed::new(known, freed));
             shell.store.refresh();
             shell.review.forget(&task, w, cx);
             if shell.route == Route::Review(task.clone()) {
                 shell.review.from = None;
                 shell.go(Route::Board, w, cx);
+            }
+            if let Some(closed) = closed {
+                points::say_closed(shell, closed, None, w, cx);
             }
         },
     );

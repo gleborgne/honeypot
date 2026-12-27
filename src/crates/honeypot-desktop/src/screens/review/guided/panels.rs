@@ -183,8 +183,29 @@ fn choice(
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let choice = line.choice;
-    let id = SharedString::from(format!("review-open-{choice:?}").to_lowercase());
-    let made = focusable(
+    let made = open_line(line);
+    if off {
+        let made = disabled(made);
+        return match cut {
+            true => with_tooltip(made, cut_notice::refused()),
+            false => made,
+        };
+    }
+    made.cursor_pointer()
+        .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
+        .on_click(cx.listener(move |shell, _, window, cx| {
+            let asked = Asked::Approve {
+                choice: Some(choice),
+                closes,
+            };
+            decide::ask(shell, asked, window, cx);
+        }))
+}
+
+/// One choice for the points still open, without its click.
+pub fn open_line(line: &OpenLine) -> Stateful<Div> {
+    let id = SharedString::from(format!("review-open-{:?}", line.choice).to_lowercase());
+    focusable(
         div()
             .id(id)
             .w_full()
@@ -216,21 +237,5 @@ fn choice(
                     .child(line.label.clone()),
             )
             .child(small_words(line.detail.clone())),
-    );
-    if off {
-        let made = disabled(made);
-        return match cut {
-            true => with_tooltip(made, cut_notice::refused()),
-            false => made,
-        };
-    }
-    made.cursor_pointer()
-        .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
-        .on_click(cx.listener(move |shell, _, window, cx| {
-            let asked = Asked::Approve {
-                choice: Some(choice),
-                closes,
-            };
-            decide::ask(shell, asked, window, cx);
-        }))
+    )
 }

@@ -330,6 +330,7 @@ Check both languages. Start at 1440 × 920 screen pixels and repeat layout cases
 | R2 | `review-again` and `review-again-gone` | The last comments sit under their lines. A missing base is said, and all changes are shown. |
 | T1 | `new-task` and `dialog-launch`, select two repositories and an unsupported step | Both repositories and the unavailable step are named. Saving remains possible. No agent starts. |
 | T2 | `thread`, scroll past a decision, then open `thread-agent-working` | One primary review action is visible at a time. Recipient, draft and position survive tab changes. |
+| T3 | `dialog-approve-close-edits`, `dialog-approve-close-points` | One dialog says everything and takes the answer. No other dialog follows. |
 | T3 | `dialog-close-task-report` with a retained branch and a failed release | The report distinguishes both outcomes and offers recovery without reopening the task. |
 | N1 | `onboarding-tools-missing` and `connection-failed-other` | Each missing tool can be installed from its row, and "Continue without an agent" stays available. The YAML error identifies the file and line. Retrying preserves the root. |
 | N2 | `tree-open`, open the waiting count and return | Same project, expanded ancestors, search and keyboard focus. |

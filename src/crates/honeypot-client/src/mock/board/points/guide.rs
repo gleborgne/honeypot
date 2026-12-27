@@ -58,7 +58,7 @@ impl MockGuide {
             "review-guide" => Self::First,
             "review-guide-redo" => Self::Redo,
             "review-guide-corrections" => Self::Corrections,
-            "review-guide-approve" => Self::Approve,
+            "review-guide-approve" | "dialog-approve-close-points" => Self::Approve,
             "review-guide-mixed" => Self::Mixed,
             "review-guide-no-points" => Self::WithoutPoints,
             "review-guide-again" => Self::Again,

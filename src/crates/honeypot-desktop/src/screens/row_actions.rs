@@ -92,9 +92,9 @@ fn action_icon(row: &Row, action: RowAction, cx: &mut Context<Shell>) -> Statefu
             let (project, id) = (close_task::project_of(task), task.id.clone());
             let title = task.title.clone();
             small(row, "close", AppIcon::Archive, "ui.close_task.button").on_click(cx.listener(
-                move |this, _, _, cx| {
+                move |this, _, window, cx| {
                     cx.stop_propagation();
-                    close_task::ask(this, &project, &id, &title);
+                    close_task::ask(this, &project, &id, &title, window, cx);
                     cx.notify();
                 },
             ))

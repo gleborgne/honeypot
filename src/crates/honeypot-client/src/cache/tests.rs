@@ -286,14 +286,6 @@ impl ServiceClient for MockDown {
     fn close_task(&self, _: &ProjectId, _: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
         unimplemented!()
     }
-    fn approve_and_close(
-        &self,
-        _: &TaskId,
-        _: &RequestId,
-        _: Option<String>,
-    ) -> ClientResult<Vec<ReleasedLine>> {
-        unimplemented!()
-    }
     fn reopen_task(&self, _: &ProjectId, _: &TaskId) -> ClientResult<()> {
         unimplemented!()
     }

@@ -25,7 +25,10 @@
 //!
 //! Mock-only demo screens, to review what a click opens (`demo.rs`, `screens/settings/demos.rs`):
 //!
-//! - Dialogs: `dialog-close-task`, `dialog-close-task-report`, `dialog-launch`,
+//! - Dialogs: `dialog-close-task` (the service did not answer), `dialog-close-task-report`,
+//!   `dialog-approve-close-edits` (files changed by hand),
+//!   `dialog-approve-close-moving` (they change 3 s after it opens), `dialog-approve-close-points` (a point
+//!   is open), `dialog-launch`,
 //!   `dialog-launch-blocked` (steps that cannot work), `dialog-launch-refused` (waits for
 //!   another task, planned, refused once),
 //!   `dialog-cancel-step`, `dialog-cancel-execution`, `dialog-rewind`, `dialog-force-rewind`,

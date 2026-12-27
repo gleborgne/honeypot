@@ -236,10 +236,10 @@ fn the_last_review_is_approved_and_its_task_closed_in_one_go() {
             )
         })
         .expect("a review that ends its run");
-    let report = client
-        .approve_and_close(&review.task, &review.id, None)
+    let done = client
+        .approve_task(&review.task, &review.id, &ReviewDecision::default())
         .unwrap();
-    assert!(!report.is_empty());
+    assert!(!done.decided.goes_on() && !done.resources.is_empty());
     assert_eq!(client.closed_tasks().unwrap()[0].id, review.task);
     assert!(client.inbox().unwrap().iter().all(|d| d.id != review.id));
 }

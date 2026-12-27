@@ -6,10 +6,13 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use crate::app::Shell;
+use crate::screens::close_task::{self, Closed};
 use honeypot_client::{ClientResult, ServiceClient};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
+use honeypot_view::close_task::{closed_text, has_details};
 use honeypot_view::points::{Done, Undoing};
+use honeypot_view::review::After;
 
 pub struct Told {
     task: TaskId,
@@ -18,6 +21,8 @@ pub struct Told {
     held: Option<String>,
     /// A task to open: its button, then the task.
     open: Option<(String, TaskId)>,
+    /// The task was just closed: it can be reopened, and what was kept can be read.
+    closed: Option<Closed>,
     /// Nothing is left to check on the Board.
     last: bool,
 }
@@ -29,6 +34,7 @@ impl Told {
             done,
             held: None,
             open: None,
+            closed: None,
             last: false,
         }
     }
@@ -69,6 +75,25 @@ pub fn say(
         Some((label, other)) => told.opens(label, other),
         None => told,
     };
+    tell(shell, told, window, cx);
+}
+
+/// Says that a task is closed, then what its approval did (`after`): the end is cut first.
+pub fn say_closed(
+    shell: &mut Shell,
+    closed: Closed,
+    after: Option<After>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let mut text = closed_text(&closed.title, &closed.lines);
+    let mut open = None;
+    if let Some(after) = after {
+        text = format!("{text} {}", after.text);
+        open = after.opens;
+    }
+    let mut told = Told::new(&closed.task, Done { text, undo: None });
+    (told.open, told.closed) = (open, Some(closed));
     tell(shell, told, window, cx);
 }
 
@@ -173,9 +198,36 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement
                 shell.open_task(&task, window, cx);
             }))
     });
+    let details = told
+        .closed
+        .as_ref()
+        .filter(|closed| has_details(&closed.lines));
+    let details = details.map(|_| {
+        let label = tr("ui.close_task.details");
+        said_action("task-closed-details", label.clone())
+            .child(label)
+            .on_click(cx.listener(|shell, _, _, cx| {
+                if let Some(closed) = shell.points.notice.undo().and_then(|told| told.closed) {
+                    close_task::show_report(shell, closed);
+                }
+                cx.notify();
+            }))
+    });
+    let reopen = told.closed.as_ref().map(|_| {
+        let label = tr("ui.close_task.reopen");
+        said_action("task-closed-reopen", label.clone())
+            .child(label)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                if let Some(closed) = shell.points.notice.undo().and_then(|told| told.closed) {
+                    close_task::reopen(shell, closed.project, closed.task, window, cx);
+                }
+                cx.notify();
+            }))
+    });
     let mut text = told.done.text.clone();
     if told.last {
         text = format!("{text}. {}", tr("ui.since.all_checked"));
     }
-    Some(said_line("point-said", text, back.into_iter().chain(open)))
+    let actions = back.into_iter().chain(open).chain(details).chain(reopen);
+    Some(said_line("point-said", text, actions))
 }

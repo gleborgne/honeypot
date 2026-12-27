@@ -12,6 +12,7 @@ pub mod board_preview;
 pub mod branches;
 pub mod catalog_draft;
 pub mod chat_layout;
+pub mod close_task;
 pub mod code_start;
 pub mod concierge;
 pub mod decision_queue;
