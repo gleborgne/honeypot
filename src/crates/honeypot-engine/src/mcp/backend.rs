@@ -13,17 +13,20 @@ use honeypot_mcp::{
     ReadResultResponse, RefusedChange, ReleaseFileRequest, ReportProgressRequest, Role as McpRole,
     RunCheckRequest, RunCheckResponse, SendMessageRequest, SendMessageResponse, SpawnAgentRequest,
     SpawnAgentResponse, StartRunRequest, StartRunResponse, StopAgentRequest, StopAgentResponse,
-    SubmitResultRequest, SubmitVerdictRequest, ToolBackend, ToolError as McpToolError, ToolResult,
-    UpdateItemRequest, UpdateItemsRequest, UpdateItemsResponse, VerdictKind, WaitAgentRequest,
-    WaitAgentResponse, WriteArtifactRequest, WriteArtifactResponse, WriteNoteRequest,
+    SubmitResultRequest, SubmitVerdictRequest, TaskCall, ToolBackend, ToolError as McpToolError,
+    ToolResult, UpdateItemRequest, UpdateItemsRequest, UpdateItemsResponse, VerdictKind,
+    WaitAgentRequest, WaitAgentResponse, WriteArtifactRequest, WriteArtifactResponse,
+    WriteNoteRequest,
 };
+use serde_json::Value;
 
+use crate::execution::team::NO_REPORT;
 use crate::permissions::launches::started_agents;
 use crate::tools::{AgentId, AgentMail, ItemChange, RepoMerge, ToolRequest, ToolResponse, Verdict};
 
 use super::mapping::{
     answer_text, criterion_checked, note_for_human, note_scope, point_checked, progress_line,
-    published, questions, role_name, status_name, unexpected,
+    published, questions, role_name, status_name, task_request, unexpected,
 };
 use super::{LAUNCH_DENIED_MESSAGE, McpBackend, PERMISSION_DENIED_MESSAGE, caller_of};
 
@@ -91,7 +94,7 @@ impl ToolBackend for McpBackend {
         }
         let launches = !started_agents(&req.tool_name, &req.input).is_empty();
         let request = ToolRequest::RequestPermission {
-            tool: req.tool_name,
+            tool: req.tool_name.clone(),
             input: req.input.clone(),
         };
         match self.call(caller, request).await? {
@@ -109,7 +112,10 @@ impl ToolBackend for McpBackend {
                 message: if launches {
                     LAUNCH_DENIED_MESSAGE.to_owned()
                 } else {
-                    PERMISSION_DENIED_MESSAGE.to_owned()
+                    let caller = caller_of(caller);
+                    (self.services()?.execution(&caller.execution))
+                        .and_then(|ctx| ctx.instead_of(&caller.agent, &req.tool_name, &req.input))
+                        .unwrap_or_else(|| PERMISSION_DENIED_MESSAGE.to_owned())
                 },
                 interrupt: None,
             }),
@@ -284,10 +290,13 @@ impl ToolBackend for McpBackend {
             reply_within: req.reply_within,
         };
         match self.call(caller, request).await? {
-            ToolResponse::MessageSent { id, answer, .. } => Ok(SendMessageResponse {
+            ToolResponse::MessageSent {
+                id, answer, note, ..
+            } => Ok(SendMessageResponse {
                 ok: true,
                 id,
-                unanswered: waits && answer.is_none(),
+                unanswered: waits && answer.is_none() && note.is_none(),
+                note,
                 answer: answer.map(agent_message),
             }),
             other => Err(unexpected(&other)),
@@ -323,6 +332,8 @@ impl ToolBackend for McpBackend {
                 harnesses,
                 models,
             } => Ok(ListAgentsResponse {
+                you: format!("{} of {}", caller.agent, caller.execution),
+                task: caller.task.clone(),
                 models,
                 available_profiles: available
                     .into_iter()
@@ -528,7 +539,9 @@ impl ToolBackend for McpBackend {
                 let first = results.into_iter().next();
                 let agent_id = (first.as_ref().filter(|_| any)).map(|r| r.agent.to_string());
                 let (status, result) = match first {
-                    Some(r) if r.succeeded => ("done", r.report()),
+                    Some(r) if r.succeeded => {
+                        ("done", r.report().or_else(|| Some(NO_REPORT.to_owned())))
+                    }
                     Some(r) => ("failed", r.error),
                     None if any && remaining.is_empty() => ("read", None),
                     None => ("running", None),
@@ -558,7 +571,7 @@ impl ToolBackend for McpBackend {
         match self.call(caller, request).await? {
             ToolResponse::AgentResult { status, result } => Ok(ReadResultResponse {
                 status: status_name(status).to_owned(),
-                result: result.and_then(|r| r.whole()),
+                result: result.map(|r| r.whole().unwrap_or_else(|| NO_REPORT.to_owned())),
             }),
             other => Err(unexpected(&other)),
         }
@@ -670,6 +683,13 @@ impl ToolBackend for McpBackend {
         Ok(ProposeTaskResponse {
             task_id: "proposed".to_owned(),
         })
+    }
+
+    async fn task_call(&self, caller: &CallerIdentity, call: TaskCall) -> ToolResult<Value> {
+        match self.call(caller, task_request(call)).await? {
+            ToolResponse::Facts { facts } => Ok(facts),
+            other => Err(unexpected(&other)),
+        }
     }
 
     async fn start_run(

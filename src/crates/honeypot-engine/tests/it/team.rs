@@ -229,6 +229,48 @@ turns:
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_with_full_access_creates_agents_that_ask_nothing() {
+    let full = "permissions: { edit_files: allow, run_commands: allow, network: allow, \
+                delete_files: allow, git_push: allow }\n";
+    let f = Fixture::new(
+        &[
+            ("dev", full),
+            ("helper", ""),
+            ("careful", "permissions:\n  run_commands: deny\n"),
+        ],
+        &[("solo", SOLO)],
+        None,
+    );
+    f.router.script(
+        "dev",
+        r#"
+turns:
+  - events:
+      - { type: tool_call, id: s1, name: spawn_agent, input: { agent: helper, prompt: "test it" } }
+      - { type: tool_call, id: s2, name: spawn_agent, input: { agent: careful, prompt: "test it" } }
+  - events:
+      - { type: message, text: "Done." }
+"#,
+    );
+    f.router.script("helper", ASKS);
+    f.router.script("careful", ASKS);
+    let handle = f.start("solo", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    // Nobody answers a request: there is none.
+    let state = finish(handle).await;
+    assert_finished(&state, ExecutionStatus::Succeeded);
+    let events = f.journal(&id);
+    let asked = |e: &ExecutionEvent| matches!(e, ExecutionEvent::PermissionRequested { .. });
+    assert!(!events.iter().any(|e| asked(&e.event)));
+    let full = honeypot_core::AccessMode::Full;
+    let settings = honeypot_core::projection::agent_settings(&events, "helper-2");
+    assert_eq!(settings.mode, full);
+    // What a profile denies stays denied.
+    let journal = std::fs::read_to_string(f.journal_path(&id)).unwrap();
+    assert_eq!(journal.matches("Permission p1 denied.").count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_wakes_a_sleeping_agent() {
     let f = Fixture::new(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], None);
     f.router.script(

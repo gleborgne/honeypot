@@ -265,8 +265,8 @@ const RULES: &str = "\
 The human and the other agents do not read your messages: what matters goes in the documents of \
 the task.
 
-- Publish every audit, plan or report with `publish_document`: write it to a file, then give its \
-`path` and a summary of one or two sentences. When it lists points to handle, declare them as \
+- Publish every audit, plan or report with `publish_document`: write it to a file in the folder \
+of the drafts (below), then give its `path` and a summary of one or two sentences. When it lists points to handle, declare them as \
 `items` (`F1`, `F2`…) and start the heading of each one with its id.
 - A decision your document leaves to the human goes in its `questions`, not only in the text: they \
 answer there, and you get the answer as a message. Give `recommended` only when you have an opinion.
@@ -353,6 +353,12 @@ impl ExecutionCtx {
             ));
         }
         out.push_str(RULES);
+        out.push_str(&format!(
+            "- Files that are not part of the code (a report before you publish it, a draft) go \
+             in `{}`. The artifacts folder is read-only for you, even with full access: only \
+             `write_artifact` writes there.\n",
+            self.folder.run_drafts(&self.id).display()
+        ));
         out.push_str(if shows_its_plan {
             SHOWN_PROGRESS
         } else {
@@ -514,9 +520,9 @@ pub(crate) fn read_own_file(
         .any(|dir| real.starts_with(dir));
     if !inside {
         return Err(ToolError::invalid(format!(
-            "{} is outside your folders: write the file in your working directory, or give \
-             the text in `content`",
-            path.display()
+            "{} is outside your folders: write the file in {}, or give the text in `content`",
+            path.display(),
+            ctx.folder.run_drafts(&ctx.id).display()
         )));
     }
     let size = real.metadata().map_err(|e| cannot(&e))?.len();

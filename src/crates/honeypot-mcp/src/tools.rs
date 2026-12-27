@@ -131,11 +131,13 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<SendMessageRequest>(
             "send_message",
-            "Send a message to another agent of this execution. Use list_agents to find ids. By \
-             default it is news, read when the agent next calls a HoneyPot tool or stops. Set \
-             `needs_reply` for a question or a request; its answer reaches you with the result of \
-             a HoneyPot tool or between two turns, as long as you still work. Set `wait_seconds` when you need the answer now. For a decision \
-             of the human, use ask_human.",
+            "Send a message to another agent, by its id: `list_agents` gives those of your run, \
+             `read_task` those of another task. By default it is news, read when the agent next \
+             calls a HoneyPot tool or stops. Set `needs_reply` for a question or a request; its \
+             answer reaches you with the result of a HoneyPot tool or between two turns, as long \
+             as you still work. Set `wait_seconds` when you need the answer now. An agent you \
+             created still answers after its end: ask it to complete or correct its work rather \
+             than creating another one. For a decision of the human, use ask_human.",
         ),
         spec::<ReadMessagesRequest>(
             "read_messages",
@@ -173,7 +175,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
              unless you give it a `worktree`: do so when several agents write at the same \
              time, then merge each one with `integrate_worktree`. It never has more permissions than you. Use it \
              for independent work worth a separate context, not for small things you can do \
-             yourself.",
+             yourself, and not to complete the work of an agent you already have: \
+             `send_message` with `needs_reply` puts it back to work.",
         ),
         spec::<CreateWorktreeRequest>(
             "create_worktree",
@@ -233,7 +236,32 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<ProposeTaskRequest>(
             "propose_task",
             "Propose a follow-up task you noticed but that is out of scope for the current step. \
-             It is added to the backlog for a human to accept; do not work on it yourself.",
+             It is added to the backlog for a human to accept; do not work on it yourself. When \
+             the human asked for the task, use `create_task`.",
+        ),
+        spec::<CreateTaskRequest>(
+            "create_task",
+            "Create a task the human asked for. Nothing starts: the human launches it. For an \
+             idea of yours, use `propose_task`.",
+        ),
+        spec::<ListTasksRequest>(
+            "list_tasks",
+            "List your task and the tasks that share a project with it: id, title, state.",
+        ),
+        spec::<ReadTaskRequest>(
+            "read_task",
+            "Read a task: statement, criteria, state, runs, notes, and the address of its live \
+             agents for `send_message`.",
+        ),
+        spec::<AddTaskNoteRequest>(
+            "add_task_note",
+            "Leave a note in a task, for the human and its next agents. The agents already at \
+             work are not told: use `send_message`.",
+        ),
+        spec::<ReadSettingsRequest>(
+            "read_settings",
+            "Read the settings of HoneyPot, those of the projects of your task (repositories, \
+             checks, permissions), and your own access. Only the human changes them.",
         ),
         spec::<StartRunRequest>(
             "start_run",
@@ -395,6 +423,11 @@ pub async fn dispatch(
         "write_artifact" => run(args, |r| backend.write_artifact(caller, r)).await,
         "submit_verdict" => run(args, |r| backend.submit_verdict(caller, r)).await,
         "propose_task" => run(args, |r| backend.propose_task(caller, r)).await,
+        "create_task" => run(args, |r| backend.task_call(caller, TaskCall::Create(r))).await,
+        "list_tasks" => run(args, |r| backend.task_call(caller, TaskCall::List(r))).await,
+        "read_task" => run(args, |r| backend.task_call(caller, TaskCall::Read(r))).await,
+        "add_task_note" => run(args, |r| backend.task_call(caller, TaskCall::Note(r))).await,
+        "read_settings" => run(args, |r| backend.task_call(caller, TaskCall::Settings(r))).await,
         _ => Err(DispatchError::UnknownTool),
     }
 }

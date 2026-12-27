@@ -306,6 +306,11 @@ impl TaskLayout {
         self.run_dir(run).join("artifacts")
     }
 
+    /// Where the agents of a run write what is not code: the reports they publish, their notes.
+    pub fn run_drafts(&self, run: &ExecutionId) -> PathBuf {
+        self.run_dir(run).join("drafts")
+    }
+
     /// What the folders of a run of the human held between its batches: live state, the service
     /// works without it.
     pub fn run_folder_marks(&self, run: &ExecutionId) -> PathBuf {

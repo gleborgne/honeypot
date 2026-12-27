@@ -13,12 +13,14 @@
 
 mod api;
 mod error;
+mod noting;
 mod ops;
 mod read_only;
 mod records;
 mod remarks;
 mod request;
 mod response;
+mod tasks;
 #[cfg(test)]
 mod tests;
 mod verdict;

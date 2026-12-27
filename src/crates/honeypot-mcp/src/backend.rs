@@ -10,6 +10,7 @@ mod documents;
 mod human;
 mod messaging;
 mod outcomes;
+mod tasks;
 mod workspace;
 
 use async_trait::async_trait;
@@ -25,6 +26,7 @@ pub use documents::*;
 pub use human::*;
 pub use messaging::*;
 pub use outcomes::*;
+pub use tasks::*;
 pub use workspace::*;
 
 /// Error a backend can return. It is shown to the calling agent as a tool error
@@ -197,6 +199,8 @@ pub trait ToolBackend: Send + Sync + 'static {
         caller: &CallerIdentity,
         req: ProposeTaskRequest,
     ) -> ToolResult<ProposeTaskResponse>;
+    /// The tools on the tasks and the settings.
+    async fn task_call(&self, caller: &CallerIdentity, call: TaskCall) -> ToolResult<Value>;
 
     async fn start_run(
         &self,

@@ -5,6 +5,7 @@
 
 mod accounts;
 mod agent_review;
+mod agent_tasks;
 mod answered;
 mod api;
 mod asked_twice;

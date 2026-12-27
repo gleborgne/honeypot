@@ -326,6 +326,10 @@ fn read_tools_on_workspace_and_artifacts() {
         &json!({"file_path": plan}),
         &d
     ));
+    assert!(writes_artifacts("Write", &json!({"file_path": plan}), &d));
+    assert!(!writes_artifacts("Read", &json!({"file_path": plan}), &d));
+    let code = json!({"file_path": src.to_string_lossy()});
+    assert!(!writes_artifacts("Write", &code, &d));
 }
 
 #[cfg(windows)]

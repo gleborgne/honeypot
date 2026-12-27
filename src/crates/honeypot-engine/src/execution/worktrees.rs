@@ -690,6 +690,9 @@ impl ExecutionCtx {
         if !write.contains(&workdir) {
             write.push(workdir);
         }
+        if !self.resolved.read_only {
+            write.push(self.folder.run_drafts(&self.id));
+        }
         // The whole artifacts folder: shared artifacts (`task.md`…) sit at its root,
         // a sub-orchestration's own ones in a sub-folder.
         let mut read = vec![artifacts];

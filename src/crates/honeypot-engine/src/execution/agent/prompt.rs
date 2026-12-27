@@ -30,6 +30,11 @@ fn other_agents_note(crew: &Crew) -> String {
         );
     }
     out.push_str(
+        " An agent you created keeps its conversation after its end: for a report it did not \
+         give, a correction or a question about its work, write to it with `send_message` and \
+         `needs_reply` instead of creating another one.",
+    );
+    out.push_str(
         " Never start one with a command (`codex exec`, `claude -p`…), a skill or another \
          application (Orca…): HoneyPot would neither show it nor give you its result. This wins \
          over a skill or a note that says otherwise.\n\n",
@@ -77,6 +82,14 @@ pub(super) fn build_prompt(
         "Task statement: {}\n\n",
         scope.artifacts.path(TASK_MD).display()
     ));
+    if !ctx.resolved.read_only {
+        out.push_str(&format!(
+            "Id of this task: `{}`. Id of this run: `{}`. The tools of HoneyPot take them: \
+             `read_task` and `add_task_note` for a task, `send_message` for an agent (`list_agents` \
+             gives the ids of the agents, and yours).\n\n",
+            task.id, ctx.id
+        ));
+    }
     let images = scope
         .artifacts
         .root_dir()

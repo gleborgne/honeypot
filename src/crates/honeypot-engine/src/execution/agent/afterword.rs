@@ -203,6 +203,11 @@ impl Engine {
                 Arc::new(ctx.without_driver())
             }
         };
+        // The agent that created it has just given it more work: it reads the message there.
+        let works = |e: &mut crate::execution::ctx::AgentEntry| e.info.status.is_live();
+        if ctx.is_driven() && ctx.with_agent(&saved.id, works) == Some(true) {
+            return Ok(None);
+        }
         // Cut by a stop of the service, it never finished.
         let before = if saved.status.is_live() {
             AgentStatus::Failed

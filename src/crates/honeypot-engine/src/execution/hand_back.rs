@@ -39,6 +39,13 @@ impl ExecutionCtx {
         Ok(())
     }
 
+    /// Whether `agent` has said what it did, with `submit_result`.
+    pub(crate) fn has_handed_back(&self, agent: &AgentId) -> bool {
+        self.journal.with_state(|state| {
+            (state.team.hand_backs.get(agent.as_str())).is_some_and(|r| r.hand_back.is_told())
+        })
+    }
+
     /// `agent` is over: its hand-back, with everything that was seen of it since it spoke.
     /// `None`: it said nothing, and nothing was seen.
     pub(crate) fn close_hand_back(&self, agent: &AgentId) -> Option<HandBack> {

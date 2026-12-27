@@ -5,6 +5,7 @@
 //! stopping an agent stops its descendants.
 
 mod rights;
+mod rouse;
 pub(crate) mod runs_on;
 mod spawn;
 #[cfg(test)]
@@ -27,9 +28,10 @@ use crate::sync::lock;
 use crate::tools::{AgentId, SubAgentResult};
 
 pub(crate) use rights::{Crew, Grant};
+pub(crate) use rouse::rouse;
 pub(crate) use spawn::{SpawnSpec, spawn};
 pub(crate) use waiting::Until;
-pub(crate) use wake::mail_text;
+pub(crate) use wake::{NO_REPORT, mail_text};
 
 /// Levels of agents below the first agent of a step.
 pub(crate) const MAX_DEPTH: u32 = 3;

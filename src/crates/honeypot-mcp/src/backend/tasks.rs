@@ -1,0 +1,56 @@
+//! The tasks themselves, and the settings.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CreateTaskRequest {
+    /// Short title, in the language of the human.
+    pub title: String,
+    /// What should be done and why. Whoever does it knows nothing of your work: say it all.
+    pub description: String,
+    /// How to know that it is done, one check per line.
+    #[serde(default)]
+    pub success_criteria: Vec<String>,
+    /// Id of one of the projects of your task. Absent: the same projects as your task.
+    #[serde(default)]
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ListTasksRequest {
+    /// The closed tasks instead of the open ones.
+    #[serde(default)]
+    pub closed: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ReadTaskRequest {
+    /// Id of the task, or its exact title. Absent: your own task.
+    #[serde(default)]
+    pub task: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AddTaskNoteRequest {
+    /// Id of the task, or its exact title.
+    pub task: String,
+    /// The note. Its readers know nothing of your work: say it all.
+    pub text: String,
+    /// Subject of the note, a few words. The notes of one topic are kept together.
+    #[serde(default)]
+    pub topic: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ReadSettingsRequest {}
+
+/// A call on the tasks: they all answer with a JSON object.
+#[derive(Debug, Clone)]
+pub enum TaskCall {
+    Create(CreateTaskRequest),
+    List(ListTasksRequest),
+    Read(ReadTaskRequest),
+    Note(AddTaskNoteRequest),
+    Settings(ReadSettingsRequest),
+}

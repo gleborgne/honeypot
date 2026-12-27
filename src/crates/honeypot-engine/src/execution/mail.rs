@@ -38,8 +38,8 @@ pub(crate) struct NewMail {
 }
 
 impl ExecutionCtx {
-    /// The live agent whose id is `to`, or whose name is `to` when it is the only one with this
-    /// name.
+    /// The live agent whose id is `to`, or whose name or label is `to` when it is the only one
+    /// called so.
     pub fn reader(&self, from: &AgentInfo, to: &str) -> Result<Option<AgentId>, ToolError> {
         let live: Vec<AgentInfo> = self
             .agents()
@@ -48,7 +48,7 @@ impl ExecutionCtx {
             .collect();
         let named: Vec<&AgentInfo> = match live.iter().find(|a| a.id.as_str() == to) {
             Some(agent) => vec![agent],
-            None => live.iter().filter(|a| a.name == to).collect(),
+            None => live.iter().filter(|a| a.is_called(to)).collect(),
         };
         match named.as_slice() {
             [] => Ok(None),

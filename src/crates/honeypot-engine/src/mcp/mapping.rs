@@ -6,13 +6,14 @@ use honeypot_core::{
 };
 use honeypot_mcp::{
     AskedQuestion, CallerIdentity, Checked, NoteAudience, NoteKind, NoteScope as McpNoteScope,
-    PublishedDocument, Role as McpRole, ToolError as McpToolError,
+    PublishedDocument, Role as McpRole, TaskCall, ToolError as McpToolError,
 };
 
 use crate::documents::Published;
 use crate::notes::NoteScope;
 use crate::tools::{
-    AgentId, AgentStatus, Caller, CriterionVerdict, Role, ToolError, ToolErrorCode, ToolResponse,
+    AgentId, AgentStatus, Caller, CriterionVerdict, Role, ToolError, ToolErrorCode, ToolRequest,
+    ToolResponse,
 };
 
 /// The engine role, as the MCP server sees it (supervisor-only tools).
@@ -108,6 +109,25 @@ pub(super) fn questions(asked: Vec<AskedQuestion>) -> Vec<DocumentQuestion> {
         recommended: question.recommended,
     };
     asked.into_iter().map(one).collect()
+}
+
+pub(super) fn task_request(call: TaskCall) -> ToolRequest {
+    match call {
+        TaskCall::Create(r) => ToolRequest::CreateTask {
+            title: r.title,
+            description: r.description,
+            success_criteria: r.success_criteria,
+            project: r.project,
+        },
+        TaskCall::List(r) => ToolRequest::ListTasks { closed: r.closed },
+        TaskCall::Read(r) => ToolRequest::ReadTask { task: r.task },
+        TaskCall::Note(r) => ToolRequest::AddTaskNote {
+            task: r.task,
+            text: r.text,
+            topic: r.topic,
+        },
+        TaskCall::Settings(_) => ToolRequest::ReadSettings,
+    }
 }
 
 pub(super) fn note_scope(scope: McpNoteScope) -> NoteScope {

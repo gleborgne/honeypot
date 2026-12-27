@@ -1,9 +1,10 @@
-//! Mail between two runs of the same task. An agent of the other run is named by its address,
-//! `dev-1 of <run>`: the id of an agent means something only in its own run.
+//! Mail between two runs: of the same task, or of two tasks that share a project. An agent of
+//! the other run is named by its address, `dev-1 of <run>`: the id of an agent means something
+//! only in its own run.
 
 use std::sync::Arc;
 
-use honeypot_core::{AgentMailSent, ExecutionEvent, ExecutionId, ExecutionStatus};
+use honeypot_core::{AgentMailSent, ExecutionEvent, ExecutionId, ExecutionStatus, TaskId};
 
 use crate::error::EngineError;
 use crate::execution::ctx::ExecutionCtx;
@@ -46,11 +47,39 @@ impl ExecutionCtx {
         format!("{agent}{OF}{}", self.id)
     }
 
-    /// Another run of the same task, while it is open.
+    /// `to` without the run when it is the address of an agent of this one.
+    pub fn own_address<'a>(&self, to: &'a str) -> &'a str {
+        match to.trim().rsplit_once(OF) {
+            Some((agent, run)) if run == self.id.as_str() => agent,
+            _ => to.trim(),
+        }
+    }
+
+    /// Whether the agents of this run may write to those of the task `task`.
+    fn reaches(&self, task: &TaskId) -> bool {
+        let host = || self.services.task_host();
+        *task == self.task.id || host().is_some_and(|h| h.reaches(&self.task.id, task))
+    }
+
+    /// The other open runs of the task `id`. Not those that only read: their agents receive no
+    /// message.
+    fn runs_of_task(&self, id: &str) -> Vec<Arc<Self>> {
+        let mut runs: Vec<Arc<Self>> = lock(&self.services.executions)
+            .values()
+            .filter(|run| run.task.id.as_str() == id && run.id != self.id)
+            .filter(|run| !run.resolved.read_only)
+            .cloned()
+            .collect();
+        // Not under the lock: the host reads its own.
+        runs.retain(|run| self.reaches(&run.task.id));
+        runs
+    }
+
+    /// Another run the caller reaches, while it is open.
     fn run_beside(&self, id: &str) -> Option<Arc<Self>> {
         self.services
             .execution(&ExecutionId::from(id))
-            .filter(|run| run.task.id == self.task.id)
+            .filter(|run| self.reaches(&run.task.id))
     }
 
     /// The live agent of another run at this address.
@@ -62,12 +91,15 @@ impl ExecutionCtx {
         live.then_some((run, agent))
     }
 
-    /// Whether `to` names another run of the task, or an agent of one.
+    /// Whether `to` names another run, an agent of one, or a task with one.
     pub fn is_beside(&self, to: &str) -> bool {
-        self.run_beside(to).is_some() || self.agent_beside(to).is_some()
+        self.run_beside(to).is_some()
+            || self.agent_beside(to).is_some()
+            || !self.runs_of_task(to).is_empty()
     }
 
-    /// Delivers a message to one agent of another run, or to the first agents of the run `to`.
+    /// Delivers a message to one agent of another run, or to the first agents of the run `to`,
+    /// or of the runs of the task `to`.
     /// Empty: nobody lives there.
     pub fn deliver_beside(
         &self,
@@ -80,13 +112,16 @@ impl ExecutionCtx {
             let sent = run.post(&from, &from, &agent, mail)?;
             return Ok(sent.into_iter().collect());
         }
-        let Some(run) = self.run_beside(to) else {
-            return Ok(Vec::new());
+        let runs = match self.run_beside(to) {
+            Some(run) => vec![run],
+            None => self.runs_of_task(to),
         };
         let mut sent = Vec::new();
-        for agent in run.agents() {
-            if agent.parent.is_none() && agent.status.is_live() {
-                sent.extend(run.post(&from, &from, &agent.id, mail)?);
+        for run in runs {
+            for agent in run.agents() {
+                if agent.parent.is_none() && agent.status.is_live() {
+                    sent.extend(run.post(&from, &from, &agent.id, mail)?);
+                }
             }
         }
         Ok(sent)

@@ -133,10 +133,16 @@ fn spec_of(
     // policy): the artifacts folder, so it reads its inputs (`task.md`, `plan.md`…)
     // without a permission prompt, and the repositories outside its worktree.
     let (write, read) = ctx.dirs_of(&run.id).unwrap_or_default();
+    if !ctx.resolved.read_only
+        && let Err(e) = std::fs::create_dir_all(ctx.folder.run_drafts(&ctx.id))
+    {
+        tracing::warn!(agent = %run.id, error = %e, "creating the folder of the drafts");
+    }
     let additional_dirs: Vec<PathBuf> = write
         .into_iter()
         .filter(|d| *d != run.workdir)
-        .chain(read.into_iter().filter(|d| d.is_dir()))
+        .chain(read)
+        .filter(|d| d.is_dir())
         .collect();
     SessionSpec {
         workdir: run.workdir.clone(),

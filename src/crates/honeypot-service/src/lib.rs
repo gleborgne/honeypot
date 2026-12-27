@@ -206,6 +206,7 @@ impl Service {
         accounts::install(&core);
         api::install_run_host(&core);
         api::install_document_host(&core);
+        api::install_task_host(&core);
         core.spawn_engine_listener();
         // Before anything can launch a run or answer a review.
         api::settle_points(&core);

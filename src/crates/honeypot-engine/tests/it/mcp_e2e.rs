@@ -652,6 +652,41 @@ async fn a_long_human_wait_parks_the_agent_and_resumes_its_session() {
     assert_eq!(registry.len(), 0);
 }
 
+/// The refusal comes from HoneyPot, whatever the rights: the agent is told what to do instead.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_write_in_the_artifacts_folder_is_refused_with_the_way_out() {
+    let http = HttpHarness::default();
+    http.script("asker", |a: Agent| async move {
+        let (_, statement) = a.prompt.split_once("Task statement: ").unwrap();
+        let statement = std::path::Path::new(statement.lines().next().unwrap());
+        let write = |dir: &std::path::Path| {
+            let input = json!({"file_path": dir.join("audit.md"), "content": "x"});
+            json!({"tool_name": "Write", "input": input})
+        };
+        let refused = write(statement.parent().unwrap());
+        let refused = a.ok("request_permission", refused).await;
+        a.record("artifact", refused.clone());
+        // The refusal itself names the folder where the file may go.
+        let why = refused["message"].as_str().unwrap();
+        let (_, drafts) = why.split_once("write the file in `").expect("the way out");
+        let drafts = write(std::path::Path::new(drafts.split('`').next().unwrap()));
+        a.record("draft", a.ok("request_permission", drafts).await);
+        "done".to_owned()
+    });
+    let agents = [("asker", "permissions:\n  edit_files: allow\n")];
+    let f = fixture(&http, &agents, &[("ask", ASK)], SchedulerLimits::default());
+    let state = finish(f.start("ask", WorkspaceMode::CurrentBranch)).await;
+    assert_finished(&state, ExecutionStatus::Succeeded);
+    let refused = http.result("artifact");
+    assert_eq!(refused["behavior"], "deny");
+    let why = refused["message"].as_str().unwrap();
+    assert!(
+        why.contains("write_artifact") && why.contains("drafts"),
+        "{why}"
+    );
+    assert_eq!(http.result("draft")["behavior"], "allow");
+}
+
 const LEAD_ONLY: &str = r#"
 name: lead-only
 steps:

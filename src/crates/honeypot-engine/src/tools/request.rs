@@ -230,6 +230,33 @@ pub enum ToolRequest {
         #[serde(default)]
         success_criteria: Vec<String>,
     },
+    /// Creates a task for later. Nothing starts (see [`crate::tasks`]).
+    CreateTask {
+        title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        success_criteria: Vec<String>,
+        /// Absent: the projects of the caller's task.
+        #[serde(default)]
+        project: Option<String>,
+    },
+    ListTasks {
+        #[serde(default)]
+        closed: bool,
+    },
+    ReadTask {
+        /// Absent: the task of the caller.
+        #[serde(default)]
+        task: Option<String>,
+    },
+    AddTaskNote {
+        task: String,
+        text: String,
+        #[serde(default)]
+        topic: Option<String>,
+    },
+    ReadSettings,
     /// Starts a whole recipe inside the task, in its own worktree (see [`crate::runs`]).
     /// Returns at once. Supervisors only.
     StartRun {
@@ -292,6 +319,11 @@ pub const TOOL_NAMES: &[&str] = &[
     "write_artifact",
     "submit_verdict",
     "propose_task",
+    "create_task",
+    "list_tasks",
+    "read_task",
+    "add_task_note",
+    "read_settings",
     "start_run",
 ];
 

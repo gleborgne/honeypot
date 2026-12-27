@@ -8,13 +8,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SendMessageRequest {
     /// Id of the agent to message, as returned by `list_agents`. A name works too when only
-    /// one agent has it. For another run of the task: the id of the run, or the `from` of a
-    /// message you received from it.
+    /// one agent has it. For an agent of another run or of another task of your projects: its
+    /// address, `dev-1 of <run>`, as given by `read_task` or by the `from` of a message. The id
+    /// of a run, or of a task, reaches the agents in charge there.
     pub to: String,
     /// Message text.
     pub body: String,
     /// True when you need an answer or an action: the agent is woken up if it sleeps, and does
-    /// not finish without having received your message. Leave it out for mere news.
+    /// not finish without having received your message. An agent you created that has finished
+    /// works again, with all it knows. Leave it out for mere news.
     #[serde(default)]
     pub needs_reply: bool,
     /// Id of the request this message answers.
@@ -43,6 +45,9 @@ pub struct SendMessageResponse {
     /// human if only they can decide.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unanswered: bool,
+    /// What to know and to do next, when the agent had finished: it works again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -118,6 +123,12 @@ pub struct AgentProfile {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ListAgentsResponse {
+    /// Your own address: the agents of the other runs and tasks write to you with it. In your
+    /// run, the part before `of` is enough.
+    pub you: String,
+    /// Id of your task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
     pub agents: Vec<AgentInfo>,
     /// Profiles you can give to `spawn_agent`.
     #[serde(default)]
