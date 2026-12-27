@@ -11,7 +11,7 @@ use honeypot_view::board::{
     Board, Chip, ChipKind, Filter, Group, Measure, Mood, Row, SayKind, Scene, Segment, at_work,
     chips, decision_text, measure, request_head, sentence, since,
 };
-use honeypot_view::viewmodel::{attempts, quick_review, stall_sentence};
+use honeypot_view::viewmodel::{attempts, stall_sentence};
 
 use super::board::card;
 use super::{credit, request};
@@ -60,14 +60,9 @@ pub(super) fn measure_view(row: &Row) -> Option<MeasureView> {
     })
 }
 
-/// Every step is done, and the task is not.
+/// Every step is done, no fix is asked for, and the task is not over.
 fn all_done_key(row: &Row) -> &'static str {
     match row.decision.as_ref().map(|decision| &decision.body) {
-        Some(DecisionBody::DiffReview { verdict, .. })
-            if quick_review(verdict.as_ref()).is_blocked() =>
-        {
-            "mobile_gateway.measure.to_correct"
-        }
         Some(DecisionBody::DiffReview { .. }) => "mobile_gateway.measure.to_review",
         _ if at_work(&row.task) > 0 => "mobile_gateway.measure.goes_on",
         _ => "mobile_gateway.measure.not_over",

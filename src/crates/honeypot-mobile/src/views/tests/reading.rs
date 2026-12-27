@@ -26,6 +26,8 @@ async fn a_task_tells_what_it_did_batch_after_batch() {
     assert_eq!(standing["title"], "Where it stands");
     // The note of the concierge is older than what the agents do now.
     assert_eq!(standing["author"], "Observed by HoneyPot");
+    let before = standing["before"].as_str().expect("the note");
+    assert!(before.starts_with("Before, "), "{before}");
     // The tests are the text itself: they are not said again under it.
     assert_eq!(standing["facts"][0]["kind"], "files");
     assert_eq!(standing["facts"][0]["changes"], true);

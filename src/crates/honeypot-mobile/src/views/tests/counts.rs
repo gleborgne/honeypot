@@ -67,6 +67,17 @@ async fn the_board_the_list_and_the_phone_count_the_same() {
         [count("done_yesterday"), count("done_earlier")].concat(),
         count("closed"),
     ];
+    // The tasks to watch are taken out of their group, on the PC and on the phone.
+    let watched = board.watched();
+    assert!(!watched.is_empty());
+    assert_eq!(
+        count("watch"),
+        names(watched.iter().map(|row| &row.task.id))
+    );
+    for row in &watched {
+        let group = Group::ALL.into_iter().position(|group| group == row.group);
+        on_phone[group.expect("a group")].push(row.task.id.to_string());
+    }
     for (group, on_phone) in Group::ALL.into_iter().zip(&mut on_phone) {
         let cards = names(board.rows(group).iter().map(|row| &row.task.id));
         let lines = (all.iter())

@@ -26,16 +26,25 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
     let board = scene.board(None);
     let visit = pc.visit().ok().flatten();
     let turns = turns::of(pc, &board, &scene);
+    let shown = |rows: Vec<&Row>| -> Vec<TaskRow> {
+        let rows = rows.into_iter();
+        rows.map(|row| task_row(pc, row, &scene, visit.as_ref()))
+            .collect()
+    };
+    let watched = board.watched();
+    let mut watch = (!watched.is_empty()).then(|| BoardGroup {
+        kind: GroupKind::Watch,
+        title: Part::Watch.title(),
+        rows: shown(watched.iter().collect()),
+    });
+    let rest = board.clone().without_watched();
     let groups = Group::ALL
         .into_iter()
         .flat_map(|group| {
-            let (yesterday, rows): (Vec<&Row>, Vec<&Row>) = (board.rows(group).iter())
+            let (yesterday, rows): (Vec<&Row>, Vec<&Row>) = (rest.rows(group).iter())
                 .partition(|row| finished_yesterday(row, &scene).is_some());
-            let shown = |rows: Vec<&Row>| -> Vec<TaskRow> {
-                let rows = rows.into_iter();
-                rows.map(|row| task_row(pc, row, &scene, visit.as_ref()))
-                    .collect()
-            };
+            // Before the tasks that go on: something looks wrong in these ones.
+            let watch = watch.take_if(|_| group == Group::Moving);
             let group = BoardGroup {
                 kind: glance::group_kind(group),
                 title: Part::Of(group).title(),
@@ -46,7 +55,7 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
                 title: Part::Yesterday.title(),
                 rows: shown(yesterday),
             });
-            yesterday.into_iter().chain([group])
+            watch.into_iter().chain(yesterday).chain([group])
         })
         .collect();
     // A project whose chats cannot be read hides a dot, not the Board.

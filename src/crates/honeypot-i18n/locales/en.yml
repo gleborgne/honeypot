@@ -4248,7 +4248,6 @@ mobile_gateway:
     then: "Once the credit is back, press “Try again” on the PC."
   measure:
     to_review: "Work done, to review"
-    to_correct: "Work done, changes suggested"
     goes_on: "Planned steps done, the work goes on"
     not_over: "Planned steps done, the task is not over"
   does:

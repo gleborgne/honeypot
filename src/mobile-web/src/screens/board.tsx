@@ -102,7 +102,7 @@ function matching(search: string): (...texts: (string | null)[]) => boolean {
 }
 
 /** Shown open; the others are folds. */
-const OPEN: GroupKind[] = ['moving', 'done_today', 'done_yesterday'];
+const OPEN: GroupKind[] = ['watch', 'moving', 'done_today', 'done_yesterday'];
 
 function Content({ board, search, only, fresh }: { board: BoardView; search: string; only: ListFilter | null; fresh: boolean }) {
   const { t } = useWords();
@@ -164,6 +164,7 @@ function Content({ board, search, only, fresh }: { board: BoardView; search: str
           ))}
         </section>
       ) : null}
+      {opened('watch')}
       {opened('moving')}
       {board.digest && !narrowed ? <Digest title={board.digest.title} text={board.digest.text} /> : null}
       {opened('done_today')}

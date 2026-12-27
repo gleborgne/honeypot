@@ -107,8 +107,10 @@ async fn work_to_correct_has_no_full_bar_and_offers_what_blocks_as_words() {
     let phone = Phone::on(MockClient::new()).await;
     let task = phone.read("/api/tasks/t-theme").await;
     let measure = &task["stands"]["measure"];
-    assert_eq!(list(measure, "segments").len(), 0);
-    assert_eq!(measure["words"], "Work done, changes suggested");
+    let segments = list(measure, "segments");
+    assert_eq!(segments.last().expect("a bar"), "added", "{segments:?}");
+    let words = measure["words"].as_str().expect("words");
+    assert!(words.contains("fix"), "{words}");
     let view = phone.read(REVIEW).await;
     let blocking = view["review"]["blocking"].as_str().expect("what blocks");
     let verdict = view["review"]["verdict"].as_str().expect("a verdict");

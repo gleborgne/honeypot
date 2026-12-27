@@ -50,6 +50,8 @@ pub struct StandingView {
     pub document: Option<DocumentLink>,
     pub author: Option<String>,
     pub facts: Vec<FactView>,
+    /// The last note, once the work went further: "Before, at 18:43: …".
+    pub before: Option<String>,
 }
 
 /// A question written in a document. The same one asked in the conversation is this card too.

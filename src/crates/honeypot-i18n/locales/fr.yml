@@ -4248,7 +4248,6 @@ mobile_gateway:
     then: "Quand le crédit revient, appuie sur « Réessayer » sur le PC."
   measure:
     to_review: "Travail fait, à relire"
-    to_correct: "Travail fait, corrections proposées"
     goes_on: "Étapes prévues faites, le travail continue"
     not_over: "Étapes prévues faites, tâche pas finie"
   does:

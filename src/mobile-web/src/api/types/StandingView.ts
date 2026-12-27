@@ -9,4 +9,8 @@ export type StandingView = { title: string, when: string | null, text: string,
 /**
  * `text` is then the Markdown of this document; its title is the words of the link.
  */
-document: DocumentLink | null, author: string | null, facts: Array<FactView>, };
+document: DocumentLink | null, author: string | null, facts: Array<FactView>, 
+/**
+ * The last note, once the work went further: "Before, at 18:43: …".
+ */
+before: string | null, };
