@@ -351,3 +351,5 @@ or for the guided review `review-guide`, `-redo`, `-corrections`, `-approve`, `-
 
 `honeypot-mobile` embeds `src/mobile-web/dist/`. Without it, Cargo still builds and tests everything and the
 phone sees "page not built"; the release scripts build it first and stop if it is missing.
+`scripts/start.ps1` builds it at each start. A debug service reads `dist/` from the disk at each request, and Cargo
+never builds it: after a change to the page, `npm run build` is enough, then reload the page on the phone.

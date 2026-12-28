@@ -1,5 +1,5 @@
-# Builds the service, the dictation and the desktop app, then opens the app. The app starts the service itself, and stops it on
-# quit. For the person at the machine: an agent uses drive-hidden.ps1 instead. `start.cmd`, at the top of the
+# Builds the phone page, the service, the dictation and the desktop app, then opens the app. The app starts the service
+# itself, and stops it on quit. For the person at the machine: an agent uses drive-hidden.ps1 instead. `start.cmd`, at the top of the
 # repository, runs this script on a double-click.
 #
 # Arguments go to the app:
@@ -18,6 +18,28 @@ $exe = Join-Path ($metadata | ConvertFrom-Json).target_directory 'debug\honeypot
 if (Get-Process honeypot-desktop -ErrorAction SilentlyContinue | Where-Object Path -eq $exe) {
   Write-Host 'HoneyPot is already running. Quit it from its icon near the clock, then start again.' -ForegroundColor Yellow
   exit 1
+}
+
+# Cargo does not build the phone page: the service serves what is in mobile-web\dist, however old.
+if (Get-Command npm -ErrorAction SilentlyContinue) {
+  Write-Host 'Building the phone page...' -ForegroundColor Cyan
+  Push-Location -LiteralPath (Join-Path $src 'mobile-web')
+  try {
+    # npm writes this file at the end of an install: older than the list of packages, it is out of date.
+    $installed = Get-Item 'node_modules\.package-lock.json' -Force -ErrorAction SilentlyContinue
+    $failed = $false
+    if (-not $installed -or $installed.LastWriteTime -lt (Get-Item 'package-lock.json').LastWriteTime) {
+      npm ci
+      $failed = $LASTEXITCODE -ne 0
+    }
+    if (-not $failed) {
+      npm run build
+      $failed = $LASTEXITCODE -ne 0
+    }
+  } finally { Pop-Location }
+  if ($failed) { Write-Host 'The build of the phone page failed: see above.' -ForegroundColor Red; exit 1 }
+} else {
+  Write-Host 'Node.js is not installed: the phone page is not built again, and a phone may show an old one.' -ForegroundColor Yellow
 }
 
 foreach ($build in @{ Name = 'service'; Dir = $src; Package = 'honeypot-cli' },
