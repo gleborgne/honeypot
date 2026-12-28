@@ -7,9 +7,11 @@ use gpui_kit::*;
 use super::moving::{self, Lifted};
 use super::{Naming, compose, fold, menu, naming, tasks, worktrees};
 use crate::app::Shell;
+use crate::screens::board::pill;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::board::Group;
 use honeypot_view::project_picker::place_of;
 use honeypot_view::project_tree::{Counts, Head, Kind, Line, Node};
 use honeypot_view::text_search::find;
@@ -18,13 +20,13 @@ use honeypot_view::text_search::find;
 const STEP: f32 = 24.;
 const LEFT: f32 = 18.;
 const RIGHT: f32 = 12.;
-const HEAD: f32 = 46.;
+const HEAD: f32 = 50.;
 /// The columns: your turn, moving, waiting, later, then the buttons.
 const COLUMNS: [(&str, f32); 4] = [
-    ("ui.tree.column.your_turn", 76.),
-    ("ui.tree.column.moving", 84.),
-    ("ui.tree.column.waiting", 88.),
-    ("ui.tree.column.later", 84.),
+    ("ui.tree.column.your_turn", 100.),
+    ("ui.tree.column.moving", 100.),
+    ("ui.tree.column.waiting", 100.),
+    ("ui.tree.column.later", 100.),
 ];
 const BUTTONS: f32 = 88.;
 
@@ -152,20 +154,27 @@ fn columns(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
         .id("tree-columns")
         .flex()
         .items_center()
-        .h(px(36.))
+        .h(px(40.))
         .pl(px(LEFT))
         .pr(px(RIGHT))
-        .text_size(theme::text_meta())
+        .text_size(theme::text_secondary())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(div().flex_1().min_w_0().child(name))
-        .children(COLUMNS.map(|(key, width)| {
-            div()
+        .children(COLUMNS.into_iter().enumerate().map(|(ix, (key, width))| {
+            let label = div()
                 .flex()
                 .flex_none()
                 .justify_center()
                 .w(px(width))
                 .whitespace_nowrap()
-                .child(tr(key))
+                .child(tr(key));
+            if ix < 2 {
+                label
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(c(theme::TEXT))
+            } else {
+                label
+            }
         }))
         .child(div().flex_none().w(px(BUTTONS)));
     let row = if target { outlined(row) } else { row };
@@ -211,27 +220,54 @@ fn head_row(
         (Node::Project(_), _) => AppIcon::Project,
         (Node::Loose, _) => AppIcon::Inbox,
     };
-    let quiet = !is_group && !head.live();
-    let name = div().flex_none().max_w(relative(0.6)).truncate();
-    let name = match node {
-        Node::Group(_) => name
-            .text_size(theme::text_lead())
-            .font_weight(FontWeight::SEMIBOLD),
-        Node::Project(_) => name.font_family(theme::mono()),
-        Node::Loose => name,
-    };
-    let name = if quiet {
-        name.text_color(c(theme::TEXT_SUBTLE))
+    let name = div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD);
+    let name = if is_group {
+        name.font_family(theme::display())
+            .text_size(theme::text_heading())
     } else {
-        name
-    }
-    .child(marked(&head.name, query));
-    let note: SharedString = match (&node, head.news.clone()) {
-        _ if target => tr("ui.tree.drop"),
-        (Node::Group(_), _) if head.projects == 0 => tr("ui.tree.empty_group"),
-        (Node::Group(_), _) => trn("ui.tree.projects", head.projects),
-        (_, news) => news.unwrap_or_default().into(),
+        name.text_size(theme::text_lead())
     };
+    let note = if target {
+        Some(tr("ui.tree.drop"))
+    } else if is_group {
+        Some(if head.projects == 0 {
+            tr("ui.tree.empty_group")
+        } else {
+            trn("ui.tree.projects", head.projects)
+        })
+    } else {
+        None
+    };
+    let label = div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(name.child(marked(&head.name, query)))
+        .children(note.map(|note| {
+            div()
+                .flex_none()
+                .text_size(theme::text_secondary())
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(note)
+        }))
+        .children((head.worktrees > 0).then(|| held(&key, head.worktrees)));
+    let news = head.news.map(|news| {
+        let emphasis = news.emphasis.into_iter().map(|range| {
+            (
+                range,
+                HighlightStyle {
+                    font_weight: Some(FontWeight::SEMIBOLD),
+                    color: Some(c(theme::TEXT)),
+                    ..Default::default()
+                },
+            )
+        });
+        div()
+            .truncate()
+            .text_size(theme::text_secondary())
+            .text_color(c(theme::TEXT_STRONG_MUTED))
+            .child(StyledText::new(news.text).with_highlights(emphasis))
+    });
     let tip = if open {
         tr("ui.tree.fold")
     } else {
@@ -247,7 +283,7 @@ fn head_row(
     let row = focusable(
         indented(depth)
             .id(SharedString::from(format!("tree-{key}")))
-            .min_h(px(HEAD))
+            .min_h(px(if news.is_some() { 62. } else { HEAD }))
             .border_t_1()
             .border_color(c(theme::BORDER))
             .cursor_pointer()
@@ -290,19 +326,17 @@ fn head_row(
                         .flex_none()
                         .child(icon_colored(sign, 17., theme::TEXT_STRONG_MUTED)),
                 )
-                .child(name)
                 .child(
                     div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
                         .min_w_0()
-                        .pl_1()
-                        .truncate()
-                        .text_size(theme::text_secondary())
-                        .text_color(c(theme::TEXT_SUBTLE))
-                        .child(note),
-                )
-                .children((head.worktrees > 0).then(|| held(&key, head.worktrees))),
+                        .child(label)
+                        .children(news),
+                ),
         )
-        .children(count_cells(&key, &head.counts, open))
+        .children(count_cells(&key, &head.counts))
         .child(buttons(shell, &node, &head.name, cx));
     let row = with_tooltip(row, tip);
     if node == Node::Loose {
@@ -336,9 +370,8 @@ fn held(key: &str, n: usize) -> Stateful<Div> {
     )
 }
 
-/// The numbers of a line. Folded, what waits for the human and what moves stand out; open, the
-/// tasks below say it.
-fn count_cells(key: &str, counts: &Counts, open: bool) -> Vec<Div> {
+/// Keep the status totals visible even when the tasks are unfolded.
+fn count_cells(key: &str, counts: &Counts) -> Vec<Div> {
     let numbers = [
         counts.your_turn,
         counts.moving,
@@ -350,26 +383,20 @@ fn count_cells(key: &str, counts: &Counts, open: bool) -> Vec<Div> {
         if n == 0 {
             return cell;
         }
-        let number = div()
-            .id(SharedString::from(format!("n-{ix}-{key}")))
-            .flex()
-            .justify_center()
-            .min_w(px(26.))
-            .px_2()
-            .rounded_full()
-            .text_size(theme::text_secondary())
-            .child(n.to_string());
-        let number = match (ix, open) {
-            (0, false) => number
-                .bg(c(theme::ACCENT))
-                .text_color(c(theme::ON_ACCENT))
-                .font_weight(FontWeight::SEMIBOLD),
-            (0, true) => number.font_weight(FontWeight::SEMIBOLD),
-            (1, false) => number
-                .bg(c(theme::RUNNING_BG))
-                .text_color(c(theme::RUNNING_TEXT)),
-            _ => number.text_color(c(theme::TEXT_SUBTLE)),
-        };
+        let number = match ix {
+            0 => pill(n, Some(Group::YourTurn)),
+            1 => pill(n, Some(Group::Moving)),
+            _ => div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(theme::text_secondary())
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(n.to_string()),
+        }
+        .id(SharedString::from(format!("n-{ix}-{key}")))
+        .min_w(px(34.))
+        .h(px(23.));
         let status = tr(label).to_string();
         cell.child(with_tooltip(
             number,

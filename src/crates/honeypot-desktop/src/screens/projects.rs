@@ -173,7 +173,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         shell.tree.over = None;
     }
     let store = &shell.store;
-    let board = store.scene().board(None);
+    let board = project_tree::board(&store.scene(), prefs::your_turn_sort());
     let query = shell.tree.search.read(cx).value();
     let open = prefs::tree_open();
     let look = Look {
@@ -182,7 +182,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         open: &open,
     };
     let lines = project_tree::lines(&store.tree, &store.projects, &board, look);
-    let title = project_tree::title(store.projects.len(), &board);
+    let (title, detail) = project_tree::title(&store.projects, &board);
     let nothing = store.projects.is_empty() && store.tree.groups.is_empty();
     let first = store.tree.groups.is_empty() && !nothing && shell.tree.naming.is_none();
 
@@ -197,10 +197,22 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .gap_y_3()
         .child(
             div()
-                .font_family(theme::display())
-                .text_size(theme::text_page_title())
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .font_family(theme::display())
+                        .text_size(theme::text_page_title())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_size(theme::text_lead())
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(detail),
+                ),
         )
         .child(toolbar(shell, nodes, any_open, cx));
 
@@ -226,12 +238,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let page = div()
         .flex()
         .flex_col()
-        .gap(px(20.))
+        .gap(px(18.))
         .w_full()
         .max_w(px(PAGE))
         .mx_auto()
         .px(px(32.))
-        .pt(px(28.))
+        .pt(px(22.))
         .pb(px(88.))
         .child(head)
         .children(first.then(|| first_visit(cx)))

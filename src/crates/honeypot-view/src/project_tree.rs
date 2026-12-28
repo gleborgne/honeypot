@@ -9,8 +9,21 @@ use honeypot_client::board::TaskWorktree;
 use honeypot_core::{GroupId, ProjectId, ProjectTree, TaskId};
 use honeypot_i18n::{tr, trf, trn};
 
-use crate::board::{Board, Group, Row};
+use crate::board::{Board, Group, Row, Scene, sentence};
+use crate::dependents::{Sort, sort_by_held};
 use crate::text_search::find;
+
+/// Use the Board's card text and preferred order, without its filters.
+pub fn board(scene: &Scene, sort: Sort) -> Board {
+    let mut board = scene.board(None);
+    if sort == Sort::Unblocks {
+        sort_by_held(&mut board.your_turn, scene.tasks);
+    }
+    for row in &mut board.your_turn {
+        row.sentence = sentence(row, scene).whole();
+    }
+    board
+}
 
 /// A line of the tree that folds.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -76,7 +89,14 @@ pub struct Head {
     /// Those its tasks still hold.
     pub worktrees: usize,
     /// A folded project says what its most pressing task is.
-    pub news: Option<String>,
+    pub news: Option<News>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct News {
+    pub text: String,
+    /// Byte range of the task title to emphasize when a decision is needed.
+    pub emphasis: Option<std::ops::Range<usize>>,
 }
 
 impl Head {
@@ -269,17 +289,22 @@ impl<'a> Branch<'a> {
         own + self.children.iter().map(Self::projects).sum::<usize>()
     }
 
-    fn news(&self) -> Option<String> {
+    fn news(&self) -> Option<News> {
         let row = self.rows.iter().find(|row| is_live(row))?;
-        Some(match row.group {
-            Group::YourTurn => trf(
-                "ui.tree.news",
-                &[
-                    ("title", row.task.title.clone()),
-                    ("say", row.sentence.clone()),
-                ],
-            ),
-            _ => row.task.title.clone(),
+        let title = &row.task.title;
+        if row.group != Group::YourTurn {
+            return Some(News {
+                text: title.clone(),
+                emphasis: None,
+            });
+        }
+        let text = trf(
+            "ui.tree.news",
+            &[("title", title.clone()), ("say", row.sentence.clone())],
+        );
+        Some(News {
+            emphasis: text.find(title).map(|start| start..start + title.len()),
+            text,
         })
     }
 }
@@ -454,19 +479,37 @@ pub fn any_open(nodes: &[Node], open: &BTreeMap<String, bool>) -> bool {
     nodes.iter().any(|node| node.is_open(open))
 }
 
-/// "14 projects, 3 tasks wait for you".
-pub fn title(projects: usize, board: &Board) -> String {
-    let yours = match board.your_turn.len() {
-        0 => tr("ui.tree.title.quiet"),
-        n => trn("ui.tree.title.yours", n),
-    };
-    trf(
-        "ui.tree.title.both",
+/// Count projects once even when several tasks need attention there.
+pub fn title(projects: &[ProjectSummary], board: &Board) -> (String, String) {
+    let total = projects.len();
+    let all = trn("ui.tree.projects", total);
+    if board.your_turn.is_empty() {
+        return (all, tr("ui.tree.title.quiet"));
+    }
+    let yours = trn("ui.tree.title.yours", board.your_turn.len());
+    let known: BTreeSet<_> = projects.iter().map(|p| &p.id).collect();
+    let mut affected = BTreeSet::new();
+    for row in &board.your_turn {
+        let mut linked = false;
+        for id in &row.task.own_projects {
+            if known.contains(id) {
+                linked = true;
+                affected.insert(id);
+            }
+        }
+        // A task can belong only to a group or to no project at all.
+        if !linked {
+            return (yours, all);
+        }
+    }
+    let detail = trf(
+        "ui.tree.title.in",
         &[
-            ("projects", trn("ui.tree.projects", projects)),
-            ("yours", yours),
+            ("projects", trn("ui.tree.projects", affected.len())),
+            ("total", total.to_string()),
         ],
-    )
+    );
+    (yours, detail)
 }
 
 #[cfg(test)]
