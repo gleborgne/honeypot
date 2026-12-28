@@ -52,6 +52,46 @@ fn segments_are_percent_encoded() {
     assert_eq!(segment("a b/c"), "a%20b%2Fc");
 }
 
+#[test]
+fn three_dashboard_reads_make_one_kanban_request() {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = HttpClient::new(ServiceAddress {
+        base_url: format!("http://{}", listener.local_addr().unwrap()),
+        token: Some("t".into()),
+        token_file: None,
+    });
+    let server = std::thread::spawn(move || {
+        for (route, body) in [
+            ("/projects", "[]"),
+            ("/kanban?activity=true", r#"{"columns":[],"activity":[]}"#),
+            ("/harnesses", r#"{"harnesses":[]}"#),
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            assert_eq!(
+                lines.next().unwrap().unwrap(),
+                format!("GET /api/v1{route} HTTP/1.1")
+            );
+            lines
+                .map_while(Result::ok)
+                .take_while(|line| !line.is_empty())
+                .for_each(drop);
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+    let batch = BoardReads::default();
+    client.projects_in(&batch).unwrap();
+    client.counters_in(&batch).unwrap();
+    client.kanban_in(&batch).unwrap();
+    server.join().unwrap();
+}
+
 /// A service that says one status after the other for the same run.
 fn run_that_is(statuses: &'static [&'static str]) -> HttpClient {
     use std::io::{BufRead, BufReader, Write};

@@ -77,6 +77,28 @@ fn places_ignore_event_bursts_but_refresh_after_explicit_writes() {
 }
 
 #[test]
+fn concurrent_board_reads_share_one_result_until_invalidation() {
+    let shared = Shared::default();
+    let calls = AtomicU32::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..3 {
+            scope.spawn(|| {
+                let batch = shared.board_reads(0);
+                let _ = batch.tasks.get_or_init(|| {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    Err(ClientError::Loading)
+                });
+            });
+        }
+    });
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    shared.invalidate();
+    let next = shared.board_reads(shared.state().generation);
+    assert!(next.tasks.get().is_none());
+    assert!(!Arc::ptr_eq(&next, &shared.board_reads(0)));
+}
+
+#[test]
 fn writes_go_through_and_invalidate() {
     let mock = Arc::new(MockClient::new());
     let cached = CachedClient::new(Arc::clone(&mock) as Arc<dyn ServiceClient>);

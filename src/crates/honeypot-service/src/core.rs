@@ -29,6 +29,7 @@ mod groups;
 mod journal;
 mod listeners;
 mod projects;
+mod recent;
 mod startup;
 mod tasks;
 
@@ -51,6 +52,7 @@ const FRAME_CHANNEL_CAPACITY: usize = 1024;
 
 /// The size of a journal, and the thread it held then.
 type CachedThread = (u64, Arc<Vec<ThreadEntry>>);
+type ThreadSlot = Arc<Mutex<Option<CachedThread>>>;
 
 pub struct Core {
     pub layout: DataLayout,
@@ -70,7 +72,8 @@ pub struct Core {
     exec_cache: Mutex<HashMap<ExecutionId, ExecutionState>>,
     /// What each run brings to the thread of its task, with the size of the journal it was
     /// read from.
-    pub(crate) threads: Mutex<HashMap<ExecutionId, CachedThread>>,
+    pub(crate) threads: Mutex<HashMap<ExecutionId, ThreadSlot>>,
+    recent: recent::Recent,
     /// What the lists show of each chat, with the size of the journal it was read from.
     pub(crate) chat_digests: Mutex<HashMap<ChatId, (u64, Arc<ChatDigest>)>>,
     frames: broadcast::Sender<Arc<Frame>>,

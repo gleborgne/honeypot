@@ -177,12 +177,12 @@ pub struct TranscriptView {
 fn journal(
     core: &Core,
     id: &ExecutionId,
-) -> ApiResult<Vec<honeypot_core::EventEnvelope<ExecutionEvent>>> {
+) -> ApiResult<std::sync::Arc<Vec<honeypot_core::EventEnvelope<ExecutionEvent>>>> {
     let exec = core
         .exec_ref(id)
         .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
     let path = exec.folder.run_events(id);
-    Ok(honeypot_store::read_from::<ExecutionEvent>(path, 1)?)
+    Ok(core.run_events(&path)?)
 }
 
 /// The agents of an execution that had a session, in start order.

@@ -277,6 +277,10 @@ async fn a_finished_task_still_answers_even_closed() {
     // It shows at work, and its run is still over.
     let runs = s.service.get(&format!("/tasks/{}/agents", s.task)).await;
     assert_eq!(runs[0]["live"], true);
+    let single = s.service.get(&format!("/executions/{run}/agents")).await;
+    assert_eq!(single["execution"], runs[0]["execution"]);
+    assert_eq!(single["live"], runs[0]["live"]);
+    assert_eq!(single["agents"][0]["id"], runs[0]["agents"][0]["id"]);
     assert_eq!(runs[0]["agents"][0]["status"], "running", "{runs}");
     let execution = s.service.get(&format!("/executions/{run}")).await;
     assert_eq!(execution["status"], "succeeded");

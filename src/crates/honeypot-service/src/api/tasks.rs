@@ -12,7 +12,7 @@ use honeypot_core::projection::{
 };
 use honeypot_core::{
     ExecutionId, ExecutionStatus, GroupId, ItemCounts, KanbanColumn, PlanStatus, PlanStep,
-    ProjectId, TaskBoard, TaskEvent, TaskId,
+    ProjectId, ProjectTree, TaskBoard, TaskEvent, TaskId,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -183,6 +183,17 @@ pub fn task_view(
     record: &TaskRecord,
     detail: bool,
 ) -> TaskView {
+    task_view_in(core, board, id, record, detail, &core.tree())
+}
+
+fn task_view_in(
+    core: &Core,
+    board: &TaskBoard,
+    id: &TaskId,
+    record: &TaskRecord,
+    detail: bool,
+    tree: &ProjectTree,
+) -> TaskView {
     let project = record.main_project();
     let status_of = |e: &ExecutionId| core.exec_status(e);
     let (leading, status) = record.leading_execution(status_of).unzip();
@@ -194,7 +205,6 @@ pub fn task_view(
         })
         .unwrap_or_default();
     let now = activity(core, record);
-    let tree = core.tree();
     let ended = ended_at(core, leading);
     TaskView {
         id: id.clone(),
@@ -252,12 +262,12 @@ pub fn task_view(
 
 impl ExecutionSummary {
     pub fn new(core: &Core, e: &ExecutionRef) -> Self {
-        let state = core.exec_state(&e.execution);
+        let state = core.read_exec(&e.execution, |s| (s.status(), s.coordination));
         Self {
             id: e.execution.clone(),
             orchestration: e.orchestration.clone(),
-            status: state.as_ref().map(|s| s.status()),
-            coordination: state.map(|s| s.coordination),
+            status: state.as_ref().map(|s| s.0),
+            coordination: state.map(|s| s.1),
             created_at: e.created_at,
             project: e.project.clone(),
             origin: e.origin.as_ref().map(OriginView::from),
@@ -358,9 +368,10 @@ fn views_of(
         .filter(|(_, r)| include_closed || !r.is_closed())
         .collect();
     tasks.sort_by_key(|(_, r)| r.created_at);
+    let tree = core.tree();
     Ok(tasks
         .into_iter()
-        .map(|(id, record)| task_view(core, &board, id, record, false))
+        .map(|(id, record)| task_view_in(core, &board, id, record, false, &tree))
         .collect())
 }
 

@@ -31,7 +31,7 @@ mod snapshot;
 mod visit;
 
 pub use accounts::{AccountBook, AccountsError, HarnessBook, KnownAccount};
-pub use event_log::{EventLog, StoreError, read_from};
+pub use event_log::{EventLog, JournalTail, StoreError, read_from};
 pub use ignored_files::{ignore_file, ignored_files};
 pub use json_file::{read_json, write_json};
 pub use layout::{DataLayout, TaskLayout};

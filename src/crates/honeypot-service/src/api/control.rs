@@ -275,17 +275,29 @@ pub async fn agents(
 pub(crate) fn agents_view(core: &Core, id: &ExecutionId) -> ApiResult<AgentsView> {
     let (_, st) = lookup(core, id)?;
     let live = core.engine.open_executions().contains(id);
-    let mut agents: Vec<AgentInfo> = if live {
-        let mut agents = core.engine.agents(id);
+    Ok(project_agents(
+        id,
+        &st,
+        live.then(|| core.engine.agents(id)),
+    ))
+}
+
+pub(super) fn project_agents(
+    id: &ExecutionId,
+    st: &ExecutionState,
+    current: Option<Vec<AgentInfo>>,
+) -> AgentsView {
+    let live = current.is_some();
+    let mut agents = if let Some(mut agents) = current {
         // A resumed execution keeps the lanes of its runs before the interruption.
-        for old in past_agents(&st) {
+        for old in past_agents(st) {
             if !agents.iter().any(|a| a.id == old.id) {
                 agents.push(old);
             }
         }
         agents
     } else {
-        past_agents(&st)
+        past_agents(st)
     };
     // Supervisors before their sub-agents, then by step and name.
     agents.sort_by(|a, b| {
@@ -296,7 +308,7 @@ pub(crate) fn agents_view(core: &Core, id: &ExecutionId) -> ApiResult<AgentsView
             b.name.as_str(),
         ))
     });
-    Ok(AgentsView {
+    AgentsView {
         execution: id.clone(),
         live,
         accounts: st.accounts.clone(),
@@ -323,7 +335,7 @@ pub(crate) fn agents_view(core: &Core, id: &ExecutionId) -> ApiResult<AgentsView
                 }
             })
             .collect(),
-    })
+    }
 }
 
 /// The lanes of an execution that does not run in this process, as its journal left them.

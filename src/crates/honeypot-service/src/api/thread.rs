@@ -12,8 +12,8 @@ use honeypot_core::projection::{
     PendingKind, TaskRecord, ThreadEntry, ThreadItem, run_thread, task_thread,
 };
 use honeypot_core::{
-    AgentRef, Attachment, ExecutionEvent, ExecutionId, HumanAnswer, HumanRequestKind,
-    MessageDelivery, RequestId, TaskEvent, TaskId,
+    AgentRef, Attachment, ExecutionId, HumanAnswer, HumanRequestKind, MessageDelivery, RequestId,
+    TaskEvent, TaskId,
 };
 use honeypot_engine::ReviewWords;
 use honeypot_engine::tools::AgentInfo;
@@ -22,7 +22,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::afterword::{last_in_charge, write_to};
-use super::control::{AgentsView, agents_view};
+use super::control::{AgentsView, project_agents};
 use super::documents::discussed;
 use super::sessions::MessageBody;
 use super::tasks::unknown_task;
@@ -43,18 +43,15 @@ fn run_entries(core: &Core, execution: &ExecutionId) -> ApiResult<Arc<Vec<Thread
         return Ok(Arc::default());
     };
     let path = exec.folder.run_events(execution);
+    let slot = Arc::clone(lock(&core.threads).entry(execution.clone()).or_default());
+    let mut cached = lock(&slot);
     let size = std::fs::metadata(&path).ok().map(|m| m.len());
-    if let Some((_, entries)) = lock(&core.threads)
-        .get(execution)
-        .filter(|(known, _)| Some(*known) == size)
-    {
+    if let Some((_, entries)) = cached.as_ref().filter(|(known, _)| Some(*known) == size) {
         return Ok(Arc::clone(entries));
     }
-    let events = honeypot_store::read_from::<ExecutionEvent>(&path, 1)?;
+    let events = core.run_events(&path)?;
     let entries = Arc::new(run_thread(execution, &events));
-    if let Some(size) = size {
-        lock(&core.threads).insert(execution.clone(), (size, Arc::clone(&entries)));
-    }
+    *cached = size.map(|size| (size, Arc::clone(&entries)));
     Ok(entries)
 }
 
@@ -88,11 +85,11 @@ fn thread_page(
             entries
         }
     };
+    drop(cache);
     let mut journals = vec![task_entries];
     for run in &record.executions {
         journals.push(run_entries(core, &run.execution)?);
     }
-    drop(cache);
     let mut entries: Vec<_> = journals.iter().flat_map(|journal| journal.iter()).collect();
     entries.sort_by_key(|e| e.ts);
     let total = entries.len();
@@ -180,18 +177,27 @@ pub async fn agents(
     State(state): State<AppState>,
     Path(task): Path<String>,
 ) -> ApiResult<Json<Vec<AgentsView>>> {
-    let core = &state.core;
-    let task = task_id(task);
-    let board = core.board();
-    let record = board.tasks.get(&task).ok_or_else(|| unknown_task(&task))?;
-    let views = record
-        .executions
-        .iter()
-        // A run journaled in the task but cut before its first event has no agent.
-        .filter(|run| core.exec_state(&run.execution).is_some())
-        .map(|run| agents_view(core, &run.execution))
-        .collect::<ApiResult<_>>()?;
-    Ok(Json(views))
+    journal_read(move || {
+        let core = &state.core;
+        let task = task_id(task);
+        let board = core.board();
+        let record = board.tasks.get(&task).ok_or_else(|| unknown_task(&task))?;
+        let open: std::collections::HashSet<_> =
+            core.engine.open_executions().into_iter().collect();
+        let views = record
+            .executions
+            .iter()
+            .filter_map(|run| {
+                let id = &run.execution;
+                // Do not call the engine under the journal lock. Runs cut before
+                // their first event have no state and contribute no lanes.
+                let current = open.contains(id).then(|| core.engine.agents(id));
+                core.read_exec(id, |st| project_agents(id, st, current.clone()))
+            })
+            .collect();
+        Ok(Json(views))
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------

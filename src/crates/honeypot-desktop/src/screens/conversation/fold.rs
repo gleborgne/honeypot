@@ -12,7 +12,7 @@ use crate::app::Shell;
 use crate::screens::cockpit;
 use crate::screens::pickers::Menu;
 use honeypot_ui::layout::viewport_height;
-use honeypot_view::message_box::{Moment, folds};
+use honeypot_view::message_box::{Moment, folds, needs_settle};
 
 /// Closer than this to the end of a conversation, the human reads its last words.
 const AT_END: f32 = 2.;
@@ -49,6 +49,7 @@ impl Composer {
     /// The whole box, folded or not: knows when the keyboard is in it, and when the mouse is down.
     pub fn boxed(&self, content: Div, cx: &mut Context<Shell>) -> Div {
         let (pressed, shell) = (self.fold.pressed.clone(), cx.weak_entity());
+        let area = self.fold.area.clone();
         let watch = canvas(
             |_, _, _| {},
             move |_, _, window, _| {
@@ -58,21 +59,23 @@ impl Composer {
                         down.set(true);
                     }
                 });
-                let release = move |cx: &mut App| {
-                    if pressed.replace(false) {
+                let release = move |window: &Window, cx: &mut App| {
+                    if pressed.replace(false)
+                        && needs_settle(viewport_height(window), area.is_focused(window))
+                    {
                         let _ = shell.update(cx, |_, cx| cx.notify());
                     }
                 };
                 let up = release.clone();
-                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
                     if phase.capture() {
-                        up(cx);
+                        up(window, cx);
                     }
                 });
                 // Released where the window could not see it.
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                     if phase.capture() && event.pressed_button.is_none() {
-                        release(cx);
+                        release(window, cx);
                     }
                 });
             },

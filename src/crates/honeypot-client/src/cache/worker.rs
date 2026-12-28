@@ -60,6 +60,24 @@ impl State {
     }
 }
 
+impl Shared {
+    pub(super) fn board_reads(&self, generation: u64) -> Arc<BoardReads> {
+        let mut slot = self.board_reads.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((known, started, batch)) = &*slot {
+            if *known == generation && started.elapsed() < Duration::from_secs(1) {
+                return Arc::clone(batch);
+            }
+            // A worker from a previous generation may have been descheduled.
+            if *known > generation {
+                return Arc::default();
+            }
+        }
+        let batch = Arc::default();
+        *slot = Some((generation, Instant::now(), Arc::clone(&batch)));
+        batch
+    }
+}
+
 pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
     loop {
         let (key, generation, asked) = {
@@ -75,7 +93,13 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
                 state = shared.work.wait(state).unwrap_or_else(|p| p.into_inner());
             }
         };
-        let value = Arc::new(fetch(client, &key));
+        let batch = matches!(key, Key::Projects | Key::Counters | Key::Kanban)
+            .then(|| shared.board_reads(generation));
+        let value = Arc::new(fetch(
+            client,
+            &key,
+            batch.as_deref().unwrap_or(&BoardReads::default()),
+        ));
         let previous = {
             let mut state = shared.state();
             if state.written.remove(&key) {

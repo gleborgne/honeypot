@@ -46,7 +46,7 @@ pub(super) fn open(
     cx: &mut Context<Shell>,
 ) {
     let task = shell.thread.task.as_ref();
-    let row = task.and_then(|task| task_filter::scene(shell).board(None).find(task).cloned());
+    let row = task.and_then(|task| task_filter::scene(shell).row(task));
     let Some(row) = row else {
         return;
     };

@@ -13,6 +13,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use honeypot_core::event::{EventEnvelope, EventPayload, UpgradeError};
 use jiff::Timestamp;
@@ -186,6 +187,68 @@ pub fn read_from<E: EventPayload>(
     };
     let (events, _) = scan_events::<E>(path, BufReader::new(file), from_seq)?;
     Ok(events)
+}
+
+/// A snapshot of one append-only journal. Only complete lines advance the cursor.
+/// Readers may keep an earlier snapshot while another request catches up.
+pub struct JournalTail<E> {
+    path: PathBuf,
+    created: Option<std::time::SystemTime>,
+    offset: u64,
+    events: Arc<Vec<EventEnvelope<E>>>,
+}
+
+impl<E: EventPayload + Clone> JournalTail<E> {
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            created: None,
+            offset: 0,
+            events: Arc::default(),
+        }
+    }
+
+    pub fn read(&mut self) -> Result<Arc<Vec<EventEnvelope<E>>>, StoreError> {
+        let path = &self.path;
+        let io = |source| StoreError::Io {
+            path: path.clone(),
+            source,
+        };
+        let mut file = match File::open(path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                self.offset = 0;
+                self.events = Arc::default();
+                return Ok(Arc::clone(&self.events));
+            }
+            Err(e) => return Err(io(e)),
+        };
+        let meta = file.metadata().map_err(io)?;
+        let created = meta.created().ok();
+        if self.created != created || meta.len() < self.offset {
+            self.events = Arc::default();
+            self.offset = 0;
+        }
+        self.created = created;
+        if meta.len() > self.offset {
+            file.seek(SeekFrom::Start(self.offset)).map_err(io)?;
+            let (tail, bytes) = match scan_events::<E>(path, BufReader::new(file), 1) {
+                Ok(result) => result,
+                // On corruption rescan to report the original absolute line number.
+                Err(_) if self.offset > 0 => {
+                    self.offset = 0;
+                    self.events = Arc::default();
+                    return self.read();
+                }
+                Err(error) => return Err(error),
+            };
+            if !tail.is_empty() {
+                Arc::make_mut(&mut self.events).extend(tail);
+            }
+            self.offset += bytes;
+        }
+        Ok(Arc::clone(&self.events))
+    }
 }
 
 /// Reads the complete lines and keeps the events with `seq >= from_seq`.
@@ -430,6 +493,88 @@ mod tests {
         assert!(read_from::<GlobalEvent>(&path, 99).unwrap().is_empty());
         // The reader never repairs the file.
         assert!(fs::read_to_string(&path).unwrap().ends_with(r#""seq":6,"#));
+    }
+
+    #[test]
+    fn tail_reuses_complete_lines_and_recovers_after_truncation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("events.jsonl");
+        let mut tail = JournalTail::<GlobalEvent>::new(path.clone());
+        assert!(tail.read().unwrap().is_empty());
+        let (mut log, _) = EventLog::<GlobalEvent>::open(&path).unwrap();
+        log.append(sample(1)).unwrap();
+        let first = tail.read().unwrap();
+        let offset = tail.offset;
+        log.append(sample(2)).unwrap();
+        drop(log);
+        let full = fs::read(&path).unwrap();
+        fs::write(&path, &full[..full.len() - 1]).unwrap();
+        assert!(Arc::ptr_eq(&first, &tail.read().unwrap()));
+        assert_eq!(tail.offset, offset);
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"\n")
+            .unwrap();
+        let second = tail.read().unwrap();
+        assert_eq!(second.len(), 2);
+        assert_eq!(first.len(), 1);
+        assert!(Arc::ptr_eq(&second, &tail.read().unwrap()));
+        fs::write(&path, &full[..offset as usize]).unwrap();
+        assert_eq!(tail.read().unwrap(), first);
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"bad\n")
+            .unwrap();
+        assert!(matches!(
+            tail.read(),
+            Err(StoreError::Corrupted { line: 2, .. })
+        ));
+    }
+
+    #[test]
+    #[ignore = "manual timing, run with --ignored --nocapture"]
+    fn measure_journal_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("events.jsonl");
+        let mut file = std::io::BufWriter::new(File::create(&path).unwrap());
+        let mut tail = JournalTail::<GlobalEvent>::new(path.clone());
+        let mut full_times = Vec::new();
+        let mut tail_times = Vec::new();
+        for seq in 1..=10_031 {
+            let envelope = EventEnvelope {
+                v: GlobalEvent::SCHEMA_VERSION,
+                seq,
+                ts: Timestamp::now(),
+                event: sample(seq as u32),
+            };
+            serde_json::to_writer(&mut file, &envelope).unwrap();
+            writeln!(file).unwrap();
+            if seq < 10_000 {
+                continue;
+            }
+            file.flush().unwrap();
+            if seq == 10_000 {
+                tail.read().unwrap();
+                continue;
+            }
+            let start = std::time::Instant::now();
+            let full = read_from::<GlobalEvent>(&path, 1).unwrap();
+            full_times.push(start.elapsed());
+            let start = std::time::Instant::now();
+            let snapshot = tail.read().unwrap();
+            tail_times.push(start.elapsed());
+            assert_eq!(snapshot.as_ref(), &full);
+        }
+        full_times.sort();
+        tail_times.sort();
+        eprintln!(
+            "31 appends after 10000 events, median full {:?}, tail {:?}",
+            full_times[15], tail_times[15]
+        );
     }
 
     #[test]

@@ -59,14 +59,25 @@ pub fn activity(core: &Core, record: &TaskRecord) -> Activity {
                 .collect()
         };
         if !record.is_closed()
-            && let Some(state) = core.exec_state(&run.execution)
+            && let Some((workspace, worktrees)) = core.read_exec(&run.execution, |state| {
+                let workspace = state
+                    .workspace
+                    .as_ref()
+                    .filter(|w| {
+                        run.origin.is_none() && w.mode == WorkMode::Worktree && !w.repos.is_empty()
+                    })
+                    .cloned();
+                let worktrees = state
+                    .worktrees
+                    .iter()
+                    .filter(|w| !w.integrated)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                (workspace, worktrees)
+            })
         {
             // A run started by an agent works in the worktree of that agent.
-            let own = state
-                .workspace
-                .filter(|w| w.mode == WorkMode::Worktree && !w.repos.is_empty())
-                .filter(|_| run.origin.is_none());
-            if let Some(own) = own {
+            if let Some(own) = workspace {
                 found.worktrees += 1;
                 found
                     .worktree_list
@@ -78,7 +89,7 @@ pub fn activity(core: &Core, record: &TaskRecord) -> Activity {
                         path: r.workdir,
                     }));
             }
-            for tree in state.worktrees.into_iter().filter(|w| !w.integrated) {
+            for tree in worktrees {
                 found.worktrees += 1;
                 for r in tree.repos {
                     found.worktree_list.push(WorktreeView {

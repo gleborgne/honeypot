@@ -19,6 +19,18 @@ pub enum ServiceEvent {
     Disconnected(String),
 }
 
+/// The three list reads in a cache refresh can share the same open tasks.
+/// The cache owns the batch, so it never crosses a write or a service event.
+#[derive(Default)]
+pub struct BoardReads {
+    pub(crate) tasks: std::sync::OnceLock<ClientResult<OpenTasks>>,
+}
+
+pub(crate) struct OpenTasks {
+    pub tasks: Vec<api::ApiTask>,
+    pub activity: Option<std::collections::HashMap<ExecutionId, api::ApiExecution>>,
+}
+
 /// Everything the UI needs from the service. Methods may block on the network: the UI reads
 /// through [`cache::CachedClient`] (never blocks) and the shell runs writes off the UI thread.
 pub trait ServiceClient:
@@ -48,6 +60,15 @@ pub trait ServiceClient:
     + 'static
 {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>>;
+    fn projects_in(&self, _: &BoardReads) -> ClientResult<Vec<ProjectSummary>> {
+        self.projects()
+    }
+    fn counters_in(&self, _: &BoardReads) -> ClientResult<Counters> {
+        self.counters()
+    }
+    fn kanban_in(&self, _: &BoardReads) -> ClientResult<Vec<TaskCard>> {
+        self.kanban()
+    }
     /// Projects of the root folder not added yet: they can be added from the app.
     fn addable_projects(&self) -> ClientResult<Vec<ProjectId>>;
     /// Adds a project of the root folder to the active list (`POST /projects`).

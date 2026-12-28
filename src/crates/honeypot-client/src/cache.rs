@@ -124,13 +124,13 @@ pub(super) enum Value {
     SignIn(SignInStatus),
 }
 
-fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
+fn fetch(client: &dyn ServiceClient, key: &Key, batch: &BoardReads) -> ClientResult<Value> {
     Ok(match key {
-        Key::Projects => Value::Projects(client.projects()?),
+        Key::Projects => Value::Projects(client.projects_in(batch)?),
         Key::Accounts => Value::Accounts(Box::new(client.accounts()?)),
         Key::Groups => Value::Groups(client.project_tree()?),
-        Key::Counters => Value::Counters(client.counters()?),
-        Key::Kanban => Value::Kanban(client.kanban()?),
+        Key::Counters => Value::Counters(client.counters_in(batch)?),
+        Key::Kanban => Value::Kanban(client.kanban_in(batch)?),
         Key::ClosedTasks => Value::ClosedTasks(client.closed_tasks()?),
         Key::Inbox => Value::Inbox(client.inbox()?),
         Key::Concierge => Value::Concierge(client.concierge()?.map(Box::new)),
@@ -215,6 +215,8 @@ struct State {
 
 #[derive(Default)]
 struct Shared {
+    /// Worker-only lock, never held over a network call.
+    board_reads: Mutex<Option<(u64, Instant, Arc<BoardReads>)>>,
     state: Mutex<State>,
     work: Condvar,
     subscribers: Mutex<Vec<Sender<ServiceEvent>>>,

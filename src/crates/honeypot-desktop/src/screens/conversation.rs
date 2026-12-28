@@ -150,7 +150,7 @@ impl Composer {
             window,
             move |shell: &mut Shell, _, event: &InputEvent, window, cx| match event {
                 InputEvent::PressEnter { shift: false, .. } => to.send(shell, window, cx),
-                InputEvent::Change => slash_menu::text_changed(shell, &to, cx),
+                InputEvent::Change => slash_menu::text_changed(shell, &to, window, cx),
                 _ => {}
             },
         )

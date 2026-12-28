@@ -96,8 +96,25 @@ impl HttpClient {
 
     // ------------------------------------------------------------ helpers
 
-    pub(super) fn all_tasks(&self) -> ClientResult<Vec<ApiTask>> {
-        Ok(self.get::<api::ApiKanban>("/kanban")?.tasks())
+    pub(super) fn open_tasks<'a>(
+        &self,
+        batch: &'a BoardReads,
+    ) -> ClientResult<&'a crate::service::OpenTasks> {
+        batch
+            .tasks
+            .get_or_init(|| {
+                let mut board: api::ApiKanban = self.get("/kanban?activity=true")?;
+                let activity = board
+                    .activity
+                    .take()
+                    .map(|runs| runs.into_iter().map(|run| (run.id.clone(), run)).collect());
+                Ok(crate::service::OpenTasks {
+                    tasks: board.tasks(),
+                    activity,
+                })
+            })
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     pub(crate) fn task_detail(&self, task: &TaskId) -> ClientResult<ApiTask> {

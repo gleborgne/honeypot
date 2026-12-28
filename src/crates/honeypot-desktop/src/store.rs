@@ -230,6 +230,8 @@ pub struct News {
 }
 
 pub struct Store {
+    /// Changes when the merged lists or their machine assignments change.
+    pub board_revision: u64,
     home: Side,
     pub away: Vec<Away>,
     /// The machine of each task that is not on this computer. A task does not move.
@@ -287,6 +289,7 @@ impl Store {
         let mut store = Self {
             home: Side::new(client),
             away: vec![],
+            board_revision: 0,
             homes: HashMap::new(),
             askers: HashMap::new(),
             tasks: vec![],
@@ -435,6 +438,7 @@ impl Store {
 
     /// A machine left the app: its tasks belong to nobody here.
     pub fn forget_machine(&mut self, id: &MachineId) {
+        self.board_revision += 1;
         self.homes.retain(|_, machine| machine != id);
         self.askers.retain(|_, machine| machine != id);
     }
@@ -464,6 +468,7 @@ impl Store {
     /// A task was just made there: its machine is known before the lists are read again.
     pub fn settle(&mut self, task: &TaskId, machine: Option<&MachineId>) {
         if let Some(machine) = machine {
+            self.board_revision += 1;
             self.homes.insert(task.clone(), machine.clone());
         }
     }
@@ -531,6 +536,7 @@ impl Store {
     }
 
     fn hide_deleted(&mut self) {
+        self.board_revision += 1;
         let deleted = &self.deleted;
         // Gone from the service too: nothing to hide any more.
         let inbox = &self.inbox;

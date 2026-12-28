@@ -13,7 +13,7 @@ use honeypot_ui::theme::{self, c};
 pub(super) struct Suggestion {
     /// What the box is for, when nothing is proposed.
     hint: SharedString,
-    text: Option<SharedString>,
+    pub(super) text: Option<SharedString>,
 }
 
 impl Suggestion {

@@ -12,15 +12,19 @@ use std::sync::mpsc::{Receiver, channel};
 
 impl ServiceClient for HttpClient {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
+        self.projects_in(&BoardReads::default())
+    }
+
+    fn projects_in(&self, batch: &BoardReads) -> ClientResult<Vec<ProjectSummary>> {
         let projects: Vec<ApiProject> = self.get("/projects")?;
-        let tasks = self.all_tasks()?;
+        let tasks = &self.open_tasks(batch)?.tasks;
         Ok(projects
             .into_iter()
             // Only added projects have tasks; the others are in the root folder only.
             .filter(|p| p.added)
             .map(|p| ProjectSummary {
                 name: p.name.unwrap_or_default(),
-                active_tasks: api::active_tasks(&tasks, &p.id),
+                active_tasks: api::active_tasks(tasks, &p.id),
                 folders: p.repos.iter().map(|r| r.path.clone()).collect(),
                 repos: p.repos.into_iter().map(|r| r.name).collect(),
                 id: p.id,
@@ -56,24 +60,26 @@ impl ServiceClient for HttpClient {
     }
 
     fn counters(&self) -> ClientResult<Counters> {
-        let tasks = self.all_tasks()?;
+        self.counters_in(&BoardReads::default())
+    }
+
+    fn counters_in(&self, batch: &BoardReads) -> ClientResult<Counters> {
+        let tasks = &self.open_tasks(batch)?.tasks;
         // An older service has no `/harnesses`: the header shows no harness.
         let harnesses = self.get::<api::ApiHarnesses>("/harnesses").ok();
-        Ok(api::counters(&tasks, harnesses.as_ref()))
+        Ok(api::counters(tasks, harnesses.as_ref()))
     }
 
     fn kanban(&self) -> ClientResult<Vec<TaskCard>> {
-        let mut board: api::ApiKanban = self.get("/kanban?activity=true")?;
-        let activity = board.activity.take().map(|runs| {
-            runs.into_iter()
-                .map(|run| (run.id.clone(), run))
-                .collect::<HashMap<_, _>>()
-        });
-        let tasks = board.tasks();
+        self.kanban_in(&BoardReads::default())
+    }
+
+    fn kanban_in(&self, batch: &BoardReads) -> ClientResult<Vec<TaskCard>> {
+        let crate::service::OpenTasks { activity, tasks } = self.open_tasks(batch)?;
         let now = Timestamp::now();
         let mut definitions: HashMap<ProjectId, HashMap<String, Value>> = HashMap::new();
         let mut cards = Vec::with_capacity(tasks.len());
-        for task in &tasks {
+        for task in tasks {
             // A missing execution leaves the card without progress rather than failing the board.
             // Older services ignore the query parameter.
             let legacy = task
@@ -90,7 +96,7 @@ impl ServiceClient for HttpClient {
                 .entry(task.project.clone())
                 .or_insert_with(|| self.definitions(&task.project));
             let def = exec.and_then(|e| defs.get(&e.orchestration));
-            cards.push(api::task_card(task, exec, def, &tasks, now));
+            cards.push(api::task_card(task, exec, def, tasks, now));
         }
         Ok(cards)
     }

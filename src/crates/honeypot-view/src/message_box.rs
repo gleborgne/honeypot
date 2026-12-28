@@ -28,9 +28,23 @@ pub fn folds(folded: bool, now: Moment) -> bool {
     may && if now.pressed { folded } else { !now.focused }
 }
 
+/// A release can move focus from the frame to its field even in a tall window.
+/// In a short window, reevaluate the fold with the final focus after the click.
+pub fn needs_settle(height: f32, frame_focused: bool) -> bool {
+    frame_focused || height < SHORT_WINDOW
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_short_window_or_focus_transfer_needs_a_release_redraw() {
+        for height in [600., 720., 920.] {
+            assert!(needs_settle(height, true));
+            assert_eq!(needs_settle(height, false), height == 600.);
+        }
+    }
 
     const IDLE: Moment = Moment {
         window_height: 600.,

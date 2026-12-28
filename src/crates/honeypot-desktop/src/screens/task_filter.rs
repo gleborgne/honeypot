@@ -3,7 +3,9 @@
 //! asks [`filtered`], so that the groups, the counts and the list always agree. What the words keep
 //! is `honeypot_view::task_filter`.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
@@ -18,7 +20,33 @@ use honeypot_ui::theme;
 use honeypot_view::board::{Board, Group, Scene};
 use honeypot_view::task_filter::{count, narrow, only_later, words};
 
+#[derive(PartialEq)]
+struct SidebarKey {
+    revision: u64,
+    second: i64,
+    only: Option<Links>,
+    machine: Shown,
+    query: String,
+}
+
+#[derive(Default)]
+struct Sidebar(RefCell<Option<(SidebarKey, Rc<Board>)>>);
+
+impl Sidebar {
+    fn get(&self, key: SidebarKey, build: impl FnOnce(&SidebarKey) -> Board) -> Rc<Board> {
+        if let Some((previous, board)) = &*self.0.borrow()
+            && *previous == key
+        {
+            return Rc::clone(board);
+        }
+        let board = Rc::new(build(&key));
+        self.0.replace(Some((key, Rc::clone(&board))));
+        board
+    }
+}
+
 pub struct TaskFilter {
+    sidebar: Sidebar,
     /// What is typed, as it is. Read it through [`filtered`].
     pub query: String,
     /// Read it through [`machine_filter::shown`].
@@ -45,6 +73,7 @@ impl TaskFilter {
         )
         .detach();
         Self {
+            sidebar: Sidebar::default(),
             query: String::new(),
             machine: Shown::All,
             input,
@@ -88,9 +117,20 @@ pub fn scene(shell: &Shell) -> Scene<'_> {
 
 /// The tasks beside an open one, narrowed like the ones of [`filtered`]. "Your turn" holds only
 /// those where nothing goes on without the human.
-pub fn beside(shell: &Shell) -> Board {
-    let board = scene(shell).board(shell.only().as_ref());
-    narrow(machine_filter::keep(shell, board), &shell.filter.query)
+pub fn beside(shell: &Shell) -> Rc<Board> {
+    let scene = scene(shell);
+    // Relative ages advance each second. Changing language rebuilds TaskFilter.
+    let key = SidebarKey {
+        revision: shell.store.board_revision,
+        second: scene.now.as_second(),
+        only: shell.only(),
+        machine: machine_filter::shown(shell),
+        query: shell.filter.query.clone(),
+    };
+    shell.filter.sidebar.get(key, |key| {
+        let board = scene.board(key.only.as_ref());
+        narrow(machine_filter::keep(shell, board), &key.query)
+    })
 }
 
 /// The tasks linked to `only`, in their groups; `None`: every task.
@@ -204,4 +244,54 @@ pub fn clear_button(cx: &mut Context<Shell>) -> Stateful<Div> {
         BtnKind::Secondary,
     )
     .on_click(cx.listener(|this, _, window, cx| clear_all(this, window, cx)))
+}
+
+#[cfg(test)]
+mod sidebar_tests {
+    use super::{Board, Links, Rc, Shown, Sidebar, SidebarKey};
+
+    #[test]
+    fn typing_reuses_the_sidebar_until_its_inputs_change() {
+        let sidebar = Sidebar::default();
+        let key = || SidebarKey {
+            revision: 1,
+            second: 50,
+            only: None,
+            machine: Shown::All,
+            query: String::new(),
+        };
+        let build = |_: &SidebarKey| Board::default();
+        let first = sidebar.get(key(), build);
+        for _ in 0..100 {
+            assert!(Rc::ptr_eq(
+                &first,
+                &sidebar.get(key(), |_| panic!("unexpected rebuild"))
+            ));
+        }
+        for changed in [
+            SidebarKey {
+                revision: 2,
+                ..key()
+            },
+            SidebarKey {
+                second: 51,
+                ..key()
+            },
+            SidebarKey {
+                only: Some(Links::default()),
+                ..key()
+            },
+            SidebarKey {
+                machine: Shown::Here,
+                ..key()
+            },
+            SidebarKey {
+                query: "test".into(),
+                ..key()
+            },
+        ] {
+            let before = sidebar.get(key(), build);
+            assert!(!Rc::ptr_eq(&before, &sidebar.get(changed, build)));
+        }
+    }
 }

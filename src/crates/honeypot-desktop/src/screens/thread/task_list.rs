@@ -220,7 +220,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
             list = list.child(item(row, cx));
         }
     }
-    if shell.filter.is_on() && board == Board::default() {
+    if shell.filter.is_on() && *board == Board::default() {
         list = list.child(task_filter::none(shell, cx).pt_4());
     }
     let later = (!board.later.is_empty()).then(|| {

@@ -63,7 +63,12 @@ enum Key {
 
 /// The text changed: opens the menu on a `/` that starts a word or on the values of a command of HoneyPot,
 /// closes it when the name is over.
-pub(super) fn text_changed(shell: &mut Shell, to: &WriteTo, cx: &mut Context<Shell>) {
+pub(super) fn text_changed(
+    shell: &mut Shell,
+    to: &WriteTo,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) {
     let Some(composer) = to.composer(shell) else {
         return;
     };
@@ -74,7 +79,13 @@ pub(super) fn text_changed(shell: &mut Shell, to: &WriteTo, cx: &mut Context<She
     let changed = std::mem::replace(&mut composer.filled, filled) != filled;
     // The textarea paints edits itself. Only the suggestion and fold depend on emptiness.
     if composer.commands.reader.is_none() && typed != Some("") && command.is_none() {
-        if changed {
+        if changed
+            && (composer.reply.text.is_some()
+                || honeypot_view::message_box::needs_settle(
+                    honeypot_ui::layout::viewport_height(window),
+                    false,
+                ))
+        {
             cx.notify();
         }
         return;
