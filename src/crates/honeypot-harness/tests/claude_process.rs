@@ -156,7 +156,13 @@ async fn command_line_cwd_env_and_transcript() {
         &tail[2..4],
         ["--add-dir", &*env.path("extra").to_string_lossy()]
     );
-    assert_eq!(&tail[4..], ["--resume", "old-session"]);
+    assert_eq!(&tail[4..6], ["--resume", "old-session"]);
+    // Artifacts are on, and publishing one asks first.
+    assert_eq!(tail[6], "--settings");
+    let settings: Value = serde_json::from_str(tail[7]).expect("settings");
+    assert_eq!(settings["permissions"]["ask"][0], "Artifact*");
+    assert_eq!(tail.len(), 8);
+    assert_eq!(record["env"]["CLAUDE_CODE_ARTIFACT"], "1");
     assert_eq!(record["env"]["HONEYPOT_TEST_VAR"], "42");
     assert_eq!(
         canon(Path::new(record["cwd"].as_str().expect("cwd"))),

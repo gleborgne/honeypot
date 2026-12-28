@@ -10,6 +10,7 @@
 //!         --permission-prompt-tool mcp__honeypot__request_permission]]
 //!        [--tools T1,T2] [--disallowedTools T3 T4...]
 //!        [--add-dir D]... [--add-dir SESSION_DIR] [--resume SESSION_ID]
+//!        --settings {"permissions":{"ask":[artifact tools]}}
 //! ```
 //! with the working directory and environment taken from [`SessionSpec`]. The process is
 //! spawned through [`honeypot_process`], so its whole tree dies with HoneyPot.
@@ -52,6 +53,8 @@
 //!   worktree. This needs the `project` setting source, which `user_settings: false`
 //!   (`project,local`) keeps; a connector-wide [`ClaudeConfig::setting_sources`] without
 //!   `project` disables it.
+//! - Artifacts (pages on claude.ai, and `/design`) are turned on, and always ask before they
+//!   publish: see `artifacts.rs`.
 //! - [`HarnessSession::next_event`] returns `None` after a turn ends (`result` line, or a
 //!   quota stop) until the next [`HarnessSession::send`].
 //!
@@ -137,6 +140,7 @@
 //! - On Windows the binary must be resolvable as an `.exe` (the native installer's
 //!   `claude.exe`); a `.cmd` shim needs an explicit full path to a real executable.
 
+mod artifacts;
 mod background;
 mod capabilities;
 mod commands;

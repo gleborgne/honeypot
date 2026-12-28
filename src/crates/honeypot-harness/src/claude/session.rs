@@ -15,6 +15,7 @@ use tokio::process::ChildStdin;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use super::artifacts;
 use super::background::starts_a_turn;
 use super::control::{Answer, Control, control_response, is_own_turn, is_result};
 use super::{
@@ -109,7 +110,8 @@ impl ClaudeSession {
         args: Vec<OsString>,
         mcp_file: Option<PathBuf>,
     ) -> Result<Self, HarnessError> {
-        let mut spawn = SpawnSpec::new(&config.binary).args(args).cwd(&spec.workdir);
+        let spawn = SpawnSpec::new(&config.binary).args(args).cwd(&spec.workdir);
+        let mut spawn = artifacts::ask_first(artifacts::turn_on(spawn, spec));
         for (k, v) in &spec.env {
             spawn = spawn.env(k, v);
         }

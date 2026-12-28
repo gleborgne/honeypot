@@ -263,6 +263,24 @@ fn powershell_and_codex_commands() {
     );
 }
 
+/// A page published on claude.ai leaves the machine: free network access does not cover it.
+#[test]
+fn publishing_an_artifact_asks_even_when_the_network_is_free() {
+    let policy = PermissionPolicy {
+        run_commands: Some(PermissionRule::Mode(PermissionMode::Allow)),
+        network: Some(PermissionRule::Mode(PermissionMode::Allow)),
+        ..PermissionPolicy::default()
+    };
+    let input = json!({"action": "publish", "file_path": "/work/page.html"});
+    for tool in ["Artifact", "mcp__claude-artifacts__publish_files"] {
+        assert_eq!(
+            evaluate(&policy, tool, &input, &Dirs::default()),
+            PolicyVerdict::Ask,
+            "{tool}"
+        );
+    }
+}
+
 #[test]
 fn read_tools_on_workspace_and_artifacts() {
     let root = std::env::temp_dir();

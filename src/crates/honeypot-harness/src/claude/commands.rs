@@ -5,7 +5,7 @@ use honeypot_core::SlashCommand;
 use honeypot_process::SpawnSpec;
 use serde_json::json;
 
-use super::{ClaudeConfig, ClaudeHarness, install_session_skills};
+use super::{ClaudeConfig, ClaudeHarness, artifacts, install_session_skills};
 use crate::commands::{Question, read_list, within_time};
 use crate::models::Talk;
 use crate::{HarnessError, SessionSpec};
@@ -16,7 +16,7 @@ pub(super) async fn list(
 ) -> Result<Vec<SlashCommand>, HarnessError> {
     let question = Question::new(spec);
     install_session_skills(&question.spec)?;
-    let mut spawn = SpawnSpec::new(&config.binary)
+    let spawn = SpawnSpec::new(&config.binary)
         .args(ClaudeHarness::build_args(config, &question.spec, None))
         // Nothing runs for a list: no MCP server, no hook, no saved session.
         .args([
@@ -26,6 +26,8 @@ pub(super) async fn list(
             r#"{"disableAllHooks":true}"#,
         ])
         .cwd(&question.spec.workdir);
+    // `/design` is in the list only when the session has artifacts.
+    let mut spawn = artifacts::turn_on(spawn, &question.spec);
     for (name, value) in &question.spec.env {
         spawn = spawn.env(name, value);
     }

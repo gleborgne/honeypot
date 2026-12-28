@@ -426,6 +426,9 @@ async fn commands_are_listed_without_a_turn() {
     assert!(record.contains("--no-session-persistence"), "{record}");
     assert!(!record.contains("--resume"), "{record}");
     assert!(!record.contains("http://h"), "{record}");
+    // Without it, Claude Code leaves `/design` out of the list.
+    let record: serde_json::Value = serde_json::from_str(&record).expect("json");
+    assert_eq!(record["env"]["CLAUDE_CODE_ARTIFACT"], "1");
 }
 
 #[tokio::test]

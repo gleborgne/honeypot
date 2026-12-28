@@ -128,7 +128,10 @@ fn main() {
         let record = json!({
             "args": args,
             "cwd": std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
-            "env": { "HONEYPOT_TEST_VAR": var("HONEYPOT_TEST_VAR") },
+            "env": {
+                "HONEYPOT_TEST_VAR": var("HONEYPOT_TEST_VAR"),
+                "CLAUDE_CODE_ARTIFACT": var("CLAUDE_CODE_ARTIFACT"),
+            },
         });
         let _ = std::fs::write(path, record.to_string());
     }
