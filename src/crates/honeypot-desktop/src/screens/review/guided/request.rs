@@ -12,6 +12,7 @@ use crate::screens::close_task::project_of;
 use crate::screens::cut_notice;
 use crate::screens::pickers::{self, Menu};
 use crate::screens::points::{self, field::Field};
+use honeypot_core::review_guide::RequestState;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::trf;
 use honeypot_ui::markdown::markdown;
@@ -98,7 +99,19 @@ fn row(
         request.point == row.point && !matches!(shown.panel, Some(Panel::OpenPoints { .. }))
     });
     let point = row.point;
-    let good = matches!(row.icon, AppIcon::Check);
+    let good = matches!(row.state, RequestState::Good | RequestState::Unchanged);
+    let status = small_words(row.word.clone()).flex_none().pt(px(2.));
+    let status = match row.state {
+        RequestState::ToCheck if !on => status
+            .px_2()
+            .pb(px(2.))
+            .rounded(theme::radius())
+            .bg(c(theme::YOUR_TURN_BG))
+            .text_color(c(theme::TEXT))
+            .font_weight(FontWeight::SEMIBOLD),
+        RequestState::Good => status.text_color(c(theme::SUCCESS)),
+        _ => status,
+    };
     let color = if good { theme::SUCCESS } else { theme::TEXT };
     let name = format!("{}. {}, {}", row.number, row.title, row.word);
     let title = div()
@@ -107,7 +120,12 @@ fn row(
         .child(row.title.clone())
         .children(row.moved.clone().map(small_words));
     let title = if on {
-        title.font_weight(FontWeight::SEMIBOLD)
+        title
+            .font_family(theme::display())
+            .text_size(theme::text_heading())
+            .font_weight(FontWeight::SEMIBOLD)
+    } else if good {
+        title.text_color(c(theme::TEXT_SUBTLE))
     } else {
         title
     };
@@ -139,7 +157,7 @@ fn row(
             .child(row.number.to_string()),
     )
     .child(title)
-    .child(small_words(row.word.clone()).flex_none().pt(px(2.)))
+    .child(status)
     .on_click(cx.listener(move |shell, _, _, cx| {
         select(shell, Selected::Request(point), cx);
     }));
@@ -360,7 +378,7 @@ fn gestures(
 fn one(point: u64, gesture: &RequestGesture, cut: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let kind = gesture.kind;
     let id = SharedString::from(format!("guided-{kind:?}").to_lowercase());
-    let button = low(button(id, gesture.label.clone(), gesture.look));
+    let button = card_button(button(id, gesture.label.clone(), gesture.look));
     let key = match kind {
         PointGesture::Good => Some(GOOD_KEY),
         PointGesture::Redo | PointGesture::Complete => Some(REDO_KEY),

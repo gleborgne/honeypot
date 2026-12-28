@@ -50,12 +50,14 @@ pub(super) fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
                 .flex()
                 .items_center()
                 .gap_2()
+                .font_family(theme::display())
+                .text_size(theme::text_heading())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(c(fg))
                 .child(icon(mark, ICON))
                 .child(trf(key, &[("agent", verdict.agent.clone())])),
         )
-        .child(section_label(tr("ui.review.verdict.points")))
+        .child(super::heading(tr("ui.review.verdict.points")))
         .child(points)
 }
 
@@ -104,7 +106,7 @@ pub(super) fn file_list(
                 .items_center()
                 .gap_2()
                 .px_3()
-                .py_1()
+                .py_2()
                 .cursor_pointer()
                 .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
                 .text_size(theme::text_meta())
@@ -113,6 +115,7 @@ pub(super) fn file_list(
                         .flex_1()
                         .min_w_0()
                         .truncate()
+                        .text_size(theme::text_secondary())
                         .text_color(c(theme::TEXT))
                         .child(name),
                 )

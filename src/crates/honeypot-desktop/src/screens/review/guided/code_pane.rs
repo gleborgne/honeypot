@@ -130,11 +130,7 @@ fn head(code: &CodeBlock, cx: &mut Context<Shell>) -> Div {
         .py(px(10.))
         .border_b_1()
         .border_color(c(theme::BORDER))
-        .child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(code.title.clone()),
-        )
+        .child(super::super::heading(code.title.clone()))
         .child(
             div()
                 .flex_1()

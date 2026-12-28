@@ -362,7 +362,7 @@ pub(super) fn comment_list(
         .flex()
         .flex_col()
         .gap_2()
-        .child(section_label(tr("ui.review.comments.title")));
+        .child(super::heading(tr("ui.review.comments.title")));
     if list.is_empty() {
         return Some(
             section

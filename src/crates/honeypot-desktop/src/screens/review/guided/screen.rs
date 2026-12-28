@@ -4,11 +4,10 @@ use std::time::Duration;
 
 use gpui_kit::*;
 
-use super::super::go_back;
+use super::super::{back_button, review_head};
 use super::{Guided, answering, can_answer, code_pane, column, drafts, foot, panels};
-use crate::app::{Route, Shell};
+use crate::app::Shell;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::tr;
 use honeypot_ui::layout;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::review::{
@@ -78,8 +77,20 @@ pub(in crate::screens::review) fn render(
     let single = width < ONE_COLUMN;
     let left = match single {
         true => width,
-        false => layout::clamp_width(width, 380., 32., 520.),
+        false => layout::clamp_width(width, 380., 34., 560.),
     };
+    let title = shell
+        .store
+        .board_task(&open.task)
+        .map(|t| t.title.clone())
+        .unwrap_or_default();
+    let meter = shown
+        .column
+        .requests
+        .as_ref()
+        .and_then(|list| list.reading.as_ref())
+        .map(|reading| progress(reading.label.clone(), reading.looked, reading.total));
+    let head = review_head(shell, &title, shown.column.subtitle.clone(), cx).children(meter);
     let requests = div()
         .flex()
         .flex_col()
@@ -88,6 +99,7 @@ pub(in crate::screens::review) fn render(
         .min_h_0()
         .border_color(c(theme::BORDER))
         .bg(c(theme::BG))
+        .child(head)
         .child(column::render(shell, &shown, window, cx))
         .child(match &shown.panel {
             Some(_) => panels::render(shell, &shown, cx),
@@ -111,19 +123,37 @@ pub(in crate::screens::review) fn render(
     })
 }
 
-/// The box that goes back to where the human came from.
-pub(super) fn back(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
-    let label = match shell.review.from {
-        Some(Route::Decisions) => "ui.queue.back",
-        _ => "ui.review.back",
+fn progress(label: String, looked: usize, total: usize) -> Div {
+    let track = div().w_full().h(px(7.)).flex().gap(px(3.));
+    let segment = || {
+        div()
+            .h_full()
+            .rounded(theme::radius_tiny())
+            .bg(c(theme::ON_ACCENT))
     };
-    let back = square_button(
-        "review-back",
-        AppIcon::Back,
-        vec![tr(label)],
-        SquareKind::Outline,
-    );
-    card_square(back).on_click(cx.listener(|this, _, window, cx| go_back(this, window, cx)))
+    let bar = if total <= 12 {
+        track.children((0..total).map(|i| {
+            segment()
+                .flex_1()
+                .opacity(if i < looked { 1. } else { 0.18 })
+        }))
+    } else {
+        track
+            .relative()
+            .child(segment().absolute().w_full().opacity(0.18))
+            .child(segment().w(relative(looked as f32 / total as f32)))
+    };
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .items_end()
+        .gap_1()
+        .min_w(px(110.))
+        .text_size(theme::text_secondary())
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(label)
+        .child(bar)
 }
 
 /// Before the first reading: the title that is known, and a loader when it lasts.
@@ -144,7 +174,7 @@ pub(in crate::screens::review) fn waiting(
         .flex()
         .items_start()
         .gap_3()
-        .child(back(shell, cx))
+        .child(back_button(shell, cx, SquareKind::Outline))
         .child(div().pt(px(6.)).child(title_text(title)))
         .child(
             div()

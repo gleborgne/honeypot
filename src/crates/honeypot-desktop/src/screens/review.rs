@@ -319,18 +319,58 @@ fn go_back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     }
 }
 
-fn back_button(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn heading(text: impl Into<SharedString>) -> Div {
+    div()
+        .font_family(theme::display())
+        .text_size(theme::text_title())
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text.into())
+}
+
+fn review_head(
+    shell: &Shell,
+    title: &str,
+    subtitle: impl Into<SharedString>,
+    cx: &mut Context<Shell>,
+) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_3()
+        .px_5()
+        .py_3()
+        .bg(c(theme::HONEY))
+        .text_color(c(theme::ON_ACCENT))
+        .child(card_square(back_button(shell, cx, SquareKind::Head)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(with_tooltip(
+                    heading(title.to_owned())
+                        .text_size(theme::text_headline())
+                        .line_height(relative(1.3))
+                        .id("review-title")
+                        .line_clamp(2),
+                    title.to_owned().into(),
+                ))
+                .child(
+                    div()
+                        .text_size(theme::text_secondary())
+                        .text_color(c(theme::ON_ACCENT_MUTED))
+                        .child(subtitle.into()),
+                ),
+        )
+}
+
+fn back_button(shell: &Shell, cx: &mut Context<Shell>, kind: SquareKind) -> Stateful<Div> {
     let label = match shell.review.from {
         Some(Route::Decisions) => "ui.queue.back",
         _ => "ui.review.back",
     };
-    square_button(
-        "review-back",
-        AppIcon::Back,
-        vec![tr(label)],
-        SquareKind::Outline,
-    )
-    .on_click(cx.listener(|this, _, window, cx| go_back(this, window, cx)))
+    square_button("review-back", AppIcon::Back, vec![tr(label)], kind)
+        .on_click(cx.listener(|this, _, window, cx| go_back(this, window, cx)))
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
@@ -341,7 +381,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .size_full()
             .flex()
             .flex_col()
-            .child(div().flex().p_5().child(back_button(shell, cx)))
+            .child(
+                div()
+                    .flex()
+                    .p_5()
+                    .child(back_button(shell, cx, SquareKind::Outline)),
+            )
             .child(empty_state_icon(AppIcon::Diff, tr("ui.review.none")))
             .into_any_element();
     };
@@ -412,41 +457,17 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .p_5()
         .overflow_y_scroll()
         .track_scroll(&shell.review.guided.scroll)
-        .child(
-            div()
-                .flex()
-                .items_start()
-                .gap_3()
-                .child(back_button(shell, cx))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_1()
-                        .child(page_title(review.title.clone()))
-                        .child(muted(trf(
-                            "ui.review.step",
-                            &[
-                                ("project", review.project.to_string()),
-                                ("n", (review.step_index + 1).to_string()),
-                                ("total", review.steps_total.to_string()),
-                            ],
-                        ))),
-                ),
-        )
         .child(reviewer(shell, &review, cx))
-        .child(section_label(tr("ui.review.summary_by")))
+        .child(heading(tr("ui.review.summary_by")))
         .child(card().p_4().child(summary));
     if !review.criteria.is_empty() {
         content = content
-            .child(section_label(tr("ui.review.criteria")))
+            .child(heading(tr("ui.review.criteria")))
             .child(criteria);
     }
     if !review.worktrees.is_empty() {
         content = content
-            .child(section_label(tr("ui.review.worktree")))
+            .child(heading(tr("ui.review.worktree")))
             .child(worktrees::cards(shell, &review, cx));
     }
     if let Some(t) = shell.store.board_task(&review.task) {
@@ -457,7 +478,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     // While asking for changes the message field sits in the action bar instead.
     if can_answer && !shell.review.asking_changes {
         content = content
-            .child(section_label(tr("ui.review.message")))
+            .child(heading(tr("ui.review.message")))
             .child(dictation::beside(
                 &shell.review.comment,
                 Textarea::new(&shell.review.comment),
@@ -465,7 +486,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             ));
     }
     let window_width = layout::viewport_width(window);
-    let width = layout::clamp_width(window_width, 380., 30., 520.);
+    let width = layout::clamp_width(window_width, 380., 34., 560.);
     let left = div()
         .flex()
         .flex_col()
@@ -474,6 +495,19 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .h_full()
         .border_r_1()
         .border_color(c(theme::BORDER))
+        .child(review_head(
+            shell,
+            &review.title,
+            trf(
+                "ui.review.step",
+                &[
+                    ("project", review.project.to_string()),
+                    ("n", (review.step_index + 1).to_string()),
+                    ("total", review.steps_total.to_string()),
+                ],
+            ),
+            cx,
+        ))
         .child(content)
         .child(action_bar(shell, &review, can_answer, window, cx));
 
