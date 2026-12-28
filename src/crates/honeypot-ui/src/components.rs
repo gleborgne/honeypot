@@ -216,6 +216,13 @@ fn button_base(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .border_1()
             .border_color(c(theme::SURFACE)),
+        BtnKind::HoneyMain => base
+            .bg(c(theme::ON_ACCENT))
+            .text_color(c(theme::HONEY_LOGO))
+            .font_weight(FontWeight::SEMIBOLD),
+        BtnKind::Honey => base
+            .bg(c(theme::HONEY_LOGO))
+            .text_color(c(theme::ON_ACCENT)),
     };
     match kind {
         BtnKind::Primary => base.hover(|s| {
@@ -223,6 +230,8 @@ fn button_base(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
                 .border_color(c(theme::PRIMARY_HOVER))
         }),
         BtnKind::Danger => base.hover(|s| s.bg(c(theme::DANGER_BG))),
+        BtnKind::HoneyMain => base.hover(|s| s.bg(c(theme::ON_ACCENT_MUTED))),
+        BtnKind::Honey => base.hover(|s| s.bg(c(theme::HONEY_FULL))),
         _ => base.hover(|s| s.bg(c(theme::SURFACE_MUTED))),
     }
 }

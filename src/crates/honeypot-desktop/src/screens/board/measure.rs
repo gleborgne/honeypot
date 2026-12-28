@@ -2,7 +2,6 @@
 
 use gpui_kit::*;
 
-use super::meta;
 use honeypot_ui::components::FADED;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Measure, Mood, Segment};
@@ -22,6 +21,23 @@ pub(in crate::screens) fn bar(measure: &Measure, faded: bool) -> Div {
     drawn(measure, faded, HEIGHT, GAP)
 }
 
+/// The same over strong yellow, in the dark of its text.
+pub(super) fn bar_on_honey(measure: &Measure) -> Div {
+    let ink = Ink {
+        done: theme::ON_ACCENT,
+        todo: c(theme::ON_ACCENT).alpha(0.18),
+        added: c(theme::ON_ACCENT).alpha(0.45),
+    };
+    pieces(measure, ink, HEIGHT, GAP)
+}
+
+#[derive(Clone, Copy)]
+struct Ink {
+    done: theme::Color,
+    todo: Hsla,
+    added: Hsla,
+}
+
 /// The same on a line of the list.
 pub(super) fn small_bar(measure: &Measure, faded: bool) -> Div {
     drawn(measure, faded, 5., 2.)
@@ -33,23 +49,31 @@ fn drawn(measure: &Measure, faded: bool, height: f32, gap: f32) -> Div {
         Mood::Good => theme::SUCCESS,
         _ => theme::RUNNING,
     };
+    let ink = Ink {
+        done: color,
+        todo: c(theme::BORDER),
+        added: c(theme::BORDER_STRONG),
+    };
+    pieces(measure, ink, height, gap).opacity(if faded { FADED } else { 1. })
+}
+
+fn pieces(measure: &Measure, ink: Ink, height: f32, gap: f32) -> Div {
     let bar = div()
         .flex()
         .flex_1()
         .items_center()
         .gap(px(gap))
         .h(px(height))
-        .min_w(px(MIN_WIDTH))
-        .opacity(if faded { FADED } else { 1. });
+        .min_w(px(MIN_WIDTH));
     measure
         .pieces()
         .into_iter()
         .fold(bar, |bar, (segment, count)| {
-            bar.child(piece(segment, color).flex_grow(count as f32))
+            bar.child(piece(segment, ink).flex_grow(count as f32))
         })
 }
 
-fn piece(segment: Segment, color: theme::Color) -> Div {
+fn piece(segment: Segment, ink: Ink) -> Div {
     let shape = div()
         .flex_basis(px(0.))
         .h_full()
@@ -57,15 +81,14 @@ fn piece(segment: Segment, color: theme::Color) -> Div {
         .overflow_hidden()
         .rounded_full();
     match segment {
-        Segment::Done => shape.bg(c(color)),
-        Segment::Doing => shape.bg(c(color).alpha(0.4)),
-        Segment::Todo => shape.bg(c(theme::BORDER)),
-        Segment::Added => shape.child(dots()),
+        Segment::Done => shape.bg(c(ink.done)),
+        Segment::Doing => shape.bg(c(ink.done).alpha(0.4)),
+        Segment::Todo => shape.bg(ink.todo),
+        Segment::Added => shape.child(dots(ink.added)),
     }
 }
 
-fn dots() -> impl IntoElement {
-    let color = c(theme::BORDER_STRONG);
+fn dots(color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
@@ -83,11 +106,22 @@ fn dots() -> impl IntoElement {
 
 /// "3 of 9 done", then "+3 steps" when the plan grew.
 pub(super) fn words(measure: &Measure) -> Div {
+    words_in(measure, theme::TEXT_SUBTLE)
+}
+
+/// The same in the blue of what goes on by itself.
+pub(super) fn words_going(measure: &Measure) -> Div {
+    words_in(measure, theme::RUNNING_TEXT).font_weight(FontWeight::SEMIBOLD)
+}
+
+pub(super) fn words_in(measure: &Measure, color: theme::Color) -> Div {
     div()
         .flex()
         .flex_none()
         .gap_2()
         .whitespace_nowrap()
-        .child(meta(measure.words.clone()))
-        .children(measure.added.clone().map(meta))
+        .text_size(theme::text_meta())
+        .text_color(c(color))
+        .child(measure.words.clone())
+        .children(measure.added.clone())
 }

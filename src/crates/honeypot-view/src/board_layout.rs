@@ -61,6 +61,18 @@ pub fn asked_columns(page: f32) -> u16 {
     }
 }
 
+/// The cards that wait for an answer: how many columns, and how many rows the first one takes. It
+/// is the one to answer first: larger than the others, which stand beside it.
+pub fn asked_grid(page: f32, count: usize) -> (u16, u16) {
+    let fit = asked_columns(page);
+    let others = u16::try_from(count.saturating_sub(1)).unwrap_or(u16::MAX);
+    // Two small cards at least are as high as the large one.
+    let columns = (1 + others.div_ceil(2)).clamp(2, fit);
+    let highest = if columns == 2 { 2 } else { 3 };
+    let rows = others.div_ceil(columns - 1).clamp(1, highest);
+    (columns, rows)
+}
+
 /// The tasks that go on without the human.
 pub fn moving_columns(page: f32) -> u16 {
     match page {
@@ -120,6 +132,19 @@ mod tests {
     fn a_row_not_full_gives_its_room_to_its_cards() {
         assert_eq!([1, 2, 3, 9].map(|n| filled(4, n)), [2, 2, 3, 4]);
         assert_eq!([1, 9].map(|n| filled(1, n)), [1, 1]);
+    }
+
+    #[test]
+    fn the_first_card_takes_the_height_of_the_ones_beside_it() {
+        let grid = |page: f32| [1, 2, 3, 4, 7, 12].map(|count| asked_grid(page, count));
+        assert_eq!(
+            grid(1900.),
+            [(2, 1), (2, 1), (2, 2), (3, 2), (3, 3), (3, 3)]
+        );
+        assert_eq!(
+            grid(1000.),
+            [(2, 1), (2, 1), (2, 2), (2, 2), (2, 2), (2, 2)]
+        );
     }
 
     #[test]

@@ -48,6 +48,15 @@ pub(super) fn title_row(drawn: &Drawn, row: &Row, say: &Say) -> Div {
         Some(known) => known.hour(drawn.clock),
         None => row.when.clone(),
     };
+    title_line(drawn, row, when, Some(sign_of(drawn, row, say)))
+}
+
+/// The same for a task that waits: its sign is the square beside its words.
+pub(super) fn asked_title(drawn: &Drawn, row: &Row) -> Div {
+    title_line(drawn, row, row.when.clone(), None)
+}
+
+fn title_line(drawn: &Drawn, row: &Row, when: String, sign: Option<Div>) -> Div {
     let when = match board::kind_word(row) {
         Some(kind) if !when.is_empty() => format!("{kind} · {when}"),
         Some(kind) => kind,
@@ -56,6 +65,7 @@ pub(super) fn title_row(drawn: &Drawn, row: &Row, say: &Say) -> Div {
     let title = div()
         .flex_1()
         .min_w_0()
+        .font_family(theme::display())
         .line_height(px(TITLE_LINE))
         .line_clamp(2)
         .text_ellipsis()
@@ -65,7 +75,7 @@ pub(super) fn title_row(drawn: &Drawn, row: &Row, say: &Say) -> Div {
     div()
         .flex()
         .gap_2()
-        .child(sign_of(drawn, row, say))
+        .children(sign)
         .child(title)
         .children(is_new(row, &drawn.scene, drawn.visit).then(new_badge))
         .child(
@@ -114,7 +124,7 @@ pub(super) fn sign_box(sign: Sign, faded: bool) -> Div {
 }
 
 /// Something came in this task since the last visit, and nobody opened it yet.
-fn new_badge() -> Div {
+pub(super) fn new_badge() -> Div {
     div()
         .flex_none()
         .h(px(18.))

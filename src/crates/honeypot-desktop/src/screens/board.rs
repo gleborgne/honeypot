@@ -36,6 +36,7 @@ mod asked;
 mod card_head;
 mod chips;
 mod digest;
+mod first;
 mod floating;
 mod groups;
 mod head;
@@ -53,7 +54,7 @@ mod small;
 mod story;
 
 pub use actions::card_actions;
-pub use groups::{group_color, list_heading};
+pub use groups::{group_color, list_heading, pill};
 pub use held::links as held_links;
 pub use later::proposal_view;
 pub use preview::key_bindings;

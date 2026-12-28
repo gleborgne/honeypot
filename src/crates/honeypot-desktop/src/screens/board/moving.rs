@@ -40,6 +40,7 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     let silent = shell.store.silent_place(&task.id);
     let alert = drawn.scene.alert(task);
     let alert = alert.filter(|_| say.kind == SayKind::Alert && silent.is_none());
+    let circles = alert.is_some_and(board::is_circles);
     let buttons = alert.map(|alert| alert_buttons(row, alert, faded, cx));
     // Cards of one row are as high as the tallest: their bars stay on one line.
     let words = div()
@@ -60,7 +61,7 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
                 .min_h(px(18.))
                 .children(place)
                 .child(measure::bar(measure, faded))
-                .child(measure::words(measure));
+                .child(measure::words_going(measure));
             (Some(line), Vec::new())
         }
         None => (None, place),
@@ -69,7 +70,11 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         .gap(px(11.))
         .px_5()
         .py_4()
-        .when(silent.is_none(), |card| {
+        .when(circles, |card| {
+            card.bg(c(theme::DANGER_BG))
+                .border_color(c(theme::DANGER_BORDER))
+        })
+        .when(silent.is_none() && !circles, |card| {
             card.hover(|s| s.bg(c(theme::SURFACE_SOFT)))
         })
         .child(title_row(drawn, row, &say))

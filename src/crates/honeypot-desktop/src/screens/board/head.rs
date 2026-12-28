@@ -13,26 +13,26 @@ use honeypot_view::board::{Board, list};
 use honeypot_view::board_layout::is_tight;
 
 /// How many tasks go on and wait; with a filter of the band, what it keeps. `all`: the tasks
-/// before that filter.
-pub(super) fn title(drawn: &Drawn, all: &Board) -> String {
+/// before that filter. The second part is written small.
+pub(super) fn title(drawn: &Drawn, all: &Board) -> (String, Option<String>) {
     match drawn.shell.board.filter {
         // A filter with nothing left says so in place of the tasks.
         filter if drawn.shell.board.list => {
             let kept = list::title(all, filter, &drawn.scene, drawn.visit);
-            kept.unwrap_or_else(|| all.title())
+            kept.map_or_else(|| all.heading(), |kept| (kept, None))
         }
         Some(filter) => {
             let left = filter.item(all, &drawn.scene, drawn.visit);
             let count = left.map_or(0, |item| item.count);
-            filter.title(count, drawn.visit, drawn.clock)
+            (filter.title(count, drawn.visit, drawn.clock), None)
         }
-        None => all.title(),
+        None => all.heading(),
     }
 }
 
 pub(super) fn row(
     drawn: &Drawn,
-    title: String,
+    (title, of): (String, Option<String>),
     board: &Board,
     projects: Div,
     window: &mut Window,
@@ -68,12 +68,25 @@ pub(super) fn row(
         .gap_3()
         .child(
             div()
+                .flex()
+                .items_baseline()
                 .min_w_0()
                 .mr_1()
-                .font_family(theme::display())
-                .text_size(theme::text_page_title())
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
+                .gap_3()
+                .child(
+                    div()
+                        .font_family(theme::display())
+                        .text_size(theme::text_page_title())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .children(of.map(|of| {
+                    div()
+                        .flex_none()
+                        .text_size(theme::text_lead())
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(of)
+                })),
         )
         .child(search(drawn, board, window, cx))
         .child(projects)

@@ -21,6 +21,29 @@ const SHORT_OPTION: usize = 28;
 /// The words of the button when the answer has to be written.
 const ANSWER: &str = "ui.board.act.answer";
 
+/// How the answers of a card look. One dark button on the Board, on its first card: seven of them
+/// would ask for the same attention.
+#[derive(Clone, Copy)]
+pub(super) struct Look {
+    main: BtnKind,
+    other: BtnKind,
+}
+
+impl Look {
+    pub const DARK: Self = Self {
+        main: BtnKind::Primary,
+        other: BtnKind::Secondary,
+    };
+    pub const LIGHT: Self = Self {
+        main: BtnKind::Secondary,
+        other: BtnKind::Secondary,
+    };
+    pub const ON_HONEY: Self = Self {
+        main: BtnKind::HoneyMain,
+        other: BtnKind::Honey,
+    };
+}
+
 pub(super) struct Actions {
     /// The answer that moves the work on, then the other one; or what became of the last one.
     pub answers: Vec<AnyElement>,
@@ -55,11 +78,11 @@ pub(super) fn resume_all(
 }
 
 pub fn card_actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
-    let actions = of(shell, row, cx);
+    let actions = of(shell, row, Look::DARK, cx);
     actions.answers.into_iter().chain(actions.open).collect()
 }
 
-pub(super) fn of(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Actions {
+pub(super) fn of(shell: &Shell, row: &Row, look: Look, cx: &mut Context<Shell>) -> Actions {
     let id = &row.task.id;
     // No answer would reach its machine.
     if let Some(away) = shell.store.silent_place(id) {
@@ -81,8 +104,8 @@ pub(super) fn of(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Actions {
     }
     let cut = shell.store.cut_for(id).is_some();
     let (mut answers, opens) = match &row.decision {
-        Some(decision) => to_request(row, decision, cut, cx),
-        None => (without_request(row, cut, cx), false),
+        Some(decision) => to_request(row, decision, look, cut, cx),
+        None => (without_request(row, look, cut, cx), false),
     };
     if let Some(line) = sending::failed_line(shell, sent) {
         answers.insert(0, line.w_full().into_any_element());
@@ -116,7 +139,7 @@ pub(super) fn on_line(
     }
     if cannot_be_undone(&decision.body) {
         let failed = failed.map(IntoElement::into_any_element);
-        let see = open_to(row, "ui.board.act.see_request", low, false, cx);
+        let see = open_to(row, "ui.board.act.see_request", low, Look::DARK, false, cx);
         return Some(failed.into_iter().chain([see]).collect());
     }
     let choices = [
@@ -126,7 +149,16 @@ pub(super) fn on_line(
     let failed = failed.map(IntoElement::into_any_element);
     let mut line: Vec<AnyElement> = failed.into_iter().collect();
     for (slot, choice) in choices.into_iter().enumerate() {
-        line.push(answer(row, decision, slot, choice, low, cut, cx));
+        line.push(answer(
+            row,
+            decision,
+            slot,
+            choice,
+            low,
+            Look::DARK,
+            cut,
+            cx,
+        ));
     }
     Some(line)
 }
@@ -146,22 +178,20 @@ fn open_task(row: &Row, cx: &mut Context<Shell>) -> AnyElement {
     .into_any_element()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn answer(
     row: &Row,
     decision: &Decision,
     slot: usize,
     (label, choice): (SharedString, Choice),
     shape: fn(Stateful<Div>) -> Stateful<Div>,
+    look: Look,
     cut: bool,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     // Nothing says which answer of a question is right: none of them stands out.
     let main = slot == 0 && !matches!(decision.body, DecisionBody::Question { .. });
-    let kind = if main {
-        BtnKind::Primary
-    } else {
-        BtnKind::Secondary
-    };
+    let kind = if main { look.main } else { look.other };
     let button = shape(button(format!("act-{slot}-{}", row.task.id), label, kind))
         .font_weight(FontWeight::SEMIBOLD);
     // To read stays possible while nobody answers.
@@ -170,10 +200,20 @@ fn answer(
     let act = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
         decisions::run_choice(this, &decision, choice, window, cx);
     };
-    if main {
-        writing_main(button, cut, cx, act).into_any_element()
-    } else {
-        writing(button, cut, cx, act).into_any_element()
+    pressed(button, kind, cut, cx, act).into_any_element()
+}
+
+/// A dark button that nobody can press keeps its words readable.
+fn pressed(
+    button: Stateful<Div>,
+    kind: BtnKind,
+    cut: bool,
+    cx: &mut Context<Shell>,
+    act: impl Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+) -> Stateful<Div> {
+    match kind {
+        BtnKind::Primary => writing_main(button, cut, cx, act),
+        _ => writing(button, cut, cx, act),
     }
 }
 
@@ -181,17 +221,18 @@ fn answer(
 fn to_request(
     row: &Row,
     decision: &Decision,
+    look: Look,
     cut: bool,
     cx: &mut Context<Shell>,
 ) -> (Vec<AnyElement>, bool) {
     // Its choices need more than a card says.
     if team_sentence(&row.task, decision).is_some() {
-        return (vec![open_to(row, ANSWER, card_button, cut, cx)], !cut);
+        return (vec![open_to(row, ANSWER, card_button, look, cut, cx)], !cut);
     }
     let mut answers = |choices: Vec<(SharedString, Choice)>| {
         let choices = choices.into_iter().enumerate();
-        let buttons =
-            choices.map(|(slot, choice)| answer(row, decision, slot, choice, card_button, cut, cx));
+        let buttons = choices
+            .map(|(slot, choice)| answer(row, decision, slot, choice, card_button, look, cut, cx));
         (buttons.collect(), false)
     };
     match &decision.body {
@@ -205,7 +246,14 @@ fn to_request(
         }
         // Read whole before anybody allows it, with all its buttons in the task.
         body if cannot_be_undone(body) => {
-            let see = open_to(row, "ui.board.act.see_request", card_button, false, cx);
+            let see = open_to(
+                row,
+                "ui.board.act.see_request",
+                card_button,
+                look,
+                false,
+                cx,
+            );
             (vec![see], true)
         }
         DecisionBody::Permission { .. } => answers(vec![
@@ -214,7 +262,7 @@ fn to_request(
         ]),
         DecisionBody::PlanReview { .. } => {
             // Nobody runs a plan they did not read.
-            let read = open_to(row, "ui.board.act.read_plan", card_button, false, cx);
+            let read = open_to(row, "ui.board.act.read_plan", card_button, look, false, cx);
             (vec![read], true)
         }
         DecisionBody::DiffReview { .. } => {
@@ -231,7 +279,7 @@ fn to_request(
         DecisionBody::Question { .. }
         | DecisionBody::TaskProposal { .. }
         | DecisionBody::StuckAlert { .. } => {
-            (vec![open_to(row, ANSWER, card_button, cut, cx)], !cut)
+            (vec![open_to(row, ANSWER, card_button, look, cut, cx)], !cut)
         }
     }
 }
@@ -251,31 +299,22 @@ fn open_to(
     row: &Row,
     label: &str,
     shape: fn(Stateful<Div>) -> Stateful<Div>,
+    look: Look,
     cut: bool,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let task = row.task.id.clone();
-    let button = shape(button(
-        format!("answer-{task}"),
-        tr(label),
-        BtnKind::Primary,
-    ));
-    writing_main(button, cut, cx, move |this, window, cx| {
+    let button = shape(button(format!("answer-{task}"), tr(label), look.main));
+    pressed(button, look.main, cut, cx, move |this, window, cx| {
         this.open_task(&task, window, cx);
     })
     .into_any_element()
 }
 
 /// A stopped or finished run that asks nothing by itself: review it, or take it up again.
-fn without_request(row: &Row, cut: bool, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+fn without_request(row: &Row, look: Look, cut: bool, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let task = row.task.id.clone();
-    let act = |key: &str| {
-        card_button(button(
-            format!("act-0-{}", row.task.id),
-            tr(key),
-            BtnKind::Primary,
-        ))
-    };
+    let act = |key: &str| card_button(button(format!("act-0-{}", row.task.id), tr(key), look.main));
     let state = TaskState::of_status(row.task.status, false);
     let again = match state {
         TaskState::Failed => "ui.board.act.retry",
@@ -288,6 +327,7 @@ fn without_request(row: &Row, cut: bool, cx: &mut Context<Shell>) -> Vec<AnyElem
                 row,
                 "ui.lifecycle.action.see_result",
                 card_button,
+                look,
                 false,
                 cx,
             )]
@@ -301,7 +341,7 @@ fn without_request(row: &Row, cut: bool, cx: &mut Context<Shell>) -> Vec<AnyElem
                 .into_any_element(),
         ],
         (TaskState::Failed | TaskState::Interrupted, Some(execution)) => vec![
-            writing_main(act(again), cut, cx, move |this, window, cx| {
+            pressed(act(again), look.main, cut, cx, move |this, window, cx| {
                 decision_queue::resume(this, &task, &execution, window, cx);
             })
             .into_any_element(),

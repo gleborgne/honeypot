@@ -20,8 +20,8 @@ pub fn group_color(group: Group) -> theme::Color {
     }
 }
 
-/// "Your turn 3": a click folds or unfolds the group. Folded, the count of what waits for the
-/// human turns amber, so that it is not forgotten. `more`: its menu "…".
+/// "Your turn 3": a click folds or unfolds the group. Its count is on yellow for what waits for
+/// the human, on blue for what goes on alone. `more`: its menu "…".
 pub fn group_heading(
     group: Group,
     count: usize,
@@ -33,10 +33,11 @@ pub fn group_heading(
         .h(px(32.))
         .gap(px(10.))
         .pr_2()
-        .text_size(theme::text_heading())
+        .font_family(theme::display())
+        .text_size(theme::text_title())
         .child(chevron(open))
         .child(title(group))
-        .child(number(count, group == Group::YourTurn && !open))
+        .child(pill(count, Some(group)))
         .children(more)
 }
 
@@ -51,10 +52,11 @@ pub(super) fn watch_heading(count: usize, open: bool, cx: &mut Context<Shell>) -
         .h(px(32.))
         .gap(px(10.))
         .pr_2()
-        .text_size(theme::text_heading())
+        .font_family(theme::display())
+        .text_size(theme::text_title())
         .child(chevron(open))
         .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-        .child(number(count, false))
+        .child(pill(count, None))
 }
 
 /// The title of a group in the task list. Only "Your turn" is written large, with its count on
@@ -88,6 +90,29 @@ fn title(group: Group) -> Div {
     div()
         .font_weight(FontWeight::SEMIBOLD)
         .child(tr(group.title_key()))
+}
+
+/// How many tasks in a group; `None` for the ones to watch, that are in no group.
+pub fn pill(count: usize, group: Option<Group>) -> Div {
+    let (back, ink) = match group {
+        Some(Group::YourTurn) => (theme::HONEY, theme::ON_ACCENT),
+        Some(Group::Moving) => (theme::RUNNING_BG, theme::RUNNING_TEXT),
+        _ => (theme::SURFACE_MUTED, theme::TEXT_STRONG_MUTED),
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(20.))
+        .min_w(px(24.))
+        .px(px(7.))
+        .rounded_full()
+        .bg(c(back))
+        .text_size(theme::text_secondary())
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(c(ink))
+        .child(count.to_string())
 }
 
 pub(super) fn number(count: usize, amber: bool) -> Div {

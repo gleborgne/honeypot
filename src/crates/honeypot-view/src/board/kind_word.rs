@@ -2,9 +2,10 @@
 
 use honeypot_client::DecisionBody;
 use honeypot_core::ExecutionStatus;
-use honeypot_i18n::tr;
+use honeypot_i18n::{tr, trf};
 
 use super::{Group, Row};
+use crate::style::AppIcon;
 
 /// "Question", "Permission", "Failure". `None`: the task does not wait for the human.
 pub fn kind_word(row: &Row) -> Option<String> {
@@ -27,4 +28,36 @@ pub fn kind_word(row: &Row) -> Option<String> {
         },
     };
     Some(tr(key))
+}
+
+/// The same as an icon, in the square of a card.
+pub fn kind_icon(row: &Row) -> AppIcon {
+    match row.decision.as_ref().map(|decision| &decision.body) {
+        Some(DecisionBody::Question { .. }) => AppIcon::Question,
+        Some(DecisionBody::Permission { .. }) => AppIcon::Permission,
+        Some(DecisionBody::PlanReview { .. }) => AppIcon::Plan,
+        Some(DecisionBody::DiffReview { .. }) => AppIcon::InReview,
+        Some(DecisionBody::StepFailure { .. }) => AppIcon::Failure,
+        Some(DecisionBody::TaskProposal { .. }) => AppIcon::Proposal,
+        Some(DecisionBody::StuckAlert { .. }) => AppIcon::Stuck,
+        None => match row.task.status {
+            Some(ExecutionStatus::WaitingReview) => AppIcon::InReview,
+            Some(ExecutionStatus::Failed) => AppIcon::Failure,
+            Some(ExecutionStatus::Interrupted) => AppIcon::Pause,
+            _ => AppIcon::Asking,
+        },
+    }
+}
+
+/// "Review, waiting for 5 h": what is asked and since when, as a line of its own.
+pub fn kind_since(row: &Row) -> String {
+    let since = |kind: String| {
+        let words = [("kind", kind), ("when", row.when.clone())];
+        trf("ui.board.kind.since", &words)
+    };
+    match kind_word(row) {
+        Some(kind) if !row.when.is_empty() => since(kind),
+        Some(kind) => kind,
+        None => row.when.clone(),
+    }
 }

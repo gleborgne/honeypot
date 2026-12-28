@@ -17,7 +17,17 @@ use honeypot_view::dependents::{Sort, held_by};
 
 /// "2 tasks wait for the end of this one", on the card of a task that waits for the human. One
 /// task opens at once; several unfold their list under the line.
-pub(super) fn line(shell: &Shell, task: &TaskId, cx: &mut Context<Shell>) -> Option<Div> {
+/// `on_honey`: over the strong yellow of the first card.
+pub(super) fn line(
+    shell: &Shell,
+    task: &TaskId,
+    on_honey: bool,
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
+    let (quiet, strong) = match on_honey {
+        true => (theme::ON_ACCENT_MUTED, theme::ON_ACCENT),
+        false => (theme::TEXT_SUBTLE, theme::TEXT),
+    };
     let held = held_by(task, &shell.store.board);
     let first = held.first()?;
     let alone = (held.len() == 1).then(|| first.id.clone());
@@ -43,11 +53,11 @@ pub(super) fn line(shell: &Shell, task: &TaskId, cx: &mut Context<Shell>) -> Opt
             .gap_1p5()
             .rounded(theme::radius_tiny())
             .text_size(theme::text_secondary())
-            .text_color(c(theme::TEXT_SUBTLE))
+            .text_color(c(quiet))
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(label.clone())
-            .hover(|s| s.text_color(c(theme::TEXT))),
+            .hover(move |s| s.text_color(c(strong))),
     )
     .child(icon(AppIcon::Workflow, ICON_SMALL))
     .child(label)
@@ -75,7 +85,14 @@ pub(super) fn line(shell: &Shell, task: &TaskId, cx: &mut Context<Shell>) -> Opt
             .gap_1()
             .min_w_0()
             .child(div().flex().child(with_tooltip_lines(button, tip)))
-            .children((several && open).then(|| links("card", &held, cx))),
+            .children((several && open).then(|| {
+                let links = links("card", &held, cx);
+                if on_honey {
+                    links.p_1().rounded(theme::radius()).bg(c(theme::SURFACE))
+                } else {
+                    links
+                }
+            })),
     )
 }
 

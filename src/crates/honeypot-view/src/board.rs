@@ -40,7 +40,7 @@ pub(crate) use chips::files_text;
 pub use chips::{Chip, ChipKind, chips};
 pub use groups::{Board, Group, Row, Tone, board};
 pub use head::{RequestHead, TaskHead, request_head, standing, task_head};
-pub use kind_word::kind_word;
+pub use kind_word::{kind_icon, kind_since, kind_word};
 pub use known_state::KnownState;
 pub(crate) use measure::done_words;
 pub use measure::{Measure, Segment, measure};

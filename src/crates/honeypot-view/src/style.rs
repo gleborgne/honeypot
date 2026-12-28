@@ -14,6 +14,10 @@ pub enum BtnKind {
     Danger,
     /// No border, for toolbars and "Copy all".
     Ghost,
+    /// The main action over strong yellow: dark in both themes, as the yellow does not change.
+    HoneyMain,
+    /// The other actions there: white in both themes.
+    Honey,
 }
 
 macro_rules! app_icons {

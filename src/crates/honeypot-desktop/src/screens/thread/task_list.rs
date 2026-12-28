@@ -8,7 +8,7 @@ use super::task_item::task_item;
 use super::tasks_folded;
 use crate::app::Shell;
 use crate::prefs;
-use crate::screens::board::list_heading;
+use crate::screens::board::{list_heading, pill};
 use crate::screens::task_filter::{self, is_open};
 use crate::screens::{group_actions, machine_filter};
 use honeypot_ui::components::*;
@@ -146,11 +146,6 @@ fn heading(
         AppIcon::ChevronRight
     };
     let sign = icon_colored(sign, ICON_SMALL, theme::TEXT_SUBTLE);
-    let (back, ink) = match group {
-        Group::YourTurn => (theme::HONEY, theme::ON_ACCENT),
-        Group::Moving => (theme::RUNNING_BG, theme::RUNNING_TEXT),
-        _ => (theme::SURFACE_MUTED, theme::TEXT_STRONG_MUTED),
-    };
     focusable(
         div()
             .id(name)
@@ -177,21 +172,7 @@ fn heading(
     )
     .child(title)
     .child(div().flex_1())
-    .child(
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .h(px(20.))
-            .min_w(px(24.))
-            .px(px(7.))
-            .rounded_full()
-            .bg(c(back))
-            .text_size(theme::text_secondary())
-            .text_color(c(ink))
-            .child(count.to_string()),
-    )
+    .child(pill(count, Some(group)))
     .children(more)
     .child(sign)
 }

@@ -140,6 +140,17 @@ impl Board {
             .find(|row| &row.task.id == task)
     }
 
+    /// The same in two parts: "3 tasks wait for you", then in small "of 13 in progress".
+    pub fn heading(&self) -> (String, Option<String>) {
+        match self.your_turn.len() {
+            0 => (self.title(), None),
+            yours => (
+                trn("ui.tree.title.yours", yours),
+                Some(trn("ui.board.title.of", self.open())),
+            ),
+        }
+    }
+
     /// "13 tasks in progress, 3 wait for you".
     pub fn title(&self) -> String {
         let count = |key: &str, n: usize| trn(key, n).to_string();
