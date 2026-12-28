@@ -99,6 +99,9 @@ pub enum EngineError {
     /// The folder where the agent worked was removed (the task was closed, for example).
     #[error("the folder where this agent worked no longer exists")]
     WorkspaceGone,
+    /// The worktree of a run disappeared, and its changes are not in the Git history either.
+    #[error("the worktree of repository {0:?} is gone, and Git no longer holds its changes")]
+    CodeLost(String),
 }
 
 impl From<honeypot_workspace::WorkspaceError> for EngineError {
@@ -108,6 +111,7 @@ impl From<honeypot_workspace::WorkspaceError> for EngineError {
             W::Git(e) => Self::Git(e),
             W::Io { path, source } => Self::Io { path, source },
             W::UnknownRepo(name) => Self::UnknownRepo(name),
+            W::CodeLost(repo) => Self::CodeLost(repo),
             W::Invalid(why) => Self::Invalid(why),
         }
     }

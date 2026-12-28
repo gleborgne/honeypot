@@ -20,6 +20,7 @@ const routes: Record<string, Route> = {
   'GET /api/tasks/t1/thread': sample.thread,
   'GET /api/tasks/t1/diff': sample.diff,
   'GET /api/tasks/t1/documents/plan.md': { ...sample.document, text: '# Steps' },
+  'GET /api/accounts': sample.accounts,
   'GET /api/chats': [sample.chatRow],
   'GET /api/chats/c1': sample.chat,
   'GET /api/new-task': sample.newTaskChoices,
@@ -198,6 +199,24 @@ describe('screens', () => {
     open('#/chats');
     await screen.findByText('About the build');
     screen.getByText('Waits for your answer');
+  });
+
+  it('shows what is left of every subscription', async () => {
+    open('#/accounts');
+    const claude = within((await screen.findByRole('heading', { name: 'Claude' })).closest('section')!);
+    claude.getByText('0% left');
+    claude.getByText(/resets today 14:30/);
+    // An unknown level has no bar: an empty one would say that all is left.
+    expect([...claude.getByRole('list').querySelectorAll('.ac-bar')]).toHaveLength(1);
+    screen.getByText('This account gives no limit.');
+    const tabs = within(screen.getByRole('navigation')).getAllByRole('link');
+    expect(tabs.map((tab) => tab.getAttribute('href'))).toEqual(['#/', '#/new', '#/chats', '#/accounts']);
+    expect(tabs[3]!.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('says when the PC has no account', async () => {
+    open('#/accounts', { 'GET /api/accounts': [] });
+    await screen.findByText('No subscription yet');
   });
 
   it('answers a permission inside a chat', async () => {

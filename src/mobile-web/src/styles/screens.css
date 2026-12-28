@@ -725,3 +725,43 @@ label:focus-within {
   height: auto;
   margin-bottom: 0.75rem;
 }
+
+/* The subscriptions: gray like the gauge of the PC, only what is empty has a color */
+.ac-limit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.ac-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.ac-line strong {
+  flex: none;
+  font-weight: 600;
+}
+.ac-unknown strong {
+  font-weight: 400;
+  color: var(--hp-text-subtle);
+}
+.ac-full strong {
+  color: var(--hp-danger);
+}
+.ac-bar {
+  block-size: 0.375rem;
+  border-radius: 1rem;
+  background: var(--hp-surface-muted);
+  overflow: hidden;
+}
+.ac-bar span {
+  display: block;
+  block-size: 100%;
+  background: var(--hp-text-subtle);
+}
+.ac-high .ac-bar span {
+  background: var(--hp-text);
+}
+.ac-full .ac-bar span {
+  background: var(--hp-danger);
+}

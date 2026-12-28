@@ -27,6 +27,18 @@ impl ToolSpec {
 /// Tools of the supervisor of a supervised step.
 const SUPERVISOR_TOOLS: &[&str] = &["complete_step", "start_run"];
 
+/// Tools of a free chat: the tasks of its project. It has no run, so the others have nothing to
+/// work on.
+const CHAT_TOOLS: &[&str] = &[
+    "request_permission",
+    "create_task",
+    "list_tasks",
+    "read_task",
+    ADD_POINT,
+];
+/// Only for the chats: an agent of a task does not give work to itself in the name of the user.
+const ADD_POINT: &str = "add_point";
+
 /// Role gating: the concierge sees only its own tools (plus the permission prompt, which
 /// the engine always denies for it); no other role sees them.
 fn visible(name: &str, role: Role) -> bool {
@@ -38,8 +50,9 @@ fn visible(name: &str, role: Role) -> bool {
     }
     match role {
         _ if TASK_CONCIERGE_ONLY.contains(&name) => false,
-        // A chat has no run: the other tools have nothing to work on.
-        Role::Concierge | Role::TaskConcierge | Role::Chat => name == "request_permission",
+        Role::Chat => CHAT_TOOLS.contains(&name),
+        _ if name == ADD_POINT => false,
+        Role::Concierge | Role::TaskConcierge => name == "request_permission",
         Role::Supervisor => true,
         Role::Agent => !SUPERVISOR_TOOLS.contains(&name),
     }
@@ -253,6 +266,14 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Read a task: statement, criteria, state, runs, notes, and the address of its live \
              agents for `send_message`.",
         ),
+        spec::<AddPointRequest>(
+            ADD_POINT,
+            "Chat only. Add a point (one thing to do or to change) to an open task, when the \
+             user asks for it. Nothing starts: it waits there until the user sends it to an \
+             agent. A chat has a project and no task: `list_tasks` gives the tasks of the project, \
+             `create_task` adds one there, and `read_task` needs a `task` and also gives its \
+             points.",
+        ),
         spec::<AddTaskNoteRequest>(
             "add_task_note",
             "Leave a note in a task, for the user and its next agents. The agents already at \
@@ -424,6 +445,7 @@ pub async fn dispatch(
         "submit_verdict" => run(args, |r| backend.submit_verdict(caller, r)).await,
         "propose_task" => run(args, |r| backend.propose_task(caller, r)).await,
         "create_task" => run(args, |r| backend.task_call(caller, TaskCall::Create(r))).await,
+        ADD_POINT => run(args, |r| backend.add_point(caller, r)).await,
         "list_tasks" => run(args, |r| backend.task_call(caller, TaskCall::List(r))).await,
         "read_task" => run(args, |r| backend.task_call(caller, TaskCall::Read(r))).await,
         "add_task_note" => run(args, |r| backend.task_call(caller, TaskCall::Note(r))).await,

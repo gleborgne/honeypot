@@ -26,6 +26,10 @@ pub struct Gates {
     pub hand_edits: Vec<HandEditsRecord>,
     #[serde(default)]
     pub last_review: Option<LastReview>,
+    /// The latest snapshots of the code, as long as nothing HoneyPot runs changed it since: what
+    /// the code was if its folder disappears.
+    #[serde(default)]
+    pub latest: Option<GateOpened>,
 }
 
 /// Files the human changed at a gate, and what became of them.
@@ -77,6 +81,12 @@ impl HandEditsRecord {
 }
 
 impl Gates {
+    /// See [`Self::latest`].
+    pub fn marks(&self) -> &[RepoMark] {
+        let latest = self.latest.as_ref().or(self.open.as_ref());
+        latest.map_or(&[], |gate| &gate.repos)
+    }
+
     /// What going back to the checkpoint of `step` takes out of the code: what was changed by
     /// hand since the gate opened (`now`), and before that, at this gate or another one.
     /// `restored` marks the same ones once it is done.
@@ -110,6 +120,7 @@ impl Gates {
 
     pub(super) fn opened(&mut self, gate: &GateOpened) {
         self.open = Some(gate.clone());
+        self.latest = Some(gate.clone());
         self.suspended = None;
     }
 
@@ -128,6 +139,10 @@ impl Gates {
     pub(super) fn answered(&mut self, gate: &GateAnswered, seq: u64, at: Timestamp) {
         self.open = None;
         self.suspended = None;
+        self.latest = Some(GateOpened {
+            step: gate.step.clone(),
+            repos: gate.repos.clone(),
+        });
         if gate.review {
             self.last_review = Some(LastReview {
                 seq,
@@ -146,6 +161,7 @@ impl Gates {
     pub(super) fn step_changed(&mut self, step: &StepId, state: StepState) {
         if state == StepState::Running {
             self.open.take_if(|gate| gate.step != *step);
+            self.latest.take_if(|gate| gate.step != *step);
             self.suspended.take_if(|gate| gate != step);
         }
     }
@@ -159,6 +175,9 @@ impl Gates {
         repo: &str,
         safety: Option<&str>,
     ) {
+        if let Some(latest) = &mut self.latest {
+            latest.repos.retain(|mark| mark.repo != repo);
+        }
         let Some(safety) = safety else {
             return;
         };

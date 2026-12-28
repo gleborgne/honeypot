@@ -655,3 +655,47 @@ async fn the_port_of_the_api_is_free_only_once_the_phones_are_gone() {
     assert!(told.is_err(), "something still speaks to the API");
     stopped.join().unwrap();
 }
+
+/// The worktree of the run was emptied: the phone reads its changes in the history. Without
+/// them, it says so, and approves nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_phone_approves_a_run_whose_folder_is_gone() {
+    let lab = Lab::with(Some(crate::lost_worktree::FLOW), Outside::default());
+    let phone = lab.phone("Pixel").await;
+    let mut asked = Vec::new();
+    for _ in 0..2 {
+        let task = lab.service.new_task("Greet").await;
+        let execution = lab.service.run(&task).await;
+        let request = wait_for("the review", || async {
+            let inbox = lab.service.get("/inbox").await;
+            let items = inbox["items"].as_array().cloned().unwrap_or_default();
+            let ours = items.iter().find(|item| item["execution"] == *execution);
+            ours.map(|item| item["request"].as_str().unwrap().to_owned())
+        })
+        .await;
+        let dir = lab.env.worktree_of(&execution);
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::create_dir(&dir).unwrap();
+        asked.push((execution, format!("/api/requests/{request}")));
+    }
+
+    let (execution, request) = &asked[0];
+    let diff = phone.see(&format!("{request}/diff")).await;
+    assert!(diff.to_string().contains("from-the-run"), "{diff}");
+    let view = phone.see(request).await;
+    assert_eq!(view["review"]["unreadable"], Value::Null, "{view}");
+    let approve = json!({ "kind": "approve", "seen": view["review"]["seen"] });
+    let done = phone.post(&format!("{request}/answer"), approve).await;
+    assert_eq!(done.0, StatusCode::NO_CONTENT, "{}", done.1);
+    lab.service.wait_for_status(execution, "succeeded").await;
+
+    let (execution, request) = &asked[1];
+    for name in crate::lost_worktree::refs(&lab.env, execution) {
+        git(&lab.env.repo, &["update-ref", "-d", &name]);
+    }
+    let view = phone.see(request).await;
+    assert!(view["review"]["unreadable"].is_string(), "{view}");
+    let approve = json!({ "kind": "approve", "confirmed": true });
+    let refused = phone.post(&format!("{request}/answer"), approve).await;
+    assert_eq!(code(&refused), (409, "diff_unavailable"));
+}

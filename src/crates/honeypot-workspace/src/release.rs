@@ -16,7 +16,9 @@ use honeypot_git::{CHECKPOINT_NAMESPACE, Repo};
 use honeypot_store::TaskLayout;
 use serde::{Deserialize, Serialize};
 
-use crate::workspace::remove_empty_worktree_dirs;
+use crate::last_copy::{LastCopy, last_copy};
+use crate::lost::is_worktree;
+use crate::workspace::{WorkspaceMode, remove_empty_worktree_dirs};
 
 /// What [`release_execution`] looks at for one execution.
 #[derive(Debug, Clone)]
@@ -25,6 +27,8 @@ pub struct ReleaseTarget {
     /// The folder of the execution's task: the run's worktrees, their branch and its
     /// agents' session directories are derived from it.
     pub folder: TaskLayout,
+    /// Where the run itself worked.
+    pub mode: WorkspaceMode,
     /// The named worktrees its agents asked for.
     pub worktrees: Vec<String>,
     /// The repositories the execution may have touched.
@@ -163,6 +167,9 @@ fn release_repo(
         }
     };
 
+    // Asked before its folder goes: it is gone already when something else removed it.
+    let last = last_copy_of(target, repo, sets, &source);
+
     // 1. The worktrees, unless they hold uncommitted work.
     let mut kept = Vec::new();
     for set in sets {
@@ -183,9 +190,21 @@ fn release_repo(
     // 2. The hidden checkpoint refs (shared by the repository and its worktrees).
     let prefix = format!("{CHECKPOINT_NAMESPACE}/{}/", target.execution);
     let refs = line(ResourceKind::CheckpointRefs, prefix);
-    match source.delete_checkpoints(target.execution.as_str()) {
-        Ok(0) => {}
-        Ok(_) => report.push(refs),
+    let execution = target.execution.as_str();
+    match last {
+        Ok(None) => match source.delete_checkpoints(execution) {
+            Ok(0) => {}
+            Ok(_) => report.push(refs),
+            Err(e) => report.push(refs.failed(e)),
+        },
+        Ok(Some(last)) => {
+            if let Err(e) = source.forget_checkpoints(execution, |name| name != last.name) {
+                report.push(refs.failed(e));
+            }
+            let kept = line(ResourceKind::CheckpointRefs, last.git_ref);
+            report.push(kept.kept(last.reason));
+        }
+        // Not known to be safe: nothing goes.
         Err(e) => report.push(refs.failed(e)),
     }
 
@@ -206,6 +225,24 @@ fn release_repo(
             kept.contains(&branch),
             line,
         ));
+    }
+}
+
+/// The snapshot that alone holds the work of the run, when its worktree is gone.
+fn last_copy_of(
+    target: &ReleaseTarget,
+    repo: &ReleaseRepo,
+    sets: &[Names],
+    source: &Repo,
+) -> Result<Option<LastCopy>, honeypot_git::GitError> {
+    match sets.first() {
+        Some(run)
+            if target.mode == WorkspaceMode::Worktree
+                && !is_worktree(&run.worktrees.join(&repo.name)) =>
+        {
+            last_copy(source, target.execution.as_str(), &run.branch)
+        }
+        _ => Ok(None),
     }
 }
 
@@ -395,6 +432,25 @@ pub fn work_at_risk(target: &ReleaseTarget) -> Vec<WorkAtRisk> {
                 None,
                 e.to_string(),
             )),
+        }
+    }
+    for repo in &target.repos {
+        let Ok(source) = Repo::open(&repo.source) else {
+            continue; // Said above.
+        };
+        // The folder is gone: a snapshot is all that is left of its files.
+        if let Ok(Some(last)) = last_copy_of(target, repo, &sets, &source) {
+            found.push(WorkAtRisk {
+                execution: target.execution.clone(),
+                repo: repo.name.clone(),
+                kind: match last.reason {
+                    KeepReason::UncommittedChanges => RiskKind::UncommittedFiles,
+                    _ => RiskKind::UnmergedCommits,
+                },
+                target: last.git_ref,
+                count: (last.files > 0).then_some(last.files),
+                state: last.tree,
+            });
         }
     }
     found

@@ -101,11 +101,7 @@ impl ExecutionCtx {
     fn mark_code(&self) -> Result<Vec<honeypot_core::RepoMark>, EngineError> {
         // A journal line follows each snapshot: the number is never used twice.
         let name = marks::gate_checkpoint(self.journal.with_state(|state| state.last_seq));
-        Ok(marks::mark(
-            &self.workspace.places(),
-            self.id.as_str(),
-            &name,
-        )?)
+        Ok(marks::mark(&self.places(), self.id.as_str(), &name)?)
     }
 
     /// What changed since the open gate. `None` when no gate waits, or when an agent works for
@@ -122,7 +118,7 @@ impl ExecutionCtx {
         };
         Ok(Some(GateEdits {
             step: gate.step,
-            edits: marks::edits_since(&self.workspace.places(), &gate.repos)?,
+            edits: marks::edits_since(&self.places(), &gate.repos)?,
             shared: self.workspace.mode() == WorkspaceMode::CurrentBranch,
             crowded: self.rollback_blocked(),
         }))

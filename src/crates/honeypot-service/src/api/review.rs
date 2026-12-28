@@ -3,7 +3,7 @@
 //! request by request, [`decision`] takes the answer.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::Path as FsPath;
 use std::sync::Arc;
 
 use axum::Json;
@@ -15,10 +15,13 @@ use honeypot_config::model::{OnReject, RepoConfig};
 use honeypot_config::resolve::ResolvedStep;
 use honeypot_core::projection::ExecutionState;
 use honeypot_core::{
-    ExecutionId, ExecutionStatus, RepoEdits, RepoMark, RequestId, ReviewNote, StepId,
+    ExecutionId, ExecutionStatus, RepoEdits, RepoMark, RequestId, ReviewNote, StepId, WorkMode,
 };
+use honeypot_engine::EngineError;
+use honeypot_engine::lost::Traces;
 use honeypot_engine::marks::{self, Base, Place, RepoSince};
 use honeypot_git::Repo;
+use honeypot_workspace::WorkspaceError;
 use jiff::Timestamp;
 use serde::Serialize;
 
@@ -204,22 +207,28 @@ impl Compared {
         let worktrees = exec
             .folder
             .worktree(&honeypot_store::TaskLayout::run_worktree_name(id));
+        let record = st.workspace.as_ref();
+        let shared = record.is_some_and(|record| record.mode == WorkMode::CurrentBranch);
+        let traces = Traces {
+            execution: id.as_str(),
+            marks: st.gates.marks(),
+        };
         let places = repos
             .into_iter()
             .filter_map(|repo| {
+                let known = record.and_then(|r| r.repos.iter().find(|r| r.name == repo.name));
+                let source = FsPath::new(&repo.path);
+                if shared {
+                    // Only the repositories that got a checkpoint were selected.
+                    let selected = first.contains_key(&repo.name);
+                    return selected.then(|| Place::here(&repo.name, source));
+                }
                 let worktree = worktrees.join(&repo.name);
-                let workdir = if worktree.is_dir() {
-                    worktree
-                } else if first.contains_key(&repo.name) {
-                    // Current-branch mode: only repositories that got a checkpoint were selected.
-                    PathBuf::from(&repo.path)
-                } else {
-                    return None;
-                };
-                Some(Place {
-                    repo: repo.name,
-                    workdir,
-                })
+                let workdir = known.map_or(&worktree, |known| &known.workdir);
+                let branch = known.and_then(|known| known.branch.as_deref());
+                let place = Place::of_worktree(&repo.name, source, workdir, branch, traces);
+                // A repository the run did not take has no folder either.
+                (!place.is_lost() || first.contains_key(&repo.name)).then_some(place)
             })
             .collect();
         Self {
@@ -251,9 +260,7 @@ impl Compared {
                     "the checkpoints of this run were removed when its task was closed",
                 ));
             }
-            let diff = git
-                .diff(base.as_deref().unwrap_or("HEAD"))
-                .map_err(ApiError::internal)?;
+            let diff = place.diff(&git, base.as_deref()).map_err(unread)?;
             if self.places.len() > 1 {
                 out.push_str(&format!("# repository: {}\n", place.repo));
             }
@@ -317,8 +324,7 @@ async fn since(
         let mut bases = BTreeMap::new();
         for place in &run.places {
             let mark = marks.iter().find(|mark| mark.repo == place.repo);
-            let (base, git_ref) =
-                marks::review_base(&place.workdir, mark).map_err(ApiError::internal)?;
+            let (base, git_ref) = marks::review_base(place, mark).map_err(unread)?;
             if base == Base::LastReview {
                 bases.insert(place.repo.clone(), git_ref);
             }
@@ -329,12 +335,17 @@ async fn since(
         }
         let diff = match run.diff(|place| bases.get(&place.repo).cloned().flatten()) {
             // Its task is closed: the comments can still be read.
-            Err(e) if e.code == "diff_gone" => String::new(),
+            Err(e) if e.code == "diff_gone" || e.code == "code_lost" => String::new(),
             other => other?,
         };
         Ok((repos, diff))
     })
     .await
+}
+
+/// Why the code of a run is not read. That it is lost is said as such.
+fn unread(error: WorkspaceError) -> ApiError {
+    EngineError::from(error).into()
 }
 
 async fn blocking<T: Send + 'static>(

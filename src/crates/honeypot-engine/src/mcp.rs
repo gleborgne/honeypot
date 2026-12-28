@@ -20,6 +20,7 @@
 //!   `{"behavior":"allow","updatedInput":<input>}` / `{"behavior":"deny","message":…}`.
 
 mod backend;
+mod chat_tasks;
 mod mapping;
 #[cfg(test)]
 mod tests;

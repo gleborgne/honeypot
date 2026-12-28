@@ -41,7 +41,7 @@ mod unread;
 // The parts of the engine that live in their own crate, under their engine names.
 pub use honeypot_permissions as permissions;
 pub use honeypot_scheduler as scheduler;
-pub use honeypot_workspace::{actions, git_env, marks, release, workspace};
+pub use honeypot_workspace::{actions, git_env, lost, marks, release, workspace};
 
 pub use accounts::{AccountHost, AccountUse, AccountUser};
 pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequest};
@@ -61,7 +61,7 @@ pub use mcp::McpBackend;
 pub use registry::HarnessRegistry;
 pub use runs::{RunHost, RunRequest, RunStarted};
 pub use sign_in::SignedOut;
-pub use tasks::{TaskDraft, TaskHost};
+pub use tasks::{ChatCaller, ChatTaskCall, TaskDraft, TaskHost};
 pub use tools::{Caller, EngineTools, ToolError, ToolRequest, ToolResponse};
 pub use turns::is_model_name;
 pub use workspace::WorkspaceMode;

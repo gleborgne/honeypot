@@ -735,7 +735,7 @@ Both start from a message the user picks in the conversation of an agent, or in 
   The Board, the task list, the Thread and the command palette share this one rule. An approval of the reviewer agent no longer counts when the code changed since; a request for changes stays until a new verdict. Any new place that approves must use it too.
 - A closed task **leaves the kanban** and moves to a folded **"Closed"** group, last on the Board and in the task list. There it is reopened, or deleted for good. Its history, artifacts and journals are kept.
 - Its changes can no longer be compared, since the checkpoints are gone: the service answers `diff_gone` and the Diff tab says so.
-- Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed.
+- Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed. When the worktree had disappeared, the snapshot of the last review is kept too if nothing else holds its work.
 - A **report** says what was freed, what was kept and why: "See details" in the status bar opens it. Closing again retries the release. Reopening does not recreate the worktrees; writing to an agent does.
 
 ### Deleting a task **[MVP]**
@@ -759,6 +759,16 @@ Both start from a message the user picks in the conversation of an agent, or in 
 - **A fresh look before approval**: the review keeps the revision of the code the user saw first. When the code changed since, the answer waits: the review shows what changed, then offers to look again or to answer with these edits. The service checks the same thing (`code_changed`), for the answers given elsewhere.
 - **In "current branch" mode**, the folder is shared: other runs and other programs may have made some of these changes. HoneyPot cannot tell them apart, so it lists them all and says so.
 - **Known limit**: what the user edits while an agent answers a message during the gate counts as the work of that agent.
+
+#### When the worktree of a run is gone
+
+**Implemented.** An agent, the user or another program may remove the worktree of a run, or empty it, before the review is answered.
+
+- The changes are then read in the Git history: the branch of the run when it has commits newer than the snapshot of the review, that snapshot otherwise. The review, "since my last review", the approval (on the PC and on a phone) and the closing work as usual.
+- The folder of the project is never read in its place: another branch may be checked out there. A run in "current branch" mode works in that folder, and is read there as always.
+- The worktree is created again, with that code, when a later step needs it or when the run is resumed. A folder that still holds files is left as it is: the step fails, and says so.
+- When Git does not hold the changes either, the review cannot be answered: the service says `code_lost`, a phone `diff_unavailable`.
+- **Known limit**: what was changed after the last snapshot and never committed is lost with the folder.
 
 #### Changes since the previous review
 
@@ -821,7 +831,8 @@ Implementation notes:
 - Desktop app: at creation, choice of the agent (default `chat`), harness and model; stop button and chat state (working, waiting, stopped); image thumbnails (click to enlarge); "Create a task" opens the new-task dialog pre-filled from the conversation (title = first line of the first message, description = your messages + the agent's last answer); the user reviews and saves.
 - **An agent that has finished** keeps its access mode, its model and its effort in its message box, also when its task is closed: a message takes its conversation up again. They come from its profile and from what the user chose; a change is journaled and applies from that message on.
 - **Commands of HoneyPot**: in every message box, `/` lists first the commands HoneyPot does itself, then those of the harness. `/model` and `/effort` list the values of the harness, as the model button of an agent does, and change the conversation from its next turn; `/clear` (free chats only) opens a new chat with the same agent, harness and settings, and keeps the old one. They replace the commands of the harness with the same names and never reach the agent as a message; where one does nothing, it is not listed, and writing it says why.
-- Not done yet: the drafting of the task by the agent itself (MCP tools), the link from the task to its originating chat (the task journal has no such field), the files modified by the chat (the engine does not track them); the chat takes no slot in the scheduler and it has no HoneyPot tool but `request_permission`.
+- **The tasks from a chat**: its agent reads the tasks of the chat's project and their points, creates a task there, and adds a point to one, with the tools of §10 (`list_tasks`, `read_task`, `create_task`, `add_point`). A task of another project "does not exist". Nothing starts: the user launches the task and sends the points. The first note of a task created this way names the chat.
+- Not done yet: the link from the task to its originating chat (the task journal has no such field), the files modified by the chat (the engine does not track them); the chat takes no slot in the scheduler, and it has no other HoneyPot tool than these and `request_permission`.
 
 ### Conversations started outside HoneyPot **[Later]**
 
@@ -874,7 +885,8 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `submit_verdict` | Structured verdict of a reviewer (loop exit condition), success criterion by criterion, and point by point of the user's. In a review by an agent (§8), also its `remarks`. Shown as the agent's opinion, never as the user's. |
 | `propose_task` | Propose a new task (→ inbox). |
 | `create_task` | Creates a task in "To do" and returns its id: for a task the user asked for. Nothing starts. Parameters: `title`, `description`, `success_criteria`, `project` (one of those of the caller's task; default: the same projects). Refused when an open task of these projects already has this title. Its first note says who created it. |
-| `list_tasks` / `read_task` | The caller's task and those that share a project with it: id, title, state; then statement, criteria, runs, notes, and the address of each live agent. A task is named by its id, or by its exact title when only one has it. Never the private notes of the user. |
+| `list_tasks` / `read_task` | The caller's task and those that share a project with it: id, title, state; then statement, criteria, runs, notes, and the address of each live agent. A task is named by its id, or by its exact title when only one has it. Never the private notes of the user. From a free chat: the tasks of its project, and `read_task` also gives the points of the user (`number`, `text`, `state`). |
+| `add_point` | Reserved for free chats: adds a point to an open task of its project (`task`, `text`), when the user asks for it. It waits there until the user sends it. |
 | `add_task_note` | Leaves a signed note in one of these tasks. |
 | `read_settings` | The settings of the machine (without the phones), of the projects of the task, and the access of the caller. Read only. |
 | `create_worktree` | For **every agent**: a named copy of the code, one git worktree per repository, on its own branch. Parameters: `name`, `repos` (default: all), `base` (default: the caller's last commit). An existing name is returned as it is. Limit: 20 per run. They are freed or deleted with the task, like the run's own worktrees. |

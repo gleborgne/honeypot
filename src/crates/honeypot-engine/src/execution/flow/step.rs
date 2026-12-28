@@ -97,6 +97,13 @@ pub(super) async fn run_step(
         let attempt = async {
             // Nothing new starts while the human holds the execution.
             ctx.wait_resumed().await;
+            if !matches!(step, ResolvedStep::HumanGate(_)) && !ctx.resolved.read_only {
+                let ctx = Arc::clone(ctx);
+                tokio::task::spawn_blocking(move || ctx.bring_back())
+                    .await
+                    .unwrap_or_else(|e| Err(EngineError::Invalid(e.to_string())))
+                    .map_err(|e| StepFail::Halt(Halt::Fatal(e)))?;
+            }
             if take_checkpoint {
                 ctx.checkpoint(&id)
                     .await

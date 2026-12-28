@@ -384,7 +384,8 @@ impl Repo {
         }))
     }
 
-    fn tree_of(&self, commit: &str) -> Result<String> {
+    /// The tree a revision holds.
+    pub fn tree_of(&self, commit: &str) -> Result<String> {
         self.git()
             .arg("rev-parse")
             .arg(format!("{commit}^{{tree}}"))

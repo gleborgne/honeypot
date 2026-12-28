@@ -3,7 +3,8 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use honeypot_config::model::RepoConfig;
-use honeypot_core::{ExecutionId, TaskEvent, TaskId};
+use honeypot_core::{ExecutionId, TaskEvent, TaskId, WorkMode};
+use honeypot_engine::WorkspaceMode;
 use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, release_execution};
 use serde::Serialize;
 
@@ -110,6 +111,12 @@ pub(in crate::api) fn release_target(
     Some(ReleaseTarget {
         execution: execution.clone(),
         folder: core.exec_ref(execution)?.folder,
+        mode: match state.as_ref().and_then(|st| st.workspace.as_ref()) {
+            Some(workspace) if workspace.mode == WorkMode::CurrentBranch => {
+                WorkspaceMode::CurrentBranch
+            }
+            _ => WorkspaceMode::Worktree,
+        },
         worktrees: state
             .iter()
             .flat_map(|st| st.worktrees.iter().map(|w| w.name.clone()))

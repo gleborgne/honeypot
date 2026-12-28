@@ -10,6 +10,7 @@ import type { GuidedView } from './types/GuidedView';
 import type { EditPointBody } from './types/EditPointBody';
 import type { AgentReviewView } from './types/AgentReviewView';
 import type { AnswerTeamBody } from './types/AnswerTeamBody';
+import type { AccountRow } from './types/AccountRow';
 import type { ChooseForAgentBody } from './types/ChooseForAgentBody';
 import type { DecideRemarksBody } from './types/DecideRemarksBody';
 import type { RemarkCodeView } from './types/RemarkCodeView';
@@ -149,6 +150,7 @@ export const api = {
   createTask: (body: NewTaskBody) => post<Created>('/api/tasks', body),
   taskRunners: (id: string) => get<RunnerChoice[]>(`/api/tasks/${enc(id)}/runners`),
   startTask: (id: string, body: StartBody) => post(`/api/tasks/${enc(id)}/start`, body),
+  accounts: () => get<AccountRow[]>('/api/accounts'),
   chats: () => get<ChatRow[]>('/api/chats'),
   createChat: (body: NewChatBody) => post<Created>('/api/chats', body),
   chat: (id: string) => get<ChatView>(`/api/chats/${enc(id)}`),

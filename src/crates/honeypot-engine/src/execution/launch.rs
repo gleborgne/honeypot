@@ -13,6 +13,7 @@ use honeypot_core::{
 };
 use honeypot_git::Repo;
 use honeypot_store::TaskLayout;
+use honeypot_workspace::lost::Traces;
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 
@@ -416,7 +417,11 @@ impl Engine {
         let resolved: ResolvedOrchestration =
             serde_json::from_value(state.resolved_config.clone())?;
         let repos = &resolved.project.repos;
-        Workspace::restore_dirs(record, repos).map_err(|e| {
+        let traces = |marks| Traces {
+            execution: execution.as_str(),
+            marks,
+        };
+        Workspace::restore_dirs(record, repos, traces(state.gates.marks())).map_err(|e| {
             EngineError::Invalid(format!("cannot create the folder of the agent again: {e}"))
         })?;
         for worktree in state.worktrees.iter().filter(|w| !w.integrated) {
@@ -426,7 +431,7 @@ impl Engine {
             };
             // Without its branch, its work was merged: its agent goes on in the run's folder.
             record.repos.retain(|repo| has_branch(repos, repo));
-            if let Err(e) = Workspace::restore_dirs(&record, repos) {
+            if let Err(e) = Workspace::restore_dirs(&record, repos, traces(&[])) {
                 tracing::warn!(worktree = %worktree.name, error = %e, "cannot create a worktree again");
             }
         }

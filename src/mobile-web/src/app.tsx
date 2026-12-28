@@ -15,6 +15,7 @@ import { forgetReviews } from './state/review-message';
 import { forgetData, invalidate, refresh } from './state/resource';
 import { useRoute, type Route } from './state/router';
 import { useStore } from './state/store';
+import { Accounts } from './screens/accounts';
 import { AgentReview, AskReview, RemarkCode } from './screens/agent-review';
 import { Board } from './screens/board';
 import { Chat, Chats, NewChat } from './screens/chats';
@@ -157,6 +158,8 @@ export function screenFor(route: Route) {
       return <Chat key={route.id} id={route.id} />;
     case 'new-chat':
       return <NewChat />;
+    case 'accounts':
+      return <Accounts />;
     case 'new-task':
       return <NewTask />;
     case 'settings':

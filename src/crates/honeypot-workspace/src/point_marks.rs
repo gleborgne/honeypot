@@ -112,11 +112,6 @@ pub fn code_between(
     Ok(code)
 }
 
-/// The files of a repository as they are now, as a tree.
-pub fn tree_now(workdir: &Path) -> Result<String, WorkspaceError> {
-    Ok(Repo::open(workdir)?.working_tree_id()?)
-}
-
 /// The tree of each repository in a revision written by [`crate::marks::edits_since`], in the
 /// order of `places`. Empty when it is not about as many repositories.
 pub fn trees_of(revision: &str, places: usize) -> Vec<String> {

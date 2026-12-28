@@ -66,8 +66,9 @@ a task) but it is never the default path. When in doubt, remove what invites the
 ## Navigation
 
 The header has the logo, a three-way switch and, on the right, the service chip (only when the
-service has a problem), the "Search everywhere", settings, "Add a point" and "New task" icon buttons.
-Under 820px the logo loses its name; under 740px the switch keeps only its icons.
+service has a problem), the "Search everywhere", chats, settings, "Add a point" and "New task" icon buttons.
+Under 820px the logo loses its name; under 740px the switch keeps only its icons;
+under 620px the buttons on the right come closer.
 
 It is also the bar of the window (`window_bar.rs`): the system draws none. It is 56px high (44px while
 the app starts and in the first-run guide). What is not a button in it moves the window. Minimise,
@@ -79,7 +80,8 @@ be put aside. They turn `placeholder` when another window has the focus; close t
 | **Tableau / Board** (default) | `Board` | Every task at a glance, what waits for you first. |
 | **Fil / Thread** | `Thread` | One task: its conversation, its agents, its description and documents. |
 | **Projets / Projects** | `Projects` | The tree of the groups and the projects, with the tasks under each project. |
-| **Configuration** (icon button) | `Settings` and siblings | Projects, agents, orchestrations, chats, this machine, appearance, concierge (sub-navigation on the left). Comes back to the page you left. |
+| **Configuration** (icon button) | `Settings` and siblings | Projects, agents, orchestrations, chats, this machine, appearance, concierge (sub-navigation on the left). Comes back to the page you left, except the chats. |
+| **Discussion / Chat** (icon button) | `Chats` | The chats, in one click. The same page as in the Configuration. |
 
 By default Ctrl+1 … Ctrl+4 follow this order and Ctrl+N opens "New task". The review and the technical
 details of a run are reached from a task; they are not header entries.

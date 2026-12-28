@@ -39,10 +39,13 @@ const NAV: [(&str, &str, AppIcon, NavTarget, &str); 3] = [
 const NO_NAME: Pixels = px(820.);
 /// Under this one, the views are icons only, their names in the tooltips.
 const ICONS_ONLY: Pixels = px(740.);
+/// Under it, everything comes closer: the buttons on the right must not go under those of the window.
+const TIGHT: Pixels = px(660.);
 
 impl Shell {
     /// The "Board / Thread / Projects" switch.
-    fn nav(&self, icons_only: bool, cx: &mut Context<Self>) -> Div {
+    fn nav(&self, width: Pixels, cx: &mut Context<Self>) -> Div {
+        let icons_only = width < ICONS_ONLY;
         let mut nav = div()
             .flex()
             .flex_none()
@@ -59,7 +62,7 @@ impl Shell {
                 .items_center()
                 .gap_2()
                 .h(px(34.))
-                .px(px(14.))
+                .px(if width < TIGHT { px(6.) } else { px(14.) })
                 .rounded(theme::radius_small())
                 .border_1()
                 .text_size(theme::text_body())
@@ -158,7 +161,19 @@ impl Shell {
     }
 
     pub(super) fn header(&mut self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
-        let in_config = NavTarget::of(&self.route) == NavTarget::Config;
+        let in_chats = self.route == Route::Chats;
+        let mut chats = square_button(
+            "nav-chats",
+            AppIcon::Chat,
+            vec![tr("ui.nav.chats")],
+            SquareKind::Ghost,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.go(Route::Chats, window, cx)));
+        if in_chats {
+            chats = chats.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT));
+        }
+        // The chats are in the Configuration too, but one button at a time is lit.
+        let in_config = !in_chats && NavTarget::of(&self.route) == NavTarget::Config;
         let mut settings = square_button(
             "nav-config",
             AppIcon::Tune,
@@ -186,7 +201,7 @@ impl Shell {
             .flex()
             .flex_none()
             .items_center()
-            .gap_3()
+            .gap(if width < TIGHT { px(4.) } else { px(12.) })
             .children(self.service_chip(cx))
             .child(
                 square_button(
@@ -201,6 +216,7 @@ impl Shell {
                     crate::screens::command_palette::open(this, window, cx)
                 })),
             )
+            .child(chats)
             .child(settings)
             .child(
                 square_button(
@@ -227,7 +243,7 @@ impl Shell {
                     .flex_none()
                     .items_center()
                     .gap_2p5()
-                    .mr_3()
+                    .mr(if width < TIGHT { px(0.) } else { px(12.) })
                     .child(img(honeypot_ui::logo::header_logo()).size(px(26.)))
                     .children((width >= NO_NAME).then(|| {
                         div()
@@ -236,7 +252,7 @@ impl Shell {
                             .child("HoneyPot")
                     })),
             )
-            .child(still(self.nav(width < ICONS_ONLY, cx)))
+            .child(still(self.nav(width, cx)))
             .child(div().flex_1())
             .child(still(actions));
         div()

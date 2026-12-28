@@ -145,6 +145,7 @@ api:
     bad_request: "invalid request"
     empty_title: "the title is empty"
     forbidden_origin: "the Origin header is not a local address"
+    code_lost: "the working folder of this run is gone, and Git no longer holds its changes. Nothing can be approved: stop this run, then start it again"
     diff_gone: "the changes can no longer be compared: closing the task removed its checkpoints"
     internal: "internal error of the service"
     invalid: "invalid request"
@@ -4003,6 +4004,7 @@ mobile:
     tasks: "Tasks"
     new: "New"
     chats: "Chats"
+    accounts: "Subscriptions"
     waiting: "something waits for you"
   board:
     search: "Search"
@@ -4192,6 +4194,10 @@ mobile:
     empty_text: "Start one to talk with an agent about a project."
     open: "Start the chat"
     first_message: "Your first message"
+  accounts:
+    title: "Subscriptions"
+    empty_title: "No subscription yet"
+    empty_text: "Sign in to an account on your PC: what is left of it will show here."
   new:
     title: "New task"
     what: "What needs to be done?"
@@ -4270,6 +4276,12 @@ mobile:
 
 # What the server of the phones says (`honeypot-mobile`).
 mobile_gateway:
+  left:
+    one: "%{n}% left"
+    other: "%{n}% left"
+  used:
+    one: "%{n}% used"
+    other: "%{n}% used"
   since: "since %{when}"
   digest: "The %{time} update"
   labelled: "%{label}: %{text}"

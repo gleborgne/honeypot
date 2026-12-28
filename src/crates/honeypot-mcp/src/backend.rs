@@ -202,6 +202,12 @@ pub trait ToolBackend: Send + Sync + 'static {
     /// The tools on the tasks and the settings.
     async fn task_call(&self, caller: &CallerIdentity, call: TaskCall) -> ToolResult<Value>;
 
+    /// Adds a point to a task. For the chats only.
+    async fn add_point(&self, caller: &CallerIdentity, req: AddPointRequest) -> ToolResult<Value> {
+        let _ = (caller, req);
+        Err(ToolError::NotFound("add_point is not available".to_owned()))
+    }
+
     async fn start_run(
         &self,
         caller: &CallerIdentity,

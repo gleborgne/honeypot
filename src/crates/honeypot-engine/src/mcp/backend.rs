@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use honeypot_core::{ItemSpec, PermissionDecision, RunsOn};
 use honeypot_mcp::{
-    Ack, AgentInfo as McpAgentInfo, AgentMessage, AgentProfile, AskHumanRequest, AskHumanResponse,
-    CallerIdentity, ClaimFileRequest, ClaimFileResponse, CompleteStepRequest,
+    Ack, AddPointRequest, AgentInfo as McpAgentInfo, AgentMessage, AgentProfile, AskHumanRequest,
+    AskHumanResponse, CallerIdentity, ClaimFileRequest, ClaimFileResponse, CompleteStepRequest,
     CreateWorktreeRequest, CreateWorktreeResponse, FailedAgent, IntegrateWorktreeRequest,
     IntegrateWorktreeResponse, ListAgentsRequest, ListAgentsResponse, MergedRepo,
     PermissionDecision as McpDecision, PermissionRequest, ProposeTaskRequest, ProposeTaskResponse,
@@ -22,8 +22,10 @@ use serde_json::Value;
 
 use crate::execution::team::NO_REPORT;
 use crate::permissions::launches::started_agents;
+use crate::tasks::ChatTaskCall;
 use crate::tools::{AgentId, AgentMail, ItemChange, RepoMerge, ToolRequest, ToolResponse, Verdict};
 
+use super::chat_tasks::chat_request;
 use super::mapping::{
     answer_text, criterion_checked, note_for_human, note_scope, point_checked, progress_line,
     published, questions, role_name, status_name, task_request, unexpected,
@@ -686,10 +688,19 @@ impl ToolBackend for McpBackend {
     }
 
     async fn task_call(&self, caller: &CallerIdentity, call: TaskCall) -> ToolResult<Value> {
+        if caller.role == McpRole::Chat {
+            return self.chat_call(caller, chat_request(call)?).await;
+        }
         match self.call(caller, task_request(call)).await? {
             ToolResponse::Facts { facts } => Ok(facts),
             other => Err(unexpected(&other)),
         }
+    }
+
+    async fn add_point(&self, caller: &CallerIdentity, req: AddPointRequest) -> ToolResult<Value> {
+        let AddPointRequest { task, text } = req;
+        self.chat_call(caller, ChatTaskCall::AddPoint { task, text })
+            .await
     }
 
     async fn start_run(

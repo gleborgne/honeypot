@@ -142,6 +142,7 @@ impl From<EngineError> for ApiError {
             EngineError::RollbackBlocked => Self::conflict("rollback_blocked", e.to_string()),
             EngineError::NotInterrupted(_) => Self::conflict("not_interrupted", e.to_string()),
             EngineError::Talking(_) => Self::conflict("agent_talking", e.to_string()),
+            EngineError::CodeLost(_) => Self::conflict("code_lost", e.to_string()),
             EngineError::WorkspaceGone => Self::conflict("workspace_gone", e.to_string()),
             _ => Self::internal(e),
         }

@@ -145,6 +145,7 @@ api:
     bad_request: "requête invalide"
     empty_title: "le titre est vide"
     forbidden_origin: "l'en-tête Origin n'est pas une adresse locale"
+    code_lost: "le dossier de travail de cette exécution a disparu, et Git n’a plus ses changements. Il n’y a rien à approuver : arrête cette exécution, puis relance-la"
     diff_gone: "la comparaison n’est plus possible : fermer la tâche a effacé ses points de reprise"
     internal: "erreur interne du service"
     invalid: "requête invalide"
@@ -4003,6 +4004,7 @@ mobile:
     tasks: "Tâches"
     new: "Nouvelle"
     chats: "Discussions"
+    accounts: "Abonnements"
     waiting: "quelque chose t'attend"
   board:
     search: "Rechercher"
@@ -4192,6 +4194,10 @@ mobile:
     empty_text: "Lances-en une pour parler d'un projet avec un agent."
     open: "Lancer la discussion"
     first_message: "Ton premier message"
+  accounts:
+    title: "Abonnements"
+    empty_title: "Pas encore d’abonnement"
+    empty_text: "Connecte un compte sur ton PC : ce qu'il en reste apparaîtra ici."
   new:
     title: "Nouvelle tâche"
     what: "Que faut-il faire ?"
@@ -4270,6 +4276,12 @@ mobile:
 
 # Ce que dit le serveur des téléphones (`honeypot-mobile`).
 mobile_gateway:
+  left:
+    one: "%{n} % restant"
+    other: "%{n} % restants"
+  used:
+    one: "%{n} % utilisé"
+    other: "%{n} % utilisés"
   since: "depuis %{when}"
   digest: "Le point de %{time}"
   labelled: "%{label} : %{text}"

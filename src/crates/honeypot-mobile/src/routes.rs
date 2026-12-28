@@ -19,15 +19,17 @@ use crate::caller::{Body, Caller, Keyed, Names};
 use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
-    AnswerBody, BoardView, BranchesView, ChatRow, ChatView, CompareView, ControlBody, DiffView,
-    DocumentView, ExplainedView, MadeView, MessageBody, NewChatBody, NewTaskBody, NewTaskChoices,
-    QuestionAnswerBody, ReactBody, RequestView, RunnerChoice, SeenView, StartBody, StoryView,
-    TaskView, ThreadView, UndoSeenBody,
+    AccountRow, AnswerBody, BoardView, BranchesView, ChatRow, ChatView, CompareView, ControlBody,
+    DiffView, DocumentView, ExplainedView, MadeView, MessageBody, NewChatBody, NewTaskBody,
+    NewTaskChoices, QuestionAnswerBody, ReactBody, RequestView, RunnerChoice, SeenView, StartBody,
+    StoryView, TaskView, ThreadView, UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
 use crate::refusal::{Answer, Refusal};
-use crate::views::{board, chat, document, new_task, request, story, task, thread, visit};
+use crate::views::{
+    accounts, board, chat, document, new_task, request, story, task, thread, visit,
+};
 use crate::{entry, images, live, page, theme_css};
 
 /// A write without pictures.
@@ -98,6 +100,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/visit/undo", post(undo_seen))
         .route("/api/alerts/{id}/hide", post(hide_alert))
         .route("/api/new-task", get(new_task_choices))
+        .route("/api/accounts", get(read_accounts))
         .route("/api/chats/{id}", get(read_chat))
         .route("/api/chats/{id}/stop", post(stop_chat))
         .route(
@@ -236,6 +239,10 @@ async fn read_runners(caller: Caller, Names([id]): Names<1>) -> Answer<Json<Vec<
 
 async fn new_task_choices(caller: Caller) -> Answer<Json<NewTaskChoices>> {
     caller.ask(new_task::choices).await.map(Json)
+}
+
+async fn read_accounts(caller: Caller) -> Answer<Json<Vec<AccountRow>>> {
+    caller.ask(accounts::list).await.map(Json)
 }
 
 async fn chats(caller: Caller) -> Answer<Json<Vec<ChatRow>>> {

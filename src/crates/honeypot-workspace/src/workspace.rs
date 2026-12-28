@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::run_shell_blocking;
 use crate::error::WorkspaceError;
+use crate::lost::{Traces, is_free};
+use crate::marks::Place;
 
 /// Execution mode chosen at launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,15 +125,28 @@ fn restore_dir(
     repo: &RepoConfig,
     dir: &Path,
     branch: &str,
+    traces: Traces<'_>,
     created: &mut Vec<CreatedWorktree>,
 ) -> Result<(), WorkspaceError> {
+    let place = Place::of_worktree(&repo.name, git.root(), dir, Some(branch), traces);
+    let code = match place.code_with(git) {
+        Ok(code) => Some(code),
+        // Its task was closed: its work went where its branch did.
+        Err(WorkspaceError::CodeLost(_)) if !dir.is_dir() => None,
+        Err(e) => return Err(e),
+    };
     // Git may still know the folder that is gone.
     git.prune_worktrees()?;
     let branch_existed = git.resolve(&format!("refs/heads/{branch}"))?.is_some();
     let attempt = if branch_existed {
         git.add_worktree(dir, branch)
     } else {
-        git.create_worktree(dir, branch, merged_into(git)?)
+        let head = code.as_ref().and_then(|code| code.head.as_deref());
+        let base = match head {
+            Some(head) => head,
+            None => merged_into(git)?,
+        };
+        git.create_worktree(dir, branch, base)
     };
     created.push(CreatedWorktree {
         source: PathBuf::from(&repo.path),
@@ -139,7 +154,19 @@ fn restore_dir(
         branch: (!branch_existed).then(|| branch.to_owned()),
     });
     attempt?;
-    run_setup(repo, dir)
+    run_setup(repo, dir)?;
+    // What was not committed.
+    let own = Repo::checkpoint_ref(traces.execution, "x")?;
+    let own = own.trim_end_matches('x');
+    if let Some(code) = code
+        && let Some(name) = code.rev.as_deref().and_then(|rev| rev.strip_prefix(own))
+    {
+        let restored = Repo::open(dir)?;
+        if restored.working_tree_id()? != code.tree {
+            restored.restore_checkpoint(traces.execution, name)?;
+        }
+    }
+    Ok(())
 }
 
 /// Where the work of a merged branch is: the remote default branch when it is ahead of the
@@ -306,7 +333,8 @@ impl Workspace {
     }
 
     /// Creates again the worktrees of `record` whose folder is gone (its task was closed, for
-    /// example), at the same place and on the same branch. A branch that is gone too was
+    /// example) or was emptied, at the same place, on the same branch and with the code the
+    /// history still holds. A folder that keeps files is left as it is. A branch that is gone too was
     /// merged: it starts again from where its work went. A repository that cannot be opened
     /// is left out: [`Self::reopen`] then says that its folder is missing.
     ///
@@ -314,12 +342,13 @@ impl Workspace {
     pub fn restore_dirs(
         record: &honeypot_core::projection::WorkspaceRecord,
         repos: &[RepoConfig],
+        traces: Traces<'_>,
     ) -> Result<(), WorkspaceError> {
         if record.mode != honeypot_core::WorkMode::Worktree {
             return Ok(());
         }
         let mut created = Vec::new();
-        for repo in record.repos.iter().filter(|r| !r.workdir.is_dir()) {
+        for repo in record.repos.iter().filter(|r| is_free(&r.workdir)) {
             let (Some(branch), Some(config)) = (
                 repo.branch.as_ref(),
                 repos.iter().find(|c| c.name == repo.name),
@@ -330,7 +359,12 @@ impl Workspace {
             let Ok(git) = Repo::open(&source) else {
                 continue;
             };
-            if let Err(e) = restore_dir(&git, config, &repo.workdir, branch, &mut created) {
+            let restored = restore_dir(&git, config, &repo.workdir, branch, traces, &mut created);
+            // Emptied, and its code is nowhere: whoever asks for the code is told.
+            if let Err(WorkspaceError::CodeLost(_)) = restored {
+                continue;
+            }
+            if let Err(e) = restored {
                 created.iter().rev().for_each(CreatedWorktree::undo);
                 return Err(e);
             }
@@ -429,23 +463,5 @@ impl Workspace {
             ));
         }
         Ok(restored)
-    }
-
-    /// Current diff of every repository against its base (`base_refs[repo]`, else `HEAD`).
-    pub fn diff(&self, base_refs: &BTreeMap<String, String>) -> Result<String, WorkspaceError> {
-        let mut out = String::new();
-        for repo in &self.repos {
-            let base = base_refs.get(&repo.name).map_or("HEAD", String::as_str);
-            let git = Repo::open(&repo.workdir)?;
-            if git.head()?.is_none() && !base_refs.contains_key(&repo.name) {
-                continue;
-            }
-            let diff = git.diff(base)?;
-            if self.repos.len() > 1 {
-                out.push_str(&format!("# repository: {}\n", repo.name));
-            }
-            out.push_str(&diff);
-        }
-        Ok(out)
     }
 }

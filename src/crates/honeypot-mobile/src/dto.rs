@@ -4,6 +4,7 @@
 //! Every sentence is ready to show, in the language of the phone: the page computes no wording,
 //! no order and no right.
 
+mod accounts;
 mod agent_review;
 mod document;
 mod glance;
@@ -13,6 +14,7 @@ mod review;
 mod team;
 mod turns;
 
+pub use accounts::*;
 pub use agent_review::*;
 pub use document::*;
 pub use glance::*;
