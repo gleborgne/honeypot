@@ -2,6 +2,7 @@
 //! and the writes that go with it. Everything here runs on a thread that may block and speaks the
 //! language of the phone.
 
+pub(crate) mod accounts;
 pub(crate) mod agent_review;
 pub(crate) mod board;
 pub(crate) mod chat;

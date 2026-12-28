@@ -9,6 +9,7 @@ mod agent_tasks;
 mod answered;
 mod api;
 mod asked_twice;
+mod chat_tasks;
 mod close;
 mod code;
 mod common;

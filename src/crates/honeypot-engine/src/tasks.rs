@@ -2,9 +2,10 @@
 //! and read the settings.
 //!
 //! The service keeps the tasks and the settings: it implements [`TaskHost`]. An agent reaches
-//! its own task and those that share a project with it, and nothing else.
+//! its own task and those that share a project with it, and nothing else. A free chat has no
+//! task: it reaches those of its project.
 
-use honeypot_core::TaskId;
+use honeypot_core::{ChatId, ProjectId, TaskId};
 use serde_json::Value;
 
 use crate::documents::DocumentCaller;
@@ -18,6 +19,30 @@ pub struct TaskDraft {
     pub success_criteria: Vec<String>,
     /// One of the projects of the caller's task. Absent: the same projects.
     pub project: Option<String>,
+}
+
+/// The free chat that calls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatCaller {
+    pub chat: ChatId,
+    pub project: ProjectId,
+}
+
+/// What a free chat does with the tasks of its project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatTaskCall {
+    Create(TaskDraft),
+    List {
+        closed: bool,
+    },
+    Read {
+        task: String,
+    },
+    /// Adds a point, which waits for the human to send it.
+    AddPoint {
+        task: String,
+        text: String,
+    },
 }
 
 /// Implemented by the service, injected with `Engine::set_task_host`.
@@ -43,6 +68,10 @@ pub trait TaskHost: Send + Sync {
 
     /// The settings of the machine and of the projects of the task, without any secret.
     fn settings(&self, by: &DocumentCaller) -> Result<Value, ToolError>;
+
+    /// The call of a free chat. It may wait for the task to be free: never call it on a thread
+    /// that runs async code.
+    fn for_chat(&self, by: &ChatCaller, call: ChatTaskCall) -> Result<Value, ToolError>;
 
     /// Whether the agents of the task `from` may write to those of the task `to`.
     fn reaches(&self, from: &TaskId, to: &TaskId) -> bool;

@@ -7,6 +7,7 @@ mod agent_tasks;
 mod answered;
 mod approve_close;
 mod catalog;
+mod chat_tasks;
 mod chats;
 mod code;
 mod concierge;

@@ -1,5 +1,6 @@
 // What the PC would send, typed with the generated contract.
 
+import type { AccountRow } from '../api/types/AccountRow';
 import type { BoardView } from '../api/types/BoardView';
 import type { ChatRow } from '../api/types/ChatRow';
 import type { ChatView } from '../api/types/ChatView';
@@ -16,6 +17,19 @@ import type { RequestView } from '../api/types/RequestView';
 import type { TaskRow } from '../api/types/TaskRow';
 import type { TaskView } from '../api/types/TaskView';
 import type { ThreadView } from '../api/types/ThreadView';
+
+export const accounts: AccountRow[] = [
+  {
+    id: 'claude',
+    name: 'Claude',
+    limits: [
+      { name: '5 hours', used: 100, left: '0% left', level: 'full', when: '100% used · resets today 14:30 · read 2 min ago' },
+      { name: '1 week', used: null, left: 'unknown', level: 'unknown', when: 'read 2 d ago' },
+    ],
+    note: null,
+  },
+  { id: 'codex', name: 'Codex', limits: [], note: 'This account gives no limit.' },
+];
 
 export function choice(kind: Choice['kind'], label: string, over: Partial<Choice> = {}): Choice {
   return { kind, label, explains: null, primary: false, needs_text: false, confirm: null, blocked: null, ...over };

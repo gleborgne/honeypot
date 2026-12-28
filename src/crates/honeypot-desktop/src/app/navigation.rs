@@ -27,7 +27,8 @@ impl Shell {
             (true, false) => (self.project, self.group) = std::mem::take(&mut self.task_filter),
             _ => {}
         }
-        if in_config(&route) {
+        // The chats have their own button in the header: the one of the Configuration leads elsewhere.
+        if in_config(&route) && route != Route::Chats {
             self.last_config = route.clone();
         }
         // A shortcut that changes the screen closes the new task, whose words are kept.

@@ -45,6 +45,15 @@ pub struct AddTaskNoteRequest {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ReadSettingsRequest {}
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AddPointRequest {
+    /// Id of the task, or its exact title.
+    pub task: String,
+    /// The point: one thing to do or to change, in the language of the human. Whoever handles it
+    /// knows nothing of your conversation: say it all.
+    pub text: String,
+}
+
 /// A call on the tasks: they all answer with a JSON object.
 #[derive(Debug, Clone)]
 pub enum TaskCall {

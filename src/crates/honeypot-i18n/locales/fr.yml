@@ -3977,6 +3977,7 @@ mobile:
     tasks: "Tâches"
     new: "Nouvelle"
     chats: "Discussions"
+    accounts: "Abonnements"
     waiting: "quelque chose t'attend"
   board:
     search: "Rechercher"
@@ -4166,6 +4167,10 @@ mobile:
     empty_text: "Lances-en une pour parler d'un projet avec un agent."
     open: "Lancer la discussion"
     first_message: "Ton premier message"
+  accounts:
+    title: "Abonnements"
+    empty_title: "Pas encore d’abonnement"
+    empty_text: "Connecte un compte sur ton PC : ce qu'il en reste apparaîtra ici."
   new:
     title: "Nouvelle tâche"
     what: "Que faut-il faire ?"
@@ -4244,6 +4249,12 @@ mobile:
 
 # Ce que dit le serveur des téléphones (`honeypot-mobile`).
 mobile_gateway:
+  left:
+    one: "%{n} % restant"
+    other: "%{n} % restants"
+  used:
+    one: "%{n} % utilisé"
+    other: "%{n} % utilisés"
   since: "depuis %{when}"
   digest: "Le point de %{time}"
   labelled: "%{label} : %{text}"

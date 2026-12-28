@@ -68,14 +68,15 @@ const TABS = [
   { id: 'tasks', icon: 'list-todo', label: 'nav.tasks', to: '#/' },
   { id: 'new', icon: 'square-plus', label: 'nav.new', to: '#/new' },
   { id: 'chats', icon: 'messages-square', label: 'nav.chats', to: '#/chats' },
+  { id: 'accounts', icon: 'gauge', label: 'nav.accounts', to: '#/accounts' },
 ] as const satisfies readonly { id: string; icon: IconName; label: string; to: string }[];
 
-export function Nav({ on, waiting }: { on: 'tasks' | 'chats'; waiting: { tasks?: boolean; chats?: boolean } }) {
+export function Nav({ on, waiting }: { on: 'tasks' | 'chats' | 'accounts'; waiting: { tasks?: boolean; chats?: boolean } }) {
   const { t } = useWords();
   return (
     <nav className="nav" aria-label={t('nav.label')}>
       {TABS.map((tab) => {
-        const dot = tab.id !== 'new' && waiting[tab.id];
+        const dot = tab.id !== 'new' && tab.id !== 'accounts' && waiting[tab.id];
         return (
           <a key={tab.id} href={tab.to} aria-current={tab.id === on ? 'page' : undefined}>
             <span className="nav-icon">

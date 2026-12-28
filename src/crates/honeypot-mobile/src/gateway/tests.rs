@@ -13,6 +13,7 @@ use tower::ServiceExt;
 
 use super::*;
 
+mod accounts;
 mod agent_review;
 mod credential;
 mod late;
@@ -130,7 +131,7 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
-const READS: [&str; 27] = [
+const READS: [&str; 28] = [
     "/api/session",
     "/api/board",
     "/api/requests/req-perm",
@@ -144,6 +145,7 @@ const READS: [&str; 27] = [
     "/api/tasks/t-vague/documents/audit-performance/compare/1",
     "/api/tasks/t-vague/diff",
     "/api/new-task",
+    "/api/accounts",
     "/api/chats",
     "/api/chats/chat-quotas",
     "/api/images/task/t-azure/capture-1.png",

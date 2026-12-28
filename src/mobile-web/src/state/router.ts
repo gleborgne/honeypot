@@ -39,6 +39,8 @@ export type Route =
   | { name: 'chats' }
   | { name: 'chat'; id: string }
   | { name: 'new-chat' }
+  /** What is left of the subscriptions. */
+  | { name: 'accounts' }
   | { name: 'new-task' }
   | { name: 'settings' };
 
@@ -97,6 +99,7 @@ export function parseRoute(hash: string): Route {
     if (id === 'new') return { name: 'new-chat' };
     return id ? { name: 'chat', id } : { name: 'chats' };
   }
+  if (head === 'accounts') return { name: 'accounts' };
   if (head === 'new') return { name: 'new-task' };
   if (head === 'settings') return { name: 'settings' };
   return { name: 'board' };

@@ -428,7 +428,14 @@ async fn a_tool_left_out_of_the_list_still_answers() {
 
     let chat = h.registry.register(identity(Role::Chat));
     let tools = tool_names(&h.rpc(chat.expose(), "tools/list", json!({})).await);
-    assert_eq!(tools, ["request_permission"]);
+    let of_a_chat = [
+        "request_permission",
+        "create_task",
+        "list_tasks",
+        "read_task",
+        "add_point",
+    ];
+    assert_eq!(tools, of_a_chat);
 }
 
 #[tokio::test]
@@ -642,6 +649,13 @@ async fn waiting_mail_is_a_second_block_and_never_next_to_a_permission() {
     let ask = json!({"question": "which db?"});
     let r = h.call(chat.expose(), "ask_human", ask).await;
     assert!(r["result"].is_null(), "{r}");
+    // Only a chat adds a point: an agent does not give itself work in the name of the human.
+    let point = json!({"task": "t-1", "text": "Say hello."});
+    for role in [Role::Agent, Role::Supervisor, Role::Concierge] {
+        let caller = token(role);
+        let r = h.call(caller.expose(), "add_point", point.clone()).await;
+        assert!(r["result"].is_null(), "{r}");
+    }
 }
 
 #[tokio::test]

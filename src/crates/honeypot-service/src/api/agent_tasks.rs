@@ -1,25 +1,27 @@
 //! The [`TaskHost`] given to the engine: what agents do with the tasks and the settings.
 //!
 //! An agent reaches its own task and those that share a project with it. For the others it is
-//! told that they do not exist. The private notes of the human are never read here.
+//! told that they do not exist. A free chat reaches the tasks of its project (`chat_tasks.rs`).
+//! The private notes of the human are never read here.
 
 use std::sync::{Arc, Weak};
 
 use honeypot_core::projection::{TaskBoard, TaskRecord};
 use honeypot_core::{ProjectId, TaskId};
 use honeypot_engine::tools::{ToolError, ToolErrorCode};
-use honeypot_engine::{DocumentCaller, TaskDraft, TaskHost, notes};
+use honeypot_engine::{ChatCaller, ChatTaskCall, DocumentCaller, TaskDraft, TaskHost, notes};
 use honeypot_store::MachineSettings;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
+use super::chat_tasks;
 use super::runs::api_to_tool;
 use crate::core::{Core, NewTask, lock};
 
 /// Most tasks one list gives, the last changed first.
 const MAX_LISTED: usize = 100;
 /// Topic of the note that says who created a task.
-const ORIGIN_TOPIC: &str = "created-by-an-agent";
+pub(super) const ORIGIN_TOPIC: &str = "created-by-an-agent";
 
 struct Host {
     core: Weak<Core>,
@@ -49,16 +51,41 @@ fn is_reached(board: &TaskBoard, from: &TaskId, to: &TaskId) -> bool {
     to.projects.iter().any(|p| from.projects.contains(p))
 }
 
-/// The task called `name` (its id, or its title) among those `from` reaches. An open one wins
+/// Which tasks a caller reaches.
+#[derive(Clone, Copy)]
+pub(super) enum Reach<'a> {
+    /// An agent: its task, and those that share a project with it.
+    Task(&'a TaskId),
+    /// A free chat: the tasks of its project.
+    Project(&'a ProjectId),
+}
+
+impl Reach<'_> {
+    pub(super) fn covers(self, board: &TaskBoard, id: &TaskId) -> bool {
+        match self {
+            Self::Task(from) => is_reached(board, from, id),
+            Self::Project(project) => {
+                let task = board.tasks.get(id);
+                task.is_some_and(|r| r.projects.contains(project))
+            }
+        }
+    }
+
+    fn is_own(self, id: &TaskId) -> bool {
+        matches!(self, Self::Task(own) if own == id)
+    }
+}
+
+/// The task called `name` (its id, or its title) among those `reach` covers. An open one wins
 /// over the closed ones.
-fn find<'a>(
+pub(super) fn find<'a>(
     board: &'a TaskBoard,
-    from: &TaskId,
+    reach: Reach<'_>,
     name: &str,
 ) -> Result<(&'a TaskId, &'a TaskRecord), ToolError> {
     let reached = || {
         let all = board.tasks.iter();
-        all.filter(|(id, _)| is_reached(board, from, id))
+        all.filter(|(id, _)| reach.covers(board, id))
     };
     if let Some(found) = reached().find(|(id, _)| id.as_str() == name) {
         return Ok(found);
@@ -71,7 +98,7 @@ fn find<'a>(
     match called.as_slice() {
         [one] => Ok(*one),
         [] => Err(ToolError::not_found(format!(
-            "no task {name:?} in the projects of your task: `list_tasks` gives their ids"
+            "no task {name:?} in your projects: `list_tasks` gives their ids"
         ))),
         several => {
             let ids: Vec<&str> = several.iter().map(|(id, _)| id.as_str()).collect();
@@ -89,6 +116,89 @@ fn state(core: &Core, board: &TaskBoard, id: &TaskId, record: &TaskRecord) -> Va
         return json!("closed");
     }
     json!(board.kanban_column(id, |e| core.exec_status(e)))
+}
+
+/// An open task that already has this title: the same call sent again, or two agents with the same
+/// request.
+pub(super) fn twin<'a>(board: &'a TaskBoard, reach: Reach<'_>, title: &str) -> Option<&'a TaskId> {
+    let mut all = board.tasks.iter();
+    let found =
+        all.find(|(id, r)| !r.is_closed() && r.title.trim() == title && reach.covers(board, id));
+    found.map(|(id, _)| id)
+}
+
+/// The open tasks `reach` covers, or the closed ones, the last changed first.
+pub(super) fn listed(core: &Core, board: &TaskBoard, reach: Reach<'_>, closed: bool) -> Value {
+    let mut tasks: Vec<(&TaskId, &TaskRecord)> = board
+        .tasks
+        .iter()
+        .filter(|(id, r)| r.is_closed() == closed && reach.covers(board, id))
+        .collect();
+    tasks.sort_by_key(|(_, r)| std::cmp::Reverse(r.updated_at));
+    let not_listed = tasks.len().saturating_sub(MAX_LISTED);
+    let rows: Vec<Value> = tasks
+        .into_iter()
+        .take(MAX_LISTED)
+        .map(|(id, r)| {
+            json!({
+                "id": id,
+                "title": r.title,
+                "state": state(core, board, id, r),
+                "projects": r.projects,
+                "yours": reach.is_own(id),
+                "updated_at": r.updated_at,
+            })
+        })
+        .collect();
+    json!({ "tasks": rows, "not_listed": not_listed })
+}
+
+/// All that is said of one task.
+pub(super) fn described(
+    core: &Core,
+    board: &TaskBoard,
+    reach: Reach<'_>,
+    id: &TaskId,
+    record: &TaskRecord,
+) -> Result<Value, ToolError> {
+    let runs: Vec<Value> = record
+        .executions
+        .iter()
+        .map(|run| {
+            let live = core.engine.agents(&run.execution).into_iter();
+            let agents: Vec<Value> = live
+                .filter(|a| a.status.is_live())
+                .map(|a| {
+                    json!({
+                        "address": format!("{} of {}", a.id, run.execution),
+                        "name": a.label.unwrap_or(a.name),
+                        "status": a.status,
+                    })
+                })
+                .collect();
+            json!({
+                "id": run.execution,
+                "orchestration": run.orchestration,
+                "status": core.exec_status(&run.execution),
+                "live_agents": agents,
+            })
+        })
+        .collect();
+    let folder = core.task(id).map_err(api_to_tool)?;
+    Ok(json!({
+        "id": id,
+        "title": record.title,
+        "yours": reach.is_own(id),
+        "state": state(core, board, id, record),
+        "projects": record.projects,
+        "description": record.description,
+        "success_criteria": record.success_criteria,
+        "ticket_url": record.ticket_url,
+        "depends_on": record.depends_on,
+        "created_at": record.created_at,
+        "runs": runs,
+        "notes": notes::read(&folder.folder.notes(), None)?,
+    }))
 }
 
 impl Host {
@@ -143,11 +253,7 @@ impl TaskHost for Host {
                 (vec![project], Vec::new())
             }
         };
-        // The same call sent again, or two agents with the same request.
-        let twin = board.tasks.iter().find(|(id, r)| {
-            !r.is_closed() && r.title.trim() == draft.title && is_reached(&board, &by.task, id)
-        });
-        if let Some((id, _)) = twin {
+        if let Some(id) = twin(&board, Reach::Task(&by.task), &draft.title) {
             return Err(ToolError::refused(format!(
                 "an open task already has this title: {id}. Read it with `read_task`, or add to \
                  it with `add_task_note`"
@@ -174,72 +280,15 @@ impl TaskHost for Host {
     fn list(&self, by: &DocumentCaller, closed: bool) -> Result<Value, ToolError> {
         let core = self.core()?;
         let board = core.board();
-        let mut tasks: Vec<(&TaskId, &TaskRecord)> = board
-            .tasks
-            .iter()
-            .filter(|(id, r)| r.is_closed() == closed && is_reached(&board, &by.task, id))
-            .collect();
-        tasks.sort_by_key(|(_, r)| std::cmp::Reverse(r.updated_at));
-        let not_listed = tasks.len().saturating_sub(MAX_LISTED);
-        let rows: Vec<Value> = tasks
-            .into_iter()
-            .take(MAX_LISTED)
-            .map(|(id, r)| {
-                json!({
-                    "id": id,
-                    "title": r.title,
-                    "state": state(&core, &board, id, r),
-                    "projects": r.projects,
-                    "yours": *id == by.task,
-                    "updated_at": r.updated_at,
-                })
-            })
-            .collect();
-        Ok(json!({ "tasks": rows, "not_listed": not_listed }))
+        Ok(listed(&core, &board, Reach::Task(&by.task), closed))
     }
 
     fn read(&self, by: &DocumentCaller, task: Option<&str>) -> Result<Value, ToolError> {
         let core = self.core()?;
         let board = core.board();
-        let (id, record) = find(&board, &by.task, task.unwrap_or(by.task.as_str()))?;
-        let runs: Vec<Value> = record
-            .executions
-            .iter()
-            .map(|run| {
-                let live = core.engine.agents(&run.execution).into_iter();
-                let agents: Vec<Value> = live
-                    .filter(|a| a.status.is_live())
-                    .map(|a| {
-                        json!({
-                            "address": format!("{} of {}", a.id, run.execution),
-                            "name": a.label.unwrap_or(a.name),
-                            "status": a.status,
-                        })
-                    })
-                    .collect();
-                json!({
-                    "id": run.execution,
-                    "orchestration": run.orchestration,
-                    "status": core.exec_status(&run.execution),
-                    "live_agents": agents,
-                })
-            })
-            .collect();
-        let folder = core.task(id).map_err(api_to_tool)?;
-        Ok(json!({
-            "id": id,
-            "title": record.title,
-            "yours": *id == by.task,
-            "state": state(&core, &board, id, record),
-            "projects": record.projects,
-            "description": record.description,
-            "success_criteria": record.success_criteria,
-            "ticket_url": record.ticket_url,
-            "depends_on": record.depends_on,
-            "created_at": record.created_at,
-            "runs": runs,
-            "notes": notes::read(&folder.folder.notes(), None)?,
-        }))
+        let reach = Reach::Task(&by.task);
+        let (id, record) = find(&board, reach, task.unwrap_or(by.task.as_str()))?;
+        described(&core, &board, reach, id, record)
     }
 
     fn note(
@@ -251,7 +300,7 @@ impl TaskHost for Host {
     ) -> Result<TaskId, ToolError> {
         let core = self.core()?;
         let board = core.board();
-        let (id, _) = find(&board, &by.task, task)?;
+        let (id, _) = find(&board, Reach::Task(&by.task), task)?;
         sign(&core, &board, by, id, topic, text)?;
         Ok(id.clone())
     }
@@ -291,6 +340,22 @@ impl TaskHost for Host {
             },
             "projects": projects,
         }))
+    }
+
+    fn for_chat(&self, by: &ChatCaller, call: ChatTaskCall) -> Result<Value, ToolError> {
+        let core = self.core()?;
+        match call {
+            ChatTaskCall::Create(draft) => {
+                let _guard = lock(&self.creating);
+                chat_tasks::create(&core, by, draft)
+            }
+            ChatTaskCall::List { closed } => {
+                let reach = Reach::Project(&by.project);
+                Ok(listed(&core, &core.board(), reach, closed))
+            }
+            ChatTaskCall::Read { task } => chat_tasks::read(&core, by, &task),
+            ChatTaskCall::AddPoint { task, text } => chat_tasks::add_point(&core, by, &task, text),
+        }
     }
 
     fn reaches(&self, from: &TaskId, to: &TaskId) -> bool {

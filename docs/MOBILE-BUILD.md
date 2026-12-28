@@ -88,6 +88,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/new-task` | → `NewTaskChoices` |
 | `POST /api/tasks` | `NewTaskBody` → `Created` |
 | `POST /api/tasks/{id}/start` | `StartBody` → 204 |
+| `GET /api/accounts` | → `AccountRow[]`, every account and what is left of it, read only |
 | `GET /api/chats` | → `ChatRow[]` |
 | `POST /api/chats` | `NewChatBody` → `Created` |
 | `GET /api/chats/{id}` | → `ChatView` |
