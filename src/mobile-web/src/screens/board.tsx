@@ -19,7 +19,7 @@ import { href, requestHref } from '../state/router';
 import { useStore } from '../state/store';
 import { Empty, IconButton, IconLink } from '../ui/controls';
 import { Fold } from '../ui/fold';
-import { GroupTitle, TaskCard } from '../ui/glance';
+import { GroupTitle } from '../ui/glance';
 import { Icon, type IconName } from '../ui/icons';
 import { Line, Lines } from '../ui/lines';
 import { Loaded, Nav, Screen, Title, useOnline } from '../ui/layout';
@@ -29,6 +29,8 @@ import { answersHere, QuickAnswers, SeeRequest, useShiftGuard, type Guard } from
 import { STOPPED_ICON, StoppedAnswer } from './stopped';
 import { SeenSaid, Since, useAllSeen } from './since';
 import { ToCheck } from './points-to-check';
+import { CardMenu } from './task-actions';
+import { TaskCard } from './task-card';
 
 export const KIND_ICON: Record<RequestKind, IconName> = {
   permission: 'hand',
@@ -176,7 +178,14 @@ function matching(search: string): (...texts: (string | null)[]) => boolean {
 const OPEN: GroupKind[] = ['watch', 'moving', 'finished'];
 
 /** `since`: what changed since the last visit, after what waits for the human. */
-function Content({ board, search, only, fresh, since }: { board: BoardView; search: string; only: ListFilter | null; fresh: boolean; since: ReactNode }) {
+function Content({ board, search, only, fresh, since, onActions }: {
+  board: BoardView;
+  search: string;
+  only: ListFilter | null;
+  fresh: boolean;
+  since: ReactNode;
+  onActions: (task: string) => void;
+}) {
   const { t } = useWords();
   const online = useOnline();
   const match = matching(search);
@@ -223,7 +232,7 @@ function Content({ board, search, only, fresh, since }: { board: BoardView; sear
           <GroupTitle title={group.title} count={group.rows.length} />
           <ul className="card lines">
             {group.rows.map((row) => (
-              <TaskCard key={row.id} row={row} group={group.kind} />
+              <TaskCard key={row.id} row={row} group={group.kind} onActions={onActions} />
             ))}
           </ul>
         </section>
@@ -254,7 +263,7 @@ function Content({ board, search, only, fresh, since }: { board: BoardView; sear
             <Fold key={group.kind} kind={group.kind} title={group.title} count={group.rows.length} open={narrowed}>
               <ul className="card lines">
                 {group.rows.map((row) => (
-                  <TaskCard key={row.id} row={row} group={group.kind} />
+                  <TaskCard key={row.id} row={row} group={group.kind} onActions={onActions} />
                 ))}
               </ul>
             </Fold>
@@ -298,6 +307,8 @@ function Tasks({ only }: { only: FilterView | null }) {
   const online = useOnline();
   const board = useResource('board', api.board);
   const [search, setSearch] = useState<string | null>(null);
+  // The task whose menu is open.
+  const [acting, setActing] = useState<string | null>(null);
   const data = board.data;
   // Kept while on screen: the count may be over meanwhile, its tasks are still there.
   const last = useRef<ListFilter | null>(null);
@@ -373,12 +384,17 @@ function Tasks({ only }: { only: FilterView | null }) {
                 search={search ?? ''}
                 only={line}
                 fresh={board.fresh}
+                onActions={setActing}
                 since={!only && view.since && online && search === null ? <Since since={view.since} /> : null}
               />
             )}
           </>
         )}
       </Loaded>
+      {acting ? (
+        // Another menu may be open by the time this one is over.
+        <CardMenu key={acting} id={acting} onClose={() => setActing((now) => (now === acting ? null : now))} />
+      ) : null}
     </Screen>
   );
 }

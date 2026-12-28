@@ -6,12 +6,12 @@ import { ApiError } from '../api/http';
 import type { DeletionView } from '../api/types/DeletionView';
 import { useWords } from '../i18n/strings';
 import { refresh } from '../state/resource';
-import { go } from '../state/router';
 import { Button, Disc, Notice } from '../ui/controls';
 import { ARM_MS, Sheet } from '../ui/sheet';
 import { failure } from './failure';
 
-export function TaskDelete({ id, blocked, onClose }: { id: string; blocked: boolean; onClose: () => void }) {
+/** `onDeleted`: nothing is left of the task, the sheet is closed. */
+export function TaskDelete({ id, blocked, onClose, onDeleted }: { id: string; blocked: boolean; onClose: () => void; onDeleted: () => void }) {
   const words = useWords();
   const { t } = words;
   const title = useId();
@@ -46,7 +46,7 @@ export function TaskDelete({ id, blocked, onClose }: { id: string; blocked: bool
 
   const leave = () => {
     onClose();
-    go('#/');
+    onDeleted();
     refresh();
   };
   const remove = async (shown: DeletionView) => {

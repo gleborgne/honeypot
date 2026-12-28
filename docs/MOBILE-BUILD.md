@@ -179,6 +179,10 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
 
 - `#/`: the Board. Since the last visit, your turn, what goes on without you (the task that goes in circles first),
   finished, then the folds (waiting, later, snoozed, closed).
+  - The card of a finished or closed task starts small: its title, its project, its date, and its sentence when it is an
+    alert. A chevron shows the rest; the page remembers it until it is closed (`state/open-cards.ts`).
+  - The "⋮" of a card opens the menu of the task (`CardMenu`), the same as in its header, with pause and resume. The task
+    is read first: the Board does not say what it offers.
 - `#/only/<filter>`: the Board reduced to one count of "Since your last visit". It is an address, so that "back" works.
 - The Board is seen as cards or as a compact list (the icon in the header; `hp.board` in the storage of the page).
   The list has its chips under the header: all, `yours`, `blocked`, `points_to_check`, `new`, each an address `#/only/…`.

@@ -7,8 +7,6 @@ import type { GroupKind } from '../api/types/GroupKind';
 import type { MeasureView } from '../api/types/MeasureView';
 import type { MoodView } from '../api/types/MoodView';
 import type { TaskRow } from '../api/types/TaskRow';
-import { useWords } from '../i18n/strings';
-import { href } from '../state/router';
 import { Icon, type IconName } from './icons';
 
 const CHIP: Record<ChipKindView, IconName> = {
@@ -37,7 +35,7 @@ export function MarkSign({ mark }: { mark: Mark }) {
   return <span className={`gl-dot gl-dot-${mark}`} />;
 }
 
-function Bar({ measure }: { measure: MeasureView }) {
+export function Bar({ measure }: { measure: MeasureView }) {
   return (
     <span className={`gl-bar gl-bar-${measure.mood}${measure.segments.length > 20 ? ' gl-bar-many' : ''}`} aria-hidden="true">
       {measure.segments.map((segment, index) => (
@@ -80,31 +78,6 @@ export function Chips({ chips }: { chips: ChipView[] }) {
 
 export function Sentence({ text, mood, whole = false }: { text: string; mood: MoodView; whole?: boolean }) {
   return text ? <span className={`gl-say gl-mood-${mood}${whole ? '' : ' gl-two'}`}>{text}</span> : null;
-}
-
-/** A task that goes on without the human, or that is over: the whole line opens it. */
-export function TaskCard({ row, group }: { row: TaskRow; group: GroupKind }) {
-  const { t } = useWords();
-  const { measure } = row;
-  const mark = markOf(row, group);
-  return (
-    <li>
-      <a className="row-task" href={href('tasks', row.id)}>
-        <span className="gl-head">
-          {mark === 'moving' ? null : <MarkSign mark={mark} />}
-          <strong className="row-title">{row.title}</strong>
-          {row.is_new ? <span className="gl-new">{t('board.is_new')}</span> : null}
-          {measure?.count ? <span className={`row-count row-count-${measure.mood}`} aria-hidden="true">{measure.count}</span> : null}
-        </span>
-        <Sentence text={row.sentence} mood={row.mood} />
-        {measure ? measure.count ? <><span className="sr-only">{measure.words}</span><Bar measure={measure} /></> : <span className="gl-small">{measure.words}</span> : null}
-        <span className="row-foot">
-          <span className="gl-small">{[row.project, row.when].filter(Boolean).join(' · ')}</span>
-          <Chips chips={row.chips} />
-        </span>
-      </a>
-    </li>
-  );
 }
 
 export function GroupTitle({ title, count, children }: { title: string; count?: number | string; children?: ReactNode }) {

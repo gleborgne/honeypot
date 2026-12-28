@@ -399,11 +399,42 @@ a.th-open {
 }
 
 /* A task that goes on alone, or that is over */
+.row-item {
+  display: flex;
+  align-items: flex-start;
+}
 .row-task {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   padding: 0.875rem 0;
+}
+.row-tools {
+  flex: none;
+  display: flex;
+  /* The buttons line up with the title, and their signs with the edge of the words. */
+  margin: 0.1875rem -0.75rem 0 0;
+}
+/* The chevron keeps the room of a finger in height; the title needs the width more. */
+.row-tools .icon-btn[aria-expanded] {
+  min-width: 36px;
+}
+.row-small .row-task {
+  gap: 0.125rem;
+  padding: 0.5rem 0;
+}
+.row-small .row-title {
+  /* As wide as its words: the dot of a new task follows them. */
+  flex: 0 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.row-small .row-tools {
+  align-self: center;
+  margin-top: 0;
 }
 .row-title {
   flex: 1;

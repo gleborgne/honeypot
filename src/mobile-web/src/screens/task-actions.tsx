@@ -1,6 +1,6 @@
-// Pause, resume, start, end, close and delete a task.
+// Pause, resume, start, end, close and delete a task: from its header, or from its card on the Board.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Cancelled, confirmedStart } from '../api/answer';
 import { api } from '../api/client';
 import { ApiError, pairingId } from '../api/http';
@@ -41,13 +41,29 @@ export function Runners({ task, start }: { task: TaskView; start: (runner: Runne
 /** What ends something, asked about first. */
 type Ending = 'cancel' | 'close' | 'end_and_close';
 
-export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean }) {
+type Menu = 'actions' | 'start' | 'delete';
+
+interface MenuOptions {
+  /** Shown at once. */
+  first: Menu | null;
+  /** The title of the menu, where the screen does not name the task. */
+  heading: string | null;
+  /** Pause and resume are in the menu, not next to it. */
+  withPause: boolean;
+  /** The task was closed or deleted. */
+  gone: () => void;
+  /** The menu is over, and has no problem to show. */
+  settled?: () => void;
+}
+
+/** The menu of a task, and the sheets it leads to. */
+function useTaskMenu(task: TaskView, fresh: boolean, { first, heading, withPause, gone, settled }: MenuOptions) {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
   const title = useId();
   const { sheet, ask, dismiss } = useConfirm(!online || !fresh);
-  const [menu, setMenu] = useState<'actions' | 'start' | 'delete' | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(first);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // A start whose answer never came is tried again with its key; one the PC answered has none
@@ -72,7 +88,15 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
     shown.current = about;
     dismiss();
     setMenu(null);
+    settled?.();
+    // Only another run or another project ends the menu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [about, dismiss]);
+
+  const leave = () => {
+    setMenu(null);
+    settled?.();
+  };
 
   const run = async (act: () => Promise<void>) => {
     setMenu(null);
@@ -80,8 +104,10 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
     setProblem(null);
     try {
       await act();
+      settled?.();
     } catch (error) {
-      if (!(error instanceof Cancelled)) setProblem(failure(words, error as Error));
+      if (error instanceof Cancelled) settled?.();
+      else setProblem(failure(words, error as Error));
     } finally {
       setBusy(false);
       refresh();
@@ -102,11 +128,13 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
       button: t(`confirm.${action}_button`),
     });
     asking.current = null;
-    if (!yes) return;
+    if (!yes) {
+      settled?.();
+      return;
+    }
     await run(async () => {
       await api.control(task.id, { action, confirmed: true, execution: shown });
-      // Nothing is left to do on a closed task.
-      if (action !== 'cancel') go('#/');
+      if (action !== 'cancel') gone();
     });
   };
 
@@ -139,17 +167,13 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
     void run(() => confirmedStart(runner.confirm, (confirm, why) => yes(startSpec(words, confirm, why, runner.name)), send));
   };
 
-  const disabled = !online || !fresh || busy;
-  return (
+  const sheets: ReactNode = (
     <>
-      {task.can_pause ? <IconButton icon="pause" label={t('task.pause')} disabled={disabled} onClick={() => void control('pause')} /> : null}
-      {task.can_resume ? <IconButton icon="play" label={t('task.resume')} disabled={disabled} onClick={() => void control('resume')} /> : null}
-      <IconButton icon="ellipsis" label={t('task.actions')} disabled={disabled} onClick={() => setMenu('actions')} />
-      {menu === 'delete' ? <TaskDelete id={task.id} blocked={!online} onClose={() => setMenu(null)} /> : null}
+      {menu === 'delete' ? <TaskDelete id={task.id} blocked={!online} onClose={leave} onDeleted={gone} /> : null}
       {menu === 'actions' || menu === 'start' ? (
-        <Sheet labelledBy={title} onClose={() => setMenu(null)}>
+        <Sheet labelledBy={title} onClose={leave}>
           <h2 id={title} className="sheet-title">
-            {t(menu === 'start' ? 'task.who' : 'task.actions')}
+            {menu === 'start' ? t('task.who') : (heading ?? t('task.actions'))}
           </h2>
           {menu === 'start' ? (
             <Runners task={task} start={start} />
@@ -160,6 +184,8 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
                   {t('task.start')}
                 </Button>
               ) : null}
+              {withPause && task.can_pause ? <Button onClick={() => void control('pause')}>{t('task.pause')}</Button> : null}
+              {withPause && task.can_resume ? <Button onClick={() => void control('resume')}>{t('task.resume')}</Button> : null}
               {task.can_cancel ? (
                 <Button onClick={() => void end('cancel')}>
                   {t('task.cancel')}
@@ -176,12 +202,33 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
               </Button>
             </div>
           )}
-          <button type="button" className="btn btn-secondary" data-first onClick={() => setMenu(null)}>
+          <button type="button" className="btn btn-secondary" data-first onClick={leave}>
             {t('common.cancel')}
           </button>
         </Sheet>
       ) : null}
       {sheet}
+    </>
+  );
+  return { open: () => setMenu('actions'), control, disabled: !online || !fresh || busy, problem, sheets };
+}
+
+/** In the header of a task. */
+export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean }) {
+  const { t } = useWords();
+  const { open, control, disabled, problem, sheets } = useTaskMenu(task, fresh, {
+    first: null,
+    heading: null,
+    withPause: false,
+    // Nothing is left to do on this page.
+    gone: () => go('#/'),
+  });
+  return (
+    <>
+      {task.can_pause ? <IconButton icon="pause" label={t('task.pause')} disabled={disabled} onClick={() => void control('pause')} /> : null}
+      {task.can_resume ? <IconButton icon="play" label={t('task.resume')} disabled={disabled} onClick={() => void control('resume')} /> : null}
+      <IconButton icon="ellipsis" label={t('task.actions')} disabled={disabled} onClick={open} />
+      {sheets}
       {problem ? (
         <div className="head-problem">
           <Notice tone="danger" icon="triangle-alert">
@@ -190,5 +237,70 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
         </div>
       ) : null}
     </>
+  );
+}
+
+/** A sheet that only says something, with its way out. */
+function Said({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  const { t } = useWords();
+  const id = useId();
+  return (
+    <Sheet labelledBy={id} onClose={onClose}>
+      <h2 id={id} className="sheet-title">
+        {title}
+      </h2>
+      {children}
+      <button type="button" className="btn btn-secondary" data-first onClick={onClose}>
+        {t('common.close')}
+      </button>
+    </Sheet>
+  );
+}
+
+function Problem({ children }: { children: ReactNode }) {
+  return (
+    <Notice tone="danger" icon="triangle-alert">
+      {children}
+    </Notice>
+  );
+}
+
+function LoadedMenu({ task, fresh, onClose }: { task: TaskView; fresh: boolean; onClose: () => void }) {
+  const { problem, sheets } = useTaskMenu(task, fresh, {
+    first: 'actions',
+    heading: task.title,
+    withPause: true,
+    // The Board is read again, and stays.
+    gone: () => undefined,
+    settled: onClose,
+  });
+  return (
+    <>
+      {sheets}
+      {problem ? (
+        <Said title={task.title} onClose={onClose}>
+          <Problem>{problem}</Problem>
+        </Said>
+      ) : null}
+    </>
+  );
+}
+
+/** From a card of the Board: what the task offers is read first, the Board does not say it. */
+export function CardMenu({ id, onClose }: { id: string; onClose: () => void }) {
+  const words = useWords();
+  const { t } = words;
+  const task = useResource(`task:${id}`, () => api.task(id));
+  // What was kept of an older visit may offer what is over. Once shown, the menu stays: a deleted
+  // task can no longer be read, and there may be something left to say about it.
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (task.fresh) setReady(true);
+  }, [task.fresh]);
+  if (ready && task.data) return <LoadedMenu task={task.data} fresh={task.fresh} onClose={onClose} />;
+  return (
+    <Said title={task.data?.title ?? t('task.actions')} onClose={onClose}>
+      {task.error ? <Problem>{failure(words, task.error)}</Problem> : <p role="status">{t('common.loading')}</p>}
+    </Said>
   );
 }

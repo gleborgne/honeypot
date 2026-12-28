@@ -4050,6 +4050,8 @@ mobile:
     all_seen: "All seen"
     seen_done: "Everything is marked as seen."
     show_all: "Show all"
+    card_details: "Details of “%{title}”"
+    card_actions: "Actions on “%{title}”"
     is_new: "New"
     others:
       one: "and %{n} other request"
