@@ -119,6 +119,7 @@ pub fn editor_head(
                                             div()
                                                 .min_w_0()
                                                 .truncate()
+                                                .font_family(theme::display())
                                                 .text_size(theme::text_headline())
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .child(name),

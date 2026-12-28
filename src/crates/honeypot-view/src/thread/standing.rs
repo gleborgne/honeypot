@@ -17,6 +17,8 @@ pub struct Standing {
     /// Beside the title: "at 10:24"; "Ended: yesterday at 19:02 · 3 agents" once it is over.
     pub when: Option<String>,
     pub text: StandingText,
+    /// The text is the result of the tests: whether they passed.
+    pub passed: Option<bool>,
     /// "Written by the concierge", "Last words of Dev, at 10:24".
     pub author: Option<String>,
     pub facts: Vec<BatchFact>,
@@ -59,6 +61,7 @@ pub fn standing(page: &Page<'_>) -> Option<Standing> {
         title: tr("ui.thread.status"),
         when: Some(when),
         text: StandingText::Plain(text),
+        passed: None,
         author: Some(author),
         facts: facts(page, true),
         before: None,
@@ -76,15 +79,17 @@ fn seen(page: &Page<'_>, after: Option<Timestamp>) -> Option<Standing> {
         title: title.clone(),
         when: Some(when),
         text,
+        passed: None,
         author,
         facts: facts(page, true),
         before: None,
     };
     if let Some((at, say)) = last_result(glance).filter(|(at, _)| is_newer(*at)) {
         let author = tr("ui.logbook.observed");
-        let of_tests = glance.tests.as_ref().is_some_and(|t| t.at == at);
+        let of_tests = glance.tests.as_ref().filter(|t| t.at == at);
         return Some(Standing {
-            facts: facts(page, !of_tests),
+            facts: facts(page, of_tests.is_none()),
+            passed: of_tests.map(|tests| tests.passed),
             ..base(
                 StandingText::Plain(say.whole()),
                 at_words(at, now),
@@ -154,6 +159,7 @@ fn what_was_done(page: &Page<'_>) -> Standing {
         title: tr("ui.thread.recap"),
         when: Some(recap.facts).filter(|facts| !facts.is_empty()),
         text,
+        passed: None,
         author,
         facts: facts(page, true),
         before: None,

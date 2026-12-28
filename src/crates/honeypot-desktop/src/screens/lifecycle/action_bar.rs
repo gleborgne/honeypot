@@ -32,18 +32,8 @@ pub enum BarLook {
 const SQUARE: f32 = 36.;
 
 /// An action of the head of a task, as an icon.
-pub fn square(
-    id: &'static str,
-    name: AppIcon,
-    label: SharedString,
-    kind: BtnKind,
-) -> Stateful<Div> {
-    let b = square_button(id, name, vec![label], SquareKind::Outline).size(px(SQUARE));
-    if kind == BtnKind::Danger {
-        b.text_color(c(theme::DANGER))
-    } else {
-        b
-    }
+pub fn square(id: &'static str, name: AppIcon, label: SharedString) -> Stateful<Div> {
+    square_button(id, name, vec![label], SquareKind::Head).size(px(SQUARE))
 }
 
 /// The main action of a view, icon and label; it shows "Working…" while its action runs.
@@ -80,7 +70,7 @@ fn steer_button(
     if !compact {
         return action_button(shell, id, name, label, kind);
     }
-    let b = square(id, name, label, kind);
+    let b = square(id, name, label);
     if shell.cockpit.life.busy.is_some() {
         disabled(b)
     } else {
@@ -135,7 +125,7 @@ fn relaunch(task: &TaskId, kind: BtnKind, small: bool, cx: &mut Context<Shell>) 
     let task = task.clone();
     let label = tr("ui.lifecycle.action.relaunch");
     let button = match small {
-        true => square("relaunch", AppIcon::Relaunch, label, kind),
+        true => square("relaunch", AppIcon::Relaunch, label),
         false => button_with_icon("relaunch", AppIcon::Relaunch, label, kind),
     };
     button.on_click(cx.listener(move |this, _, _, cx| {

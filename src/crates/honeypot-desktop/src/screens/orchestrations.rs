@@ -192,6 +192,7 @@ fn empty_page(shell: &Shell, cx: &mut Context<Shell>) -> Div {
             ))
             .child(
                 div()
+                    .font_family(theme::display())
                     .text_size(theme::text_title())
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(tr("ui.catalog.orch.empty_title")),

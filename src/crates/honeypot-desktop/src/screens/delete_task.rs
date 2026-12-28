@@ -73,13 +73,8 @@ pub fn delete_icon(task: &TaskId, title: &str, cx: &mut Context<Shell>) -> State
 /// The same in the head of the task, where its neighbours have a border.
 pub fn delete_square(task: &TaskId, title: &str, cx: &mut Context<Shell>) -> Stateful<Div> {
     let (id, title) = (task.clone(), title.to_owned());
-    super::lifecycle::square(
-        "delete-task",
-        AppIcon::Trash,
-        tr("ui.delete_task.button"),
-        BtnKind::Secondary,
-    )
-    .on_click(cx.listener(move |this, _, window, cx| ask(this, &id, &title, window, cx)))
+    super::lifecycle::square("delete-task", AppIcon::Trash, tr("ui.delete_task.button"))
+        .on_click(cx.listener(move |this, _, window, cx| ask(this, &id, &title, window, cx)))
 }
 
 fn look(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {

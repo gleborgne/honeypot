@@ -6,7 +6,6 @@ use gpui_kit::*;
 use honeypot_core::RequestId;
 use honeypot_core::team_view::TeamView;
 
-use super::head_bar::head_bar;
 use super::home_state;
 use super::page_parts::PAGE_SIDE;
 use super::{team_cards, team_compare, team_offer, team_state, team_timeline, waits};
@@ -74,13 +73,11 @@ pub(super) fn home(
             scrolled(shell, cards, cx).into_any_element()
         }
     };
-    let head = head_bar(shell, row, cx);
     div()
         .flex()
         .flex_col()
         .size_full()
         .children(lifecycle::error_line(shell, cx))
-        .child(head)
         .child(page)
         .into_any_element()
 }

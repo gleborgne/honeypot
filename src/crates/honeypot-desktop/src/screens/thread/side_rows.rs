@@ -32,7 +32,13 @@ pub(super) fn heading(
                 .min_w_0()
                 .items_baseline()
                 .gap_x_1p5()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(
+                    div()
+                        .font_family(theme::display())
+                        .text_size(theme::text_heading())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
                 .children((!count.is_empty()).then(|| muted(count))),
         )
         .children(tools)

@@ -72,6 +72,7 @@ pub(super) fn header(
                 .min_w(px(240.))
                 .child(
                     div()
+                        .font_family(theme::display())
                         .text_size(theme::text_headline())
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(card.title.clone()),

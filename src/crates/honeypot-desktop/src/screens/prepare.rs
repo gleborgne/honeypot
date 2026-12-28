@@ -356,6 +356,7 @@ pub fn render(
                         .aria_label(tr("ui.prepare.title"))
                         .h(px(48.))
                         .px_0()
+                        .font_family(theme::display())
                         .text_size(theme::text_page_title())
                         .line_height(px(38.))
                         .font_weight(FontWeight::SEMIBOLD),

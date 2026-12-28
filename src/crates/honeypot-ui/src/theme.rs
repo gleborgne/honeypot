@@ -56,6 +56,11 @@ pub fn shadow_raised() -> Vec<BoxShadow> {
     vec![shadow(color, 1., 3., 0.), shadow(color, 1., 2., -1.)]
 }
 
+/// Darkens a colour a little, whichever it is: the squares in the head of a task.
+pub fn veil(strength: f32) -> Hsla {
+    c(SCRIM).alpha(strength)
+}
+
 /// Backdrop behind a modal dialog.
 pub fn scrim() -> Hsla {
     c(SCRIM).alpha(active().shadows.scrim)
@@ -64,6 +69,10 @@ pub fn scrim() -> Hsla {
 // Fonts (the usual ones are bundled, see `fonts.rs`).
 pub fn sans() -> SharedString {
     active().fonts.sans.clone().into()
+}
+/// Of the titles.
+pub fn display() -> SharedString {
+    active().fonts.display.clone().into()
 }
 pub fn mono() -> SharedString {
     active().fonts.mono.clone().into()

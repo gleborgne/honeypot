@@ -197,6 +197,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .gap_y_3()
         .child(
             div()
+                .font_family(theme::display())
                 .text_size(theme::text_page_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),

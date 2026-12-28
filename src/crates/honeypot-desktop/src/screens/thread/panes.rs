@@ -74,12 +74,10 @@ pub(super) fn tab_id(tab: &Tab) -> SharedString {
     }
 }
 
-/// `named`: the column does not show the title of the task, the home tab does. `room`: the width
-/// for all the panes.
+/// `room`: the width for all the panes.
 pub(super) fn panes(
     shell: &mut Shell,
     row: &Row,
-    named: bool,
     room: f32,
     window: &mut Window,
     cx: &mut Context<Shell>,
@@ -98,7 +96,7 @@ pub(super) fn panes(
             column = column.border_l_1().border_color(c(theme::PANE_LINE));
         }
         for (y, pane) in panes.into_iter().enumerate() {
-            let view = pane_view(shell, row, pane, (named, width), window, cx);
+            let view = pane_view(shell, row, pane, width, window, cx);
             column = column.child(if y > 0 {
                 view.border_t_1().border_color(c(theme::PANE_LINE))
             } else {
@@ -114,12 +112,12 @@ fn pane_view(
     shell: &mut Shell,
     row: &Row,
     pane: usize,
-    (named, width): (bool, f32),
+    width: f32,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let tab = shell.thread.tabs().panes()[pane].active().clone();
-    let bar = tab_bar::tab_bar(shell, row, pane, named, cx);
+    let bar = tab_bar::tab_bar(shell, row, pane, cx);
     let band = machine_notice::thread_band(shell, &row.task.id, cx);
     let page = match &tab {
         Tab::Home => home::render(shell, row, width, window, cx),

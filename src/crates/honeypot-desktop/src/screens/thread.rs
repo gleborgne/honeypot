@@ -78,6 +78,7 @@ mod side_rows;
 mod spoken;
 mod standing_band;
 mod state;
+mod step_squares;
 mod tab_bar;
 mod talk;
 mod task_item;
@@ -623,8 +624,20 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         side_edge::with_edge(Side::Task, column_width, column, cx)
     };
     let room = width - tasks_width - column_width;
-    panes::on_keys(page, cx)
+    let head = head_bar::head_bar(shell, &row, width - tasks_width, cx);
+    let under = div()
+        .flex()
+        .flex_1()
+        .min_h_0()
         .child(column)
-        .child(panes::panes(shell, &row, folds.column, room, window, cx))
-        .into_any_element()
+        .child(panes::panes(shell, &row, room, window, cx));
+    let task = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .child(head)
+        .child(under);
+    panes::on_keys(page, cx).child(task).into_any_element()
 }

@@ -130,7 +130,7 @@ pub fn close_button(
     }
     let (id, sign, label) = ("close-task", AppIcon::Archive, tr("ui.close_task.button"));
     let button = if square {
-        super::lifecycle::square(id, sign, label, BtnKind::Secondary)
+        super::lifecycle::square(id, sign, label)
     } else {
         icon_button(id, sign, label, IconBtnKind::Ghost)
     };

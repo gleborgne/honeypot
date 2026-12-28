@@ -23,6 +23,9 @@ a task) but it is never the default path. When in doubt, remove what invites the
   for the user, and nothing else: a badge, a dot, a band, a group title. It is **not** a button
   color. Buttons that answer a decision are `Primary` (dark), so that a "Yes" on a database
   command does not invite a reflex click.
+- **Strong yellow and strong blue name the open task.** `honey` behind its head and its card: it waits for
+  the user. `going`, a blue: it goes on alone. Neither: it is stopped or over. On these two, red words
+  would not be read: a sign says a failure. The other tasks that wait are pale yellow (`your-turn-bg`).
 - **Calm and dense.** A warm off-white background, white work surfaces, thin borders.
   No shadows except on floating menus. Color carries meaning (state), never decoration.
 - **The screen speaks the situation.** The main button follows the state (the reviewer asks for
@@ -319,21 +322,22 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 ## Thread
 
 - Left to right: the task list, the agents of the open task, the main area.
-- **Task list**: the project filter and the search field, then the groups of the Board, with the same folds, and the
+- **Task list**: one line with the search field, the project filter as a funnel icon (the chosen project is
+  named under it) and the arrow that folds the list, then the groups of the Board, with the same folds, and the
   drawer **For later** at the bottom. J / K move to the next or previous task of the open groups.
   Folded into its rail, the list shows the tasks in progress and the open one.
-  **The more a task needs the user, the more room it takes.** Your turn: a card with an `accent`
-  border, what it waits for, then since when for the open one. Moving: a white card with a thin border,
+  **The more a task needs the user, the more room it takes.** Your turn: a pale
+  yellow card, what it waits for, then since when for the open one. Moving: a white card with a thin border,
   one sentence that says what it obtained last, then its measure: a bar in pieces and its words ("4 of
   7 done"). Waiting: one line, with why it waits in a few words. Finished, snoozed and closed: one grey line; the
   action icons take the place of the time under the pointer or with the keyboard focus. The open task is
-  a card with a black border; closed or snoozed, it stays a line, on a light grey. On the cards, the
+  a card in the colour of its head; closed or snoozed, it stays a line, on a light grey. On the cards, the
   progress is also a ring around the initials of the task, as in the rail. The arrow that folds a group
-  is always in sight. In the rail, the cell of the open task is black, edge to edge. An unknown progress shows no bar. The words come from
+  is always in sight. In the rail, the cell of the open task has that colour too, edge to edge. An unknown progress shows no bar. The words come from
   `honeypot_view::board`: the list, the head of the task and the preview say the same thing.
   An agent that **goes in circles** gives its task the `InCircles` icon in `danger` in place of the dot,
   and a sentence in `danger`; the task stays where it is, because it still works.
-  A question that can wait is one line on the card ("1 to decide"), never amber.
+  A question that can wait is a pill beside the measure ("1 to decide"): the card keeps its colour.
   The titles of the finished and closed groups, here and on the Board, hold a menu **…**: **Close all**
   (finished only) and **Delete all**. It acts on the tasks the filter shows. One question lists them, those
   whose work would be lost first and in `danger`; they go one after the other, and a refusal does not
@@ -344,8 +348,8 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   groups, the whole title, the start of the description, then where it stands. When it waits for
   you, the request comes last instead (commands, question and answers, steps of the plan, error),
   with the same buttons as on the Board: the pointer can go to the card, which stays open under it.
-- **Titles of the groups, in the task list**: 12px and grey with their count, quieter than the tasks,
-  "Your turn" too: the borders of its cards say it.
+- **Titles of the groups, in the task list**: in Funnel Display, with their count in a pill: yellow for
+  "Your turn", blue for the tasks that go on alone, grey for the others.
 - **Marks of the task list**: a dot in the colour of the group before the title of a card, `accent` or
   `running`; the `InCircles` icon in `danger` replaces it. A line has an icon: clock or pause in gray
   (waiting), check in `success` (finished), cross in gray (cancelled), archive in gray (closed). In
@@ -358,8 +362,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   **inbox** (who asks you first, then latest activity). Under the name of an agent: what it does now or
   what it waits for, in the words of the preview, on two lines at most, and for how long at right.
   Only an agent that works has a turning icon; the one that goes in circles has `InCircles` in `danger`.
-  The background of an agent that asks is amber only when nothing goes on in the task without you. The
-  **"+"** of the heading launches an agent in the task, through the launch dialog, also while others
+  An agent that asks is always on pale yellow, with a `honey` square: it waits for you. The **"+"** of the heading launches an agent in the task, through the launch dialog, also while others
   work. It is off when the task is closed or waits for another one, and its tooltip says why.
 - **Widths**: 272 for the task list, 264 for the open task's column, 52 for each once folded. Their right
   edges can be dragged (220 to 640), or moved with the arrow keys; a double-click gives the usual width back. The widths are kept
@@ -372,15 +375,13 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   the black one, and its question opens right under it. A file reads name first, then folder, then
   what changed. Eight lines per list, then "show the others". With several branches, each one folds
   to its name and one line; the branch in conflict, else the first with something to do, is open.
-- **Name of the task**: title (a pencil changes it in place) and project, at the top of the column of the
-  open task.
-- **Head of the task**: the bar under the tabs, on one line. In this order: the state in words, in
-  semibold ("4 of 7 done", "Waits for your answer", "Finished"); the measure in pieces, 260px at most; what is
-  current, or since when it is stopped, on two lines at most; the actions, 36px squares with a tooltip. The
-  pieces: `running` for the done ones, paler for those at work, `border` for the rest; `accent` when the
-  task waits for you, `success` once finished. Steps added since the plan was agreed are dashed, with "+n steps". No plan: no bar
-  and no number. **One dark button at most** on the page: in the head only when no card below asks for
-  something; the buttons of the head are light otherwise.
+- **Head of the task**: one line of 60px over the whole width of the open task, above its column and its
+  tabs, `honey`, `going` or plain. At left, the name, the project and a pencil that changes the name in
+  place. At right, the state in words ("To review", "4 of 7 done"), one small square per step, then the actions.
+  A full square is a step done, a paler one is at work, an outline is to come, a dashed one was added since
+  the plan was agreed. The pointer on a square says which step it is and what it holds. In a
+  small window, the project goes first, then the details of the state, then the words; the squares stay.
+  **One dark button at most** on the page: the buttons of the head are light.
 - **Home of the task**: the state bar over the whole width, then columns that follow the width of
   the page, not of the window:
 
@@ -421,8 +422,9 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   conversation: fixed at the top of the column "Where it stands", or above the conversation when there
   is one column. They take 55 % of the height of the column at most (45 % above the conversation), then
   scroll on their own. With several, a heading counts them: "2 to decide, none of them holds the work".
-  - **Amber, "Your turn"**: nothing goes on without the answer. **White, "To decide"**: the work goes on.
-    With one column, a white question whose words and answers fit takes one line; its explanation and
+  - Every request is on pale yellow with a `honey` border, and what is asked is its title, in Funnel Display.
+    **"Your turn"**: nothing goes on without the answer. **"To decide"**: the work goes on.
+    With one column, a question that can wait and whose words and answers fit takes one line; its explanation and
     its document go on a small muted second line.
   - A question: its first line, the explanation, who asks (a link to that agent), the answers as light
     buttons, since nothing says which one is right, then **Answer something else**, which opens a field
@@ -800,6 +802,7 @@ colors:
   bg: "#0B1620"     # always between quotes
 fonts:
   sans: Georgia     # a font installed on the computer
+  display: Georgia  # the titles
 text_sizes:
   body: 15
 radii:
@@ -832,8 +835,11 @@ The values are those of the light theme; `palette.rs` has the dark ones beside t
 | `border-strong` | `#D6D2C8` | Buttons, inputs, pending steps |
 | `accent` | `#E9A422` | Human gates, "your turn" items (user can pick `#3E7BFA` or `#2F7D4F`) |
 | `accent-soft` | accent + `33` alpha | "Next decision" callout |
+| `your-turn-bg`, `your-turn-border` | `#FEF0C7`, `#F3D98A` | What waits for you: a request, an agent that asks, a task of "Your turn" |
+| `going`, `on-going`, `on-going-muted` | `#2F5FC4`, `#FFFFFF`, `#DCE8FF` | Behind the open task that goes on alone, and the texts on it |
+| `on-accent-muted` | `#3D3A34` | Quiet text on `honey` |
 | `link` / `link-hover` | `#7A4B00` / `#4F3000` | Links, HoneyPot MCP tool lines |
-| `honey`, `honey-deep`, `honey-end` | `#F8B806`, `#F59709`, `#F58207` | Gradient of the logo: welcome page and finished steps of the guide |
+| `honey`, `honey-deep`, `honey-end` | `#F8B806`, `#F59709`, `#F58207` | `honey`: behind the open task that waits for you. The three: gradient of the logo, welcome page and finished steps of the guide |
 | `honey-page`, `honey-cell`, `honey-line`, `honey-edge`, `honey-drop` | `#FEF7E4`, `#FBEBC2`, `#E6D6A8`, `#D9C48F`, `#FFFBF0` | Column of the steps, empty cells, their lines, the drop zone |
 | `honey-logo`, `honey-full`, `honey-ready` | `#FFFDF6`, `#FFE9B0`, `#2F7D4F` | Cells of the welcome page; the same in both themes |
 | `running` | `#3E7BFA` | Running step border/icon; bg `#EEF4FF` |
@@ -847,9 +853,10 @@ The values are those of the light theme; `palette.rs` has the dark ones beside t
 
 The values of HoneyPot's own themes; an imported one may change them.
 
-- **Sans:** IBM Plex Sans 400/500/600/700. Body 14px, line-height 1.5.
-- **Phone page:** Funnel Display 600/700 for titles and the figures of progress, Funnel Sans for the
-  rest. Its files are in `src/mobile-web/src/styles/fonts/`. The desktop app follows with its new design.
+- **Display:** Funnel Display 600/700, for titles (`theme::display()`).
+- **Sans:** Funnel Sans 400/500/600/700, for the rest. Body 14px, line-height 1.5.
+- **Phone page:** the same two fonts, also for the figures of progress. Its files are in
+  `src/mobile-web/src/styles/fonts/`.
 - **Mono:** IBM Plex Mono 400/500. Code-like names (13px), log (12.5px), quotas (12px).
 - Sizes: page title 26px/600 (letter-spacing −0.02em); section title 18/16/15px/600;
   body 14px; secondary 13px; meta 12px; group heading 12px/600 uppercase, letter-spacing 0.06em.

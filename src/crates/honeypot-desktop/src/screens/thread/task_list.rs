@@ -129,7 +129,7 @@ fn reveal(shell: &mut Shell, board: &Board) {
     shell.thread.list_scroll.scroll_to_item(above + 1 + at);
 }
 
-/// The title of a group, quieter than the tasks under it. A click folds the group: the sign for it
+/// The title of a group. A click folds the group: the sign for it
 /// is always there, or its place would look like a hole.
 fn heading(
     group: Group,
@@ -146,6 +146,11 @@ fn heading(
         AppIcon::ChevronRight
     };
     let sign = icon_colored(sign, ICON_SMALL, theme::TEXT_SUBTLE);
+    let (back, ink) = match group {
+        Group::YourTurn => (theme::HONEY, theme::ON_ACCENT),
+        Group::Moving => (theme::RUNNING_BG, theme::RUNNING_TEXT),
+        _ => (theme::SURFACE_MUTED, theme::TEXT_STRONG_MUTED),
+    };
     focusable(
         div()
             .id(name)
@@ -153,13 +158,13 @@ fn heading(
             .flex_none()
             .items_center()
             .gap(px(5.))
-            .h(px(24.))
+            .h(px(30.))
             .mt(px(2.))
             .px(px(4.))
             .rounded(theme::radius_small())
-            .text_size(theme::text_meta())
+            .font_family(theme::display())
+            .text_size(theme::text_lead())
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(c(theme::TEXT_SUBTLE))
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(format!("{title} {count}"))
@@ -182,9 +187,9 @@ fn heading(
             .min_w(px(24.))
             .px(px(7.))
             .rounded_full()
-            .bg(c(theme::SURFACE_MUTED))
+            .bg(c(back))
             .text_size(theme::text_secondary())
-            .text_color(c(theme::TEXT))
+            .text_color(c(ink))
             .child(count.to_string()),
     )
     .children(more)
@@ -194,7 +199,7 @@ fn heading(
 pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) -> Div {
     let board = task_filter::beside(shell);
     reveal(shell, &board);
-    let projects = shell.project_filter(false, cx);
+    let projects = shell.project_filter_icon(cx);
     let shell = &*shell;
     let scene = task_filter::scene(shell);
     let selected = shell.cockpit.selected.clone();
@@ -275,11 +280,11 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                 .flex()
                 .flex_none()
                 .items_center()
-                .justify_between()
-                .gap_2()
-                .px_3()
-                .pt_4()
-                .pb_2()
+                .gap_1()
+                .h(px(60.))
+                .pl_3()
+                .pr_2()
+                .child(task_filter::field(shell, &board, cx).flex_1())
                 .child(projects)
                 .child(
                     square_button(
@@ -304,11 +309,8 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                 .pb_2()
                 .children(machine_filter::button(shell, false, cx))
         }))
-        .child(
-            task_filter::field(shell, &board, cx)
-                .flex_none()
-                .px_3()
-                .pb_2(),
+        .children(
+            (shell.project_chosen(cx)).map(|chosen| div().flex_none().px_3().pb_2().child(chosen)),
         )
         .children(
             prefs::point_pin()

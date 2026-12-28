@@ -164,7 +164,19 @@ impl Shell {
             .child(icon(sign, ICON_SMALL))
             .child(div().min_w_0().truncate().child(label.clone()))
             .child(icon(AppIcon::ChevronDown, ICON_SMALL));
-        let menu = self.project_menu.then(|| {
+        div()
+            .relative()
+            .flex_none()
+            .child(with_tooltip(focusable(button), label))
+            .children(self.project_menu_under(right, cx))
+    }
+
+    fn project_menu_under(
+        &mut self,
+        right: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        self.project_menu.then(|| {
             let place = div().absolute().top(px(46.));
             let place = if right {
                 place.right_0()
@@ -172,12 +184,69 @@ impl Shell {
                 place.left_0()
             };
             deferred(place.child(self.project_menu_view(cx)))
-        });
+        })
+    }
+
+    /// The same as an icon, where there is no room for a name: blue when it hides tasks.
+    /// [`Self::project_chosen`] says which project it is.
+    pub fn project_filter_icon(&mut self, cx: &mut Context<Self>) -> Div {
+        let chosen = self.filter_name();
+        let label = chosen
+            .clone()
+            .map_or(tr("ui.header.all_projects"), Into::into);
+        let open = self.project_menu;
+        let button = square_button(
+            "project-switcher",
+            AppIcon::Filter,
+            vec![label],
+            SquareKind::Ghost,
+        )
+        .aria_expanded(open)
+        .on_click(cx.listener(|this, _, window, cx| {
+            if this.project_menu {
+                this.project_menu = false;
+                cx.notify();
+            } else {
+                this.open_project_menu(window, cx);
+            }
+        }));
+        let button = match chosen {
+            Some(_) => button
+                .bg(c(theme::RUNNING_BG))
+                .text_color(c(theme::RUNNING_TEXT)),
+            None => button,
+        };
         div()
             .relative()
             .flex_none()
-            .child(with_tooltip(focusable(button), label))
-            .children(menu)
+            .child(button)
+            .children(self.project_menu_under(false, cx))
+    }
+
+    /// The project or the group that hides the others, with a cross that takes it off.
+    pub fn project_chosen(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let name = self.filter_name()?;
+        let clear = icon_button(
+            "project-clear",
+            AppIcon::Close,
+            tr("ui.header.all_projects"),
+            IconBtnKind::Ghost,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.set_project(None, window, cx)));
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .pl_3()
+                .pr_1()
+                .rounded(theme::radius_small())
+                .bg(c(theme::RUNNING_BG))
+                .text_size(theme::text_secondary())
+                .text_color(c(theme::RUNNING_TEXT))
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(clear),
+        )
     }
 
     fn project_menu_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {

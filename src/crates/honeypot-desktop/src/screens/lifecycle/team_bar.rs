@@ -30,28 +30,19 @@ pub fn team_bar(
     let shape = |button| if busy { disabled(button) } else { button };
     let paused = id.clone();
     let pause = can_pause.then(|| {
-        let face = square(
-            "pause",
-            AppIcon::Pause,
-            tr("ui.calm.steer.pause"),
-            BtnKind::Secondary,
-        );
+        let face = square("pause", AppIcon::Pause, tr("ui.calm.steer.pause"));
         shape(face.on_click(cx.listener(move |this, _, window, cx| {
             let id = paused.clone();
             let job = move |client: &dyn ServiceClient| client.control(&id, ControlAction::Pause);
             run(this, "pause", window, cx, job, show_error);
         })))
     });
-    let stop = square(
-        "stop-team",
-        AppIcon::Stop,
-        tr("ui.team.head.stop"),
-        BtnKind::Secondary,
-    )
-    .on_click(cx.listener(move |this, _, _, cx| {
-        this.cockpit.life.confirm = Some(Confirm::StopTeam { run: id.clone() });
-        cx.notify();
-    }));
+    let stop = square("stop-team", AppIcon::Stop, tr("ui.team.head.stop")).on_click(cx.listener(
+        move |this, _, _, cx| {
+            this.cockpit.life.confirm = Some(Confirm::StopTeam { run: id.clone() });
+            cx.notify();
+        },
+    ));
     let bar = div().flex().items_center().gap_2();
     Some(bar.children(pause).child(shape(stop)))
 }

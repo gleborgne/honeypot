@@ -91,7 +91,8 @@ pub struct TaskHead {
     /// "3 of 6 done", "Waits for your answer", "Finished".
     pub title: String,
     pub measure: Option<Measure>,
-    /// After the bar: "Screen reader in progress", "4 of 6 done, stopped yesterday at 18:12".
+    /// After the title: "Screen reader in progress", "4 of 6 done, stopped yesterday at 18:12".
+    /// The other plans are in [`Measure::others`].
     pub beside: Option<String>,
     /// "+3 steps": the plan grew. Only for a task at work.
     pub added: Option<String>,
@@ -141,12 +142,7 @@ pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
             };
             state(first_sentence(&words), None)
         }
-        (Some(measure), stands) => {
-            let more = stands.into_iter().chain(measure.others.iter().cloned());
-            let more: Vec<String> = more.collect();
-            let beside = (!more.is_empty()).then(|| more.join(" · "));
-            (measure.words.clone(), beside, measure.added.clone())
-        }
+        (Some(measure), stands) => (measure.words.clone(), stands, measure.added.clone()),
         (None, _) => (tr("ui.status.running"), Some(tr("ui.glance.no_plan")), None),
     };
     TaskHead {

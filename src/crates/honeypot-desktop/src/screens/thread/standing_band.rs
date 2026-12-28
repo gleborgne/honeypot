@@ -1,6 +1,7 @@
 //! In one column, "Where it stands" is a band over the conversation: one line, and unfolded all
 //! that the columns of a wide window show. It scrolls alone, and leaves room for the conversation.
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::home_state::Told;
@@ -60,6 +61,7 @@ fn line(shell: &Shell, told: &Told, open: bool, cx: &mut Context<Shell>) -> Div 
             summary(shell, name).map_or_else(String::new, |text| excerpt(&text))
         }
     });
+    let failed = standing.is_some_and(|standing| standing.passed == Some(false));
     let label = if open {
         "ui.home.band.close"
     } else {
@@ -94,6 +96,8 @@ fn line(shell: &Shell, told: &Told, open: bool, cx: &mut Context<Shell>) -> Div 
         .child(
             div()
                 .flex_none()
+                .font_family(theme::display())
+                .text_size(theme::text_lead())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
@@ -102,6 +106,10 @@ fn line(shell: &Shell, told: &Told, open: bool, cx: &mut Context<Shell>) -> Div 
                 .flex_1()
                 .min_w_0()
                 .truncate()
+                .when(failed, |s| {
+                    s.font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c(theme::DANGER))
+                })
                 .children(text.filter(|_| !open)),
         )
         .children(machine_notice::seen_at(shell).map(|seen| seen.flex_none()))

@@ -133,7 +133,7 @@ pub fn aside_button(
     let action = board.find(task).and_then(aside_action)?;
     let (icon, label) = aside_words(action);
     let button = if square {
-        super::lifecycle::square("aside-task", icon, tr(label), BtnKind::Secondary)
+        super::lifecycle::square("aside-task", icon, tr(label))
     } else {
         icon_button("aside-task", icon, tr(label), IconBtnKind::Ghost)
     };

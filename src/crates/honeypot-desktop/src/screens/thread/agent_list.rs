@@ -18,12 +18,13 @@ use honeypot_view::thread::{self as model, AgentGroup, AgentRow, AgentState, Pla
 const LIST_SIDE: f32 = 8.;
 /// In a row, so that its sign is under the title of the column. The row has a border too.
 const ROW_SIDE: f32 = drawers::SIDE - LIST_SIDE - 1.;
+/// The square of a sign.
+const SIGN: f32 = 28.;
 
 /// The body of the "Agents" section.
 pub(super) fn agents(
     shell: &Shell,
     groups: &[AgentGroup],
-    held: bool,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let st = &shell.thread;
@@ -43,7 +44,7 @@ pub(super) fn agents(
     }
     if inbox {
         for row in model::agent_inbox(groups) {
-            list = list.child(agent_item(shell, &row, true, held, cx));
+            list = list.child(agent_item(shell, &row, true, cx));
         }
     } else {
         // Nothing in a worktree: a heading over the only group says nothing.
@@ -55,13 +56,7 @@ pub(super) fn agents(
             }
             if open {
                 for row in &group.rows {
-                    list = list.child(agent_item(
-                        shell,
-                        row,
-                        group.place == Place::Finished,
-                        held,
-                        cx,
-                    ));
+                    list = list.child(agent_item(shell, row, group.place == Place::Finished, cx));
                 }
             }
         }
@@ -156,20 +151,47 @@ pub(super) fn state_icon(row: &AgentRow, still: bool, held: bool) -> AnyElement 
     }
 }
 
-/// `place`: say in which worktree it works. `held`: nothing goes on in the task without the human;
-/// only then is the agent that asks amber.
+/// The sign of an agent that asks or that works stands in a square: the eye finds them first.
+fn sign_square(row: &AgentRow, still: bool) -> Div {
+    let place = div().flex().flex_none().items_center().justify_center();
+    let square = |back: theme::Color| place_square().bg(c(back));
+    match row.state {
+        _ if row.circles => square(theme::DANGER_BG).child(state_icon(row, still, true)),
+        AgentState::Asks => {
+            square(theme::HONEY).child(icon_colored(AppIcon::Asking, ICON, theme::ON_ACCENT))
+        }
+        AgentState::Working if !still => {
+            square(theme::RUNNING_BG).child(state_icon(row, still, true))
+        }
+        AgentState::Asleep => square(theme::SURFACE_MUTED).child(state_icon(row, still, true)),
+        _ => place
+            .w(px(SIGN))
+            .mt(px(3.5))
+            .child(state_icon(row, still, true)),
+    }
+}
+
+fn place_square() -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(SIGN))
+        .rounded(theme::radius_small())
+}
+
+/// `place`: say in which worktree it works.
 fn agent_item(
     shell: &Shell,
     row: &AgentRow,
     place: bool,
-    held: bool,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let selected = *shell.thread.tabs().active() == Tab::Agent(row.agent.clone());
     let asks = row.state == AgentState::Asks;
     let cut = cut_notice::open_cut(shell);
-    let amber = asks && held;
-    let sign = state_icon(row, cut.is_some(), held);
+    let sign = sign_square(row, cut.is_some());
     let agent = row.agent.clone();
     let worktree = row.worktree.clone().filter(|_| place);
     // The mailbox shows the last words of an agent; the tree, what it does.
@@ -204,7 +226,7 @@ fn agent_item(
                 false => open_tab(this, Tab::Agent(agent.clone()), cx),
             })),
     )
-    .child(div().flex_none().mt(px(3.5)).child(sign))
+    .child(sign)
     .child(
         div()
             .flex()
@@ -240,7 +262,7 @@ fn agent_item(
                     .text_color(c(match row.state {
                         AgentState::Failed => theme::DANGER,
                         // Over amber, the subtle grey is hard to read.
-                        AgentState::Asks if held => theme::TEXT_STRONG_MUTED,
+                        AgentState::Asks => theme::TEXT_STRONG_MUTED,
                         _ => theme::TEXT_SUBTLE,
                     }))
                     .child(line)
@@ -250,14 +272,14 @@ fn agent_item(
     if reviewer {
         item = with_tooltip(item, tr("ui.agent_review.agent.open"));
     }
-    if amber {
+    if asks {
         item = item.bg(c(theme::YOUR_TURN_BG));
     } else if !selected {
         item = item.hover(|s| s.bg(c(theme::SURFACE_MUTED)));
     }
     if selected {
         item = item.border_color(c(theme::TEXT));
-        if !amber {
+        if !asks {
             item = item.bg(c(theme::SURFACE));
         }
     }

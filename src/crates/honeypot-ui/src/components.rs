@@ -47,6 +47,8 @@ pub enum SquareKind {
     Ghost,
     /// Red: a press stops what is going on.
     Danger,
+    /// In the head of a task, over yellow, blue or white: a veil, and the colour of the text there.
+    Head,
 }
 
 /// A 40 px icon button: the actions of the header, of the cards and of the rows. The first of
@@ -76,6 +78,7 @@ pub fn square_button(
             .hover(|s| s.bg(c(theme::PRIMARY_HOVER))),
         SquareKind::Outline => base
             .bg(c(theme::SURFACE))
+            .text_color(c(theme::TEXT))
             .border_1()
             .border_color(c(theme::BORDER_STRONG))
             .hover(|s| s.bg(c(theme::SURFACE_MUTED))),
@@ -83,6 +86,7 @@ pub fn square_button(
             .text_color(c(theme::TEXT_SUBTLE))
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT))),
         SquareKind::Danger => base.bg(c(theme::DANGER_BG)).text_color(c(theme::DANGER)),
+        SquareKind::Head => base.bg(theme::veil(0.09)).hover(|s| s.bg(theme::veil(0.2))),
     };
     with_tooltip_lines(focusable(base), lines)
 }
@@ -393,6 +397,7 @@ pub fn card() -> Div {
 
 pub fn page_title(text: impl Into<SharedString>) -> Div {
     div()
+        .font_family(theme::display())
         .text_size(theme::text_page_title())
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(c(theme::TEXT))
@@ -496,6 +501,7 @@ pub fn dialog_title(title: impl Into<SharedString>, close: Stateful<Div>) -> Div
             div()
                 .flex_1()
                 .min_w_0()
+                .font_family(theme::display())
                 .text_size(theme::text_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title.into()),

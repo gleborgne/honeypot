@@ -1,112 +1,228 @@
-//! The bar under the tabs: where the task stands, in words and in pieces, then what the human can
-//! do on the run.
+//! The head of the open task, over its tabs and its column: its name at left; where it stands, its
+//! steps and what the human can do on the run at right. Yellow when the task waits for the human,
+//! blue when it goes on without them.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::open_tab;
-use super::page_parts::PAGE_SIDE;
+use super::step_squares::{self, step_squares};
 use super::team_page::{self, Fills};
 use crate::app::{Route, Shell};
-use crate::screens::board::measure;
 use crate::screens::lifecycle::{self, BarLook};
-use crate::screens::{agent_review, close_task, cut_notice, delete_task, task_filter};
+use crate::screens::{
+    agent_review, close_task, cut_notice, delete_task, machine_notice, prepare, task_filter,
+};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
-use honeypot_ui::theme::{self, c};
+use honeypot_ui::theme::{self, Color, c};
 use honeypot_view::agent_review::ReviewPane;
-use honeypot_view::board::{Row, is_held_by_you, linked_text, task_head};
+use honeypot_view::board::{
+    HeadTone, Row, TaskHead, head_tone, is_held_by_you, linked_text, task_head,
+};
 use honeypot_view::tabs::Tab;
 use honeypot_view::team;
 
-/// Room for the words and the pieces. With less, the buttons go on a line of their own.
-const STANDS_MIN: f32 = 300.;
-/// The widest the pieces get.
-const BAR: f32 = 260.;
+const HEIGHT: f32 = 60.;
+/// The least the name of the task keeps.
+const NAME_MIN: f32 = 140.;
+/// The field that changes it.
+const NAME_FIELD: f32 = 420.;
+/// About the width of a letter of the words, to keep them whole.
+const LETTER: f32 = 8.;
+/// Under this width, the project is not shown.
+const WITH_PROJECT: f32 = 1150.;
+/// Under this width, a tooltip says what is beside the count.
+const WITH_BESIDE: f32 = 1250.;
+/// Under this width, "Ask for a review" is an icon.
+const WITH_REVIEW: f32 = 1000.;
+/// Under this width, the squares alone say where the task stands.
+const WITH_WORDS: f32 = 700.;
+/// Under this width, the other plans are not shown.
+const WITH_OTHERS: f32 = 1250.;
 
-pub(super) fn head_bar(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
-    let mut head = task_head(row, &task_filter::scene(shell));
+/// `room`: the width of the head.
+pub(super) fn head_bar(shell: &Shell, row: &Row, room: f32, cx: &mut Context<Shell>) -> Div {
+    let started = row.task.latest_execution.is_some();
+    let closed = row.task.closed_at.is_some();
     let fills = team_page::fills(shell, row);
+    let cut = shell.store.cut_for(&row.task.id).is_some();
+    let tone = tone(shell, row);
+    let (back, text, muted) = match tone {
+        HeadTone::Yours => (theme::HONEY, theme::ON_ACCENT, theme::ON_ACCENT_MUTED),
+        HeadTone::Going => (theme::GOING, theme::ON_GOING, theme::ON_GOING_MUTED),
+        HeadTone::Quiet => (theme::SURFACE, theme::TEXT, theme::TEXT_SUBTLE),
+    };
+    let mut bar = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(18.))
+        .w_full()
+        .h(px(HEIGHT))
+        .px_4()
+        .bg(c(back))
+        .text_color(c(text))
+        .when(tone == HeadTone::Quiet, |s| {
+            s.border_b_1().border_color(c(theme::BORDER))
+        })
+        .child(name(shell, row, room, muted, cx));
+    // Never started, its page says what is missing.
+    if started || closed {
+        let head = told(shell, row);
+        bar = bar.child(standing(row, &head, room, tone, muted, cut));
+        bar = bar.children(actions(shell, row, fills, room, cx).map(|bar| bar.flex_none()));
+    }
+    bar
+}
+
+/// The colour of the open task, in its head and in the list.
+pub(super) fn tone(shell: &Shell, row: &Row) -> HeadTone {
+    let id = &row.task.id;
+    // Nobody knows whether it still waits, or still goes on.
+    match shell.store.cut_for(id).is_some() || shell.store.silent_place(id).is_some() {
+        true => HeadTone::Quiet,
+        false => head_tone(row),
+    }
+}
+
+fn told(shell: &Shell, row: &Row) -> TaskHead {
+    let mut head = task_head(row, &task_filter::scene(shell));
     if let Some(told) = team_page::head(shell, row) {
         head.title = told.title;
         head.beside = told.beside;
         (head.measure, head.added) = (None, None);
     }
-    let project = Some(linked_text(&row.task)).filter(|project| !project.is_empty());
-    let project = project.map(|project| {
-        div()
-            .truncate()
-            .text_size(theme::text_meta())
-            .text_color(c(theme::TEXT_SUBTLE))
-            .child(project)
-    });
-    let title = div()
-        .flex()
-        .flex_col()
-        .flex_shrink_0()
-        .max_w_full()
-        .children(project)
-        .child(
+    head
+}
+
+/// The name of the task, which the pencil changes in place, then its project and its machine.
+fn name(shell: &Shell, row: &Row, room: f32, muted: Color, cx: &mut Context<Shell>) -> Div {
+    let line = div().flex().items_center().gap(px(10.)).min_w(px(NAME_MIN));
+    if let Some(input) = prepare::name_input(shell, &row.task, cx) {
+        return line
+            .w(px(NAME_FIELD))
+            .child(input.text_color(c(theme::TEXT)));
+    }
+    let title: SharedString = prepare::name(shell, &row.task, cx).into();
+    let shown = div()
+        .id("task-name")
+        .min_w_0()
+        .truncate()
+        .font_family(theme::display())
+        .text_size(theme::text_headline())
+        .font_weight(FontWeight::BOLD)
+        .child(title.clone());
+    let project = Some(linked_text(&row.task))
+        .filter(|project| !project.is_empty() && room >= WITH_PROJECT)
+        .map(|project| {
             div()
-                .text_size(theme::text_heading())
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(head.title),
-        );
-    // The pieces get narrower before the words are cut.
-    let cut = shell.store.cut_for(&row.task.id).is_some();
-    let bar = head.measure.as_ref().map(|measure| {
-        let mut bar = measure::bar(measure, cut).min_w(px(60.)).max_w(px(BAR));
-        bar.style().flex_basis = Some(px(BAR).into());
-        bar
+                .flex_none()
+                .max_w(px(200.))
+                .truncate()
+                .text_size(theme::text_secondary())
+                .text_color(c(muted))
+                .child(project)
+        });
+    let line = line
+        .child(with_tooltip(shown, title))
+        .children(project)
+        .children(machine_notice::badge(&shell.store, &row.task.id));
+    // Never started, its own page has the name.
+    if row.task.latest_execution.is_none() || row.task.closed_at.is_some() {
+        return line;
+    }
+    let task = row.task.clone();
+    line.child(
+        square_button(
+            "rename-task",
+            AppIcon::Edit,
+            vec![tr("ui.thread.rename")],
+            SquareKind::Head,
+        )
+        .size(px(32.))
+        .bg(gpui_kit::transparent_black())
+        .on_click(
+            cx.listener(move |this, _, window, cx| prepare::start_naming(this, &task, window, cx)),
+        ),
+    )
+}
+
+/// Where the task stands, in words then in squares, against the buttons.
+fn standing(
+    row: &Row,
+    head: &TaskHead,
+    room: f32,
+    tone: HeadTone,
+    muted: Color,
+    faded: bool,
+) -> Div {
+    let whole: Vec<String> = std::iter::once(head.title.clone())
+        .chain(head.beside.clone())
+        .chain(head.added.clone())
+        .collect();
+    let others = head.measure.as_ref().map(|measure| &measure.others);
+    let others = others.filter(|others| !others.is_empty() && room >= WITH_OTHERS);
+    let others = others.map(|others| {
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .items_end()
+            .text_size(theme::text_meta())
+            .text_color(c(muted))
+            .children(others.iter().take(2).cloned())
     });
-    let words = head.beside.map(|text| {
+    // On a colour, red words would not be read: the sign says it.
+    let alert = head.alert.then(|| match tone {
+        HeadTone::Quiet => icon_colored(AppIcon::Failure, ICON, theme::DANGER),
+        _ => icon(AppIcon::Failure, ICON),
+    });
+    let beside = head.beside.clone().filter(|_| room >= WITH_BESIDE);
+    let beside = beside.map(|text| {
         div()
             .min_w_0()
-            .line_clamp(2)
-            .text_ellipsis()
-            .text_size(theme::text_body())
-            .when(head.alert, |s| s.text_color(c(theme::DANGER)))
+            .truncate()
+            .when(head.alert && tone == HeadTone::Quiet, |s| {
+                s.text_color(c(theme::DANGER))
+            })
             .child(text)
     });
-    let added = head.added.map(|text| {
-        div()
-            .flex_none()
-            .text_size(theme::text_secondary())
-            .text_color(c(theme::TEXT_SUBTLE))
-            .child(text)
-    });
-    let stands = div()
+    let added = head.added.clone().filter(|_| room >= WITH_BESIDE);
+    let added = added.map(|text| div().flex_none().text_color(c(muted)).child(text));
+    let words = div()
+        .id("task-standing")
         .flex()
-        .flex_1()
-        .min_w(px(STANDS_MIN))
+        .min_w_0()
         .items_center()
-        .gap(px(18.))
-        .child(title)
-        .children(bar)
+        .gap_2()
         .child(
             div()
-                .flex()
-                .flex_1()
-                .min_w(px(170.))
-                .items_center()
-                .gap_3()
-                .children(words)
-                .children(added),
-        );
+                .flex_none()
+                .font_weight(FontWeight::BOLD)
+                .child(head.title.clone()),
+        )
+        .children(alert)
+        .children(beside)
+        .children(added);
+    let words = (room >= WITH_WORDS).then(|| with_tooltip(words, whole.join(", ").into()));
+    // The name gives way before the count and the squares do.
+    let least = match &words {
+        Some(_) => head.title.chars().count() as f32 * LETTER,
+        None => 0.,
+    };
+    let of_squares = (head.measure.as_ref()).map_or(0., step_squares::width);
+    let squares = (head.measure.as_ref()).map(|measure| step_squares(row, measure, tone, faded));
     div()
         .flex()
-        .flex_wrap()
+        .flex_1()
+        .min_w(px(least + of_squares + 28.))
         .items_center()
-        .gap_x(px(18.))
-        .gap_y_2()
-        .flex_none()
-        .min_h(px(64.))
-        .px(px(PAGE_SIDE))
-        .py(px(10.))
-        .border_b_1()
-        .border_color(c(theme::BORDER))
-        .child(stands)
-        .children(actions(shell, row, fills, cx))
+        .justify_end()
+        .gap(px(14.))
+        .children(others)
+        .children(words)
+        .children(squares)
 }
 
 /// The dark button is not here: something on the page asks first.
@@ -124,23 +240,23 @@ fn asks_elsewhere(shell: &Shell, row: &Row) -> bool {
 }
 
 /// What the human can do on the run, then "the technical details".
-fn actions(shell: &Shell, row: &Row, fills: Option<Fills>, cx: &mut Context<Shell>) -> Option<Div> {
+fn actions(
+    shell: &Shell,
+    row: &Row,
+    fills: Option<Fills>,
+    room: f32,
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
     let mut bar = div().flex().flex_none().items_center().gap_2();
-    // In a narrow page, the buttons with words are more than one line.
-    bar = bar.flex_wrap().flex_shrink_1().min_w_0();
     if row.task.closed_at.is_some() {
         let (project, task) = (close_task::project_of(&row.task), row.task.id.clone());
         return Some(
             bar.child(
-                lifecycle::square(
-                    "reopen-task",
-                    AppIcon::Reopen,
-                    tr("ui.icons.reopen"),
-                    BtnKind::Secondary,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    close_task::reopen(this, project.clone(), task.clone(), window, cx);
-                })),
+                lifecycle::square("reopen-task", AppIcon::Reopen, tr("ui.icons.reopen")).on_click(
+                    cx.listener(move |this, _, window, cx| {
+                        close_task::reopen(this, project.clone(), task.clone(), window, cx);
+                    }),
+                ),
             )
             .child(delete_task::delete_square(
                 &row.task.id,
@@ -151,7 +267,12 @@ fn actions(shell: &Shell, row: &Row, fills: Option<Fills>, cx: &mut Context<Shel
     }
     let card = shell.store.task(&row.task.id)?;
     if let Some(exec) = &shell.cockpit.exec {
-        bar = bar.children(agent_review::head_buttons(shell, &row.task, cx));
+        bar = bar.children(agent_review::head_buttons(
+            shell,
+            &row.task,
+            room < WITH_REVIEW,
+            cx,
+        ));
         let look = BarLook::Head {
             leads: team::what_leads(
                 asks_elsewhere(shell, row),
@@ -174,7 +295,6 @@ fn actions(shell: &Shell, row: &Row, fills: Option<Fills>, cx: &mut Context<Shel
                 "open-details",
                 AppIcon::PanelDetails,
                 tr("ui.thread.details"),
-                BtnKind::Secondary,
             )
             .on_click(cx.listener(|this, _, window, cx| this.go(Route::Cockpit, window, cx))),
         ),
@@ -184,12 +304,7 @@ fn actions(shell: &Shell, row: &Row, fills: Option<Fills>, cx: &mut Context<Shel
 /// The plan a team is offered for, next to the offer.
 fn open_plan(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
     let plan = Tab::Document(shell.thread.team().proposal.as_ref()?.document.clone());
-    let open = lifecycle::square(
-        "open-plan",
-        AppIcon::FileRead,
-        tr("ui.team.head.open_plan"),
-        BtnKind::Secondary,
-    )
-    .on_click(cx.listener(move |this, _, _, cx| open_tab(this, plan.clone(), cx)));
+    let open = lifecycle::square("open-plan", AppIcon::FileRead, tr("ui.team.head.open_plan"))
+        .on_click(cx.listener(move |this, _, _, cx| open_tab(this, plan.clone(), cx)));
     Some(div().flex().child(open))
 }

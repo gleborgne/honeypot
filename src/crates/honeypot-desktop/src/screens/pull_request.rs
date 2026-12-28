@@ -135,13 +135,8 @@ fn send(shell: &mut Shell, asked: Question, window: &mut Window, cx: &mut Contex
 /// The button of the head of the task.
 pub fn copy_square(task: &TaskId, cx: &mut Context<Shell>) -> Stateful<Div> {
     let task = task.clone();
-    lifecycle::square(
-        "copy-pull-request",
-        AppIcon::CopyAsText,
-        tr("ui.pr.title"),
-        BtnKind::Secondary,
-    )
-    .on_click(cx.listener(move |this, _, window, cx| open(this, &task, window, cx)))
+    lifecycle::square("copy-pull-request", AppIcon::CopyAsText, tr("ui.pr.title"))
+        .on_click(cx.listener(move |this, _, window, cx| open(this, &task, window, cx)))
 }
 
 /// The same beside the answers of a review.

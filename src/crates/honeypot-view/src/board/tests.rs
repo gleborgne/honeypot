@@ -5,6 +5,7 @@ pub(crate) mod sample;
 mod sentences;
 mod signs;
 mod snoozed;
+mod squares;
 mod told;
 mod visits;
 mod watch;

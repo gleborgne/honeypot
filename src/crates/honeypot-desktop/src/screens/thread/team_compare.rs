@@ -15,7 +15,6 @@ use super::team_page::{buttons, frame, small};
 use super::team_state::{self, Key, close_compare, red_line};
 use crate::app::Shell;
 use crate::dictation;
-use crate::screens::lifecycle;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layout::{hold_page_scroll, viewport_height};
@@ -67,11 +66,11 @@ pub(super) fn view(
 
 /// The way back, then which file it is.
 fn top(told: Option<&Comparison>, cx: &mut Context<Shell>) -> Div {
-    let back = lifecycle::square(
+    let back = square_button(
         "team-compare-back",
         AppIcon::Back,
-        tr("ui.team.compare.back"),
-        BtnKind::Secondary,
+        vec![tr("ui.team.compare.back")],
+        SquareKind::Outline,
     )
     .on_click(cx.listener(|this, _, window, cx| close_compare(this, window, cx)));
     let words = told.map(|told| {

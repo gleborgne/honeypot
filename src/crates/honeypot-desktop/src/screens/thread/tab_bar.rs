@@ -16,13 +16,7 @@ use honeypot_view::thread::{self as model, AgentState};
 
 const HEIGHT: f32 = 45.;
 
-pub(super) fn tab_bar(
-    shell: &Shell,
-    row: &Row,
-    pane: usize,
-    named: bool,
-    cx: &mut Context<Shell>,
-) -> Div {
+pub(super) fn tab_bar(shell: &Shell, row: &Row, pane: usize, cx: &mut Context<Shell>) -> Div {
     let tabs = shell.thread.tabs();
     let shown = &tabs.panes()[pane];
     let active = shown.active();
@@ -39,7 +33,7 @@ pub(super) fn tab_bar(
         .w_full()
         .bg(c(theme::BG));
     if pane == 0 {
-        bar = bar.child(home_tab(row, named, *active == Tab::Home, mark, cx));
+        bar = bar.child(home_tab(*active == Tab::Home, mark, cx));
         if !shown.tabs.is_empty() {
             bar = bar.child(div().flex_none().w(px(2.)).h_full().bg(c(theme::PANE_LINE)));
         }
@@ -125,27 +119,14 @@ fn cell(id: SharedString, on: bool, mark: theme::Color) -> Stateful<Div> {
     }
 }
 
-fn home_tab(
-    row: &Row,
-    named: bool,
-    on: bool,
-    mark: theme::Color,
-    cx: &mut Context<Shell>,
-) -> Stateful<Div> {
+fn home_tab(on: bool, mark: theme::Color, cx: &mut Context<Shell>) -> Stateful<Div> {
     let tip = tr("ui.thread.tabs.home");
-    let tab = cell("tab-home".into(), on, mark)
+    cell("tab-home".into(), on, mark)
         .aria_label(tip.clone())
         .px(px(15.))
         .child(icon(AppIcon::Home, 18.))
-        .children(named.then(|| {
-            div()
-                .max_w(px(200.))
-                .truncate()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(row.task.title.clone())
-        }))
-        .on_click(shows(&Tab::Home, cx));
-    with_tooltip(tab, tip)
+        .child(div().font_weight(FontWeight::MEDIUM).child(tip))
+        .on_click(shows(&Tab::Home, cx))
 }
 
 /// The icon, the name and the state of what a tab shows.

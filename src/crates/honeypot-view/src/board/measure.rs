@@ -127,7 +127,7 @@ pub fn measure(row: &Row) -> Option<Measure> {
 }
 
 /// How many fixes the reviewer asks for, in the review that waits for the human.
-fn fixes_asked(row: &Row) -> usize {
+pub(super) fn fixes_asked(row: &Row) -> usize {
     match row.decision.as_ref().map(|decision| &decision.body) {
         Some(DecisionBody::DiffReview {
             verdict: Some(verdict),

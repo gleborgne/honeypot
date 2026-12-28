@@ -7,7 +7,6 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::head_bar::head_bar;
 use super::home_state::{self, Told};
 use super::home_status::{self, Place};
 use super::page_parts::{PAGE_SIDE, SIDE, column, older};
@@ -25,7 +24,7 @@ use crate::screens::{
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::Row;
+use honeypot_view::board::{Row, is_held_by_you};
 use honeypot_view::tabs::Tab;
 use honeypot_view::team;
 use honeypot_view::thread::{HomeLayout, Line, has_room_for_lines, home_layout};
@@ -78,7 +77,7 @@ pub(super) fn render(
     if let Some(pane) = pane {
         // Its own page from the first draw, for the place it is scrolled to.
         shell.thread.page_mut(&Tab::Home);
-        return page(shell, row, cx)
+        return page(shell, cx)
             .children(waiting(shell, cards, PAGE_SIDE, MOST_OF_PAGE))
             .child(review_page::page(shell, &row.task, &told, &pane, width, cx))
             .into_any_element();
@@ -135,7 +134,14 @@ pub(super) fn render(
             let (left, right) = (page.request_scroll.clone(), page.side_scroll.clone());
             let far = page.details_scroll.clone();
             let asked = home_request::request(shell, row, window, cx);
-            let waiting = waiting(shell, cards, COLUMN_SIDE, MOST_OF_COLUMN);
+            let held = is_held_by_you(row);
+            let place = if held { PAGE_SIDE } else { COLUMN_SIDE };
+            let waiting = waiting(shell, cards, place, MOST_OF_COLUMN);
+            let (over_talk, beside) = if held {
+                (waiting, None)
+            } else {
+                (None, waiting)
+            };
             let side = self::status(shell, row, &told, &right, cx);
             let talk = talk_column(shell, row, &mut told, window, cx);
             columns = columns
@@ -144,11 +150,20 @@ pub(super) fn render(
                         .border_r_1()
                         .child(scrolled("home-request", &left).child(padded(asked).pt(px(20.)))),
                 )
-                .child(talk)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .children(over_talk)
+                        .child(talk),
+                )
                 .child(
                     side_column(status)
                         .border_l_1()
-                        .children(waiting)
+                        .children(beside)
                         .child(side),
                 );
             if let HomeLayout::Four { details, .. } = layout {
@@ -162,17 +177,16 @@ pub(super) fn render(
             }
         }
     }
-    page(shell, row, cx).child(columns).into_any_element()
+    page(shell, cx).child(columns).into_any_element()
 }
 
 /// What is above the columns, whatever they are.
-fn page(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
+fn page(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     div()
         .flex()
         .flex_col()
         .size_full()
         .children(lifecycle::error_line(shell, cx))
-        .child(head_bar(shell, row, cx))
 }
 
 /// A column beside the conversation.

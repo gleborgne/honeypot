@@ -156,6 +156,7 @@ pub(in crate::screens::review) fn waiting(
 
 pub(super) fn title_text(text: &str) -> Div {
     div()
+        .font_family(theme::display())
         .text_size(theme::text_title())
         .line_height(relative(1.35))
         .font_weight(FontWeight::SEMIBOLD)

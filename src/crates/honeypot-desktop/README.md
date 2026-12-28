@@ -96,8 +96,8 @@ with the main workspace (`src/`).
   - `tests/service.rs`: the client against the real service, with the fake harness.
 - `honeypot-ui`: the visual toolbox. `components`: shared widgets. `theme`: colors and spacing
   (DESIGN.md token names). `i18n`: `tr`/`trf`/`trn`; the `ui.*` keys live in
-  `honeypot-i18n/locales/{en,fr}.yml`. `fonts` + `assets/fonts/`: IBM Plex Sans and Mono, embedded
-  (SIL OFL, see `OFL.txt`).
+  `honeypot-i18n/locales/{en,fr}.yml`. `fonts` + `assets/fonts/`: Funnel Display and Sans, IBM Plex Sans and Mono, embedded
+  (SIL OFL, see `OFL.txt` and `OFL-Funnel.txt`).
 - `honeypot-desktop`: the app.
   - `store`: what the shell reads (projects, tasks, the board, pending decisions) and the error and
     connection banners.

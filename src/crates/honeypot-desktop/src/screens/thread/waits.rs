@@ -10,6 +10,7 @@ use crate::screens::account_choice;
 use crate::screens::decisions::alerts_card;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::theme;
 use honeypot_view::board::Row;
 use honeypot_view::thread::{DocumentAsks, Wait, WaitingCard, Waits};
 
@@ -34,7 +35,13 @@ pub(super) fn cards(
                 .flex_wrap()
                 .items_baseline()
                 .gap_x_2()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(
+                    div()
+                        .font_family(theme::display())
+                        .text_size(theme::text_heading())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
                 .children(waits.note.map(muted))
                 .into_any_element(),
         );

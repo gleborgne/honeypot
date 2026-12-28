@@ -70,6 +70,7 @@ pub(super) fn row(
             div()
                 .min_w_0()
                 .mr_1()
+                .font_family(theme::display())
                 .text_size(theme::text_page_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),

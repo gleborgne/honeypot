@@ -78,6 +78,7 @@ pub(super) fn heading(
             .id("chat-title")
             .min_w_0()
             .flex_1()
+            .font_family(theme::display())
             .text_size(theme::text_headline())
             .line_height(relative(1.4))
             .font_weight(FontWeight::SEMIBOLD)

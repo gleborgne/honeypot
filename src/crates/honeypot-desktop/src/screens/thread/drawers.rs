@@ -1,20 +1,19 @@
-//! The column of the open task: its name, then sections stacked like drawers. One is open at a
+//! The column of the open task: sections stacked like drawers. One is open at a
 //! time and takes all the height. Folded, the column leaves one icon per section.
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::{agent_list, files_drawer, git_actions, git_drawer, reload};
 use crate::app::Shell;
 use crate::prefs;
-use crate::screens::board::mono_label;
 use crate::screens::launch::LaunchDialog;
-use crate::screens::machine_notice;
 use crate::screens::points::note_at;
-use crate::screens::{prepare, task_filter};
+use crate::screens::task_filter;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{Row, agent_words, is_held_by_you};
+use honeypot_view::board::{Row, agent_words};
 use honeypot_view::branches;
 use honeypot_view::points;
 use honeypot_view::row_actions::{LaunchBlocker, launch_blocker};
@@ -89,8 +88,7 @@ pub(super) fn agent_groups(shell: &Shell, row: &Row) -> Vec<AgentGroup> {
     groups
 }
 
-/// `held`: nothing goes on in the task without the human.
-fn agents_note(groups: &[AgentGroup], held: bool) -> Option<Note> {
+fn agents_note(groups: &[AgentGroup]) -> Option<Note> {
     let count = |states: &[AgentState]| {
         groups
             .iter()
@@ -103,7 +101,7 @@ fn agents_note(groups: &[AgentGroup], held: bool) -> Option<Note> {
     if asking > 0 {
         Some(Note {
             text: trn("ui.thread.agents.asking", asking),
-            alert: held,
+            alert: true,
         })
     } else if working > 0 {
         Some(Note {
@@ -131,38 +129,6 @@ fn points_note(row: &Row) -> Option<Note> {
     })
 }
 
-/// The name of the task; the pencil changes it in place.
-fn title(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
-    let line = div().flex().items_start().gap_1().min_w_0();
-    if let Some(input) = prepare::name_input(shell, &row.task, cx) {
-        return line.child(input);
-    }
-    let name = div()
-        .flex_1()
-        .min_w_0()
-        .text_size(theme::text_lead())
-        .font_weight(FontWeight::SEMIBOLD)
-        .line_clamp(2)
-        .text_ellipsis()
-        .child(prepare::name(shell, &row.task, cx));
-    // Never started, its own page has the name.
-    if row.task.latest_execution.is_none() || row.task.closed_at.is_some() {
-        return line.child(name);
-    }
-    let task = row.task.clone();
-    line.child(name).child(
-        icon_button(
-            "rename-task",
-            AppIcon::Edit,
-            tr("ui.thread.rename"),
-            IconBtnKind::Ghost,
-        )
-        .on_click(
-            cx.listener(move |this, _, window, cx| prepare::start_naming(this, &task, window, cx)),
-        ),
-    )
-}
-
 /// `points`: what the section of the points shows, when it is open.
 pub(super) fn column(
     shell: &Shell,
@@ -171,47 +137,7 @@ pub(super) fn column(
     mut points: Option<AnyElement>,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let head = div()
-        .flex()
-        .flex_none()
-        .items_start()
-        .gap_2()
-        .pl(px(SIDE))
-        .pr(px(8.))
-        .pt(px(14.))
-        .pb_3()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(title(shell, row, cx))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .min_w_0()
-                        .child(mono_label(honeypot_view::board::linked_text(&row.task)))
-                        .children(machine_notice::badge(&shell.store, &row.task.id)),
-                ),
-        )
-        .child(
-            square_button(
-                "column-fold",
-                AppIcon::PanelFold,
-                vec![tr("ui.thread.column.fold")],
-                SquareKind::Ghost,
-            )
-            .on_click(cx.listener(|_, _, _, cx| {
-                prefs::set_column_folded(true);
-                cx.notify();
-            })),
-        );
     let groups = agent_groups(shell, row);
-    let held = is_held_by_you(row);
     let mut column = div()
         .flex()
         .flex_col()
@@ -220,14 +146,13 @@ pub(super) fn column(
         .h_full()
         .bg(c(theme::SURFACE_SOFT))
         .border_r_1()
-        .border_color(c(theme::BORDER))
-        .child(head);
+        .border_color(c(theme::BORDER));
     for (ix, drawer) in Drawer::ALL.into_iter().enumerate() {
         let open = prefs::drawer_open(ix);
         let (note, body, tools) = match drawer {
             Drawer::Agents => (
-                agents_note(&groups, held),
-                open.then(|| agent_list::agents(shell, &groups, held, cx).into_any_element()),
+                agents_note(&groups),
+                open.then(|| agent_list::agents(shell, &groups, cx).into_any_element()),
                 open.then(|| {
                     div()
                         .flex()
@@ -257,8 +182,7 @@ pub(super) fn column(
             .flex()
             .flex_col()
             .min_h_0()
-            .border_t_1()
-            .border_color(c(theme::BORDER))
+            .when(ix > 0, |s| s.border_t_1().border_color(c(theme::BORDER)))
             .child(
                 div()
                     .flex()
@@ -267,7 +191,8 @@ pub(super) fn column(
                     .h(px(44.))
                     .pr(px(8.))
                     .child(heading(ix, drawer, note, open, cx))
-                    .children(tools),
+                    .children(tools)
+                    .children((ix == 0).then(|| fold_button(cx))),
             )
             .children(body);
         column = column.child(if open {
@@ -277,6 +202,20 @@ pub(super) fn column(
         });
     }
     column
+}
+
+fn fold_button(cx: &mut Context<Shell>) -> Stateful<Div> {
+    square_button(
+        "column-fold",
+        AppIcon::PanelFold,
+        vec![tr("ui.thread.column.fold")],
+        SquareKind::Ghost,
+    )
+    .size(px(36.))
+    .on_click(cx.listener(|_, _, _, cx| {
+        prefs::set_column_folded(true);
+        cx.notify();
+    }))
 }
 
 fn heading(
@@ -319,19 +258,27 @@ fn heading(
         div()
             .flex_none()
             .font_weight(FontWeight::SEMIBOLD)
+            .when(drawer == Drawer::Agents, |s| {
+                s.font_family(theme::display())
+                    .text_size(theme::text_lead())
+            })
             .child(drawer.title()),
     )
     .children(note.map(|note| {
-        div()
-            .min_w_0()
-            .truncate()
-            .text_size(theme::text_secondary())
-            .text_color(c(if note.alert {
-                theme::LINK
-            } else {
-                theme::TEXT_SUBTLE
-            }))
-            .child(note.text)
+        let text = div().min_w_0().truncate();
+        let text = match note.alert {
+            true => text
+                .px_2()
+                .rounded_full()
+                .bg(c(theme::HONEY))
+                .text_size(theme::text_meta())
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(c(theme::ON_ACCENT)),
+            false => text
+                .text_size(theme::text_secondary())
+                .text_color(c(theme::TEXT_SUBTLE)),
+        };
+        text.child(note.text)
     }))
 }
 
@@ -417,7 +364,7 @@ pub(super) fn strip(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
         );
     for (ix, drawer) in Drawer::ALL.into_iter().enumerate() {
         let note = match drawer {
-            Drawer::Agents => agents_note(&groups, is_held_by_you(row)),
+            Drawer::Agents => agents_note(&groups),
             Drawer::Git => git_note(shell),
             Drawer::Files => None,
             Drawer::Points => points_note(row),

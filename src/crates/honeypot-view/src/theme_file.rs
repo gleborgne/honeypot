@@ -7,7 +7,7 @@
 //! colors:
 //!   bg: "#0E1A24"
 //! fonts:
-//!   sans: Georgia
+//!   sans: Georgia     # the titles follow, unless `display` says otherwise
 //! text_sizes:
 //!   body: 15
 //! radii:
@@ -137,6 +137,7 @@ pub fn write(name: &str, theme: &Theme) -> String {
         .collect();
     let mut fonts = Mapping::new();
     fonts.insert("sans".into(), theme.fonts.sans.clone().into());
+    fonts.insert("display".into(), theme.fonts.display.clone().into());
     fonts.insert("mono".into(), theme.fonts.mono.clone().into());
 
     let mut file = Mapping::new();
@@ -222,6 +223,11 @@ pub fn read(text: &str) -> Result<ThemeFile, ThemeFileError> {
             _ => return Err(at(&[key], Problem::Unknown(key.into()))),
         }
     }
+    // Written before the titles had a font of their own, or by someone who wants one font.
+    let fonts = file.get("fonts").and_then(Value::as_mapping);
+    if fonts.is_some_and(|fonts| fonts.contains_key("sans") && !fonts.contains_key("display")) {
+        theme.fonts.display = theme.fonts.sans.clone();
+    }
     let name = name.ok_or_else(|| at(&[], Problem::Missing("name")))?;
     Ok(ThemeFile { name, theme })
 }
@@ -237,6 +243,7 @@ fn set(theme: &mut Theme, section: &str, key: &str, value: &Value) -> Result<(),
         "fonts" => {
             let font = match key {
                 "sans" => &mut theme.fonts.sans,
+                "display" => &mut theme.fonts.display,
                 "mono" => &mut theme.fonts.mono,
                 _ => return Err(unknown()),
             };
@@ -360,6 +367,7 @@ mod tests {
         assert!(theme.dark);
         assert_eq!((theme.text_sizes.body, theme.radii.card), (15.5, 0.));
         assert_eq!(theme.fonts.sans, "Georgia");
+        assert_eq!(theme.fonts.display, "Georgia", "the titles follow");
         assert_eq!(theme.fonts.mono, Theme::dark().fonts.mono);
         assert_eq!(read(START).unwrap().theme, Theme::dark());
     }

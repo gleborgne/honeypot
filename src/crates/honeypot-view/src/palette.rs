@@ -91,12 +91,21 @@ colors! {
     KIND_LOOP_BG, "kind-loop-bg", 0xFBEFD6, 0x3A2D14;
     /// What the human says, in the conversation of a task.
     BUBBLE_YOU, "bubble-you", 0xDCE8FF, 0x26375A;
+    /// Quieter text on `honey`.
+    ON_ACCENT_MUTED, "on-accent-muted", 0x3D3A34, 0x3D3A34;
+    /// The strong blue behind a task that goes on without the human, as `honey` is behind one
+    /// that waits for them.
+    GOING, "going", 0x2F5FC4, 0x26375A;
+    ON_GOING, "on-going", 0xFFFFFF, 0xF4F1EA;
+    ON_GOING_MUTED, "on-going-muted", 0xDCE8FF, 0xCFDCF7;
     /// Card of a task that waits for the human ("your-turn").
-    YOUR_TURN_BG, "your-turn-bg", 0xFDF1DB, 0x382B13;
+    YOUR_TURN_BG, "your-turn-bg", 0xFEF0C7, 0x382B13;
+    YOUR_TURN_BORDER, "your-turn-border", 0xF3D98A, 0x6A5220;
     /// The banner of an editor whose changes are not saved.
     UNSAVED_BG, "unsaved-bg", 0xFFF8E8, 0x2F2614;
-    /// The honeycomb of the first-launch guide, the only place where honey is a decoration: it
-    /// is the brand there, and nothing waits for the human yet. From `honey` to `honey-deep` in a
+    /// Behind the task that waits for the human. Also the honeycomb of the first-launch guide, the
+    /// only place where honey is a decoration: it is the brand there, and nothing waits for the
+    /// human yet. From `honey` to `honey-deep` in a
     /// cell, to `honey-end` over the whole welcome page. The text on them is `on-accent`.
     HONEY, "honey", 0xF8B806, 0xF8B806;
     HONEY_DEEP, "honey-deep", 0xF59709, 0xF59709;

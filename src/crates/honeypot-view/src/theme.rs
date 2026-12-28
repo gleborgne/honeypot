@@ -19,6 +19,8 @@ pub struct Theme {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fonts {
     pub sans: String,
+    /// Of the titles.
+    pub display: String,
     pub mono: String,
 }
 
@@ -69,7 +71,8 @@ impl Theme {
             dark: false,
             colors: palette::LIGHT,
             fonts: Fonts {
-                sans: "IBM Plex Sans".into(),
+                sans: "Funnel Sans".into(),
+                display: "Funnel Display".into(),
                 mono: "IBM Plex Mono".into(),
             },
             text_sizes: TextSizes {
@@ -171,6 +174,9 @@ mod tests {
             (SURFACE, PRIMARY_HOVER),
             (SURFACE, DANGER),
             (ON_ACCENT, ACCENT),
+            (ON_ACCENT_MUTED, HONEY),
+            (ON_GOING, GOING),
+            (ON_GOING_MUTED, GOING),
             (ON_INVERSE, INVERSE),
             (INVERSE_MUTED, INVERSE),
             (ON_INVERSE, INVERSE_HOVER),

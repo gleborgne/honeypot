@@ -13,7 +13,14 @@ use honeypot_view::board::{Group, Row, initials, measure};
 pub(super) const RING: f32 = 38.;
 
 /// `place`: where it is drawn, "rail" or "card". `faded`: what the work does now is not known.
-pub(super) fn ring(row: &Row, circles: bool, faded: bool, place: &str) -> Div {
+/// `ink`: the colour of the ring, where its own would not be seen.
+pub(super) fn ring(
+    row: &Row,
+    circles: bool,
+    faded: bool,
+    ink: Option<theme::Color>,
+    place: &str,
+) -> Div {
     let task = &row.task;
     let (color, border, text) = match row.group {
         Group::YourTurn => (theme::ACCENT, theme::ACCENT, theme::TEXT_STRONG_MUTED),
@@ -21,6 +28,9 @@ pub(super) fn ring(row: &Row, circles: bool, faded: bool, place: &str) -> Div {
         Group::Moving => (theme::RUNNING, theme::BORDER, theme::TEXT_STRONG_MUTED),
         _ => (theme::TEXT_SUBTLE, theme::BORDER, theme::TEXT_STRONG_MUTED),
     };
+    // On a strong colour, the disc lets it through: the ink reads on it in every theme.
+    let (color, text) = ink.map_or((color, text), |ink| (ink, ink));
+    let back = ink.map_or(c(theme::SURFACE), |_| transparent_black());
     let disc = div()
         .flex()
         .flex_none()
@@ -28,7 +38,7 @@ pub(super) fn ring(row: &Row, circles: bool, faded: bool, place: &str) -> Div {
         .justify_center()
         .size(px(RING))
         .rounded_full()
-        .bg(c(theme::SURFACE))
+        .bg(back)
         .text_size(theme::text_tiny())
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(c(text))

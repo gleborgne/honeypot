@@ -20,7 +20,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Row, is_held_by_you};
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{
-    self as model, AgentRow, AgentState, Standing, StandingText, steps_count,
+    self as model, AgentRow, AgentState, BatchFact, Standing, StandingText, steps_count,
 };
 
 /// Over this many steps to do, they take one line.
@@ -32,6 +32,7 @@ pub(super) fn column_title(text: SharedString) -> Div {
         .flex()
         .items_center()
         .min_h(px(28.))
+        .font_family(theme::display())
         .text_size(theme::text_heading())
         .font_weight(FontWeight::SEMIBOLD)
         .child(text)
@@ -155,6 +156,27 @@ pub(super) fn summary(shell: &Shell, name: &str) -> Option<String> {
     (read.summary.name == name).then(|| model::without_title(&read.text).to_owned())
 }
 
+/// What the tests say, on green or on red.
+fn result(words: Div, passed: bool) -> Div {
+    let (sign, ink, back) = match passed {
+        true => (AppIcon::CircleCheck, theme::SUCCESS, theme::SUCCESS_BG),
+        false => (AppIcon::CircleX, theme::DANGER, theme::DANGER_BG),
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .min_w_0()
+        .px_3()
+        .py(px(10.))
+        .rounded(theme::radius())
+        .bg(c(back))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(c(ink))
+        .child(div().flex_none().child(icon_colored(sign, ICON, ink)))
+        .child(words.min_w_0())
+}
+
 /// The words, who said them when it matters, and the facts.
 pub(super) fn words(shell: &Shell, standing: &Standing, cx: &mut Context<Shell>) -> Div {
     let text = match &standing.text {
@@ -182,14 +204,25 @@ pub(super) fn words(shell: &Shell, standing: &Standing, cx: &mut Context<Shell>)
             .text_color(c(theme::TEXT_SUBTLE))
             .child(before)
     });
-    let facts = logbook::facts("standing", &standing.facts, cx);
+    // The result of the tests has its own card; what else there is to open goes under it.
+    let (tests, facts): (Vec<BatchFact>, Vec<BatchFact>) =
+        (standing.facts.iter().cloned()).partition(|fact| fact.passed.is_some());
+    let tests = tests
+        .into_iter()
+        .filter_map(|fact| Some(result(div().child(fact.text), fact.passed?)));
+    let text = match standing.passed {
+        Some(passed) => result(div().child(text), passed),
+        None => div().min_w_0().child(text),
+    };
+    let facts = logbook::facts("standing", &facts, cx);
     div()
         .flex()
         .flex_col()
         .gap_2()
         .min_w_0()
-        .child(div().min_w_0().child(text))
+        .child(text)
         .children(author)
+        .children(tests)
         .children(
             (!facts.is_empty())
                 .then(|| div().flex().flex_wrap().gap_x_4().gap_y_1().children(facts)),

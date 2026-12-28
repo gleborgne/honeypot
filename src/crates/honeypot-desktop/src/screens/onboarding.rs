@@ -352,6 +352,7 @@ fn mono_meta(text: impl Into<SharedString>) -> Div {
 
 fn panel_title(text: impl Into<SharedString>) -> Div {
     div()
+        .font_family(theme::display())
         .text_size(theme::text_title())
         .font_weight(FontWeight::SEMIBOLD)
         .child(text.into())

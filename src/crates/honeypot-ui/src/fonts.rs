@@ -1,11 +1,18 @@
-//! Bundled fonts: IBM Plex Sans (400/500/600/700) and IBM Plex Mono (400/500), SIL OFL 1.1.
-//! The license text is `assets/fonts/OFL.txt`; keep it next to the fonts.
+//! Bundled fonts, SIL OFL 1.1: Funnel Sans (400/500/600/700) for the texts, Funnel Display
+//! (600/700) for the titles, IBM Plex Mono (400/500). IBM Plex Sans stays for the themes exported
+//! while it was the font of the app. The license texts, `assets/fonts/OFL*.txt`, stay next to them.
 
 use std::borrow::Cow;
 
 use gpui_kit::App;
 
 const FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/FunnelSans-Regular.ttf"),
+    include_bytes!("../assets/fonts/FunnelSans-Medium.ttf"),
+    include_bytes!("../assets/fonts/FunnelSans-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/FunnelSans-Bold.ttf"),
+    include_bytes!("../assets/fonts/FunnelDisplay-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/FunnelDisplay-Bold.ttf"),
     include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"),
     include_bytes!("../assets/fonts/IBMPlexSans-Medium.ttf"),
     include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"),

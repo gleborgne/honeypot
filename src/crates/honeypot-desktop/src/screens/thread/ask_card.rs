@@ -1,6 +1,6 @@
 //! What an agent asks: the question, who asks it, the answers it offers and room for another one.
-//! Amber when nothing goes on without the human. In a page wide enough, a question that can wait
-//! takes one line.
+//! Yellow, like all that waits for the human. In a page wide enough, a question that can wait takes
+//! one line.
 
 use gpui_kit::component::input::Input;
 use gpui_kit::*;
@@ -46,12 +46,8 @@ pub(super) fn frame(held: bool) -> Div {
         .py(px(14.))
         .rounded(theme::radius_section())
         .border_1()
-        .border_color(c(if held { theme::ACCENT } else { theme::BORDER }))
-        .bg(c(if held {
-            theme::YOUR_TURN_BG
-        } else {
-            theme::SURFACE
-        }))
+        .border_color(c(theme::HONEY))
+        .bg(c(theme::YOUR_TURN_BG))
         .child(
             div()
                 .flex()
@@ -59,18 +55,24 @@ pub(super) fn frame(held: bool) -> Div {
                 .items_baseline()
                 .justify_between()
                 .gap_x_3()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(head.title))
-                .child(small(held).child(head.detail)),
+                .child(small().child(head.title))
+                .child(small().font_weight(FontWeight::SEMIBOLD).child(head.detail)),
         )
 }
 
-/// A small text, that stays readable over amber.
-pub(super) fn small(held: bool) -> Div {
-    div().text_size(theme::text_meta()).text_color(c(if held {
-        theme::TEXT_STRONG_MUTED
-    } else {
-        theme::TEXT_SUBTLE
-    }))
+/// What is asked, in big: the first words the human reads in the card.
+fn asked(words: impl Styled + IntoElement) -> impl IntoElement {
+    words
+        .font_family(theme::display())
+        .text_size(theme::text_heading())
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// A small text, that stays readable over yellow.
+pub(super) fn small() -> Div {
+    div()
+        .text_size(theme::text_meta())
+        .text_color(c(theme::TEXT_STRONG_MUTED))
 }
 
 /// What can wait, on one line: the question, its answers at the right, and under it what explains
@@ -109,8 +111,8 @@ pub(super) fn one_line(
         .py(px(9.))
         .rounded(theme::radius_section())
         .border_1()
-        .border_color(c(theme::BORDER))
-        .bg(c(theme::SURFACE))
+        .border_color(c(theme::YOUR_TURN_BORDER))
+        .bg(c(theme::YOUR_TURN_BG))
         .child(line)
         // Under the words of the question, not under its sign.
         .children(under.map(|under| under.pl(px(ICON + 8.))))
@@ -129,7 +131,7 @@ pub(super) fn question(shell: &Shell, ask: Ask, on_lines: bool, cx: &mut Context
     {
         let head = selectable(format!("ask-head-{}", ask.id), head);
         let why = (!rest.is_empty())
-            .then(|| small(held).child(selectable(format!("ask-why-{}", ask.id), rest)));
+            .then(|| small().child(selectable(format!("ask-why-{}", ask.id), rest)));
         return one_line(
             icon(AppIcon::Asking, ICON),
             head,
@@ -142,9 +144,9 @@ pub(super) fn question(shell: &Shell, ask: Ask, on_lines: bool, cx: &mut Context
     let by = ask
         .from
         .as_ref()
-        .map(|agent| asked_by(shell, &ask.id, agent, held, cx));
+        .map(|agent| asked_by(shell, &ask.id, agent, cx));
     frame(held)
-        .child(selectable(format!("ask-head-{}", ask.id), head))
+        .child(asked(selectable(format!("ask-head-{}", ask.id), head)))
         .children((!rest.is_empty()).then(|| {
             div()
                 .w_full()
@@ -158,12 +160,12 @@ pub(super) fn question(shell: &Shell, ask: Ask, on_lines: bool, cx: &mut Context
         .children(
             ask.concierge
                 .clone()
-                .map(|until| small(held).child(trf("ui.thread.held", &[("time", until)]))),
+                .map(|until| small().child(trf("ui.thread.held", &[("time", until)]))),
         )
 }
 
 /// "Asked by Dev": a click opens its work.
-fn asked_by(shell: &Shell, id: &str, agent: &AgentRef, held: bool, cx: &mut Context<Shell>) -> Div {
+fn asked_by(shell: &Shell, id: &str, agent: &AgentRef, cx: &mut Context<Shell>) -> Div {
     let name = model::agent_title(&shell.thread.runs, agent);
     let text = trf("ui.thread.ask.by", &[("agent", name)]);
     let agent = agent.clone();
@@ -179,7 +181,7 @@ fn asked_by(shell: &Shell, id: &str, agent: &AgentRef, held: bool, cx: &mut Cont
         .on_click(cx.listener(move |this, _, _, cx| {
             open_tab(this, Tab::Agent(agent.clone()), cx);
         }));
-    small(held).flex().child(focusable(link).child(text))
+    small().flex().child(focusable(link).child(text))
 }
 
 /// The answers offered, then "Answer otherwise". No dark button: nothing says which one is right.
@@ -189,7 +191,7 @@ fn answers(shell: &Shell, ask: &Ask, cx: &mut Context<Shell>) -> Div {
         return line;
     }
     if machine_notice::open_is_silent(shell) {
-        return small(ask.held).child(tr("ui.machines.thread.answer_later"));
+        return small().child(tr("ui.machines.thread.answer_later"));
     }
     let mut row = div().flex().flex_wrap().items_center().min_w_0().gap_2();
     for (ix, option) in ask.options.iter().enumerate() {
@@ -228,13 +230,13 @@ fn answers(shell: &Shell, ask: &Ask, cx: &mut Context<Shell>) -> Div {
             decisions::toggle_reply(this, &request, window, cx);
         },
     )));
-    still(shell, &key, row, ask.held)
+    still(shell, &key, row)
 }
 
 /// The buttons of a card, and why they do nothing while HoneyPot does not answer.
-fn still(shell: &Shell, key: &str, buttons: Div, held: bool) -> Div {
+fn still(shell: &Shell, key: &str, buttons: Div) -> Div {
     let cut = cut_notice::open_cut(shell).is_some();
-    let why = cut.then(|| small(held).child(cut_notice::refused()));
+    let why = cut.then(|| small().child(cut_notice::refused()));
     div()
         .flex()
         .flex_col()
@@ -308,7 +310,7 @@ pub(super) fn decision_view(
             false => summary.trim().to_owned(),
         };
         return frame(held)
-            .child(div().font_weight(FontWeight::MEDIUM).child(title))
+            .child(asked(div().child(title)))
             .children(decisions::review_notice(shell, decision))
             .children(
                 (!summary.is_empty())
@@ -327,7 +329,7 @@ pub(super) fn decision_view(
     meta.extend(Some(decision.step.to_string()).filter(|step| !step.trim().is_empty()));
     let body = decisions::decision_body(shell, decision, window, cx);
     frame(held)
-        .child(small(held).child(meta.join(" · ")))
+        .child(small().child(meta.join(" · ")))
         .child(body)
         .into_any_element()
 }
@@ -363,7 +365,7 @@ fn review_buttons(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>) -
             })),
         );
     }
-    still(shell, decision.id.as_str(), row, true)
+    still(shell, decision.id.as_str(), row)
 }
 
 /// In the conversation of an agent, no card is wider than what is said.

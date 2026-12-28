@@ -432,6 +432,7 @@ fn empty_conversation() -> impl IntoElement {
         .p_8()
         .child(
             div()
+                .font_family(theme::display())
                 .text_size(theme::text_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(tr("ui.chats.empty_title")),

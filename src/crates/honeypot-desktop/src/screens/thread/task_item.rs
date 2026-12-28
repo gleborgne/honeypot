@@ -6,6 +6,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::head_bar;
 use super::task_ring::ring;
 use crate::app::Shell;
 use crate::screens::task_tip::with_task_tip;
@@ -15,7 +16,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{
-    ChipKind, Group, Mood, Row, Scene, chips, is_held_by_you, measure, moment, sentence,
+    ChipKind, Group, HeadTone, Mood, Row, Scene, chips, is_held_by_you, measure, moment, sentence,
 };
 use honeypot_view::request_summary::tooltip_lines;
 use honeypot_view::task_mark::{CardMark, card_mark, mark, waiting_hint};
@@ -76,6 +77,57 @@ fn silent_sign() -> Icon {
 
 // ---------------------------------------------------------------- a card
 
+/// The colours of a card.
+struct Look {
+    back: theme::Color,
+    border: theme::Color,
+    text: theme::Color,
+    /// The count and the time.
+    quiet: theme::Color,
+    /// Behind everything there is a strong colour: red or blue words would not be read.
+    strong: bool,
+}
+
+/// The open task has the colour of its head. The others stay pale: yellow for the ones that wait
+/// for the human, red for one that goes in circles.
+fn look(row: &Row, open: Option<HeadTone>, circles: bool) -> Look {
+    let look = |back, border, quiet| Look {
+        back,
+        border,
+        text: theme::TEXT,
+        quiet,
+        strong: false,
+    };
+    match (open, row.group) {
+        (Some(HeadTone::Yours), _) => Look {
+            back: theme::HONEY,
+            border: theme::ON_ACCENT,
+            text: theme::ON_ACCENT,
+            quiet: theme::ON_ACCENT_MUTED,
+            strong: true,
+        },
+        (Some(HeadTone::Going), _) => Look {
+            back: theme::GOING,
+            border: theme::GOING,
+            text: theme::ON_GOING,
+            quiet: theme::ON_GOING_MUTED,
+            strong: true,
+        },
+        (Some(HeadTone::Quiet), _) => look(theme::SURFACE, theme::TEXT, theme::TEXT_SUBTLE),
+        (None, Group::YourTurn) => look(
+            theme::YOUR_TURN_BG,
+            theme::YOUR_TURN_BORDER,
+            theme::TEXT_STRONG_MUTED,
+        ),
+        (None, _) if circles => look(
+            theme::DANGER_BG,
+            theme::DANGER_BORDER,
+            theme::TEXT_STRONG_MUTED,
+        ),
+        (None, _) => look(theme::SURFACE, theme::BORDER, theme::TEXT_SUBTLE),
+    }
+}
+
 fn card(
     shell: &Shell,
     row: &Row,
@@ -90,6 +142,9 @@ fn card(
     let stale = is_stale(shell, row);
     // This computer does not answer: the last state stays, paler.
     let cut = shell.store.cut_for(&row.task.id).is_some();
+    let circles = row.group == Group::Moving && scene.goes_in_circles(&row.task);
+    let look = look(row, selected.then(|| head_bar::tone(shell, row)), circles);
+    let meta = |text: SharedString| meta_text(text).text_color(c(look.quiet));
     let say = sentence(row, scene);
     let to_decide = chips(row, scene, say.kind)
         .into_iter()
@@ -97,8 +152,7 @@ fn card(
         .map(|chip| to_decide(chip.text));
     // The request is the sentence of the card; the others only count.
     let others = row.others_to_decide();
-    let others =
-        (others > 0 && is_held_by_you(row)).then(|| meta_text(trn("ui.board.more", others)));
+    let others = (others > 0 && is_held_by_you(row)).then(|| meta(trn("ui.board.more", others)));
     let moment = selected.then(|| moment(row, scene)).flatten();
     // A finished task says when; its page says the rest.
     let (said, moment) = match moment {
@@ -106,6 +160,7 @@ fn card(
         moment => (say.short, moment),
     };
     let color = match say.mood {
+        _ if look.strong => look.text,
         _ if stale || row.group == Group::Later => theme::TEXT_SUBTLE,
         Mood::Alert => theme::DANGER,
         _ => theme::TEXT,
@@ -117,7 +172,7 @@ fn card(
         .flex()
         .items_center()
         .gap_2()
-        .children(card_sign(row, scene, stale, cut, ringed))
+        .children(card_sign(row, scene, stale, cut, ringed).filter(|_| !look.strong))
         .child(
             div()
                 .flex_1()
@@ -133,9 +188,23 @@ fn card(
                 .top(px(-4.))
                 .right(px(-6.))
                 .rounded(theme::radius_small())
+                .text_color(c(theme::TEXT))
                 .group_hover(group.clone(), |s| s.bg(c(theme::SURFACE))),
         );
-    let circles = row.group == Group::Moving && scene.goes_in_circles(&row.task);
+    // What waits for the human stays short: its page counts.
+    let count = (!yours && !over).then(|| measure(row)).flatten();
+    let count = count.map(|measure| meta(measure.short.into()).truncate());
+    let counted = (count.is_some() || to_decide.is_some()).then(|| {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_x_2()
+            .gap_y_1()
+            .children(count)
+            .children(to_decide)
+    });
     let words = div()
         .flex()
         .flex_col()
@@ -151,15 +220,8 @@ fn card(
                 .text_color(c(color))
                 .child(said),
         )
-        .children(moment.map(|text| meta_text(text.into())))
-        // What waits for the human stays short: its page counts.
-        .children(
-            (!yours && !over)
-                .then(|| measure(row))
-                .flatten()
-                .map(|measure| meta_text(measure.short.into()).truncate()),
-        )
-        .children(to_decide)
+        .children(moment.map(|text| meta(text.into())))
+        .children(counted)
         .children(
             (yours && !stale)
                 .then(|| permission_actions(row, cut, cx))
@@ -170,27 +232,29 @@ fn card(
             machine_notice::dated_badge(&shell.store, &row.task.id)
                 .map(|badge| div().flex().child(badge)),
         );
+    // Honey on honey would not be seen.
+    let open_ink = (look.strong && yours).then_some(theme::ON_ACCENT);
     let item = base(row, cx)
+        .text_color(c(look.text))
         .group(group)
         .gap(px(10.))
         .py(px(10.))
-        .children(ringed.then(|| ring(row, circles, stale || cut, "card")))
+        .children(ringed.then(|| ring(row, circles, stale || cut, open_ink, "card")))
         .child(words);
-    match (selected, row.group) {
-        (true, Group::YourTurn) => item
-            .bg(c(theme::SURFACE))
-            .border_color(c(theme::ACCENT))
-            .shadow(theme::outline(theme::TEXT, 1.5)),
-        (true, _) => item.bg(c(theme::SURFACE)).border_color(c(theme::TEXT)),
-        (false, Group::YourTurn) => item.bg(c(theme::SURFACE)).border_color(c(theme::ACCENT)),
-        (false, Group::Moving) => item
-            .bg(c(theme::SURFACE))
-            .border_color(c(theme::BORDER))
-            .hover(|s| s.border_color(c(theme::BORDER_STRONG))),
-        (false, _) => item
+    // A draft has no card until it is open.
+    if row.group == Group::Later && !selected {
+        return item
             .border_color(gpui_kit::transparent_black())
-            .hover(|s| s.bg(c(theme::SURFACE_MUTED))),
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)));
     }
+    let item = item.bg(c(look.back)).border_color(c(look.border));
+    if selected && yours && look.strong {
+        return item.shadow(theme::outline(theme::ON_ACCENT, 1.));
+    }
+    let under_pointer = c(theme::BORDER_STRONG);
+    item.when(!selected, |item| {
+        item.hover(move |s| s.border_color(under_pointer))
+    })
 }
 
 /// A dot, or an icon when the state is worth a shape. The ring has the colour of the dot, and
@@ -216,11 +280,13 @@ fn card_sign(row: &Row, scene: &Scene<'_>, stale: bool, cut: bool, ringed: bool)
 /// "1 to decide": asked by an agent that goes on.
 fn to_decide(text: String) -> Div {
     div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .text_size(theme::text_secondary())
-        .child(icon(AppIcon::Asking, ICON_SMALL))
+        .flex_none()
+        .px_2()
+        .rounded_full()
+        .bg(c(theme::HONEY))
+        .text_size(theme::text_meta())
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(c(theme::ON_ACCENT))
         .child(text)
 }
 

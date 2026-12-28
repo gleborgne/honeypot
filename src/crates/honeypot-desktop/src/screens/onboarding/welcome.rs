@@ -81,6 +81,7 @@ fn agent(harness: &str, state: Option<Readiness>, scale: f32) -> Div {
         .child(circle)
         .child(
             div()
+                .font_family(theme::display())
                 .text_size(theme::text_headline())
                 .font_weight(FontWeight::SEMIBOLD)
                 .whitespace_nowrap()
@@ -244,6 +245,7 @@ pub(super) fn render(
         .child(
             div()
                 .max_w(px(500.))
+                .font_family(theme::display())
                 .text_size(theme::text_headline())
                 .child(tr("ui.guide.welcome.lead")),
         )

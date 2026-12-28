@@ -22,7 +22,13 @@ const WIDTH: f32 = 400.;
 const HIGH: f32 = 36.;
 
 /// What the human can do on the review of this task, before the actions on the run.
-pub fn head_buttons(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+/// `small`: the head has no room for the words of "Ask for a review".
+pub fn head_buttons(
+    shell: &Shell,
+    task: &BoardTask,
+    small: bool,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
     let mut all = Vec::new();
     // Its machine does not answer: no order would reach it.
     if shell.store.silent_place(&task.id).is_some() {
@@ -54,8 +60,22 @@ pub fn head_buttons(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) ->
             true => tr("ui.agent_review.starting"),
             false => ask.label.into(),
         };
-        let mut button =
-            button_with_icon("ask-review", ask.icon, label, BtnKind::Secondary).h(px(HIGH));
+        // Refused with no window to say it in: the button says why.
+        let why = ask.problem.clone().map(SharedString::from).or(failed);
+        let why = why.filter(|_| !open);
+        let mut button = match small {
+            true => {
+                let lines = std::iter::once(label).chain(why).collect();
+                square_button("ask-review", ask.icon, lines, SquareKind::Outline).size(px(HIGH))
+            }
+            false => {
+                let button = button_with_icon("ask-review", ask.icon, label, BtnKind::Secondary);
+                match why {
+                    Some(why) => with_tooltip(button.h(px(HIGH)), why),
+                    None => button.h(px(HIGH)),
+                }
+            }
+        };
         if ask.again.is_none() {
             button = button.aria_expanded(open);
         }
@@ -63,11 +83,6 @@ pub fn head_buttons(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) ->
             button = button
                 .bg(c(theme::SURFACE_MUTED))
                 .border_color(c(theme::TEXT));
-        }
-        // Refused with no window to say it in: the button says why.
-        let why = ask.problem.clone().map(SharedString::from).or(failed);
-        if let Some(why) = why.filter(|_| !open) {
-            button = with_tooltip(button, why);
         }
         let id = task.id.clone();
         let button = match (ask.problem.is_some() || busy, ask.again.clone()) {
@@ -110,6 +125,8 @@ fn place(content: AnyElement) -> Div {
         .absolute()
         .right_0()
         .top(px(HIGH + 8.))
+        // Over the head of the task, whose words may be white.
+        .text_color(c(theme::TEXT))
         .child(deferred(
             anchored()
                 .anchor(Anchor::TopRight)
@@ -126,7 +143,7 @@ fn stop(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Stateful<Di
     };
     let lines = std::iter::once(label).chain(failed).collect();
     let button =
-        square_button("stop-review", AppIcon::Stop, lines, SquareKind::Outline).size(px(HIGH));
+        square_button("stop-review", AppIcon::Stop, lines, SquareKind::Head).size(px(HIGH));
     if busy {
         return disabled(button);
     }
