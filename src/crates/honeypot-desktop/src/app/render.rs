@@ -150,7 +150,7 @@ impl Render for Shell {
             );
         }
         if self.launch.is_some() {
-            root = root.child(launch::render(self, cx));
+            root = root.child(launch::render(self, window, cx));
         }
         root = root.children(match self.route {
             Route::Agents => agents::dialogs(self, cx),
@@ -199,6 +199,7 @@ impl Render for Shell {
         if self.new_task.is_open() {
             root = root.child(new_task::render(self, window, cx));
         }
+        root = root.children(points::editor(self, cx));
         root = root.children(points::note(self, window, cx));
         root = root.children(points::to_task(self, cx));
         root = root.children(crate::screens::code_changed::render(self, window, cx));

@@ -115,7 +115,7 @@ fn options(
         points: points::included(shell, &task.id),
         mode: st.mode,
         repos: launch::repos_kept(&all, &st.without),
-        engine: None,
+        engine: st.engine.as_ref().and_then(|e| e.choice(cx)),
         end: start.end.clone(),
         code: start.code(),
         agent_review: review,
@@ -201,6 +201,10 @@ pub(super) fn plan_at(
     let Some((options, start)) = options(shell, task, window, cx) else {
         return;
     };
+    if options.engine.is_some() {
+        shell.prepare.notice = Some("ui.launch.schedule_defaults");
+        return;
+    }
     let id = task.id.clone();
     shell.call_to(
         shell.machine_of(&id),

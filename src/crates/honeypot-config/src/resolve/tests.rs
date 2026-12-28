@@ -274,17 +274,29 @@ fn a_launch_can_choose_the_engine_of_a_single_agent() {
     let high = || Some(Effort::new("high").unwrap());
     let mut alone = resolve(&c, "p", "agent:a").unwrap();
     let before = alone.hash.clone();
-    assert!(alone.set_single_agent_engine(Some("opus".into()), high()));
+    assert!(alone.set_single_agent_engine(Some("opus".into()), high(), None));
     let agent = &agent_step(&alone.root.steps, "work").agent;
     assert_eq!(agent.model.as_deref(), Some("opus"));
     assert_eq!(agent.effort, high());
     assert_ne!(alone.hash, before);
     assert!(alone.verify_hash());
+    let policy = PermissionPolicy {
+        git_push: Some(crate::model::PermissionRule::Mode(
+            crate::model::PermissionMode::Deny,
+        )),
+        ..Default::default()
+    };
+    assert!(alone.set_single_agent_engine(None, None, Some(policy.clone())));
+    assert_eq!(
+        agent_step(&alone.root.steps, "work").agent.permissions,
+        policy
+    );
+    assert!(alone.verify_hash());
 
     // The agents of a recipe keep their own.
     let mut recipe = resolve(&c, "p", "parent").unwrap();
     let before = recipe.clone();
-    assert!(!recipe.set_single_agent_engine(Some("opus".into()), high()));
+    assert!(!recipe.set_single_agent_engine(Some("opus".into()), high(), None));
     assert_eq!(recipe, before);
 }
 

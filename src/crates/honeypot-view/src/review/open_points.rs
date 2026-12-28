@@ -108,6 +108,22 @@ pub fn open_points_panel(review: &Review<'_>) -> Option<OpenPointsPanel> {
 pub(super) fn open_title(review: &Review<'_>, ids: &[u64]) -> String {
     let state = |id: u64| review.request(id).map(|request| review.state(request));
     let resume = |id: u64| (review.point(id)).is_some_and(|p| p.state == PointState::ToResume);
+    if !ids.is_empty()
+        && ids.iter().all(|id| {
+            review.request(*id).is_none()
+                && review
+                    .point(*id)
+                    .is_some_and(|p| p.state == PointState::Available)
+        })
+    {
+        return trf(
+            "ui.guided.open.unsent",
+            &[
+                ("n", ids.len().to_string()),
+                ("numbers", review.listed(ids)),
+            ],
+        );
+    }
     let key = match ids {
         [one] => match state(*one) {
             Some(RequestState::Redo) => "ui.guided.open.redo",

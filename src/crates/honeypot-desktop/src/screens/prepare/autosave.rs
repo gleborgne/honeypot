@@ -132,6 +132,7 @@ pub(super) fn sync(
         st.naming = false;
         st.listing = false;
         st.launcher = None;
+        st.engine = None;
         st.mode = WorkMode::Worktree;
         st.without.clear();
         st.agent_review = None;

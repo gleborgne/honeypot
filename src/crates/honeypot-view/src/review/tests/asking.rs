@@ -79,8 +79,8 @@ fn everything_seen_makes_the_approval_the_main_button() {
     assert_eq!(
         text(&again),
         says([
-            "Les points 15 et 17 sont ouverts.",
-            "Points 15 and 17 are open."
+            "Les points 15 et 17 n'ont pas été envoyés à un agent.",
+            "Points 15 and 17 were never sent to an agent."
         ])
     );
 }

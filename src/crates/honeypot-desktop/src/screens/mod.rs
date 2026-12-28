@@ -30,6 +30,7 @@ pub mod global_settings;
 pub mod group_actions;
 pub mod launch;
 pub mod launch_checks;
+mod launch_engine;
 pub mod lifecycle;
 pub mod link_picker;
 pub mod machine_filter;

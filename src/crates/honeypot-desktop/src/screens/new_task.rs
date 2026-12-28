@@ -106,7 +106,7 @@ impl NewTaskState {
             links: Links::default(),
             links_chosen: false,
             launcher: None,
-            options: options::Options::new(window, cx),
+            options: options::Options::new(),
             pending: Vec::new(),
             notice: None,
             busy: false,

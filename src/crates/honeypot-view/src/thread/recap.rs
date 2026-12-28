@@ -97,6 +97,92 @@ pub fn without_title(text: &str) -> &str {
     }
 }
 
+/// A single paragraph for the sidebar. Prefer an explicit call for attention
+/// even when it follows pages of implementation notes.
+pub fn attention_preview(text: &str) -> String {
+    use honeypot_core::projection::plain;
+    const LIMIT: usize = 320;
+    let mut priority = 0;
+    let mut best = None;
+    let mut code = false;
+    let normalized = without_title(text)
+        .replace("\r\n", "\n")
+        .replace("\n#", "\n\n#");
+    for block in normalized.split("\n\n") {
+        let mut paragraph = Vec::new();
+        for line in block.lines().map(str::trim) {
+            if line.starts_with("```") || line.starts_with("~~~") {
+                code = !code;
+                continue;
+            }
+            if code || line.starts_with(['|', '!']) || line.is_empty() {
+                continue;
+            }
+            let heading = line.starts_with('#');
+            let line = line.trim_start_matches(['#', '>', '-', '*', ' ']);
+            if line.is_empty() {
+                continue;
+            }
+            let key = line.to_lowercase();
+            let important = [
+                "à décider",
+                "décision",
+                "risque",
+                "risk",
+                "à vérifier",
+                "à valider",
+                "à faire",
+                "attention",
+                "blocage",
+                "ce que vous devez",
+                "ce que tu dois",
+                "action required",
+                "to check",
+                "needs review",
+                "decision",
+                "blocker",
+                "warning",
+            ];
+            let rank = if important.iter().any(|prefix| key.starts_with(prefix)) {
+                2
+            } else if key.starts_with("la suite") || key.starts_with("next steps") {
+                1
+            } else {
+                0
+            };
+            if heading {
+                priority = rank;
+                continue;
+            }
+            if paragraph.is_empty() {
+                priority = priority.max(rank);
+            }
+            paragraph.push(line);
+        }
+        if paragraph.is_empty() {
+            continue;
+        }
+        if best.as_ref().is_none_or(|(score, _)| priority > *score) {
+            best = Some((priority, plain(&paragraph.join(" "))));
+        }
+        if priority == 2 {
+            break;
+        }
+    }
+    let Some((_, line)) = best else {
+        return plain(text).chars().take(LIMIT).collect();
+    };
+    let Some((end, _)) = line.char_indices().nth(LIMIT - 1) else {
+        return line;
+    };
+    let prefix = &line[..end];
+    let cut = prefix
+        .rfind(' ')
+        .filter(|&i| i > prefix.len() / 2)
+        .unwrap_or(end);
+    format!("{}…", &prefix[..cut])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,6 +253,30 @@ mod tests {
         assert_eq!(handled_items(&task), None);
         task.points.clear();
         assert!(handled_items(&task).is_some());
+    }
+
+    #[test]
+    fn sidebar_highlights_action_in_a_long_summary() {
+        let report = format!(
+            "# Résumé\n\n{}\n\n## Ce que vous devez faire\n\n**Valider** le projet.\nPuis tester.\n\n## Détails\n\nFin.",
+            "Déjà fait. ".repeat(100)
+        );
+        assert_eq!(
+            attention_preview(&report),
+            "Valider le projet. Puis tester."
+        );
+        assert_eq!(attention_preview("Done.\n\nDetails."), "Done.");
+        assert_eq!(
+            attention_preview("Done.\r\n## Action required\r\n\r\nCheck it.\r\n\r\nDetails."),
+            "Check it."
+        );
+        assert_eq!(
+            attention_preview("Done.\n\n## Next steps\n\nCheck it."),
+            "Check it."
+        );
+        let preview = attention_preview(&"é".repeat(900));
+        assert_eq!(preview.chars().count(), 320);
+        assert!(preview.ends_with('…'));
     }
 
     #[test]

@@ -10,7 +10,6 @@ use super::documents::notes;
 use super::home_state::{Part, Told};
 use super::page_parts::step_rows;
 use super::side_rows::{self, Said};
-use super::spoken::spoken;
 use super::{drawers, home_documents, home_points, logbook, open_tab, show_review};
 use crate::app::Shell;
 use crate::screens::{cut_notice, machine_notice};
@@ -153,7 +152,7 @@ pub(super) fn open_summary(standing: &Standing, cx: &mut Context<Shell>) -> Opti
 /// The text of the summary, once it is read.
 pub(super) fn summary(shell: &Shell, name: &str) -> Option<String> {
     let read = shell.thread.page(&Tab::Home).document.as_ref()?;
-    (read.summary.name == name).then(|| model::without_title(&read.text).to_owned())
+    (read.summary.name == name).then(|| model::attention_preview(&read.text))
 }
 
 /// What the tests say, on green or on red.
@@ -185,7 +184,7 @@ pub(super) fn words(shell: &Shell, standing: &Standing, cx: &mut Context<Shell>)
             .text_color(c(theme::TEXT))
             .into_any_element(),
         StandingText::Document { name, .. } => match summary(shell, name) {
-            Some(text) => spoken(shell, "home-recap".into(), &text, cx).into_any_element(),
+            Some(text) => selectable("home-recap", text).into_any_element(),
             None => muted(tr("ui.project.loading")).into_any_element(),
         },
     };

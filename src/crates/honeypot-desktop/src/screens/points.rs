@@ -26,6 +26,7 @@ mod band;
 mod demo;
 pub(in crate::screens) mod field;
 mod form;
+pub use form::editor;
 mod gestures;
 mod included;
 mod notice;
@@ -186,7 +187,8 @@ pub fn escape(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         return quick::back(shell, window, cx) || shell.points.close();
     }
     let form = shell.points.form.as_ref();
-    form.is_some_and(|form| form.has_keyboard(window, cx)) && form::close(shell, window, cx)
+    form.is_some_and(|form| form.is_editor() || form.has_keyboard(window, cx))
+        && form::close(shell, window, cx)
 }
 
 /// Opens the points of a task, on one point when `point` names it.
@@ -214,7 +216,7 @@ pub fn show(
     thread::open_points(shell, cx);
 }
 
-/// Opens a point in the tab, ready to be changed.
+/// Keep the launch screen underneath the editor.
 pub fn edit(
     shell: &mut Shell,
     task: &TaskId,
@@ -222,7 +224,6 @@ pub fn edit(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    show(shell, task, None, window, cx);
     let kind = model::PointGesture::Edit;
     gestures::act(shell, task, &PointKey::Shared(point), kind, window, cx);
 }

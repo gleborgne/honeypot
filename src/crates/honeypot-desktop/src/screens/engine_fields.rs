@@ -17,6 +17,8 @@ use honeypot_view::engine_choice::{self, EffortNote};
 pub enum ModelPlace {
     Agent,
     NewTask,
+    Prepare,
+    Launch,
     ConciergeNew,
     Concierge,
     Chat,
@@ -47,7 +49,7 @@ pub fn model_field(
     harness: &str,
     input: &Entity<InputState>,
     open: Option<Menu>,
-    pick: fn(&mut Shell, String, &mut Window, &mut Context<Shell>),
+    pick: impl Fn(&mut Shell, String, &mut Window, &mut Context<Shell>) + Copy + 'static,
     cx: &mut Context<Shell>,
 ) -> Div {
     if !harness_models::has_list(harness) {
@@ -86,7 +88,7 @@ pub fn model_select(
     harness: &str,
     current: Option<&str>,
     open: Option<Menu>,
-    pick: fn(&mut Shell, String, &mut Window, &mut Context<Shell>),
+    pick: impl Fn(&mut Shell, String, &mut Window, &mut Context<Shell>) + Copy + 'static,
     cx: &mut Context<Shell>,
 ) -> Div {
     harness_models::ensure(harness, cx);
@@ -118,7 +120,7 @@ pub fn model_select(
 fn model_menu(
     harness: &str,
     current: &str,
-    pick: fn(&mut Shell, String, &mut Window, &mut Context<Shell>),
+    pick: impl Fn(&mut Shell, String, &mut Window, &mut Context<Shell>) + Copy + 'static,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let known = harness_models::known(harness);
@@ -166,7 +168,7 @@ pub fn effort_field(
     model: &str,
     current: Option<&str>,
     busy: bool,
-    pick: fn(&mut Shell, Option<String>, &mut Window, &mut Context<Shell>),
+    pick: impl Fn(&mut Shell, Option<String>, &mut Window, &mut Context<Shell>) + Copy + 'static,
     cx: &mut Context<Shell>,
 ) -> Div {
     let list = harness_models::list(harness);
