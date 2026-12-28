@@ -34,8 +34,6 @@ pub struct TaskRuntime {
     /// Held while the documents are read or written: their files and the journal agree.
     pub documents: Mutex<()>,
     pub(crate) places: crate::api::PlaceReads,
-    /// Serializes projection misses for this task only, independently of journal writers.
-    pub(crate) thread: Mutex<Option<super::CachedThread>>,
     pub(super) journal: Mutex<Journal<TaskState>>,
 }
 
@@ -157,7 +155,6 @@ impl Core {
                 gate: tokio::sync::Mutex::default(),
                 documents: Mutex::default(),
                 places: Default::default(),
-                thread: Mutex::default(),
                 journal: Mutex::new(journal),
             }),
         );
@@ -216,6 +213,25 @@ impl Core {
             }
             journal.append(event)?
         };
+        if matches!(envelope.event, TaskEvent::TaskClosed) {
+            self.recent.forget(&runtime.folder.runs());
+            lock(&self.threads).remove(&runtime.folder.events());
+            for run in runtime.read(|s| {
+                s.record
+                    .as_ref()
+                    .map(|r| {
+                        r.executions
+                            .iter()
+                            .map(|e| e.execution.clone())
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+            }) {
+                self.forget_settled(&run);
+                self.transcript.forget(&run);
+                lock(&self.threads).remove(&runtime.folder.run_events(&run));
+            }
+        }
         if changes_board(&envelope.event) {
             self.refresh_board();
         }
@@ -241,6 +257,8 @@ impl Core {
         let projects = runtime.state().record.map_or(Vec::new(), |r| {
             honeypot_core::groups::task_scope(&self.tree(), &r.own_projects, &r.groups)
         });
+        lock(&self.threads).remove(&runtime.folder.events());
+        self.recent.forget(&runtime.folder.runs());
         let mut execs = lock(&self.execs);
         let mut cache = lock(&self.exec_cache);
         execs.retain(|execution, exec| {
@@ -248,7 +266,7 @@ impl Core {
             if !keep {
                 cache.remove(execution);
                 self.transcript.forget(execution);
-                lock(&self.threads).remove(execution);
+                lock(&self.threads).remove(&exec.folder.run_events(execution));
             }
             keep
         });

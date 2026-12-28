@@ -94,7 +94,7 @@ impl Core {
                 // Same order as task deletion. Unknown ids never grow the cache.
                 let runs = lock(&self.execs);
                 runs.get(id)?;
-                Arc::clone(lock(&self.exec_cache).entry(id.clone()).or_default())
+                lock(&self.exec_cache).slot(id)
             }
         };
         slot.get(|| self.restore_execution(id))

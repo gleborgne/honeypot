@@ -27,6 +27,16 @@ impl Board {
         rows.filter(|row| needs_watch(row)).cloned().collect()
     }
 
+    /// Borrow complete groups. Only split a group when it contains watched tasks.
+    pub fn unwatched(&self, group: Group) -> std::borrow::Cow<'_, [Row]> {
+        let rows = self.rows(group);
+        if rows.iter().any(needs_watch) {
+            std::borrow::Cow::Owned(rows.iter().filter(|r| !needs_watch(r)).cloned().collect())
+        } else {
+            std::borrow::Cow::Borrowed(rows)
+        }
+    }
+
     /// The Board without them, for a screen that shows them apart.
     pub fn without_watched(mut self) -> Self {
         self.moving.retain(|row| !needs_watch(row));

@@ -62,7 +62,7 @@ fn columns(drawn: &Drawn) -> Columns {
 }
 
 /// What the list shows, worked out before it is drawn: the arrows go through the same lines.
-pub(super) fn sections(all: &Board, kept: &Board) -> Vec<Section> {
+pub(super) fn sections<'a>(all: &Board, kept: &'a Board) -> Vec<Section<'a>> {
     let mut sections = list::of_kept(all, kept);
     // "For later" is the drawer under the page.
     sections.retain(|section| section.part != Part::Of(Group::Later));
@@ -87,7 +87,7 @@ fn set_shown(shell: &mut Shell, part: Part, open: bool) {
 fn listed(shell: &Shell, sections: &[Section], kept: &Board) -> Vec<TaskId> {
     let open = sections.iter();
     let open = open.filter(|section| shows(shell, kept, section.part));
-    let rows = open.flat_map(|section| &section.rows);
+    let rows = open.flat_map(|section| section.rows.iter());
     rows.map(|row| row.task.id.clone()).collect()
 }
 
@@ -140,7 +140,7 @@ pub(in crate::screens) fn step(
     let held = state.card_focus.contains_focused(window, cx);
     let from = state.on_card.clone().filter(|_| held);
     let all = task_filter::filtered(shell);
-    let kept = super::narrowed(shell, all.clone());
+    let kept = super::for_display(shell, &all);
     let shown = listed(shell, &sections(&all, &kept), &kept);
     if let Some(task) = list::step(&shown, from.as_ref(), up) {
         choose(shell, task, window, cx);

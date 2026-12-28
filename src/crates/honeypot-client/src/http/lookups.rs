@@ -13,14 +13,27 @@ impl HttpClient {
     // ------------------------------------------------------------ execution control, planning
 
     /// Reads the journal events not read yet into the log cache.
-    pub(super) fn read_journal(&self, execution: &ExecutionId) -> ClientResult<()> {
-        let from = lock(&self.logs).get(execution).map_or(0, |l| l.seq) + 1;
+    pub(super) fn journal_slot(&self, execution: &ExecutionId) -> Arc<Mutex<ExecLog>> {
+        let mut logs = lock(&self.logs);
+        if let Some(slot) = logs.get(execution) {
+            return slot.clone();
+        }
+        let slot = Arc::default();
+        logs.insert(execution.clone(), Arc::clone(&slot));
+        slot
+    }
+
+    pub(super) fn read_journal(
+        &self,
+        execution: &ExecutionId,
+        slot: &Mutex<ExecLog>,
+    ) -> ClientResult<()> {
+        let from = lock(slot).seq + 1;
         let fresh: api::ApiEvents = self.get(&format!(
             "/executions/{}/events?from={from}",
             segment(execution.as_str())
         ))?;
-        let mut logs = lock(&self.logs);
-        let log = logs.entry(execution.clone()).or_default();
+        let mut log = lock(slot);
         for envelope in &fresh.events {
             if envelope.seq <= log.seq {
                 continue;
@@ -44,16 +57,16 @@ impl HttpClient {
             return Vec::new();
         };
         // The lanes are as fresh as the log.
-        let _ = self.read_journal(&exec.id);
+        let slot = self.journal_slot(&exec.id);
+        let _ = self.read_journal(&exec.id, &slot);
         let waiting: Vec<String> = exec
             .pending
             .iter()
             .filter(|p| p.kind == "permission")
             .filter_map(|p| p.agent.clone())
             .collect();
-        let logs = lock(&self.logs);
-        let activity = logs.get(&exec.id).map(|l| l.activity.clone());
-        api::lanes(&agents.agents, &activity.unwrap_or_default(), &waiting)
+        let activity = lock(&slot).activity.clone();
+        api::lanes(&agents.agents, &activity, &waiting)
     }
 
     /// Plans the launch of a task at a time typed by the user.
@@ -124,6 +137,7 @@ impl HttpClient {
     /// The execution changed: read it again next time.
     pub(crate) fn forget(&self, id: &ExecutionId) {
         lock(&self.finished).remove(id);
+        lock(&self.logs).remove(id);
     }
 
     /// The cockpit view of any execution of a project.
@@ -230,4 +244,20 @@ fn start_limit(options: &LaunchOptions) -> Duration {
     } else {
         Duration::from_secs(330)
     }
+}
+
+#[test]
+fn an_evicted_log_keeps_its_in_flight_reader_but_restarts_at_one() {
+    let mut logs = Recent::<Arc<Mutex<ExecLog>>, 1>::default();
+    let old = Arc::new(Mutex::new(ExecLog {
+        seq: 42,
+        ..Default::default()
+    }));
+    let id = ExecutionId::from("first");
+    logs.insert(id.clone(), old.clone());
+    logs.insert("other".into(), Arc::default());
+    assert!(logs.get(&id).is_none());
+    assert_eq!(lock(&old).seq, 42);
+    logs.insert(id.clone(), Arc::default());
+    assert_eq!(lock(logs.get(&id).unwrap()).seq, 0);
 }

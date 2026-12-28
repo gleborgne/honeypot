@@ -28,6 +28,62 @@ impl State {
         }
     }
 
+    /// Keep a working set of detail screens. Global and offline board snapshots
+    /// stay available, and a pending refresh must retain its ordering information.
+    pub(super) fn trim_details(&mut self) -> Option<Entry> {
+        const LIMIT: usize = 96;
+        self.trim_pending = false;
+        if self.entries.len() <= LIMIT {
+            return None;
+        }
+        let details = self.entries.iter().filter(|(key, _)| {
+            matches!(
+                key,
+                Key::Execution(_)
+                    | Key::Log(_)
+                    | Key::Diff(_)
+                    | Key::Review(_)
+                    | Key::Chat(_)
+                    | Key::Sessions(_)
+                    | Key::Transcript(..)
+                    | Key::TaskInfo(_)
+                    | Key::ExecutionById(..)
+                    | Key::LaunchPreview(_)
+                    | Key::Code(_)
+                    | Key::CodeHere(_)
+                    | Key::TaskAttachments(..)
+                    | Key::Logbook(_)
+                    | Key::BoardTask(_)
+                    | Key::Thread(_)
+                    | Key::TaskAgents(_)
+                    | Key::Documents(_)
+                    | Key::Document(..)
+                    | Key::Notes(_)
+                    | Key::Results(_)
+                    | Key::Points(_)
+                    | Key::AgentReview(_)
+                    | Key::Team(_)
+                    | Key::Places(_)
+                    | Key::Folder(..)
+                    | Key::FoundFiles(..)
+                    | Key::File(..)
+                    | Key::FileDiff(..)
+            )
+        });
+        details.clone().nth(LIMIT)?;
+        // A screen can need more entries than the budget. Let the current
+        // burst finish before evicting any of its visible files.
+        self.trim_pending = true;
+        let oldest = details
+            .filter(|(key, entry)| {
+                !self.queued.contains(*key) && entry.used.elapsed() >= Duration::from_secs(2)
+            })
+            .min_by_key(|(_, entry)| entry.used)?
+            .0
+            .clone();
+        self.entries.remove(&oldest)
+    }
+
     /// Lets the past versions read first go, once they are too many.
     pub(super) fn forget_old_versions(&mut self) {
         let versions = self.entries.iter().filter_map(|(key, entry)| {
@@ -90,7 +146,22 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
                     let asked = state.asks();
                     break (key, state.generation, asked);
                 }
-                state = shared.work.wait(state).unwrap_or_else(|p| p.into_inner());
+                if state.trim_pending {
+                    let (guard, timed) = shared
+                        .work
+                        .wait_timeout(state, Duration::from_secs(2))
+                        .unwrap_or_else(|p| p.into_inner());
+                    state = guard;
+                    if timed.timed_out() {
+                        while let Some(old) = state.trim_details() {
+                            drop(state);
+                            drop(old);
+                            state = shared.state();
+                        }
+                    }
+                } else {
+                    state = shared.work.wait(state).unwrap_or_else(|p| p.into_inner());
+                }
             }
         };
         let batch = matches!(key, Key::Projects | Key::Counters | Key::Kanban)
@@ -100,7 +171,7 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
             &key,
             batch.as_deref().unwrap_or(&BoardReads::default()),
         ));
-        let previous = {
+        let (previous, evicted) = {
             let mut state = shared.state();
             if state.written.remove(&key) {
                 state.queue.push_back(key);
@@ -129,6 +200,7 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
                 Entry {
                     generation,
                     asked,
+                    used: Instant::now(),
                     fetched: Instant::now(),
                     value: Arc::clone(&value),
                 },
@@ -136,8 +208,9 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
             if version {
                 state.forget_old_versions();
             }
-            previous
+            (previous, state.trim_details())
         };
+        drop(evicted);
         // Compare and release the old snapshot outside the cache lock.
         if previous.is_none_or(|old| old.value != value) {
             shared.broadcast(ServiceEvent::Changed);

@@ -109,6 +109,15 @@ pub trait ServiceClient:
     fn sessions(&self, execution: &ExecutionId) -> ClientResult<Vec<AgentSession>>;
     /// One agent's session as a chat.
     fn transcript(&self, execution: &ExecutionId, agent: &str) -> ClientResult<AgentTranscript>;
+
+    /// A snapshot that multiple screens can keep without copying the conversation.
+    fn shared_transcript(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+    ) -> ClientResult<std::sync::Arc<AgentTranscript>> {
+        self.transcript(execution, agent).map(std::sync::Arc::new)
+    }
     fn log(&self, execution: &ExecutionId) -> ClientResult<Vec<LogEntry>>;
     fn diff(&self, execution: &ExecutionId) -> ClientResult<DiffData>;
     fn artifact(&self, execution: &ExecutionId, name: &str) -> ClientResult<String>;

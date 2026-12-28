@@ -1,21 +1,77 @@
 //! Images of conversations: fetched once from the service, kept decoded-ready as GPUI images,
 //! shown as thumbnails and, on click, larger.
 //!
-//! The service serves them at `.../attachments/<file>`; they never change, so they are kept for
-//! the life of the window. A fetch runs on its own thread and never blocks the UI.
+//! Recent images are shared across screens. Fetches never block the UI.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 
 use honeypot_client::{AttachmentSource, ServiceClient};
 
 enum Slot {
-    Loading,
+    Loading(Arc<()>),
     Ready(Arc<Image>),
     Failed,
+}
+
+type Key = (AttachmentSource, String);
+const MAX_IMAGES: usize = 96;
+const MAX_BYTES: usize = 32 * 1024 * 1024;
+
+#[derive(Default)]
+struct Slots {
+    entries: HashMap<Key, (Instant, Slot)>,
+    retry: Option<Instant>,
+}
+
+impl Slots {
+    fn get(&mut self, key: &Key) -> Option<&Slot> {
+        let (used, slot) = self.entries.get_mut(key)?;
+        *used = Instant::now();
+        Some(slot)
+    }
+
+    fn put(&mut self, key: Key, slot: Slot) {
+        let now = Instant::now();
+        self.entries.insert(key, (now, slot));
+        self.trim(now);
+    }
+
+    fn trim(&mut self, now: Instant) {
+        self.retry = None;
+        loop {
+            let bytes: usize = self
+                .entries
+                .values()
+                .map(|(_, slot)| match slot {
+                    Slot::Ready(image) => image.bytes.len(),
+                    _ => 0,
+                })
+                .sum();
+            if self.entries.len() <= MAX_IMAGES && bytes <= MAX_BYTES {
+                break;
+            }
+            // Protect in-flight requests and the current burst of visible images.
+            let oldest = self
+                .entries
+                .iter()
+                .filter(|(_, (used, slot))| {
+                    now.duration_since(*used) >= Duration::from_secs(2)
+                        && !matches!(slot, Slot::Loading(_))
+                })
+                .min_by_key(|(_, (used, _))| *used)
+                .map(|(key, _)| key.clone());
+            let Some(oldest) = oldest else {
+                self.retry = Some(now + Duration::from_secs(2));
+                break;
+            };
+            self.entries.remove(&oldest);
+        }
+    }
 }
 
 /// What the screen can draw for an image right now.
@@ -28,7 +84,7 @@ pub enum Thumb {
 /// The images fetched so far, by conversation and file.
 pub struct Thumbs {
     client: Arc<dyn ServiceClient>,
-    slots: Arc<Mutex<HashMap<(AttachmentSource, String), Slot>>>,
+    slots: Arc<Mutex<Slots>>,
     /// Set when a fetch ended: the UI draws again.
     arrived: Arc<AtomicBool>,
 }
@@ -42,7 +98,7 @@ impl Thumbs {
         }
     }
 
-    fn slots(&self) -> MutexGuard<'_, HashMap<(AttachmentSource, String), Slot>> {
+    fn slots(&self) -> MutexGuard<'_, Slots> {
         self.slots.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -52,11 +108,21 @@ impl Thumbs {
         let mut slots = self.slots();
         match slots.get(&key) {
             Some(Slot::Ready(image)) => return Thumb::Ready(Arc::clone(image)),
-            Some(Slot::Loading) => return Thumb::Loading,
+            Some(Slot::Loading(_)) => return Thumb::Loading,
             Some(Slot::Failed) => return Thumb::Failed,
             None => {}
         }
-        slots.insert(key.clone(), Slot::Loading);
+        if slots
+            .entries
+            .values()
+            .filter(|(_, slot)| matches!(slot, Slot::Loading(_)))
+            .count()
+            >= 8
+        {
+            return Thumb::Loading;
+        }
+        let ticket = Arc::new(());
+        slots.put(key.clone(), Slot::Loading(ticket.clone()));
         drop(slots);
         let (client, slots, arrived) = (
             Arc::clone(&self.client),
@@ -69,22 +135,34 @@ impl Thumbs {
                 Ok(bytes) => Slot::Ready(Arc::new(Image::from_bytes(format, bytes))),
                 Err(_) => Slot::Failed,
             };
-            slots
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .insert(key, slot);
+            let mut slots = slots.lock().unwrap_or_else(|p| p.into_inner());
+            if matches!(slots.entries.get(&key), Some((_,Slot::Loading(current))) if Arc::ptr_eq(current,&ticket))
+            {
+                slots.put(key, slot);
+            }
             arrived.store(true, Ordering::Release);
         });
         Thumb::Loading
     }
 
+    /// Transfer the pasted preview after a successful upload, without fetching it again.
+    pub fn remember(&self, source: AttachmentSource, file: String, image: Arc<Image>) {
+        self.slots().put((source, file), Slot::Ready(image));
+    }
+
     /// Drops a kept image (a task image deleted: its name may come back with other bytes).
     pub fn forget(&self, source: &AttachmentSource, file: &str) {
-        self.slots().remove(&(source.clone(), file.to_owned()));
+        self.slots()
+            .entries
+            .remove(&(source.clone(), file.to_owned()));
     }
 
     /// `true` once after images arrived.
     pub fn take_arrived(&self) -> bool {
+        let mut slots = self.slots();
+        if slots.retry.is_some_and(|at| Instant::now() >= at) {
+            slots.trim(Instant::now());
+        }
         self.arrived.swap(false, Ordering::AcqRel)
     }
 }
@@ -103,6 +181,25 @@ mod tests {
     use honeypot_core::ChatId;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn old_images_are_released_without_evicting_a_pending_load() {
+        let mut slots = super::Slots::default();
+        let key = |n: usize| (AttachmentSource::Chat(ChatId::from("chat")), n.to_string());
+        slots.put(key(0), super::Slot::Loading(Arc::new(())));
+        let image = Arc::new(gpui_kit::Image::from_bytes(ImageFormat::Png, vec![1]));
+        let weak = Arc::downgrade(&image);
+        slots.put(key(1), super::Slot::Ready(image));
+        for n in 2..=super::MAX_IMAGES {
+            slots.put(key(n), super::Slot::Failed);
+        }
+        assert!(weak.upgrade().is_some());
+        slots.entries.get_mut(&key(1)).unwrap().0 -= Duration::from_secs(3);
+        slots.trim(Instant::now());
+        assert!(weak.upgrade().is_none());
+        assert!(matches!(slots.get(&key(0)), Some(super::Slot::Loading(_))));
+        assert_eq!(slots.entries.len(), super::MAX_IMAGES);
+    }
 
     #[test]
     fn media_types_map_to_formats() {

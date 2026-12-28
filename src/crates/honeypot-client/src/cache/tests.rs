@@ -39,6 +39,7 @@ fn copying_a_snapshot_leaves_the_cache_unlocked() {
         Entry {
             generation: 0,
             asked: 0,
+            used: Instant::now(),
             fetched: Instant::now(),
             value: Arc::new(Ok(Value::Kanban(Vec::new()))),
         },
@@ -64,6 +65,7 @@ fn places_ignore_event_bursts_but_refresh_after_explicit_writes() {
         Entry {
             generation: 0,
             asked: 0,
+            used: Instant::now(),
             fetched: Instant::now(),
             value: Arc::new(Ok(Value::Places(Vec::new()))),
         },
@@ -240,6 +242,7 @@ fn the_past_versions_of_documents_do_not_pile_up() {
         let entry = Entry {
             generation: 0,
             asked: 0,
+            used: Instant::now(),
             fetched: start + Duration::from_secs(u64::from(version)),
             value: Arc::new(Ok(Value::Results(value))),
         };
@@ -442,4 +445,59 @@ impl ServiceClient for MockDown {
     fn subscribe(&self) -> Receiver<ServiceEvent> {
         channel().1
     }
+}
+
+#[test]
+fn the_agent_tab_shares_the_cached_transcript() {
+    let cached = CachedClient {
+        inner: Arc::new(MockClient::new()),
+        shared: Arc::default(),
+    };
+    let id = ExecutionId::from("run");
+    let saved = Arc::new(AgentTranscript {
+        agent: "dev".into(),
+        live: None,
+        conversation: Default::default(),
+        entries: Vec::new(),
+    });
+    cached.shared.state().entries.insert(
+        Key::Transcript(id.clone(), "dev".into()),
+        Entry {
+            generation: 0,
+            asked: 0,
+            used: Instant::now(),
+            fetched: Instant::now(),
+            value: Arc::new(Ok(Value::Transcript(saved.clone()))),
+        },
+    );
+    let shared = cached.shared_transcript(&id, "dev").unwrap();
+    assert!(Arc::ptr_eq(&saved, &shared));
+    assert_eq!(cached.transcript(&id, "dev").unwrap(), *saved);
+}
+
+#[test]
+fn the_detail_budget_preserves_global_snapshots_and_pending_reads() {
+    let mut state = State::default();
+    let pending = Key::Log("pending".into());
+    state.queued.insert(pending.clone());
+    let keys = [Key::Kanban, pending.clone()]
+        .into_iter()
+        .chain((0..110).map(|i| Key::Log(format!("run-{i}").into())));
+    for key in keys {
+        state.entries.insert(
+            key,
+            Entry {
+                generation: 0,
+                asked: 0,
+                fetched: Instant::now(),
+                used: Instant::now() - Duration::from_secs(3),
+                value: Arc::new(Err(ClientError::Loading)),
+            },
+        );
+        state.trim_details();
+    }
+    assert_eq!(state.entries.len(), 97);
+    assert!(state.entries.contains_key(&pending));
+    assert!(state.entries.contains_key(&Key::Kanban));
+    assert!(!state.entries.contains_key(&Key::Log("run-0".into())));
 }

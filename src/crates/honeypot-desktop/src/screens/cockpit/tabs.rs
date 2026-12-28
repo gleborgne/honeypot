@@ -142,7 +142,7 @@ fn list_frame(window: &Window) -> Div {
 
 fn chat_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let (Some(transcript), Some(exec)) = (
-        shell.cockpit.transcript.as_ref(),
+        shell.cockpit.transcript.as_deref(),
         shell.cockpit.exec.as_ref(),
     ) else {
         return empty_state(tr("ui.chats.empty")).into_any_element();

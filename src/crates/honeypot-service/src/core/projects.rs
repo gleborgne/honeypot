@@ -84,7 +84,14 @@ impl Core {
             project: id.clone(),
         })?;
         if let Some(runtime) = lock(&self.projects).remove(id) {
-            let _ = lock(&runtime.journal).snapshot();
+            let mut journal = lock(&runtime.journal);
+            let mut digests = lock(&self.chat_digests);
+            for chat in journal.state().chats.keys() {
+                digests.remove(chat);
+                self.recent.forget(&self.layout.chat_events(id, chat));
+            }
+            drop(digests);
+            let _ = journal.snapshot();
         }
         Ok(())
     }

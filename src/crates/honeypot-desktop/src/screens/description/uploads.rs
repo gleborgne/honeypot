@@ -157,12 +157,15 @@ pub fn attach(
         });
         let (p, t, n) = (project.clone(), task.clone(), name.clone());
         let of = task.clone();
+        let owner = project.clone();
         spawn_on(
             Arc::clone(&shell.store.at(&task).client),
             window,
             cx,
             move |client| upload(client, &p, &t, &n, image),
-            move |shell, result, window, cx| finish_upload(shell, &of, &name, result, window, cx),
+            move |shell, result, window, cx| {
+                finish_upload(shell, &owner, &of, &name, result, window, cx)
+            },
         );
     }
     cx.notify();
@@ -186,6 +189,7 @@ pub fn fail(shell: &mut Shell, task: &TaskId, file: &str, reason: &str) {
 /// An upload ended: the link follows a renamed file, or goes away with a failed one.
 fn finish_upload(
     shell: &mut Shell,
+    owner: &ProjectId,
     of: &TaskId,
     name: &str,
     result: Result<String, &'static str>,
@@ -215,11 +219,16 @@ fn finish_upload(
         }
     };
     match result {
-        Ok(stored) if stored == name => {}
         Ok(stored) => {
-            edit(&|text| model::rename_link(text, name, &stored));
+            if stored != name {
+                edit(&|text| model::rename_link(text, name, &stored));
+            }
             if let Some(image) = st.local.remove(&(task.clone(), name.to_owned())) {
-                st.local.insert((task.clone(), stored), image);
+                shell.store.at(&task).thumbs.remember(
+                    AttachmentSource::Task(owner.clone(), task.clone()),
+                    stored,
+                    image,
+                );
             }
         }
         Err(key) => {

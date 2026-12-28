@@ -102,7 +102,7 @@ impl Core {
             board_writer: Mutex::new(()),
             board: Mutex::new(Arc::new(TaskBoard::default())),
             execs: Mutex::new(HashMap::new()),
-            exec_cache: Mutex::new(HashMap::new()),
+            exec_cache: Mutex::default(),
             threads: Mutex::default(),
             recent: Default::default(),
             transcript: Default::default(),
@@ -247,7 +247,6 @@ impl Core {
                 gate: tokio::sync::Mutex::default(),
                 documents: Mutex::default(),
                 places: Default::default(),
-                thread: Mutex::default(),
                 journal: Mutex::new(journal),
             }),
         );

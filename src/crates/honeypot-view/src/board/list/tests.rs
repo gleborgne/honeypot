@@ -36,7 +36,7 @@ fn the_counts_of_the_list_are_those_of_the_board() {
                     Part::Of(part) => part == group,
                     Part::Watch => matches!(group, Group::Moving | Group::Waiting),
                 })
-                .flat_map(|s| &s.rows)
+                .flat_map(|s| s.rows.iter())
                 .filter(|row| row.group == group)
                 .map(|row| row.task.id.clone())
                 .collect();
@@ -73,7 +73,7 @@ fn a_filter_shows_as_many_tasks_as_it_says() {
         for FilterCount { filter, count } in filters(board, scene, visit) {
             let Some(filter) = filter else { continue };
             let shown = sections(board, Some(filter), scene, visit);
-            let rows: Vec<&Row> = shown.iter().flat_map(|s| &s.rows).collect();
+            let rows: Vec<&Row> = shown.iter().flat_map(|s| s.rows.iter()).collect();
             let sum: usize = rows.iter().map(|r| filter.count(r, scene, visit)).sum();
             assert_eq!(sum, count, "{filter:?}");
             if filter != Filter::PointsToCheck {
@@ -163,4 +163,41 @@ fn the_badge_counts_what_waits_and_shows_nothing_at_zero() {
         assert_eq!(badge(&calm), None);
     });
     assert_eq!([3, 9, 10].map(badge_text), ["3", "9", "9+"]);
+}
+
+#[test]
+fn intact_groups_borrow_their_rows() {
+    on_demo(|board, _, _| {
+        let sections = of_kept(board, board);
+        assert!(
+            sections
+                .iter()
+                .any(|s| matches!(s.rows, std::borrow::Cow::Borrowed(_)))
+        );
+    });
+}
+
+#[test]
+#[ignore = "measure process memory with 1000 large task descriptions"]
+fn measure_board_rows() {
+    on_demo(|board, _, _| {
+        let mut row = board.your_turn[0].clone();
+        row.task.description = "x".repeat(32768);
+        let all = Board {
+            your_turn: vec![row; 1000],
+            ..Default::default()
+        };
+        let owned = std::env::var_os("HP_BENCH_OWNED").is_some();
+        let copy = owned.then(|| all.clone());
+        let shown = copy.as_ref().unwrap_or(&all);
+        let mut sections = of_kept(&all, shown);
+        if owned {
+            for section in &mut sections {
+                section.rows.to_mut();
+            }
+        }
+        let partition = owned.then(|| shown.clone().without_watched());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::hint::black_box((partition, sections));
+    });
 }

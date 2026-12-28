@@ -39,6 +39,11 @@ pub struct Explorer {
 }
 
 impl Explorer {
+    pub(super) fn leave(&mut self) {
+        self.folders.clear();
+        self.found = None;
+    }
+
     pub(super) fn say_hint(&self, window: &mut Window, cx: &mut App) {
         if let Some(search) = &self.search {
             super::home_state::say_hint(search, "ui.thread.files.search", window, cx);

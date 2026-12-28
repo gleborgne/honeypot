@@ -14,11 +14,16 @@ impl Core {
         self.spawn_chat_forwarder();
         let core = Arc::clone(self);
         let mut rx = core.engine.subscribe();
+        let mut cleanup = tokio::time::interval(std::time::Duration::from_secs(30));
         let mut stop = core.subscribe_shutdown();
         tokio::spawn(async move {
             loop {
                 tokio::select! {
                     _ = stop.changed() => break,
+                    _ = cleanup.tick() => {
+                        core.recent.prune(std::time::Instant::now());
+                        core.transcript.prune();
+                    }
                     event = rx.recv() => match event {
                         Ok(EngineEvent::Journal { execution, envelope }) => {
                             crate::api::on_execution_event(&core, &execution, &envelope.event);

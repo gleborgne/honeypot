@@ -667,21 +667,33 @@ pub struct EventsQuery {
     from: Option<u64>,
 }
 
+#[derive(Serialize)]
+struct JournalResponse {
+    execution: ExecutionId,
+    events: Vec<honeypot_core::EventEnvelope<ExecutionEvent>>,
+}
+
+#[cfg(test)]
+mod journal_tests;
+
 /// Durable events of the execution journal, from a sequence number (catch-up, rewind).
 pub async fn events(
     State(state): State<AppState>,
     Path(execution): Path<String>,
     ApiQuery(q): ApiQuery<EventsQuery>,
-) -> ApiResult<Json<serde_json::Value>> {
+) -> ApiResult<Response> {
     super::thread::journal_read(move || {
         let core = &state.core;
         let id = execution_id(execution);
         let exec = checked_ref(core, &id)?;
         let path = exec.folder.run_events(&id);
         let events = honeypot_store::read_from::<ExecutionEvent>(path, q.from.unwrap_or(1))?;
-        Ok(Json(
-            serde_json::json!({ "execution": id, "events": events }),
-        ))
+        // Encode under the read permit without building a second JSON tree.
+        Ok(Json(JournalResponse {
+            execution: id,
+            events,
+        })
+        .into_response())
     })
     .await
 }

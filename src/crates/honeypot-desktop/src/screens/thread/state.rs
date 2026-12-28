@@ -34,7 +34,7 @@ use honeypot_view::thread::{AgentState, ItemFilter, Place, find_agent, suggested
 /// One tab: what it read, and how the human left it.
 #[derive(Default)]
 pub struct Page {
-    pub(super) transcript: Option<AgentTranscript>,
+    pub(super) transcript: Option<std::sync::Arc<AgentTranscript>>,
     /// Document tab; on the home tab, the summary the agents left.
     pub(super) document: Option<DocumentDetail>,
     pub(super) source: Source,
@@ -176,6 +176,12 @@ impl ThreadState {
                 page.source.forget();
             }
             left.team.leave();
+            left.explorer.leave();
+            // The logbook and the lists are fetched again. Keep edits, folds and navigation.
+            left.home.book = Default::default();
+            left.home.questions.clear();
+            left.home.private.clear();
+            left.home.orphans.clear();
             self.kept.insert(last, left);
         }
         self.ready = false;

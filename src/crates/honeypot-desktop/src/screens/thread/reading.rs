@@ -70,6 +70,8 @@ impl Reading {
 
     /// The human went to another tab or another task: what comes now is new to them.
     pub(super) fn leave(&mut self) {
+        self.colors.get_mut().clear();
+        self.pictures.get_mut().clear();
         self.here = false;
         self.since = None;
     }

@@ -110,14 +110,14 @@ impl Part {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Section {
+pub struct Section<'a> {
     pub part: Part,
     /// The tasks it holds without the filter.
     pub total: usize,
-    pub rows: Vec<Row>,
+    pub rows: std::borrow::Cow<'a, [Row]>,
 }
 
-impl Section {
+impl Section<'_> {
     /// "4"; "1 of 4" when the filter leaves some out.
     pub fn count(&self) -> String {
         if self.rows.len() == self.total {
@@ -140,7 +140,7 @@ pub fn sections(
     filter: Option<Filter>,
     scene: &Scene<'_>,
     visit: Option<&Visit>,
-) -> Vec<Section> {
+) -> Vec<Section<'static>> {
     let kept = match filter {
         Some(filter) => filter.only(board.clone(), scene, visit),
         None => board.clone(),
@@ -149,41 +149,52 @@ pub fn sections(
     // "For later" is not part of what a filter answers.
     sections.retain(|section| filter.is_none() || section.part != Part::Of(Group::Later));
     sections
+        .into_iter()
+        .map(|s| Section {
+            part: s.part,
+            total: s.total,
+            rows: s.rows.into_owned().into(),
+        })
+        .collect()
 }
 
 /// The same, when the screen already worked out what its filter keeps: in the order of `kept`.
-pub fn of_kept(board: &Board, kept: &Board) -> Vec<Section> {
-    let part_of = |row: &Row, group: Group| {
-        if needs_watch(row) {
-            Part::Watch
-        } else {
-            Part::Of(group)
-        }
-    };
-    let in_part = |group: Group, rows: &[Row], part: Part| -> Vec<Row> {
-        let rows = rows.iter();
-        rows.filter(|row| part_of(row, group) == part)
-            .cloned()
-            .collect()
-    };
-    let section = |group: Group, part: Part| {
-        let (before, rows) = (board.rows(group), in_part(group, kept.rows(group), part));
-        // A task set aside for later that the filter keeps comes with those that wait.
+pub fn of_kept<'a>(board: &Board, kept: &'a Board) -> Vec<Section<'a>> {
+    let section = |group: Group| {
+        let rows = kept.unwatched(group);
         let moved = rows.iter().filter(|row| row.group != group).count();
-        let total = in_part(group, before, part).len() + moved;
-        (!rows.is_empty()).then_some(Section { part, total, rows })
+        let total = board
+            .rows(group)
+            .iter()
+            .filter(|row| !needs_watch(row))
+            .count()
+            + moved;
+        (!rows.is_empty()).then_some(Section {
+            part: Part::Of(group),
+            total,
+            rows,
+        })
     };
     let watch = || {
         let rows = kept.watched();
-        let total = board.watched().len().max(rows.len());
-        let part = Part::Watch;
-        (!rows.is_empty()).then_some(Section { part, total, rows })
+        let total = board
+            .moving
+            .iter()
+            .chain(&board.waiting)
+            .filter(|row| needs_watch(row))
+            .count()
+            .max(rows.len());
+        (!rows.is_empty()).then_some(Section {
+            part: Part::Watch,
+            total,
+            rows: rows.into(),
+        })
     };
     Group::ALL
         .into_iter()
         .flat_map(|group| {
             let before = (group == Group::Moving).then(watch).flatten();
-            before.into_iter().chain(section(group, Part::Of(group)))
+            before.into_iter().chain(section(group))
         })
         .collect()
 }

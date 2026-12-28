@@ -5,6 +5,7 @@
 //! task; the pin keeps it on the right.
 //! The groups, sentences and numbers come from `honeypot_view::board`.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -217,6 +218,14 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
     }
 }
 
+fn for_display<'a>(shell: &Shell, all: &'a Board) -> Cow<'a, Board> {
+    if shell.board.filter.is_none() && prefs::your_turn_sort() != Sort::Unblocks {
+        Cow::Borrowed(all)
+    } else {
+        Cow::Owned(narrowed(shell, all.clone()))
+    }
+}
+
 fn narrowed(shell: &Shell, board: Board) -> Board {
     let store = &shell.store;
     let mut board = match shell.board.filter {
@@ -282,7 +291,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     shell.board.width = width;
     shell.board.preview.prepare(window, cx);
     let all = task_filter::filtered(shell);
-    let board = narrowed(shell, all.clone());
+    let board = for_display(shell, &all);
     let as_list = shell.board.list;
     let sections = as_list.then(|| list::sections(&all, &board));
     if let Some(sections) = &sections {
@@ -315,7 +324,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .children(gauge::board_notice(shell, cx))
         .children(machine_notice::board_bands(shell, cx));
     // The points to check are read point by point, whatever the shape of the Board.
-    let to_check = shell.board.filter == Some(Filter::PointsToCheck) && board != Board::default();
+    let to_check = shell.board.filter == Some(Filter::PointsToCheck) && *board != Board::default();
     let groups: &[Group] = if let Some(sections) = &sections {
         page = page
             .gap(px(list::GAP_OF_PAGE))
@@ -336,7 +345,11 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         let tasks = rows.map(|row| (&row.task, card_head::row_sign(drawn, row)));
         page = page.child(points::to_check(shell, tasks.collect(), drawn.page, cx));
     }
-    let (watched, rest) = (board.watched(), board.clone().without_watched());
+    let watched = if !groups.is_empty() && !to_check {
+        board.watched()
+    } else {
+        Vec::new()
+    };
     for group in groups.iter().copied().filter(|_| !to_check) {
         // Under what waits for the human, over what goes well.
         if group == Group::Moving && !watched.is_empty() {
@@ -346,7 +359,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .child(div().flex().child(heading))
                 .children(open.then(|| moving::grid(drawn, &watched, cx)));
         }
-        let rows = rest.rows(group);
+        let rows = &*board.unwatched(group);
         // "For later" is the drawer under the page.
         if group == Group::Later || rows.is_empty() {
             continue;
@@ -377,7 +390,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             _ => small::grid(drawn, rows, cx),
         });
     }
-    if board == Board::default() {
+    if *board == Board::default() {
         page = page.children(empty(shell, cx));
     }
 

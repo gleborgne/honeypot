@@ -205,11 +205,9 @@ impl ServiceClient for HttpClient {
     }
 
     fn log(&self, execution: &ExecutionId) -> ClientResult<Vec<LogEntry>> {
-        self.read_journal(execution)?;
-        Ok(lock(&self.logs)
-            .get(execution)
-            .map(|l| l.entries.clone())
-            .unwrap_or_default())
+        let slot = self.journal_slot(execution);
+        self.read_journal(execution, &slot)?;
+        Ok(lock(&slot).entries.clone())
     }
 
     fn diff(&self, execution: &ExecutionId) -> ClientResult<DiffData> {

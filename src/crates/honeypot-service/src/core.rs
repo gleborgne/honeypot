@@ -21,6 +21,7 @@ use crate::folder_marks::FolderMarks;
 use crate::online::OnlineDesk;
 use crate::task_concierge::{Desks, Kept};
 
+mod cache;
 mod executions;
 mod frames;
 mod groups;
@@ -67,14 +68,14 @@ pub struct Core {
     /// Published snapshot of tasks, to-do order and groups.
     board: Mutex<Arc<TaskBoard>>,
     execs: Mutex<HashMap<ExecutionId, ExecRef>>,
-    exec_cache: Mutex<HashMap<ExecutionId, Arc<executions::Settled>>>,
-    /// What each run brings to the thread of its task, with the size of the journal it was
+    exec_cache: Mutex<cache::Cache<ExecutionId, Arc<executions::Settled>, 256>>,
+    /// What each task or run brings to the thread of its task, with the size of the journal it was
     /// read from.
-    pub(crate) threads: Mutex<HashMap<ExecutionId, ThreadSlot>>,
+    pub(crate) threads: Mutex<cache::Cache<PathBuf, ThreadSlot, 64>>,
     recent: recent::Recent,
     pub(crate) transcript: crate::api::TranscriptCache,
     /// What the lists show of each chat, with the size of the journal it was read from.
-    pub(crate) chat_digests: Mutex<HashMap<ChatId, (u64, Arc<ChatDigest>)>>,
+    pub(crate) chat_digests: Mutex<cache::Cache<ChatId, (u64, Arc<ChatDigest>), 256>>,
     live: broadcast::Sender<Arc<frames::LiveFrame>>,
     frames: broadcast::Sender<Arc<Frame>>,
     shutdown: watch::Sender<bool>,

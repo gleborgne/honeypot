@@ -94,6 +94,26 @@ async fn send_json(socket: &mut WebSocket, value: &impl serde::Serialize) -> boo
     }
 }
 
+// Hold the permit across the blocking read AND delivery to a potentially slow
+// client. Cancellation of the async task must not uncap pending blocking reads.
+static REPLAYS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+async fn replay<T: Send + 'static>(
+    read: impl FnOnce() -> Result<Vec<T>, honeypot_store::StoreError> + Send + 'static,
+) -> Option<(tokio::sync::SemaphorePermit<'static>, Vec<T>)> {
+    let permit = REPLAYS.acquire().await.ok()?;
+    tokio::task::spawn_blocking(move || read().ok().map(|events| (permit, events)))
+        .await
+        .ok()
+        .flatten()
+}
+
+async fn send_replay(socket: &mut WebSocket, value: &impl serde::Serialize) -> bool {
+    tokio::time::timeout(std::time::Duration::from_secs(30), send_json(socket, value))
+        .await
+        .unwrap_or(false)
+}
+
 fn seq_of(envelope: &serde_json::Value) -> u64 {
     envelope.get("seq").and_then(|s| s.as_u64()).unwrap_or(0)
 }
@@ -124,18 +144,15 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
         && let Some(exec) = core.exec_ref(id)
     {
         let path = exec.folder.run_events(id);
-        let read = tokio::task::spawn_blocking(move || {
-            honeypot_store::read_from::<ExecutionEvent>(path, since)
-        })
-        .await;
-        if let Ok(Ok(events)) = read {
+        let read = replay(move || honeypot_store::read_from::<ExecutionEvent>(path, since)).await;
+        if let Some((_permit, events)) = read {
             for envelope in events {
                 sent_exec.insert(id.clone(), envelope.seq);
                 let event = EngineEvent::Journal {
                     execution: id.clone(),
                     envelope,
                 };
-                if !send_json(&mut socket, &event).await {
+                if !send_replay(&mut socket, &event).await {
                     return;
                 }
             }
@@ -145,11 +162,8 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
         && let Ok(runtime) = core.task(task)
     {
         let path = runtime.folder.events();
-        let read = tokio::task::spawn_blocking(move || {
-            honeypot_store::read_from::<TaskEvent>(path, since)
-        })
-        .await;
-        if let Ok(Ok(events)) = read {
+        let read = replay(move || honeypot_store::read_from::<TaskEvent>(path, since)).await;
+        if let Some((_permit, events)) = read {
             let projects = core.covered_projects(task);
             for envelope in events {
                 sent_task = sent_task.max(envelope.seq);
@@ -158,7 +172,7 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
                     projects: projects.clone(),
                     envelope: serde_json::to_value(&envelope).unwrap_or_default(),
                 };
-                if !send_json(&mut socket, &frame).await {
+                if !send_replay(&mut socket, &frame).await {
                     return;
                 }
             }
@@ -166,11 +180,8 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
     }
     if let (Some(project), Some(since)) = (&filter.project, filter.project_since) {
         let path = core.layout.project_events(project);
-        let read = tokio::task::spawn_blocking(move || {
-            honeypot_store::read_from::<ProjectEvent>(path, since)
-        })
-        .await;
-        if let Ok(Ok(events)) = read {
+        let read = replay(move || honeypot_store::read_from::<ProjectEvent>(path, since)).await;
+        if let Some((_permit, events)) = read {
             for envelope in events {
                 sent_project = sent_project.max(envelope.seq);
                 let value = serde_json::to_value(&envelope).unwrap_or_default();
@@ -178,7 +189,7 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
                     project: project.clone(),
                     envelope: value,
                 };
-                if !send_json(&mut socket, &frame).await {
+                if !send_replay(&mut socket, &frame).await {
                     return;
                 }
             }
@@ -296,4 +307,24 @@ fn wanted_frame(filter: &Filter, frame: &Frame) -> bool {
         }
         _ => true,
     }
+}
+
+#[tokio::test]
+async fn slow_replays_keep_their_permits_until_delivery_ends() {
+    let mut clients = Vec::new();
+    for n in 0..8 {
+        clients.push(tokio::spawn(replay(move || Ok(vec![n]))));
+    }
+    let mut held = Vec::new();
+    while !clients.is_empty() {
+        let (client, _, remaining) = futures_util::future::select_all(clients).await;
+        clients = remaining;
+        held.push(client.unwrap().unwrap());
+        if held.len() == 2 {
+            assert_eq!(REPLAYS.available_permits(), 0);
+            drop(held.remove(0));
+        }
+    }
+    drop(held);
+    assert_eq!(REPLAYS.available_permits(), 2);
 }

@@ -43,7 +43,7 @@ fn run_entries(core: &Core, execution: &ExecutionId) -> ApiResult<Arc<Vec<Thread
         return Ok(Arc::default());
     };
     let path = exec.folder.run_events(execution);
-    let slot = Arc::clone(lock(&core.threads).entry(execution.clone()).or_default());
+    let slot = lock(&core.threads).slot(&path);
     let mut cached = lock(&slot);
     let size = std::fs::metadata(&path).ok().map(|m| m.len());
     if let Some((_, entries)) = cached.as_ref().filter(|(known, _)| Some(*known) == size) {
@@ -72,8 +72,9 @@ fn thread_page(
     limit: Option<usize>,
 ) -> ApiResult<(Vec<ThreadEntry>, usize)> {
     let runtime = core.task(task)?;
-    let mut cache = lock(&runtime.thread);
     let path = runtime.folder.events();
+    let slot = lock(&core.threads).slot(&path);
+    let mut cache = lock(&slot);
     let size = std::fs::metadata(&path).ok().map(|m| m.len());
     let task_entries = match &*cache {
         Some((known, entries)) if Some(*known) == size => Arc::clone(entries),

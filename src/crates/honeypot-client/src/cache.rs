@@ -97,7 +97,7 @@ pub(super) enum Value {
     Chats(Vec<ChatSummary>),
     Chat(Box<ChatDetail>),
     Sessions(Vec<AgentSession>),
-    Transcript(Box<AgentTranscript>),
+    Transcript(Arc<AgentTranscript>),
     TaskInfo(Box<TaskInfo>),
     Quotas(Vec<QuotaState>),
     LaunchPreview(Box<LaunchPreview>),
@@ -148,7 +148,7 @@ fn fetch(client: &dyn ServiceClient, key: &Key, batch: &BoardReads) -> ClientRes
         Key::Chat(chat) => Value::Chat(Box::new(client.chat(chat)?)),
         Key::Sessions(execution) => Value::Sessions(client.sessions(execution)?),
         Key::Transcript(execution, agent) => {
-            Value::Transcript(Box::new(client.transcript(execution, agent)?))
+            Value::Transcript(client.shared_transcript(execution, agent)?)
         }
         Key::TaskInfo(task) => Value::TaskInfo(Box::new(client.task_info(task)?)),
         Key::ExecutionById(task, execution) => {
@@ -194,6 +194,7 @@ struct Entry {
     asked: u64,
     /// For its age only.
     fetched: Instant,
+    used: Instant,
     value: Arc<ClientResult<Value>>,
 }
 
@@ -206,6 +207,7 @@ struct State {
     /// The reads started so far.
     asked: u64,
     entries: HashMap<Key, Entry>,
+    trim_pending: bool,
     queued: HashSet<Key>,
     queue: VecDeque<Key>,
     /// Written while a worker was reading it: what that worker brings may be from before.
@@ -314,18 +316,22 @@ impl CachedClient {
         pick: impl FnOnce(&Value) -> Option<T>,
     ) -> ClientResult<T> {
         let mut state = self.shared.state();
-        let entry = state.entries.get(&key);
+        let (generation, places_generation) = (state.generation, state.places_generation);
+        let entry = state.entries.get_mut(&key).map(|entry| {
+            entry.used = Instant::now();
+            &*entry
+        });
+        let snapshot = entry.map(|e| Arc::clone(&e.value));
         let fresh = entry.is_some_and(|e| {
             let age = e.fetched.elapsed();
             // The thread also needs paths with its drawers closed. A burst of agent
             // events should not launch Git processes for every frame of that thread.
             let recent_places = matches!(key, Key::Places(_))
                 && e.value.is_ok()
-                && e.generation >= state.places_generation
+                && e.generation >= places_generation
                 && age < Duration::from_secs(2);
-            recent_places || (e.generation >= state.generation && age < TTL)
+            recent_places || (e.generation >= generation && age < TTL)
         });
-        let snapshot = entry.map(|e| Arc::clone(&e.value));
         if !fresh && state.queued.insert(key.clone()) {
             state.queue.push_back(key);
             self.shared.work.notify_one();
@@ -580,10 +586,19 @@ impl ServiceClient for CachedClient {
     }
 
     fn transcript(&self, execution: &ExecutionId, agent: &str) -> ClientResult<AgentTranscript> {
+        self.shared_transcript(execution, agent)
+            .map(Arc::unwrap_or_clone)
+    }
+
+    fn shared_transcript(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+    ) -> ClientResult<Arc<AgentTranscript>> {
         self.read(
             Key::Transcript(execution.clone(), agent.to_owned()),
             |v| match v {
-                Value::Transcript(x) => Some(x.as_ref().clone()),
+                Value::Transcript(x) => Some(Arc::clone(x)),
                 _ => None,
             },
         )

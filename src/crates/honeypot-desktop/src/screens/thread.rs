@@ -159,10 +159,12 @@ pub fn reload(shell: &mut Shell) {
                 }
             }
             Tab::Agent(agent) => {
-                let read = client.transcript(&agent.execution, &agent.agent);
+                let read = client.shared_transcript(&agent.execution, &agent.agent);
                 if let Some(transcript) = shell.store.keep(read) {
                     let page = st.page_mut(&tab);
-                    if page.transcript.as_ref() != Some(&transcript) {
+                    if page.transcript.as_ref().is_none_or(|old| {
+                        !std::sync::Arc::ptr_eq(old, &transcript) && old != &transcript
+                    }) {
                         page.transcript = Some(transcript);
                         page.reading.forget_talk();
                     }

@@ -200,6 +200,11 @@ fn serialize_entries<S: serde::Serializer>(
 pub(crate) struct TranscriptCache(Mutex<Option<Arc<SavedTranscript>>>);
 
 impl TranscriptCache {
+    pub(crate) fn prune(&self) {
+        let old = lock(&self.0).take_if(|saved| saved.source.strong_count() == 0);
+        drop(old);
+    }
+
     pub(crate) fn forget(&self, id: &ExecutionId) {
         lock(&self.0).take_if(|saved| saved.execution == *id);
     }

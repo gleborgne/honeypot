@@ -22,10 +22,14 @@ impl CachedClient {
         let entry = Entry {
             generation,
             asked,
+            used: Instant::now(),
             fetched: Instant::now(),
             value: Arc::new(Ok(Value::Review(Box::new(review.clone())))),
         };
         state.entries.insert(key, entry);
+        let evicted = state.trim_details();
+        drop(state);
+        drop(evicted);
         Ok(review)
     }
 }

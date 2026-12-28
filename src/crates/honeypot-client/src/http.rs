@@ -11,7 +11,7 @@
 //! Gap of the API v1, degraded here: a launch planned "when the quota comes back" is not in the
 //! service: only a launch at a given time is.
 
-use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -94,9 +94,35 @@ pub struct HttpClient {
     /// `false` while the service must not be talked to ([`Self::behind`]).
     door: Option<Arc<AtomicBool>>,
     /// Ended executions do not change: fetched once.
-    finished: Mutex<HashMap<ExecutionId, ApiExecution>>,
+    finished: Mutex<Recent<ApiExecution, 128>>,
     /// Log of each execution, read incrementally from its journal.
-    logs: Mutex<HashMap<ExecutionId, ExecLog>>,
+    logs: Mutex<Recent<Arc<Mutex<ExecLog>>, 16>>,
+}
+
+/// Small working sets. Readers of an evicted log retain their own cursor and data.
+struct Recent<T, const LIMIT: usize>(VecDeque<(ExecutionId, T)>);
+
+impl<T, const LIMIT: usize> Default for Recent<T, LIMIT> {
+    fn default() -> Self {
+        Self(VecDeque::new())
+    }
+}
+
+impl<T, const LIMIT: usize> Recent<T, LIMIT> {
+    fn remove(&mut self, id: &ExecutionId) -> Option<(ExecutionId, T)> {
+        let index = self.0.iter().position(|(key, _)| key == id)?;
+        self.0.remove(index)
+    }
+    fn get(&mut self, id: &ExecutionId) -> Option<&T> {
+        let entry = self.remove(id)?;
+        self.0.push_front(entry);
+        self.0.front().map(|(_, value)| value)
+    }
+    fn insert(&mut self, id: ExecutionId, value: T) {
+        self.remove(&id);
+        self.0.push_front((id, value));
+        self.0.truncate(LIMIT);
+    }
 }
 
 /// What the client keeps of an execution's journal.
@@ -131,8 +157,8 @@ impl HttpClient {
             http,
             runtime,
             door: None,
-            finished: Mutex::new(HashMap::new()),
-            logs: Mutex::new(HashMap::new()),
+            finished: Mutex::default(),
+            logs: Mutex::default(),
         }
     }
 

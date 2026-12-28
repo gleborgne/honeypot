@@ -78,7 +78,7 @@ pub struct CockpitState {
     target_menu: bool,
     /// The agent whose conversation the Chat tab shows, and that conversation.
     chat_agent: Option<String>,
-    transcript: Option<AgentTranscript>,
+    transcript: Option<std::sync::Arc<AgentTranscript>>,
     copied: bool,
     /// History, confirmations and the "why" of the execution (`screens/lifecycle.rs`).
     pub life: LifecycleState,
@@ -245,7 +245,7 @@ impl CockpitState {
         }
         self.transcript = match &self.chat_agent {
             Some(agent) => {
-                let transcript = store.at(&task).client.transcript(&id, agent);
+                let transcript = store.at(&task).client.shared_transcript(&id, agent);
                 // While the cache loads, keep the conversation on screen.
                 store
                     .keep(transcript)
