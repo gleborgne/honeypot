@@ -351,7 +351,7 @@ resumed:
     human.await.unwrap();
     assert_finished(&state, ExecutionStatus::Succeeded);
     let sessions = f.router.sessions_of("dev");
-    assert_eq!(sessions.len(), 2, "no session until the human wrote");
+    assert_eq!(sessions.len(), 2, "no session until the user wrote");
     assert_eq!(sessions[1].prompts, ["Now."]);
     assert_eq!(sessions[1].spec.model.as_deref(), Some("large"));
     let journal = f.journal(&id);

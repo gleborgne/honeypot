@@ -153,6 +153,6 @@ turns:
     assert_eq!(lead.len(), 2);
     assert!(!lead[0].prompts[0].contains("human_feedback.md"));
     let prompt = &lead[1].prompts[0];
-    assert!(prompt.contains("A human reviewed the previous attempt"));
+    assert!(prompt.contains("The user reviewed the previous attempt"));
     assert_eq!(prompt.matches(remarks).count(), 1, "{prompt}");
 }

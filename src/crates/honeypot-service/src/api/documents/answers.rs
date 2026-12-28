@@ -247,7 +247,7 @@ fn words(document: &str, asked: &QuestionRecord) -> Option<String> {
     let question = &asked.question;
     let answer = asked.answer_words()?;
     Some(format!(
-        "The human answers the question `{}` of the document `{document}` ({}):\n\n{answer}",
+        "The user answers the question `{}` of the document `{document}` ({}):\n\n{answer}",
         question.id, question.text
     ))
 }

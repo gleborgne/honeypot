@@ -16,6 +16,7 @@ use honeypot_view::board;
 use honeypot_view::pull_request;
 use honeypot_view::tabs::Tab;
 use honeypot_view::team::Leads;
+use honeypot_view::thread::result_document;
 use honeypot_view::viewmodel::{self, PrimaryAction};
 
 /// Where the actions are shown.
@@ -98,8 +99,11 @@ fn result_of(shell: &Shell, task: &TaskId) -> Option<ResultOf> {
     if let Some(name) = thread::summary_name(shell) {
         return Some(ResultOf::Document(name));
     }
-    let files = shell.store.board_task(task)?.glance.files?;
-    (files.count > 0).then_some(ResultOf::Changes)
+    let task = shell.store.board_task(task)?;
+    if task.glance.files.is_some_and(|files| files.count > 0) {
+        return Some(ResultOf::Changes);
+    }
+    result_document(task).map(|name| ResultOf::Document(name.to_owned()))
 }
 
 fn see_result(
@@ -175,6 +179,7 @@ pub fn action_bar(
         .filter(|d| d.execution == exec.id)
         .count();
     let task = card.id.clone();
+    let unchanged = (shell.store.board_task(&task)).is_some_and(board::changed_nothing);
     // Steering, with labels: the likely next move first, then pause, skip the step, stop.
     // The decisions of this run already sit in the band above: no "Answer" here.
     match viewmodel::primary_action(status, waiting) {
@@ -205,6 +210,12 @@ pub fn action_bar(
                     );
                 })),
             );
+        }
+        // The card of the request, under it, closes the task.
+        Some(PrimaryAction::OpenReview) if unchanged => {
+            let result = result_of(shell, &task);
+            let see = result.map(|result| sized(see_result(&task, result, main, cx)));
+            bar = bar.children(see);
         }
         Some(PrimaryAction::OpenReview) => {
             let task = task.clone();
@@ -301,7 +312,7 @@ pub fn action_bar(
         );
     }
     if compact {
-        if pull_request::is_offered(status) {
+        if pull_request::is_offered(status) && !unchanged {
             bar = bar.child(copy_square(&card.id, cx));
         }
         bar = bar.children(close_task::close_button(card, status, true, cx));

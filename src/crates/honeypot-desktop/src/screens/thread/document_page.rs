@@ -80,6 +80,21 @@ pub(super) fn open_at(shell: &mut Shell, name: &str, version: u32, cx: &mut Cont
     show_version(shell, &tab, version, cx);
 }
 
+/// Opens its last version from the top, where its questions are.
+pub(super) fn open_to_decide(shell: &mut Shell, name: &str, cx: &mut Context<Shell>) {
+    let tab = Tab::Document(name.to_owned());
+    super::open_tab(shell, tab.clone(), cx);
+    let last = shell.thread.documents.iter().find(|d| d.name == name);
+    match last.map(|document| document.version) {
+        Some(version) => show_version(shell, &tab, version, cx),
+        None => shell
+            .thread
+            .page(&tab)
+            .scroll
+            .set_offset(point(px(0.), px(0.))),
+    }
+}
+
 pub(super) fn show_version(shell: &mut Shell, tab: &Tab, version: u32, cx: &mut Context<Shell>) {
     let page = shell.thread.page_mut(tab);
     page.paper.show(version);

@@ -504,7 +504,7 @@ async fn answer(ctx: &Arc<ExecutionCtx>, run: AgentRun, mut session: Option<Stri
 fn lost_conversation(run: &AgentRun) -> String {
     let mut out = String::from(
         "## Your work is over\n\nYou finished this work earlier, and your conversation is \
-         lost. The human now writes to you: answer them, and do only what they ask. Look at \
+         lost. The user now writes to you: answer them, and do only what they ask. Look at \
          the files to see what was done.\n",
     );
     if let Some(report) = lock(&run.trace.report).as_deref() {

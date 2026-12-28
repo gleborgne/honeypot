@@ -11,16 +11,16 @@ pub struct ReportProgressRequest {
     /// What this step is, in a few words.
     #[serde(default)]
     pub step: Option<String>,
-    /// Number of steps. Without it the human sees no progress bar: give your best estimate, you
+    /// Number of steps. Without it the user sees no progress bar: give your best estimate, you
     /// may change it later. Not needed with `steps`.
     #[serde(default)]
     pub total: Option<u32>,
     /// With your first call, and when your plan changes: the titles of all your steps, in order,
-    /// a few words each. The human sees them as a list that ticks off as you move on.
+    /// a few words each. The user sees them as a list that ticks off as you move on.
     #[serde(default)]
     pub steps: Vec<String>,
     /// With your first call: a name for you, two to four words that say what you work on, in the
-    /// language of the task (e.g. `Review screen`). The human sees it instead of your id.
+    /// language of the task (e.g. `Review screen`). The user sees it instead of your id.
     #[serde(default)]
     pub name: Option<String>,
 }
@@ -43,7 +43,7 @@ pub struct SpawnAgentRequest {
     /// Effort level, by the name its harness gives it (e.g. `high`).
     #[serde(default)]
     pub effort: Option<String>,
-    /// Short name shown to the human (e.g. `query audit`).
+    /// Short name shown to the user (e.g. `query audit`).
     #[serde(default)]
     pub name: Option<String>,
     /// Short slug, unique among the agents you create (e.g. `query-audit`): calling again
@@ -167,7 +167,7 @@ pub struct StartRunRequest {
     pub key: String,
     /// Complete instructions for the run. Its agents have no other context, except `inputs`.
     pub prompt: String,
-    /// Title shown to the human. Default: the key.
+    /// Title shown to the user. Default: the key.
     #[serde(default)]
     pub title: Option<String>,
     /// Orchestration to run. Default: the usual one of the project.

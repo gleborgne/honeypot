@@ -170,7 +170,7 @@ Without "always allow", it can still:
    CORS header at all, and require JSON on every write.
 6. **Refuse on the server** what the page does not show. `allow_always_project`, `allow_always_agent` and
    `folder` are accepted by the current route (`api/inbox.rs:375-391`), so hiding the button is not enough.
-7. **Record the device** with each answer. Today a human answer is simply `Human`
+7. **Record the device** with each answer. Today the user answer is simply `Human`
    (`honeypot-core/src/document.rs:69-75`) and a permission answer has no author (`event.rs:363-366`). An
    optional field does not change `SCHEMA_VERSION` (`event.rs:8-9`).
 

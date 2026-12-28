@@ -2,6 +2,7 @@
 //! opens beside the task, so that it never covers the buttons of the list. The pointer can go to
 //! it: when the task waits for the human, it takes the answer. The Board has its own preview.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder;
@@ -12,12 +13,18 @@ use crate::app::Shell;
 use crate::screens::board::card_actions;
 use crate::screens::decisions::{kind_colors, kind_icon};
 use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
+use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{Group, Row};
+use honeypot_ui::view_switch::segmented_with;
+use honeypot_view::board::{Group, Row, is_finished};
 use honeypot_view::hover_card::{HoverCard, Spot, Timer};
-use honeypot_view::task_preview::{Part, TaskPreview, task_preview};
+use honeypot_view::task_preview::{Ending, Part, TaskPreview, ending_of, task_preview};
+use honeypot_view::thread::without_title;
 
 const WIDTH: f32 = 400.;
+/// The text of a finished task; what is longer scrolls.
+const TALLEST: f32 = 280.;
 /// Between the task and the card.
 const GAP: f32 = 8.;
 /// How long the pointer rests on a task before its card opens.
@@ -31,6 +38,20 @@ pub struct TaskTip {
     card: HoverCard<TaskId>,
     /// Dropped, it no longer opens nor closes anything.
     timer: Option<Task<()>>,
+    /// What the card of a finished task shows.
+    tab: Reading,
+    /// The summary of this task; `None` while it is read.
+    summary: Option<(TaskId, Option<Read>)>,
+}
+
+/// `Err`: it could not be read.
+type Read = Result<SharedString, ()>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Reading {
+    #[default]
+    Summary,
+    Request,
 }
 
 impl TaskTip {
@@ -76,7 +97,11 @@ fn moved(
         let _ = this.update(cx, |shell, cx| {
             let tip = &mut shell.thread.tip;
             match open {
-                Some(task) => tip.card.open(task),
+                Some(task) => {
+                    tip.card.open(task.clone());
+                    tip.tab = Reading::default();
+                    read_summary(shell, task, cx);
+                }
                 None => {
                     tip.card.hide();
                 }
@@ -84,6 +109,42 @@ fn moved(
             cx.notify();
         });
     }));
+}
+
+/// Loads the summary of a finished task, once its card opens.
+fn read_summary(shell: &mut Shell, task: TaskId, cx: &mut Context<Shell>) {
+    let Some(card) = shell.store.board_task(&task) else {
+        return;
+    };
+    let Ending::Document(name) = ending_of(card) else {
+        return;
+    };
+    if !is_finished(card) && card.closed_at.is_none() {
+        return;
+    }
+    // The text read before shows until the new one comes.
+    if !matches!(&shell.thread.tip.summary, Some((of, Some(Ok(_)))) if *of == task) {
+        shell.thread.tip.summary = Some((task.clone(), None));
+    }
+    let client = Arc::clone(&shell.store.at(&task).client);
+    let of = task.clone();
+    let reading = cx
+        .background_executor()
+        .spawn(async move { client.document(&of, &name) });
+    cx.spawn(async move |this, cx| {
+        let read = reading.await;
+        let _ = this.update(cx, |shell, cx| {
+            // Another card may be open by now.
+            if let Some((of, text)) = &mut shell.thread.tip.summary
+                && *of == task
+            {
+                let read = read.map(|read| without_title(&read.text).to_owned().into());
+                *text = Some(read.map_err(|_| ()));
+                cx.notify();
+            }
+        });
+    })
+    .detach();
 }
 
 /// Shows the card of `row` beside `element` when the pointer rests on it.
@@ -131,7 +192,8 @@ fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
             })
             .children(point)
     });
-    let card = body(&preview)
+    let ending = (preview.ending.as_ref()).map(|ending| finished(shell, &id, &preview, ending, cx));
+    let card = body(&preview, ending)
         .id(SharedString::from(format!("task-tip-{id}")))
         .occlude()
         .font_family(theme::sans())
@@ -152,7 +214,73 @@ fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
         ))
 }
 
-fn body(preview: &TaskPreview) -> Div {
+/// The two texts of a finished task, one at a time: what was done, then what was asked.
+fn finished(
+    shell: &Shell,
+    task: &TaskId,
+    preview: &TaskPreview,
+    ending: &Ending,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let tip = &shell.thread.tip;
+    let choices = [
+        (Reading::Summary, None, tr("ui.preview.summary")),
+        (Reading::Request, None, tr("ui.preview.request")),
+    ];
+    let tabs = segmented_with(
+        "task-tip-tab",
+        tip.tab,
+        &choices,
+        cx,
+        |shell, tab, _, cx| {
+            shell.thread.tip.tab = tab;
+            cx.notify();
+        },
+    );
+    let read = tip.summary.as_ref().filter(|(of, _)| of == task);
+    let shown: Result<SharedString, SharedString> = match (tip.tab, ending) {
+        (Reading::Request, _) => (preview.description.clone())
+            .map(Into::into)
+            .ok_or_else(|| tr("ui.preview.title_only")),
+        (_, Ending::Words(words)) => Ok(words.clone().into()),
+        (_, Ending::Nothing) => Err(tr("ui.preview.no_summary")),
+        (_, Ending::Document(_)) => match read.and_then(|(_, text)| text.clone()) {
+            Some(Ok(text)) if text.is_empty() => Err(tr("ui.preview.no_summary")),
+            Some(Ok(text)) => Ok(text),
+            Some(Err(())) => Err(tr("ui.preview.unread")),
+            None => Err(tr("ui.project.loading")),
+        },
+    };
+    let text = match shown {
+        Ok(text) => {
+            let id = SharedString::from(format!("task-tip-text-{task}-{:?}", tip.tab));
+            markdown(id, text).into_any_element()
+        }
+        Err(line) => muted(line).into_any_element(),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .id("task-tip-tabs")
+                .flex()
+                .role(Role::TabList)
+                .aria_label(tr("ui.preview.tabs"))
+                .child(tabs),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!("task-tip-{:?}", tip.tab)))
+                .max_h(px(TALLEST))
+                .overflow_y_scroll()
+                .child(text),
+        )
+}
+
+/// `ending`: the texts of a finished task, in place of its description.
+fn body(preview: &TaskPreview, ending: Option<Div>) -> Div {
     let badge = preview.kind.map(|kind| {
         let (bg, fg) = kind_colors(kind);
         div()
@@ -214,11 +342,11 @@ fn body(preview: &TaskPreview) -> Div {
                 .child(preview.title.clone()),
         )
         .children(
-            preview
-                .description
-                .clone()
+            (preview.description.clone())
+                .filter(|_| ending.is_none())
                 .map(|text| div().text_color(c(theme::TEXT_STRONG_MUTED)).child(text)),
         )
+        .children(ending)
         .children((!preview.parts.is_empty()).then(|| {
             div()
                 .flex()

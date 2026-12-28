@@ -70,7 +70,7 @@ impl Command {
     /// Only opens or shows something. The others act, some of them at once.
     pub fn only_opens(&self) -> bool {
         match self {
-            Self::Answer(choice) => *choice == Choice::OpenReview,
+            Self::Answer(choice) => matches!(choice, Choice::OpenReview | Choice::ReadResult),
             // Both open the choice of who does the work.
             Self::Row(action) => matches!(action, RowAction::Launch | RowAction::Relaunch),
             _ => true,
@@ -80,6 +80,7 @@ impl Command {
     pub fn icon(&self) -> AppIcon {
         match self {
             Self::Answer(Choice::OpenReview) => AppIcon::Diff,
+            Self::Answer(Choice::ReadResult) => AppIcon::FileRead,
             Self::Answer(Choice::PlanChanges) => AppIcon::Edit,
             Self::Answer(_) => AppIcon::Check,
             Self::Row(RowAction::Launch | RowAction::Resume) => AppIcon::Play,

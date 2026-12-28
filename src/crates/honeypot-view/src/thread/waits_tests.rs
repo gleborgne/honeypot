@@ -171,3 +171,32 @@ fn nobody_answers_while_honeypot_is_cut() {
 fn nothing_that_waits_is_an_empty_list() {
     assert_eq!(list(&mut Open::running(), &[]), both(Waits::default));
 }
+
+#[test]
+fn the_questions_of_a_document_are_one_line() {
+    let mut open = with_question(Open::running(), None);
+    let mut second = open.questions[0].clone();
+    second.asked.question.id = "other".into();
+    second.asked.question.text = "Which icons?".into();
+    open.questions.push(second);
+    let [mut fr, mut en] = list(&mut open, &["Which name?"]);
+    assert_eq!(fr.title.as_deref(), Some("3 à décider"));
+    let here = honeypot_i18n::use_locale_here("fr");
+    let lines = fr.take_documents();
+    drop(here);
+    let _here = honeypot_i18n::use_locale_here("en");
+    let english = en.take_documents();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].text, "2 décisions sur Menu plan");
+    assert_eq!(english[0].text, "2 decisions on Menu plan");
+    assert!(!lines[0].held);
+    // What is asked in the conversation stays on the page.
+    assert!(matches!(fr.list[..], [Wait::Card(_)]));
+}
+
+#[test]
+fn a_document_with_only_answers_takes_no_line() {
+    let mut open = with_question(Open::running(), Some(answer("waiting", true)));
+    let [mut fr, _] = list(&mut open, &[]);
+    assert!(fr.take_documents().is_empty() && fr.list.is_empty());
+}

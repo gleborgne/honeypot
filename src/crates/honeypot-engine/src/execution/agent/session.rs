@@ -440,7 +440,7 @@ pub(super) async fn play_sessions(
             } => {
                 // The process is stopped: its pending calls are gone with it.
                 drop(previous);
-                tracing::info!(agent = %run.id, "agent parked until the human answers");
+                tracing::info!(agent = %run.id, "agent parked until the user answers");
                 match answers_of(parked).await {
                     Ok(answers) => Next::Open(Opening {
                         resume: Some(session),
@@ -490,7 +490,7 @@ async fn signed_out(
         attachments: unanswered.all_attachments(),
     })?;
     ctx.set_agent_status(&run.id, AgentStatus::WaitingSignIn);
-    tracing::info!(agent = %run.id, account = %account.key, "agent parked until the human signs in");
+    tracing::info!(agent = %run.id, account = %account.key, "agent parked until the user signs in");
     tokio::select! {
         () = ctx.services.sign_in.wait(&account.key, sign_ins) => {}
         () = ctx.account_left(&account.key) => {}

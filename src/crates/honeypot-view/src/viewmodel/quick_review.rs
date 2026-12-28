@@ -15,6 +15,8 @@ pub enum QuickReview {
     Blocked { sentence: String },
     /// No agent reviewed this work: say so, and leave the human the same choice.
     NoVerdict,
+    /// No file changed: there is a result to read, not code to review.
+    Unchanged,
 }
 
 /// The rule.
@@ -40,7 +42,13 @@ pub fn quick_review(verdict: Option<&VerdictView>) -> QuickReview {
 /// The same for a request of the inbox; `None` when it is not a review of the code.
 pub fn quick_review_of(body: &DecisionBody) -> Option<QuickReview> {
     match body {
-        DecisionBody::DiffReview { verdict, .. } => Some(quick_review(verdict.as_ref())),
+        DecisionBody::DiffReview {
+            verdict, unchanged, ..
+        } => Some(match quick_review(verdict.as_ref()) {
+            blocked @ QuickReview::Blocked { .. } => blocked,
+            _ if *unchanged => QuickReview::Unchanged,
+            rule => rule,
+        }),
         _ => None,
     }
 }
@@ -55,13 +63,14 @@ impl QuickReview {
         match self {
             Self::Ready | Self::NoVerdict => vec![Choice::OpenReview, Choice::ApproveReview],
             Self::Blocked { .. } => vec![Choice::OpenReview],
+            Self::Unchanged => vec![Choice::ReadResult, Choice::ApproveReview],
         }
     }
 
     /// What to say before the summary; nothing when the reviewer approved.
     pub fn notice(&self) -> Option<String> {
         match self {
-            Self::Ready => None,
+            Self::Ready | Self::Unchanged => None,
             Self::Blocked { sentence } => Some(trf(
                 "ui.review.quick.blocker",
                 &[("point", sentence.clone())],
@@ -74,6 +83,7 @@ impl QuickReview {
     pub fn open_label(&self) -> String {
         tr(match self {
             Self::Blocked { .. } => "ui.review.quick.see_blocker",
+            Self::Unchanged => "ui.lifecycle.action.see_result",
             Self::Ready | Self::NoVerdict => "ui.board.act.review",
         })
     }
@@ -112,6 +122,23 @@ mod tests {
         let silent = quick_review(Some(&verdict(VerdictKind::ChangesRequested, &[])));
         assert_eq!(silent.choices(), [Choice::OpenReview]);
         assert!(silent.notice().unwrap().contains("rev"));
+    }
+
+    #[test]
+    fn without_changed_code_there_is_a_result_to_read_and_no_review() {
+        let body = |verdict: Option<VerdictView>| DecisionBody::DiffReview {
+            summary: String::new(),
+            files: 0,
+            last_step: true,
+            unchanged: true,
+            verdict,
+        };
+        let rule = quick_review_of(&body(None)).unwrap();
+        assert_eq!(rule.choices(), [Choice::ReadResult, Choice::ApproveReview]);
+        assert_eq!(rule.notice(), None);
+        // What a reviewer refuses stays refused.
+        let blocked = body(Some(verdict(VerdictKind::ChangesRequested, &["No"])));
+        assert!(quick_review_of(&blocked).unwrap().is_blocked());
     }
 
     #[test]

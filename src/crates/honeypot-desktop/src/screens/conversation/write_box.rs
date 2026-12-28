@@ -67,7 +67,7 @@ pub fn write_box(
         cx,
     );
     let kept = extras.kept;
-    let send_button = if kept.is_some() {
+    let send_button = if kept.is_some() || composer.is_sending() {
         disabled(send_button)
     } else {
         send_button.on_click(cx.listener(move |shell, _, window, cx| send.send(shell, window, cx)))
@@ -143,6 +143,10 @@ pub fn write_box(
             )
     };
     let view = composer.boxed(card, cx);
+    let view = match composer.leaving_view(id) {
+        Some(leaving) => div().flex().flex_col().gap_2().child(leaving).child(view),
+        None => view,
+    };
     let Some(kept) = kept.filter(|_| !folded) else {
         return view;
     };

@@ -389,7 +389,7 @@ pub struct HumanGateStep {
     pub id: String,
     #[serde(default)]
     pub kind: GateKind,
-    /// Artifacts shown to the human.
+    /// Artifacts shown to the user.
     #[serde(default)]
     pub show: OneOrMany,
     #[serde(default)]
@@ -486,7 +486,7 @@ pub enum ExitCondition {
         field: String,
         equals: serde_json::Value,
     },
-    /// The human says "that's enough".
+    /// The user says "that's enough".
     Human,
 }
 

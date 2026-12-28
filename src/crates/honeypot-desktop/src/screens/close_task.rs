@@ -52,6 +52,40 @@ pub struct Approving {
     moved: bool,
     /// It was held back for its open points.
     points: bool,
+    /// The agents changed no file: there is nothing to approve in the words.
+    unchanged: bool,
+}
+
+impl Approving {
+    /// Nothing was changed, by the agents or since: the user only closes the task.
+    fn only_closes(&self) -> bool {
+        self.unchanged
+            && self
+                .look
+                .as_ref()
+                .is_none_or(|look| look.edits().is_empty())
+    }
+
+    fn title(&self) -> &'static str {
+        match self.only_closes() {
+            true => "ui.close_task.title",
+            false => "ui.close_task.title_approve",
+        }
+    }
+
+    fn explained(&self) -> SharedString {
+        match self.only_closes() {
+            true => tr("ui.close_task.explain_unchanged"),
+            false => tr("ui.close_task.explain_approve"),
+        }
+    }
+
+    fn confirm(&self) -> SharedString {
+        match self.only_closes() {
+            true => tr("ui.close_task.confirm"),
+            false => tr("ui.review.quick.approve_close"),
+        }
+    }
 }
 
 /// The one dialog: a question before closing, or the report when the human asks for it.
@@ -150,6 +184,7 @@ pub fn ask_approved(
         look: None,
         moved: false,
         points: false,
+        unchanged: super::decisions::is_unchanged(review),
     });
     shell.close_task = Some(dialog);
     read(shell, window, cx);
@@ -243,7 +278,10 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     };
     match &dialog.approve {
         Some(Approving { look: None, .. }) => read(shell, window, cx),
-        Some(_) => approve(shell, None, tr("ui.review.quick.approve_close"), window, cx),
+        Some(approving) => {
+            let words = approving.confirm();
+            approve(shell, None, words, window, cx)
+        }
         None => {
             (dialog.busy, dialog.error) = (true, None);
             let of = dialog.of.clone();
@@ -507,8 +545,8 @@ pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> AnyEle
     };
     let title_key = if dialog.report {
         "ui.close_task.title_done"
-    } else if dialog.approve.is_some() {
-        "ui.close_task.title_approve"
+    } else if let Some(approving) = &dialog.approve {
+        approving.title()
     } else {
         "ui.close_task.title"
     };
@@ -574,7 +612,7 @@ fn question(
     let reading = approving.is_some() && look.is_none() && dialog.error.is_none();
 
     let mut panel = panel
-        .children(approving.map(|_| div().child(tr("ui.close_task.explain_approve"))))
+        .children(approving.map(|approving| div().child(approving.explained())))
         .children(
             thread::runs_in(shell, &dialog.of.task, cx)
                 .then(|| div().child(tr("ui.terminal.with_task"))),
@@ -647,7 +685,7 @@ fn question(
     let confirm = choices.is_none().then(|| {
         let (sign, label) = match approving {
             Some(_) if look.is_none() && !reading => (AppIcon::Refresh, tr("ui.pr.retry")),
-            Some(_) => (AppIcon::Check, tr("ui.review.quick.approve_close")),
+            Some(approving) => (AppIcon::Check, approving.confirm()),
             None => (AppIcon::Archive, tr("ui.close_task.confirm")),
         };
         let confirm = button_with_icon("close-task-go", sign, label, BtnKind::Primary);

@@ -112,11 +112,8 @@ impl Chooser for NoteWindow {
         &self.store
     }
 
-    fn last(&self) -> Option<&TaskId> {
-        self.task.as_ref()
-    }
-
     fn choose(&mut self, task: TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        prefs::set_point_task(task.as_str());
         self.task = Some(task);
         self.pick = None;
         self.waiting = false;
@@ -144,6 +141,12 @@ impl Chooser for NoteWindow {
             quick_note::words().no_task.into()
         }
     }
+}
+
+/// The tasks a point may go to without asking, the best first: the last one chosen for a point, the
+/// last one opened, the pinned one.
+fn wanted() -> [Option<String>; 3] {
+    [prefs::point_task(), prefs::last_task(), prefs::point_pin()]
 }
 
 /// The key was pressed: opens the window, or brings back the one already there.
@@ -231,10 +234,7 @@ impl NoteWindow {
             draft.map_or((None, None, Vec::new()), |d| (d.task, d.spot, d.pictures));
         field.restore(pictures);
         // What was being written goes back to its task, or says that it cannot.
-        let (last, pin) = (prefs::last_task(), prefs::point_pin());
-        let task = task.or_else(|| {
-            offered(&store.board, last.as_deref(), pin.as_deref()).map(|t| t.id.clone())
-        });
+        let task = task.or_else(|| offered(&store.board, wanted()).map(|t| t.id.clone()));
         let waiting = store.board.is_empty();
         let pick = (mode == Mode::Point && task.is_none()).then(|| pick::open(window, cx));
         let ours = window.window_handle().window_id();
@@ -302,13 +302,14 @@ impl NoteWindow {
                 self.switch_mode(Mode::Point, window, cx);
                 self.touched = false;
             }
-            let (last, pin) = (prefs::last_task(), prefs::point_pin());
-            let found = offered(&self.store.board, last.as_deref(), pin.as_deref());
+            let found = offered(&self.store.board, wanted());
             let found = found.map(|task| task.id.clone());
             // Words kept have their task already.
             let free = self.mode == Mode::Point && self.task.is_none();
             if let Some(task) = found.filter(|_| free) {
-                self.choose(task, window, cx);
+                self.task = Some(task);
+                self.pick = None;
+                self.field.focus(window, cx);
             }
         }
         cx.notify();

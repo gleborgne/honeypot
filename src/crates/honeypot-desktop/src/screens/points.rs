@@ -77,8 +77,6 @@ pub struct Points {
     form: Option<form::Form>,
     note: Option<quick::Note>,
     to_task: Option<to_task::ToTask>,
-    /// The task of the last note.
-    last: Option<TaskId>,
     notice: Undo<notice::Told>,
     /// Private points deleted here: the service is told once it can no longer be undone.
     leaving: HashSet<(TaskId, String)>,
@@ -189,7 +187,7 @@ pub fn escape(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         return quick::back(shell, window, cx) || shell.points.close();
     }
     let form = shell.points.form.as_ref();
-    form.is_some_and(|form| form.has_keyboard(window, cx)) && shell.points.close_form()
+    form.is_some_and(|form| form.has_keyboard(window, cx)) && form::close(shell, window, cx)
 }
 
 /// Opens the tab of a task, on one point when `point` names it.

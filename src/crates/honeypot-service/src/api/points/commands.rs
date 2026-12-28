@@ -244,7 +244,7 @@ pub(in crate::api) fn stopped(
     let now = now.ok_or_else(|| unknown_point(point.id))?.clone();
     if state_of(core, &now) == PointState::Doing {
         let text = format!(
-            "The human dropped the point `task-points#{}`: do not work on it any more.",
+            "The user dropped the point `task-points#{}`: do not work on it any more.",
             now.id
         );
         tell(core, &now, text);
@@ -290,7 +290,7 @@ pub async fn restore(
         let view = view(core, task, id)?;
         if dropped && view.state == PointState::Doing {
             let text = format!(
-                "The human wants the point `task-points#{}` after all:\n\n{}",
+                "The user wants the point `task-points#{}` after all:\n\n{}",
                 view.point.id,
                 view.point.for_agent()
             );

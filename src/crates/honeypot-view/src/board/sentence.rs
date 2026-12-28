@@ -22,7 +22,7 @@ use super::{Group, Row, Scene, Tone, at_work};
 use crate::agent_review::{self, Standing};
 use crate::request_summary::{irreversible, permission_question};
 use crate::team::team_sentence;
-use crate::viewmodel::{self, quick_review};
+use crate::viewmodel::{self, QuickReview, quick_review, quick_review_of};
 
 /// The agent spoke this long after the last result: what it says is fresher.
 const RESULT_KEEPS_MINUTES: i64 = 10;
@@ -211,6 +211,12 @@ fn decision_say(decision: &Decision) -> Say {
                 text = format!("{text} {}", full_stop(reason));
             }
             (text, question)
+        }
+        DecisionBody::DiffReview {
+            unchanged: true, ..
+        } if quick_review_of(&decision.body) == Some(QuickReview::Unchanged) => {
+            let text = tr("ui.board.say.result");
+            (text.clone(), text)
         }
         DecisionBody::DiffReview {
             summary, verdict, ..

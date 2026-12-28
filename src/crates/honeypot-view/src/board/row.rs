@@ -50,7 +50,7 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
     let reason = card
         .and_then(|c| c.activity.reason.clone())
         .filter(|r| !r.trim().is_empty());
-    let finished = matches!(task.column, KanbanColumn::Done | KanbanColumn::Cancelled);
+    let finished = is_finished(task);
     let reviewed = agent_review::told(task, yours.first().copied());
 
     let (group, sentence, tone) = if task.closed_at.is_some() {
@@ -232,4 +232,16 @@ pub(super) fn harness_name(quota: &str) -> String {
 
 pub(super) fn first_line(text: &str) -> String {
     text.trim().lines().next().unwrap_or_default().to_owned()
+}
+
+/// Nothing is left to do in it: done or cancelled, closed or not.
+pub fn is_finished(task: &BoardTask) -> bool {
+    matches!(task.column, KanbanColumn::Done | KanbanColumn::Cancelled)
+}
+
+/// Git counted, and no file changed: an audit, an answer. No review nor pull request makes sense.
+pub fn changed_nothing(task: &BoardTask) -> bool {
+    task.glance
+        .files
+        .is_some_and(|files| files.exact && files.count == 0)
 }

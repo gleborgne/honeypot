@@ -441,7 +441,7 @@ async fn after_a_restart_an_agent_the_human_stopped_still_waits_for_them() {
     })
     .await;
     let waits = |h: &ExecutionHandle| is(h, "dev-1", AgentRunStatus::WaitingMessage);
-    soon("it waits for the human", || waits(&h)).await;
+    soon("it waits for the user", || waits(&h)).await;
     let (engine, h) = restarted(&f, h).await;
     soon("it still does", || waits(&h)).await;
     assert_eq!(

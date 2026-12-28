@@ -338,6 +338,9 @@ pub struct ApiInboxItem {
     /// The concierge looks at it until then.
     #[serde(default)]
     pub concierge_until: Option<Timestamp>,
+    /// A review of a task that changed no file (older services: never said).
+    #[serde(default)]
+    pub unchanged: bool,
     /// A review held while an agent works again (older services: never).
     #[serde(default)]
     pub agent_at_work: bool,

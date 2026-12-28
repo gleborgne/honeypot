@@ -133,7 +133,7 @@ fn tell(core: &Core, task: &TaskId, key: &ItemKey, text: &str) -> Option<AgentRe
     let record = document(&state, &key.document).ok()?;
     let item = record.item(&key.item)?;
     let message = format!(
-        "The human says about the item `{key}` ({}), now `{}`:\n\n{text}",
+        "The user says about the item `{key}` ({}), now `{}`:\n\n{text}",
         item.title,
         item.status.as_str()
     );

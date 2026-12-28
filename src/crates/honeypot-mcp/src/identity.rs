@@ -20,7 +20,7 @@ pub enum Role {
     /// The concierge (spec §17): a short read-only session that writes the daily digest. It
     /// only sees the concierge tools ([`crate::CONCIERGE_TOOLS`]).
     Concierge,
-    /// The concierge of one task: a short session that answers the human and the questions
+    /// The concierge of one task: a short session that answers the user and the questions
     /// of the agents. It only sees [`crate::TASK_CONCIERGE_TOOLS`].
     TaskConcierge,
 }

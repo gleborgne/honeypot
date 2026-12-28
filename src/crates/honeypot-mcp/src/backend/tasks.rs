@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CreateTaskRequest {
-    /// Short title, in the language of the human.
+    /// Short title, in the language of the user.
     pub title: String,
     /// What should be done and why. Whoever does it knows nothing of your work: say it all.
     pub description: String,

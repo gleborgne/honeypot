@@ -155,6 +155,7 @@ pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
                 summary: "Le thème sombre couvre les 14 écrans du back-office. Les contrastes passent le seuil d'accessibilité. Un point reste ouvert : les graphiques gardent un fond blanc.".into(),
                 files: 14,
                 last_step: true,
+                unchanged: false,
                 verdict: Some(sample_verdict()),
             },
         ),

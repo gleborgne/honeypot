@@ -108,7 +108,7 @@ pub(crate) fn told(reason: &str, choice: TeamChoice) -> String {
 /// What an agent the human puts back to work reads first.
 pub(crate) fn asked_to_go_on(reason: &str) -> String {
     format!(
-        "You had stopped ({reason}). The human asks you to go on. The files are as you left \
+        "You had stopped ({reason}). The user asks you to go on. The files are as you left \
          them, and what you were doing may be half done: check before you do it again."
     )
 }

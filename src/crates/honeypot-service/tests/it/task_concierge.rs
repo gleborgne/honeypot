@@ -112,7 +112,7 @@ impl Setup {
 
     /// The question of the inbox once the human has it.
     async fn released(&self) -> Value {
-        wait_for("the question at the human", || async {
+        wait_for("the question at the user", || async {
             let inbox = self.service.get("/inbox").await;
             let item = inbox["items"].as_array()?.first()?.clone();
             item.get("concierge_until").is_none().then_some(item)
@@ -214,7 +214,7 @@ async fn a_question_it_leaves_is_for_the_human() {
         "quote": "Keep the public URLs unchanged.",
     });
     let refused = concierge.refused("answer_question", late).await;
-    assert!(refused.contains("the human has Q1"), "{refused}");
+    assert!(refused.contains("the user has Q1"), "{refused}");
     concierge.end_turn();
 
     let path = format!("/inbox/{}/answer", item["request"].as_str().unwrap());
@@ -282,7 +282,7 @@ async fn it_sorts_the_messages_written_to_the_task() {
     assert_eq!(sent["to"], Value::Null);
     let concierge = s.puppets.wait("concierge", 0).await;
     let prompt = concierge.prompts().remove(0);
-    assert!(prompt.contains("The human wrote to the task"), "{prompt}");
+    assert!(prompt.contains("The user wrote to the task"), "{prompt}");
     assert!(prompt.contains("    seen: "), "{prompt}");
     let nobody = json!({ "agent": "r7/dev-1", "text": "Mobile first." });
     concierge.refused("message_agent", nobody).await;
@@ -439,7 +439,7 @@ async fn an_answer_to_one_message_does_not_settle_the_other() {
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
     let concierge = two_messages(&s).await;
     let prompt = concierge.prompts().remove(0);
-    assert!(prompt.contains("- M2. The human wrote"), "{prompt}");
+    assert!(prompt.contains("- M2. The user wrote"), "{prompt}");
 
     // It has to say which one it answers: nothing goes out before.
     let refused = concierge

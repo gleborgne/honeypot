@@ -335,7 +335,7 @@ async fn start_for_agent(core: &Arc<Core>, request: RunRequest) -> Result<RunSta
     if !same_project && !record.projects.contains(&project) {
         let linked: Vec<&str> = record.projects.iter().map(ProjectId::as_str).collect();
         return Err(ToolError::refused(format!(
-            "the project {project} is not linked to this task (linked: {}): ask the human to \
+            "the project {project} is not linked to this task (linked: {}): ask the user to \
              link it",
             linked.join(", ")
         )));

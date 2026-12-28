@@ -171,7 +171,7 @@ pub(crate) async fn asked(
     h: &ExecutionHandle,
     agent: &str,
 ) -> (RequestId, HumanRequestKind, String) {
-    soon(&format!("{agent} asks the human"), || {
+    soon(&format!("{agent} asks the user"), || {
         let state = h.state();
         let mut pending = state.pending.iter();
         pending.find_map(|(id, p)| match &p.kind {
@@ -381,7 +381,7 @@ async fn the_agent_that_failed_starts_again() {
     assert_eq!(state.agents.len(), 4, "the same agent goes on");
     assert_eq!(choice_of(&state, "service-3"), Some(TeamChoice::Restart));
     let service = told(&f, "service");
-    assert!(service.contains("The human asks you to go on"), "{service}");
+    assert!(service.contains("The user asks you to go on"), "{service}");
     assert_eq!(read(&f.worktree(&id), "service.txt"), "x\n");
 }
 

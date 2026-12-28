@@ -157,7 +157,7 @@ impl Engine {
         if ctx.control.set_paused(true) {
             ctx.set_status(
                 ExecutionStatus::Paused,
-                Some("paused by the human".to_owned()),
+                Some("paused by the user".to_owned()),
             )?;
         }
         Ok(())
@@ -290,7 +290,7 @@ impl Engine {
         // One at a time: who comes second waits, and finds the run ended.
         let _alone = ctx.cancelling.lock().await;
         let driven = ctx.is_driven();
-        let talks = ctx.stop_talks("cancelled by the human").await;
+        let talks = ctx.stop_talks("cancelled by the user").await;
         super::control::processes_gone(talks.iter()).await;
         if !driven {
             return Ok(());

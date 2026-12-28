@@ -27,7 +27,7 @@ pub(super) fn write(
     // Refused rather than cut: its author can say it in fewer words.
     if for_human.is_some() && text.trim().chars().count() > notes::MAX_UPDATE_CHARS {
         return Err(ToolError::invalid(format!(
-            "a note for the human has {} characters at most: say the essential, and put the rest \
+            "a note for the user has {} characters at most: say the essential, and put the rest \
              in a document",
             notes::MAX_UPDATE_CHARS
         )));

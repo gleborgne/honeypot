@@ -56,7 +56,7 @@ pub(super) fn map(
     let marks = talk.marks();
     let wide = width >= WIDE;
     let room = (f32::from(pane.height) - 100.).max(120.);
-    let pitch = (room / marks.len() as f32).clamp(5., 22.);
+    let pitch = (room / marks.len() as f32).clamp(5., 12.);
     let peek = &reader.page().reading.peek;
     let place = |seq: Option<u64>| marks.iter().position(|m| Some(m.seq) == seq);
     let at = peek.is_open().then(|| {

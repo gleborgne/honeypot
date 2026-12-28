@@ -67,6 +67,7 @@ pub(super) fn load(st: &mut State) {
         .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
+    st.prefs.fold_finished_once();
 }
 
 /// Writes a choice that was just made.

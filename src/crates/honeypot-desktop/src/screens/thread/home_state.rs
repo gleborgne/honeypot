@@ -25,8 +25,6 @@ use honeypot_view::thread::{self as model, Line, LogbookView, Standing, Waits};
 pub(super) enum Key {
     Save(BatchId),
     Redo(BatchId),
-    /// The document, and the question in it.
-    Question(String, String),
     Orphan(String),
     Note(String),
     Concierge,
@@ -66,11 +64,6 @@ pub(super) struct HomeData {
     pub(super) edits: HashMap<BatchId, NoteEdit>,
     /// "Writing it again will erase your correction" shows on this card.
     pub(super) confirm: Option<BatchId>,
-    /// The own words of the human for a question of a document.
-    pub(super) replies: HashMap<(String, String), Entity<InputState>>,
-    /// The question answered in own words, or whose answer changes.
-    pub(super) replying: HashSet<(String, String)>,
-    pub(super) changing: HashSet<(String, String)>,
     pub(super) steps: HashMap<Key, Step>,
 }
 
@@ -82,13 +75,6 @@ impl HomeData {
     pub(super) fn toggle(&mut self, part: Part) {
         if !self.open.remove(&part) {
             self.open.insert(part);
-        }
-    }
-
-    /// The fields keep their words and take the hint of the new language.
-    pub(super) fn say_hints(&self, window: &mut Window, cx: &mut App) {
-        for field in self.replies.values() {
-            say_hint(field, "ui.inbox.reply.placeholder", window, cx);
         }
     }
 }

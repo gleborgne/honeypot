@@ -5,6 +5,8 @@
 use honeypot_client::board::BoardTask;
 use honeypot_i18n::{tr, trf};
 
+use crate::board::is_finished;
+
 mod choice;
 mod setting;
 
@@ -22,18 +24,17 @@ mod choice_tests;
 #[cfg(test)]
 mod tests;
 
-/// The task the window opens on: the last one opened, else the pinned one, as long as it is
-/// open. `None`: the human chooses it.
-pub fn offered<'a>(
-    tasks: &'a [BoardTask],
-    last_opened: Option<&str>,
-    pin: Option<&str>,
-) -> Option<&'a BoardTask> {
+/// The task a note opens on: the first of these where work goes on, neither finished nor closed.
+/// `None`: the human chooses it.
+pub fn offered(
+    tasks: &[BoardTask],
+    wanted: impl IntoIterator<Item = Option<String>>,
+) -> Option<&BoardTask> {
     let open = |id: &str| {
         let mut all = tasks.iter();
-        all.find(|task| task.id.as_str() == id && task.closed_at.is_none())
+        all.find(|t| t.id.as_str() == id && t.closed_at.is_none() && !is_finished(t))
     };
-    last_opened.and_then(open).or_else(|| pin.and_then(open))
+    wanted.into_iter().flatten().find_map(|id| open(&id))
 }
 
 /// The key pressed with the modifiers.

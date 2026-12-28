@@ -29,6 +29,7 @@ impl Demo {
                 summary: plan.title.clone(),
                 files: 0,
                 last_step: true,
+                unchanged: false,
                 verdict: None,
             };
             decision(PLAN_GATE, 2, body)

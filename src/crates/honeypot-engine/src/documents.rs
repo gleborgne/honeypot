@@ -262,21 +262,22 @@ pub fn document_name(raw: &str) -> Result<String, ToolError> {
 const RULES: &str = "\
 ## Sharing your work
 
-The human and the other agents do not read your messages: what matters goes in the documents of \
+The user and the other agents do not read your messages: what matters goes in the documents of \
 the task.
 
 - Publish every audit, plan or report with `publish_document`: write it to a file in the folder \
 of the drafts (below), then give its `path` and a summary of one or two sentences. When it lists points to handle, declare them as \
 `items` (`F1`, `F2`…) and start the heading of each one with its id.
-- A decision your document leaves to the human goes in its `questions`, not only in the text: they \
+- A decision your document leaves to the user goes in its `questions`, not only in the text: they \
 answer there, and you get the answer as a message. Give `recommended` only when you have an opinion.
 - Items you handle: `update_items` (several in one call; `update_item` for one) to `doing` when \
 you start one, then to `done` (with a short proof) or `dropped` (with the reason) before you \
-start the next one. Never all of them at the end: the human follows the work there.
-- The points the human entrusts to you come in your task or in a message. They are items of the \
+start the next one. Never all of them at the end: the user follows the work there.
+- The points the user entrusts to you come in your task or in a message. They are items of the \
 document `task-points`: follow each one the same way (`update_items` with \
 `task-points#<number>`), do not copy them in a plan of yours. Never leave one without an answer: \
-the human checks each of them.
+the user checks each of them. When there are several, read them all first and cut the work in \
+the way that is the most efficient: points that overlap are done together.
 - `write_note` for facts useful to the other agents. For the few things the person would want to \
 know before the end, add the audience `human` with a kind: `milestone`, `warning` or `finding`. \
 It is never required.
@@ -284,23 +285,23 @@ It is never required.
 
 /// For an agent whose harness may not give a to-do list.
 const REPORTED_PROGRESS: &str = "\
-- The human follows your steps. For work in several steps, call `report_progress` as soon as you \
+- The user follows your steps. For work in several steps, call `report_progress` as soon as you \
 know them, with `current` 1, the titles of all the `steps`, and a `name` of two to four words that \
-says what you work on, in the language of the task. When the human asked for several points, each \
-point is a step.
+says what you work on, in the language of the task. When the user asked for several points, a \
+step is a point, or the points you do together.
 - Call it again each time you start another step, with its number, and when the plan changes or \
-the human adds a point, with the new `steps`. If you keep a to-do list, only the first call is \
+the user adds a point, with the new `steps`. If you keep a to-do list, only the first call is \
 needed.
-- The human already sees the tools you use and the files you change: do not report them.
+- The user already sees the tools you use and the files you change: do not report them.
 ";
 
 /// For an agent whose harness gives its to-do list: `report_progress` only gives it a name.
 const SHOWN_PROGRESS: &str = "\
-- The human already sees the tools you use, the files you change and your to-do list: do not \
+- The user already sees the tools you use, the files you change and your to-do list: do not \
 report them. For work in several steps, keep that list up to date.
 - Say who you are, once, as soon as you know what the work is: call `report_progress` with \
 `current` 1 and a `name` of two to four words that says what you work on, in the language of the \
-task. The human sees this name instead of your id. Do not call it again.
+task. The user sees this name instead of your id. Do not call it again.
 ";
 
 impl ExecutionCtx {
@@ -425,7 +426,7 @@ impl ExecutionCtx {
                 .map(|(key, title)| format!("- `{key}` ({title})"))
                 .collect();
             format!(
-                "The human sees you on:\n\n{}\n\nSet what is finished to `done` with a short proof \
+                "The user sees you on:\n\n{}\n\nSet what is finished to `done` with a short proof \
                  (`update_items`), and what you work on now to `doing`. If this is still right, \
                  say which step of it you are at with `report_progress`.",
                 items.join("\n")
@@ -433,7 +434,7 @@ impl ExecutionCtx {
         };
         Some(format!(
             "HoneyPot (automatic message): {actions} actions and {minutes} min without news of \
-             your progress. The human follows it on the screen.\n\n{shown}\n\nDo it now, then go on \
+             your progress. The user follows it on the screen.\n\n{shown}\n\nDo it now, then go on \
              with your work. Do not answer this message."
         ))
     }

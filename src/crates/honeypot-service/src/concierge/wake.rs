@@ -107,7 +107,7 @@ pub(super) fn wake_prompt(
 ) -> String {
     let why = match trigger {
         WakeTrigger::Scheduled => "the daily digest time",
-        WakeTrigger::Manual => "the human asked for a digest",
+        WakeTrigger::Manual => "the user asked for a digest",
         WakeTrigger::CatchUp => "the daily digest, late (HoneyPot was not running at its time)",
     };
     format!(

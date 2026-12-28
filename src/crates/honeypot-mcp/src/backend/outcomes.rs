@@ -52,7 +52,7 @@ pub struct SubmitVerdictRequest {
     /// The success criteria you checked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub criteria: Vec<Checked>,
-    /// The points of the human you checked (`task-points`).
+    /// The points of the user you checked (`task-points`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<Checked>,
     /// What is wrong, one by one, when you are asked for remarks. 30 at most.
@@ -77,7 +77,7 @@ struct RemarkGiven {
     /// The number of the success criterion it is about.
     #[serde(default)]
     criterion: Option<u32>,
-    /// The number of the point of the human it is about.
+    /// The number of the point of the user it is about.
     #[serde(default)]
     point: Option<u32>,
 }

@@ -26,11 +26,12 @@ pub struct PublishDocumentRequest {
     /// with its id (`### F1 — Slow query`). Items already declared keep their status.
     #[serde(default)]
     pub items: Vec<DocumentItem>,
-    /// Version you read before writing this one. Needed when the human wrote the last one.
+    /// Version you read before writing this one. Needed when the user wrote the last one.
     #[serde(default)]
     pub based_on: Option<u32>,
-    /// The decisions you leave to the human, 5 at most. They answer in the document and you get
-    /// the answer as a message. Omit it to keep those still open; an empty list takes them back.
+    /// The decisions you leave to the user, 5 at most, only if they change the work. They answer
+    /// in the document and you get the answer as a message. Omit it to keep those still open; an
+    /// empty list takes them back.
     #[serde(default)]
     pub questions: Option<Vec<AskedQuestion>>,
 }
@@ -41,10 +42,10 @@ pub struct AskedQuestion {
     pub id: String,
     /// The question, in one sentence.
     pub text: String,
-    /// What the answer changes, in one sentence.
+    /// To choose without the text: what you found, what each answer changes. 2 to 4 sentences.
     #[serde(default)]
     pub why: String,
-    /// The answers you propose, 6 at most. The human can always answer in their own words.
+    /// The answers you propose, 6 at most. The user can always answer in their own words.
     #[serde(default)]
     pub options: Vec<AskedOption>,
     /// The id of the option you would take. Omit it when you have no opinion.
@@ -73,7 +74,7 @@ pub struct DocumentItem {
     #[serde(default)]
     pub waits_for: Vec<String>,
     /// In a plan: the files this item will change, as paths from the root of the repository or
-    /// globs (`src/pages/**`). HoneyPot offers the human several agents when parts of the plan
+    /// globs (`src/pages/**`). HoneyPot offers the user several agents when parts of the plan
     /// share no file.
     #[serde(default)]
     pub files: Vec<String>,
@@ -157,11 +158,11 @@ pub enum NoteAudience {
     /// The other agents (default).
     #[default]
     Agents,
-    /// The human too: it also shows in the thread of the task. 600 characters at most.
+    /// The user too: it also shows in the thread of the task. 600 characters at most.
     Human,
 }
 
-/// What a note for the human tells.
+/// What a note for the user tells.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NoteKind {

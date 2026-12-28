@@ -153,6 +153,9 @@ struct InboxItem {
     /// anyway; no need to disturb them before.
     #[serde(skip_serializing_if = "Option::is_none")]
     concierge_until: Option<Timestamp>,
+    /// A review of a task that changed no file, says Git: an audit, a question answered.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unchanged: bool,
 }
 
 /// A stall alert as the inbox shows it.
@@ -292,8 +295,11 @@ fn inbox_items(core: &Arc<Core>) -> Vec<InboxItem> {
             let concierge_until = (pending.kind == "ask_human" && pending.agent.is_some())
                 .then(|| task_concierge::consider(core, &exec.task, &id, &pending.request))
                 .flatten();
+            let unchanged = pending.kind == "review"
+                && (core.files.of(&exec.task)).is_some_and(|files| files.count == 0);
             items.push(InboxItem {
                 overdue,
+                unchanged,
                 concierge_until,
                 origin: origin.clone(),
                 pending,

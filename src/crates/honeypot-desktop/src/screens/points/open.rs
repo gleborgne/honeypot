@@ -116,8 +116,13 @@ pub fn rounds(
     let key = &open.key;
     let task = &sight.task.id;
     let place = (open.place.as_ref()).map(|place| row::place(task, key, place, cx));
-    let shown = row::pictures(shell, sight, "asked", key, &open.pictures, cx);
-    let text = (!open.titled).then(|| {
+    // The field has the text and its pictures: they are not there twice.
+    let edits = form::edits(shell, task, key);
+    let shown = (!edits)
+        .then(|| row::pictures(shell, sight, "asked", key, &open.pictures, cx))
+        .into_iter()
+        .flatten();
+    let text = (!open.titled && !edits).then(|| {
         let id = part("point-asked", key);
         words(shell, sight, id, &open.text, cx)
     });
@@ -245,6 +250,7 @@ pub fn beside(
     let buttons = writes
         .is_none()
         .then(|| super::row::gestures(shell, task, &row.key, &judge, true, cut, cx));
+    let edits = form::edits(shell, task, &row.key);
     let title = div()
         .flex()
         .flex_1()
@@ -257,12 +263,12 @@ pub fn beside(
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(n.to_string())
         }))
-        .child(
+        .children((!edits).then(|| {
             div()
                 .min_w_0()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(row.title.clone()),
-        );
+                .child(row.title.clone())
+        }));
     Some(
         div()
             .flex()

@@ -53,7 +53,7 @@ pub(crate) use page::{listed, written_by};
 pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments};
 pub use pulse::{Doing, Facts, at_work, tracking};
-pub use recap::{Recap, recap, summary_document, without_title};
+pub use recap::{Recap, is_summary, recap, result_document, summary_document, without_title};
 pub use result::{Depth, Failed, Report, report};
 pub use session::Note;
 pub use side::{Side, fit, fit_files};
@@ -63,8 +63,8 @@ pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, neighbours, talk};
 pub use timeline::{Line, timeline};
 pub use tool_line::{Detail, Outcome, Picture, ToolLine, Verb, failures, tools_title};
 pub use waits::{
-    Wait, WaitingCard, Waits, asks_the_same, fits_one_line, has_room_for_lines, holds_ask,
-    question_parts, waiting_cards, waits,
+    DocumentAsks, Wait, WaitingCard, Waits, asks_the_same, fits_one_line, has_room_for_lines,
+    holds_ask, question_parts, waiting_cards, waits,
 };
 pub use width::ReadingWidth;
 pub use work::Work;

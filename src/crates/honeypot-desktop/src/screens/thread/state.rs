@@ -227,7 +227,6 @@ impl ThreadState {
         for work in self.kept.values_mut().chain([&mut self.work]) {
             work.explorer.say_hint(window, cx);
             work.git.say_hint(window, cx);
-            work.home.say_hints(window, cx);
             work.team.forget_example(cx);
             for (tab, page) in &mut work.pages {
                 if let Some(message) = &page.message {
@@ -413,17 +412,18 @@ pub fn send(
     page.scroll.scroll_to_bottom();
     page.reading.since = None;
     page.reading.only_pictures = false;
-    let (task, tab) = (task.clone(), tab.clone());
-    let to = task.clone();
-    shell.call_to(
-        shell.machine_of(&task),
+    let (to, machine) = (
+        WriteTo::Task(task.clone(), tab.clone()),
+        shell.machine_of(task),
+    );
+    let task = task.clone();
+    conversation::deliver(
+        shell,
+        to,
+        machine,
+        message,
         window,
         cx,
-        move |client| client.write_to_task(&to, message, agent),
-        move |shell, _, window, cx| {
-            if let Some(composer) = shell.thread.composer(&task, &tab) {
-                composer.clear(window, cx);
-            }
-        },
+        move |client, message| client.write_to_task(&task, message, agent),
     );
 }

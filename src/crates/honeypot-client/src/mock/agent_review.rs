@@ -521,6 +521,7 @@ impl State {
                         .into(),
                 files: 12,
                 last_step: true,
+                unchanged: false,
                 verdict: None,
             },
             overdue: false,

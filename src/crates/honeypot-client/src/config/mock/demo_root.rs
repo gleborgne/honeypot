@@ -232,7 +232,7 @@ steps:
                     "migration-progressive-des-services-historiques-vers-la-nouvelle-plateforme"
                         .into(),
                     r#"name: migration-progressive-des-services-historiques-vers-la-nouvelle-plateforme
-description: Moves one legacy service at a time to the new platform, with a human checkpoint after every service and a rollback path when the contract tests fail.
+description: Moves one legacy service at a time to the new platform, with a user checkpoint after every service and a rollback path when the contract tests fail.
 steps:
   - id: inventaire-des-dependances-du-service
     type: agent

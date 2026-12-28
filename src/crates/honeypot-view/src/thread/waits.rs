@@ -200,7 +200,44 @@ pub fn waits(page: &Page<'_>, talk: &HomeTalk) -> Waits {
     Waits::of(list)
 }
 
+/// What one document asks, in one line of the first page of the task. Its questions are answered in
+/// the document, where the text that explains them is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentAsks {
+    pub document: String,
+    /// "3 decisions on Menu plan".
+    pub text: String,
+    /// The work waits for one of them.
+    pub held: bool,
+}
+
 impl Waits {
+    /// Apart from the rest, one line for each document that still asks something, the ones that
+    /// hold the work first. An answer given is in its document, where it can change.
+    pub fn take_documents(&mut self) -> Vec<DocumentAsks> {
+        let mut found: Vec<(QuestionCard, usize)> = Vec::new();
+        for wait in std::mem::take(&mut self.list) {
+            let Wait::Question(card) = wait else {
+                self.list.push(wait);
+                continue;
+            };
+            if !card.is_open() {
+                continue;
+            }
+            // The list is sorted: the first question of a document is its most pressing one.
+            match found.iter_mut().find(|(c, _)| c.document == card.document) {
+                Some((_, count)) => *count += 1,
+                None => found.push((card, 1)),
+            }
+        }
+        let line = |(card, count): (QuestionCard, usize)| DocumentAsks {
+            text: trn("ui.waits.on_document", count).replace("%{title}", card.title.trim()),
+            held: card.head.mood == Mood::Yours,
+            document: card.document,
+        };
+        found.into_iter().map(line).collect()
+    }
+
     fn of(list: Vec<Wait>) -> Self {
         let count = list.iter().filter(|wait| wait.asks()).count();
         let held = list.iter().any(|wait| wait.rank() == 0);

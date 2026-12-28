@@ -24,17 +24,25 @@ fn task(id: &str) -> BoardTask {
 }
 
 #[test]
-fn the_window_opens_on_the_last_task_opened_while_it_is_open() {
+fn a_note_opens_on_the_last_task_while_work_goes_on_there() {
     let mut tasks = [task("a"), task("b")];
     let id = |found: Option<&BoardTask>| found.map(|task| task.id.to_string());
+    let offered = |tasks: &[BoardTask], last: Option<&str>, pin: Option<&str>| {
+        id(super::offered(
+            tasks,
+            [last, pin].map(|id| id.map(Into::into)),
+        ))
+    };
     let last = offered(&tasks, Some("b"), Some("a"));
-    assert_eq!(id(last).as_deref(), Some("b"));
-    assert_eq!(id(offered(&tasks, None, Some("a"))).as_deref(), Some("a"));
-    assert_eq!(id(offered(&tasks, None, None)), None);
-    assert_eq!(id(offered(&tasks, Some("gone"), None)), None);
+    assert_eq!(last.as_deref(), Some("b"));
+    assert_eq!(offered(&tasks, None, Some("a")).as_deref(), Some("a"));
+    assert_eq!(offered(&tasks, None, None), None);
+    assert_eq!(offered(&tasks, Some("gone"), None), None);
     tasks[1].closed_at = Some(noon());
     let closed = offered(&tasks, Some("b"), Some("a"));
-    assert_eq!(id(closed).as_deref(), Some("a"));
+    assert_eq!(closed.as_deref(), Some("a"));
+    tasks[0].column = honeypot_core::KanbanColumn::Done;
+    assert_eq!(offered(&tasks, Some("b"), Some("a")), None);
 }
 
 #[test]

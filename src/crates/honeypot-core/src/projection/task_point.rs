@@ -226,7 +226,7 @@ impl TaskRecord {
         let points: Vec<&TaskPoint> = points.into_iter().collect();
         let first = points.first()?;
         let mut record = DocumentRecord::new(first.created_at, &Actor::Human);
-        record.title = "Points added by the human".to_owned();
+        record.title = "Points added by the user".to_owned();
         record.version = 1;
         let mut text = String::new();
         for point in points {

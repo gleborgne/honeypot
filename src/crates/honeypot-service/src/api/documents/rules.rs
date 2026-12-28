@@ -241,7 +241,7 @@ pub(super) fn check_rewrite(
         return Err(stale(
             record,
             format!(
-                "the human wrote version {version} of `{name}`: read it, keep what they changed, \
+                "the user wrote version {version} of `{name}`: read it, keep what they changed, \
                  then publish with `based_on: {version}`"
             ),
         ));
@@ -285,7 +285,7 @@ pub(super) fn check_status(
         }
         if item.done_by.as_ref() == Some(&me) || item.agent.as_ref() == Some(&by.agent) {
             return Err(refused(format!(
-                "you did `{key}`: another agent or the human has to verify it"
+                "you did `{key}`: another agent or the user has to verify it"
             )));
         }
         return Ok(None);

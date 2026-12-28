@@ -244,7 +244,7 @@ impl ExecutionCtx {
         let mut out = String::new();
         if !kept.is_empty() {
             out.push_str(
-                "## Files changed by hand\n\nWhile this run waited for an answer, the human \
+                "## Files changed by hand\n\nWhile this run waited for an answer, the user \
                  changed the code themselves. Keep these changes: do not undo, overwrite or \
                  reformat them. Read these files again before you edit them.\n\n",
             );
@@ -259,7 +259,7 @@ impl ExecutionCtx {
         }
         if !aside.is_empty() {
             out.push_str(
-                "## Files the human changed, put aside since\n\nThe code went back to an \
+                "## Files the user changed, put aside since\n\nThe code went back to an \
                  earlier checkpoint after these changes, so the files no longer hold them. Do \
                  not bring them back on your own; read them there if the feedback refers to \
                  them (`git diff HEAD <ref> -- <path>`).\n\n",

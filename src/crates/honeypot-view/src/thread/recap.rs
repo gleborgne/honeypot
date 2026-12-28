@@ -24,14 +24,25 @@ pub struct Recap {
 
 /// The latest summary: the one of the task before the one of a part of it (`review-summary`).
 pub fn summary_document(documents: &[DocumentSummary]) -> Option<&DocumentSummary> {
-    let part = |name: &str| {
-        name.strip_suffix(SUMMARY)
-            .is_some_and(|start| start.ends_with('-'))
-    };
+    let documents = documents.iter();
     documents
-        .iter()
-        .filter(|d| d.name == SUMMARY || part(&d.name))
-        .max_by_key(|d| (d.name == SUMMARY, d.updated_at))
+        .filter_map(|d| Some((is_summary(&d.name)?, d)))
+        .max_by_key(|(whole, d)| (*whole, d.updated_at))
+        .map(|(_, d)| d)
+}
+
+/// The document to read once the work is over: the summary, else the last one published.
+pub fn result_document(task: &BoardTask) -> Option<&str> {
+    let documents = task.document_names.iter();
+    documents
+        .max_by_key(|d| (is_summary(&d.name), d.published_at))
+        .map(|d| d.name.as_str())
+}
+
+/// Does this document sum up the task (`true`) or a part of it (`false`)? `None`: neither.
+pub fn is_summary(name: &str) -> Option<bool> {
+    let start = name.strip_suffix(SUMMARY)?;
+    (start.is_empty() || start.ends_with('-')).then_some(start.is_empty())
 }
 
 /// `None` while the task is not over.

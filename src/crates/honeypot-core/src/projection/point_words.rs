@@ -5,9 +5,18 @@ use super::{TASK_POINTS, TaskPoint};
 use crate::{NoteSide, PointPlace};
 
 /// How a list of points begins in what an agent reads.
-const INTRO: &str = "Points the human entrusts to you (items of `task-points`):";
+const INTRO: &str = "Points the user entrusts to you (items of `task-points`):";
+/// The same, in the journals written before.
+const INTRO_BEFORE: &str = "Points the human entrusts to you (items of `task-points`):";
 /// What comes before the number the human knows, in the list of the points.
-const CALLED: &str = " (the human calls it point ";
+const CALLED: &str = " (the user calls it point ";
+const CALLED_BEFORE: &str = " (the human calls it point ";
+/// Several points are written one by one, as they come to mind: the work may be cut otherwise.
+const TOGETHER: &str = "Read them all before you start. They were written one by one: some may \
+overlap, depend on each other or touch the same files. Cut the work again in the way that is \
+the most efficient (group, split, reorder), rather than doing them blindly in this order. Then \
+answer each point for itself: its own status and its own proof. When two points contradict each \
+other, say so and ask.";
 /// Longest line kept of the answer before, in characters.
 const ANSWER_CHARS: usize = 200;
 
@@ -24,9 +33,9 @@ impl TaskPoint {
         };
         match opinion.note.as_deref().map(str::trim) {
             Some(note) if !note.is_empty() => {
-                text.push_str(&format!("\n\nThe human asks for it again:\n\n{note}"));
+                text.push_str(&format!("\n\nThe user asks for it again:\n\n{note}"));
             }
-            _ => text.push_str("\n\nThe human asks for it again."),
+            _ => text.push_str("\n\nThe user asks for it again."),
         }
         let answer = round.answer.as_ref().and_then(|a| a.text.as_deref());
         if let Some(line) = answer.and_then(first_line) {
@@ -50,6 +59,9 @@ pub fn points_for_agent(points: &[&TaskPoint]) -> String {
             point.id, point.number, point.item.title
         ));
     }
+    if points.len() > 1 {
+        text.push_str(&format!("\n\n{TOGETHER}"));
+    }
     for point in points {
         text.push_str(&format!("\n\n{}", point.block()));
     }
@@ -64,19 +76,26 @@ pub fn holds_point(text: &str, id: u64) -> bool {
 
 /// What was written before the points, when a text gives some to an agent.
 pub fn before_points(text: &str) -> Option<&str> {
-    text.split_once(INTRO).map(|(words, _)| words.trim())
+    split_at_points(text).map(|(words, _)| words.trim())
 }
 
 /// The points a text gives to an agent, by the numbers and the titles the human knows.
 pub fn points_given(text: &str) -> Option<Vec<(u32, &str)>> {
-    let (_, given) = text.split_once(INTRO)?;
+    let (_, given) = split_at_points(text)?;
     let list = given.lines().skip_while(|line| line.trim().is_empty());
     let list = list.map_while(|line| {
-        let (_, rest) = line.strip_prefix("- `")?.split_once(CALLED)?;
+        let line = line.strip_prefix("- `")?;
+        let called = line.split_once(CALLED);
+        let (_, rest) = called.or_else(|| line.split_once(CALLED_BEFORE))?;
         let (number, title) = rest.split_once("):")?;
         Some((number.parse().ok()?, title.trim()))
     });
     Some(list.collect())
+}
+
+fn split_at_points(text: &str) -> Option<(&str, &str)> {
+    text.split_once(INTRO)
+        .or_else(|| text.split_once(INTRO_BEFORE))
 }
 
 fn heading(id: u64) -> String {
@@ -174,7 +193,7 @@ mod tests {
         assert_eq!(point.for_agent(), asked);
         point.judge(at, false, Some("Still slow on a phone.".into()), None);
         let again = format!(
-            "{asked}\n\nThe human asks for it again:\n\nStill slow on a phone.\n\nThe answer \
+            "{asked}\n\nThe user asks for it again:\n\nStill slow on a phone.\n\nThe answer \
              before was: Loaded later."
         );
         assert_eq!(point.for_agent(), again);
@@ -182,8 +201,8 @@ mod tests {
         assert_eq!(
             text,
             format!(
-                "Points the human entrusts to you (items of `task-points`):\n\n- \
-                 `task-points#30` (the human calls it point 4): The menu is slow\n\n### \
+                "Points the user entrusts to you (items of `task-points`):\n\n- \
+                 `task-points#30` (the user calls it point 4): The menu is slow\n\n### \
                  #30\n\n{again}"
             )
         );
@@ -192,5 +211,20 @@ mod tests {
         assert_eq!(before_points("Hello"), None);
         assert_eq!(points_given(&text), Some(vec![(4, "The menu is slow")]));
         assert_eq!(points_given("Hello"), None);
+
+        // One point has nothing to be grouped with; several are read before the work is cut.
+        assert!(!text.contains(TOGETHER));
+        let both = points_for_agent(&[&point, &point]);
+        assert!(both.contains(TOGETHER), "{both}");
+        let line = (4, "The menu is slow");
+        assert_eq!(points_given(&both), Some(vec![line, line]));
+    }
+
+    #[test]
+    fn the_points_of_an_older_journal_are_still_found() {
+        let text = "Hello\n\nPoints the human entrusts to you (items of `task-points`):\n\n\
+                    - `task-points#30` (the human calls it point 4): The menu is slow\n\n### #30";
+        assert_eq!(before_points(text), Some("Hello"));
+        assert_eq!(points_given(text), Some(vec![(4, "The menu is slow")]));
     }
 }

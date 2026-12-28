@@ -15,7 +15,7 @@ pub const TOKEN_ENV_VAR: &str = "HONEYPOT_MCP_TOKEN";
 
 /// Tool-call timeout given to agents, in milliseconds (24 h).
 ///
-/// `ask_human`, `request_permission` and `wait_agent` block until a human (or a sub-agent)
+/// `ask_human`, `request_permission` and `wait_agent` block until the user (or a sub-agent)
 /// answers, which can take hours. Claude Code (docs: code.claude.com/docs/en/env-vars and
 /// /docs/en/mcp, "Time limits on MCP tool calls") bounds MCP tool calls three ways:
 /// - `MCP_TOOL_TIMEOUT` (env, ms): overall wall-clock limit (default ~28 h). For HTTP servers
@@ -28,7 +28,7 @@ pub const TOKEN_ENV_VAR: &str = "HONEYPOT_MCP_TOKEN";
 ///
 /// HoneyPot sets all three (see [`claude_mcp_config`] and [`claude_long_wait_env`]). Waits
 /// longer than the scheduler's long-wait delay are handled by stopping the agent and
-/// resuming its session when the human answers, so this timeout is only a ceiling.
+/// resuming its session when the user answers, so this timeout is only a ceiling.
 pub const LONG_TOOL_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// Environment variables that let Claude Code wait on HoneyPot's tools for

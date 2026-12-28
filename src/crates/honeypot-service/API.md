@@ -43,7 +43,7 @@ Results and documents add: 404 `unknown_execution`, `unknown_document_version`, 
 
 The review by an agent and the roles add: 404 `no_review`; 409 `agent_working`, `review_running`,
 `no_review_running`, `nothing_to_review`, `no_last_batch`, `no_reviewer`, `reviewer_tools`, `review_gone`,
-`review_changed` (the review the human had before them is not the last one any more), `review_over` (a review
+`review_changed` (the review the user had before them is not the last one any more), `review_over` (a review
 that was cut is never resumed: ask another one),
 `remarks_handled`, `task_closed`, `open_points`; 422 `invalid_remarks`, `invalid_role_model`.
 
@@ -55,7 +55,7 @@ a task); 422 `empty_point`, `invalid_points` (none, one named twice, or an unkno
 `draft_too_long` (20,000 characters a text, 500 comments).
 
 Runs, tasks and the root folder add: 404 `unknown_project`, `unknown_artifact`, `unknown_item`,
-`unknown_proposal`, `unknown_account`; 409 `agent_talking` (an agent of the task answers the human:
+`unknown_proposal`, `unknown_account`; 409 `agent_talking` (an agent of the task answers the user:
 its folders stay), `recipe_changed` (the `revision` sent is not the recipe any more), `plan_changed`
 (the steps left out are not those confirmed), `diff_gone`, `not_interrupted`, `workspace_gone`,
 `document_refused`, `partly_sent` (the images of a message left, not its text), `points_message`
@@ -149,14 +149,14 @@ the project of the path, else of the main project: without any (an empty group t
 | | `/tasks/{t}/points…`, `/private-points…`, `/review-draft` | see "Human points" and "Private drafts" |
 | GET | `/tasks/{t}/deletion` | what deleting the task would destroy: `{token, needs_confirmation, running, at_risk: [{execution, repo, kind: uncommitted_files\|unmerged_commits\|unreadable, target, count}], pull_requests, files}` |
 | DELETE | `/tasks/{t}?confirm=<token>` | stops its runs, then removes its worktrees, branches, hidden references and folder -> 200 `{resources, leftover}` (`leftover`: what could not be removed). Without the token of the current preview, when `needs_confirmation`: 409 `deletion_unconfirmed`, with the preview in `error.preview`. A deletion cut by a crash resumes at start-up |
-| GET | `/tasks/{t}/documents` | documents of the task, last changed first: `[{name, kind: audit\|plan\|report\|other, title, summary, version, author, updated_by, created_at, updated_at, counts: {total, todo, doing, done, verified, dropped}, open_questions, read_version}]` (`open_questions`: how many wait for an answer; `read_version`: the last version the human read, or `null`). An actor (`author`…) is `{by: human, live: false}` or `{by: agent, execution, agent, name?, label?, live}` |
+| GET | `/tasks/{t}/documents` | documents of the task, last changed first: `[{name, kind: audit\|plan\|report\|other, title, summary, version, author, updated_by, created_at, updated_at, counts: {total, todo, doing, done, verified, dropped}, open_questions, read_version}]` (`open_questions`: how many wait for an answer; `read_version`: the last version the user read, or `null`). An actor (`author`…) is `{by: human, live: false}` or `{by: agent, execution, agent, name?, label?, live}` |
 | GET | `/tasks/{t}/documents/{name}?version=n` | the same, with `text` (Markdown), `shown_version` and `items: [{id, title, severity, status, agent, done_by, log: [{at, by, status?, text?}], updated_at, section}]` (`section`: what the text says about the item, or `null`) and `questions` (see "Results and questions"). With `version`, the title, summary, `updated_by`, `updated_at`, `counts` and `items` are those of the moment that version was published (`version` stays the number of the last one), and `tracking: {counts, items}` says where the items stand today; without it, `tracking` is absent. 404 `unknown_document`, `unknown_document_version` |
-| PUT | `/tasks/{t}/documents/{name}` | the human writes: `{content, title?, summary?, kind?, based_on?}`; `title` is needed for a new document, `based_on` (the version that was edited) for an existing one, else 409 `document_changed` with `error.current_version`; answers the document |
-| POST | `/tasks/{t}/documents/{name}/items/{item}` | the human decides: `{status, note?}` (`note` needed for `dropped`: 422 `note_required`) -> `{delivered_to, document}`. The note of an item reopened or dropped is sent to the agent in charge |
+| PUT | `/tasks/{t}/documents/{name}` | the user writes: `{content, title?, summary?, kind?, based_on?}`; `title` is needed for a new document, `based_on` (the version that was edited) for an existing one, else 409 `document_changed` with `error.current_version`; answers the document |
+| POST | `/tasks/{t}/documents/{name}/items/{item}` | the user decides: `{status, note?}` (`note` needed for `dropped`: 422 `note_required`) -> `{delivered_to, document}`. The note of an item reopened or dropped is sent to the agent in charge |
 | POST | `/tasks/{t}/documents/{name}/items/{item}/comments` | `{text}` -> `{delivered_to, document}`; `delivered_to`: the agent in charge, else the nearest one above it that still works, else the author; `null` when nobody works any more |
-| GET | `/tasks/{t}/thread?limit=n` | the conversation of the task over all its runs, oldest first: `{entries, total, recipient}`; `recipient`: the agent `{execution, agent}` that gets a message written to the task now, `null` when nobody works. `limit` keeps the last entries, and always what waits for the human |
+| GET | `/tasks/{t}/thread?limit=n` | the conversation of the task over all its runs, oldest first: `{entries, total, recipient}`; `recipient`: the agent `{execution, agent}` that gets a message written to the task now, `null` when nobody works. `limit` keeps the last entries, and always what waits for the user |
 | GET | `/tasks/{t}/agents` | the agents of every run, oldest run first: a list of what `/executions/{e}/agents` answers |
-| POST | `/tasks/{t}/messages` | message body (as for agent sessions) plus `to?: {execution, agent}` -> 201 `{to, answered?, delivery, attachments}`. Without `to`, the concierge of the task sorts it when it attends (`concierge: true` in the thread, no images): `to` is `null` in the response. Otherwise it goes to the agent in charge (the root agent of the latest run of the human that still works); 409 `nobody_to_write_to`. When that agent waits on its own question, the text is the answer, and `answered` is the request |
+| POST | `/tasks/{t}/messages` | message body (as for agent sessions) plus `to?: {execution, agent}` -> 201 `{to, answered?, delivery, attachments}`. Without `to`, the concierge of the task sorts it when it attends (`concierge: true` in the thread, no images): `to` is `null` in the response. Otherwise it goes to the agent in charge (the root agent of the latest run of the user that still works); 409 `nobody_to_write_to`. When that agent waits on its own question, the text is the answer, and `answered` is the request |
 | GET | `/tasks/{t}/notes` | notes of the agents: `[{topic, updated_at, text}]` |
 | | `/tasks/{t}/places...`, `/tasks/{t}/files` | see "Places of a task" |
 | GET | `/projects/{p}/tasks` | list of task views (`id, project, project_name, title, ...`; `project_name` is the `name` of `project.yaml`, `null` when the project left the root folder; `documents: {count, items}` counts them; `progress: {done, total, current}` comes from the items of the plans, else from the steps of the active run, else `null`) |
@@ -167,7 +167,7 @@ the project of the path, else of the main project: without any (an empty group t
 | POST | `/projects/{p}/tasks/{t}/attachments?name=` | a file attached to the task (pasted image, spec, `.pdf`, `.docx`...): body = raw bytes, max 20 MiB (413 `attachment_too_large`), empty body -> 400 `empty_attachment`. `name` is cleaned: base name, anything outside `[A-Za-z0-9._-]` becomes `-`; leading or final dot, `..`, over 200 characters or a Windows device name (`con`, `nul.txt`, `com1`...) -> 400 `invalid_attachment_name`. With `Content-Type` `image/png`, `image/jpeg`, `image/gif` or `image/webp`: the extension must match the type (same 400); `name` optional, default `capture-<n>.<ext>`, smallest free `n`. With any other `Content-Type` or none: `name` required, no extension needed, image extensions (`png, jpg, jpeg, gif, webp`) refused (same 400); `media_type` comes from the extension: `text/markdown` (md), `text/plain` (txt), `text/csv` (csv), `application/json` (json), `application/pdf` (pdf), else `application/octet-stream`. Existing name -> 409 `attachment_exists`; closed task -> 409 `task_closed`. 201 `{id, file, media_type, size, path}` where `path` is `attachments/<file>`, the link to put in the Markdown |
 | GET | `/projects/{p}/tasks/{t}/attachments` | `{attachments: [{id, file, media_type, size, path, referenced}]}`, by file name; `referenced`: the description shows it, or something that keeps it from being deleted. Every regular file of the folder whose name does not start with a dot |
 | GET | `/projects/{p}/tasks/{t}/attachments/{file}` | the file, with its media type; anything but an image also gets `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment`; 404 `unknown_attachment` (also for a name with a path separator, `..` or a leading dot) |
-| DELETE | `/projects/{p}/tasks/{t}/attachments/{file}` | 204; 404 `unknown_attachment`; 409 `task_closed`, `attachment_in_point`: a text of the human still shows it (a point, also one taken back; a note on an answer; a private point; the review draft; a private note) |
+| DELETE | `/projects/{p}/tasks/{t}/attachments/{file}` | 204; 404 `unknown_attachment`; 409 `task_closed`, `attachment_in_point`: a text of the user still shows it (a point, also one taken back; a note on an answer; a private point; the review draft; a private note) |
 | POST | `/tasks/{t}/approve-and-close` | `{request}`: approves the review that ends the run (`last_step: true` in the inbox), waits for the end of the run, then answers as `close`. 409 `steps_left` (nothing approved), `execution_active`, or `still_finishing` (approved, not closed yet: send it again). With points still open: "Guided review" |
 | PUT / DELETE | `/projects/{p}/tasks/{t}/dependencies/{d}` | "t waits for d"; cycles refused |
 | GET | `/projects/{p}/kanban` | `{project, columns: [{column, tasks}]}`, the 9 columns in order: `todo, in_progress, waiting_answer, to_review, done, failed, cancelled, paused_quota, interrupted` |
@@ -187,14 +187,14 @@ creation date. A paused execution (`status: paused`) stays in `in_progress`.
 Thread entries: `{id, ts, kind, ...}` with `kind` one of `task_created`, `task_closed`,
 `task_reopened`, `run_started {execution, orchestration, origin}`, `run_ended {execution, status,
 reason}`, `message {from, to, text, attachments, delivered}` (`from`: `{by: human}` or `{by:
-concierge}`; `to`: `null` when it is written to the task or by the concierge to the human), `agent_message {from, text}` (its answer to the human, or the last word of an agent
+concierge}`; `to`: `null` when it is written to the task or by the concierge to the user), `agent_message {from, text}` (its answer to the user, or the last word of an agent
 in charge), `question {execution, request, step, agent, ask, prompt, options, answer: {answer, by,
 source, at}, withdrawn}`, `permission {execution, request, agent, tool, input}` (only while it
 waits), `document {name, document_kind, title, summary, version, by}` (latest version only),
 `proposal {proposal, from, title, description, resolution: open|accepted|dismissed, accepted_as}`.
 The `source` of an answer of the concierge is `{from: description|document|human, document?, quote}`.
 The thread also has `concierge` (a concierge sorts the messages of this task) and `held`
-(`{request: until}`: questions it reads now; the human may answer them all the same).
+(`{request: until}`: questions it reads now; the user may answer them all the same).
 Tool calls and what agents say while they work are in the transcripts only. A message is journaled
 once, in the run of the agent that gets it.
 
@@ -207,8 +207,8 @@ execution starts, and before each agent step, the engine copies them to `attachm
 Several runs may work on a task at the same time. `latest_execution` is the run started **by the
 human** that says where the task stands: one that waits for them, else one that works, else one that
 is paused or queued, else the latest; the most recent wins between equals. `status` (and `column`) is its status, or
-the one of a run below it that waits for the human while it works. A finished run keeps its `status`
-while one of its agents answers the human, but `column` is then `in_progress`. In `executions`, a run that an agent
+the one of a run below it that waits for the user while it works. A finished run keeps its `status`
+while one of its agents answers the user, but `column` is then `in_progress`. In `executions`, a run that an agent
 started carries `origin: {execution, agent, key, title}` (§8 "Runs started by agents").
 
 ### The glance of a task
@@ -271,7 +271,7 @@ versions}`.
   waits for.
 - `hand_back`: `{at, done, left, risks, files, more_files, tests}`, what the agent said (3 lines each at most)
   and what HoneyPot saw. Empty fields are absent.
-- `down`: `{reason, at, choice, chosen_at, choices, request, remaining}`. `choices` is empty once the human
+- `down`: `{reason, at, choice, chosen_at, choices, request, remaining}`. `choices` is empty once the user
   chose, and while the run is interrupted. The supervisor has only `restart` and `without_it`.
 - `shared`: `{repo, path, agents, same_copy, told_at, united}`: files several agents write, both were told.
 - `versions`: `{request, repo, path, left, right, alone, found_at, open, choice, chosen_at}`, the files Git
@@ -290,7 +290,7 @@ the repository, and answers where. `united` takes it back: 422 `versions_not_uni
 
 ### The logbook of a task
 
-A batch of work: one request of the human, then the work that follows, until no agent of that request
+A batch of work: one request of the user, then the work that follows, until no agent of that request
 works any more and nothing moves for 30 s. The service writes it down when something changed: a file,
 an item, a document or a point. A plain question makes no entry. Files written by a command count too,
 seen with Git: `files` is then "at least" (`exact: false`).
@@ -298,13 +298,13 @@ seen with Git: `files` is then "at least" (`exact: false`).
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/tasks/{t}/logbook` | `{entries, more, standing, writing, note_unavailable}`. `entries`: the last 50, latest last; `more`: how many older ones are not given; `standing`: `{text, by, at, batch}`, where the task stands, in the words of the last note; `writing`: the batches whose note is being written; `note_unavailable`: why no note can be written now (a reason below), else `null` |
-| PUT | `/tasks/{t}/logbook/{batch}` | `{done, left?, decide?, now?}`: the human writes the note, at most 20 lines of 500 characters in a part -> the entry. 404 `unknown_batch`, 422 `invalid` |
-| POST | `/tasks/{t}/logbook/{batch}/redo` | `{force?}`: the concierge writes the note again -> the entry. 409 `edited_by_human` when the human wrote it, unless `force: true`; 409 `concierge_unavailable` |
+| PUT | `/tasks/{t}/logbook/{batch}` | `{done, left?, decide?, now?}`: the user writes the note, at most 20 lines of 500 characters in a part -> the entry. 404 `unknown_batch`, 422 `invalid` |
+| POST | `/tasks/{t}/logbook/{batch}/redo` | `{force?}`: the concierge writes the note again -> the entry. 409 `edited_by_human` when the user wrote it, unless `force: true`; 409 `concierge_unavailable` |
 
 An entry: `{batch, number, asked, started_at, ended_at, outcome, facts, last_words, note}`.
 
 - `outcome`: `ended`, or `interrupted` (stopped by hand, a quota, an error, the end of the service).
-- `asked`: the requests of the human, 10 at most (the first one and the latest), 500 characters each.
+- `asked`: the requests of the user, 10 at most (the first one and the latest), 500 characters each.
 - `facts`: what HoneyPot observed, never written by an AI: `files` and `tests` as in the glance,
   `documents: [{name, version, kind, title}]`, `points: [number]`, `items: [{document, count}]` (those
   that were closed), `agents: [name]`, `orphans: [path]`.
@@ -321,14 +321,14 @@ Which document is the result of which run is decided here only (`result_for`), n
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/tasks/{t}/result?execution=&version=` | the result of a run (the latest one of the human by default): see below. 404 `unknown_execution`, `unknown_document_version` |
+| GET | `/tasks/{t}/result?execution=&version=` | the result of a run (the latest one of the user by default): see below. 404 `unknown_execution`, `unknown_document_version` |
 | GET | `/tasks/{t}/documents/{d}/versions` | every version, last first: `[{version, at, by, kind, title, summary, execution, step, code}]` (`code`: the commit or tree the document speaks of) |
-| POST | `/tasks/{t}/documents/{d}/read` | `{version}`: the human read it. 204; never goes back. 404 `unknown_document_version` |
+| POST | `/tasks/{t}/documents/{d}/read` | `{version}`: the user read it. 204; never goes back. 404 `unknown_document_version` |
 | GET | `/tasks/{t}/questions` | the questions of all the documents, open ones first: `[{document, title, ...question}]` |
-| POST | `/tasks/{t}/documents/{d}/questions/{q}/answer` | `{option, mark?}` or `{text, mark?}`; answers the document. `mark`: the one of the question the human saw; 409 `question_changed` when the question is not that one any more, and nothing is written. Without it, nothing is compared. It goes to the author at its next turn, else it is kept until an agent takes it. Until then the same route changes it; after, 409 `answer_delivered`. 404 `unknown_question`, 422 `invalid_answer` |
+| POST | `/tasks/{t}/documents/{d}/questions/{q}/answer` | `{option, mark?}` or `{text, mark?}`; answers the document. `mark`: the one of the question the user saw; 409 `question_changed` when the question is not that one any more, and nothing is written. Without it, nothing is compared. It goes to the author at its next turn, else it is kept until an agent takes it. Until then the same route changes it; after, 409 `answer_delivered`. 404 `unknown_question`, 422 `invalid_answer` |
 | POST | `/tasks/{t}/documents/{d}/reactions` | `{kind: note\|ask\|review\|point, version, quote, text?}`: `quote` 2,000 characters at most, `text` 4,000, needed for `ask`. 201 `{made, can_undo, number?, to?}`; `made`: `{kind: note, id}`, `{kind: message, execution, agent, id}` or `{kind: point, id}` |
 | POST | `/tasks/{t}/reactions/undo` | the `made` of a reaction: removes it while it is unsent. 204; 409 `message_delivered`, `stale_points`; 404 `unknown_note` |
-| GET | `/tasks/{t}/private-notes` | the private notes of the human, last first |
+| GET | `/tasks/{t}/private-notes` | the private notes of the user, last first |
 | DELETE | `/tasks/{t}/private-notes/{id}` | 204; 404 `unknown_note` |
 | GET | `/tasks/{t}/orphans?execution=` | the `.md` files the agents of a run wrote and did not publish |
 | POST | `/tasks/{t}/orphans/publish` | `{path, execution?}`: publishes a copy, the file stays. 201 `{name, version}`; 404 `unknown_orphan` |
@@ -340,7 +340,7 @@ Which document is the result of which run is decided here only (`result_for`), n
   execution, code}` or `null`. `stale`: how many files of code were surely written after the document, `null`
   without one. `failure`: `{step, reason, checkpoint}`. `orphans` is there once the run is finished.
 - A question: `{id, text, why, options: [{id, label}], recommended, version, asked_at, mark, answer}`;
-  `mark` is short and changes with what the human reads of it (text and options): send it with the answer.
+  `mark` is short and changes with what the user reads of it (text and options): send it with the answer.
   `answer`: `{option, text, by, at, state, to, can_change}` or `null`. `state`: `kept` (no agent to
   take it), `waiting` (sent, not read yet), `delivered`, `removed` (taken back: answer again).
 - A private note is in no journal: no agent, no concierge and no prompt ever gets it.
@@ -354,7 +354,7 @@ happened after it was opened. Kept in `visit.json`; at the first start the mark 
 |---|---|---|
 | GET | `/visit` | `{mark, present_at, opened: {task: at}, read: {"task/document": version}}` |
 | POST | `/visit/present` | an app or a phone is in view: to send every minute. After 30 minutes without it, the mark first moves to the old `present_at`. Same view |
-| POST | `/visit/seen` | the human saw everything: the mark is now. Same view plus `old_mark` |
+| POST | `/visit/seen` | the user saw everything: the mark is now. Same view plus `old_mark` |
 | PUT | `/visit` | `{mark}`: takes an older mark back (undo). One ahead of now becomes now. Same view |
 | POST | `/tasks/{t}/opened` | 204; 404 `unknown_task` |
 
@@ -362,29 +362,29 @@ happened after it was opened. Kept in `visit.json`; at the first start the mark 
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/tasks/{t}/points` | the points, in the order of the human: `[point]`, the same as `points` of the task view |
+| GET | `/tasks/{t}/points` | the points, in the order of the user: `[point]`, the same as `points` of the task view |
 | POST | `/tasks/{t}/points` | `{text, review?, place?, replaces?}` -> 201 point. `review`: it leaves by itself with the next correction request, as with `points/promise`. `replaces`: the same as `PATCH`, for older clients |
 | PATCH | `/tasks/{t}/points/{id}` | `{text, review?, place?}` -> point, until an agent read it: a message on its way then carries the new text. After: 409 `point_received` |
 | DELETE | `/tasks/{t}/points/{id}` | 204: as if it was never asked, until an agent read it. After: 409 `point_received`, drop it instead |
 | POST | `/tasks/{t}/points/{id}/take-back` | 204: a `sent` point leaves its message and is `available` again |
 | POST | `/tasks/{t}/points/{id}/drop` | `{reason?}` -> 204, whoever has it. An agent at work on it is told to stop |
 | POST | `/tasks/{t}/points/{id}/restore` | undoes the last deletion, drop or opinion -> point |
-| POST | `/tasks/{t}/points/{id}/judge` | `{good, note?, seen?}` -> point, once an agent answered. `good: false` puts it back to `to_resume` with the note; no agent starts. `seen`: the version of the work the human had before them; the service fills it in for a `good` without a usable one. A version the service never showed for this task is not kept. 409 `stale_points`: another answer came while the code was read |
+| POST | `/tasks/{t}/points/{id}/judge` | `{good, note?, seen?}` -> point, once an agent answered. `good: false` puts it back to `to_resume` with the note; no agent starts. `seen`: the version of the work the user had before them; the service fills it in for a `good` without a usable one. A version the service never showed for this task is not kept. 409 `stale_points`: another answer came while the code was read |
 | PUT | `/tasks/{t}/points/order` | `{ids}` -> 204: these first, the others after them as they were |
 | PUT | `/tasks/{t}/points/promise` | `{ids, to: next_batch\|review\|null}` -> 204: they leave by themselves with the next launch or message (`next_batch`) or with the next correction request (`review`); `null` cancels |
 | GET | `/tasks/{t}/points/route` | who would get points sent now: `{to: {execution, agent, label}, when: now\|end_of_turn}`, or `null` when nobody works |
 | POST | `/tasks/{t}/points/send` | `{ids, to?: {execution, agent}}` -> the same view. Without `to`, the agent in charge. 409 `nobody_at_work`: launch instead |
 | POST | `/tasks/{t}/points/to-task` | `{ids, title?}` -> 201 `{task}`: a new task on the same projects gets them, with their place; here they are dropped with `moved_to` |
-| POST | `/tasks/{t}/points/review` | `{request, points?: [id], comment?, seen?, message?, comments?, documents?, draft?, device?}` submits the selected points, those promised to the review, and the global and line comments as one correction request. Without `points`: every point of the run the human wants done again. Without `comment`, the agents read `message` and `comments`. All of it leaves or nothing does. 204; 422 `invalid_points` when there is nothing to correct |
+| POST | `/tasks/{t}/points/review` | `{request, points?: [id], comment?, seen?, message?, comments?, documents?, draft?, device?}` submits the selected points, those promised to the review, and the global and line comments as one correction request. Without `points`: every point of the run the user wants done again. Without `comment`, the agents read `message` and `comments`. All of it leaves or nothing does. 204; 422 `invalid_points` when there is nothing to correct |
 
 A point: `{id, number, created_at, text, review, submitted, item, state, place?, promised?, rounds?,
 moved_to?, came_from?, remark?, undo?}`. `came_from`: the point of the other task it was moved from. `remark`: `{review, id}`, the remark of a reviewer it was made from. `id` is the sequence of the addition in the task journal; the sequence of each edit
 is another name of it, listed in `item.aliases`, and every route accepts any of them. `number` is the one
-the human reads: it never changes and is never given again. Saving points changes neither the original
+the user reads: it never changes and is never given again. Saving points changes neither the original
 request, the status of the task nor its runs.
 
 - `state`, worked out by the service, the same word for every screen: `available`, `sent` (HoneyPot has
-  it, no agent read it), `doing`, `to_check` (an agent answered), `to_resume` (the human wants it done
+  it, no agent read it), `doing`, `to_check` (an agent answered), `to_resume` (the user wants it done
   again, or its agent stopped without an answer), `good`, `dropped`. A client groups and counts with it,
   never with the fields below. A service older than this one sends none.
 - `rounds`: `[{execution, agent, message, sent_at, received_at, worker, started_at, answer, opinion}]`, one
@@ -393,7 +393,7 @@ request, the status of the task nor its runs.
   {start, end}, excerpt}`, `message {entry, excerpt}`, `document {name, version, section?, excerpt}`,
   `terminal {excerpt}`. The agent reads it before the text.
 - The general routes of the documents do not know the document `task-points` (404): these routes are the
-  only ones by which the human changes a point.
+  only ones by which the user changes a point.
 
 The optional `points` array on an execution start selects pending IDs for that run only; those promised to the next batch leave with it. A review submission targets the named pending request. If rejecting would cancel the run, the service returns `review_stops` and leaves the decision open. Both operations check the selected revisions under the task lock. A selection with a point that was sent or handled meanwhile, or named twice, returns `stale_points`. The service journals what it is about to send before it acts: after a stop in between, it looks for the run or the answer at start, marks the points sent when it finds it, and gives them back otherwise. It never sends them again by itself. A submitted point remains readable.
 
@@ -401,7 +401,7 @@ Images use task attachments. Names beginning with `hp-point-` are reserved for t
 
 ### Private drafts
 
-What the human writes for themselves, in `private/` of the folder of the task. It is in no journal, no
+What the user writes for themselves, in `private/` of the folder of the task. It is in no journal, no
 count, no prompt, no tool of an agent, no search, and not in the task view. Deleting the task deletes it.
 
 | Method | Path | Notes |
@@ -430,7 +430,7 @@ place are 422 `invalid_path`.
 | PUT | `/tasks/{t}/places/{place}/file?path=` | `{was, text}`: replaces the text of a file that exists, when it still holds `was` (what the client read). 409 `file_changed` (written, removed, or not UTF-8), `file_unreadable`; 422 `file_not_text` (over 2 MiB, or a NUL character) |
 | GET | `/tasks/{t}/places/{place}/diff?path=` | `text/plain` unified diff of one file: its content now against the commit where the branch left `main`; on `main`, against the last commit. Empty when nothing changed |
 | GET | `/tasks/{t}/files?query=` | `{files: [{place, path}]}` over all the places, 200 at most: the files whose path contains `query`, whatever the case; ignored files left out |
-| POST | `/tasks/{t}/places/{place}/commit` | `{message}`: commits everything (`git add -A`) with the git identity of the human; hooks run. 422 `empty_message`; 409 `nothing_to_commit`, `no_git_identity`, `conflicted_files` (`error.files`), `commit_refused` (the message holds what git or the hook said), `git_timeout` (10 min) |
+| POST | `/tasks/{t}/places/{place}/commit` | `{message}`: commits everything (`git add -A`) with the git identity of the user; hooks run. 422 `empty_message`; 409 `nothing_to_commit`, `no_git_identity`, `conflicted_files` (`error.files`), `commit_refused` (the message holds what git or the hook said), `git_timeout` (10 min) |
 | POST | `/tasks/{t}/places/{place}/push` | the current branch, under its name, followed from then on; never forced, never asks for a password. 409 `detached_head`, `no_remote`, `push_rejected`, `push_failed`, `git_timeout` (2 min) |
 | POST | `/tasks/{t}/places/{place}/merge` | the branch into `main`, in the directory where `main` is checked out, else without touching any directory -> `{kind: up_to_date}`, `{kind: merged, commit}` or `{kind: conflict, files}` (nothing changed then). 409 `on_main`, `no_main`, `detached_head`, `uncommitted_changes`, `target_dirty` (`error.path`), `no_git_identity` |
 
@@ -441,7 +441,7 @@ fails otherwise.
 ### Planning of the `To do` column
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/projects/{p}/todo-order` | `{project, tasks}`: the order set by the human (drag and drop) |
+| GET | `/projects/{p}/todo-order` | `{project, tasks}`: the order set by the user (drag and drop) |
 | PUT | `/todo-order` | `{tasks: [ids]}` over every project -> 204 |
 | PUT | `/projects/{p}/todo-order` | `{tasks: [ids]}`, first = highest priority; tasks left out go after them; 404 `unknown_task` |
 | PUT | `/projects/{p}/tasks/{t}/schedule` | `{at: RFC 3339, orchestration, mode?, repos?, code?, agent_review?}`: launch at that time (replaces a previous plan); 404 `unknown_orchestration`; `code` as for `executions`, brought now; task view |
@@ -479,9 +479,9 @@ from it. The repositories left out start from what their copy is on. 422 `code_n
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/launch-preview` | `{projects: [ids], orchestration, mode?, repos?}` (the task may not exist yet): what that launch would do, nothing starts -> `{steps, repos: [{name, branch, commit}], problems, end, paused, quotas: [{quota, agents}]}`. `problems`: the steps certain to fail (empty: it can start); `end`: then, the last human review the run can end at instead |
-| GET | `/projects/{p}/launch-effects` | for each recipe and each `agent:<name>` of the project: `{revision, actions, description, ...}`, what a start does outside the PC before it asks the human. `revision` goes back with the launch |
+| GET | `/projects/{p}/launch-effects` | for each recipe and each `agent:<name>` of the project: `{revision, actions, description, ...}`, what a start does outside the PC before it asks the user. `revision` goes back with the launch |
 | GET | `/tasks/{t}/launch-effects` | the same, for a start of this task (its linked projects included); also under `/projects/{p}/tasks/{t}` |
-| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by a human review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names], code?: [{repo, branch, commit}], points?: [ids], engine?: {model?, effort?}, end?: {at, omitted}, revision?, agent_review?}`; `engine`: with `agent:<name>` only; `end`: as given by `/launch-preview`; `revision`: of `launch-effects`, 409 `recipe_changed` when it is no longer that one; `agent_review`: an agent reviews the result once it is ready ("A review by an agent"); `code`: the commit of an online branch to start from, see below; freezes the configuration; starts beside the runs already at work; 201 execution view |
+| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by the user review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names], code?: [{repo, branch, commit}], points?: [ids], engine?: {model?, effort?}, end?: {at, omitted}, revision?, agent_review?}`; `engine`: with `agent:<name>` only; `end`: as given by `/launch-preview`; `revision`: of `launch-effects`, 409 `recipe_changed` when it is no longer that one; `agent_review`: an agent reviews the result once it is ready ("A review by an agent"); `code`: the commit of an online branch to start from, see below; freezes the configuration; starts beside the runs already at work; 201 execution view |
 | GET | `/projects/{p}/tasks/{t}/executions` | executions of the task |
 | GET | `/executions/{e}` | execution view: `status, reason, live, steps, pending, artifacts, checkpoints, ...` (rebuilt from its journal when not live) |
 | POST | `/executions/{e}/cancel` | cancels the run and those its agents started; 409 `not_running` when it already ended |
@@ -494,7 +494,7 @@ from it. The repositories left out start from what their copy is on. 422 `code_n
 
 `GET /executions/{e}/review`: `request`: the review or question that waits (`null` without one).
 `revision` names the code as it is now, to send back as `seen` with the answer: read it **before** the
-diff (`null` when no gate waits, or when an agent works for the human on what there is to review).
+diff (`null` when no gate waits, or when an agent works for the user on what there is to review).
 `hand_edits`: what changed since the gate opened, `[{repo, files: [{path, from?, change:
 added|modified|deleted|renamed, added, removed}], more_files?, commits?: [{id, title, author}],
 more_commits?, rewritten?, unknown?}]`. `shared: true`: the run works directly on the branch, another
@@ -517,7 +517,7 @@ or waits), both from the journal timestamps.
 |---|---|---|
 | POST | `/executions/{e}/pause` | agent turns already running finish; no step, agent or retry starts until `resume`; `status: paused`; idempotent; execution view |
 | POST | `/executions/{e}/resume` | goes on where it stopped; execution view. 409 `review_over` for the review of an agent |
-| POST | `/executions/{e}/steps/cancel` | optional body `{step?}` (default: innermost running step); stops its agents, withdraws its pending requests (`requests_withdrawn`), and the step fails "cancelled by the human" then follows its `on_error` (§7); `{step, execution}`; 409 `step_not_running` |
+| POST | `/executions/{e}/steps/cancel` | optional body `{step?}` (default: innermost running step); stops its agents, withdraws its pending requests (`requests_withdrawn`), and the step fails "cancelled by the user" then follows its `on_error` (§7); `{step, execution}`; 409 `step_not_running` |
 | POST | `/executions/{e}/rewind` | `{step, force?}`: go back before `step` (an agent step of a running step list): its git checkpoint is restored (safety ref kept) and it runs again from there; journaled as `rewound`, earlier events stay; 409 `no_checkpoint`, `rewind_unreachable`, `rollback_blocked` (other executions share the current branch: send `force: true`). |
 | GET | `/executions/{e}/agents` | `{execution, live, agents: [{id, name, step, role, status, repo, parent, label?, worktree?, progress?: {current, step?, total?, steps?}, harness, last_activity_at}]}` (the cockpit lanes; `last_activity_at` is the time of the agent's latest journal event: message, tool call or result, turn end, error, status change; from memory while live, else rebuilt from the journal: `agent_registered` + `agent_status_changed` events; agents left queued/running there are reported `failed`) |
 | GET | `/harnesses` | `{total_limit, running, harnesses: [{quota, harness, account, running, waiting, queued, limit, paused}]}`: use of each harness by the global scheduler. `?check=true` adds `health: [{harness, program, installed, path, version, logged_in}]` (PATH lookup, `--version`; no LLM call; cached 30 s; `logged_in: null` = cannot tell). For Claude, `logged_in` comes from `claude auth status`, asked every 5 minutes at most, else from its credentials file |
@@ -603,7 +603,7 @@ under `/chats/{c}` for a free chat, whether it runs or not:
 
 - `controls`: what the harness of the conversation supports, `{stop_turn, access_mode, model, effort,
   context_use}` (booleans); the rest answers 422 `not_supported`.
-- `settings`: what the human chose, `{mode?, model?, effort?}`. `mode`: `ask_all` (everything but
+- `settings`: what the user chose, `{mode?, model?, effort?}`. `mode`: `ask_all` (everything but
   reading asks, except what the person's own Claude Code settings allow), `edit_freely` (edits in the workspace do not ask), `follow_rules` (the rules of the
   root folder; also when absent), `full` (nothing asks). What the rules deny stays denied in every
   mode. `model`, `effort`: absent = those of the agent definition.
@@ -614,7 +614,7 @@ queues_mid_turn, controls, settings, model, effort, context, signed_out}`. `queu
 means a message written during a turn waits for the turn end (`delivery: "next_turn"`); otherwise
 the harness reads it at once (`"immediate"`), unless it is sent with `hold: true`. `model` and
 `effort` are those of the next turn (`null`: the default of the harness). `signed_out: true`: it
-waits for the human to sign in to its harness.
+waits for the user to sign in to its harness.
 
 Message body (up to 32 MB): `{"text": "...", "images": [{"media_type": "image/png", "data":
 "<base64>"}], "hold": false}`; `hold` makes it wait for the end of the running turn; text or at
@@ -625,7 +625,7 @@ Transcript entries: `{seq, ts, kind, ...}` with `kind` one of `session_started {
 harness, model}`, `agent_message {text}`, `tool_call {call_id, tool, input, output, is_error}`,
 `permission {request, tool, input, decision}` (`decision: null` while pending),
 `human_message {id, text, attachments: [{id, media_type, size, file}], delivery, delivered}`,
-`turn_completed`, `turn_stopped` (by the human, not an error), `error {message}`, `compacted
+`turn_completed`, `turn_stopped` (by the user, not an error), `error {message}`, `compacted
 {tokens_before, tokens_after}` (the harness summed the conversation up; `null` = not known),
 `signed_out`, `settings_changed {settings}`. A message shows its last text; one that was taken back
 is not there.
@@ -647,14 +647,14 @@ directories, on their current branch, under the permission policy of the `chat` 
 rules applied). Its journal is `chats/<id>/events.jsonl` (same events as an execution agent,
 step and agent `chat`). `live.out_of_credit`: nothing was left of its account at the last message, which is kept.
 
-### Inbox (decisions waiting for a human)
+### Inbox (decisions waiting for the user)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/inbox` | `{items: [{request, kind, prompt, options, agent, tool, input, execution, project, task, task_title, project_name, origin?}], alerts, proposals}`; kinds: `review, question, ask_human, loop_max, step_failure, permission`. `options`: the answers an agent suggests, often empty; `agent`: who asks, absent when the run itself asks. `origin` (`{execution, agent, key, title}`) is set on the items of a run that an agent started. `concierge_until`: the concierge of the task reads the question until then at the latest; absent once it is for the human only (notify then, not before). `agent_at_work: true`: a review held while an agent whose step is over works again for the human; absent once it has finished (notify then). The run is `running` meanwhile, not `waiting_review` |
+| GET | `/inbox` | `{items: [{request, kind, prompt, options, agent, tool, input, execution, project, task, task_title, project_name, origin?}], alerts, proposals}`; kinds: `review, question, ask_human, loop_max, step_failure, permission`. `options`: the answers an agent suggests, often empty; `agent`: who asks, absent when the run itself asks. `origin` (`{execution, agent, key, title}`) is set on the items of a run that an agent started. `concierge_until`: the concierge of the task reads the question until then at the latest; absent once it is for the user only (notify then, not before). `agent_at_work: true`: a review held while an agent whose step is over works again for the user; absent once it has finished (notify then). The run is `running` meanwhile, not `waiting_review` |
 | POST | `/inbox/{request}/answer` | the execution is found from the request |
 | POST | `/executions/{e}/requests/{request}/answer` | same, execution known |
 | GET | `/requests/{request}/answer` | who answered: `{outcome: allowed\|denied\|approved\|changes_requested\|answered, by: pc\|phone\|concierge\|honey_pot, device: {id, name}?, at}`; 404 `unknown_request` when nobody did (it waits, was withdrawn, or is not in the 100 journals written last) |
-| GET | `/executions/{e}/requests/{request}/effects` | what an answer sets off outside the PC before the human is asked again: `{again, next, reject_ends, rejected}`; lists of `push`, `pull_request`, `run_command`, `unknown`. `next`: after an approval, a reply or a skip; `again`: after a retry; `rejected`: after a rejection; `reject_ends`: a rejection ends the run. 404 `unknown_request` when it does not wait |
+| GET | `/executions/{e}/requests/{request}/effects` | what an answer sets off outside the PC before the user is asked again: `{again, next, reject_ends, rejected}`; lists of `push`, `pull_request`, `run_command`, `unknown`. `next`: after an approval, a reply or a skip; `again`: after a retry; `rejected`: after a rejection; `reject_ends`: a rejection ends the run. 404 `unknown_request` when it does not wait |
 | POST | `/alerts/{id}/dismiss` | 204; hides the alert until its situation starts again; 404 `unknown_alert`. `alerts` holds `{id, rule, execution, project, task, task_title, project_name, origin?, step, agent, since, details}`; rules: `no_progress, long_action, repeated_error, loop_near_max, goes_in_circles`. For the last one, `details` is `{cause, count, attempts: [{at, text, files}], subject?}`: `same_check` (`subject`: the check, `count`: its failures in a row), `same_file` (`subject`: the file, `count`: how often it was written), `compactions` (`count`). Dismissed, it comes back under another id after 3 new failures |
 | POST | `/proposals/{id}/accept` / `dismiss` | tasks proposed by agents (kept in memory only) |
 
@@ -666,7 +666,7 @@ paired phone it comes from, kept in the journal. A request that is already answe
 `already_answered`, with `answered` in the error (the answer of `GET /requests/{request}/answer`).
 
 The answer to a review or a question of the run also takes `{seen?, message?, comments?}`: the
-`revision` the human had before them, and their words, kept for the next review (`comments` as in
+`revision` the user had before them, and their words, kept for the next review (`comments` as in
 `last_review`; the feedback holds them too). `points/review` and `approve-and-close` take the same.
 409 `hand_edits`: files changed by hand since the gate opened and the answer has no `seen`; 409
 `code_changed`: they changed again since `seen`. Nothing is answered then. `abort` is never refused.
@@ -677,10 +677,10 @@ The answer to a review or a question of the run also takes `{seen?, message?, co
 criteria, open_points}`. It reads the repositories. `request` is optional: 404 `unknown_request` when it
 is not the review that waits any more.
 
-- `again`: the human answered a review of this run before. `batch`: the last batch of the logbook, with
+- `again`: the user answered a review of this run before. `batch`: the last batch of the logbook, with
   its text.
 - `requests`: `[{point, number, title, round, state, answer?, proof?, sent_back?, criteria: [ids],
-  verdict?, repos, mixed_with: [ids], since_agreed?}]`, those the human sent back first, the unchanged
+  verdict?, repos, mixed_with: [ids], since_agreed?}]`, those the user sent back first, the unchanged
   ones last.
   - `state`: `to_check`, `good` and `redo` (said in this review), `to_resume` (no agent answered, or
     refused before), `unchanged` (found good before, and none of its files changed since). A point found
@@ -707,14 +707,14 @@ showed for this task since it started: read the guide of the review again, then 
 The answer to a review (`/inbox/{request}/answer`, `/executions/{e}/requests/{request}/answer`,
 `approve-and-close`) also takes:
 
-- `documents`: `{name: version}`, those the human had before them, kept in the journal with the points
+- `documents`: `{name: version}`, those the user had before them, kept in the journal with the points
   as they were judged.
 - `draft`: the revision of the private draft the words come from. 409 `draft_changed` when another
   device wrote since; the draft is emptied once the answer is in.
 - `open`, with an approval: `send_back` (nothing is approved: the open points go back to the agents as a
   correction request), `new_task` (approved, and a new task gets them) or `accept` (approved, and they
   are dropped with a reason). Without it, 409 `open_points` with `open_points: [ids]` in the error, and
-  nothing is answered. This holds for every client, on the review that ends a run the human started.
+  nothing is answered. This holds for every client, on the review that ends a run the user started.
   When no point is open any more, `send_back` and `new_task` are refused with 409 `nothing_open` and
   nothing is answered: read the review again. `accept` then says the same as a plain approval.
 
@@ -726,7 +726,7 @@ not closed.
 
 ### A review by an agent
 Another agent reads the work and gives its opinion (§8). Nothing starts and nothing is sent without
-the human. The task routes also exist under `/projects/{p}/tasks/{t}/`.
+the user. The task routes also exist under `/projects/{p}/tasks/{t}/`.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -762,7 +762,7 @@ remarks, handled}`.
   `null`: never a guess.
 - `agent_review` in a launch or a plan: `true` or `false` is kept for the project; left out, there is no
   review and nothing is kept. One review at most starts that way for a launch, once the work waits for
-  the human or is done. No account for it: the review is `failed`, and the task waits for the human.
+  the user or is done. No account for it: the review is `failed`, and the task waits for the user.
 - A review stops by itself when the work it reads moves again, when its gate is answered, and when the
   task is closed or deleted.
 
@@ -774,7 +774,7 @@ remarks, handled}`.
 | POST / PUT | `/concierge/agent` | creates `agents/concierge.yaml` (`{harness, model?, effort?}` -> 201) / changes its `harness`, `model`, `effort` or `fallback` (`null` clears, absent keeps, `hash?` guards); the rest of the file is kept |
 | POST | `/concierge/since` | `{since?}` -> `{since, lines, tasks, left_out}`: what happened since that moment, else since the visit mark, in 3 sentences at most. `tasks`: those it read; `left_out`: how many it did not (over 15, or external content). Nothing new: no `lines`, no job |
 | POST | `/tasks/{t}/documents/{d}/explain` | `{from, to}` -> `{text}`: what changed between two versions, in one sentence; `null` when they say the same |
-| POST | `/tasks/{t}/points/split` | `{text}` -> `{points, dropped}`: the text cut into points, 30 at most, for the human to correct. Creates nothing. 422 `empty_point`, `text_too_long` (over 15,000 characters) |
+| POST | `/tasks/{t}/points/split` | `{text}` -> `{points, dropped}`: the text cut into points, 30 at most, for the user to correct. Creates nothing. 422 `empty_point`, `text_too_long` (over 15,000 characters) |
 | POST | `/tasks/{t}/pull-request-text` | `{language?, again?}` -> `{title, body}`, from the logbook. `language`: `fr` or `en`, else the one of the logbook; each has its own text. `again: true`: a new job even when a text is kept; it takes its place, and a failure leaves it there. 409 `empty_logbook` |
 
 The last four, and the notes of the logbook, are **small jobs**: one message, no tool, 60 s at most, a
@@ -806,7 +806,7 @@ Text frames, tagged by `type`:
   deltas were dropped; durable events can be re-read with the catch-up parameters;
   `concierge_changed` (`GET /concierge` changed), `stall_alerts_changed` (`alerts`: the ids shown, `overdue`: the
   requests of the overdue decisions), `questions_released` (`task`: its concierge leaves
-  its questions to the human, read `/inbox` again), `places_changed` (`task`: the human committed,
+  its questions to the user, read `/inbox` again), `places_changed` (`task`: the user committed,
   pushed or merged in one of its places, read `/tasks/{t}/places` again), `sign_in_changed`
   (`GET /harnesses/claude/sign-in` changed), `accounts_changed` (`GET /accounts` changed),
   `visit_changed` (`mark`: the mark or an opened task changed, read `/visit` again; not sent for a

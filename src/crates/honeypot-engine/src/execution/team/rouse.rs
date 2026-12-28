@@ -60,7 +60,7 @@ pub(crate) async fn rouse(
     if target.parent.as_ref() != Some(&me.id) {
         let creator = match &target.parent {
             Some(parent) => format!("only {parent}, which created it, can give it more work"),
-            None => "only the human can write to it now".to_owned(),
+            None => "only the user can write to it now".to_owned(),
         };
         return Err(ToolError::refused(format!(
             "{id} has finished and reads no message: {creator}. `read_document` gives what it \

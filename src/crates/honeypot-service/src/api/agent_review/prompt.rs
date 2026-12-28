@@ -23,7 +23,7 @@ End with `submit_verdict`:
 - `remarks`: at most 30, none when all is well. For each one its `severity` (`grave`: the request \
 is not met, or something breaks; `medium`: to fix; `light`: a detail), a short `title`, a `text`, \
 and its `place` (`path`, and `lines` of the new version) or the number of its `criterion`. When it \
-is about a point of the human, its number in `point`.
+is about a point of the user, its number in `point`.
 
 Write in the language of the request.";
 
@@ -32,7 +32,7 @@ pub fn description(record: &TaskRecord, scope: ReviewScope, patch: &str) -> Stri
     let mut text = record.description.trim().to_owned();
     let points: Vec<&TaskPoint> = record.points.iter().filter(|p| is_known(p)).collect();
     if !points.is_empty() {
-        text.push_str("\n\n# Points the human added\n");
+        text.push_str("\n\n# Points the user added\n");
         for point in points {
             text.push_str(&format!("\nPoint {}:\n{}\n", point.id, quoted(point)));
         }

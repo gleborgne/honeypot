@@ -393,9 +393,10 @@ fn walk(shell: &mut Shell, tab: &Tab, step: isize, cx: &mut Context<Shell>) {
     page.scroll.set_offset(offset);
 }
 
-/// A line of the menu: a gesture, or a link of the passage, for who has no mouse.
+/// A line of the menu: a gesture, the copy of the words, or a link of the passage, for who has no mouse.
 pub(super) enum Line {
     Gesture(Gesture),
+    Copy,
     Open(Target),
 }
 
@@ -406,6 +407,7 @@ pub(super) fn lines(shell: &Shell, tab: &Tab) -> Vec<Line> {
     let agents = shell.thread.agent_count() > 0;
     let gestures = gestures(&detail.summary.updated_by, agents);
     let mut lines: Vec<Line> = gestures.into_iter().map(Line::Gesture).collect();
+    lines.push(Line::Copy);
     let paper = &shell.thread.page(tab).paper;
     let picked = paper.passage.picked.as_ref();
     if let (Some(picked), Some(sheet)) = (picked.filter(|p| p.walk.is_some()), &paper.sheet) {
@@ -441,6 +443,14 @@ pub(super) fn run_line(
             if !open_is_quiet(shell) {
                 write(shell, tab, gesture.kind, window, cx);
             }
+        }
+        Some(Line::Copy) => {
+            let passage = passage(shell, tab);
+            if let Some(picked) = &passage.picked {
+                cx.write_to_clipboard(ClipboardItem::new_string(picked.quote.clone()));
+            }
+            passage.close();
+            cx.notify();
         }
         Some(Line::Open(target)) => {
             passage(shell, tab).close();

@@ -69,9 +69,9 @@ pub fn catalogue() -> Vec<ToolSpec> {
     vec![
         spec::<AskHumanRequest>(
             "ask_human",
-            "Ask the human operator a question and wait for the answer. Use it only when you are \
+            "Ask the user a question and wait for the answer. Use it only when you are \
              blocked on a decision that cannot be inferred from the code, the task or the \
-             documentation. Blocks until the human replies, which may take a long time.",
+             documentation. Blocks until the user replies, which may take a long time.",
         ),
         spec::<PermissionRequest>(
             "request_permission",
@@ -87,10 +87,10 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<PublishDocumentRequest>(
             "publish_document",
-            "Publish an audit, a plan or a report in the documents of the task, where the human \
+            "Publish an audit, a plan or a report in the documents of the task, where the user \
              and every agent read it. Write it to a file first and give its `path`. Declare as \
              `items` the points somebody has to handle: each one is then followed until it is \
-             verified. Put in `questions` the decisions you leave to the human. The same name \
+             verified. Put in `questions` the decisions you leave to the user. The same name \
              again publishes a new version.",
         ),
         spec::<ReadDocumentRequest>(
@@ -125,7 +125,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<ReportProgressRequest>(
             "report_progress",
             "Say which step of your work you are starting. First call: your `name` and the titles \
-             of all your `steps`. Then once at the start of each step, with its number. The human \
+             of all your `steps`. Then once at the start of each step, with its number. The user \
              follows your work there. Not for each action: the tools you use are already shown. \
              It does not replace a to-do list that has work left.",
         ),
@@ -137,7 +137,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
              answer reaches you with the result of a HoneyPot tool or between two turns, as long \
              as you still work. Set `wait_seconds` when you need the answer now. An agent you \
              created still answers after its end: ask it to complete or correct its work rather \
-             than creating another one. For a decision of the human, use ask_human.",
+             than creating another one. For a decision of the user, use ask_human.",
         ),
         spec::<ReadMessagesRequest>(
             "read_messages",
@@ -165,7 +165,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Create an agent that works for you, with a given profile and a self-contained task. \
              The only way to have another agent work, of any brand: `harness` and `model` replace \
              those of the profile (e.g. `codex` and a GPT model). Never start one with a command, \
-             a skill or another application, even if a skill or a note says so: the human would \
+             a skill or another application, even if a skill or a note says so: the user would \
              not see it and you would not get its result. \
              Returns immediately with the agent id. Give a `key` so that calling again never \
              creates a duplicate. Then either go on, or simply end your turn: you are woken up \
@@ -190,7 +190,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Merge the work of a worktree into your own files, once the agents working in it have \
              finished, then remove it. Commit your own changes first. On a conflict nothing \
              changes in that repository, and the answer lists the files to resolve. With \
-             `ask_human`, the human chooses between the two versions of each file.",
+             `ask_human`, the user chooses between the two versions of each file.",
         ),
         spec::<WaitAgentRequest>(
             "wait_agent",
@@ -230,18 +230,18 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<SubmitVerdictRequest>(
             "submit_verdict",
             "Submit your review verdict for the current step: approve, request_changes or \
-             reject, with comments and what you checked: the human reads it, and decides. Call it \
+             reject, with comments and what you checked: the user reads it, and decides. Call it \
              exactly once when your review is complete.",
         ),
         spec::<ProposeTaskRequest>(
             "propose_task",
             "Propose a follow-up task you noticed but that is out of scope for the current step. \
-             It is added to the backlog for a human to accept; do not work on it yourself. When \
-             the human asked for the task, use `create_task`.",
+             It is added to the backlog for the user to accept; do not work on it yourself. When \
+             the user asked for the task, use `create_task`.",
         ),
         spec::<CreateTaskRequest>(
             "create_task",
-            "Create a task the human asked for. Nothing starts: the human launches it. For an \
+            "Create a task the user asked for. Nothing starts: the user launches it. For an \
              idea of yours, use `propose_task`.",
         ),
         spec::<ListTasksRequest>(
@@ -255,17 +255,17 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<AddTaskNoteRequest>(
             "add_task_note",
-            "Leave a note in a task, for the human and its next agents. The agents already at \
+            "Leave a note in a task, for the user and its next agents. The agents already at \
              work are not told: use `send_message`.",
         ),
         spec::<ReadSettingsRequest>(
             "read_settings",
             "Read the settings of HoneyPot, those of the projects of your task (repositories, \
-             checks, permissions), and your own access. Only the human changes them.",
+             checks, permissions), and your own access. Only the user changes them.",
         ),
         spec::<StartRunRequest>(
             "start_run",
-            "Supervisor only. Start a whole orchestration (a recipe the human wrote, with its own \
+            "Supervisor only. Start a whole orchestration (a recipe the user wrote, with its own \
              steps, agents and permissions) on a part of your task, in its own copy of the code \
              starting from your last commit: commit first. Returns immediately. Then either go \
              on, or end your turn: you are woken up with its result, and merge its branch. Use \
@@ -303,29 +303,29 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<PostNoteRequest>(
             "post_note",
-            "Concierge only. Publish the digest for the human (kind `digest`, Markdown, short). \
+            "Concierge only. Publish the digest for the user (kind `digest`, Markdown, short). \
              Call it once, then stop.",
         ),
         spec::<MessageAgentRequest>(
             "message_agent",
-            "Concierge only. Write to an agent of the task for the human: pass on what they \
+            "Concierge only. Write to an agent of the task for the user: pass on what they \
              said, or ask for what they need. Not for an agent that waits for an answer: use \
              `answer_question`.",
         ),
         spec::<AnswerQuestionRequest>(
             "answer_question",
             "Concierge only. Answer the question of an agent when the answer is already \
-             written in the description, a document or a message of the human. Copy the \
+             written in the description, a document or a message of the user. Copy the \
              passage in `quote`. Never guess, never decide: use `leave_to_human` instead.",
         ),
         spec::<LeaveToHumanRequest>(
             "leave_to_human",
-            "Concierge only. Show a question to the human now, because its answer is written \
+            "Concierge only. Show a question to the user now, because its answer is written \
              nowhere.",
         ),
         spec::<ReplyRequest>(
             "reply",
-            "Concierge only. Write to the human in the thread of the task: a few sentences.",
+            "Concierge only. Write to the user in the thread of the task: a few sentences.",
         ),
     ]
 }

@@ -101,7 +101,7 @@ impl ExecutionCtx {
         }
         Some(format!(
             "HoneyPot keeps this folder: no agent writes there directly, even with full access. \
-             This is not a decision of the human, and your work can go on. To write an artifact, \
+             This is not a decision of the user, and your work can go on. To write an artifact, \
              call `write_artifact` with its name and its content. To publish a report, call \
              `publish_document` with the text in `content`, or write the file in `{}` and give \
              its `path`.",

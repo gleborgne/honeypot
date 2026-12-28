@@ -173,8 +173,22 @@ fn heading(
             })),
     )
     .child(title)
-    .child(count.to_string())
     .child(div().flex_1())
+    .child(
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .h(px(20.))
+            .min_w(px(24.))
+            .px(px(7.))
+            .rounded_full()
+            .bg(c(theme::SURFACE_MUTED))
+            .text_size(theme::text_secondary())
+            .text_color(c(theme::TEXT))
+            .child(count.to_string()),
+    )
     .children(more)
     .child(
         div()

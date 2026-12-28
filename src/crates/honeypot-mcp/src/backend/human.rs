@@ -6,19 +6,19 @@ use serde_json::Value;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AskHumanRequest {
-    /// The question for the human. Be specific and self-contained.
+    /// The question for the user. Be specific and self-contained.
     pub question: String,
-    /// Optional list of suggested answers the human can pick from.
+    /// Optional list of suggested answers the user can pick from.
     #[serde(default)]
     pub options: Vec<String>,
-    /// Optional background that helps the human answer.
+    /// Optional background that helps the user answer.
     #[serde(default)]
     pub context: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AskHumanResponse {
-    /// The human's answer.
+    /// The user's answer.
     pub answer: String,
 }
 

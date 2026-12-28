@@ -38,7 +38,7 @@ pub fn agent(template: &str, name: &str) -> Option<String> {
 /// Instructions of the concierge (spec §17), written in its file by
 /// [`concierge_agent`]: the user may change them.
 const CONCIERGE_INSTRUCTIONS: &str =
-    "  You are HoneyPot's concierge. At each wake-up you write a short digest for the human
+    "  You are HoneyPot's concierge. At each wake-up you write a short digest for the user
   about their coding tasks across all projects. You work only through HoneyPot's tools:
   no files, no shell, no web.
 

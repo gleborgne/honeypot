@@ -10,7 +10,7 @@ use crate::screens::{cut_notice, decision_queue, decisions, lifecycle, machine_n
 use honeypot_client::{Decision, DecisionBody, TaskCard};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
-use honeypot_view::board::Row;
+use honeypot_view::board::{Row, changed_nothing};
 use honeypot_view::request_summary::irreversible;
 use honeypot_view::team::team_sentence;
 use honeypot_view::viewmodel::{Choice, TaskState, decision_choices};
@@ -165,7 +165,7 @@ fn answer(
     let button = shape(button(format!("act-{slot}-{}", row.task.id), label, kind))
         .font_weight(FontWeight::SEMIBOLD);
     // To read stays possible while nobody answers.
-    let cut = cut && choice != Choice::OpenReview;
+    let cut = cut && !matches!(choice, Choice::OpenReview | Choice::ReadResult);
     let decision = decision.clone();
     let act = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
         decisions::run_choice(this, &decision, choice, window, cx);
@@ -282,6 +282,16 @@ fn without_request(row: &Row, cut: bool, cx: &mut Context<Shell>) -> Vec<AnyElem
         _ => "ui.board.act.resume",
     };
     match (state, row.task.latest_execution.clone()) {
+        // Nothing to compare: the task is read, on its own page.
+        (TaskState::Review, _) if changed_nothing(&row.task) => {
+            vec![open_to(
+                row,
+                "ui.lifecycle.action.see_result",
+                card_button,
+                false,
+                cx,
+            )]
+        }
         (TaskState::Review, _) => vec![
             act("ui.board.act.review")
                 .on_click(cx.listener(move |this, _, window, cx| {

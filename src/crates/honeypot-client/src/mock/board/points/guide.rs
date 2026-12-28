@@ -355,6 +355,7 @@ impl MockClient {
                     summary: text.cloned().collect(),
                     files: 9,
                     last_step: true,
+                    unchanged: false,
                     verdict: Some(verdict(case)),
                 },
                 overdue: false,

@@ -105,7 +105,7 @@ pub(crate) async fn reopen_gates(core: &Arc<Core>) {
             }
             // It stays interrupted, with its Resume button, when it cannot go on.
             if let Err(e) = resume_interrupted(core, id, &exec).await {
-                tracing::warn!(execution = %id, error = %e.message, "cannot ask the human again after the restart");
+                tracing::warn!(execution = %id, error = %e.message, "cannot ask the user again after the restart");
             }
         }
     }

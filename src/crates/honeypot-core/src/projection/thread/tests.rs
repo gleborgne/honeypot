@@ -129,7 +129,7 @@ fn a_message_gets_the_answer_of_the_turn_that_read_it() {
         },
         says("dev-2", "Half way."),
         turn_ends("dev-2"),
-        says("dev-2", "Not for the human."),
+        says("dev-2", "Not for the user."),
         turn_ends("dev-2"),
     ]);
     assert_eq!(texts(&items), ["How far are you?", "Half way."]);

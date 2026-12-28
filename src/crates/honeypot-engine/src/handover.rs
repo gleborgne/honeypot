@@ -96,7 +96,7 @@ fn last_messages(
             break;
         }
         left -= len;
-        out.push((if id.is_some() { "The human" } else { "You" }, short));
+        out.push((if id.is_some() { "The user" } else { "You" }, short));
     }
     out.reverse();
     out
@@ -157,7 +157,7 @@ mod tests {
             human("m2", "In French."),
         ]);
         let note = note(&events, "dev-1", &["m2".to_owned()]);
-        assert!(note.contains("**The human:**\n\nAdd a greeting.\n\n**You:**\n\nOn it."));
+        assert!(note.contains("**The user:**\n\nAdd a greeting.\n\n**You:**\n\nOn it."));
         assert!(!note.contains("Not mine."));
         assert!(!note.contains("In French."), "told besides");
     }

@@ -182,6 +182,7 @@ fn the_fixes_asked_for_are_work_left() {
             verdict: Some(verdict),
             files: 0,
             last_step: false,
+            unchanged: false,
         };
         let mut one = One::running()
             .idle(ExecutionStatus::WaitingReview)

@@ -127,7 +127,7 @@ fn thread_line(record: &TaskRecord, item: &ThreadItem) -> Option<String> {
         ThreadItem::Update {
             from, update, text, ..
         } => format!(
-            "{} told the human ({}): {}",
+            "{} told the user ({}): {}",
             name_of(record, from),
             snake(update),
             excerpt(text, SHORT)
@@ -188,7 +188,7 @@ fn thread_line(record: &TaskRecord, item: &ThreadItem) -> Option<String> {
             format!("run r{} ended: {}", run + 1, snake(status))
         }
         ThreadItem::Permission { agent, tool, .. } => {
-            format!("{agent} waits for a permission of the human ({tool})")
+            format!("{agent} waits for a permission of the user ({tool})")
         }
         ThreadItem::TaskCreated
         | ThreadItem::RunStarted { .. }
@@ -378,7 +378,7 @@ pub(super) fn prompt(
             News::Message { id, text, .. } => {
                 let _ = write!(
                     out,
-                    "\n- {}. The human wrote to the task:\n\n{}\n",
+                    "\n- {}. The user wrote to the task:\n\n{}\n",
                     names.get(id).map_or("?", String::as_str),
                     quoted(text)
                 );
@@ -427,7 +427,7 @@ pub(super) fn prompt(
     let locale = core.concierge.language();
     let _ = write!(
         out,
-        "\nWrite to the human in {}.\n",
+        "\nWrite to the user in {}.\n",
         concierge::language_name(&locale)
     );
 

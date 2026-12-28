@@ -50,7 +50,7 @@ enum Settled {
 async fn settle(ctx: &ExecutionCtx, id: &StepId, interrupt: Interrupt) -> Result<Settled, Halt> {
     match interrupt.kind {
         InterruptKind::CancelStep => {
-            let reason = "cancelled by the human".to_owned();
+            let reason = "cancelled by the user".to_owned();
             ctx.clean_interrupted(&interrupt.steps, &reason).await?;
             Ok(Settled::Cancelled(reason))
         }
@@ -229,7 +229,7 @@ fn fix_markdown(step: &StepId, reason: &str, text: &str) -> String {
     );
     if !text.trim().is_empty() {
         out.push_str(&format!(
-            "\n## Message from the human\n\n{}\n",
+            "\n## Message from the user\n\n{}\n",
             text.trim_end()
         ));
     }

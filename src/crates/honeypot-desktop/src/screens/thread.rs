@@ -46,6 +46,7 @@ mod document_notes;
 mod document_page;
 mod document_passage;
 mod document_popup;
+mod document_question;
 mod document_state;
 mod document_text;
 mod document_top;
