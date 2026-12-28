@@ -16,7 +16,15 @@ fn data(mock: &MockClient) -> Data {
     Data {
         tree: mock.project_tree().unwrap(),
         projects: mock.projects().unwrap(),
-        board: crate::board::board(&tasks, &cards, &inbox, None, Timestamp::now()),
+        board: board(
+            &Scene {
+                tasks: &tasks,
+                cards: &cards,
+                inbox: &inbox,
+                now: Timestamp::now(),
+            },
+            Sort::Oldest,
+        ),
     }
 }
 
@@ -146,13 +154,78 @@ fn a_group_counts_a_shared_task_once() {
 }
 
 #[test]
+fn previews_follow_the_board_cards_in_the_selected_order() {
+    let mock = MockClient::new();
+    let scene = Scene {
+        tasks: &mock.board().unwrap(),
+        cards: &mock.kanban().unwrap(),
+        inbox: &mock.inbox().unwrap(),
+        now: Timestamp::now(),
+    };
+    let mut expected = scene.board(None);
+    sort_by_held(&mut expected.your_turn, scene.tasks);
+    let actual = board(&scene, Sort::Unblocks);
+    assert_eq!(actual.your_turn.len(), expected.your_turn.len());
+    for (row, card) in actual.your_turn.iter().zip(expected.your_turn) {
+        assert_eq!(row.task.id, card.task.id);
+        assert_eq!(row.sentence, sentence(&card, &scene).whole());
+    }
+}
+
+#[test]
 fn a_folded_project_says_its_most_pressing_task() {
     let data = data(&MockClient::new());
     let key = "project/inwink-front";
     let folded = head(&data, key, &BTreeMap::new());
     assert!(!folded.open && folded.live());
-    assert!(folded.news.is_some());
-    assert_eq!(head(&data, key, &opened(&[key])).news, None);
+    let first = data
+        .board
+        .your_turn
+        .iter()
+        .find(|row| {
+            row.task
+                .own_projects
+                .contains(&ProjectId::from("inwink-front"))
+        })
+        .unwrap();
+    let news = folded.news.unwrap();
+    assert_eq!(&news.text[news.emphasis.unwrap()], first.task.title);
+    assert!(news.text.ends_with(&first.sentence));
+    let expanded = head(&data, key, &opened(&[key]));
+    assert_eq!(expanded.news, None);
+    assert_eq!(expanded.counts, folded.counts);
+    assert_eq!(head(&data, "project/api", &BTreeMap::new()).news, None);
+}
+
+#[test]
+fn heading_counts_distinct_projects_and_handles_unassigned_tasks() {
+    let Data {
+        projects,
+        mut board,
+        ..
+    } = data(&MockClient::new());
+    let total = projects.len();
+    let all = trn("ui.tree.projects", total);
+    board.your_turn.truncate(2);
+    board.your_turn[0].task.own_projects = vec![projects[0].id.clone(), projects[1].id.clone()];
+    board.your_turn[1].task.own_projects = vec![projects[1].id.clone()];
+    assert_eq!(
+        title(&projects, &board),
+        (
+            trn("ui.tree.title.yours", 2),
+            trf(
+                "ui.tree.title.in",
+                &[
+                    ("projects", trn("ui.tree.projects", 2)),
+                    ("total", total.to_string())
+                ]
+            )
+        )
+    );
+    board.your_turn[1].task.own_projects.clear();
+    assert_eq!(title(&projects, &board).1, all);
+    board.your_turn.clear();
+    assert_eq!(title(&projects, &board), (all, tr("ui.tree.title.quiet")));
 }
 
 #[test]

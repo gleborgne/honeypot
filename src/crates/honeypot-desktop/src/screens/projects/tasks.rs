@@ -95,7 +95,7 @@ pub(super) fn row(
                     div()
                         .min_w_0()
                         .truncate()
-                        .font_family(theme::mono())
+                        .font_weight(FontWeight::SEMIBOLD)
                         .child(name),
                 ),
             line.also.join(", ").into(),
