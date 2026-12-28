@@ -114,7 +114,13 @@ fn head(shell: &Shell, row: &Row, tab: &Tab, name: &str, cx: &mut Context<Shell>
         .map(|d| &d.summary)
         .or(listed)
         .map_or_else(|| name.to_owned(), |d| d.title.clone());
-    let mut view = div()
+    let title = div()
+        .min_w_0()
+        .font_family(theme::display())
+        .text_size(theme::text_page_title())
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(title);
+    let view = div()
         .flex()
         .flex_none()
         .flex_wrap()
@@ -125,16 +131,9 @@ fn head(shell: &Shell, row: &Row, tab: &Tab, name: &str, cx: &mut Context<Shell>
         .px(px(PAGE_SIDE))
         .py(px(12.))
         .border_b_1()
-        .border_color(c(theme::BORDER))
-        .child(
-            div()
-                .min_w_0()
-                .text_size(theme::text_heading())
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        );
+        .border_color(c(theme::BORDER));
     let Some(detail) = detail else {
-        return view;
+        return view.child(title);
     };
     let tools = div()
         .flex()
@@ -144,7 +143,7 @@ fn head(shell: &Shell, row: &Row, tab: &Tab, name: &str, cx: &mut Context<Shell>
         .gap_1()
         .ml_auto();
     if let Some(draft) = &page.draft {
-        return view.child(
+        return view.child(title).child(
             tools
                 .gap_3()
                 .children(file_editor::controls(tab, draft, cx)),
@@ -158,7 +157,9 @@ fn head(shell: &Shell, row: &Row, tab: &Tab, name: &str, cx: &mut Context<Shell>
         false,
         Timestamp::now(),
     );
-    view = view.child(versions(shell, tab, detail, &said, cx));
+    let mut tools = tools.child(versions(shell, tab, detail, &said, cx));
+    let mut facts = div().flex().flex_wrap().gap_x_2();
+    let heading = div().min_w_0().flex().flex_col().child(title);
     if let (Some(with), Some(compared)) = (paper.compare, paper.compared()) {
         let words = comparing(detail, with, compared, None);
         let out = tab.clone();
@@ -170,7 +171,7 @@ fn head(shell: &Shell, row: &Row, tab: &Tab, name: &str, cx: &mut Context<Shell>
         ))
         .on_click(cx.listener(move |shell, _, _, cx| compare(shell, &out, None, cx)));
         return view
-            .child(meta(words.text).text_color(c(theme::TEXT)))
+            .child(heading.child(meta(words.text)))
             .child(tools.child(leave));
     }
     if let Some(old) = &said.old {
@@ -181,11 +182,10 @@ fn head(shell: &Shell, row: &Row, tab: &Tab, name: &str, cx: &mut Context<Shell>
             BtnKind::Secondary,
         ))
         .on_click(cx.listener(move |shell, _, _, cx| show_version(shell, &back, newest, cx)));
-        view = view
-            .child(meta(old.text.clone()).text_color(c(theme::TEXT)))
-            .child(go);
+        facts = facts.child(meta(old.text.clone()).text_color(c(theme::TEXT)));
+        tools = tools.child(go);
     } else {
-        view = view
+        facts = facts
             .children((!said.signed.is_empty()).then(|| meta(said.signed.clone())))
             .children(said.stale.clone().map(meta));
     }
@@ -205,7 +205,7 @@ fn head(shell: &Shell, row: &Row, tab: &Tab, name: &str, cx: &mut Context<Shell>
                 file_editor::start(shell, &tab, window, cx);
             })
         });
-    view.child(
+    view.child(heading.child(facts)).child(
         tools
             .child(other_version(shell, tab, detail, cx))
             .children(edit)

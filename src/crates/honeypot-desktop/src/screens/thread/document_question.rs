@@ -7,7 +7,7 @@ use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
 
 use super::document_answers::{
-    answering, failure, not_sent, send_keys, small, words_box, words_field, written,
+    action_link, answering, failure, not_sent, send_keys, small, words_box, words_field, written,
 };
 use super::document_state::shown;
 use crate::app::Shell;
@@ -40,15 +40,15 @@ impl Asking {
 pub(super) fn ask_button(
     tab: &Tab,
     card: &QuestionCard,
+    main: bool,
     cut: bool,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement + use<> {
-    let button = low(button_with_icon(
-        SharedString::from(format!("ask-about-{}", card.id)),
-        AppIcon::Question,
+    let button = action_link(
+        format!("ask-about-{}", card.id),
         tr("ui.document.question.ask"),
-        BtnKind::Ghost,
-    ));
+        main,
+    );
     let (tab, card) = (tab.clone(), card.clone());
     writing(button, cut, cx, move |shell, window, cx| {
         open(shell, &tab, &card, window, cx);
