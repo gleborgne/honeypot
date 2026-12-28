@@ -1,4 +1,4 @@
-// Pause, resume, start and cancel a task.
+// Pause, resume, start, end, close and delete a task.
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { Cancelled, confirmedStart } from '../api/answer';
@@ -10,11 +10,13 @@ import type { RunnerChoice } from '../api/types/RunnerChoice';
 import type { TaskView } from '../api/types/TaskView';
 import { useWords } from '../i18n/strings';
 import { refresh, useResource } from '../state/resource';
+import { go } from '../state/router';
 import { startSpec } from '../ui/confirm-answer';
 import { Button, IconButton, Notice } from '../ui/controls';
 import { useOnline } from '../ui/layout';
 import { Sheet, useConfirm } from '../ui/sheet';
 import { failure } from './failure';
+import { TaskDelete } from './task-delete';
 
 export function Runners({ task, start }: { task: TaskView; start: (runner: RunnerChoice) => void }) {
   const { t } = useWords();
@@ -36,13 +38,16 @@ export function Runners({ task, start }: { task: TaskView; start: (runner: Runne
   );
 }
 
+/** What ends something, asked about first. */
+type Ending = 'cancel' | 'close' | 'end_and_close';
+
 export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean }) {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
   const title = useId();
   const { sheet, ask, dismiss } = useConfirm(!online || !fresh);
-  const [menu, setMenu] = useState<'actions' | 'start' | null>(null);
+  const [menu, setMenu] = useState<'actions' | 'start' | 'delete' | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // A start whose answer never came is tried again with its key; one the PC answered has none
@@ -50,11 +55,13 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
   const keys = useRef(new Map<string, { key: string; by: string }>());
 
   // A sheet about something the task no longer offers closes.
-  const asking = useRef<'cancel' | 'start' | null>(null);
+  const asking = useRef<Ending | 'start' | null>(null);
   useEffect(() => {
     const about = asking.current;
-    if (fresh && ((about === 'cancel' && !task.can_cancel) || (about === 'start' && !task.can_start))) dismiss();
-  }, [fresh, task.can_cancel, task.can_start, dismiss]);
+    if (!fresh || !about) return;
+    const offered = { cancel: task.can_cancel, close: task.can_close, end_and_close: task.can_end_and_close, start: task.can_start };
+    if (!offered[about]) dismiss();
+  }, [fresh, task.can_cancel, task.can_close, task.can_end_and_close, task.can_start, dismiss]);
 
   // What was asked about a run, or in a project, does not hold for another one.
   // Not on the first draw: that would close a menu opened right then.
@@ -80,23 +87,27 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
       refresh();
     }
   };
-  /** `confirmed` only after the human said yes to the sheet; `execution` is the run they were shown. */
-  const control = (action: ControlKind, execution: string | null, confirmed = false) =>
-    run(() => api.control(task.id, { action, confirmed, execution }));
+  const control = (action: ControlKind) => run(() => api.control(task.id, { action, confirmed: false, execution: task.execution }));
 
-  const cancel = async () => {
+  /** Sent only after the human said yes to the sheet, about the run they were shown. */
+  const end = async (action: Ending) => {
     setMenu(null);
     const shown = task.execution;
-    asking.current = 'cancel';
+    asking.current = action;
     const yes = await ask({
-      title: t('confirm.cancel_title'),
-      text: t('confirm.cancel_text'),
+      title: t(`confirm.${action}_title`),
+      text: t(`confirm.${action}_text`),
       command: task.title,
-      safe: t('confirm.cancel_keep'),
-      button: t('confirm.cancel_button'),
+      safe: t(`confirm.${action}_keep`),
+      button: t(`confirm.${action}_button`),
     });
     asking.current = null;
-    if (yes) await control('cancel', shown, true);
+    if (!yes) return;
+    await run(async () => {
+      await api.control(task.id, { action, confirmed: true, execution: shown });
+      // Nothing is left to do on a closed task.
+      if (action !== 'cancel') go('#/');
+    });
   };
 
   const start = (runner: RunnerChoice) => {
@@ -131,12 +142,11 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
   const disabled = !online || !fresh || busy;
   return (
     <>
-      {task.can_pause ? <IconButton icon="pause" label={t('task.pause')} disabled={disabled} onClick={() => void control('pause', task.execution)} /> : null}
-      {task.can_resume ? <IconButton icon="play" label={t('task.resume')} disabled={disabled} onClick={() => void control('resume', task.execution)} /> : null}
-      {task.can_start || task.can_cancel ? (
-        <IconButton icon="ellipsis" label={t('task.actions')} disabled={disabled} onClick={() => setMenu('actions')} />
-      ) : null}
-      {menu ? (
+      {task.can_pause ? <IconButton icon="pause" label={t('task.pause')} disabled={disabled} onClick={() => void control('pause')} /> : null}
+      {task.can_resume ? <IconButton icon="play" label={t('task.resume')} disabled={disabled} onClick={() => void control('resume')} /> : null}
+      <IconButton icon="ellipsis" label={t('task.actions')} disabled={disabled} onClick={() => setMenu('actions')} />
+      {menu === 'delete' ? <TaskDelete id={task.id} blocked={!online} onClose={() => setMenu(null)} /> : null}
+      {menu === 'actions' || menu === 'start' ? (
         <Sheet labelledBy={title} onClose={() => setMenu(null)}>
           <h2 id={title} className="sheet-title">
             {t(menu === 'start' ? 'task.who' : 'task.actions')}
@@ -151,14 +161,23 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
                 </Button>
               ) : null}
               {task.can_cancel ? (
-                <Button tone="danger-outline" onClick={() => void cancel()}>
+                <Button onClick={() => void end('cancel')}>
                   {t('task.cancel')}
                 </Button>
               ) : null}
+              {task.can_close ? (
+                <Button onClick={() => void end('close')}>{t('task.close')}</Button>
+              ) : null}
+              {task.can_end_and_close ? (
+                <Button onClick={() => void end('end_and_close')}>{t('task.end_and_close')}</Button>
+              ) : null}
+              <Button tone="danger-outline" onClick={() => setMenu('delete')}>
+                {t('task.delete')}
+              </Button>
             </div>
           )}
           <button type="button" className="btn btn-secondary" data-first onClick={() => setMenu(null)}>
-            {t('common.close')}
+            {t('common.cancel')}
           </button>
         </Sheet>
       ) : null}

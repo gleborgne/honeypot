@@ -7,7 +7,8 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use honeypot_client::board::{
-    BoardTask, DocumentDetail, DocumentSummary, NewTask, RunAgents, TaskThread, Written,
+    BoardTask, DeletionPreview, DeletionReport, DocumentDetail, DocumentSummary, NewTask,
+    RunAgents, TaskThread, Written,
 };
 use honeypot_client::concierge::ConciergeView;
 use honeypot_client::logbook::{Logbook, WhatHappened};
@@ -19,9 +20,9 @@ use honeypot_client::{
     AgentDetail, AgentSession, AgentTranscript, AnswerRequest, AttachmentSource, ChatActivity,
     ChatDetail, ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters,
     Decided, Decision, DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion,
-    MessageDelivery, NewChat, OutgoingMessage, ProjectSummary, RemarkAction, RemarksDecided,
-    RemoteClient, ReviewAtLaunch, ReviewCode, ReviewDecision, ReviewOffer, ReviewView, TaskCard,
-    TaskFields, TaskPlace, TeamAnswer, UploadedAttachment, WhichVersions,
+    MessageDelivery, NewChat, OutgoingMessage, ProjectSummary, ReleasedLine, RemarkAction,
+    RemarksDecided, RemoteClient, ReviewAtLaunch, ReviewCode, ReviewDecision, ReviewOffer,
+    ReviewView, TaskCard, TaskFields, TaskPlace, TeamAnswer, UploadedAttachment, WhichVersions,
 };
 use honeypot_core::accounts::AccountsView;
 use honeypot_core::agent_review::{AgentReview, ReviewScope};
@@ -125,6 +126,7 @@ reads! {
     fn chats(project: &ProjectId) -> Vec<ChatSummary>;
     fn concierge() -> Option<ConciergeView>;
     fn counters() -> Counters;
+    fn deletion_preview(task: &TaskId) -> DeletionPreview;
     fn diff(execution: &ExecutionId) -> DiffData;
     fn document(task: &TaskId, name: &str) -> DocumentDetail;
     fn document_at(task: &TaskId, name: &str, version: u32) -> DocumentDetail;
@@ -181,6 +183,7 @@ writes! {
     ) -> ();
     fn save_review_draft(task: &TaskId, draft: &ReviewDraft) -> DraftSaved;
     fn cancel_execution(execution: &ExecutionId) -> ();
+    fn close_task(project: &ProjectId, task: &TaskId) -> Vec<ReleasedLine>;
     fn choose_for_agent_from(
         device: &DeviceRef, task: &TaskId, of: (&ExecutionId, &str), request: &RequestId,
         choice: TeamChoice
@@ -194,6 +197,7 @@ writes! {
         action: &RemarkAction
     ) -> RemarksDecided;
     fn delete_point(task: &TaskId, id: u64) -> ();
+    fn delete_task(task: &TaskId, token: &str) -> DeletionReport;
     fn delete_private_point(task: &TaskId, id: &str) -> ();
     fn delete_task_attachment(project: &ProjectId, task: &TaskId, file: &str) -> ();
     fn dismiss_alert(alert: &RequestId) -> ();
@@ -396,6 +400,7 @@ mod tests {
             pc.undo_reaction(&task, &Made::Point { id: 1 }).err(),
             pc.what_happened(None).err(),
             pc.cancel_execution(&execution).err(),
+            pc.close_task(&project, &task).err(),
             pc.control(&execution, ControlAction::Pause).err(),
             pc.create_chat(&project, NewChat::default()).err(),
             pc.dismiss_alert(&request).err(),
@@ -414,6 +419,7 @@ mod tests {
             pc.write_to_task_from(&pc.device, &task, message()).err(),
             pc.add_private_point(&task, "x", None).err(),
             pc.delete_point(&task, 1).err(),
+            pc.delete_task(&task, "t").err(),
             pc.delete_private_point(&task, "private-1").err(),
             pc.drop_point(&task, 1, None).err(),
             pc.edit_point(&task, 1, &PointEdit::default()).err(),

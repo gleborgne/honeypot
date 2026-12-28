@@ -30,14 +30,22 @@ export function Head({ yours, back, above, title, actions, children }: {
   actions?: ReactNode;
   children?: ReactNode;
 }) {
+  const [whole, setWhole] = useState(false);
   return (
     <header className={`th${yours ? ' th-yours' : ''}`}>
       <div className="th-top">
         <IconLink icon="chevron-left" label={back.label} to={back.to} />
-        <span className="th-above">{above}</span>
+        <div className="th-name">
+          <span className="th-above">{above}</span>
+          <Title className="th-title">
+            {/* One line, so that the header stays small; a tap shows it whole. */}
+            <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+              {title}
+            </button>
+          </Title>
+        </div>
         {actions}
       </div>
-      <Title className="th-title">{title}</Title>
       {children}
     </header>
   );
@@ -124,7 +132,7 @@ export function Progress({ task }: { task: TaskView }) {
           <strong>{yours ? t('task.waits') : now.words}</strong>
           <span className="th-step">{yours ? now.words : now.name}</span>
           <span className="th-open">
-            {t('task.steps')} <Icon name="chevron-down" size={16} />
+            <span className="sr-only">{t('task.steps')}</span> <Icon name="chevron-down" size={16} />
           </span>
         </span>
         <Bar pieces={task.steps.map((step) => step.state)} />

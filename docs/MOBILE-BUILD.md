@@ -85,7 +85,9 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/versions/{which}` | → `VersionsPageView`, two versions of a file. `{which}`: the request that asks to choose, or `shared-<n>-<run>`, the nth file of `TeamDetailView.shared`, read only |
 | `POST /api/tasks/{id}/versions/{which}` | `SettleVersionsBody` (`left`, `right` or `say`) → `Said` |
 | `GET /api/tasks/{id}/diff` | → `DiffView` |
-| `POST /api/tasks/{id}/control` | `ControlBody` → 204 |
+| `POST /api/tasks/{id}/control` | `ControlBody` → 204: pause, resume, end the run (`cancel`), close the task, or both (`end_and_close`) |
+| `GET /api/tasks/{id}/deletion` | → `DeletionView`, what deleting the task would lose |
+| `POST /api/tasks/{id}/delete` | `DeleteTaskBody` (what was shown) → `DeletedView`; 409 `deletion_unconfirmed` when more would be lost now: read it again |
 | `GET /api/tasks/{id}/runners` | → `RunnerChoice[]`, what can start this task |
 | `GET /api/new-task` | → `NewTaskChoices` |
 | `POST /api/tasks` | `NewTaskBody` → `Created` |
@@ -128,8 +130,8 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
 - `POST /api/unpair` leaves the cookie, which opens nothing any more. Clearing it in a late answer would erase the
   cookie of a tab that paired again meanwhile.
 - "Always allow" does not exist. What cannot be undone, what ends a run for good (stop after a failure, changes
-  asked at a gate that has no `on_reject`, `cancel` of a task), and a review followed by a push, a pull request or a
-  command (a reply to a question of the recipe too), has a `Confirm` (for `cancel`, the page words it and sends `confirmed`); without `confirmed` the server answers 409 `confirmation_required`. The server
+  asked at a gate that has no `on_reject`, `cancel` of a task), what closes a task, and a review followed by a push, a pull request or a
+  command (a reply to a question of the recipe too), has a `Confirm` (for `cancel`, `close` and `end_and_close`, the page words it and sends `confirmed`); without `confirmed` the server answers 409 `confirmation_required`. The server
   works it out again from the request itself, never from what the page says.
 - An answer is recorded with the phone it came from.
 - Second answer: 409 `already_answered` with who and when.
@@ -190,6 +192,8 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   - `#/tasks/<id>`, the summary: what is urgent, an agent that goes in circles, what is to decide, who works, where it
     stands (or what was done), what the last run gave, the answers already given. A task that stopped and asks nothing
     starts with a card that says so and makes it go on.
+  - The header holds in two short lines, so that the views have the screen: a tap on the title shows it whole. Its "…" menu
+    starts, ends, closes and deletes the task. A deletion first says what would be lost.
   - `…/thread`: the thread. The name of an agent opens its page.
   - `…/agents`: the team, then the agents (`TaskView.crew`): at work, waiting, over.
   - `…/file`: the changes, the points, the documents, the logbook (the last batch whole, the others on one line), the request.

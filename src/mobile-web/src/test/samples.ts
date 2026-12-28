@@ -276,6 +276,8 @@ export const task: TaskView = {
   can_pause: true,
   can_resume: false,
   can_cancel: true,
+  can_close: false,
+  can_end_and_close: true,
 };
 
 export const thread: ThreadView = {

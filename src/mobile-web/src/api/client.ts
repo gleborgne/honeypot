@@ -31,6 +31,9 @@ import type { ChatView } from './types/ChatView';
 import type { CompareView } from './types/CompareView';
 import type { ControlBody } from './types/ControlBody';
 import type { Created } from './types/Created';
+import type { DeletedView } from './types/DeletedView';
+import type { DeleteTaskBody } from './types/DeleteTaskBody';
+import type { DeletionView } from './types/DeletionView';
 import type { DiffView } from './types/DiffView';
 import type { DocumentView } from './types/DocumentView';
 import type { ExplainedView } from './types/ExplainedView';
@@ -139,6 +142,9 @@ export const api = {
   pointsToTask: (id: string, body: PointsToTaskBody) => post<PointsMovedView>(`${pointsPath(id)}/task`, body),
   diff: (id: string) => get<DiffView>(`/api/tasks/${enc(id)}/diff`),
   control: (id: string, body: ControlBody) => post(`/api/tasks/${enc(id)}/control`, body),
+  /** What would be lost; git looks for it. */
+  deletion: (id: string) => get<DeletionView>(`/api/tasks/${enc(id)}/deletion`),
+  deleteTask: (id: string, body: DeleteTaskBody) => post<DeletedView>(`/api/tasks/${enc(id)}/delete`, body),
   /** The review by an agent. The one of the human is `review`, by its request. */
   agentReview: (id: string) => get<AgentReviewView>(agentReviewPath(id)),
   startReview: (id: string, body: StartReviewBody) => post(agentReviewPath(id), body),

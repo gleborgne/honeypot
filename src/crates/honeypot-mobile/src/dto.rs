@@ -7,6 +7,7 @@
 mod accounts;
 mod agent_review;
 mod agents;
+mod deletion;
 mod document;
 mod glance;
 mod logbook;
@@ -18,6 +19,7 @@ mod turns;
 pub use accounts::*;
 pub use agent_review::*;
 pub use agents::*;
+pub use deletion::*;
 pub use document::*;
 pub use glance::*;
 pub use logbook::*;
@@ -410,6 +412,10 @@ pub struct TaskView {
     pub can_pause: bool,
     pub can_resume: bool,
     pub can_cancel: bool,
+    /// Its last run is over, and it is not closed yet.
+    pub can_close: bool,
+    /// It is still going: one tap ends the run, then closes the task.
+    pub can_end_and_close: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -493,6 +499,10 @@ pub enum ControlKind {
     Pause,
     Resume,
     Cancel,
+    /// Closes the task itself, once its run is over.
+    Close,
+    /// `Cancel`, then `Close`.
+    EndAndClose,
 }
 
 /// `POST /api/tasks/{id}/control`.
@@ -504,7 +514,8 @@ pub struct ControlBody {
     /// `TaskView::execution`. Another run is there now, or none is named: 409 `state_changed`.
     #[serde(default)]
     pub execution: Option<String>,
-    /// The human said yes to the end of the run. Needed for `cancel`.
+    /// The human said yes to the end of the run, or of the task. Needed for all but
+    /// `pause` and `resume`.
     #[serde(default)]
     pub confirmed: bool,
 }

@@ -66,4 +66,12 @@ now: StepNow | null, steps: Array<StepRow>, documents: Array<DocumentLink>,
 /**
  * The line that opens the points of the task.
  */
-points: PointsEntryView | null, description: string, can_write: boolean, can_start: boolean, can_pause: boolean, can_resume: boolean, can_cancel: boolean, };
+points: PointsEntryView | null, description: string, can_write: boolean, can_start: boolean, can_pause: boolean, can_resume: boolean, can_cancel: boolean, 
+/**
+ * Its last run is over, and it is not closed yet.
+ */
+can_close: boolean, 
+/**
+ * It is still going: one tap ends the run, then closes the task.
+ */
+can_end_and_close: boolean, };

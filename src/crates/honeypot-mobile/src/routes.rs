@@ -20,15 +20,16 @@ use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
     AccountRow, AgentPageView, AnswerBody, BoardView, BranchesView, ChatRow, ChatView, CompareView,
-    ControlBody, DiffView, DocumentView, ExplainedView, MadeView, MessageBody, NewChatBody,
-    NewTaskBody, NewTaskChoices, QuestionAnswerBody, ReactBody, RequestView, RunnerChoice,
-    SeenView, StartBody, StoryView, TaskView, ThreadView, UndoSeenBody,
+    ControlBody, DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView,
+    MadeView, MessageBody, NewChatBody, NewTaskBody, NewTaskChoices, QuestionAnswerBody, ReactBody,
+    RequestView, RunnerChoice, SeenView, StartBody, StoryView, TaskView, ThreadView, UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
 use crate::refusal::{Answer, Refusal};
 use crate::views::{
-    accounts, agents, board, chat, document, new_task, request, story, task, thread, visit,
+    accounts, agents, board, chat, deletion, document, new_task, request, story, task, thread,
+    visit,
 };
 use crate::{entry, images, live, page, theme_css};
 
@@ -101,6 +102,8 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/tasks/{id}/diff", get(read_diff))
         .route("/api/tasks/{id}/runners", get(read_runners))
         .route("/api/tasks/{id}/control", post(control_task))
+        .route("/api/tasks/{id}/deletion", get(read_deletion))
+        .route("/api/tasks/{id}/delete", post(delete_task))
         .route("/api/tasks/{id}/start", post(start_task))
         .route("/api/tasks/{id}/opened", post(task_opened))
         .route("/api/visit/present", post(present))
@@ -356,6 +359,21 @@ async fn control_task(
     let id = id.as_str().into();
     (caller.act(move |pc| task::control(pc, &id, &body))).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Apart from the task: git looks for the work that would be lost.
+async fn read_deletion(caller: Caller, Names([id]): Names<1>) -> Answer<Json<DeletionView>> {
+    let id = id.as_str().into();
+    (caller.ask(move |pc| deletion::view(pc, &id)).await).map(Json)
+}
+
+async fn delete_task(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<DeleteTaskBody>,
+) -> Answer<Json<DeletedView>> {
+    let id = id.as_str().into();
+    (caller.act(move |pc| deletion::delete(pc, &id, &body)).await).map(Json)
 }
 
 async fn present(caller: Caller, Body(_): Body<Value>) -> Answer<StatusCode> {

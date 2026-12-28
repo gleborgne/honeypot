@@ -86,6 +86,10 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         can_pause: status.is_some_and(|status| allows(ControlKind::Pause, status)),
         can_resume: status.is_some_and(|status| allows(ControlKind::Resume, status)),
         can_cancel: status.is_some_and(|status| allows(ControlKind::Cancel, status)),
+        can_close: task.closed_at.is_none()
+            && status.is_some_and(|status| allows(ControlKind::Close, status)),
+        can_end_and_close: task.closed_at.is_none()
+            && status.is_some_and(|status| allows(ControlKind::EndAndClose, status)),
     })
 }
 
@@ -108,6 +112,8 @@ pub(super) fn allows(action: ControlKind, status: ExecutionStatus) -> bool {
         ControlKind::Pause => matches!(status, Running | WaitingAnswer | WaitingReview),
         ControlKind::Resume => matches!(status, Paused | Interrupted),
         ControlKind::Cancel => can_cancel_execution(status),
+        ControlKind::Close => api::is_final(status),
+        ControlKind::EndAndClose => is_live(status),
     }
 }
 
@@ -118,14 +124,27 @@ pub(crate) fn control(pc: &Pc<'_>, id: &TaskId, body: &ControlBody) -> Answer<()
     if body.execution.as_deref() != Some(run.id.as_str()) || !allows(action, run.status) {
         return Err(Refusal::conflict("state_changed"));
     }
-    if action == ControlKind::Cancel && !body.confirmed {
+    if !matches!(action, ControlKind::Pause | ControlKind::Resume) && !body.confirmed {
         return Err(Refusal::conflict("confirmation_required"));
     }
     match action {
         ControlKind::Pause => pc.control(&run.id, ControlAction::Pause)?,
         ControlKind::Resume => pc.control(&run.id, ControlAction::Resume)?,
         ControlKind::Cancel => pc.cancel_execution(&run.id)?,
+        ControlKind::Close => close(pc, id)?,
+        ControlKind::EndAndClose => {
+            // Comes back once the run is over.
+            pc.cancel_execution(&run.id)?;
+            close(pc, id)?;
+        }
     }
+    Ok(())
+}
+
+/// The service finds the task by its id: one without a project closes too.
+fn close(pc: &Pc<'_>, id: &TaskId) -> Answer<()> {
+    let project = pc.board_task(id)?.project().cloned();
+    pc.close_task(&project.unwrap_or_else(|| "".into()), id)?;
     Ok(())
 }
 
@@ -280,13 +299,21 @@ mod tests {
     fn a_run_is_only_asked_what_it_can_do() {
         use ExecutionStatus::*;
         for (status, actions) in [
-            (Running, [true, false, true]),
-            (Paused, [false, true, true]),
-            (Interrupted, [false, true, true]),
-            (PausedQuota, [false, false, true]),
-            (Succeeded, [false, false, false]),
+            (Running, [true, false, true, false, true]),
+            (Paused, [false, true, true, false, true]),
+            (Interrupted, [false, true, true, true, false]),
+            (PausedQuota, [false, false, true, false, true]),
+            (Succeeded, [false, false, false, true, false]),
+            (Failed, [false, false, false, true, false]),
+            (WaitingReview, [true, false, true, false, true]),
         ] {
-            let all = [ControlKind::Pause, ControlKind::Resume, ControlKind::Cancel];
+            let all = [
+                ControlKind::Pause,
+                ControlKind::Resume,
+                ControlKind::Cancel,
+                ControlKind::Close,
+                ControlKind::EndAndClose,
+            ];
             assert_eq!(
                 all.map(|action| allows(action, status)),
                 actions,

@@ -137,22 +137,22 @@ describe('screens', () => {
     expect(second?.body).toEqual(first?.body);
   });
 
-  it('draws where a task stands, and cancels it after a yes only', async () => {
+  it('draws where a task stands, and ends it after a yes only', async () => {
     const sent = open('#/tasks/t1/progress');
     await screen.findByText('Writing CSS, 2 min');
     fireEvent.click(button('Other actions'));
-    fireEvent.click(button('Cancel the task'));
-    screen.getByRole('dialog', { name: 'Cancel this task?' });
+    fireEvent.click(button('End the task'));
+    screen.getByRole('dialog', { name: 'End this task?' });
     fireEvent.click(button('Keep the task'));
     expect(writes(sent)).toEqual([]);
 
     fireEvent.click(button('Other actions'));
     vi.useFakeTimers();
-    fireEvent.click(button('Cancel the task'));
+    fireEvent.click(button('End the task'));
     act(() => vi.advanceTimersByTime(ARM_MS));
     vi.useRealTimers();
-    const sheet = screen.getByRole('dialog', { name: 'Cancel this task?' });
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Yes, cancel the task' }));
+    const sheet = screen.getByRole('dialog', { name: 'End this task?' });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Yes, end the task' }));
     await waitFor(() => expect(writes(sent)).toHaveLength(1));
     expect(writes(sent)[0]?.body).toEqual({ action: 'cancel', confirmed: true, execution: 'run-a' });
   });

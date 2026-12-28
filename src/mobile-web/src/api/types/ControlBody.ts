@@ -10,6 +10,7 @@ export type ControlBody = { action: ControlKind,
  */
 execution: string | null, 
 /**
- * The human said yes to the end of the run. Needed for `cancel`.
+ * The human said yes to the end of the run, or of the task. Needed for all but
+ * `pause` and `resume`.
  */
 confirmed: boolean, };

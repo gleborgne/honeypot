@@ -469,3 +469,18 @@
 }
 
 /* A line that must not push the screen down */
+
+/* What deleting a task would lose */
+.lost-work {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: var(--hp-danger-bg);
+  color: var(--hp-danger);
+  overflow-wrap: anywhere;
+}
+.lost-work .detail {
+  color: inherit;
+}

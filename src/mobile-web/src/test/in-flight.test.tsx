@@ -531,8 +531,8 @@ describe('a sheet left open', () => {
     open('#/tasks/t1/thread', { 'GET /api/tasks/t1': () => task });
     await screen.findByText('I am on it.');
     fireEvent.click(button('Other actions'));
-    fireEvent.click(button('Cancel the task'));
-    screen.getByRole('dialog', { name: 'Cancel this task?' });
+    fireEvent.click(button('End the task'));
+    screen.getByRole('dialog', { name: 'End this task?' });
     task = { ...sample.task, can_cancel: false };
     await read();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

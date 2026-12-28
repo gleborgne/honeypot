@@ -237,8 +237,8 @@ impl ServiceClient for MockClient {
     }
 
     fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
-        let mut s = self.lock();
-        let card = s.task_mut(task)?;
+        let s = self.lock();
+        let (card, _) = s.card(task)?;
         let (project, title, depends_on) = (
             card.project.clone(),
             card.title.clone(),

@@ -8,6 +8,7 @@ pub(crate) mod agents;
 pub(crate) mod board;
 pub(crate) mod chat;
 mod credit;
+pub(crate) mod deletion;
 pub(crate) mod document;
 pub(crate) mod effects;
 mod glance;

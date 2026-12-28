@@ -452,6 +452,75 @@ async fn what_ends_a_run_for_good_needs_a_yes() {
 }
 
 #[tokio::test]
+async fn a_task_whose_run_is_over_is_closed_after_a_yes() {
+    let site = Site::new();
+    let phone = site.phone("One").await;
+    let page = "/api/tasks/t-vague";
+    let control = "/api/tasks/t-vague/control";
+    let task = site.read(page, &phone).await.json();
+    assert_eq!(task["can_close"], false);
+    let run = task["execution"].clone();
+    let body =
+        |action: &str, yes: bool| json!({ "action": action, "execution": run, "confirmed": yes });
+    let early = site.write(control, &phone, body("close", true)).await;
+    assert_eq!(early.refusal(), refused(409, "state_changed"));
+
+    let over = site.write(control, &phone, body("cancel", true)).await;
+    assert_eq!(over.status, StatusCode::NO_CONTENT);
+    assert_eq!(site.read(page, &phone).await.json()["can_close"], true);
+    let unasked = site.write(control, &phone, body("close", false)).await;
+    assert_eq!(unasked.refusal(), refused(409, "confirmation_required"));
+    let done = site.write(control, &phone, body("close", true)).await;
+    assert_eq!(done.status, StatusCode::NO_CONTENT);
+    assert_eq!(site.read(page, &phone).await.json()["can_close"], false);
+}
+
+#[tokio::test]
+async fn a_task_still_going_is_ended_and_closed_at_once() {
+    let site = Site::new();
+    let phone = site.phone("One").await;
+    let page = "/api/tasks/t-vague";
+    let control = "/api/tasks/t-vague/control";
+    let task = site.read(page, &phone).await.json();
+    assert_eq!(task["can_end_and_close"], true);
+    let mut body = json!({ "action": "end_and_close", "execution": task["execution"] });
+    let unasked = site.write(control, &phone, body.clone()).await;
+    assert_eq!(unasked.refusal(), refused(409, "confirmation_required"));
+    body["confirmed"] = json!(true);
+    let done = site.write(control, &phone, body).await;
+    assert_eq!(done.status, StatusCode::NO_CONTENT);
+    let closed = honeypot_client::ServiceClient::closed_tasks(&*site.client).expect("closed");
+    assert!(closed.iter().any(|task| task.id.as_str() == "t-vague"));
+    let task = site.read(page, &phone).await.json();
+    assert_eq!(task["can_end_and_close"], false);
+}
+
+#[tokio::test]
+async fn a_task_is_deleted_for_what_was_shown_only() {
+    let site = Site::new();
+    let phone = site.phone("One").await;
+    let page = "/api/tasks/t-vague";
+    let delete = "/api/tasks/t-vague/delete";
+    let shown = site
+        .read("/api/tasks/t-vague/deletion", &phone)
+        .await
+        .json();
+    assert_eq!(shown["running"], true);
+    assert_eq!(shown["lost"].as_array().expect("lost").len(), 3);
+    // As if its agents had started after the list was read.
+    let behind = json!({ "token": shown["token"], "running": false });
+    let refusal = site.write(delete, &phone, behind).await.refusal();
+    assert_eq!(refusal, refused(409, "deletion_unconfirmed"));
+    assert_eq!(site.read(page, &phone).await.status, StatusCode::OK);
+
+    let seen = json!({ "token": shown["token"], "running": true });
+    let done = site.write(delete, &phone, seen).await;
+    assert_eq!(done.json(), json!({ "warning": null }));
+    let gone = site.read(page, &phone).await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn the_same_key_sends_one_message() {
     let site = Site::new();
     let cookie = site.phone("Phone").await;

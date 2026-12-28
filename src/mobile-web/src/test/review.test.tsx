@@ -240,16 +240,16 @@ describe('a task', () => {
     const { sent } = open('#/tasks/t1/thread', { 'GET /api/tasks/t1': () => task });
     await screen.findByText('I am on it.');
     fireEvent.click(button('Other actions'));
-    fireEvent.click(button('Cancel the task'));
-    screen.getByRole('dialog', { name: 'Cancel this task?' });
+    fireEvent.click(button('End the task'));
+    screen.getByRole('dialog', { name: 'End this task?' });
     task = { ...sample.task, execution: 'run-b' };
     await read();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes(sent)).toEqual([]);
 
     fireEvent.click(button('Other actions'));
-    armed(() => fireEvent.click(button('Cancel the task')));
-    fireEvent.click(button('Yes, cancel the task'));
+    armed(() => fireEvent.click(button('End the task')));
+    fireEvent.click(button('Yes, end the task'));
     await waitFor(() => expect(writes(sent)).toHaveLength(1));
     expect(writes(sent)[0]?.body).toEqual({ action: 'cancel', confirmed: true, execution: 'run-b' });
   });
