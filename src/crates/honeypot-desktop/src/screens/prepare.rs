@@ -63,6 +63,7 @@ pub struct PrepareState {
     /// The launch is on its way.
     starting: bool,
     launcher: Option<String>,
+    engine: Option<super::launch_engine::Fields>,
     mode: WorkMode,
     /// On a started task: its name is being changed, or its criteria.
     naming: bool,
@@ -126,6 +127,7 @@ impl PrepareState {
             failed: false,
             starting: false,
             launcher: None,
+            engine: None,
             mode: WorkMode::Worktree,
             naming: false,
             listing: false,
@@ -297,6 +299,19 @@ pub fn render(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     sync(shell, task, window, cx);
+    fn access(shell: &mut Shell) -> Option<&mut Option<super::launch_engine::Fields>> {
+        Some(&mut shell.prepare.engine)
+    }
+    let launcher = launching::launcher(shell, task);
+    super::launch_engine::sync(
+        shell,
+        Place::Prepare,
+        &task.projects,
+        launcher.as_deref(),
+        access,
+        window,
+        cx,
+    );
     shell.prepare.writing = true;
     let shell: &Shell = shell;
     let st = &shell.prepare;
@@ -346,6 +361,15 @@ pub fn render(
                 .px_6()
                 .py_6()
                 .child(top_bar(shell, task, cx))
+                .children(st.engine.as_ref().map(|engine| {
+                    card().p_4().child(super::launch_engine::render(
+                        shell,
+                        Some(engine),
+                        super::engine_fields::ModelPlace::Prepare,
+                        access,
+                        cx,
+                    ))
+                }))
                 .children(notice)
                 .children(blocked(shell, task))
                 .children(checks)

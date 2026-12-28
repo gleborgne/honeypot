@@ -50,6 +50,7 @@ pub struct LaunchDialog {
     /// The task had no project when the dialog opened: they are chosen here.
     pub ask_projects: bool,
     pub options: LaunchOptions,
+    engine: Option<super::launch_engine::Fields>,
     /// Repos of the projects.
     repos: Vec<String>,
     /// Those left out of the run.
@@ -100,6 +101,7 @@ impl LaunchDialog {
             links: Links::default(),
             projects: vec![],
             ask_projects: false,
+            engine: None,
             options: LaunchOptions {
                 points: vec![],
                 orchestration: recipe.unwrap_or_default(),
@@ -199,6 +201,13 @@ fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Co
     };
     shell.store.error = None;
     let mut options = dialog.final_options(&start);
+    options.engine = dialog.engine.as_ref().and_then(|e| e.choice(cx));
+    if at.is_some() && options.engine.is_some() {
+        dialog.refusal = Some(tr("ui.launch.schedule_defaults").to_string());
+        shell.launch = Some(dialog);
+        cx.notify();
+        return;
+    }
     options.agent_review = review;
     options.points = points::included(shell, &dialog.task);
     crate::prefs::set_last_recipe(&options.orchestration);
@@ -250,7 +259,14 @@ fn pick(shell: &mut Shell, id: String, _: &mut Window, _: &mut Context<Shell>) {
     }
 }
 
-pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
+pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    fn access(shell: &mut Shell) -> Option<&mut Option<super::launch_engine::Fields>> {
+        Some(&mut shell.launch.as_mut()?.engine)
+    }
+    if let Some(d) = &shell.launch {
+        let (scope, id) = (d.projects.clone(), d.options.orchestration.clone());
+        super::launch_engine::sync(shell, Place::Launch, &scope, Some(&id), access, window, cx);
+    }
     let Some(dialog) = shell.launch.as_ref() else {
         return div().into_any_element();
     };
@@ -345,6 +361,15 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
             )
         }))
         .child(field(tr("ui.launch.orchestration"), picker))
+        .children(dialog.engine.as_ref().map(|e| {
+            super::launch_engine::render(
+                shell,
+                Some(e),
+                super::engine_fields::ModelPlace::Launch,
+                access,
+                cx,
+            )
+        }))
         .child(field(tr("ui.launch.mode"), modes))
         .children(has_repos.then(|| field(tr("ui.launch.repos"), repos)))
         .children(review)

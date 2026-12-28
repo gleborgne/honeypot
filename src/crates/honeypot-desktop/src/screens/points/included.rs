@@ -9,7 +9,6 @@ use crate::app::Shell;
 use crate::screens::close_task::project_of;
 use crate::screens::description;
 use honeypot_client::board::BoardTask;
-use honeypot_ui::checkbox::checkbox;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
@@ -55,12 +54,16 @@ pub fn list(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<
         let (id, key) = (task.id.clone(), point.id);
         let on = ticked.contains(&key);
         let label = trn("ui.points.number", point.number);
-        let tick = checkbox(SharedString::from(format!("take-point-{key}")), label, on).on_click(
-            cx.listener(move |this, _, _, cx| {
-                toggle(this, &id, key);
-                cx.notify();
-            }),
-        );
+        let tick = super::row::badge(
+            SharedString::from(format!("take-point-{key}")),
+            label,
+            point.number,
+            on,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            toggle(this, &id, key);
+            cx.notify();
+        }));
         let id = task.id.clone();
         let edits = model::gestures(task, point).offers(model::PointGesture::Edit);
         let change = edits.then(|| {
@@ -83,20 +86,14 @@ pub fn list(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<
         let text = if on { text } else { text.opacity(0.55) };
         let row = div()
             .flex()
-            .flex_col()
+            .items_start()
             .flex_none()
-            .gap_1()
+            .gap_2()
             .px_3()
             .py_2()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(tick)
-                    .children(change),
-            )
-            .child(div().pl(px(26.)).child(text));
+            .child(tick)
+            .child(div().flex_1().min_w_0().child(text))
+            .children(change);
         rows = rows.child(if n == 0 {
             row
         } else {

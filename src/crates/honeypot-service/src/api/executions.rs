@@ -255,6 +255,8 @@ pub struct StartBody {
 #[derive(Deserialize)]
 struct EngineBody {
     #[serde(default)]
+    permissions: Option<honeypot_config::model::PermissionPolicy>,
+    #[serde(default)]
     model: Option<String>,
     #[serde(default)]
     effort: Option<Effort>,
@@ -270,7 +272,7 @@ impl EngineBody {
                 format!("{model:?} is not the name of a model"),
             ));
         }
-        if resolved.set_single_agent_engine(self.model, self.effort) {
+        if resolved.set_single_agent_engine(self.model, self.effort, self.permissions) {
             Ok(())
         } else {
             Err(ApiError::invalid(
@@ -315,6 +317,7 @@ impl StartBody {
                 return None;
             };
             Some(EngineBody {
+                permissions: None,
                 model: step.agent.model.clone(),
                 effort: step.agent.effort.clone(),
             })

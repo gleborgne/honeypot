@@ -79,18 +79,39 @@ fn approve_and_close_says_which_choices_close_the_task() {
 }
 
 #[test]
+fn approval_distinguishes_unsent_points_from_completed_requests() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.guide.open_points.retain(|id| {
+        shown
+            .card
+            .points
+            .iter()
+            .any(|p| p.is(*id) && p.state == honeypot_core::projection::PointState::Available)
+    });
+    let [fr, en] = ask(&shown);
+    assert!(fr.title.contains("envoyé"));
+    assert!(en.title.contains("never sent"));
+    assert!(fr.note.unwrap().contains("déjà traitées"));
+    shown.guide.open_points.clear();
+    assert!(open_points_panel(&shown.review()).is_none());
+}
+
+#[test]
 fn several_open_points_take_one_choice_together() {
     let mut shown = Shown::new(MockGuide::First);
     shown.narrow = true;
     let [fr, en] = ask(&shown);
-    assert_eq!(fr.title, "Les points 15 et 17 sont ouverts");
-    assert_eq!(en.title, "Points 15 and 17 are open");
+    assert_eq!(
+        fr.title,
+        "Les points 15 et 17 n'ont pas été envoyés à un agent"
+    );
+    assert_eq!(en.title, "Points 15 and 17 were never sent to an agent");
     assert_eq!(fr.choices[0].label, "Les renvoyer à Dev");
     assert_eq!(en.choices[0].label, "Send them back to Dev");
     // Approving is not only about them.
     assert_eq!(
         fr.note.as_deref(),
-        Some("Approuver accepte aussi les 3 demandes que tu n'as pas vues.")
+        Some("Approuver valide aussi les 3 demandes déjà traitées qui restent à vérifier.")
     );
     assert_eq!(fr.back, "Fermer");
 }

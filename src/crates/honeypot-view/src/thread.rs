@@ -53,7 +53,9 @@ pub(crate) use page::{listed, written_by};
 pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments};
 pub use pulse::{Doing, Facts, at_work, tracking};
-pub use recap::{Recap, is_summary, recap, result_document, summary_document, without_title};
+pub use recap::{
+    Recap, attention_preview, is_summary, recap, result_document, summary_document, without_title,
+};
 pub use result::{Depth, Failed, Report, report};
 pub use session::Note;
 pub use side::{Side, fit, fit_files};

@@ -112,8 +112,10 @@ pub struct LaunchOptions {
 }
 
 /// The model and the effort of an agent; `None` is the default of its harness.
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize)]
 pub struct EngineChoice {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<honeypot_config::model::PermissionPolicy>,
     pub model: Option<String>,
     pub effort: Option<String>,
 }

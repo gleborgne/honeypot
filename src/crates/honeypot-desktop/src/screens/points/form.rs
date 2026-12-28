@@ -68,6 +68,10 @@ enum Then {
 }
 
 impl Form {
+    pub fn is_editor(&self) -> bool {
+        self.asks == Asks::Edit
+    }
+
     pub fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
         self.field.input.focus_handle(cx).is_focused(window)
     }
@@ -159,7 +163,14 @@ pub fn open(
         return;
     };
     let words = words(&subject, asks);
-    let field = Field::new(&words.text, &words.placeholder, (1, 8), save, window, cx);
+    let field = Field::new(
+        &words.text,
+        &words.placeholder,
+        if asks == Asks::Edit { (6, 14) } else { (1, 8) },
+        save,
+        window,
+        cx,
+    );
     field.focus(window, cx);
     if asks == Asks::Edit {
         cx.subscribe_in(
@@ -437,7 +448,29 @@ pub fn title(shell: &Shell, task: &TaskId, key: &PointKey) -> Option<String> {
         .map(|subject| words(&subject, form.asks).title)
 }
 
-/// The form of this row, when it is open there.
+pub fn editor(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let form = shell.points.form.as_ref().filter(|form| form.is_editor())?;
+    let heading = title(shell, &form.task, &form.key)?;
+    let body = render(shell, &form.task, &form.key, cx)?;
+    let dismiss = dialog_close("point-edit-close", !shell.points.busy).on_click(cx.listener(
+        |shell, _, window, cx| {
+            close(shell, window, cx);
+        },
+    ));
+    let panel = modal_panel(720.)
+        .max_h(relative(0.92))
+        .child(dialog_title(heading, dismiss))
+        .child(
+            div()
+                .id("point-edit-scroll")
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(body),
+        );
+    Some(modal("point-edit", panel))
+}
+
+/// Shared fields for the edit dialog and inline replies.
 pub fn render(
     shell: &Shell,
     task: &TaskId,

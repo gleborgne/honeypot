@@ -14,11 +14,11 @@ use crate::app::Shell;
 use crate::screens::close_task::project_of;
 use crate::screens::{cut_notice, description, pickers};
 use honeypot_client::description as links;
-use honeypot_ui::checkbox::tick;
+
 use honeypot_ui::components::*;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::points::{
-    self as model, Gesture, Gestures, Picture, PlaceWords, PointGesture, PointKey, PointRow, Sight,
+    self as model, Gesture, Picture, PlaceWords, PointGesture, PointKey, PointRow, Sight,
 };
 
 /// The sign, then the number: the text starts after them.
@@ -54,8 +54,10 @@ pub fn render(
 ) -> Div {
     let task = &sight.task.id;
     let unfolded = shell.points.is_open(task, &row.key);
-    let asked = form::title(shell, task, &row.key);
     let edits = form::edits(shell, task, &row.key);
+    let asked = (!edits)
+        .then(|| form::title(shell, task, &row.key))
+        .flatten();
     let number = div()
         .flex_none()
         .w(px(if shape.narrow { NUMBER_NARROW } else { NUMBER }))
@@ -67,44 +69,71 @@ pub fn render(
         .flex_1()
         .min_w_0()
         .gap(px(2.))
-        // The field has the text: it is not there twice.
-        .children((!edits).then(|| title(task, row, unfolded, cx)));
-    if !unfolded && !edits {
+        .child(title(task, row, unfolded, cx));
+    if !unfolded {
         text = text
             .children(row.line.clone().map(said))
             .children(signs(shell, sight, row, cx));
     }
-    text = text.children(form::render(shell, task, &row.key, cx));
+    if !edits {
+        text = text.children(form::render(shell, task, &row.key, cx));
+    }
     let side = (row.side.iter())
         .chain(&row.leaves)
         .chain(&asked)
         .map(|words| meta(words.clone()));
-    // What is being written has its own buttons.
-    let buttons = asked.is_none().then(|| {
+    // Keep only icons beside the text in the narrow drawer. A labelled
+    // action (share, take back, cancel a promise) can take its entire width.
+    let mut icons = Vec::new();
+    let mut actions = Vec::new();
+    if asked.is_none() {
         let cut = shell.store.cut_for(task).is_some();
-        gestures(shell, task, &row.key, &row.gestures, unfolded, cut, cx)
-    });
+        for gesture in &row.gestures.main {
+            let item = one(task, &row.key, gesture, unfolded, cut, cx);
+            if shape.narrow && gesture.kind == PointGesture::Edit {
+                icons.push(item);
+            } else {
+                actions.push(item);
+            }
+        }
+        if !cut && !row.gestures.menu.is_empty() {
+            let item = menu(shell, task, &row.key, &row.gestures.menu, cx).into_any_element();
+            if shape.narrow && !icons.is_empty() {
+                icons.push(item);
+            } else {
+                actions.push(item);
+            }
+        }
+    }
     let judged = row.gestures.offers(PointGesture::Good);
     let folds = asked.is_none() && (judged || unfolded);
     let fold = folds.then(|| chevron(task, row, unfolded, cx));
+    let has_side = row.side.is_some()
+        || row.leaves.is_some()
+        || asked.is_some()
+        || !actions.is_empty()
+        || fold.is_some();
     let side = div()
         .flex()
         .flex_wrap()
         .flex_none()
         .items_center()
-        .gap(px(6.))
+        .gap(px(4.))
         .children(side)
-        .children(buttons.into_iter().flatten())
+        .children(actions)
         .children(fold);
     let head = div()
         .flex()
         .items_start()
         .gap(px(GAP))
         .child(sign(shell, sight, row, cx))
-        .child(number);
+        .children(row.tick.is_none().then_some(number));
     let head = if shape.narrow {
-        text = text.child(side.pt_1());
-        head.child(text)
+        let head = head.child(text.children(has_side.then(|| side.pt_1())));
+        head.children(
+            (!icons.is_empty())
+                .then(|| div().flex().flex_col().flex_none().gap_1().children(icons)),
+        )
     } else {
         head.child(text).child(side.min_h(px(28.)))
     };
@@ -116,6 +145,8 @@ pub fn render(
     line.children(told.map(|told| {
         let left = if shape.narrow {
             0.
+        } else if row.tick.is_some() {
+            26. + GAP
         } else {
             SIGN + NUMBER + 2. * GAP
         };
@@ -172,17 +203,55 @@ fn sign(shell: &Shell, sight: &Sight<'_>, row: &PointRow, cx: &mut Context<Shell
     };
     let (task, id) = (sight.task.id.clone(), *id);
     let on = (shell.points.checked.get(&task)).is_some_and(|checked| checked.contains(&id));
-    place.child(
-        tick(part("point-tick", &row.key), label.clone(), on).on_click(cx.listener(
-            move |shell, _, _, cx| {
-                let checked = shell.points.checked.entry(task.clone()).or_default();
-                if !checked.remove(&id) {
-                    checked.insert(id);
-                }
-                cx.notify();
-            },
-        )),
+    div().flex_none().child(
+        badge(
+            part("point-tick", &row.key),
+            label.clone(),
+            row.number.unwrap_or_default(),
+            on,
+        )
+        .on_click(cx.listener(move |shell, _, _, cx| {
+            let checked = shell.points.checked.entry(task.clone()).or_default();
+            if !checked.remove(&id) {
+                checked.insert(id);
+            }
+            cx.notify();
+        })),
     )
+}
+
+pub(super) fn badge(
+    id: SharedString,
+    label: impl Into<SharedString>,
+    number: u32,
+    on: bool,
+) -> Stateful<Div> {
+    focusable(
+        div()
+            .id(id)
+            .role(Role::CheckBox)
+            .aria_label(label)
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w(px(26.))
+            .h(px(26.))
+            .px_1()
+            .rounded_full()
+            .border_1()
+            .cursor_pointer()
+            .text_size(theme::text_secondary())
+            .border_color(c(if on {
+                theme::TEXT
+            } else {
+                theme::BORDER_STRONG
+            }))
+            .bg(c(if on { theme::TEXT } else { theme::SURFACE }))
+            .text_color(c(if on { theme::SURFACE } else { theme::TEXT }))
+            .hover(|style| style.border_color(c(theme::TEXT))),
+    )
+    .child(number.to_string())
 }
 
 /// Its words. A click unfolds the point, or folds it.
@@ -336,25 +405,6 @@ pub fn pictures(
         .into_any_element()
     };
     pictures.iter().enumerate().map(one).collect()
-}
-
-/// The buttons of a point, then its menu. `main`: the first one is what the human came to do.
-pub fn gestures(
-    shell: &Shell,
-    task: &TaskId,
-    key: &PointKey,
-    gestures: &Gestures,
-    main: bool,
-    cut: bool,
-    cx: &mut Context<Shell>,
-) -> Vec<AnyElement> {
-    let mut all: Vec<AnyElement> = (gestures.main.iter())
-        .map(|gesture| one(task, key, gesture, main, cut, cx))
-        .collect();
-    if !gestures.menu.is_empty() && !cut {
-        all.push(menu(shell, task, key, &gestures.menu, cx).into_any_element());
-    }
-    all
 }
 
 fn one(
