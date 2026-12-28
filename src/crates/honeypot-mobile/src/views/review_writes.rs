@@ -194,11 +194,17 @@ pub(crate) fn approve(
         GuidedChoice::SendBack => OpenChoice::SendBack,
         GuidedChoice::NewTask => OpenChoice::NewTask,
         GuidedChoice::Accept => OpenChoice::Accept,
+        GuidedChoice::MarkDone => OpenChoice::MarkDone,
     });
     // Points settled on the PC meanwhile: sending them back would approve the review instead.
     let nothing_open =
         model::open_points_panel(&given.read.review(&given.writing, pc.now)).is_none();
-    if nothing_open && matches!(open, Some(OpenChoice::SendBack | OpenChoice::NewTask)) {
+    if nothing_open
+        && matches!(
+            open,
+            Some(OpenChoice::SendBack | OpenChoice::NewTask | OpenChoice::MarkDone)
+        )
+    {
         let error = ClientError::Api {
             code: "nothing_open".into(),
             message: String::new(),

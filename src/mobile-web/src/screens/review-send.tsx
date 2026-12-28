@@ -1,4 +1,4 @@
-// The two answers of a guided review: the sheet of the corrections, the three choices over the
+// The two answers of a guided review: the sheet of the corrections, the choices over the
 // points still open, what the PC refuses and the ways out of it.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -31,7 +31,7 @@ type Asked = { what: 'corrections' } | { what: 'approve'; open: GuidedChoice | n
 
 const LEAVING: Record<GuidedLeavingKind, IconName> = { redo: 'undo-2', comments: 'message-circle', passages: 'file-code', points: 'circle' };
 
-const CHOICES: Record<GuidedChoice, IconName> = { send_back: 'undo-2', new_task: 'external-link', accept: 'check' };
+const CHOICES: Record<GuidedChoice, IconName> = { send_back: 'undo-2', new_task: 'external-link', accept: 'check', mark_done: 'check' };
 
 function Conflict({ text, take, keep, other, theirs, mine, busy }: {
   text: string;

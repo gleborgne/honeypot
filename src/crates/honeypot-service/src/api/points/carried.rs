@@ -195,6 +195,16 @@ pub(super) fn promise(
     Ok(())
 }
 
+/// Removes a point from an unread message before it is judged.
+pub(in crate::api) fn remove_from_message(
+    core: &Core,
+    task: &TaskId,
+    record: &TaskRecord,
+    point: &TaskPoint,
+) -> ApiResult<()> {
+    rewrite(core, task, record, point, None).map(drop)
+}
+
 /// Changes the message that carries `point`, before the journal of the task says anything: the
 /// agent gets `new` in its place, or nothing about it. `false`: it had read it, and the journal
 /// says so now. Nothing to do for a point that is not on its way.

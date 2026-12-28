@@ -142,22 +142,31 @@ async fn the_message_is_kept_and_the_corrections_leave_once() {
 }
 
 #[tokio::test]
-async fn open_points_get_one_of_the_three_choices() {
+async fn open_points_can_be_marked_done_on_the_phone() {
     let (site, pass) = site(MockGuide::Approve).await;
     let view = view(&site, &pass).await;
     let choices = view["open"]["choices"].as_array().expect("choices");
-    assert_eq!(choices.len(), 3, "{view}");
+    assert_eq!(choices.len(), 4, "{view}");
+    assert!(choices.iter().any(|line| line["choice"] == "mark_done"));
     let plain = answer(&view, "a", "");
     let refused = send_to(&site, &pass, "approve", plain).await;
     assert_eq!(ways(&refused), ["choose"], "{refused}");
     assert!(refused["refused"]["open"]["title"].is_string());
     let mut chosen = answer(&view, "b", "");
-    chosen["open"] = json!("new_task");
+    chosen["open"] = json!("mark_done");
     let done = send_to(&site, &pass, "approve", chosen).await;
-    assert!(done["done"]["task"]["id"].is_string(), "{done}");
+    assert_eq!(
+        done["done"]["text"],
+        "It is approved. Point 16 is accepted."
+    );
+    let task = site.client.board_task(&"t-menu".into()).unwrap();
+    assert_eq!(
+        task.points.iter().find(|p| p.number == 16).unwrap().state,
+        honeypot_core::projection::PointState::Good
+    );
 }
 
-/// The sheet of the three choices does not show the message: it does not leave with the points.
+/// The choice sheet does not show the message: it does not leave when points are sent back.
 #[tokio::test]
 async fn points_sent_back_leave_the_message_in_the_draft() {
     let (site, pass) = site(MockGuide::Approve).await;
@@ -175,10 +184,10 @@ async fn points_sent_back_leave_the_message_in_the_draft() {
     assert_eq!(kept.message, "Between us");
 }
 
-/// Everything was settled on the PC while the three choices were on the phone.
+/// Everything was settled on the PC while the choices were on the phone.
 #[tokio::test]
 async fn sending_back_points_already_settled_approves_nothing() {
-    for choice in ["send_back", "new_task"] {
+    for choice in ["send_back", "new_task", "mark_done"] {
         let (site, pass) = site(MockGuide::Approve).await;
         let shown = view(&site, &pass).await;
         let task = "t-menu".into();

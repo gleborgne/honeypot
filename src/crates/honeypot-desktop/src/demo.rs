@@ -183,6 +183,7 @@ const OWN: &[(&str, &str)] = &[
     ("task-out-of-credit", "cockpit"),
     ("dialog-close-task-report", "cockpit"),
     ("dialog-launch", "board"),
+    ("dialog-launch-suggested-title", "board"),
     ("dialog-launch-blocked", "board"),
     ("dialog-launch-refused", "board"),
     ("dialog-cancel-step", "cockpit"),
@@ -481,6 +482,34 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         }
         "dialog-launch" => {
             shell.launch = Some(LaunchDialog::for_task(&TaskId::from(TO_DO), &shell.store));
+        }
+        "dialog-launch-suggested-title" => {
+            let task = TaskId::from(TO_DO);
+            if let Some(card) = shell.store.board_task(&task).cloned() {
+                if let Some(other) = shell
+                    .store
+                    .board
+                    .iter()
+                    .find(|t| t.id != task && t.projects == card.projects)
+                {
+                    use honeypot_client::board::TaskChange;
+                    let _ = shell.store.client.change_task(
+                        &other.id,
+                        TaskChange {
+                            title: Some(card.title),
+                            ..TaskChange::default()
+                        },
+                    );
+                }
+                let _ = shell.store.client.add_point(
+                    &task,
+                    "Garder le tri choisi en revenant sur la page.",
+                    false,
+                    None,
+                );
+                shell.store.refresh();
+                shell.launch = Some(LaunchDialog::for_task(&task, &shell.store));
+            }
         }
         // Several steps cannot work in its two repositories.
         "dialog-launch-blocked" => {

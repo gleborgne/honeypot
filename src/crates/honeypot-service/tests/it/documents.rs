@@ -210,7 +210,10 @@ async fn agents_follow_the_points_of_the_human() {
     assert_eq!(task["points"][0]["item"]["status"], "todo");
 
     let listed = lead.ok("read_document", json!({})).await.to_string();
-    assert!(!listed.contains("task-points"), "{listed}");
+    assert!(
+        listed.contains("task-points") && listed.contains("2 point(s) have not been sent"),
+        "{listed}"
+    );
     let second = task["points"][1]["id"].as_u64().unwrap();
     assert_eq!(send(&s, &[id, second]).await.0, StatusCode::OK);
     wait_state(&s, second, "doing").await;

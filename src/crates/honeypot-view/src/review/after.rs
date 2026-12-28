@@ -47,6 +47,7 @@ pub fn after_approval(review: &Review<'_>, decided: &Decided) -> After {
         // The approval holds: the service makes the task with its next command.
         (Some(OpenChoice::NewTask), None) => Some(points("ui.guided.after.new_task_later")),
         (Some(OpenChoice::Accept), _) => Some(points("ui.guided.after.left_out")),
+        (Some(OpenChoice::MarkDone), _) => Some(points("ui.guided.after.marked_done")),
         _ => None,
     };
     let follow_up = decided.follow_up.clone();

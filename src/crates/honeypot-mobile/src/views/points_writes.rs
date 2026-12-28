@@ -83,14 +83,19 @@ pub(crate) fn note(pc: &Pc<'_>, id: &TaskId, body: NewPointBody) -> Answer<Point
         pictures::discard(pc, &task, &files);
         Refusal::said(StatusCode::BAD_REQUEST, "empty_point", why)
     })?;
-    let noted: ClientResult<Done> = match noting {
-        Noting::Shared(new) => pc.new_point(id, &new).map(|new| model::noted(&new)),
+    let has_recipient = pc.points_route(id).ok().flatten().is_some();
+    let noted: ClientResult<PointDoneView> = match noting {
+        Noting::Shared(new) => pc.new_point(id, &new).map(|new| {
+            let mut noted = done(model::noted(&new));
+            noted.select = has_recipient.then_some(new.id);
+            noted
+        }),
         Noting::Private { text, place } => pc
             .add_private_point(id, &text, place.as_ref())
-            .map(|new| model::noted_private(&new)),
+            .map(|new| done(model::noted_private(&new))),
     };
     let noted = noted.inspect_err(|error| unless_written(pc, &task, &files, error))?;
-    Ok(done(noted))
+    Ok(noted)
 }
 
 pub(crate) fn judge(
@@ -346,6 +351,7 @@ fn done(done: Done) -> PointDoneView {
         })
     });
     PointDoneView {
+        select: None,
         text: done.text,
         undo,
     }

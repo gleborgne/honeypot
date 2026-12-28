@@ -15,7 +15,7 @@ use crate::screens::{
     agent_review, catalog_kit::field_error, description, link_picker, points, repo_choice,
 };
 use crate::store::{Side, Store};
-use honeypot_client::board::BoardTask;
+use honeypot_client::board::{BoardTask, TaskChange};
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -57,6 +57,8 @@ pub struct LaunchDialog {
     without: HashSet<String>,
     /// Why the service refused the last try: the choices stay, to change one of them.
     refusal: Option<String>,
+    /// The human picked the suggestion; it is saved with the launch.
+    rename: Option<String>,
 }
 
 impl LaunchDialog {
@@ -110,6 +112,7 @@ impl LaunchDialog {
             repos: vec![],
             without: HashSet::new(),
             refusal: None,
+            rename: None,
         };
         dialog.set_links(links, store);
         dialog.ask_projects = dialog.projects.is_empty();
@@ -212,6 +215,7 @@ fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Co
     options.points = points::included(shell, &dialog.task);
     crate::prefs::set_last_recipe(&options.orchestration);
     let link = dialog.ask_projects.then(|| dialog.links.clone());
+    let rename = dialog.rename.clone();
     let task = dialog.task.clone();
     description::spawn_on(
         Arc::clone(&shell.store.at(&task).client),
@@ -221,6 +225,15 @@ fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Co
             start.leave(client, || {
                 if let Some(links) = link {
                     client.link_task(&task, links)?;
+                }
+                if let Some(title) = rename {
+                    client.change_task(
+                        &task,
+                        TaskChange {
+                            title: Some(title),
+                            ..TaskChange::default()
+                        },
+                    )?;
                 }
                 match at {
                     Some(at) => client.schedule_task(&task, &at, options),
@@ -257,6 +270,39 @@ fn pick(shell: &mut Shell, id: String, _: &mut Window, _: &mut Context<Shell>) {
     if let Some(dialog) = shell.launch.as_mut() {
         dialog.options.orchestration = id;
     }
+}
+
+pub(super) fn title_suggestion(
+    shell: &Shell,
+    task: &BoardTask,
+    title: &str,
+    projects: &[ProjectId],
+) -> Option<String> {
+    let first = task.points.first()?;
+    honeypot_view::task_title::suggested_title(
+        &task.id,
+        title,
+        projects,
+        &first.text,
+        &shell.store.board,
+    )
+}
+
+pub(super) fn title_button(
+    title: String,
+    id: &'static str,
+    cx: &mut Context<Shell>,
+    accept: impl Fn(&mut Shell, String, &mut Window, &mut Context<Shell>) + 'static,
+) -> Stateful<Div> {
+    button(
+        id,
+        trf("ui.launch.use_title", &[("title", title.clone())]),
+        BtnKind::Secondary,
+    )
+    .on_click(cx.listener(move |shell, _, window, cx| {
+        accept(shell, title.clone(), window, cx);
+        cx.notify();
+    }))
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
@@ -331,7 +377,17 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         cx,
     );
     let refusal = dialog.refusal.clone().map(field_error);
-    let title = trf("ui.launch.title", &[("title", dialog.title.clone())]);
+    let chosen_title = dialog.rename.as_ref().unwrap_or(&dialog.title);
+    let title = trf("ui.launch.title", &[("title", chosen_title.clone())]);
+    let suggestion = known
+        .and_then(|task| title_suggestion(shell, task, chosen_title, &dialog.projects))
+        .map(|title| {
+            title_button(title, "launch-suggested-title", cx, |shell, title, _, _| {
+                if let Some(dialog) = shell.launch.as_mut() {
+                    dialog.rename = Some(title);
+                }
+            })
+        });
     // In a low window the choices scroll: the refusal and the buttons always show.
     let choices = div()
         .id("launch-choices")
@@ -344,6 +400,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .mx(px(-6.))
         .px(px(6.))
         .overflow_y_scroll()
+        .children(suggestion)
         .children(
             known
                 .and_then(|task| points::list(shell, task, cx))

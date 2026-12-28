@@ -34,6 +34,7 @@ mod send;
 mod sending;
 mod to_task;
 
+pub(super) use carried::remove_from_message;
 pub(super) use carried::{check_no_points, note_received, on_execution_event, reclaim};
 pub(super) use commands::{Judged, stale, stopped, withdraw};
 pub(super) use send::{give_to_lead, with_promised};

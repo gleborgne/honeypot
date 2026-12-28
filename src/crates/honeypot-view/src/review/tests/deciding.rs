@@ -1,4 +1,4 @@
-//! The three choices, the decision that leaves, and the sentence after it, against the demo.
+//! The choices, the decision that leaves, and the sentence after it, against the demo.
 
 use super::*;
 use honeypot_client::Decided;
@@ -25,7 +25,7 @@ fn decide(shown: &Shown, choice: Option<OpenChoice>) -> Decided {
 }
 
 #[test]
-fn one_open_point_asks_for_one_of_three_choices() {
+fn one_open_point_asks_for_one_of_four_choices() {
     let shown = Shown::new(MockGuide::Approve);
     let [fr, en] = ask(&shown);
     assert_eq!(fr.title, "Le point 16 est à reprendre");
@@ -42,6 +42,11 @@ fn one_open_point_asks_for_one_of_three_choices() {
                 OpenChoice::NewTask,
                 "En faire une tâche de suite",
                 "Approuve celle-ci et garde le point à part"
+            ),
+            (
+                OpenChoice::MarkDone,
+                "Marquer comme traités et approuver",
+                "Valide les points encore ouverts"
             ),
             (
                 OpenChoice::Accept,
@@ -70,6 +75,7 @@ fn approve_and_close_says_which_choices_close_the_task() {
         [
             "La tâche continue, avec ce seul point",
             "Approuve celle-ci et garde le point à part, puis la tâche est fermée",
+            "Valide les points encore ouverts, puis la tâche est fermée",
             "Le point est écarté, avec ce choix écrit, puis la tâche est fermée",
         ]
     );

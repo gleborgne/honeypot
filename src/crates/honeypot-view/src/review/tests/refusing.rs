@@ -127,7 +127,7 @@ fn a_review_that_leads_to_no_correction_offers_none() {
     let foot = foot(&shown.review());
     assert!(!foot.corrections.enabled && foot.corrections.why.is_some());
     let panel = open_points_panel(&shown.review()).unwrap();
-    assert_eq!(panel.choices.len(), 2);
+    assert_eq!(panel.choices.len(), 3);
 }
 
 #[test]

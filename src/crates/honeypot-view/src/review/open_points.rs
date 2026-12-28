@@ -87,6 +87,12 @@ pub fn open_points_panel(review: &Review<'_>) -> Option<OpenPointsPanel> {
         detail: approving(trn("ui.guided.open.new_task.detail", count)),
     });
     choices.push(OpenLine {
+        choice: OpenChoice::MarkDone,
+        icon: AppIcon::Verified,
+        label: tr("ui.guided.open.mark_done"),
+        detail: approving(tr("ui.guided.open.mark_done.detail")),
+    });
+    choices.push(OpenLine {
         choice: OpenChoice::Accept,
         icon: AppIcon::Check,
         label: tr("ui.review.approve_anyway"),
