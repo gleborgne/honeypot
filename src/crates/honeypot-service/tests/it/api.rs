@@ -179,6 +179,15 @@ async fn kanban_has_every_column_and_follows_the_tasks() {
     service.wait_for_inbox().await;
     let global = service.get("/kanban").await;
     assert_eq!(column(&global, "to_review").len(), 1);
+    assert!(global.get("activity").is_none());
+    let batch = service.get("/kanban?activity=true").await;
+    let activity = &batch["activity"][0];
+    assert_eq!(
+        activity["id"],
+        column(&global, "to_review")[0]["latest_execution"]
+    );
+    assert!(activity["pending"][0]["kind"].is_string());
+    assert!(activity["pending"][0].get("input").is_none());
     assert_eq!(column(&global, "todo").len(), 1);
 
     // Update and delete.

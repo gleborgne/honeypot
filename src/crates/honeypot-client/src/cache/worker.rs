@@ -34,7 +34,7 @@ impl State {
             let Key::Results(ResultsKey::DocumentAt(..)) = key else {
                 return None;
             };
-            let size = match &entry.value {
+            let size = match entry.value.as_ref() {
                 Ok(Value::Results(ResultsValue::DocumentAt(document))) => document.text.len(),
                 _ => 0,
             };
@@ -75,8 +75,8 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
                 state = shared.work.wait(state).unwrap_or_else(|p| p.into_inner());
             }
         };
-        let value = fetch(client, &key);
-        let changed = {
+        let value = Arc::new(fetch(client, &key));
+        let previous = {
             let mut state = shared.state();
             if state.written.remove(&key) {
                 state.queue.push_back(key);
@@ -87,8 +87,8 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
             if state.knows_newer(&key, asked) {
                 continue;
             }
-            let away = matches!(value, Err(ClientError::Unavailable(_)));
-            let silent = away || matches!(value, Err(ClientError::Unauthorized));
+            let away = matches!(value.as_ref(), Err(ClientError::Unavailable(_)));
+            let silent = away || matches!(value.as_ref(), Err(ClientError::Unauthorized));
             // The last visit known says what is new, with or without the service.
             let keeps = shared.keeps || key == Key::Visit;
             let was_read = state.entries.get(&key).is_some_and(|e| e.value.is_ok());
@@ -99,20 +99,23 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
                 }
                 continue;
             }
-            let changed = state.entries.get(&key).is_none_or(|old| old.value != value);
-            state.entries.insert(
+            let version = matches!(key, Key::Results(ResultsKey::DocumentAt(..)));
+            let previous = state.entries.insert(
                 key,
                 Entry {
                     generation,
                     asked,
                     fetched: Instant::now(),
-                    value,
+                    value: Arc::clone(&value),
                 },
             );
-            state.forget_old_versions();
-            changed
+            if version {
+                state.forget_old_versions();
+            }
+            previous
         };
-        if changed {
+        // Compare and release the old snapshot outside the cache lock.
+        if previous.is_none_or(|old| old.value != value) {
             shared.broadcast(ServiceEvent::Changed);
         }
     }

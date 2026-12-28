@@ -9,22 +9,22 @@ use super::scene::{days_before, holds, over_at, somebody_works};
 use super::{Group, Row, Scene, Tone, decision_text};
 use crate::agent_review;
 use crate::agent_review::Standing;
-use crate::decision_queue::requests_of;
+use crate::decision_queue::ordered_requests;
 use crate::request_summary::irreversible;
 use crate::team::team_sentence;
 use crate::viewmodel::{self, TaskState};
 use honeypot_client::board::BoardTask;
-use honeypot_client::{Decision, DecisionBody, api};
+use honeypot_client::{Decision, DecisionBody, TaskCard, api};
 use honeypot_i18n::{tr, trf, trn};
 
-pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn) -> Row {
-    let Scene {
-        tasks,
-        cards,
-        inbox,
-        now,
-    } = *scene;
-    let card = cards.iter().find(|c| c.id == task.id);
+pub(super) fn row(
+    task: &BoardTask,
+    scene: &Scene<'_>,
+    turn: Turn,
+    card: Option<&TaskCard>,
+    asked: &[&Decision],
+) -> Row {
+    let Scene { tasks, now, .. } = *scene;
     let waiting_slot = card.and_then(|c| c.activity.waiting_slot.as_deref());
     // Its run is over, but the human wrote to an agent and it works again.
     let works_again =
@@ -33,8 +33,7 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn) -> Row {
         true => TaskState::Running,
         false => TaskState::of_status(task.status, waiting_slot.is_some()),
     };
-    let asked: Vec<&Decision> = inbox.iter().filter(|d| d.task == task.id).collect();
-    let mut yours = requests_of(&task.id, inbox, now);
+    let mut yours = ordered_requests(asked.iter().copied(), now);
     // While an agent reviews the work, nobody waits for the human to read it.
     if agent_review::is_reviewing(task) {
         yours.retain(|d| !matches!(d.body, DecisionBody::DiffReview { .. }));
@@ -43,7 +42,7 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn) -> Row {
         .first()
         .filter(|first| turn == Turn::Asked || holds(task, first));
     let goes_on = !yours.is_empty() && your_turn.is_none();
-    let stall = viewmodel::stalls_sentence(&asked);
+    let stall = viewmodel::stalls_sentence(asked);
     let held = asked
         .iter()
         .any(|d| d.concierge_until.is_some_and(|until| until > now));

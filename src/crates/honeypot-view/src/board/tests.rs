@@ -45,6 +45,67 @@ fn view(data: &Data, project: Option<&str>) -> Board {
     )
 }
 
+#[test]
+fn selected_row_matches_the_unfiltered_board() {
+    let data = data();
+    let scene = Scene {
+        tasks: &data.tasks,
+        cards: &data.cards,
+        inbox: &data.inbox,
+        now: Timestamp::now(),
+    };
+    let board = scene.board(None);
+    for task in scene.tasks {
+        assert_eq!(scene.row(&task.id).as_ref(), board.find(&task.id));
+    }
+    assert!(scene.row(&TaskId::new()).is_none());
+}
+
+/// Compare the selected-task lookup with building the whole sidebar on every edit.
+#[test]
+#[ignore = "manual timing, run with --ignored --nocapture"]
+fn measure_selected_row() {
+    let data = data();
+    for size in [10, 500] {
+        let mut tasks = Vec::new();
+        let mut cards = Vec::new();
+        for n in 0..size {
+            let mut task = data.tasks[n % data.tasks.len()].clone();
+            task.id = TaskId::from(format!("task-{n}"));
+            let mut card = data.cards[n % data.cards.len()].clone();
+            card.id = task.id.clone();
+            tasks.push(task);
+            cards.push(card);
+        }
+        let scene = Scene {
+            tasks: &tasks,
+            cards: &cards,
+            inbox: &[],
+            now: Timestamp::now(),
+        };
+        let id = &tasks.last().unwrap().id;
+        assert_eq!(scene.row(id).as_ref(), scene.board(None).find(id));
+        for full in [true, false] {
+            let mut samples = Vec::new();
+            for _ in 0..101 {
+                let start = std::time::Instant::now();
+                let row = if full {
+                    scene.board(None).find(id).cloned()
+                } else {
+                    scene.row(id)
+                };
+                std::hint::black_box(row);
+                samples.push(start.elapsed());
+            }
+            samples.sort();
+            eprintln!(
+                "{size} tasks full={full} median={:?} p95={:?}",
+                samples[50], samples[95]
+            );
+        }
+    }
+}
+
 fn ids(rows: &[Row]) -> Vec<&str> {
     rows.iter().map(|r| r.task.id.as_str()).collect()
 }

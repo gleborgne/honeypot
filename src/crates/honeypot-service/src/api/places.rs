@@ -20,7 +20,8 @@ use crate::core::{Core, Frame};
 use crate::error::{ApiError, ApiResult};
 
 /// Places read at the same time: each one runs a few git commands.
-const PARALLEL: usize = 8;
+const PARALLEL: usize = 2;
+static LISTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 #[derive(Serialize)]
 pub struct PlaceList {
@@ -262,7 +263,9 @@ pub async fn list(
     Path(task): Path<String>,
 ) -> ApiResult<Json<PlaceList>> {
     let task = task_id(task);
+    let permit = LISTS.acquire().await.map_err(ApiError::internal)?;
     blocking(&state, move |core| {
+        let _permit = permit;
         let record = record_of(core, &task)?;
         let places = places_in(core, &record);
         let agents = live_agents(core, &record);

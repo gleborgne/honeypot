@@ -26,6 +26,7 @@ use crate::AppState;
 use crate::core::{Core, NewTask};
 use crate::error::{ApiError, ApiResult};
 
+mod activity;
 mod close;
 
 pub use close::{CloseReport, close, reopen, snooze, unsnooze};
@@ -335,6 +336,8 @@ pub fn view_of(core: &Core, id: &TaskId) -> ApiResult<TaskView> {
 #[derive(Debug, Default, Deserialize)]
 pub struct ListQuery {
     #[serde(default)]
+    activity: bool,
+    #[serde(default)]
     include_closed: bool,
 }
 
@@ -626,6 +629,8 @@ const COLUMNS: [KanbanColumn; 9] = [
 
 #[derive(Serialize)]
 pub struct Kanban {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    activity: Option<Vec<activity::Activity>>,
     /// `null` for the global kanban.
     project: Option<ProjectId>,
     /// Every column, in display order, possibly empty. Never holds a closed task.
@@ -660,6 +665,7 @@ fn build_kanban(project: Option<ProjectId>, tasks: Vec<TaskView>, include_closed
     }
     closed.sort_by_key(|t| std::cmp::Reverse(t.closed_at));
     Kanban {
+        activity: None,
         project,
         columns,
         closed: include_closed.then_some(closed),
@@ -686,6 +692,14 @@ pub async fn global_kanban(
     State(state): State<AppState>,
     Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Kanban>> {
-    let all = views_of(&state.core, None, query.include_closed)?;
-    Ok(Json(build_kanban(None, all, query.include_closed)))
+    tokio::task::spawn_blocking(move || {
+        let all = views_of(&state.core, None, query.include_closed)?;
+        let mut board = build_kanban(None, all, query.include_closed);
+        if query.activity {
+            board.activity = Some(activity::cards(&state.core, &board));
+        }
+        Ok(Json(board))
+    })
+    .await
+    .map_err(ApiError::internal)?
 }

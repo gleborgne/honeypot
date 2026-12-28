@@ -190,20 +190,23 @@ pub async fn list(
     State(state): State<AppState>,
     Path(execution): Path<String>,
 ) -> ApiResult<Json<Vec<SessionView>>> {
-    let core = &state.core;
-    let id = execution_id(execution);
-    let events = journal(core, &id)?;
-    let rest = LazyCell::new(|| at_rest(&events));
-    Ok(Json(
-        sessions(&events)
-            .into_iter()
-            .map(|summary| SessionView {
-                conversation: Conversation::of(core, summary.harness, &events, &summary.agent),
-                runs_with: RunsWith::of(core, &id, &summary.agent, &rest),
-                summary,
-            })
-            .collect(),
-    ))
+    super::thread::journal_read(move || {
+        let core = &state.core;
+        let id = execution_id(execution);
+        let events = journal(core, &id)?;
+        let rest = LazyCell::new(|| at_rest(&events));
+        Ok(Json(
+            sessions(&events)
+                .into_iter()
+                .map(|summary| SessionView {
+                    conversation: Conversation::of(core, summary.harness, &events, &summary.agent),
+                    runs_with: RunsWith::of(core, &id, &summary.agent, &rest),
+                    summary,
+                })
+                .collect(),
+        ))
+    })
+    .await
 }
 
 /// One agent's session as a chat.
@@ -211,22 +214,25 @@ pub async fn get_transcript(
     State(state): State<AppState>,
     Path((execution, agent)): Path<(String, String)>,
 ) -> ApiResult<Json<TranscriptView>> {
-    let core = &state.core;
-    let id = execution_id(execution);
-    let events = journal(core, &id)?;
-    let Some(summary) = sessions(&events).into_iter().find(|s| s.agent == agent) else {
-        return Err(ApiError::not_found(
-            "unknown_agent",
-            format!("no session of agent {agent} in execution {id}"),
-        ));
-    };
-    let rest = LazyCell::new(|| at_rest(&events));
-    Ok(Json(TranscriptView {
-        conversation: Conversation::of(core, summary.harness, &events, &agent),
-        runs_with: RunsWith::of(core, &id, &agent, &rest),
-        entries: transcript(&events, &agent),
-        agent,
-    }))
+    super::thread::journal_read(move || {
+        let core = &state.core;
+        let id = execution_id(execution);
+        let events = journal(core, &id)?;
+        let Some(summary) = sessions(&events).into_iter().find(|s| s.agent == agent) else {
+            return Err(ApiError::not_found(
+                "unknown_agent",
+                format!("no session of agent {agent} in execution {id}"),
+            ));
+        };
+        let rest = LazyCell::new(|| at_rest(&events));
+        Ok(Json(TranscriptView {
+            conversation: Conversation::of(core, summary.harness, &events, &agent),
+            runs_with: RunsWith::of(core, &id, &agent, &rest),
+            entries: transcript(&events, &agent),
+            agent,
+        }))
+    })
+    .await
 }
 
 /// Writes to an agent; answered once the message is journaled (and its images stored). One

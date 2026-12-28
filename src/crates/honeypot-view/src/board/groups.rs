@@ -2,6 +2,7 @@
 
 use honeypot_core::TaskId;
 use jiff::Timestamp;
+use std::collections::HashMap;
 
 use super::Scene;
 use super::row::{is_finished, row};
@@ -203,12 +204,26 @@ pub fn board(
 }
 
 pub(super) fn board_by(scene: &Scene<'_>, turn: Turn, only: Option<&Links>) -> Board {
+    // Match cards and decisions once for all rows, preserving inbox and first-card order.
+    let mut cards = HashMap::with_capacity(scene.cards.len());
+    for card in scene.cards {
+        cards.entry(&card.id).or_insert(card);
+    }
+    let mut requests = HashMap::new();
+    for decision in scene.inbox {
+        requests
+            .entry(&decision.task)
+            .or_insert_with(Vec::new)
+            .push(decision);
+    }
     let mut board = Board::default();
     for task in scene.tasks {
         if only.is_some_and(|only| !is_linked(task, only)) {
             continue;
         }
-        let row = row(task, scene, turn);
+        let card = cards.get(&task.id).copied();
+        let asked = requests.get(&task.id).map_or(&[][..], Vec::as_slice);
+        let row = row(task, scene, turn, card, asked);
         match row.group {
             Group::YourTurn => board.your_turn.push(row),
             Group::Moving => board.moving.push(row),

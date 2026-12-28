@@ -14,7 +14,7 @@ impl CachedClient {
         let mut state = self.shared.state();
         // A read that started later knows more than this one, even when it ended before.
         if state.knows_newer(&key, asked) {
-            return match state.entries.get(&key).map(|entry| &entry.value) {
+            return match state.entries.get(&key).map(|entry| entry.value.as_ref()) {
                 Some(Ok(Value::Review(newer))) => Ok(newer.as_ref().clone()),
                 _ => Ok(review),
             };
@@ -23,7 +23,7 @@ impl CachedClient {
             generation,
             asked,
             fetched: Instant::now(),
-            value: Ok(Value::Review(Box::new(review.clone()))),
+            value: Arc::new(Ok(Value::Review(Box::new(review.clone())))),
         };
         state.entries.insert(key, entry);
         Ok(review)

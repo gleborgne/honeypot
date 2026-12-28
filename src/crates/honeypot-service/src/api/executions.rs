@@ -131,12 +131,20 @@ pub(crate) fn step_agents(config: &serde_json::Value) -> BTreeMap<String, Vec<St
 
 /// The queued agents of execution `id`, with why they wait.
 fn queue_of(core: &Core, id: &ExecutionId) -> Vec<QueuedView> {
+    queued_agents(core)
+        .filter_map(|(run, agent)| (run == *id).then_some(agent))
+        .collect()
+}
+
+pub(super) fn queued_agents(
+    core: &Core,
+) -> impl Iterator<Item = (ExecutionId, QueuedView)> + use<> {
     core.engine
         .scheduler()
         .queued()
         .into_iter()
-        .filter(|q| q.request.execution.as_ref() == Some(id))
-        .map(|q| {
+        .filter_map(|q| {
+            let run = q.request.execution?;
             let (reason, limit) = match q.reason {
                 QueueReason::QuotaPaused => ("quota_paused", None),
                 QueueReason::TaskLimit { limit } => ("task_limit", Some(limit)),
@@ -145,14 +153,16 @@ fn queue_of(core: &Core, id: &ExecutionId) -> Vec<QueuedView> {
                 QueueReason::TotalLimit { limit } => ("total_limit", Some(limit)),
                 QueueReason::Ready => ("ready", None),
             };
-            QueuedView {
-                step: q.request.step,
-                quota: q.request.quota.to_string(),
-                reason,
-                limit,
-            }
+            Some((
+                run,
+                QueuedView {
+                    step: q.request.step,
+                    quota: q.request.quota.to_string(),
+                    reason,
+                    limit,
+                },
+            ))
         })
-        .collect()
 }
 
 pub(crate) fn view(
@@ -650,14 +660,17 @@ pub async fn events(
     Path(execution): Path<String>,
     ApiQuery(q): ApiQuery<EventsQuery>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let core = &state.core;
-    let id = execution_id(execution);
-    let (exec, _) = lookup(core, &id)?;
-    let path = exec.folder.run_events(&id);
-    let events = honeypot_store::read_from::<ExecutionEvent>(path, q.from.unwrap_or(1))?;
-    Ok(Json(
-        serde_json::json!({ "execution": id, "events": events }),
-    ))
+    super::thread::journal_read(move || {
+        let core = &state.core;
+        let id = execution_id(execution);
+        let (exec, _) = lookup(core, &id)?;
+        let path = exec.folder.run_events(&id);
+        let events = honeypot_store::read_from::<ExecutionEvent>(path, q.from.unwrap_or(1))?;
+        Ok(Json(
+            serde_json::json!({ "execution": id, "events": events }),
+        ))
+    })
+    .await
 }
 
 #[derive(Serialize)]

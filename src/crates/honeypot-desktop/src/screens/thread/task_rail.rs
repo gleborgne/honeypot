@@ -44,7 +44,7 @@ pub(super) fn task_rail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         shell.thread.reveal = false;
     }
     let scene = task_filter::scene(shell);
-    for row in &rows {
+    for row in rows {
         let circles = row.group == Group::Moving && scene.goes_in_circles(&row.task);
         let open = (selected.as_ref() == Some(&row.task.id)).then(|| head_bar::tone(shell, row));
         list = list.child(with_task_tip(cell(row, circles, open, cx), row, shell, cx));

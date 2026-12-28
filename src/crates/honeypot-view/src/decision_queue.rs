@@ -105,10 +105,14 @@ pub struct Counts {
 /// The requests of a task the human must answer, in the order of the Board: the overdue ones, then
 /// the oldest.
 pub fn requests_of<'a>(task: &TaskId, inbox: &'a [Decision], now: Timestamp) -> Vec<&'a Decision> {
-    let mut yours: Vec<&Decision> = inbox
-        .iter()
-        .filter(|d| &d.task == task && needs_you(d, now))
-        .collect();
+    ordered_requests(inbox.iter().filter(|d| &d.task == task), now)
+}
+
+pub(crate) fn ordered_requests<'a>(
+    asked: impl Iterator<Item = &'a Decision>,
+    now: Timestamp,
+) -> Vec<&'a Decision> {
+    let mut yours: Vec<_> = asked.filter(|d| needs_you(d, now)).collect();
     yours.sort_by_key(|d| (!d.overdue, Reverse(d.minutes_ago)));
     yours
 }

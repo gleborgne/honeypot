@@ -117,6 +117,7 @@ impl WriteTo {
 pub struct Composer {
     pub input: Entity<TextareaState>,
     reply: suggestion::Suggestion,
+    filled: bool,
     pub images: Vec<ImageAttachment>,
     /// One preview per picked image, in the same order (built once, not at each frame).
     previews: Vec<Arc<Image>>,
@@ -157,6 +158,7 @@ impl Composer {
         Self {
             input,
             reply,
+            filled: false,
             images: Vec::new(),
             previews: Vec::new(),
             pasted: 0,

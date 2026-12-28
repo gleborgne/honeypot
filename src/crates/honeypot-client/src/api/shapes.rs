@@ -102,6 +102,8 @@ pub struct ApiColumn {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiKanban {
     #[serde(default)]
+    pub activity: Option<Vec<ApiExecution>>,
+    #[serde(default)]
     pub columns: Vec<ApiColumn>,
     /// Closed tasks, only asked with `?include_closed=true`.
     #[serde(default)]

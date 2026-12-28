@@ -29,6 +29,54 @@ fn first_read_loads_in_the_background_then_answers_from_the_snapshot() {
 }
 
 #[test]
+fn copying_a_snapshot_leaves_the_cache_unlocked() {
+    let cached = CachedClient {
+        inner: Arc::new(MockClient::new()),
+        shared: Arc::default(),
+    };
+    cached.shared.state().entries.insert(
+        Key::Kanban,
+        Entry {
+            generation: 0,
+            asked: 0,
+            fetched: Instant::now(),
+            value: Arc::new(Ok(Value::Kanban(Vec::new()))),
+        },
+    );
+    cached
+        .read(Key::Kanban, |_| {
+            assert!(cached.shared.state.try_lock().is_ok());
+            Some(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn places_ignore_event_bursts_but_refresh_after_explicit_writes() {
+    let cached = CachedClient {
+        inner: Arc::new(MockClient::new()),
+        shared: Arc::default(),
+    };
+    let task = TaskId::new();
+    let key = Key::Places(task.clone());
+    cached.shared.state().entries.insert(
+        key.clone(),
+        Entry {
+            generation: 0,
+            asked: 0,
+            fetched: Instant::now(),
+            value: Arc::new(Ok(Value::Places(Vec::new()))),
+        },
+    );
+    cached.shared.state().generation += 10;
+    cached.places(&task).unwrap();
+    assert!(cached.shared.state().queue.is_empty());
+    cached.wrote(Ok(())).unwrap();
+    cached.places(&task).unwrap();
+    assert_eq!(cached.shared.state().queue.front(), Some(&key));
+}
+
+#[test]
 fn writes_go_through_and_invalidate() {
     let mock = Arc::new(MockClient::new());
     let cached = CachedClient::new(Arc::clone(&mock) as Arc<dyn ServiceClient>);
@@ -171,7 +219,7 @@ fn the_past_versions_of_documents_do_not_pile_up() {
             generation: 0,
             asked: 0,
             fetched: start + Duration::from_secs(u64::from(version)),
-            value: Ok(Value::Results(value)),
+            value: Arc::new(Ok(Value::Results(value))),
         };
         state.entries.insert(key(version), entry);
         state.forget_old_versions();

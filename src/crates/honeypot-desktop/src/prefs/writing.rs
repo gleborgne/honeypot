@@ -77,6 +77,30 @@ pub(super) fn save(mut st: MutexGuard<'static, State>) {
     let _ = flush();
 }
 
+/// Reading progress can advance during paint. Keep at most one wakeup pending,
+/// and use the same serialized writer as explicit saves and shutdown.
+pub(super) fn save_progress(mut st: MutexGuard<'static, State>) {
+    use std::sync::mpsc::{SyncSender, sync_channel};
+    static WAKE: OnceLock<SyncSender<()>> = OnceLock::new();
+    st.touch();
+    if !st.is_unwritten() {
+        return;
+    }
+    drop(st);
+    let wake = WAKE.get_or_init(|| {
+        let (send, receive) = sync_channel(1);
+        std::thread::spawn(move || {
+            while receive.recv().is_ok() {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                let _ = receive.try_recv();
+                let _ = flush();
+            }
+        });
+        send
+    });
+    let _ = wake.try_send(());
+}
+
 /// Writes what is not on the disk yet. It blocks.
 pub fn flush() -> io::Result<()> {
     static WRITING: Mutex<()> = Mutex::new(());

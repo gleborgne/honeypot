@@ -64,13 +64,26 @@ enum Key {
 /// The text changed: opens the menu on a `/` that starts a word or on the values of a command of HoneyPot,
 /// closes it when the name is over.
 pub(super) fn text_changed(shell: &mut Shell, to: &WriteTo, cx: &mut Context<Shell>) {
-    let (reader, reach) = (to.reader(shell), to.reach(shell));
-    let client = Arc::clone(&to.side(shell).client);
     let Some(composer) = to.composer(shell) else {
         return;
     };
     let (text, caret) = written(composer, cx);
     let typed = viewmodel::slash_typed(&text, caret).map(|typed| typed.query);
+    let command = own_commands::choosing(&text).map(|(command, _)| command);
+    let filled = !text.is_empty();
+    let changed = std::mem::replace(&mut composer.filled, filled) != filled;
+    // The textarea paints edits itself. Only the suggestion and fold depend on emptiness.
+    if composer.commands.reader.is_none() && typed != Some("") && command.is_none() {
+        if changed {
+            cx.notify();
+        }
+        return;
+    }
+    let (reader, reach) = (to.reader(shell), to.reach(shell));
+    let client = Arc::clone(&to.side(shell).client);
+    let Some(composer) = to.composer(shell) else {
+        return;
+    };
     let menu = &mut composer.commands;
     match (typed, reader) {
         // Only the `/` opens it: once closed, the rest of the name does not bring it back.
@@ -85,7 +98,6 @@ pub(super) fn text_changed(shell: &mut Shell, to: &WriteTo, cx: &mut Context<She
             menu.scroll.scroll_to_item(0);
         }
         (None, reader) => {
-            let command = own_commands::choosing(&text).map(|(command, _)| command);
             menu.close();
             if command.is_some_and(|command| reach.can(command)) {
                 open_values(menu, reader, reach, cx);

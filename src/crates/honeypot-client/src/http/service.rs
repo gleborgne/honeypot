@@ -63,21 +63,34 @@ impl ServiceClient for HttpClient {
     }
 
     fn kanban(&self) -> ClientResult<Vec<TaskCard>> {
-        let tasks = self.all_tasks()?;
+        let mut board: api::ApiKanban = self.get("/kanban?activity=true")?;
+        let activity = board.activity.take().map(|runs| {
+            runs.into_iter()
+                .map(|run| (run.id.clone(), run))
+                .collect::<HashMap<_, _>>()
+        });
+        let tasks = board.tasks();
         let now = Timestamp::now();
         let mut definitions: HashMap<ProjectId, HashMap<String, Value>> = HashMap::new();
         let mut cards = Vec::with_capacity(tasks.len());
         for task in &tasks {
             // A missing execution leaves the card without progress rather than failing the board.
+            // Older services ignore the query parameter.
+            let legacy = task
+                .latest_execution
+                .as_ref()
+                .filter(|_| activity.is_none())
+                .and_then(|id| self.api_execution(id).ok());
             let exec = task
                 .latest_execution
                 .as_ref()
-                .and_then(|e| self.api_execution(e).ok());
+                .and_then(|id| activity.as_ref()?.get(id))
+                .or(legacy.as_ref());
             let defs = definitions
                 .entry(task.project.clone())
                 .or_insert_with(|| self.definitions(&task.project));
-            let def = exec.as_ref().and_then(|e| defs.get(&e.orchestration));
-            cards.push(api::task_card(task, exec.as_ref(), def, &tasks, now));
+            let def = exec.and_then(|e| defs.get(&e.orchestration));
+            cards.push(api::task_card(task, exec, def, &tasks, now));
         }
         Ok(cards)
     }

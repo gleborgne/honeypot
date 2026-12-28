@@ -194,6 +194,11 @@ impl CockpitState {
 
     /// Reloads the execution of the selected task and its heavy parts (log, diff).
     pub fn reload(&mut self, store: &mut Store) {
+        self.refresh(store, true);
+    }
+
+    /// The thread needs execution status, but only technical details use the log and diff.
+    pub fn refresh(&mut self, store: &mut Store, details: bool) {
         let Some(task) = self.selected.clone() else {
             return;
         };
@@ -211,6 +216,9 @@ impl CockpitState {
             }
         };
         self.life.reload(&task, store);
+        if !details {
+            return;
+        }
         self.entries.clear();
         self.rows.clear();
         let old_lines = std::mem::take(&mut self.diff_lines);

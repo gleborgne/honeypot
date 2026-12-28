@@ -523,6 +523,11 @@ fn main() {
         .with_quit_mode(quit_mode)
         .run(move |cx| {
             gpui_kit::init(cx);
+            cx.on_app_quit(|_| {
+                let _ = prefs::flush();
+                async {}
+            })
+            .detach();
             honeypot_ui::fonts::register(cx);
             // The pictures of the mock screens must not depend on the system.
             let theme = args.theme.or(args.mock.then_some(Appearance::Light));

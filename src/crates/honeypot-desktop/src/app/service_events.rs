@@ -82,7 +82,8 @@ impl Shell {
         self.badge.show(waiting, window);
         decision_queue::sync(self);
         sending::prune(self);
-        self.cockpit.reload(&mut self.store);
+        self.cockpit
+            .refresh(&mut self.store, self.route == Route::Cockpit);
         if self.new_task.is_open() {
             self.new_task.fill(&self.store);
         }

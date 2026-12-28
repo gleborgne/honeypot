@@ -194,11 +194,13 @@ struct Entry {
     asked: u64,
     /// For its age only.
     fetched: Instant,
-    value: ClientResult<Value>,
+    value: Arc<ClientResult<Value>>,
 }
 
 #[derive(Default)]
 struct State {
+    /// Explicit writes and reconnects bypass the short Git polling interval.
+    places_generation: u64,
     /// Bumped by every service event and every write: older entries are stale.
     generation: u64,
     /// The reads started so far.
@@ -231,7 +233,9 @@ impl Shared {
     }
 
     fn invalidate(&self) {
-        self.state().generation += 1;
+        let mut state = self.state();
+        state.generation += 1;
+        state.places_generation = state.generation;
     }
 }
 
@@ -283,7 +287,11 @@ impl CachedClient {
                     match event {
                         ServiceEvent::Disconnected(_) => pump.broadcast(event),
                         other => {
-                            pump.invalidate();
+                            if matches!(other, ServiceEvent::Connected) {
+                                pump.invalidate();
+                            } else {
+                                pump.state().generation += 1;
+                            }
                             pump.broadcast(other);
                         }
                     }
@@ -304,23 +312,29 @@ impl CachedClient {
         pick: impl FnOnce(&Value) -> Option<T>,
     ) -> ClientResult<T> {
         let mut state = self.shared.state();
-        let generation = state.generation;
-        let (answer, fresh) = match state.entries.get(&key) {
-            None => (Err(ClientError::Loading), false),
-            Some(entry) => {
-                let fresh = entry.generation >= generation && entry.fetched.elapsed() < TTL;
-                let answer = match &entry.value {
-                    Ok(value) => pick(value).ok_or(ClientError::Loading),
-                    Err(error) => Err(error.clone()),
-                };
-                (answer, fresh)
-            }
-        };
+        let entry = state.entries.get(&key);
+        let fresh = entry.is_some_and(|e| {
+            let age = e.fetched.elapsed();
+            // The thread also needs paths with its drawers closed. A burst of agent
+            // events should not launch Git processes for every frame of that thread.
+            let recent_places = matches!(key, Key::Places(_))
+                && e.value.is_ok()
+                && e.generation >= state.places_generation
+                && age < Duration::from_secs(2);
+            recent_places || (e.generation >= state.generation && age < TTL)
+        });
+        let snapshot = entry.map(|e| Arc::clone(&e.value));
         if !fresh && state.queued.insert(key.clone()) {
             state.queue.push_back(key);
             self.shared.work.notify_one();
         }
-        answer
+        // Large transcripts and diffs must not block readers of unrelated keys.
+        drop(state);
+        match snapshot.as_deref() {
+            Some(Ok(value)) => pick(value).ok_or(ClientError::Loading),
+            Some(Err(error)) => Err(error.clone()),
+            None => Err(ClientError::Loading),
+        }
     }
 
     /// A write went through: everything may have changed.

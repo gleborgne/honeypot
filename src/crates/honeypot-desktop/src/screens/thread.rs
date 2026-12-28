@@ -571,7 +571,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .cockpit
         .selected
         .as_ref()
-        .and_then(|task| scene(shell).board(None).find(task).cloned());
+        .and_then(|task| scene(shell).row(task));
     let side = |side, folded, narrow| {
         if folded {
             (narrow, false)

@@ -242,6 +242,7 @@ impl Core {
                 folder: folder.clone(),
                 gate: tokio::sync::Mutex::default(),
                 documents: Mutex::default(),
+                thread: Mutex::default(),
                 journal: Mutex::new(journal),
             }),
         );

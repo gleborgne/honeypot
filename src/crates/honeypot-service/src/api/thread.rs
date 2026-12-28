@@ -43,16 +43,18 @@ fn run_entries(core: &Core, execution: &ExecutionId) -> ApiResult<Arc<Vec<Thread
         return Ok(Arc::default());
     };
     let path = exec.folder.run_events(execution);
-    let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+    let size = std::fs::metadata(&path).ok().map(|m| m.len());
     if let Some((_, entries)) = lock(&core.threads)
         .get(execution)
-        .filter(|(known, _)| *known == size)
+        .filter(|(known, _)| Some(*known) == size)
     {
         return Ok(Arc::clone(entries));
     }
     let events = honeypot_store::read_from::<ExecutionEvent>(&path, 1)?;
     let entries = Arc::new(run_thread(execution, &events));
-    lock(&core.threads).insert(execution.clone(), (size, Arc::clone(&entries)));
+    if let Some(size) = size {
+        lock(&core.threads).insert(execution.clone(), (size, Arc::clone(&entries)));
+    }
     Ok(entries)
 }
 
@@ -62,13 +64,46 @@ pub(crate) fn thread_of(
     task: &TaskId,
     record: &TaskRecord,
 ) -> ApiResult<Vec<ThreadEntry>> {
-    let events = core.task(task)?.folder.events();
-    let mut entries = task_thread(&honeypot_store::read_from::<TaskEvent>(events, 1)?);
+    Ok(thread_page(core, task, record, None)?.0)
+}
+
+/// Sort references so a short page never copies discarded messages or their images.
+fn thread_page(
+    core: &Core,
+    task: &TaskId,
+    record: &TaskRecord,
+    limit: Option<usize>,
+) -> ApiResult<(Vec<ThreadEntry>, usize)> {
+    let runtime = core.task(task)?;
+    let mut cache = lock(&runtime.thread);
+    let path = runtime.folder.events();
+    let size = std::fs::metadata(&path).ok().map(|m| m.len());
+    let task_entries = match &*cache {
+        Some((known, entries)) if Some(*known) == size => Arc::clone(entries),
+        _ => {
+            let entries = Arc::new(task_thread(&honeypot_store::read_from::<TaskEvent>(
+                &path, 1,
+            )?));
+            *cache = size.map(|size| (size, Arc::clone(&entries)));
+            entries
+        }
+    };
+    let mut journals = vec![task_entries];
     for run in &record.executions {
-        entries.extend(run_entries(core, &run.execution)?.iter().cloned());
+        journals.push(run_entries(core, &run.execution)?);
     }
+    drop(cache);
+    let mut entries: Vec<_> = journals.iter().flat_map(|journal| journal.iter()).collect();
     entries.sort_by_key(|e| e.ts);
-    Ok(entries)
+    let total = entries.len();
+    let old = total.saturating_sub(limit.unwrap_or(total));
+    let page = entries
+        .into_iter()
+        .enumerate()
+        .filter(|(index, entry)| *index >= old || waits(&entry.item))
+        .map(|(_, entry)| entry.clone())
+        .collect();
+    Ok((page, total))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -99,21 +134,28 @@ pub async fn get(
     Path(task): Path<String>,
     ApiQuery(query): ApiQuery<ThreadQuery>,
 ) -> ApiResult<Json<ThreadView>> {
-    let core = &state.core;
-    let task = task_id(task);
+    journal_read(move || read_view(&state.core, task_id(task), query.limit)).await
+}
+
+/// Bound disk and projection work across all journal routes. A cancelled request
+/// keeps its permit until its blocking work has actually finished.
+pub(super) async fn journal_read<T: Send + 'static>(
+    read: impl FnOnce() -> ApiResult<T> + Send + 'static,
+) -> ApiResult<T> {
+    static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    let permit = READS.acquire().await.map_err(ApiError::internal)?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        read()
+    })
+    .await
+    .map_err(ApiError::internal)?
+}
+
+fn read_view(core: &Core, task: TaskId, limit: Option<usize>) -> ApiResult<Json<ThreadView>> {
     let board = core.board();
     let record = board.tasks.get(&task).ok_or_else(|| unknown_task(&task))?;
-    let mut entries = thread_of(core, &task, record)?;
-    let total = entries.len();
-    if let Some(limit) = query.limit {
-        // What waits for the human shows whatever its age.
-        let old = total.saturating_sub(limit);
-        let mut index = 0;
-        entries.retain(|e| {
-            index += 1;
-            index > old || waits(&e.item)
-        });
-    }
+    let (entries, total) = thread_page(core, &task, record, limit)?;
     Ok(Json(ThreadView {
         entries,
         total,

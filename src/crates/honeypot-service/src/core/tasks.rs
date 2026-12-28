@@ -17,6 +17,8 @@ pub struct TaskRuntime {
     pub gate: tokio::sync::Mutex<()>,
     /// Held while the documents are read or written: their files and the journal agree.
     pub documents: Mutex<()>,
+    /// Serializes projection misses for this task only, independently of journal writers.
+    pub(crate) thread: Mutex<Option<super::CachedThread>>,
     pub(super) journal: Mutex<Journal<TaskState>>,
 }
 
@@ -135,6 +137,7 @@ impl Core {
                 folder,
                 gate: tokio::sync::Mutex::default(),
                 documents: Mutex::default(),
+                thread: Mutex::default(),
                 journal: Mutex::new(journal),
             }),
         );

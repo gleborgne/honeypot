@@ -36,10 +36,10 @@ fn listed(shell: &Shell, window: &Window) -> Vec<TaskId> {
     } else {
         GROUPS
             .into_iter()
-            .flat_map(|group| shown(shell, &board, group).cloned().collect::<Vec<_>>())
+            .flat_map(|group| shown(shell, &board, group))
             .collect()
     };
-    rows.into_iter().map(|row| row.task.id).collect()
+    rows.into_iter().map(|row| row.task.id.clone()).collect()
 }
 
 /// The task to open when `task` goes away: its neighbour in the list.
@@ -76,21 +76,21 @@ const GROUPS: [Group; 7] = [
 
 /// The tasks of the folded column: the ones in progress, folded group or not, since the rail has
 /// no title to unfold them; then the open task when it is another one.
-pub(super) fn in_rail(shell: &Shell, board: &Board) -> Vec<Row> {
-    let mut rows: Vec<Row> = [Group::YourTurn, Group::Moving, Group::Waiting]
+pub(super) fn in_rail<'a>(shell: &Shell, board: &'a Board) -> Vec<&'a Row> {
+    let mut rows: Vec<&Row> = [Group::YourTurn, Group::Moving, Group::Waiting]
         .into_iter()
-        .flat_map(|group| board.rows(group).to_vec())
+        .flat_map(|group| board.rows(group))
         .collect();
     if let Some(pin) = prefs::point_pin().and_then(|id| board.find(&TaskId::from(id)))
         && pin.task.closed_at.is_none()
         && !rows.iter().any(|r| r.task.id == pin.task.id)
     {
-        rows.insert(0, pin.clone());
+        rows.insert(0, pin);
     }
     if let Some(open) = shell.cockpit.selected.as_ref().and_then(|t| board.find(t))
         && !rows.iter().any(|row| row.task.id == open.task.id)
     {
-        rows.push(open.clone());
+        rows.push(open);
     }
     rows
 }

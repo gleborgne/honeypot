@@ -3,7 +3,7 @@
 use honeypot_client::board::{BoardTask, spoken};
 use honeypot_client::{Decision, DecisionBody, Links, TaskCard};
 use honeypot_core::projection::{GlanceAgent, TaskGlance, WaitReason};
-use honeypot_core::{AgentRunStatus, ExecutionStatus, KanbanColumn};
+use honeypot_core::{AgentRunStatus, ExecutionStatus, KanbanColumn, TaskId};
 use honeypot_i18n::trf;
 use jiff::Timestamp;
 
@@ -28,6 +28,14 @@ impl<'a> Scene<'a> {
     /// request in [`Row::decision`].
     pub fn board(&self, only: Option<&Links>) -> Board {
         board_by(self, Turn::Held, only)
+    }
+
+    /// The open task stays visible even when the sidebar filters it out.
+    pub fn row(&self, id: &TaskId) -> Option<Row> {
+        let task = self.tasks.iter().find(|task| task.id == *id)?;
+        let card = self.cards.iter().find(|card| card.id == *id);
+        let asked: Vec<_> = self.inbox.iter().filter(|d| d.task == *id).collect();
+        Some(super::row::row(task, self, Turn::Held, card, &asked))
     }
 
     /// The concierge looks for the answer before the human is asked.

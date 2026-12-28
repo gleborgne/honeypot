@@ -131,11 +131,33 @@ pub fn card_square(button: Stateful<Div>) -> Stateful<Div> {
 
 /// A turning loader, 16 px, in the color of its parent.
 pub fn spinner(id: impl Into<ElementId>) -> impl IntoElement {
-    icon(AppIcon::Spinner, ICON).with_animation(
-        id,
-        Animation::new(std::time::Duration::from_millis(900)).repeat(),
-        |icon, delta| icon.transform(Transformation::rotate(percentage(delta))),
-    )
+    SpinnerSlot(id.into())
+}
+
+#[derive(IntoElement)]
+struct SpinnerSlot(ElementId);
+
+impl RenderOnce for SpinnerSlot {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // GPUI observes the keyed state on behalf of the parent. Keep the animated
+        // entity inside that stable slot so its frame notifications stay local.
+        let slot = window.use_keyed_state(self.0, cx, |_, cx| cx.new(|_| Spinner));
+        slot.read(cx).clone()
+    }
+}
+
+struct Spinner;
+
+impl Render for Spinner {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        icon(AppIcon::Spinner, ICON).with_animation(
+            "spin",
+            Animation::new(std::time::Duration::from_millis(900))
+                .repeat_synced()
+                .with_max_fps(24.),
+            |icon, delta| icon.transform(Transformation::rotate(percentage(delta))),
+        )
+    }
 }
 
 /// A thin bar filled up to `done` (0 to 1).

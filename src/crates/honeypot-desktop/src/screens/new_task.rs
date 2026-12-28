@@ -91,8 +91,7 @@ impl NewTaskState {
             text.editor(),
             window,
             |shell: &mut Shell, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    shell.new_task.notice = None;
+                if matches!(event, InputEvent::Change) && shell.new_task.notice.take().is_some() {
                     cx.notify();
                 }
             },

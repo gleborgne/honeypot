@@ -482,7 +482,7 @@ pub fn set_last_seen(agent: &str, at: u64) {
     seen.push((agent.to_owned(), at));
     let extra = seen.len().saturating_sub(SEEN_AGENTS);
     seen.drain(..extra);
-    save(st);
+    writing::save_progress(st);
 }
 
 impl Prefs {
