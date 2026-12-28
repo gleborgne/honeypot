@@ -7,7 +7,7 @@ use honeypot_client::{Decision, DecisionBody};
 use honeypot_core::{TaskId, Visit};
 use honeypot_i18n::{tr, trf, trn};
 use honeypot_view::board::list::Part;
-use honeypot_view::board::phone::{circles_alert, finished_yesterday, title};
+use honeypot_view::board::phone::{circles_alert, title};
 use honeypot_view::board::{Group, Row, Say, Scene, decision_text, is_new, linked_text, sentence};
 use honeypot_view::concierge::{panel, parse_task_link, published_text};
 use honeypot_view::team::team_sentence;
@@ -41,21 +41,14 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
     let groups = Group::ALL
         .into_iter()
         .flat_map(|group| {
-            let (yesterday, rows): (Vec<&Row>, Vec<&Row>) = (rest.rows(group).iter())
-                .partition(|row| finished_yesterday(row, &scene).is_some());
             // Before the tasks that go on: something looks wrong in these ones.
             let watch = watch.take_if(|_| group == Group::Moving);
             let group = BoardGroup {
                 kind: glance::group_kind(group),
                 title: Part::Of(group).title(),
-                rows: shown(rows),
+                rows: shown(rest.rows(group).iter().collect()),
             };
-            let yesterday = (!yesterday.is_empty()).then(|| BoardGroup {
-                kind: GroupKind::DoneYesterday,
-                title: Part::Yesterday.title(),
-                rows: shown(yesterday),
-            });
-            watch.into_iter().chain(yesterday).chain([group])
+            watch.into_iter().chain([group])
         })
         .collect();
     // A project whose chats cannot be read hides a dot, not the Board.
@@ -137,7 +130,7 @@ fn task_row(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) ->
         measure: glance::measure_view(row),
         chips: glance::chip_views(row, scene, say.kind),
         is_new: is_new(row, scene, visit),
-        when: finished_yesterday(row, scene).unwrap_or_else(|| row.when.clone()),
+        when: row.when.clone(),
         request: request_of(row),
         more: (mine && others > 0).then(|| trn("mobile.board.others", others)),
     }

@@ -137,6 +137,9 @@ pub struct TaskRecord {
     /// When the human closed the task (§8); `None` while it is open.
     #[serde(default)]
     pub closed_at: Option<Timestamp>,
+    /// When the human put the task aside; `None` once they act on it again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_at: Option<Timestamp>,
     /// The last review by an agent, running or not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_review: Option<AgentReview>,
@@ -274,6 +277,13 @@ fn unique<T: Ord + Clone>(ids: &[T]) -> Vec<T> {
 }
 
 impl TaskState {
+    /// The human acts on the task: it is no longer put aside.
+    fn wake(&mut self) {
+        if let Some(record) = self.record.as_mut() {
+            record.snoozed_at = None;
+        }
+    }
+
     /// A copy without what fills its own screens only: its documents and its logbook.
     pub fn for_board(&self) -> Self {
         Self {
@@ -309,7 +319,8 @@ impl Projection for TaskState {
     /// promise of a point meant for the review.
     /// Version 14: the promise of a point whose mark changed, a point the human judged belongs to
     /// no agent, and a question whose answer was taken back may be asked otherwise.
-    const STATE_VERSION: u32 = 14;
+    /// Version 15: the tasks the human put aside.
+    const STATE_VERSION: u32 = 15;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -342,6 +353,7 @@ impl Projection for TaskState {
                     created_at: ts,
                     updated_at: ts,
                     closed_at: None,
+                    snoozed_at: None,
                     agent_review: None,
                     agent_reviews: Vec::new(),
                     agent_review_asked: None,
@@ -398,6 +410,7 @@ impl Projection for TaskState {
                 sending,
                 settles,
             } => {
+                self.wake();
                 self.points_submitted(ts, ids, execution, sending.as_ref(), settles.as_ref());
             }
             TaskEvent::TaskUpdated {
@@ -444,6 +457,7 @@ impl Projection for TaskState {
                     record.updated_at = ts;
                 }
                 if origin.is_none() {
+                    self.wake();
                     self.announced_run(execution, project, orchestration);
                 }
             }
@@ -515,6 +529,7 @@ impl Projection for TaskState {
             TaskEvent::TaskClosed => {
                 if let Some(record) = self.record.as_mut() {
                     record.closed_at = Some(ts);
+                    record.snoozed_at = None;
                     record.updated_at = ts;
                 }
                 self.scheduled = None;
@@ -525,10 +540,22 @@ impl Projection for TaskState {
                     record.updated_at = ts;
                 }
             }
+            TaskEvent::TaskSnoozed => {
+                if let Some(record) = self.record.as_mut() {
+                    record.snoozed_at = Some(ts);
+                }
+            }
+            TaskEvent::TaskUnsnoozed => self.wake(),
             TaskEvent::Retired {} => {}
             TaskEvent::MessagePosted {
-                id, text, to_sort, ..
+                id,
+                by,
+                text,
+                to_sort,
             } => {
+                if *by == crate::document::Actor::Human {
+                    self.wake();
+                }
                 if *to_sort {
                     self.to_sort.push(UnsortedMessage {
                         id: id.clone(),
@@ -578,6 +605,7 @@ impl Projection for TaskState {
                 );
             }
             TaskEvent::DocumentQuestionAnswered(answered) => {
+                self.wake();
                 if let Some(record) = self.documents.get_mut(&answered.document) {
                     record.answer(ts, answered);
                 }

@@ -139,8 +139,14 @@ struct Branch<'a> {
     children: Vec<Branch<'a>>,
 }
 
-const SHOWN: [Group; 4] = [Group::YourTurn, Group::Moving, Group::Waiting, Group::Later];
-const FINISHED: [Group; 3] = [Group::DoneToday, Group::DoneEarlier, Group::Closed];
+const SHOWN: [Group; 5] = [
+    Group::YourTurn,
+    Group::Moving,
+    Group::Waiting,
+    Group::Later,
+    Group::Snoozed,
+];
+const FINISHED: [Group; 2] = [Group::Finished, Group::Closed];
 
 fn is_live(row: &Row) -> bool {
     matches!(row.group, Group::YourTurn | Group::Moving | Group::Waiting)
@@ -247,7 +253,7 @@ impl<'a> Branch<'a> {
                 Group::Moving => counts.moving += 1,
                 Group::Waiting => counts.waiting += 1,
                 Group::Later => counts.later += 1,
-                Group::DoneToday | Group::DoneEarlier | Group::Closed => {}
+                Group::Snoozed | Group::Finished | Group::Closed => {}
             }
         }
         counts

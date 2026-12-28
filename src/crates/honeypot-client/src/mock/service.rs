@@ -178,6 +178,7 @@ impl ServiceClient for MockClient {
             });
         }
         s.tasks.retain(|t| &t.id != task);
+        s.snoozed.remove(task);
         s.closed.insert(0, (card, Timestamp::now()));
         s.changed();
         let exec = exec_id(task.as_str());
@@ -220,6 +221,17 @@ impl ServiceClient for MockClient {
             .ok_or_else(|| ClientError::NotFound(task.to_string()))?;
         let (card, _) = s.closed.remove(at);
         s.tasks.push(card);
+        s.changed();
+        Ok(())
+    }
+
+    fn snooze_task(&self, task: &TaskId, on: bool) -> ClientResult<()> {
+        let mut s = self.lock();
+        s.card(task)?;
+        s.snoozed.remove(task);
+        if on {
+            s.snoozed.insert(task.clone(), Timestamp::now());
+        }
         s.changed();
         Ok(())
     }

@@ -110,6 +110,11 @@ fn closing_a_finished_task_moves_it_out_of_the_kanban_until_reopened() {
     assert_eq!(client.closed_tasks().unwrap()[0].id, done.id);
 
     client.reopen_task(&done.project, &done.id).unwrap();
+    client.snooze_task(&done.id, true).unwrap();
+    let snoozed = |c: &MockClient| c.board_task(&done.id).unwrap().snoozed_at.is_some();
+    assert!(snoozed(&client));
+    client.snooze_task(&done.id, false).unwrap();
+    assert!(!snoozed(&client));
     assert!(client.kanban().unwrap().iter().any(|t| t.id == done.id));
     assert!(client.closed_tasks().unwrap().is_empty());
 }

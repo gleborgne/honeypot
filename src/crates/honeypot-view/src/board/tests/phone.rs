@@ -23,20 +23,6 @@ fn the_title_counts_what_waits_for_the_human() {
 }
 
 #[test]
-fn only_what_was_finished_yesterday_says_its_hour() {
-    let hour = |minutes: i64| {
-        let mut one = One::running().idle(ExecutionStatus::Succeeded);
-        one.task.updated_at = ago(minutes);
-        one.on(phone::finished_yesterday)
-    };
-    let noon = crate::viewmodel::local_clock(noon());
-    assert_eq!(hour(24 * 60), Some(noon));
-    assert_eq!(hour(60), None, "today");
-    assert_eq!(hour(3 * 24 * 60), None, "before");
-    assert_eq!(One::running().on(phone::finished_yesterday), None);
-}
-
-#[test]
 fn where_it_stands_does_not_repeat_the_cards_above_it() {
     let mut one = One::running()
         .idle(ExecutionStatus::WaitingAnswer)

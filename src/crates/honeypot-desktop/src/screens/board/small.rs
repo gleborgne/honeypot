@@ -61,7 +61,7 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     };
     let (sign, color) = match row.group {
         // The sign of the large card of the same task.
-        Group::DoneToday | Group::DoneEarlier => (AppIcon::CircleCheck, theme::SUCCESS),
+        Group::Finished => (AppIcon::CircleCheck, theme::SUCCESS),
         _ => {
             let mark = mark(row);
             (mark.icon, mark.color)

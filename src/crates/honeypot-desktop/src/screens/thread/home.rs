@@ -14,8 +14,8 @@ use super::page_parts::{PAGE_SIDE, SIDE, column, older};
 use super::points_places::message_place;
 use super::state::message_box;
 use super::{
-    document_state, home_request, logbook, review_page, standing_band, talk, team_offer, team_page,
-    waits,
+    document_state, home_request, logbook, logbook_map, review_page, standing_band, talk,
+    team_offer, team_page, waits,
 };
 use crate::app::Shell;
 use crate::screens::account_choice;
@@ -344,6 +344,12 @@ fn talk_column(
     column = column
         .children(machine_notice::nothing_since(shell))
         .children(told.logbook.current.as_ref().map(logbook::current))
+        // Said in the last card, when there is one.
+        .children(
+            (told.logbook.cards.is_empty() && told.logbook.current.is_some())
+                .then(|| logbook::no_text(shell, &told.logbook, cx))
+                .flatten(),
+        )
         .children(only.then(|| logbook::whole_talk(cx)));
     // A short conversation stands at the bottom, over the box to write.
     let column = div()
@@ -354,6 +360,7 @@ fn talk_column(
         .w_full()
         .min_h_full()
         .child(column);
+    let map = logbook_map::map(shell, &told.logbook, scroll.bounds().size, cx);
     div()
         .flex()
         .flex_col()
@@ -362,12 +369,21 @@ fn talk_column(
         .min_h_0()
         .child(
             div()
-                .id("thread-scroll")
+                .relative()
+                .flex()
+                .flex_col()
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&scroll)
-                .child(column),
+                .child(
+                    div()
+                        .id("thread-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&scroll)
+                        .child(column),
+                )
+                .children(map),
         )
         .children(foot(shell, row, window, cx))
 }

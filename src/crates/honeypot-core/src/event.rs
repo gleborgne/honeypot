@@ -255,6 +255,11 @@ pub enum TaskEvent {
     TaskClosed,
     /// The human reopened a closed task: it is back in the kanban.
     TaskReopened,
+    /// The human put the task aside: it waits for them, or it is over, and they do not want to
+    /// see it now. It wakes up when they act on it again.
+    TaskSnoozed,
+    /// The human took the task back among the others.
+    TaskUnsnoozed,
     /// Events of the former workstreams (child tasks delegated to other projects). They are
     /// no longer written; old journals still read, and these lines change nothing.
     #[serde(

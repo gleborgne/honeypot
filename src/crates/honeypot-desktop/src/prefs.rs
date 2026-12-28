@@ -102,8 +102,6 @@ struct Prefs {
     board_list: bool,
     /// The filter of that list.
     list_filter: Option<Filter>,
-    /// Its "Finished yesterday" is folded.
-    yesterday_folded: bool,
     /// The language of the pull request descriptions of each project, once another was chosen.
     pull_request_language: BTreeMap<String, String>,
 }
@@ -138,7 +136,6 @@ impl Default for Prefs {
             dictation: Choice::default(),
             board_list: false,
             list_filter: None,
-            yesterday_folded: false,
             pull_request_language: BTreeMap::new(),
         }
     }
@@ -294,19 +291,6 @@ pub fn set_list_filter(filter: Option<Filter>) {
     let mut st = state();
     load(&mut st);
     st.prefs.list_filter = filter;
-    save(st);
-}
-
-pub fn yesterday_open() -> bool {
-    let mut st = state();
-    load(&mut st);
-    !st.prefs.yesterday_folded
-}
-
-pub fn set_yesterday_open(open: bool) {
-    let mut st = state();
-    load(&mut st);
-    st.prefs.yesterday_folded = !open;
     save(st);
 }
 
@@ -508,20 +492,28 @@ impl Prefs {
         if std::mem::replace(&mut self.finished_folded, true) {
             return;
         }
-        for group in [Group::DoneEarlier, Group::Closed] {
-            if let Some(folded) = self.groups_folded.get_mut(group_place(group)) {
-                *folded = true;
-            }
+        if let Some(folded) = self.groups_folded.get_mut(group_place(Group::Closed)) {
+            *folded = true;
         }
     }
 }
 
 fn folded_at_first(group: Group) -> bool {
-    matches!(group, Group::Later | Group::DoneEarlier | Group::Closed)
+    matches!(group, Group::Later | Group::Snoozed | Group::Closed)
 }
 
+/// Its place in the file: it never changes, whatever the order on screen.
 fn group_place(group: Group) -> usize {
-    Group::ALL.iter().position(|g| *g == group).unwrap_or(0)
+    match group {
+        Group::YourTurn => 0,
+        Group::Moving => 1,
+        Group::Waiting => 2,
+        Group::Later => 3,
+        Group::Finished => 4,
+        // 5 was "Finished earlier".
+        Group::Closed => 6,
+        Group::Snoozed => 7,
+    }
 }
 
 /// Is this group of tasks open? The Board and the list of the tasks share the answer.
@@ -536,8 +528,10 @@ pub fn set_group_open(group: Group, open: bool) {
     let mut st = state();
     load(&mut st);
     let folds = &mut st.prefs.groups_folded;
-    let known = folds.len().min(Group::ALL.len());
-    folds.extend(Group::ALL[known..].iter().map(|g| folded_at_first(*g)));
+    for place in folds.len()..=group_place(group) {
+        let there = Group::ALL.into_iter().find(|g| group_place(*g) == place);
+        folds.push(there.is_some_and(folded_at_first));
+    }
     folds[group_place(group)] = !open;
     save(st);
 }
@@ -581,20 +575,22 @@ mod tests {
         assert_eq!(prefs.last_recipe.as_deref(), Some("dev"));
         keep_in_memory();
         state().prefs.groups_folded = prefs.groups_folded;
-        assert!(group_open(Group::DoneEarlier));
-        assert!(!group_open(Group::Closed));
+        assert!(group_open(Group::Finished));
+        assert!(!group_open(Group::Closed) && !group_open(Group::Snoozed));
+        set_group_open(Group::Snoozed, true);
+        assert!(group_open(Group::Snoozed) && !group_open(Group::Closed));
         set_group_open(Group::Closed, true);
-        assert!(group_open(Group::Closed) && group_open(Group::DoneEarlier));
+        assert!(group_open(Group::Closed) && group_open(Group::Finished));
         assert!(!group_open(Group::Later));
     }
 
     #[test]
-    fn the_finished_groups_fold_once() {
+    fn the_closed_tasks_fold_once() {
         let open = r#"{"groups_folded":[false,false,false,false,false,false,false,false]}"#;
         let mut prefs: Prefs = serde_json::from_str(open).unwrap();
         prefs.fold_finished_once();
-        let (earlier, closed) = (group_place(Group::DoneEarlier), group_place(Group::Closed));
-        assert!(prefs.groups_folded[earlier] && prefs.groups_folded[closed]);
+        let closed = group_place(Group::Closed);
+        assert!(prefs.groups_folded[closed]);
         assert!(!prefs.groups_folded[group_place(Group::Moving)]);
         // Opened by hand since: it stays open at the next start.
         prefs.groups_folded[closed] = false;

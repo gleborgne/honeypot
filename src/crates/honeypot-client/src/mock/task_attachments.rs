@@ -69,11 +69,11 @@ pub(super) fn sample_details() -> std::collections::HashMap<TaskId, (String, Vec
     details
 }
 
-/// The seeded images: two linked from the description, one left over.
+/// The seeded images: two linked from the description, one left over, and the one of a point.
 pub(super) fn sample_files() -> Vec<(TaskId, MockFile)> {
-    let png = |file: &str, accent: [u8; 3], bars: usize| {
+    let of_task = |task: &str, file: &str, accent: [u8; 3], bars: usize| {
         (
-            TaskId::from(DESCRIBED),
+            TaskId::from(task),
             MockFile {
                 file: file.into(),
                 media_type: "image/png".into(),
@@ -81,10 +81,12 @@ pub(super) fn sample_files() -> Vec<(TaskId, MockFile)> {
             },
         )
     };
+    let png = |file: &str, accent, bars| of_task(DESCRIBED, file, accent, bars);
     vec![
         png("capture-1.png", [217, 119, 6], 2),
         png("capture-2.png", [22, 163, 74], 1),
         png("capture-3.png", [37, 99, 235], 3),
+        of_task("t-mails", "capture-3.png", [37, 99, 235], 3),
     ]
 }
 

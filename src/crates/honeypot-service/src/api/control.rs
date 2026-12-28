@@ -68,6 +68,7 @@ pub async fn resume(
     } else {
         core.engine.resume(&id).map_err(|e| control_error(&id, e))?;
     }
+    core.wake_task_of(&id);
     current(core, &id)
 }
 

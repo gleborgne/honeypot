@@ -95,6 +95,8 @@ struct State {
     removed: Vec<ProjectId>,
     /// Closed tasks, most recently closed first, with their closing time.
     closed: Vec<(TaskCard, Timestamp)>,
+    /// The tasks put aside, and when.
+    snoozed: std::collections::HashMap<TaskId, Timestamp>,
     /// Description and criteria of the tasks created or edited in the demo.
     details: std::collections::HashMap<TaskId, (String, Vec<String>)>,
     /// The Claude quota is exhausted (the "paused quota" demo task waits on it).
@@ -279,6 +281,7 @@ impl MockClient {
             added: Vec::new(),
             removed: Vec::new(),
             closed: Vec::new(),
+            snoozed: Default::default(),
             details: task_attachments::sample_details(),
             claude_paused: true,
             accounts: accounts::Demo::default(),

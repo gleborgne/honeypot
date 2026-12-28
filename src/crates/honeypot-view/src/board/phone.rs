@@ -1,4 +1,4 @@
-//! What only the phone page shows: a shorter title, what was finished yesterday, the card "Where
+//! What only the phone page shows: a shorter title, the card "Where
 //! it stands" and the agents at work, one line each. The words are those of the other screens.
 
 use honeypot_client::{Decision, DecisionBody, StallDetails};
@@ -8,10 +8,8 @@ use honeypot_i18n::{tr, trf, trn};
 use super::action::{action_chip, action_words};
 use super::agent_words::waiting_words;
 use super::results::{last_result, tests_standing};
-use super::scene::{
-    agent_name, at_words, days_before, is_circles, is_working, over_at, span_words,
-};
-use super::{Board, Group, Row, Say, SayKind, Scene, at_work, sentence};
+use super::scene::{agent_name, at_words, is_circles, is_working, span_words};
+use super::{Board, Row, Say, SayKind, Scene, at_work, sentence};
 use crate::agent_review;
 use crate::viewmodel;
 
@@ -21,13 +19,6 @@ pub fn title(board: &Board) -> String {
         0 => board.title(),
         yours => trn("ui.board.title.yours", yours),
     }
-}
-
-/// "21:04", for a task finished yesterday.
-pub fn finished_yesterday(row: &Row, scene: &Scene<'_>) -> Option<String> {
-    let at = over_at(&row.task);
-    let yesterday = row.group == Group::DoneEarlier && days_before(at, scene.now) == 1;
-    yesterday.then(|| viewmodel::local_clock(at))
 }
 
 /// The alert that says the task goes in circles.

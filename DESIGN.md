@@ -66,7 +66,7 @@ a task) but it is never the default path. When in doubt, remove what invites the
 ## Navigation
 
 The header has the logo, a three-way switch and, on the right, the service chip (only when the
-service has a problem), the "Search everywhere", chats, settings, "Add a point" and "New task" icon buttons.
+service has a problem), the "Search everywhere", chats, "Add a point" (a note with a plus), "New task" and, last, settings (a gear) icon buttons.
 Under 820px the logo loses its name; under 740px the switch keeps only its icons;
 under 620px the buttons on the right come closer.
 
@@ -191,7 +191,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   text before stays; a refusal says why in the same place. Nothing is written before the click, and
   without a concierge the button is not there. The mark of the visit does not move while the Board is being read.
 - The groups fold: a click on their title. The folds are remembered, and shared with the task list of
-  the Thread. **For later**, **Finished earlier** and **Closed** start folded. Folded, **Your turn** shows its
+  the Thread. **For later**, **Snoozed** and **Closed** start folded. Folded, **Your turn** shows its
   count on amber, so that it is not forgotten.
 - Every group takes the whole width, one under the other. The wider the window, the more columns. At
   1000, 1440 and 1920px: two, three, three for **Your turn**; one, two, four for **Moving without
@@ -217,7 +217,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
     goes in circles comes first in its group.
 - **"New"** is a grey pill beside the time, on what changed since the last visit. It goes away when
   the task is opened.
-- **Waiting**, **Finished today** and **Finished earlier** are small cards: the icon of the state, title,
+- **Waiting**, **Snoozed** and **Finished** are small cards: the icon of the state, title,
   since when, project, documents, worktrees kept. Only a task that waits or was cancelled has a
   sentence: "finished" is already the name of the group. **Closed** (the last closed first) has the
   same columns, as grey lines without a card. The action icons (see below) take the place of the
@@ -227,6 +227,11 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   with a tooltip, never text buttons. Only what the task allows now is there: launch, pause, resume,
   relaunch, close, reopen, delete. Close and delete still ask first. Deleting keeps the user on the
   same screen: when the open task goes, its neighbour in the list opens in its place.
+- **Snooze** (`AppIcon::Snooze`) puts aside a task that waits for the user or is finished. It goes to its own
+  group, **Snoozed**, and calls for nobody: no amber, not in the counts of what waits. **Cancel the snooze**
+  brings it back. It also comes back by itself when the user acts on it, when its run ends, or when an
+  agent asks something new. Everything finished is in one group, **Finished**: the time of each task
+  says the hour, "yesterday", or how long ago.
 - **The preview.** Resting the pointer 500 ms on any task, or Space on the card that has the
   keyboard, shows more of it: the step in progress, the last words of an agent, what is to decide
   and to do, who works on what, the last facts. It never repeats the sentence of the card.
@@ -321,9 +326,11 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   **The more a task needs the user, the more room it takes.** Your turn: a card with an `accent`
   border, what it waits for, then since when for the open one. Moving: a white card with a thin border,
   one sentence that says what it obtained last, then its measure: a bar in pieces and its words ("4 of
-  7 done"). Waiting: one line, with why it waits in a few words. Finished and closed: one grey line; the
+  7 done"). Waiting: one line, with why it waits in a few words. Finished, snoozed and closed: one grey line; the
   action icons take the place of the time under the pointer or with the keyboard focus. The open task is
-  always a card, with a black border. An unknown progress shows no bar. The words come from
+  a card with a black border; closed or snoozed, it stays a line, on a light grey. On the cards, the
+  progress is also a ring around the initials of the task, as in the rail. The arrow that folds a group
+  is always in sight. In the rail, the cell of the open task is black, edge to edge. An unknown progress shows no bar. The words come from
   `honeypot_view::board`: the list, the head of the task and the preview say the same thing.
   An agent that **goes in circles** gives its task the `InCircles` icon in `danger` in place of the dot,
   and a sentence in `danger`; the task stays where it is, because it still works.
@@ -402,7 +409,8 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
     text. Redoing a note you corrected asks first, in the card: "Redo will erase your correction."
   - Without a text, the card says why in one line; when the concierge is off, a button turns it on.
   - The batch at work is one line at the end: a turning icon only when somebody works.
-  - The index of the batches is in "Where it stands". A click shows the card, open. The icon
+  - The index of the batches is a column of small marks at the right of the conversation, as in a chat. The
+    pointer on a mark says its batch, a click shows the card, open. The icon
     `OnlyLogbook` (`list-filter`) leaves only the cards in the conversation; "Show the whole
     conversation", at its end, brings the rest back.
 - **What waits for you** (a review, a question, a permission, a failure): cards answered in place, first
@@ -424,7 +432,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
     (the keyboard goes to its message box), hide. A hidden alert leaves one line with **Undo** for 6
     seconds; the service only hears of it after that. It comes back after 3 new failures.
 - **Where it stands**: one or two sentences and their time, the tests and the files, then the agents at
-  work, the steps by name (the ones done are folded), the logbook, the documents, the points (the
+  work, the steps by name (the ones done are folded), the documents, the points (the
   handled ones are folded), your private notes and the notes between agents (folded). An empty part
   is not drawn. In one column it is a band under the head: one line, which unfolds to 60 % of the height
   at most, on two columns when there is room, and scrolls on its own.
@@ -433,7 +441,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 - **Once the task is over** (finished, failed, cancelled or closed, nobody at work), "Where it
   stands" starts with **What was done**: when it ended, how many agents, how many items were handled,
   then the text of the `summary` document, with an icon that opens it. Without a summary: the last
-  words of an agent. Without them, say so. The logbook, the documents and the forgotten files follow.
+  words of an agent. Without them, say so. The documents and the forgotten files follow.
 - **An agent at work** has two layers. What it announced itself (its step) comes
   first. Under it, smaller, what its events show: up to 5 running actions with
   their time, then the number of others; what it waits for; files changed; its last check, red

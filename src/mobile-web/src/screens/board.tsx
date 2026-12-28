@@ -173,7 +173,7 @@ function matching(search: string): (...texts: (string | null)[]) => boolean {
 }
 
 /** Shown open; the others are folds. */
-const OPEN: GroupKind[] = ['watch', 'moving', 'done_today', 'done_yesterday'];
+const OPEN: GroupKind[] = ['watch', 'moving', 'finished'];
 
 /** `since`: what changed since the last visit, after what waits for the human. */
 function Content({ board, search, only, fresh, since }: { board: BoardView; search: string; only: ListFilter | null; fresh: boolean; since: ReactNode }) {
@@ -247,8 +247,7 @@ function Content({ board, search, only, fresh, since }: { board: BoardView; sear
       {opened('watch')}
       {opened('moving')}
       {board.digest && !narrowed ? <Digest title={board.digest.title} text={board.digest.text} /> : null}
-      {opened('done_today')}
-      {opened('done_yesterday')}
+      {opened('finished')}
       {folds.length > 0 ? (
         <div>
           {folds.map((group) => (

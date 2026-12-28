@@ -289,6 +289,7 @@ impl BoardClient for MockClient {
                 message: "no agent works on this task".into(),
             });
         };
+        s.snoozed.remove(task);
         // A message reopens a closed task.
         if let Some(at) = s.closed.iter().position(|(card, _)| &card.id == task) {
             let (card, _) = s.closed.remove(at);

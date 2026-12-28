@@ -311,12 +311,13 @@ impl Field {
     }
 
     /// The pictures beside the words, each with its "Remove". `seen`: those already on the
-    /// task, drawn.
+    /// task, drawn. `show`: a click shows one large; `None` where there is no room for it.
     pub fn chips<V: 'static>(
         &self,
         seen: &HashMap<String, Arc<Image>>,
         words: &PictureWords,
         find: fn(&mut V) -> Option<&mut Field>,
+        show: Option<fn(&mut V, Arc<Image>)>,
         cx: &mut Context<V>,
     ) -> Option<Div> {
         let chip = |file: &str, n: usize, image: Option<Arc<Image>>, cx: &mut Context<V>| {
@@ -329,15 +330,25 @@ impl Field {
                 remove,
                 IconBtnKind::Ghost,
             );
-            let chip = description::file_chip(
+            let large = show.zip(image.clone());
+            let mut chip = description::file_chip(
                 SharedString::from(format!("point-picture-{n}")),
                 &name,
                 image,
             );
+            if let Some((show, large)) = large {
+                chip = focusable(chip.cursor_pointer().role(Role::Button).aria_label(name))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        cx.stop_propagation();
+                        show(view, Arc::clone(&large));
+                        cx.notify();
+                    }));
+            }
             if self.sending {
                 return chip.child(disabled(remove));
             }
             chip.child(remove.on_click(cx.listener(move |view, _, _, cx| {
+                cx.stop_propagation();
                 if let Some(field) = find(view) {
                     field.remove(&gone, cx);
                 }
@@ -368,7 +379,7 @@ impl Field {
             let text: Vec<String> = kept.collect();
             description::pictures(shell, project, task, &text.join("\n"))
         });
-        let chips = self.chips(&seen, words, find, cx);
+        let chips = self.chips(&seen, words, find, Some(show_large), cx);
         let paste = description::on_paste(receive, cx);
         let editor = self
             .editor(label)
@@ -393,6 +404,10 @@ impl Field {
             .children(chips)
             .children(error)
     }
+}
+
+fn show_large(shell: &mut Shell, image: Arc<Image>) {
+    shell.lightbox = Some(image);
 }
 
 /// Writes a note on its task, for the task or for the human alone. Blocks, as [`store`] does.

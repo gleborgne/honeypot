@@ -128,15 +128,15 @@ describe('the connection', () => {
 });
 
 describe('the Board', () => {
-  it('lists what was done before today and what is closed', async () => {
+  it('lists what was put aside and what is closed', async () => {
     const row = sample.board.groups[0]!.rows[0]!;
     const groups = [
-      { kind: 'done_earlier' as const, title: 'Done earlier', rows: [{ ...row, id: 'o1', title: 'Old one' }] },
+      { kind: 'snoozed' as const, title: 'Snoozed', rows: [{ ...row, id: 'o1', title: 'Old one' }] },
       { kind: 'closed' as const, title: 'Closed', rows: [{ ...row, id: 'c1', title: 'Put away' }] },
     ];
     gateway({ 'GET /api/board': { ...sample.board, groups } });
     draw(screenFor(parseRoute('#/')));
-    (await screen.findByRole('button', { name: /Done earlier/ })).click();
+    (await screen.findByRole('button', { name: /Snoozed/ })).click();
     (await screen.findByRole('button', { name: /Closed/ })).click();
     await screen.findByText('Old one');
     await screen.findByText('Put away');

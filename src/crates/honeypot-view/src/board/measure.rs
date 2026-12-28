@@ -114,8 +114,8 @@ pub fn measure(row: &Row) -> Option<Measure> {
             None => words,
         });
     }
-    let finished = task.column == KanbanColumn::Done
-        || matches!(row.group, Group::DoneToday | Group::DoneEarlier);
+    let finished =
+        task.column == KanbanColumn::Done || (row.is_over() && row.group != Group::Closed);
     measure.mood = if finished && task.column != KanbanColumn::Cancelled {
         Mood::Good
     } else if row.group == Group::YourTurn && (row.decision.is_none() || is_held_by_you(row)) {

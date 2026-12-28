@@ -48,10 +48,7 @@ pub fn chips(row: &Row, scene: &Scene<'_>, said: SayKind) -> Vec<Chip> {
             mood: Mood::Plain,
         }));
     };
-    let finished = matches!(
-        row.group,
-        Group::DoneToday | Group::DoneEarlier | Group::Closed
-    );
+    let finished = row.is_over();
     let points = &glance.points;
     let count = row.to_decide();
     // A held task shows its request itself, and how many others come after.

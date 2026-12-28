@@ -176,7 +176,7 @@ impl Shell {
         let in_config = !in_chats && NavTarget::of(&self.route) == NavTarget::Config;
         let mut settings = square_button(
             "nav-config",
-            AppIcon::Tune,
+            AppIcon::Settings,
             self.shortcuts.tip("4", tr("ui.nav.config")),
             SquareKind::Ghost,
         )
@@ -217,11 +217,10 @@ impl Shell {
                 })),
             )
             .child(chats)
-            .child(settings)
             .child(
                 square_button(
                     "add-point",
-                    AppIcon::ToTask,
+                    AppIcon::AddPoint,
                     self.shortcuts.tip("point", tr("ui.points.add")),
                     SquareKind::Ghost,
                 )
@@ -230,7 +229,8 @@ impl Shell {
                     crate::screens::points::note_here(this, window, cx)
                 })),
             )
-            .child(add);
+            .child(add)
+            .child(settings);
         let content = div()
             .flex()
             .items_center()

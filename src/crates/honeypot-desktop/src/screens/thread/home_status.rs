@@ -1,5 +1,5 @@
 //! "Where it stands", on the first page of a task: the words and the facts, who works, the steps,
-//! the logbook, the documents, the points and the notes. In the column beside the conversation; in
+//! the documents, the points and the notes. In the column beside the conversation; in
 //! one column, in the band over it (`standing_band`).
 
 use gpui_kit::*;
@@ -44,7 +44,6 @@ pub(super) enum Place {
     Standing,
     Work,
     Steps,
-    Logbook,
     Documents,
     Points,
     Notes,
@@ -53,13 +52,12 @@ pub(super) enum Place {
 
 impl Place {
     /// Under all of them, when the request has no column of its own.
-    pub(super) const REQUEST: usize = 8;
+    pub(super) const REQUEST: usize = 7;
 
     const ALL: [Self; Self::REQUEST] = [
         Self::Standing,
         Self::Work,
         Self::Steps,
-        Self::Logbook,
         Self::Documents,
         Self::Points,
         Self::Notes,
@@ -88,7 +86,6 @@ pub(super) fn part(
         Place::Standing => Some(standing(shell, told.standing.as_ref(), cx)),
         Place::Work => working(shell, row, cx),
         Place::Steps => steps(shell, row, cx),
-        Place::Logbook => logbook::index(shell, &told.logbook, cx),
         Place::Documents => home_documents::section(shell, cx),
         Place::Points => home_points::section(shell, &row.task, cx),
         Place::Notes => home_documents::private_notes(shell, cx),

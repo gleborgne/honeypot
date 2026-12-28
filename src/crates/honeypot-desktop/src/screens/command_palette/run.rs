@@ -9,14 +9,14 @@ use crate::app::{NavTarget, Route, Shell};
 use crate::screens::launch::LaunchDialog;
 use crate::screens::{
     agents, close_task, decision_queue, decisions, delete_task, lifecycle, machine_filter,
-    new_task, points, task_filter, thread,
+    new_task, points, row_actions, task_filter, thread,
 };
 use honeypot_client::{ControlAction, Decision, TaskPlace};
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layers;
 use honeypot_view::palette_commands::{Command, Line, Page, anywhere, of_task};
 use honeypot_view::quick_open::Target;
-use honeypot_view::row_actions::RowAction;
+use honeypot_view::row_actions::{RowAction, aside_action};
 use honeypot_view::tabs::Tab;
 
 /// The task on screen.
@@ -28,10 +28,15 @@ fn open_task(shell: &Shell) -> Option<TaskId> {
     }
 }
 
-/// The request the human answers first on this task, as its card shows it.
-fn decision_of(shell: &Shell, task: &TaskId) -> Option<Decision> {
+/// The request the human answers first on this task, as its card shows it, and whether the task is
+/// put aside or taken back.
+fn standing_of(shell: &Shell, task: &TaskId) -> (Option<Decision>, Option<RowAction>) {
     let board = task_filter::board_of(shell, None);
-    board.find(task).and_then(|row| row.decision.clone())
+    let row = board.find(task);
+    (
+        row.and_then(|row| row.decision.clone()),
+        row.and_then(aside_action),
+    )
 }
 
 /// The folders where the task works, when they were read for this one.
@@ -48,9 +53,9 @@ pub(super) fn lines(shell: &Shell, cx: &App) -> (Option<(TaskId, Option<RequestI
     let mut lines = Vec::new();
     let task = open_task(shell).and_then(|id| shell.store.board_task(&id));
     let about = task.map(|task| {
-        let decision = decision_of(shell, &task.id);
+        let (decision, aside) = standing_of(shell, &task.id);
         let places = places(shell, &task.id);
-        for command in of_task(task, decision.as_ref(), places) {
+        for command in of_task(task, decision.as_ref(), aside, places) {
             // Its folders are not on this computer.
             let folder = matches!(command, Command::Ide(_) | Command::Terminal(_));
             if folder && !shell.store.is_here(&task.id) {
@@ -181,12 +186,12 @@ fn run_on_task(shell: &mut Shell, command: Command, window: &mut Window, cx: &mu
     let Some((id, request)) = shell.palette.about.clone() else {
         return;
     };
-    let decision = decision_of(shell, &id);
+    let (decision, aside) = standing_of(shell, &id);
     let Some(task) = shell.store.board_task(&id) else {
         return;
     };
     // The task may have moved on since the list was drawn: only what still holds is done.
-    if !of_task(task, decision.as_ref(), places(shell, &id)).contains(&command) {
+    if !of_task(task, decision.as_ref(), aside, places(shell, &id)).contains(&command) {
         return;
     }
     let title = task.title.clone();
@@ -222,6 +227,9 @@ fn run_on_task(shell: &mut Shell, command: Command, window: &mut Window, cx: &mu
             close_task::ask(shell, &project, &id, &title, window, cx);
         }
         Command::Row(RowAction::Reopen) => close_task::reopen(shell, project, id, window, cx),
+        Command::Row(action @ (RowAction::Snooze | RowAction::Unsnooze)) => {
+            row_actions::set_aside(shell, id, action == RowAction::Snooze, window, cx);
+        }
         Command::Row(RowAction::Delete) => delete_task::ask(shell, &id, &title, window, cx),
         Command::AddPoint => points::note_at(shell, Some(id), None, window, cx),
         Command::Ide(path) => {

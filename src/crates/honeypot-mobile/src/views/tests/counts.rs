@@ -53,7 +53,6 @@ async fn the_board_the_list_and_the_phone_count_the_same() {
     let all = list::sections(&board, None, &scene, visit);
     let everything = find(&shown["filters"], "filter", &Value::Null);
     let groups = shown["groups"].as_array().expect("groups");
-    // The tasks finished yesterday have a group only when there are some.
     let count = |kind: &str| -> Vec<String> {
         let group = groups.iter().find(|group| group["kind"] == kind);
         group.map_or_else(Vec::new, |group| ids(&group["rows"]))
@@ -63,8 +62,8 @@ async fn the_board_the_list_and_the_phone_count_the_same() {
         count("moving"),
         count("waiting"),
         count("later"),
-        count("done_today"),
-        [count("done_yesterday"), count("done_earlier")].concat(),
+        count("snoozed"),
+        count("finished"),
         count("closed"),
     ];
     // The tasks to watch are taken out of their group, on the PC and on the phone.
@@ -83,7 +82,6 @@ async fn the_board_the_list_and_the_phone_count_the_same() {
         let lines = (all.iter())
             .filter(|section| match section.part {
                 Part::Of(part) => part == group,
-                Part::Yesterday => group == Group::DoneEarlier,
                 // Taken out of these two.
                 Part::Watch => matches!(group, Group::Moving | Group::Waiting),
             })

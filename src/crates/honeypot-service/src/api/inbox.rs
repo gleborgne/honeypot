@@ -422,9 +422,13 @@ async fn answer_apart(
     body: AnswerBody,
 ) -> ApiResult<Decided> {
     let (core, request) = (Arc::clone(core), request.clone());
-    tokio::task::spawn_blocking(move || answer_in(&core, &execution, &request, body))
-        .await
-        .map_err(ApiError::internal)?
+    tokio::task::spawn_blocking(move || {
+        let decided = answer_in(&core, &execution, &request, body)?;
+        core.wake_task_of(&execution);
+        Ok(decided)
+    })
+    .await
+    .map_err(ApiError::internal)?
 }
 
 fn answer_in(

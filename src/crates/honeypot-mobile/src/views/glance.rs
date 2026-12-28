@@ -37,10 +37,7 @@ pub(super) fn measure_view(row: &Row) -> Option<MeasureView> {
     let measure: Measure = measure(row)?;
     // A full bar says that it is over: not while the work is read again or corrected.
     let full = measure.segments.iter().all(|s| *s == Segment::Done);
-    let over = matches!(
-        row.group,
-        Group::DoneToday | Group::DoneEarlier | Group::Closed
-    );
+    let over = row.is_over();
     let goes_on = (full && !over).then(|| tr(all_done_key(row)));
     let segments = match goes_on {
         Some(_) => &[],
@@ -166,7 +163,6 @@ pub(super) fn list_filters(
 
 fn section_kind(part: Part) -> GroupKind {
     match part {
-        Part::Yesterday => GroupKind::DoneYesterday,
         Part::Watch => GroupKind::Watch,
         Part::Of(group) => group_kind(group),
     }
@@ -178,8 +174,8 @@ pub(super) fn group_kind(group: Group) -> GroupKind {
         Group::Moving => GroupKind::Moving,
         Group::Waiting => GroupKind::Waiting,
         Group::Later => GroupKind::Later,
-        Group::DoneToday => GroupKind::DoneToday,
-        Group::DoneEarlier => GroupKind::DoneEarlier,
+        Group::Snoozed => GroupKind::Snoozed,
+        Group::Finished => GroupKind::Finished,
         Group::Closed => GroupKind::Closed,
     }
 }

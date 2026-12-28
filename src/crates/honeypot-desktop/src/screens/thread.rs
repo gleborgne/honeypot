@@ -67,6 +67,7 @@ mod home_state;
 mod home_status;
 mod logbook;
 mod logbook_edit;
+mod logbook_map;
 mod page_parts;
 mod panes;
 mod points_places;
@@ -82,6 +83,7 @@ mod talk;
 mod task_item;
 mod task_list;
 mod task_rail;
+mod task_ring;
 mod team_cards;
 mod team_compare;
 mod team_offer;
@@ -527,8 +529,8 @@ pub fn default_task(shell: &Shell) -> Option<TaskId> {
         Group::Moving,
         Group::Waiting,
         Group::Later,
-        Group::DoneToday,
-        Group::DoneEarlier,
+        Group::Finished,
+        Group::Snoozed,
         Group::Closed,
     ]
     .into_iter()

@@ -6,7 +6,6 @@ use honeypot_client::DecisionBody;
 use honeypot_core::{KanbanColumn, TaskId, Visit};
 use honeypot_i18n::{tr, trf, trn};
 
-use super::phone::finished_yesterday;
 use super::{
     Board, Filter, Group, Row, Say, Scene, files_text, is_new, kind_word, linked_text, measure,
     needs_watch, sentence,
@@ -60,10 +59,10 @@ pub fn filters(board: &Board, scene: &Scene<'_>, visit: Option<&Visit>) -> Vec<F
     [all].into_iter().chain(others).collect()
 }
 
-/// The tasks in progress and the finished ones. "For later" has its own place, and a closed task
-/// is put away.
+/// The tasks in progress and the finished ones. "For later" has its own place, and a task closed or
+/// put aside is out of the way.
 fn all(board: &Board) -> usize {
-    let aside = [Group::Later, Group::Closed];
+    let aside = [Group::Later, Group::Snoozed, Group::Closed];
     let groups = Group::ALL.into_iter().filter(|g| !aside.contains(g));
     groups.map(|group| board.rows(group).len()).sum()
 }
@@ -93,13 +92,12 @@ pub fn nothing(
     empty.then(|| filter.title(0, visit, scene.now))
 }
 
-/// The groups of the Board; the tasks to watch and the ones finished yesterday have their own.
+/// The groups of the Board; the tasks to watch have their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Part {
     Of(Group),
     /// Taken out of the moving and the waiting ones, see [`needs_watch`].
     Watch,
-    Yesterday,
 }
 
 impl Part {
@@ -107,7 +105,6 @@ impl Part {
         match self {
             Self::Of(group) => tr(group.title_key()),
             Self::Watch => tr("ui.board.group.watch"),
-            Self::Yesterday => tr("ui.board.group.done_yesterday"),
         }
     }
 }
@@ -148,18 +145,16 @@ pub fn sections(
         Some(filter) => filter.only(board.clone(), scene, visit),
         None => board.clone(),
     };
-    let mut sections = of_kept(board, &kept, scene);
+    let mut sections = of_kept(board, &kept);
     // "For later" is not part of what a filter answers.
     sections.retain(|section| filter.is_none() || section.part != Part::Of(Group::Later));
     sections
 }
 
 /// The same, when the screen already worked out what its filter keeps: in the order of `kept`.
-pub fn of_kept(board: &Board, kept: &Board, scene: &Scene<'_>) -> Vec<Section> {
+pub fn of_kept(board: &Board, kept: &Board) -> Vec<Section> {
     let part_of = |row: &Row, group: Group| {
-        if finished_yesterday(row, scene).is_some() {
-            Part::Yesterday
-        } else if needs_watch(row) {
+        if needs_watch(row) {
             Part::Watch
         } else {
             Part::Of(group)
@@ -187,10 +182,7 @@ pub fn of_kept(board: &Board, kept: &Board, scene: &Scene<'_>) -> Vec<Section> {
     Group::ALL
         .into_iter()
         .flat_map(|group| {
-            let before = match group {
-                Group::Moving => watch(),
-                _ => section(group, Part::Yesterday),
-            };
+            let before = (group == Group::Moving).then(watch).flatten();
             before.into_iter().chain(section(group, Part::Of(group)))
         })
         .collect()
@@ -216,10 +208,7 @@ pub struct Line {
 }
 
 pub fn line(row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> Line {
-    let finished = matches!(
-        row.group,
-        Group::DoneToday | Group::DoneEarlier | Group::Closed
-    );
+    let finished = row.is_over();
     let measured = if finished {
         files_text(row.task.glance.files.as_ref())
     } else {
@@ -230,18 +219,13 @@ pub fn line(row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> Line {
     let allows =
         decision.is_some_and(|asked| matches!(asked.body, DecisionBody::Permission { .. }));
     let others = row.others_to_decide();
-    let yesterday = finished_yesterday(row, scene).is_some();
     Line {
         say: sentence(row, scene),
         is_new: is_new(row, scene, visit),
         kind: kind_word(row),
         project: Some(linked_text(&row.task)).filter(|project| !project.is_empty()),
         measure: measured.filter(|_| row.task.column != KanbanColumn::Cancelled),
-        when: if yesterday {
-            tr("ui.list.yesterday")
-        } else {
-            row.when.clone()
-        },
+        when: row.when.clone(),
         allows,
         others: (allows && others > 0).then(|| trn("ui.board.more", others)),
     }

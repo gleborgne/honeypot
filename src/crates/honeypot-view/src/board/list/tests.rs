@@ -34,7 +34,6 @@ fn the_counts_of_the_list_are_those_of_the_board() {
             let mut listed: Vec<TaskId> = (sections.iter())
                 .filter(|s| match s.part {
                     Part::Of(part) => part == group,
-                    Part::Yesterday => group == Group::DoneEarlier,
                     Part::Watch => matches!(group, Group::Moving | Group::Waiting),
                 })
                 .flat_map(|s| &s.rows)
@@ -132,7 +131,7 @@ fn only_a_permission_is_answered_on_the_line() {
         for row in &board.moving {
             assert!(!line(row, scene, visit).allows);
         }
-        let finished = board.done_today.iter().chain(&board.done_earlier);
+        let finished = board.finished.iter();
         for row in finished {
             let said = line(row, scene, visit).measure;
             assert!(said.is_none_or(|said| said.contains("fichier")));

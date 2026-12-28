@@ -243,3 +243,33 @@ fn closing_withdraws_the_scheduled_launch() {
     events.push(TaskEvent::TaskReopened);
     assert!(!replay(events).record.unwrap().is_closed());
 }
+
+#[test]
+fn a_task_put_aside_wakes_up_when_the_human_acts_on_it() {
+    let snoozed = |more: Vec<TaskEvent>| {
+        let events = [vec![created(), TaskEvent::TaskSnoozed], more].concat();
+        replay(events).record.unwrap().snoozed_at.is_some()
+    };
+    let run = |origin| TaskEvent::ExecutionCreated {
+        execution: "run".into(),
+        project: "api".into(),
+        orchestration: "dev".into(),
+        origin,
+    };
+    let message = |by| TaskEvent::MessagePosted {
+        id: "m1".into(),
+        by,
+        text: "Go on".into(),
+        to_sort: false,
+    };
+    assert!(snoozed(vec![]));
+    assert!(snoozed(vec![message(Actor::Concierge)]));
+    for act in [
+        TaskEvent::TaskUnsnoozed,
+        TaskEvent::TaskClosed,
+        run(None),
+        message(Actor::Human),
+    ] {
+        assert!(!snoozed(vec![act.clone()]), "{act:?}");
+    }
+}

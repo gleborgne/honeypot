@@ -6,8 +6,8 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::task_ring::ring;
 use crate::app::Shell;
-use crate::screens::board::measure as measure_look;
 use crate::screens::task_tip::with_task_tip;
 use crate::screens::{cut_notice, decisions, machine_notice, row_actions};
 use honeypot_client::{Decision, DecisionBody};
@@ -27,8 +27,6 @@ const LINE: f32 = 32.;
 const DOT: f32 = 8.;
 /// Between the border and the text.
 const SIDE: f32 = 12.;
-/// Of the line of the count, what its words may take: the bar keeps the rest.
-const COUNT_MOST: f32 = 0.62;
 
 pub(super) fn task_item(
     shell: &Shell,
@@ -39,11 +37,11 @@ pub(super) fn task_item(
 ) -> Stateful<Div> {
     let item = match row.group {
         Group::YourTurn | Group::Moving | Group::Later => card(shell, row, scene, selected, cx),
-        // The open one says where it stands, whatever its group.
+        // Put away: open or not, it asks for no attention.
+        Group::Closed | Group::Snoozed => line(shell, row, selected, cx),
+        // The open one says where it stands.
         _ if selected => card(shell, row, scene, selected, cx),
-        Group::Waiting | Group::DoneToday | Group::DoneEarlier | Group::Closed => {
-            line(shell, row, cx)
-        }
+        Group::Waiting | Group::Finished => line(shell, row, false, cx),
     };
     with_task_tip(item, row, shell, cx)
 }
@@ -86,10 +84,9 @@ fn card(
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let yours = row.group == Group::YourTurn;
-    let over = matches!(
-        row.group,
-        Group::DoneToday | Group::DoneEarlier | Group::Closed
-    );
+    let over = row.group == Group::Finished;
+    // A draft has no step yet, a finished task has them all.
+    let ringed = !over && row.group != Group::Later;
     let stale = is_stale(shell, row);
     // This computer does not answer: the last state stays, paler.
     let cut = shell.store.cut_for(&row.task.id).is_some();
@@ -120,7 +117,7 @@ fn card(
         .flex()
         .items_center()
         .gap_2()
-        .child(card_sign(row, scene, stale, cut))
+        .children(card_sign(row, scene, stale, cut, ringed))
         .child(
             div()
                 .flex_1()
@@ -138,11 +135,13 @@ fn card(
                 .rounded(theme::radius_small())
                 .group_hover(group.clone(), |s| s.bg(c(theme::SURFACE))),
         );
-    let item = base(row, cx)
-        .group(group)
+    let circles = row.group == Group::Moving && scene.goes_in_circles(&row.task);
+    let words = div()
+        .flex()
         .flex_col()
+        .flex_1()
+        .min_w_0()
         .gap(px(6.))
-        .py(px(10.))
         .child(title)
         .child(
             div()
@@ -156,8 +155,9 @@ fn card(
         // What waits for the human stays short: its page counts.
         .children(
             (!yours && !over)
-                .then(|| count(row, stale || cut))
-                .flatten(),
+                .then(|| measure(row))
+                .flatten()
+                .map(|measure| meta_text(measure.short.into()).truncate()),
         )
         .children(to_decide)
         .children(
@@ -170,6 +170,12 @@ fn card(
             machine_notice::dated_badge(&shell.store, &row.task.id)
                 .map(|badge| div().flex().child(badge)),
         );
+    let item = base(row, cx)
+        .group(group)
+        .gap(px(10.))
+        .py(px(10.))
+        .children(ringed.then(|| ring(row, circles, stale || cut, "card")))
+        .child(words);
     match (selected, row.group) {
         (true, Group::YourTurn) => item
             .bg(c(theme::SURFACE))
@@ -187,13 +193,15 @@ fn card(
     }
 }
 
-/// A dot, or an icon when the state is worth a shape.
-fn card_sign(row: &Row, scene: &Scene<'_>, stale: bool, cut: bool) -> Div {
+/// A dot, or an icon when the state is worth a shape. The ring has the colour of the dot, and
+/// takes its place.
+fn card_sign(row: &Row, scene: &Scene<'_>, stale: bool, cut: bool, ringed: bool) -> Option<Div> {
     let place = div().flex().flex_none().items_center();
     if stale {
-        return place.child(silent_sign());
+        return Some(place.child(silent_sign()));
     }
-    match card_mark(row, scene) {
+    Some(match card_mark(row, scene) {
+        CardMark::Dot(_) if ringed => return None,
         CardMark::Dot(color) => place.child(
             div()
                 .size(px(DOT))
@@ -202,24 +210,7 @@ fn card_sign(row: &Row, scene: &Scene<'_>, stale: bool, cut: bool) -> Div {
                 .when(cut, |dot| dot.opacity(FADED)),
         ),
         CardMark::Icon(name, color) => place.child(icon_colored(name, ICON, color)),
-    }
-}
-
-/// The bar, then "3 of 6 done".
-fn count(row: &Row, faded: bool) -> Option<Div> {
-    let measure = measure(row)?;
-    let words = meta_text(measure.short.clone().into())
-        .flex_none()
-        .max_w(relative(COUNT_MOST))
-        .truncate();
-    Some(
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(measure_look::bar(&measure, faded))
-            .child(words),
-    )
+    })
 }
 
 /// "1 to decide": asked by an agent that goes on.
@@ -309,8 +300,8 @@ fn permission_actions(row: &Row, cut: bool, cx: &mut Context<Shell>) -> Option<D
 // ---------------------------------------------------------------- one line
 
 /// One line: the action icons take the place of the time while the pointer is on it. The card
-/// beside it says what the line leaves out.
-fn line(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+/// beside it says what the line leaves out. `selected`: only a quiet background says so.
+fn line(shell: &Shell, row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let waiting = row.group == Group::Waiting;
     let group = SharedString::from(format!("task-line-{}", row.task.id));
     let end: SharedString = if waiting {
@@ -334,11 +325,12 @@ fn line(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         .my(px(-2.))
         .border_color(gpui_kit::transparent_black())
         .text_size(theme::text_secondary())
-        .text_color(c(if waiting {
+        .text_color(c(if waiting || selected {
             theme::TEXT
         } else {
             theme::TEXT_SUBTLE
         }))
+        .when(selected, |line| line.bg(c(theme::SURFACE_MUTED)))
         .hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT)))
         .child(div().flex().flex_none().child(sign))
         .child(

@@ -69,6 +69,9 @@ pub struct BoardTask {
     pub scheduled: Option<Scheduled>,
     #[serde(default)]
     pub closed_at: Option<Timestamp>,
+    /// When the human put it aside (older services: nothing).
+    #[serde(default)]
+    pub snoozed_at: Option<Timestamp>,
     #[serde(default)]
     pub documents: DocumentsBrief,
     #[serde(default)]

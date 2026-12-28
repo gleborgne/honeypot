@@ -140,12 +140,7 @@ fn content(
     let left = column()
         .children(words)
         .children(parts(&[Place::Steps, Place::Points]));
-    let right = column().children(parts(&[
-        Place::Logbook,
-        Place::Documents,
-        Place::Notes,
-        Place::AgentNotes,
-    ]));
+    let right = column().children(parts(&[Place::Documents, Place::Notes, Place::AgentNotes]));
     let request = home_request::request(shell, row, window, cx);
     let padded = |content: Div| div().flex_none().w_full().px(px(PAGE_SIDE)).child(content);
     [

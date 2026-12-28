@@ -95,7 +95,7 @@ function Line({ row, kind, board, fresh, guard }: { row: TaskRow; kind: GroupKin
 }
 
 /** Put away under their title: they answer no question by themselves. */
-const FOLDED: GroupKind[] = ['later', 'done_earlier', 'closed'];
+const FOLDED: GroupKind[] = ['later', 'snoozed', 'closed'];
 
 export function CompactList({ board, on, match, searching, fresh }: {
   board: BoardView;

@@ -11,7 +11,7 @@ use crate::viewmodel;
 /// yesterday at 19:02" for one that is over.
 pub fn moment(row: &Row, scene: &Scene<'_>) -> Option<String> {
     let task = &row.task;
-    if matches!(row.group, Group::DoneToday | Group::DoneEarlier) {
+    if row.is_over() && row.group != Group::Closed {
         if task.column == KanbanColumn::Cancelled {
             return None;
         }

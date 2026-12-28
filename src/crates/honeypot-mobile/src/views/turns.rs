@@ -38,7 +38,7 @@ pub(super) fn of(pc: &Pc<'_>, board: &Board, scene: &Scene<'_>) -> Turns {
         }
     }
     let aside = (Group::ALL.into_iter())
-        .filter(|group| *group != Group::YourTurn && *group != Group::Closed)
+        .filter(|group| !matches!(group, Group::YourTurn | Group::Snoozed | Group::Closed))
         .flat_map(|group| board.rows(group));
     for row in aside {
         for decision in inbox.iter().filter(|asked| asked.task == row.task.id) {

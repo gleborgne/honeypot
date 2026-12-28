@@ -1,5 +1,5 @@
-//! The logbook of the task: a card for each batch of work between the messages, and their index in
-//! the column. The latest card is open, the others take one line.
+//! The logbook of the task: a card for each batch of work between the messages. Their marks beside
+//! the conversation are in `logbook_map`. The latest card is open, the others take one line.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -7,7 +7,6 @@ use honeypot_core::batch::BatchId;
 
 use super::drawers::Drawer;
 use super::home_state::{self, Key};
-use super::side_rows::{self, Said};
 use super::{logbook_edit, open_tab, reload};
 use crate::app::Shell;
 use crate::prefs;
@@ -18,7 +17,7 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{
-    BatchCard, BatchFact, CardRow, CurrentBatch, Folded, LogbookView, Opens, Part, RowLine, file_in,
+    BatchCard, BatchFact, CurrentBatch, Folded, LogbookView, Opens, Part, RowLine, file_in,
 };
 
 /// The width of the names at the left of a card.
@@ -408,8 +407,7 @@ fn text(
         );
         labelled(row.label.clone(), row.part == Part::Decide, lines)
     });
-    let quoted = card.rows.iter().any(|row: &CardRow| row.part == Part::Said);
-    let why = (latest && quoted)
+    let why = latest
         .then(|| no_text(shell, book, cx))
         .flatten()
         .map(|why| labelled("", false, why));
@@ -490,7 +488,7 @@ fn confirm(shell: &Shell, card: &BatchCard, cx: &mut Context<Shell>) -> Option<D
 }
 
 /// Why the concierge writes nothing now; when it is off, the button that turns it on.
-fn no_text(shell: &Shell, book: &LogbookView, cx: &mut Context<Shell>) -> Option<Div> {
+pub(super) fn no_text(shell: &Shell, book: &LogbookView, cx: &mut Context<Shell>) -> Option<Div> {
     if let Some(why) = &book.unavailable {
         return Some(muted(why.clone()));
     }
@@ -575,82 +573,10 @@ pub(super) fn whole_talk(cx: &mut Context<Shell>) -> Div {
     )
 }
 
-fn only(shell: &mut Shell, cx: &mut Context<Shell>) {
+pub(super) fn only(shell: &mut Shell, cx: &mut Context<Shell>) {
     let home = shell.thread.home_mut();
     home.only = !home.only;
     super::show_talk(shell, cx);
     shell.thread.page(&Tab::Home).scroll.scroll_to_bottom();
     cx.notify();
-}
-
-/// The index in the column, latest first. Nothing before the first batch ends.
-pub(super) fn index(shell: &Shell, book: &LogbookView, cx: &mut Context<Shell>) -> Option<Div> {
-    if book.index.is_empty() {
-        return None;
-    }
-    let alone = shell.thread.home().only;
-    let filter = (!book.cards.is_empty()).then(|| {
-        let label = if alone {
-            "ui.logbook.all"
-        } else {
-            "ui.logbook.only"
-        };
-        icon_button(
-            "logbook-only",
-            AppIcon::OnlyLogbook,
-            tr(label),
-            IconBtnKind::Ghost,
-        )
-        .when(alone, |s| {
-            s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT))
-        })
-        .aria_selected(alone)
-        .on_click(cx.listener(|this, _, _, cx| only(this, cx)))
-        .into_any_element()
-    });
-    let quoted = book
-        .cards
-        .last()
-        .is_some_and(|card| card.rows.iter().any(|row| row.part == Part::Said));
-    let turns = book.current.as_ref().is_some_and(|now| now.turns);
-    let folds = &shell.thread.home().folds;
-    let lines: Vec<_> = (book.index.iter().enumerate().rev())
-        .map(|(n, line)| {
-            let sign = match &line.batch {
-                Some(_) => icon_colored(AppIcon::Check, ICON, theme::SUCCESS).into_any_element(),
-                None if turns => div()
-                    .text_color(c(theme::RUNNING))
-                    .child(spinner("index-now"))
-                    .into_any_element(),
-                None => icon_colored(AppIcon::Doing, ICON, theme::TEXT_SUBTLE).into_any_element(),
-            };
-            let card = book
-                .cards
-                .iter()
-                .find(|c| Some(&c.batch) == line.batch.as_ref());
-            let open = card.is_some_and(|c| folds.get(&c.batch).copied().unwrap_or(c.open));
-            let batch = line.batch.clone();
-            let said = Said {
-                title: line.text.clone().into(),
-                when: line.took.clone().unwrap_or_default().into(),
-                ..Said::default()
-            };
-            side_rows::opening(
-                SharedString::from(format!("index-{n}")),
-                sign,
-                said,
-                cx,
-                move |shell, _, cx| reveal(shell, batch.as_ref(), cx),
-            )
-            .when(open, |s| s.bg(c(theme::SURFACE_MUTED)))
-        })
-        .collect();
-    let heading = side_rows::heading(tr("ui.logbook.name"), "", filter.into_iter().collect());
-    Some(
-        side_rows::section(heading)
-            .children(lines)
-            .children(book.more.clone().map(muted))
-            // Said in the card when it only has the words of the agent.
-            .children((!quoted).then(|| no_text(shell, book, cx)).flatten()),
-    )
 }

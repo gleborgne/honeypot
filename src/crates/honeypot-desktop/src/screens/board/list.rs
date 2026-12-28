@@ -16,7 +16,6 @@ use super::preview::previewed;
 use super::{Drawn, actions, asked, is_open, measure, meta, notice};
 use crate::app::{Route, Shell};
 use crate::focus::overlay_open;
-use crate::prefs;
 use crate::screens::{cut_notice, decision_queue, group_actions, machine_notice, task_filter};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -63,8 +62,8 @@ fn columns(drawn: &Drawn) -> Columns {
 }
 
 /// What the list shows, worked out before it is drawn: the arrows go through the same lines.
-pub(super) fn sections(shell: &Shell, all: &Board, kept: &Board) -> Vec<Section> {
-    let mut sections = list::of_kept(all, kept, &shell.store.scene());
+pub(super) fn sections(all: &Board, kept: &Board) -> Vec<Section> {
+    let mut sections = list::of_kept(all, kept);
     // "For later" is the drawer under the page.
     sections.retain(|section| section.part != Part::Of(Group::Later));
     sections
@@ -74,14 +73,6 @@ fn shows(shell: &Shell, kept: &Board, part: Part) -> bool {
     match part {
         Part::Of(group) => is_open(shell, kept, group),
         Part::Watch => !shell.board.watch_folded,
-        Part::Yesterday => {
-            let filtered = shell.board.filter.is_some() || shell.filter.is_on();
-            if filtered {
-                !shell.board.yesterday_folded
-            } else {
-                prefs::yesterday_open()
-            }
-        }
     }
 }
 
@@ -89,10 +80,6 @@ fn set_shown(shell: &mut Shell, part: Part, open: bool) {
     match part {
         Part::Of(group) => super::set_open(shell, group, open),
         Part::Watch => shell.board.watch_folded = !open,
-        Part::Yesterday if shell.board.filter.is_some() || shell.filter.is_on() => {
-            shell.board.yesterday_folded = !open;
-        }
-        Part::Yesterday => prefs::set_yesterday_open(open),
     }
 }
 
@@ -154,7 +141,7 @@ pub(in crate::screens) fn step(
     let from = state.on_card.clone().filter(|_| held);
     let all = task_filter::filtered(shell);
     let kept = super::narrowed(shell, all.clone());
-    let shown = listed(shell, &sections(shell, &all, &kept), &kept);
+    let shown = listed(shell, &sections(&all, &kept), &kept);
     if let Some(task) = list::step(&shown, from.as_ref(), up) {
         choose(shell, task, window, cx);
     }
@@ -401,7 +388,7 @@ fn heading(drawn: &Drawn, section: &Section, open: bool, cx: &mut Context<Shell>
     let yours = part == Part::Of(Group::YourTurn);
     let more = match part {
         Part::Of(group) => group_actions::more(drawn.shell, group, &section.rows, cx),
-        Part::Watch | Part::Yesterday => None,
+        Part::Watch => None,
     };
     let count = if yours && !open {
         number(section.rows.len(), true).into_any_element()
@@ -631,10 +618,7 @@ fn progress(
         return place.child(kind.truncate());
     }
     // A finished task says what came out of it.
-    let finished = matches!(
-        row.group,
-        Group::DoneToday | Group::DoneEarlier | Group::Closed
-    );
+    let finished = row.is_over();
     let measure = board::measure(row).filter(|_| columns.open.is_some() && !finished);
     place
         .children(measure.map(|measure| measure::small_bar(&measure, cut).w(px(BAR)).flex_none()))
