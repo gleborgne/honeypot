@@ -321,7 +321,14 @@ pub(super) fn decision_view(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
-        return decisions::decision_card(shell, decision, window, cx).into_any_element();
+        // Its card has no place for the alerts: they keep their own, under it.
+        return div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(decisions::decision_card(shell, decision, window, cx))
+            .children((!alerts.is_empty()).then(|| decisions::alerts_card(alerts, cx)))
+            .into_any_element();
     }
     let kind = viewmodel::decision_kind(decision);
     let (lines, actions) = decisions::alert_lines(

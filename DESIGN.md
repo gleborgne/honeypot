@@ -179,7 +179,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 
 ## Board
 
-- One list of all tasks. The title says it in words: "4 tasks in progress, 2 wait for you".
+- One list of all tasks. The title says first what waits: "7 tasks wait for you", then small, "of 14 in progress".
 - **"7 points to review"** is a filter above the groups, there only when a point waits. It turns the Board into
   the points themselves, by task, with "It is good" and "Do again" on each. At the last one the Board comes back and
   the notice says "Everything is reviewed".
@@ -202,8 +202,11 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 - The search field and the project filter are right beside the title, not at the other end of the
   window. When work goes on and nothing waits for the user, a green check says so after them, unless
   a filter hides tasks.
+- **The first task that waits is one large card on `honey`**, as high as the cards beside it: what it asks for and since
+  when, its title in Funnel Display, the request, the last words of the agent, the tests, the points and the files, then its
+  answers. It is the only strong yellow block of the page (`board/first.rs`).
 - **Your turn** comes first, as cards that take the answer on the spot: title (two lines at most), the request (two lines), at most two answers (and an "open" icon), project,
-  progress, agent and worktree counts. Cards have an `accent` border. Failed, interrupted and
+  progress, agent and worktree counts. After the first one, cards are white, with a `honey` square that holds the icon of the request. Failed, interrupted and
   to-review tasks are here too.
 - Then **Moving without you**, as quieter cards: title, since when, one sentence, the measure, the
   chips. All have the same form, whatever their number.
@@ -288,8 +291,11 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 
 - One tree: groups, groups inside groups, projects as leaves, tasks under the projects. A thin
   vertical line per level. Groups before projects, both by name; "Tasks without a project" at the end.
-- Four columns of counts, those of the Board: your turn, moving, waiting, later. A project that
-  waits for you has its count on amber, and says in one sentence what for. A zero is left blank.
+- The title says first what waits: "7 tasks wait for you", then small, "in 3 projects out of 5".
+- Four columns of counts, those of the Board: your turn (a `honey` pill), moving (a pale blue pill), waiting, later. The
+  pills stay when the line is open. A zero is left blank. A folded project that waits for you has a second line: the title
+  of its first task, in the order of the Board, and what it asks.
+- Groups have a soft background and their name in Funnel Display; projects are in Sans semibold.
 - Groups start open, projects folded, the finished tasks folded under "3 finished". The folds are
   remembered. "In progress only" hides the projects where nothing is left to do.
 - A task is one line: status (written once, on the first of its kind), title, sentence, progress,
@@ -432,6 +438,8 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
     answer is the one its author recommends. A question asked in a document and in the conversation
     is one card, and its answer goes to both; "in Plan, version 3" opens the document. Writing to its
     author in the conversation answers it too: the card leaves. Once answered on the card, it says your answer and **Change**, until the agent has read it.
+  - **One card for one problem**: the alerts of a stuck task are lines of its first request, with a quiet link "Dismiss
+    this alert". Without a request they have a card of their own, in the same style.
   - **An agent that goes in circles**: a white card with a title in `danger`, one sentence with the count, then
     each try with its time, what failed and what had changed. Three icons: open the agent, write to it
     (the keyboard goes to its message box), hide. A hidden alert leaves one line with **Undo** for 6
@@ -455,7 +463,9 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   After 5 minutes of work without news from it, say so, in grey: "No news of its progress for 25 min
   (18 actions)". The point or item it handles shows the same two lines: its action and its silence.
 - **Agent**: its work opens in a tab, next to the conversation or beside another agent.
-  - Head: its state, its steps ("Step 3 of 5, …", a click lists them all), the pictures only, the
+  - The head, its open tab and its card in the list share one colour: `honey` when it waits for you ("Waiting for your
+    answer for 6 min"), `going` when it works, plain when it is over.
+  - Head: its state, its steps (small squares, "Step 3 of 5, …", a click lists them all), the pictures only, the
     search (Ctrl+F; Enter goes to the match before, Shift+Enter to the next one, Escape closes),
     the reading width.
   - **Reading width**: the conversation is a centred column: narrow (660), normal (796, the
@@ -494,8 +504,10 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   - Head: the title, the version (a menu of the others), who wrote it and when, then compare, write
     and "more" (my notes, the agent's conversation). Open, a menu has the keyboard: arrows, Enter,
     and Escape gives it back to its button.
-  - Top box: the essential, what changed since the last reading, what is left to decide. One dark
-    button at most, on the first open question; an answer can be changed until the agent reads it.
+  - First, what is left to decide: a card on `honey` with the open question, "To decide, 1 left out of 2". One dark button at
+    most, the choice its author recommends. An answered question folds to one line, with **Change** until the agent reads it.
+  - Then the essential, and what changed since the last reading.
+  - Points to review have a pale yellow pill, and so has their filter.
   - Then the points to handle, then the text, with its outline at the side when there is room.
   - Passage: select text with the mouse, or walk the paragraphs, points and table rows with the
     arrows and Enter. Four gestures: ask, add to my review, follow as a point, note for me. What
@@ -637,12 +649,14 @@ the wheel moves the page.
 The review of the code of a run. It goes through the requests of the user, not through the files. Plan
 reviews, the other decisions, and a service too old to give the guide keep the screen of "Review", below.
 
-- **The left column** (a third of the window, 380 to 520 px), in this order: the summary of the batch (its text, who
-  wrote it, files, tests, the opinion of the reviewer with a link to read it whole), **Your requests** with "2 of 4
-  looked at", then **The rest of the code** by kind of file. The bottom never scrolls: one line that says what is left,
+- **The head of the left column** is on `honey` and never scrolls: back, the title of the task, "1 of 4 looked at" with a bar.
+  Requests that did not change, or that wait for an agent, are not counted there.
+- **The left column** (a third of the window, 380 to 560 px), in this order: the summary of the batch (its text, who
+  wrote it, files, tests, the opinion of the reviewer with a link to read it whole), **Your requests** with "3 to
+  check", then **The rest of the code** by kind of file. The bottom never scrolls: one line that says what is left,
   then the decisions.
-- **A request** is one row: state icon, number, words, state in `text-muted`. The open one has a black bar at
-  its left, its last round (what was asked, what the agent answered, the proof), and its two answers, "It is good"
+- **A request** is one row: state icon, number, words, state. "To check" is a pale yellow pill. The open one is on pale yellow with a
+  `honey` bar at its left, its last round (what was asked, what the agent answered, the proof), and its two answers, "It is good"
   and "Do again". Do again opens the note of the points under the row. A second review shows only what was sent
   back last time, and what the agent did since.
 - **The code at the right** is the code of the open request: "Point 14, 2 files changed during this point".
@@ -669,7 +683,7 @@ reviews, the other decisions, and a service too old to give the guide keep the s
 
 ## Review
 
-- Left: the title, the verdict of the agent reviewer, the report, the user's comments, the message
+- Left: the title on `honey`, the verdict of the agent reviewer, the report, the user's comments, the message
   and the decisions, pinned at the bottom. Right: the files, then the changes.
 - **Go back**: a square button before the title returns to the screen the user came from, the task
   when there is none.

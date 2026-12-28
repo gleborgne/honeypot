@@ -69,7 +69,7 @@ pub(super) fn row(
         .child(
             div()
                 .flex()
-                .items_baseline()
+                .items_center()
                 .min_w_0()
                 .mr_1()
                 .gap_3()
