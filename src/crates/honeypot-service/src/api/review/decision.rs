@@ -10,9 +10,12 @@ use honeypot_core::{
     RequestId, TaskEvent, TaskId,
 };
 use honeypot_engine::EngineError;
+use honeypot_engine::messages;
+use honeypot_harness::UserMessage;
 use serde::Serialize;
 
-use super::{Words, guide, issued};
+use super::words::Draft;
+use super::{Words, delivery, guide, issued};
 use crate::api::inbox::is_final_review;
 use crate::api::points::{
     announce, closed, corrections, follow_up, settle, stale, state_of, stopped,
@@ -36,6 +39,10 @@ pub struct Decided {
     /// The task that took them.
     #[serde(skip_serializing_if = "Option::is_none")]
     follow_up: Option<TaskId>,
+    #[serde(skip)]
+    pub(in crate::api) message: Option<(UserMessage, Draft)>,
+    #[serde(skip)]
+    pub(in crate::api) message_failed: bool,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // The signature serde asks for.
@@ -71,7 +78,7 @@ pub(in crate::api) fn answer(
     run: &ExecutionId,
     request: &RequestId,
     answer: HumanAnswer,
-    words: Words,
+    mut words: Words,
     device: Option<DeviceRef>,
 ) -> ApiResult<Decided> {
     let task = core
@@ -92,6 +99,15 @@ pub(in crate::api) fn answer(
     let _gate = runtime.gate.blocking_lock();
     settle(core, &task)?;
     let draft = words.draft(core, &task)?;
+    let answer = match answer {
+        HumanAnswer::Reject { feedback } if words.has_images() => {
+            let message = words.take_message(Some(&feedback), core);
+            messages::validate(&message, true)?;
+            let feedback = delivery::feedback(core, run, message)?;
+            HumanAnswer::Reject { feedback }
+        }
+        answer => answer,
+    };
     let words = words.into_review(judged(core, review)?, None);
     core.engine
         .answer_gate_from(run, request, answer, words, device)?;
@@ -163,7 +179,7 @@ pub(in crate::api) fn approve(
     review: Review<'_>,
     accepted: Vec<u64>,
     comment: Option<String>,
-    words: Words,
+    mut words: Words,
     device: Option<DeviceRef>,
 ) -> ApiResult<Decided> {
     let Review { task, run, request } = review;
@@ -183,13 +199,42 @@ pub(in crate::api) fn approve(
         None => return Err(still_open(left)),
     };
     if choice == Some(OpenChoice::SendBack) {
+        let message = words.take_corrections(comment);
+        if !message.images.is_empty() {
+            messages::validate(&message, true)?;
+        }
+        words.set_message(delivery::feedback(core, run, message)?);
         corrections::send_back(core, review, left, words, device)?;
         return Ok(Decided {
             open: choice,
             ..Decided::default()
         });
     }
-    let draft = words.draft(core, task)?;
+    let mut draft = Some(words.draft(core, task)?);
+    let message = words.take_message(comment.as_deref(), core);
+    let last = state
+        .pending
+        .get(request)
+        .is_some_and(|p| is_final_review(&state, p));
+    let mut decided = Decided::default();
+    let mut comment = comment;
+    if !message.text.trim().is_empty() || !message.images.is_empty() {
+        if last {
+            // The answer is recorded first. The caller either continues the agent or closes.
+            decided.message = draft.take().map(|draft| (message, draft));
+        } else {
+            match messages::validate(&message, true)
+                .map_err(ApiError::from)
+                .and_then(|()| delivery::feedback(core, run, message))
+            {
+                Ok(text) => comment = Some(text),
+                Err(error) => {
+                    tracing::warn!(execution = %run, error = %error.message, "approval feedback was not prepared");
+                    decided.message_failed = true;
+                }
+            }
+        }
+    }
     let open = choice.map(|choice| OpenPoints {
         choice,
         points: left.clone(),
@@ -199,8 +244,12 @@ pub(in crate::api) fn approve(
     if left.is_empty() && accepted.is_empty() {
         core.engine
             .answer_gate_from(run, request, answer, words, device)?;
-        draft.sent(core, task);
-        return Ok(Decided::default());
+        if !decided.message_failed
+            && let Some(draft) = draft
+        {
+            draft.sent(core, task);
+        }
+        return Ok(decided);
     }
     let to = PointsTo::Approval {
         execution: run.clone(),
@@ -216,7 +265,11 @@ pub(in crate::api) fn approve(
         closed(core, task, &intent, None);
         return Err(e.into());
     }
-    draft.sent(core, task);
+    if !decided.message_failed
+        && let Some(draft) = draft
+    {
+        draft.sent(core, task);
+    }
     let follow_up = match apply(core, task, run, choice, &left, &accepted) {
         Ok(follow_up) => {
             closed(core, task, &intent, None);
@@ -232,6 +285,7 @@ pub(in crate::api) fn approve(
         accepted: u32::try_from(accepted.len()).unwrap_or(u32::MAX),
         open: choice,
         follow_up,
+        ..decided
     })
 }
 

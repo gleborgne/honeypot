@@ -173,7 +173,7 @@ writes! {
         reply: &QuestionReply
     ) -> DocumentDetail;
     fn answer_team(task: &TaskId, answer: &TeamAnswer) -> ExecutionId;
-    fn answer_from(device: &DeviceRef, request: &RequestId, answer: AnswerRequest) -> ();
+    fn answer_from(device: &DeviceRef, request: &RequestId, answer: AnswerRequest, images: Vec<honeypot_client::ImageAttachment>) -> ();
     fn approve_review_from(
         device: &DeviceRef, request: &RequestId, decision: &ReviewDecision
     ) -> Decided;
@@ -380,7 +380,8 @@ mod tests {
         let refused = [
             pc.add_task(new_task()).err(),
             pc.answer_chat_from(&pc.device, &chat, &request, true).err(),
-            pc.answer_from(&pc.device, &request, allow()).err(),
+            pc.answer_from(&pc.device, &request, allow(), Vec::new())
+                .err(),
             pc.approve_review_from(&pc.device, &request, &ReviewDecision::default())
                 .err(),
             pc.ask_corrections_from(

@@ -175,7 +175,13 @@ pub(super) fn card(pc: &Pc<'_>, decision: &Decision, row: Option<&Row>) -> Optio
         task: decision.task.to_string(),
         task_title: decision.task_title.clone(),
         project,
-        sentence: without_folders(&of_team.unwrap_or_else(|| decision_text(decision))),
+        sentence: without_folders(&of_team.unwrap_or_else(|| {
+            if matches!(decision.body, DecisionBody::DiffReview { .. }) {
+                tr("mobile_gateway.review_ready")
+            } else {
+                decision_text(decision)
+            }
+        })),
         quick: asked.as_ref().is_some_and(|asked| asked.quick),
         command: asked.map(|asked| asked.command),
         since: since(decision.minutes_ago, pc.now),

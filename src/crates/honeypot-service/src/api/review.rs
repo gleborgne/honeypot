@@ -32,6 +32,7 @@ use crate::core::{Core, ExecRef};
 use crate::error::{ApiError, ApiResult};
 
 pub mod decision;
+pub(super) mod delivery;
 pub mod guide;
 pub(in crate::api) mod issued;
 mod request_diff;

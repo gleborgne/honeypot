@@ -99,6 +99,32 @@ describe('a permission', () => {
 describe('a review', () => {
   const blocked: RequestView = { ...sample.review, review: { ...sample.review.review!, blocking: 'The menu does not close.' } };
 
+  it.each([
+    ['Approve', 'approve', 'paste'],
+    ['Ask for changes', 'request_changes', 'picker'],
+  ])('sends the picture and message with %s', async (label, kind, source) => {
+    const { sent } = open({
+      ...sample.review,
+      choices: sample.review.choices.map((choice) => ({ ...choice, confirm: null })),
+    });
+    const input = await screen.findByLabelText('Add a picture');
+    const picture = new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' });
+    if (source === 'paste') {
+      fireEvent.paste(field(), { clipboardData: { files: [picture] } });
+    } else {
+      fireEvent.change(input, { target: { files: [picture] } });
+    }
+    await screen.findByRole('button', { name: 'Remove shot.png' });
+    fireEvent.change(field(), { target: { value: 'See the screenshot.' } });
+    fireEvent.click(button(label));
+    await screen.findByText(kind === 'approve' ? 'Approved.' : 'Changes requested.');
+    expect(answers(sent)[0]?.body).toMatchObject({
+      kind,
+      text: 'See the screenshot.',
+      images: [{ name: 'shot.png', media_type: 'image/png', data: 'iVBORw==' }],
+    });
+  });
+
   it('says what follows above the buttons', async () => {
     open(sample.review);
     const next = await screen.findByText('Then the branch is merged.');

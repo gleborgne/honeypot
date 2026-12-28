@@ -138,11 +138,26 @@ async fn a_phone_does_the_whole_journey() {
     let done = phone
         .post(
             &answer,
-            json!({ "kind": "approve", "seen": review["review"]["seen"] }),
+            json!({
+                "kind": "approve",
+                "seen": review["review"]["seen"],
+                "text": "Use this screenshot.",
+                "images": [{ "name": "shot.png", "media_type": "image/png", "data": "iVBORw0KGgo=" }]
+            }),
         )
         .await;
     assert_eq!(done.0, StatusCode::NO_CONTENT, "{}", done.1);
     lab.service.wait_for_status(&execution, "succeeded").await;
+    let path = lab
+        .env
+        .folder_of(&execution)
+        .run_events(&execution.as_str().into());
+    let journal = honeypot_store::read_from::<honeypot_core::ExecutionEvent>(path, 1).unwrap();
+    assert!(journal.iter().any(|entry| matches!(
+        &entry.event,
+        honeypot_core::ExecutionEvent::HumanMessage { text, attachments, .. }
+            if text == "Use this screenshot." && attachments.len() == 1
+    )));
 
     // The second answer learns who was first, on the phone and on the PC.
     let late = phone.post(&answer, json!({ "kind": "approve" })).await;

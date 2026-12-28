@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 
 use super::review::Words;
 use super::review::decision::{self, Decided};
+use super::review::delivery;
 use super::runs::{OriginView, is_last_step};
 use super::{ApiJson, answered, documents, execution_id, verdict};
 use crate::AppState;
@@ -422,9 +423,24 @@ async fn answer_apart(
     body: AnswerBody,
 ) -> ApiResult<Decided> {
     let (core, request) = (Arc::clone(core), request.clone());
-    tokio::task::spawn_blocking(move || {
-        let decided = answer_in(&core, &execution, &request, body)?;
+    // The follow-up belongs to the accepted answer even if the caller disconnects.
+    tokio::spawn(async move {
+        let answering = Arc::clone(&core);
+        let run = execution.clone();
+        let mut decided =
+            tokio::task::spawn_blocking(move || answer_in(&answering, &run, &request, body))
+                .await
+                .map_err(ApiError::internal)??;
         core.wake_task_of(&execution);
+        if let Some((message, draft)) = decided.message.take() {
+            delivery::after_review(&core, &execution, message).await?;
+            if let Some(exec) = core.exec_ref(&execution) {
+                draft.sent(&core, &exec.task);
+            }
+        }
+        if decided.message_failed {
+            return Err(delivery::unsent(false));
+        }
         Ok(decided)
     })
     .await

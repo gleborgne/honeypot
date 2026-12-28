@@ -8,6 +8,7 @@ mod agent_review;
 mod agent_tasks;
 mod answered;
 mod api;
+mod approval_message;
 mod asked_twice;
 mod chat_tasks;
 mod close;

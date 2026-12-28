@@ -8,7 +8,7 @@ import type { Choice } from '../api/types/Choice';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestView } from '../api/types/RequestView';
 import { useWords } from '../i18n/strings';
-import { draft, edit } from '../state/draft';
+import { addPictures, draft, edit } from '../state/draft';
 import { markAnswered, placeOf, type Place } from '../state/pass';
 import { answerLost, codeChanged, mayHaveAnswered } from '../state/request-memory';
 import { refresh, useResource } from '../state/resource';
@@ -19,6 +19,7 @@ import { Button, ButtonLink, Notice } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { Foot, Loaded, Screen, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
+import { MAX_PICTURES, PickPictures, PictureList, readPicture } from '../ui/pictures';
 import { ARM_MS, useConfirm } from '../ui/sheet';
 import { failure } from './failure';
 import { Report } from './logbook';
@@ -100,7 +101,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
   const online = useOnline();
   const { sheet, ask, dismiss } = useConfirm(!online || !fresh);
   const store = draft(`request:${id}`);
-  const typed = useStore(store).text;
+  const { text: typed, images, pending } = useStore(store);
   const [picked, setPicked] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -146,9 +147,12 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
   const send = async (choice: Choice) => {
     // A ticked option is the last thing they did: typing takes the tick away.
     const text = question && choice.needs_text && picked ? picked : typed.trim();
-    if (choice === correct && !text && !writing) corrections.open();
+    const pictures = review && (choice.kind === 'approve' || choice.kind === 'request_changes')
+      ? images.map((picture) => picture.body)
+      : [];
+    if (choice === correct && !text && !pictures.length && !writing) corrections.open();
     if (choice === correct && writing && !corrections.armed()) return;
-    if (choice.needs_text && !text) {
+    if (choice.needs_text && !text && !pictures.length) {
       // Opened with the words of the reviewer: there is something to read, not something missing.
       if (store.get().text.trim()) return;
       setProblem(t('request.text_required'));
@@ -156,12 +160,14 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
       return;
     }
     setBusy(true);
+    store.set({ ...store.get(), sending: true });
     setProblem(null);
     try {
       const done = await answer({
         choice,
         text: choice.needs_text ? text : typed,
         seen,
+        images: pictures,
         send: (body) => api.answer(id, body),
         ask: (confirm) => {
           asking.current = { kind: choice.kind, seen, does: does(choice) };
@@ -171,18 +177,23 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
       if (done === 'sent') {
         markAnswered(id);
         setOutcome({ sent: choice });
-        edit(store, { text: '' });
+        edit(store, { text: '', images: [] });
         refresh();
       }
     } catch (error) {
       const answered = error instanceof ApiError ? error.body.answered : null;
       if (mayHaveArrived(error)) answerLost(id);
-      if (answered) setOutcome({ elsewhere: answered.sentence });
+      if (error instanceof ApiError && error.code === 'approval_message_unsent') {
+        markAnswered(id);
+        setOutcome({ sent: choice });
+        setProblem(failure(words, error));
+      } else if (answered) setOutcome({ elsewhere: answered.sentence });
       else setProblem(failure(words, error as Error));
       // The request may have changed, or have been answered before the connection dropped.
       if (error instanceof ApiError || error instanceof Unreachable) refresh();
     } finally {
       asking.current = null;
+      store.set({ ...store.get(), sending: false });
       setBusy(false);
     }
   };
@@ -235,6 +246,14 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
                   value={typed}
                   readOnly={busy}
                   placeholder={question ? t('request.answer_placeholder') : t('request.message_placeholder')}
+                  onPaste={(event) => {
+                    if (!review || busy) return;
+                    const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'));
+                    if (!files.length) return;
+                    const available = Math.max(0, MAX_PICTURES - images.length - pending);
+                    const pictures = files.slice(0, available);
+                    if (pictures.length) void addPictures(store, pictures.map(readPicture), t('write.picture_failed'));
+                  }}
                   onChange={(event) => {
                     setPicked('');
                     edit(store, { text: event.target.value });
@@ -242,6 +261,14 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
                 />
                 {question && picked && typed.trim() ? <span className="meta">{t('request.text_kept')}</span> : null}
               </label>
+            ) : null}
+            {review && wantsText && open ? (
+              <>
+                <PickPictures store={store} label={t('write.attach')} className="pick">
+                  {t('write.attach')}
+                </PickPictures>
+                <PictureList store={store} />
+              </>
             ) : null}
             {open ? <Explained choices={view.choices} /> : null}
           </>
@@ -285,7 +312,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
                 <Button
                   key={writing ? 'send' : choice.kind}
                   tone={writing || choice.primary ? 'primary' : 'secondary'}
-                  disabled={!online || !fresh || busy || stale(choice) || !!choice.blocked || unanswered(choice)}
+                  disabled={!online || !fresh || busy || pending > 0 || stale(choice) || !!choice.blocked || unanswered(choice)}
                   onClick={() => void send(choice)}
                 >
                   {writing ? t('request.send_changes') : choice.label}

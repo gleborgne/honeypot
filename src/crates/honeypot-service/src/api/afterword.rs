@@ -60,7 +60,7 @@ pub(super) async fn write_to(
 }
 
 /// [`write_to`] an agent that does not work, for a caller that holds the gate of the task.
-async fn write_to_quiet(
+pub(super) async fn write_to_quiet(
     core: &Core,
     execution: &ExecutionId,
     exec: &ExecRef,
@@ -114,21 +114,24 @@ async fn write_to_quiet(
 pub(super) fn last_in_charge(core: &Core, record: &TaskRecord) -> Option<AgentRef> {
     let mut runs = record.executions.iter().rev();
     runs.find_map(|run| {
-        let path = core
+        let exec = core
             .exec_ref(&run.execution)
-            .filter(|_| run.origin.is_none())?
-            .folder
-            .run_events(&run.execution);
-        let events = honeypot_store::read_from::<ExecutionEvent>(path, 1).ok()?;
-        let lane = lanes(&events)
-            .into_iter()
-            .rev()
-            .find(|l| l.parent.is_none())?;
+            .filter(|_| run.origin.is_none())?;
         Some(AgentRef {
             execution: run.execution.clone(),
-            agent: lane.id,
+            agent: agent_in_charge(&exec, &run.execution)?,
         })
     })
+}
+
+pub(super) fn agent_in_charge(exec: &ExecRef, run: &ExecutionId) -> Option<String> {
+    let events =
+        honeypot_store::read_from::<ExecutionEvent>(exec.folder.run_events(run), 1).ok()?;
+    lanes(&events)
+        .into_iter()
+        .rev()
+        .find(|lane| lane.parent.is_none())
+        .map(|lane| lane.id)
 }
 
 /// Refuses while an agent of the task answers the human: its folder must not go away.

@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 
 use super::http::{HttpClient, segment};
 use super::{
-    AnswerRequest, ChatSummary, ClientError, ClientResult, ExecutionView, LaunchOptions,
-    OutgoingMessage, ServiceClient, api,
+    AnswerRequest, ChatSummary, ClientError, ClientResult, ExecutionView, ImageAttachment,
+    LaunchOptions, OutgoingMessage, ServiceClient, api,
 };
 use crate::board::DocumentDetail;
 use crate::board::Written;
@@ -37,6 +37,7 @@ pub trait RemoteClient: ServiceClient {
         device: &DeviceRef,
         request: &RequestId,
         answer: AnswerRequest,
+        images: Vec<ImageAttachment>,
     ) -> ClientResult<()>;
 
     /// [`ServiceClient::answer_chat`], recorded as the answer of `device`.
@@ -153,10 +154,19 @@ impl RemoteClient for HttpClient {
         device: &DeviceRef,
         request: &RequestId,
         answer: AnswerRequest,
+        images: Vec<ImageAttachment>,
     ) -> ClientResult<()> {
-        let Some(body) = api::answer_body(&answer) else {
+        let Some(mut body) = api::answer_body(&answer) else {
             return Err(ClientError::NotFound(request.to_string()));
         };
+        if !images.is_empty() {
+            body["images"] = api::message_body(&OutgoingMessage {
+                text: String::new(),
+                images,
+                hold: false,
+            })["images"]
+                .take();
+        }
         self.send(
             Method::POST,
             &format!("/inbox/{}/answer", segment(request.as_str())),

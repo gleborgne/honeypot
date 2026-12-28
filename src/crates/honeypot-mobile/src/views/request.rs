@@ -75,8 +75,8 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
                 criteria: criteria.clone(),
             });
         }
-        DecisionBody::DiffReview { summary, .. } => {
-            view.review = Some(review(pc, &decision, summary, &code)?);
+        DecisionBody::DiffReview { .. } => {
+            view.review = Some(review(pc, &decision, &code)?);
             // The guide ends with an approval, which the offer of a team takes the place of.
             view.guided = !team::is_offered(pc, &decision) && guided::has_guide(pc, &decision);
             let run = result_of(&decision.task, Some(decision.execution.clone()));
@@ -119,6 +119,14 @@ pub(crate) fn answer(pc: &Pc<'_>, id: &RequestId, body: AnswerBody) -> Answer<()
         return Err(Refusal::conflict(why));
     }
     let words = accept(&choices(pc, &decision, &code), &body)?;
+    let pictures = body.images.unwrap_or_default();
+    if !pictures.is_empty()
+        && (!matches!(body.kind, AnswerKind::Approve | AnswerKind::RequestChanges)
+            || !matches!(decision.body, DecisionBody::DiffReview { .. }))
+    {
+        return Err(Refusal::new(StatusCode::BAD_REQUEST, "bad_request"));
+    }
+    let images = crate::images::read(pictures)?;
     let said = || (!words.is_empty()).then(|| words.clone());
     let on_code = matches!(
         body.kind,
@@ -162,7 +170,7 @@ pub(crate) fn answer(pc: &Pc<'_>, id: &RequestId, body: AnswerBody) -> Answer<()
         AnswerKind::Skip => Reply::Skip.into(),
         AnswerKind::Abort => Reply::Abort.into(),
     };
-    pc.answer_from(&pc.device, id, request)
+    pc.answer_from(&pc.device, id, request, images)
         .map_err(|error| taken(pc, id, error))
 }
 
@@ -382,12 +390,7 @@ fn workdir(pc: &Pc<'_>, decision: &Decision) -> Option<String> {
     run.workdirs.into_iter().next().filter(|_| same)
 }
 
-fn review(
-    pc: &Pc<'_>,
-    decision: &Decision,
-    summary: &str,
-    code: &WaitingCode,
-) -> Answer<ReviewPart> {
+fn review(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Answer<ReviewPart> {
     // The review of the task is the one of its last run: this one may be of another.
     let whole: Option<ReviewView> =
         Some(pc.review(&decision.task)?).filter(|review| review.execution == decision.execution);
@@ -423,15 +426,11 @@ fn review(
         .map(|diff| diff.files.as_slice())
         .next()
         .unwrap_or_default();
-    let text = (whole.as_ref())
-        .map(|review| review.summary_md.trim())
-        .filter(|text| !text.is_empty())
-        .unwrap_or(summary.trim());
+    let text = whole.as_ref().map_or("", |review| review.summary_md.trim());
     let criteria = whole.iter().flat_map(|review| &review.criteria);
     Ok(ReviewPart {
         verdict: said,
         approved,
-        // Without a summary of the agents, it is the sentence of the gate, with its folders.
         summary: without_folders(text),
         criteria: criteria
             .map(|criterion| task::criterion(&criterion.text, &criterion.proof))

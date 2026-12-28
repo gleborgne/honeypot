@@ -197,7 +197,8 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/executions/{execution}/requests/{request}/answer",
-            post(inbox::answer_in_execution),
+            post(inbox::answer_in_execution)
+                .layer(DefaultBodyLimit::max(sessions::MESSAGE_BODY_LIMIT)),
         )
         .route(
             "/executions/{execution}/requests/{request}/effects",
@@ -236,7 +237,10 @@ pub fn routes() -> Router<AppState> {
         // Inbox
         .route("/inbox", get(inbox::list))
         .route("/alerts/{id}/dismiss", post(inbox::dismiss_alert))
-        .route("/inbox/{request}/answer", post(inbox::answer))
+        .route(
+            "/inbox/{request}/answer",
+            post(inbox::answer).layer(DefaultBodyLimit::max(sessions::MESSAGE_BODY_LIMIT)),
+        )
         .route("/requests/{request}/answer", get(answered::get))
         .route("/proposals/{proposal}/accept", post(inbox::accept_proposal))
         .route(

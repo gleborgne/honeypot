@@ -175,7 +175,7 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Keyed<T> {
     }
 }
 
-async fn bytes_of<S: Send + Sync>(request: Request, state: &S) -> Answer<Bytes> {
+pub(crate) async fn bytes_of<S: Send + Sync>(request: Request, state: &S) -> Answer<Bytes> {
     let paired = request.extensions().get::<MobileDevice>().is_some();
     let time = if paired {
         BODY_OF_A_PHONE
@@ -193,7 +193,7 @@ async fn bytes_of<S: Send + Sync>(request: Request, state: &S) -> Answer<Bytes> 
     })
 }
 
-fn parsed<T: DeserializeOwned>(bytes: &[u8]) -> Answer<T> {
+pub(crate) fn parsed<T: DeserializeOwned>(bytes: &[u8]) -> Answer<T> {
     serde_json::from_slice(bytes).map_err(|_| Refusal::bad_request())
 }
 

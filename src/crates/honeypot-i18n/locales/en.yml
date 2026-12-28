@@ -4099,7 +4099,7 @@ mobile:
     your_answer: "Your answer"
     message: "Message for the agents"
     answer_placeholder: "Write your answer…"
-    message_placeholder: "Needed to ask for changes"
+    message_placeholder: "A message to the agent when you approve or ask for changes"
     criteria: "Success criteria"
     code_changed: "The code changed since you looked. Open the changes again to decide."
     consequence_changed: "What this would do has changed. Read it again, then choose."
@@ -4345,7 +4345,11 @@ mobile:
     none: "No team works on this task."
 
 # What the server of the phones says (`honeypot-mobile`).
+api.error.approval_message_unsent: "The review was approved. The message could not be delivered to the agent."
+api.error.closed_review_message_unsent: "The review was approved and the task was closed. The message was not sent to the agent."
+
 mobile_gateway:
+  review_ready: "The work is ready to review."
   left:
     one: "%{n}% left"
     other: "%{n}% left"
@@ -4472,6 +4476,7 @@ mobile_gateway:
     not_paired: "This phone is not linked to the PC."
     not_found: "This no longer exists on the PC."
     unknown_request: "This request no longer waits for an answer."
+    approval_message_unsent: "The review was approved. The message could not be delivered to the agent."
     too_large: "This is too big to send."
     service_down: "HoneyPot does not answer on the PC."
     too_slow: "This took too long to arrive on the PC. Send it again."

@@ -90,6 +90,7 @@ impl RemoteClient for MockClient {
         device: &DeviceRef,
         request: &RequestId,
         answer: AnswerRequest,
+        _images: Vec<crate::ImageAttachment>,
     ) -> ClientResult<()> {
         self.answer(request, answer)?;
         self.sign(request, device);

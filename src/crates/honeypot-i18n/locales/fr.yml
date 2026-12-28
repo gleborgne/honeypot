@@ -4099,7 +4099,7 @@ mobile:
     your_answer: "Ta réponse"
     message: "Message pour les agents"
     answer_placeholder: "Écris ta réponse…"
-    message_placeholder: "Nécessaire pour demander des corrections"
+    message_placeholder: "Un mot à l’agent en approuvant ou en demandant des corrections"
     criteria: "Critères de réussite"
     code_changed: "Le code a changé depuis que tu l’as regardé. Rouvre les changements pour décider."
     consequence_changed: "Ce que ça ferait a changé. Relis, puis choisis."
@@ -4345,7 +4345,11 @@ mobile:
     none: "Aucune équipe ne travaille sur cette tâche."
 
 # Ce que dit le serveur des téléphones (`honeypot-mobile`).
+api.error.approval_message_unsent: "La revue est approuvée. Le message n’a pas pu être transmis à l’agent."
+api.error.closed_review_message_unsent: "La revue est approuvée et la tâche est fermée. Le message n’a pas été transmis à l’agent."
+
 mobile_gateway:
+  review_ready: "Le travail est prêt à relire."
   left:
     one: "%{n} % restant"
     other: "%{n} % restants"
@@ -4472,6 +4476,7 @@ mobile_gateway:
     not_paired: "Ce téléphone n'est pas relié au PC."
     not_found: "Cela n'existe plus sur le PC."
     unknown_request: "Cette demande n'attend plus de réponse."
+    approval_message_unsent: "La revue est approuvée. Le message n’a pas pu être transmis à l’agent."
     too_large: "C'est trop lourd à envoyer."
     service_down: "HoneyPot ne répond pas sur le PC."
     too_slow: "Cela a mis trop de temps à arriver sur le PC. Renvoie-le."

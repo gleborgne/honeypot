@@ -71,7 +71,23 @@ pub(super) async fn gate_step(
             .await
             .map_err(Halt::Fatal)?;
         match answer {
-            HumanAnswer::Approve { .. } => return Ok(StepOutcome::Done),
+            HumanAnswer::Approve { comment } => {
+                let last = ctx
+                    .resolved
+                    .root
+                    .steps
+                    .last()
+                    .is_some_and(|step| step.id() == id.as_str());
+                if let Some(text) = comment.filter(|text| !last && !text.trim().is_empty()) {
+                    ctx.put_artifact(
+                        scope,
+                        id,
+                        HUMAN_FEEDBACK_MD,
+                        feedback_markdown(&text).as_bytes(),
+                    )?;
+                }
+                return Ok(StepOutcome::Done);
+            }
             HumanAnswer::Reply { text } => {
                 ctx.put_artifact(
                     scope,

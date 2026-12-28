@@ -14,6 +14,7 @@ use super::inbox::is_final_review;
 use super::points::settle;
 use super::review::Words;
 use super::review::decision::{self, Decided, Review};
+use super::review::delivery;
 use super::tasks::{self, CloseReport, TaskPath, is_active};
 use crate::AppState;
 use crate::core::Core;
@@ -59,6 +60,9 @@ pub async fn approve_and_close(
     }
     finished(&state.core, &execution).await?;
     let Json(mut report) = tasks::close(State(state), Path(path)).await?;
+    if decided.message.is_some() {
+        return Err(delivery::unsent(true));
+    }
     report.decided = decided;
     Ok(Json(report))
 }
@@ -120,7 +124,7 @@ fn approve(
     })
 }
 
-async fn finished(core: &Core, execution: &ExecutionId) -> ApiResult<()> {
+pub(super) async fn finished(core: &Core, execution: &ExecutionId) -> ApiResult<()> {
     let finished = async {
         while core.engine.open_executions().contains(execution) {
             tokio::time::sleep(POLL).await;

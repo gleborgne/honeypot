@@ -366,6 +366,9 @@ pub struct AnswerBody {
     /// The human said yes to `Choice::confirm`.
     #[serde(default)]
     pub confirmed: bool,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub images: Option<Vec<ImageBody>>,
 }
 
 // ---------------------------------------------------------------- a task

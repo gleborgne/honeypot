@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use honeypot_core::{OpenChoice, OpenPoints, ReviewNote, TaskId};
 use honeypot_engine::ReviewWords;
+use honeypot_harness::{ImageInput, UserMessage};
 use serde::Deserialize;
 
 use crate::api::private_drafts::{check_draft, sent_draft};
@@ -20,6 +21,8 @@ pub struct Words {
     #[serde(default)]
     message: Option<String>,
     #[serde(default)]
+    images: Vec<ImageInput>,
+    #[serde(default)]
     comments: Vec<ReviewNote>,
     /// Name of a document of the task -> the version they had before them.
     #[serde(default)]
@@ -34,6 +37,41 @@ pub struct Words {
 }
 
 impl Words {
+    /// The comment on an approval may also be sent as the human's next message.
+    pub(super) fn take_message(&mut self, comment: Option<&str>, core: &Core) -> UserMessage {
+        let text = comment
+            .filter(|text| !text.trim().is_empty())
+            .map_or_else(|| self.text(core), str::to_owned);
+        UserMessage {
+            text,
+            images: std::mem::take(&mut self.images),
+        }
+    }
+
+    pub(super) fn has_images(&self) -> bool {
+        !self.images.is_empty()
+    }
+
+    pub(super) fn set_message(&mut self, text: String) {
+        if !text.trim().is_empty() {
+            self.message = Some(text);
+        }
+    }
+
+    /// Keep the structured comments: the corrections path includes them when it builds feedback.
+    pub(super) fn take_corrections(&mut self, comment: Option<String>) -> UserMessage {
+        let text = self
+            .message
+            .clone()
+            .filter(|text| !text.trim().is_empty())
+            .or_else(|| self.comments.is_empty().then_some(comment).flatten())
+            .unwrap_or_default();
+        UserMessage {
+            text,
+            images: std::mem::take(&mut self.images),
+        }
+    }
+
     /// An answer without a word, about this code.
     pub(in crate::api) fn about(seen: Option<String>) -> Self {
         Self {
@@ -103,6 +141,7 @@ impl Words {
 
 /// The draft an answer comes from.
 #[must_use]
+#[derive(Debug)]
 pub(in crate::api) struct Draft(Option<u64>);
 
 impl Draft {

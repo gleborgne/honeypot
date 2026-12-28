@@ -5,11 +5,13 @@ import { ApiError } from './http';
 import type { AnswerBody } from './types/AnswerBody';
 import type { Choice } from './types/Choice';
 import type { Confirm } from './types/Confirm';
+import type { ImageBody } from './types/ImageBody';
 
 export interface AnswerRun {
   choice: Choice;
   text?: string | null;
   seen?: string | null;
+  images?: ImageBody[];
   send(body: AnswerBody): Promise<void>;
   /** Shows the sheet. `null`: the PC asks, and the page has to word it. */
   ask(confirm: Confirm | null): Promise<boolean>;
@@ -27,6 +29,7 @@ export async function answer(run: AnswerRun): Promise<'sent' | 'cancelled'> {
     text: run.text?.trim() || null,
     seen: run.seen ?? null,
     confirmed,
+    ...(run.images?.length ? { images: run.images } : {}),
   });
   try {
     await run.send(body());

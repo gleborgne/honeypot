@@ -137,6 +137,9 @@ impl Given {
             {
                 return Err(request::taken(pc, &id, error));
             }
+            ClientError::Api { code, .. } if code == "approval_message_unsent" => {
+                return Err(error.into());
+            }
             ClientError::Api { code, .. } if code != "internal" && code != "not_paired" => {}
             _ => return Err(error.into()),
         }

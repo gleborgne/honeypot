@@ -59,7 +59,12 @@ pub(crate) fn accept(choices: &[Choice], body: &AnswerBody) -> Answer<String> {
         return Err(Refusal::conflict("only_on_pc"));
     }
     let words = body.text.as_deref().unwrap_or_default().trim().to_owned();
-    if choice.needs_text && words.is_empty() {
+    let has_picture = body.kind == crate::dto::AnswerKind::RequestChanges
+        && body
+            .images
+            .as_ref()
+            .is_some_and(|images| !images.is_empty());
+    if choice.needs_text && words.is_empty() && !has_picture {
         return Err(refused("words_needed"));
     }
     if choice.confirm.is_some() && !body.confirmed {

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::StatusCode;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::middleware::from_fn_with_state;
@@ -15,7 +15,7 @@ use honeypot_i18n::texts_under;
 use serde_json::Value;
 use tokio::sync::watch;
 
-use crate::caller::{Body, Caller, Keyed, Names};
+use crate::caller::{Body, Caller, Keyed, Names, bytes_of, parsed};
 use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
@@ -59,6 +59,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         )
         .route("/api/chats", get(chats).post(create_chat))
         .route("/api/chats/{id}/messages", post(write_to_chat))
+        .route("/api/requests/{id}/answer", post(answer_request))
         .merge(crate::point_routes::with_pictures())
         .layer(DefaultBodyLimit::max(WITH_IMAGES));
     let private = Router::new()
@@ -67,7 +68,6 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/board", get(read_board))
         .route("/api/requests/{id}", get(read_request))
         .route("/api/requests/{id}/diff", get(read_request_diff))
-        .route("/api/requests/{id}/answer", post(answer_request))
         .route("/api/tasks/{id}", get(read_task))
         .route("/api/tasks/{id}/thread", get(read_thread))
         .route(
@@ -279,10 +279,20 @@ async fn read_chat(caller: Caller, Names([id]): Names<1>) -> Answer<Json<ChatVie
 // ---------------------------------------------------------------- writing
 
 async fn answer_request(
+    State(phone): State<Phone>,
     caller: Caller,
     Names([id]): Names<1>,
-    Body(body): Body<AnswerBody>,
+    request: Request,
 ) -> Answer<StatusCode> {
+    let bytes = bytes_of(request, &phone).await?;
+    let body: AnswerBody = parsed(&bytes)?;
+    let without_pictures = body.images.as_ref().is_none_or(Vec::is_empty);
+    if (without_pictures && bytes.len() > SMALL)
+        || body.text.as_ref().map_or(0, String::len) + body.seen.as_ref().map_or(0, String::len)
+            > SMALL
+    {
+        return Err(Refusal::too_large());
+    }
     let id = id.as_str().into();
     caller.act(move |pc| request::answer(pc, &id, body)).await?;
     Ok(StatusCode::NO_CONTENT)
