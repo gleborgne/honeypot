@@ -260,12 +260,7 @@ pub(super) fn question(
     let state = shell.thread.page(tab).paper.answers.get(&card.id);
     let blank = Answering::default();
     let state = state.unwrap_or(&blank);
-    let mut view = div()
-        .flex()
-        .flex_col()
-        .min_w_0()
-        .gap_2()
-        .child(div().child(card.text.clone()));
+    let mut view = div().flex().flex_col().min_w_0().gap_2();
     if let Some(answered) = card.answered.as_ref().filter(|_| !state.changing) {
         let change = (answered.change.as_ref()).map(|label| {
             let (tab, id) = (tab.clone(), card.id.clone());
@@ -275,7 +270,14 @@ pub(super) fn question(
                 cx.notify();
             })
         });
+        let line = format!("{} {}", card.text, answered.text);
+        let emphasis = HighlightStyle {
+            font_weight: Some(FontWeight::SEMIBOLD),
+            ..HighlightStyle::default()
+        };
+        let answer = card.text.len() + 1..line.len();
         view = view
+            .gap_0()
             .child(
                 div()
                     .flex()
@@ -284,54 +286,79 @@ pub(super) fn question(
                     .gap_2()
                     .text_size(theme::text_secondary())
                     .child(icon_colored(AppIcon::Check, ICON, theme::SUCCESS))
-                    .child(div().min_w_0().child(answered.text.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(StyledText::new(line).with_highlights([(answer, emphasis)])),
+                    )
                     .children(change),
             )
             .children(answered.note.clone().map(|note| small(note).pl(px(24.))));
         return view.children(state.failed.as_deref().map(failure));
     }
-    // What helps to choose is read like the text, not like a footnote.
+    let ink = if main {
+        theme::ON_ACCENT
+    } else {
+        theme::TEXT_STRONG_MUTED
+    };
+    view = view.child(
+        div()
+            .font_family(theme::display())
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(if main {
+                theme::text_headline()
+            } else {
+                theme::text_title()
+            })
+            .child(card.text.clone()),
+    );
     view = view.children(card.why.clone().map(|why| {
         div()
-            .text_color(c(theme::TEXT_STRONG_MUTED))
+            .text_size(theme::text_lead())
+            .text_color(c(ink))
             .child(selectable(format!("why-{}", card.id), why))
     }));
-    view = view.children(card.talk.clone().map(small));
+    view = view.children(card.talk.clone().map(|talk| small(talk).text_color(c(ink))));
     let buttons = div().flex().flex_wrap().items_center().gap_2();
     if state.sending {
         return view.child(
             buttons
                 .child(spinner(SharedString::from(format!("sending-{}", card.id))))
-                .child(muted(tr("ui.document.sending"))),
+                .child(small(tr("ui.document.sending")).text_color(c(ink))),
         );
     }
     let cut = card.refused.is_some();
     // The dark button: the choice of the author, unless the human writes their own.
     let own = state.writing || card.choices.is_empty();
-    let dark = main && !own;
     let mut buttons = buttons;
     for choice in &card.choices {
-        buttons = buttons.child(choice_button(tab, &card.id, choice, dark, cut, cx));
+        let kind = match (main, !own && choice.recommended.is_some()) {
+            (true, true) => BtnKind::HoneyMain,
+            (true, false) => BtnKind::Honey,
+            _ => BtnKind::Secondary,
+        };
+        buttons = buttons.child(choice_button(tab, &card.id, choice, kind, cut, cx));
     }
     if !own {
         let (tab, id) = (tab.clone(), card.id.clone());
         buttons = buttons.child(
-            low(button(
-                SharedString::from(format!("other-{}", card.id)),
+            action_link(
+                format!("other-{}", card.id),
                 tr("ui.document.answer_other"),
-                BtnKind::Ghost,
-            ))
+                main,
+            )
             .on_click(cx.listener(move |shell, _, window, cx| write(shell, &tab, &id, window, cx))),
         );
     }
-    buttons = buttons.child(document_question::ask_button(tab, card, cut, cx));
+    buttons = buttons.child(document_question::ask_button(tab, card, main, cut, cx));
     let keep = card.answered.is_some().then(|| {
         let (tab, id) = (tab.clone(), card.id.clone());
-        low(button(
-            SharedString::from(format!("keep-{}", card.id)),
+        action_link(
+            format!("keep-{}", card.id),
             tr("ui.document.answer.keep"),
-            BtnKind::Ghost,
-        ))
+            main,
+        )
         .on_click(cx.listener(move |shell, _, _, cx| {
             let state = answering(shell, &tab, &id);
             state.changing = false;
@@ -341,29 +368,47 @@ pub(super) fn question(
     });
     buttons = buttons.children(keep);
     view = view.child(buttons);
-    if own {
-        view = view.child(own_words(tab, card, state, main, cut, cx));
+    let asked = document_question::asked(tab, card, &state.asking, cut, cx);
+    if own || asked.is_some() || state.failed.is_some() {
+        let panel = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .bg(c(theme::SURFACE))
+            .text_color(c(theme::TEXT))
+            .rounded(theme::radius_small())
+            .p_3()
+            .children(own.then(|| own_words(tab, card, state, main, cut, cx)))
+            .children(asked)
+            .children(state.failed.as_deref().map(failure));
+        view = view.child(panel);
     }
-    view.children(document_question::asked(tab, card, &state.asking, cut, cx))
-        .children(state.failed.as_deref().map(failure))
+    view
+}
+
+pub(super) fn action_link(id: String, label: SharedString, main: bool) -> Stateful<Div> {
+    let link = text_link(id, label)
+        .text_size(theme::text_secondary())
+        .font_weight(FontWeight::MEDIUM);
+    if main {
+        link.text_color(c(theme::ON_ACCENT))
+            .border_color(c(theme::ON_ACCENT_MUTED))
+    } else {
+        link
+    }
 }
 
 fn choice_button(
     tab: &Tab,
     question: &str,
     choice: &Choice,
-    dark: bool,
+    kind: BtnKind,
     cut: bool,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let dark = dark && choice.recommended.is_some();
-    let kind = if dark {
-        BtnKind::Primary
-    } else {
-        BtnKind::Secondary
-    };
+    let dark = matches!(kind, BtnKind::HoneyMain);
     let id = SharedString::from(format!("choice-{question}-{}", choice.id));
-    let view = low(button(id, choice.label.clone(), kind));
+    let view = button(id, choice.label.clone(), kind).h(px(36.));
     let view = match &choice.recommended {
         Some(why) => with_tooltip(
             view.aria_label(format!("{}, {why}", choice.label)),

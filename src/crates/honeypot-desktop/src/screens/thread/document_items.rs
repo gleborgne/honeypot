@@ -59,7 +59,8 @@ pub(super) fn items(
     let title = div()
         .flex_1()
         .min_w_0()
-        .text_size(theme::text_heading())
+        .font_family(theme::display())
+        .text_size(theme::text_title())
         .font_weight(FontWeight::SEMIBOLD)
         .child(tr(if old {
             "ui.document.items.old"
@@ -160,8 +161,8 @@ fn filters(tab: &Tab, items: &[DocumentItem], chosen: ItemFilter, cx: &mut Conte
                 .id(filter.label_key())
                 .flex()
                 .items_center()
-                .h(px(28.))
-                .px(px(10.))
+                .h(px(36.))
+                .px(px(14.))
                 .rounded_full()
                 .border_1()
                 .text_size(theme::text_secondary())
@@ -174,7 +175,17 @@ fn filters(tab: &Tab, items: &[DocumentItem], chosen: ItemFilter, cx: &mut Conte
                 })),
         )
         .child(label);
-        filters = filters.child(if on {
+        filters = filters.child(if filter == ItemFilter::ToVerify && n > 0 {
+            let pill = pill
+                .bg(c(theme::YOUR_TURN_BG))
+                .font_weight(FontWeight::SEMIBOLD);
+            if on {
+                pill.border_color(c(theme::TEXT))
+            } else {
+                pill.border_color(c(theme::YOUR_TURN_BORDER))
+                    .hover(|s| s.border_color(c(theme::TEXT_STRONG_MUTED)))
+            }
+        } else if on {
             pill.bg(c(theme::SURFACE_MUTED))
                 .border_color(c(theme::BORDER_STRONG))
                 .font_weight(FontWeight::MEDIUM)
@@ -230,11 +241,20 @@ fn status_words(status: ItemStatus) -> Div {
         ItemStatus::Done => "ui.thread.items.to_verify",
         status => status_key(status),
     };
-    div()
+    let words = div()
         .flex_none()
         .text_size(theme::text_meta())
-        .text_color(c(theme::TEXT_SUBTLE))
-        .child(tr(key))
+        .child(tr(key));
+    match status {
+        ItemStatus::Done => words
+            .rounded_full()
+            .px_2()
+            .py_0p5()
+            .bg(c(theme::YOUR_TURN_BG))
+            .font_weight(FontWeight::SEMIBOLD),
+        ItemStatus::Verified => words.text_color(c(theme::SUCCESS)),
+        _ => words.text_color(c(theme::TEXT_SUBTLE)),
+    }
 }
 
 fn title(item: &DocumentItem) -> Div {

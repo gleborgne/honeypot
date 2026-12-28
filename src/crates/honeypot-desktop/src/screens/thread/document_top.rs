@@ -12,9 +12,6 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::documents::{Comparing, SinceRead, ToDecide, top_box};
 use honeypot_view::tabs::Tab;
 
-/// The width of the titles, at the left of the box.
-const TITLES: f32 = 130.;
-
 /// `None` on an old version: its box would speak of today.
 pub(super) fn top(
     shell: &Shell,
@@ -39,18 +36,32 @@ pub(super) fn top(
     };
     let cut = open_is_quiet(shell);
     let top = top_box(&asked, paper.since_read(), None, cut, Timestamp::now())?;
-    let essential = top
-        .essential
-        .map(|(title, text)| (label(title, None), div().child(text)));
+    let decide = top
+        .decide
+        .map(|decide| decide_view(shell, tab, &decide, cx));
+    let essential = top.essential.map(|(title, text)| {
+        div()
+            .child(label(title))
+            .child(div().text_size(theme::text_lead()).child(text))
+    });
     let since = top.since.map(|since| {
-        let title = label(since.title.clone(), None);
-        (title, since_view(tab, since, cx))
+        div()
+            .text_color(c(theme::TEXT_STRONG_MUTED))
+            .text_size(theme::text_secondary())
+            .child(since.title.clone())
+            .child(since_view(tab, since, cx))
     });
-    let decide = top.decide.map(|decide| {
-        let title = label(decide.title.clone(), decide.left.clone());
-        (title, decide_view(shell, tab, &decide, cx))
-    });
-    Some(framed([essential, since, decide].into_iter().flatten()))
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_3()
+            .line_height(relative(1.5))
+            .children(decide)
+            .children(essential)
+            .children(since),
+    )
 }
 
 /// What the comparison on screen says in a few words.
@@ -61,55 +72,19 @@ pub(super) fn compared(comparing: &Comparing) -> Div {
             .child(small(comparing.detail.clone())),
         None => div().child(comparing.detail.clone()),
     };
-    framed([(label(comparing.title.clone(), None), text)])
-}
-
-fn framed(rows: impl IntoIterator<Item = (Div, Div)>) -> Div {
-    let mut view = div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .rounded(theme::radius_section())
-        .border_1()
-        .border_color(c(theme::BORDER))
-        .line_height(relative(1.5));
-    for (ix, (title, content)) in rows.into_iter().enumerate() {
-        let row = div()
-            .flex()
-            .items_start()
-            .gap_4()
-            .px(px(18.))
-            .py(px(14.))
-            .child(title)
-            .child(content.flex_1().min_w_0());
-        view = view.child(if ix > 0 {
-            row.border_t_1().border_color(c(theme::BORDER))
-        } else {
-            row
-        });
-    }
-    view
-}
-
-/// "To decide" in bold, then "1 left out of 2".
-fn label(title: String, left: Option<String>) -> Div {
-    let start = title.len();
-    let text = match left {
-        Some(left) => format!("{title} {left}"),
-        None => title,
-    };
-    let quiet = HighlightStyle {
-        color: Some(c(theme::TEXT_SUBTLE)),
-        font_weight: Some(FontWeight::NORMAL),
-        ..HighlightStyle::default()
-    };
-    let end = text.len();
-    let marks = (end > start).then_some((start..end, quiet));
     div()
         .flex_none()
-        .w(px(TITLES))
+        .line_height(relative(1.5))
+        .child(label(comparing.title.clone()))
+        .child(text)
+}
+
+fn label(title: String) -> Div {
+    div()
+        .font_family(theme::display())
+        .text_size(theme::text_title())
         .font_weight(FontWeight::SEMIBOLD)
-        .child(StyledText::new(text).with_highlights(marks))
+        .child(title)
 }
 
 fn since_view(tab: &Tab, since: SinceRead, cx: &mut Context<Shell>) -> Div {
@@ -130,9 +105,34 @@ fn since_view(tab: &Tab, since: SinceRead, cx: &mut Context<Shell>) -> Div {
 
 fn decide_view(shell: &Shell, tab: &Tab, decide: &ToDecide, cx: &mut Context<Shell>) -> Div {
     let main = main_question(shell, tab, &decide.cards);
-    let cards = decide.cards.iter().enumerate();
-    let cards: Vec<Div> = cards
-        .map(|(ix, card)| question(shell, tab, card, main == Some(ix), cx))
-        .collect();
-    div().flex().flex_col().gap(px(14.)).children(cards)
+    let mut view = div().flex().flex_col().gap(px(14.));
+    if main.is_none() {
+        view = view.child(small(decide.title.clone()));
+    }
+    for (ix, card) in decide.cards.iter().enumerate() {
+        let body = question(shell, tab, card, main == Some(ix), cx);
+        if main == Some(ix) {
+            let heading = match (&card.answered, &decide.left) {
+                (_, Some(left)) => format!("{}, {left}", decide.title),
+                (Some(answer), None) => answer.text.clone(),
+                (None, None) => decide.title.clone(),
+            };
+            view = view.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .px(px(22.))
+                    .py(px(18.))
+                    .rounded(theme::radius_section())
+                    .bg(c(theme::HONEY))
+                    .text_color(c(theme::ON_ACCENT))
+                    .child(small(heading).text_color(c(theme::ON_ACCENT_MUTED)))
+                    .child(body),
+            );
+        } else {
+            view = view.child(body);
+        }
+    }
+    view
 }
