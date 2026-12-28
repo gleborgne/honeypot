@@ -101,7 +101,7 @@ fn seq_of(envelope: &serde_json::Value) -> u64 {
 async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
     // Subscribe before reading the journals: nothing falls between the two.
     let mut engine_rx = core.engine.subscribe();
-    let mut frames_rx = core.subscribe_frames();
+    let mut frames_rx = core.subscribe_live();
     let mut stop = core.subscribe_shutdown();
 
     if !send_json(
@@ -221,18 +221,19 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
                 Err(RecvError::Closed) => break,
             },
             frame = frames_rx.recv() => match frame {
-                Ok(frame) => {
-                    if !wanted_frame(&filter, &frame) {
+                Ok(live) => {
+                    let frame = live.frame.as_ref();
+                    if !wanted_frame(&filter, frame) {
                         continue;
                     }
-                    if let Frame::ProjectEvent { envelope, .. } = &*frame {
+                    if let Frame::ProjectEvent { envelope, .. } = frame {
                         let seq = seq_of(envelope);
                         if seq <= sent_project && filter.project_since.is_some() {
                             continue;
                         }
                         sent_project = sent_project.max(seq);
                     }
-                    if let Frame::TaskEvent { envelope, .. } = &*frame
+                    if let Frame::TaskEvent { envelope, .. } = frame
                         && filter.task_since.is_some()
                         && filter.task.is_some()
                     {
@@ -242,7 +243,7 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
                         }
                         sent_task = seq;
                     }
-                    if !send_json(&mut socket, &*frame).await {
+                    if let Some(text) = live.text() && socket.send(Message::Text(text)).await.is_err() {
                         break;
                     }
                 }

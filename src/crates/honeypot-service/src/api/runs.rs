@@ -9,7 +9,6 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use axum::http::StatusCode;
-use honeypot_config::ResolvedOrchestration;
 use honeypot_core::projection::{ExecutionRef, ExecutionState, TaskRecord};
 use honeypot_core::{
     AgentRunStatus, ExecutionEvent, ExecutionId, ExecutionStatus, PlanStatus, PlanStep, ProjectId,
@@ -130,14 +129,15 @@ pub(crate) struct StepsBrief {
 
 pub(crate) fn steps_brief(state: &ExecutionState) -> StepsBrief {
     let mut brief = StepsBrief::default();
-    let Ok(resolved) =
-        serde_json::from_value::<ResolvedOrchestration>(state.resolved_config.clone())
-    else {
+    let Some(steps) = state.resolved_config["root"]["steps"].as_array() else {
         return brief;
     };
-    brief.total = resolved.root.steps.len();
-    for step in &resolved.root.steps {
-        let id = StepId::from(step.id().to_owned());
+    brief.total = steps.len();
+    for step in steps {
+        let Some(id) = step["id"].as_str() else {
+            return StepsBrief::default();
+        };
+        let id = StepId::from(id.to_owned());
         match state.steps.get(&id).map(|s| s.state) {
             Some(StepState::Succeeded | StepState::Skipped) => brief.done += 1,
             Some(StepState::Running | StepState::WaitingHuman | StepState::Queued)
@@ -190,10 +190,11 @@ pub(crate) fn lone_agent_brief(core: &Core, record: &TaskRecord) -> Option<Steps
 
 /// Is `step` the last one of the recipe? A step inside a loop or a sub-recipe never is.
 pub(super) fn is_last_step(state: &ExecutionState, step: &StepId) -> bool {
-    serde_json::from_value::<ResolvedOrchestration>(state.resolved_config.clone())
-        .ok()
-        .and_then(|resolved| resolved.root.steps.last().map(|s| s.id() == step.as_str()))
-        .unwrap_or(false)
+    state.resolved_config["root"]["steps"]
+        .as_array()
+        .and_then(|steps| steps.last())
+        .and_then(|last| last["id"].as_str())
+        == Some(step.as_str())
 }
 
 /// URLs of the pull requests a `create_pr` step wrote in its output artifacts.
@@ -487,4 +488,19 @@ pub(crate) fn on_execution_event(
             }
         }
     });
+}
+
+#[test]
+fn progress_only_counts_root_steps() {
+    let state = ExecutionState {
+        resolved_config: serde_json::json!({"root":{"steps":[
+            {"type":"loop","id":"repeat","steps":[{"id":"inner"}]},
+            {"type":"human_gate","id":"approve"}
+        ]}}),
+        ..Default::default()
+    };
+    assert_eq!(steps_brief(&state).total, 2);
+    assert!(is_last_step(&state, &StepId::from("approve".to_string())));
+    assert!(!is_last_step(&state, &StepId::from("inner".to_string())));
+    assert_eq!(steps_brief(&ExecutionState::default()).total, 0);
 }

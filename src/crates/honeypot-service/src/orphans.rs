@@ -60,7 +60,17 @@ pub(crate) fn find_dated(
         .filter(|c| !ignored.contains(&c.path))
         .take(MAX_LOOKED_AT)
         .collect();
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
     let followed = followed(&candidates);
+    // A committed file can never be an orphan. Avoid loading every published
+    // document when Git already accounts for all the candidates.
+    let mut candidates = candidates;
+    candidates.retain(|c| !followed.contains(&c.path));
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
     let texts = document_texts(core, task)?;
     let published = |c: &Candidate, text: &str| {
         let name = document_name(&c.inside).ok();
@@ -80,7 +90,7 @@ pub(crate) fn find_dated(
             (!text.trim().is_empty()).then(|| WrittenMarkdown {
                 path: c.path.clone(),
                 published: published(c, &text),
-                followed: followed.contains(&c.path),
+                followed: false,
             })
         })
         .collect();
@@ -211,6 +221,9 @@ fn candidates(core: &Core, task: &TaskId, execution: &ExecutionId) -> ApiResult<
         let (places, files) = read.unwrap_or_default();
         folders.extend(places);
         written.extend(files);
+    }
+    if written.is_empty() {
+        return Ok(Vec::new());
     }
     let several = folders
         .iter()

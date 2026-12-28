@@ -28,7 +28,19 @@ impl Core {
     pub fn append_global(&self, event: GlobalEvent) -> ApiResult<EventEnvelope<GlobalEvent>> {
         let envelope = lock(&self.global).append(event)?;
         // The to-do order and the groups are part of the board.
-        self.refresh_board();
+        if !matches!(
+            &envelope.event,
+            GlobalEvent::QuotaExhausted { .. }
+                | GlobalEvent::QuotaRestored { .. }
+                | GlobalEvent::DevicePaired { .. }
+                | GlobalEvent::DeviceRevoked { .. }
+                | GlobalEvent::ProjectAdded { .. }
+        ) {
+            self.refresh_board();
+        }
+        if !self.has_subscribers() {
+            return Ok(envelope);
+        }
         self.publish(Frame::GlobalEvent {
             envelope: serde_json::to_value(&envelope).map_err(ApiError::internal)?,
         });
@@ -110,6 +122,9 @@ impl Core {
     ) -> ApiResult<EventEnvelope<ProjectEvent>> {
         let runtime = self.project(id)?;
         let envelope = lock(&runtime.journal).append(event)?;
+        if !self.has_subscribers() {
+            return Ok(envelope);
+        }
         self.publish(Frame::ProjectEvent {
             project: id.clone(),
             envelope: serde_json::to_value(&envelope).map_err(ApiError::internal)?,

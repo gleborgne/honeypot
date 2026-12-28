@@ -94,7 +94,6 @@ fn offer(core: &Core, task: &TaskId, record: &TaskRecord) -> Option<Offer> {
         (!answered).then(|| (name.clone(), plan.clone()))
     })?;
     // Out of the lock of the task: a large plan takes a while to cut.
-    team_of(&plan, MAX_PARTS)?;
     let by = [plan.updated_by.agent(), plan.author.agent()];
     let by = by.into_iter().flatten().next();
     // The run of the agent that wrote the plan, or one that started it.
@@ -126,22 +125,34 @@ fn offer(core: &Core, task: &TaskId, record: &TaskRecord) -> Option<Offer> {
     });
     let parts = team_of(&plan, limit)?;
     // The author of the plan, unless it only reads; then who works with it.
-    let mut names: Vec<String> = Vec::new();
-    if let Some(by) = by {
-        let of_run = core.read_exec(&by.execution, |state| {
-            let author = state.agents.get(&by.agent).map(|a| a.name.clone());
-            let others = recipe::agents_of(&state.resolved_config);
-            let others = others.into_iter().map(|a| a.name);
-            author.into_iter().chain(others).collect::<Vec<_>>()
-        });
-        names.extend(of_run.unwrap_or_default());
-    }
-    let known = catalog.agents_for(Some(project.as_str()));
-    names.extend(known.keys().map(|name| (*name).to_owned()));
-    let agent = names.iter().find_map(|name| {
-        let found = honeypot_config::resolve_agent(&catalog, project.as_str(), name);
-        found.ok().flatten().filter(recipe::can_write)
-    })?;
+    let writable = |name: &str| {
+        honeypot_config::resolve_agent(&catalog, project.as_str(), name)
+            .ok()
+            .flatten()
+            .filter(recipe::can_write)
+    };
+    let author = by.and_then(|by| {
+        core.read_exec(&by.execution, |state| {
+            state.agents.get(&by.agent).map(|a| a.name.clone())
+        })
+        .flatten()
+    });
+    let agent = author
+        .as_deref()
+        .and_then(writable)
+        .or_else(|| {
+            // Only inspect the recipe when the author cannot take the job.
+            let config = core.read_exec(&by?.execution, |state| state.resolved_config.clone())?;
+            recipe::agents_of(&config)
+                .iter()
+                .find_map(|other| writable(&other.name))
+        })
+        .or_else(|| {
+            catalog
+                .agents_for(Some(project.as_str()))
+                .keys()
+                .find_map(|name| writable(name))
+        })?;
     Some(Offer {
         document,
         version: plan.version,

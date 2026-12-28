@@ -4,8 +4,28 @@ use honeypot_core::{ExecutionId, ExecutionState, ExecutionStatus, ProjectId, Tas
 use honeypot_engine::tools::TaskProposal;
 use honeypot_store::{SnapshotStore, TaskLayout};
 use serde::Serialize;
+use std::sync::{Arc, Mutex};
 
 use super::{Core, lock};
+
+/// One restore at a time for a given run. Removing this slot on resume or deletion
+/// detaches any restore still in flight, so it cannot repopulate the new cache.
+#[derive(Default)]
+pub(super) struct Settled(Mutex<Option<Arc<ExecutionState>>>);
+
+impl Settled {
+    fn get(&self, restore: impl FnOnce() -> Option<ExecutionState>) -> Option<Arc<ExecutionState>> {
+        let mut cached = lock(&self.0);
+        if let Some(state) = cached.as_ref() {
+            return Some(Arc::clone(state));
+        }
+        let state = Arc::new(restore()?);
+        if state.is_finished() || state.lifecycle == ExecutionStatus::Interrupted {
+            *cached = Some(Arc::clone(&state));
+        }
+        Some(state)
+    }
+}
 
 /// Which project, task and orchestration an execution belongs to.
 #[derive(Debug, Clone)]
@@ -63,9 +83,24 @@ impl Core {
         if let Some(state) = self.engine.state(id) {
             return Some(state);
         }
-        if let Some(state) = lock(&self.exec_cache).get(id) {
-            return Some(state.clone());
-        }
+        self.restored(id).map(Arc::unwrap_or_clone)
+    }
+
+    fn restored(&self, id: &ExecutionId) -> Option<Arc<ExecutionState>> {
+        let slot = lock(&self.exec_cache).get(id).cloned();
+        let slot = match slot {
+            Some(slot) => slot,
+            None => {
+                // Same order as task deletion. Unknown ids never grow the cache.
+                let runs = lock(&self.execs);
+                runs.get(id)?;
+                Arc::clone(lock(&self.exec_cache).entry(id.clone()).or_default())
+            }
+        };
+        slot.get(|| self.restore_execution(id))
+    }
+
+    fn restore_execution(&self, id: &ExecutionId) -> Option<ExecutionState> {
         let folder = self.exec_ref(id)?.folder;
         let path = folder.run_events(id);
         if !path.is_file() {
@@ -81,14 +116,12 @@ impl Core {
         };
         let state = restored.state;
         let settled = state.is_finished() || state.lifecycle == ExecutionStatus::Interrupted;
-        if settled {
-            if restored.seq > 0
-                && restored.from_snapshot != Some(restored.seq)
-                && store.write(restored.seq, &state).is_ok()
-            {
-                let _ = store.prune(self.policy.keep);
-            }
-            lock(&self.exec_cache).insert(id.clone(), state.clone());
+        if settled
+            && restored.seq > 0
+            && restored.from_snapshot != Some(restored.seq)
+            && store.write(restored.seq, &state).is_ok()
+        {
+            let _ = store.prune(self.policy.keep);
         }
         Some(state)
     }
@@ -99,10 +132,7 @@ impl Core {
         if let Some(found) = self.engine.read_state(id, &read) {
             return Some(found);
         }
-        if let Some(state) = lock(&self.exec_cache).get(id) {
-            return Some(read(state));
-        }
-        self.exec_state(id).as_ref().map(read)
+        self.restored(id).as_deref().map(read)
     }
 
     pub fn exec_status(&self, id: &ExecutionId) -> Option<ExecutionStatus> {
@@ -161,5 +191,50 @@ impl Core {
 
     pub fn find_proposal(&self, id: &str) -> Option<StoredProposal> {
         self.proposals().into_iter().find(|p| p.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn concurrent_readers_restore_a_settled_run_once() {
+        let slot = Settled::default();
+        let calls = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    let state = slot
+                        .get(|| {
+                            calls.fetch_add(1, Ordering::Relaxed);
+                            Some(ExecutionState {
+                                lifecycle: ExecutionStatus::Succeeded,
+                                ..Default::default()
+                            })
+                        })
+                        .unwrap();
+                    assert!(state.is_finished());
+                });
+            }
+        });
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn missing_and_unfinished_runs_are_retried() {
+        let slot = Settled::default();
+        assert!(slot.get(|| None).is_none());
+        let running = slot
+            .get(|| {
+                Some(ExecutionState {
+                    lifecycle: ExecutionStatus::Running,
+                    ..Default::default()
+                })
+            })
+            .unwrap();
+        assert!(!running.is_finished());
+        assert!(slot.get(|| None).is_none());
     }
 }

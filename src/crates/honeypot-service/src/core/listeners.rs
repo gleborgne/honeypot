@@ -56,6 +56,7 @@ impl Core {
                     _ = stop.changed() => break,
                     event = rx.recv() => match event {
                         Ok(event) => {
+                            if !core.has_subscribers() { continue; }
                             let Ok(envelope) = serde_json::to_value(&event.envelope) else {
                                 continue;
                             };

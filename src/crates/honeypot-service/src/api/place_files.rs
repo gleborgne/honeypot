@@ -182,6 +182,9 @@ pub async fn save(
         let place = find_place(core, &task, &at.place)?;
         place_files::write_file(&place.dir, &query.path, &body.was, &body.text)
             .map_err(file_error)?;
+        if let Ok(runtime) = core.task(&task) {
+            runtime.places.invalidate();
+        }
         core.publish(Frame::PlacesChanged { task });
         Ok(Json(serde_json::json!({})))
     })

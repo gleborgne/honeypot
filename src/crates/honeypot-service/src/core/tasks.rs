@@ -10,6 +10,22 @@ use std::sync::{Arc, Mutex};
 
 use super::{Core, Frame, Journal, lock};
 
+// Keep in sync with TaskState::for_board. New events default to rebuilding.
+fn changes_board(event: &TaskEvent) -> bool {
+    match event {
+        TaskEvent::ItemUpdated { document, .. } | TaskEvent::ItemCommented { document, .. } => {
+            document == honeypot_core::projection::TASK_POINTS
+        }
+        TaskEvent::DocumentPublished { .. }
+        | TaskEvent::DocumentDiscussed(_)
+        | TaskEvent::DocumentAnswerDelivery(_)
+        | TaskEvent::TeamAnswered { .. }
+        | TaskEvent::Retired {}
+        | TaskEvent::MessageSettled { .. } => false,
+        _ => true,
+    }
+}
+
 /// A task: its folder and its journal.
 pub struct TaskRuntime {
     pub folder: TaskLayout,
@@ -17,6 +33,7 @@ pub struct TaskRuntime {
     pub gate: tokio::sync::Mutex<()>,
     /// Held while the documents are read or written: their files and the journal agree.
     pub documents: Mutex<()>,
+    pub(crate) places: crate::api::PlaceReads,
     /// Serializes projection misses for this task only, independently of journal writers.
     pub(crate) thread: Mutex<Option<super::CachedThread>>,
     pub(super) journal: Mutex<Journal<TaskState>>,
@@ -89,10 +106,10 @@ impl Core {
         Ok(self.board())
     }
 
-    /// Called after every write, once its journal is released. The lock is held while the
-    /// states are read, so a board never replaces a more recent one.
+    /// Serialize builders after releasing the journal. Readers keep the last
+    /// published snapshot while the next one is assembled.
     pub(super) fn refresh_board(&self) {
-        let mut board = lock(&self.board);
+        let _writer = lock(&self.board_writer);
         let runtimes: Vec<Arc<TaskRuntime>> = lock(&self.tasks).values().cloned().collect();
         let (order, tree) = {
             let global = lock(&self.global);
@@ -100,7 +117,9 @@ impl Core {
             (state.todo_order.clone(), state.tree.clone())
         };
         let states = runtimes.iter().map(|t| t.read(TaskState::for_board));
-        *board = Arc::new(TaskBoard::new(states, &order, &tree));
+        let next = Arc::new(TaskBoard::new(states, &order, &tree));
+        let old = std::mem::replace(&mut *lock(&self.board), next);
+        drop(old);
     }
 
     /// The projects a task covers, through its groups too.
@@ -137,6 +156,7 @@ impl Core {
                 folder,
                 gate: tokio::sync::Mutex::default(),
                 documents: Mutex::default(),
+                places: Default::default(),
                 thread: Mutex::default(),
                 journal: Mutex::new(journal),
             }),
@@ -196,7 +216,12 @@ impl Core {
             }
             journal.append(event)?
         };
-        self.refresh_board();
+        if changes_board(&envelope.event) {
+            self.refresh_board();
+        }
+        if !self.has_subscribers() {
+            return Ok(envelope);
+        }
         let value = serde_json::to_value(&envelope).map_err(ApiError::internal)?;
         self.publish(Frame::TaskEvent {
             task: id.clone(),
@@ -222,6 +247,7 @@ impl Core {
             let keep = exec.task != *id;
             if !keep {
                 cache.remove(execution);
+                self.transcript.forget(execution);
                 lock(&self.threads).remove(execution);
             }
             keep
@@ -249,5 +275,73 @@ impl Core {
             .filter(|s| s.deleting)
             .filter_map(|s| s.task)
             .collect()
+    }
+}
+
+#[test]
+fn only_task_point_items_affect_the_board() {
+    let update = |document: &str| TaskEvent::ItemUpdated {
+        document: document.into(),
+        item: "1".into(),
+        status: ItemStatus::Done,
+        by: honeypot_core::Actor::Human,
+        note: None,
+        agent: None,
+    };
+    assert!(changes_board(&update(
+        honeypot_core::projection::TASK_POINTS
+    )));
+    assert!(!changes_board(&update("plan")));
+}
+
+#[test]
+#[ignore = "microbenchmark: cargo test --lib board_refresh_cost -- --ignored --nocapture"]
+fn board_refresh_cost() {
+    use honeypot_core::projection::Projection;
+    use std::{hint::black_box, time::Instant};
+
+    let states: Vec<_> = (0..1000)
+        .map(|i| {
+            let mut state = TaskState::default();
+            state.apply(&EventEnvelope {
+                v: 1,
+                seq: 1,
+                ts: jiff::Timestamp::UNIX_EPOCH,
+                event: TaskEvent::TaskCreated {
+                    task: format!("task-{i}").into(),
+                    title: format!("Task {i}"),
+                    projects: vec![],
+                    groups: vec![],
+                    description: String::new(),
+                    success_criteria: vec![],
+                    ticket_url: None,
+                    external_content: false,
+                },
+            });
+            state
+        })
+        .collect();
+    let event = TaskEvent::ItemCommented {
+        document: "plan".into(),
+        item: "1".into(),
+        text: "ok".into(),
+        by: honeypot_core::Actor::Human,
+    };
+    for unconditional in [true, false] {
+        let start = Instant::now();
+        let mut builds = 0;
+        for _ in 0..100 {
+            if unconditional || changes_board(black_box(&event)) {
+                let board = TaskBoard::new(
+                    states.iter().map(TaskState::for_board),
+                    &[],
+                    &Default::default(),
+                );
+                assert_eq!(black_box(board).tasks.len(), states.len());
+                builds += 1;
+            }
+        }
+        eprintln!("{builds} rebuilds in {:?}", start.elapsed());
+        assert_eq!(builds, if unconditional { 100 } else { 0 });
     }
 }

@@ -65,12 +65,9 @@ fn chat_journal(
     core: &Core,
     project: &ProjectId,
     chat: &ChatId,
-) -> Vec<EventEnvelope<ExecutionEvent>> {
+) -> Arc<Vec<EventEnvelope<ExecutionEvent>>> {
     let path = core.layout.chat_events(project, chat);
-    if !path.exists() {
-        return Vec::new();
-    }
-    honeypot_store::read_from::<ExecutionEvent>(path, 1).unwrap_or_default()
+    core.run_events(&path).unwrap_or_default()
 }
 
 /// What a list of chats shows of the journal of one of them.
@@ -190,16 +187,21 @@ pub async fn list(
     State(state): State<AppState>,
     Path(project): Path<String>,
 ) -> ApiResult<Json<Vec<ChatView>>> {
-    let core = &state.core;
-    let project = project_id(project);
-    let pstate = core.project_state(&project)?;
-    let mut chats: Vec<ChatView> = pstate
-        .chats
-        .iter()
-        .map(|(id, record)| chat_view(core, &project, id, record, &chat_digest(core, &project, id)))
-        .collect();
-    chats.sort_by_key(|c| std::cmp::Reverse(c.last_activity));
-    Ok(Json(chats))
+    super::thread::journal_read(move || {
+        let core = &state.core;
+        let project = project_id(project);
+        let pstate = core.project_state(&project)?;
+        let mut chats: Vec<ChatView> = pstate
+            .chats
+            .iter()
+            .map(|(id, record)| {
+                chat_view(core, &project, id, record, &chat_digest(core, &project, id))
+            })
+            .collect();
+        chats.sort_by_key(|c| std::cmp::Reverse(c.last_activity));
+        Ok(Json(chats))
+    })
+    .await
 }
 
 #[derive(Deserialize, Default)]
@@ -280,21 +282,24 @@ pub async fn get(
     State(state): State<AppState>,
     Path(chat): Path<String>,
 ) -> ApiResult<Json<ChatDetailView>> {
-    let core = &state.core;
-    let id = ChatId::from(chat);
-    let (project, record) = find(core, &id)?;
-    let events = chat_journal(core, &project, &id);
-    let home = core
-        .catalog()
-        .projects
-        .get(project.as_str())
-        .map(|p| p.home_dir.clone())
-        .unwrap_or_default();
-    Ok(Json(ChatDetailView {
-        chat: chat_view(core, &project, &id, &record, &ChatDigest::of(&events)),
-        home,
-        entries: transcript(&events, CHAT_AGENT),
-    }))
+    super::thread::journal_read(move || {
+        let core = &state.core;
+        let id = ChatId::from(chat);
+        let (project, record) = find(core, &id)?;
+        let events = chat_journal(core, &project, &id);
+        let home = core
+            .catalog()
+            .projects
+            .get(project.as_str())
+            .map(|p| p.home_dir.clone())
+            .unwrap_or_default();
+        Ok(Json(ChatDetailView {
+            chat: chat_view(core, &project, &id, &record, &ChatDigest::of(&events)),
+            home,
+            entries: transcript(&events, CHAT_AGENT),
+        }))
+    })
+    .await
 }
 
 /// What the engine needs to run a chat.

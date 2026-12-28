@@ -7,9 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use honeypot_config::{Catalog, load_root, validate::validate};
 use honeypot_core::projection::ThreadEntry;
-use honeypot_core::{
-    ChatId, ExecutionId, ExecutionState, GlobalState, ProjectId, TaskBoard, TaskId,
-};
+use honeypot_core::{ChatId, ExecutionId, GlobalState, ProjectId, TaskBoard, TaskId};
 use honeypot_engine::{Engine, GitHost};
 use honeypot_store::{DataLayout, StallAlertSettings, VisitStore};
 use tokio::sync::{broadcast, watch};
@@ -65,17 +63,19 @@ pub struct Core {
     global: Mutex<Journal<GlobalState>>,
     projects: Mutex<HashMap<ProjectId, Arc<ProjectRuntime>>>,
     tasks: Mutex<BTreeMap<TaskId, Arc<TaskRuntime>>>,
-    /// Every task side by side, rebuilt at each change of a task, of the to-do
-    /// order or of the groups.
+    board_writer: Mutex<()>,
+    /// Published snapshot of tasks, to-do order and groups.
     board: Mutex<Arc<TaskBoard>>,
     execs: Mutex<HashMap<ExecutionId, ExecRef>>,
-    exec_cache: Mutex<HashMap<ExecutionId, ExecutionState>>,
+    exec_cache: Mutex<HashMap<ExecutionId, Arc<executions::Settled>>>,
     /// What each run brings to the thread of its task, with the size of the journal it was
     /// read from.
     pub(crate) threads: Mutex<HashMap<ExecutionId, ThreadSlot>>,
     recent: recent::Recent,
+    pub(crate) transcript: crate::api::TranscriptCache,
     /// What the lists show of each chat, with the size of the journal it was read from.
     pub(crate) chat_digests: Mutex<HashMap<ChatId, (u64, Arc<ChatDigest>)>>,
+    live: broadcast::Sender<Arc<frames::LiveFrame>>,
     frames: broadcast::Sender<Arc<Frame>>,
     shutdown: watch::Sender<bool>,
     pub startup: StartupReport,
@@ -170,7 +170,21 @@ impl Core {
 
     pub fn publish(&self, frame: Frame) {
         // No subscriber is not an error.
-        let _ = self.frames.send(Arc::new(frame));
+        let frame = Arc::new(frame);
+        if self.live.receiver_count() > 0 {
+            let _ = self
+                .live
+                .send(Arc::new(frames::LiveFrame::new(frame.clone())));
+        }
+        let _ = self.frames.send(frame);
+    }
+
+    fn has_subscribers(&self) -> bool {
+        self.live.receiver_count() > 0 || self.frames.receiver_count() > 0
+    }
+
+    pub(crate) fn subscribe_live(&self) -> broadcast::Receiver<Arc<frames::LiveFrame>> {
+        self.live.subscribe()
     }
 
     pub fn subscribe_frames(&self) -> broadcast::Receiver<Arc<Frame>> {

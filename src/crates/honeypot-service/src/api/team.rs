@@ -63,14 +63,13 @@ async fn read(
     ApiQuery(query): ApiQuery<TeamQuery>,
 ) -> ApiResult<Json<Option<TeamView>>> {
     let (core, task) = (Arc::clone(&state.core), task_id(task));
-    // The journal of the run is read from its first line.
-    let view = tokio::task::spawn_blocking(move || {
+    let view = super::thread::journal_read(move || {
         let Some(run) = run_of(&core, &task, query.execution)? else {
             return Ok(None);
         };
         view_of(&core, &task, &run)
     });
-    Ok(Json(view.await.map_err(ApiError::internal)??))
+    Ok(Json(view.await?))
 }
 
 /// The run the human looks at: the one they name, else the last one with several agents.
@@ -97,7 +96,10 @@ fn run_of(
 
 fn view_of(core: &Core, task: &TaskId, run: &ExecutionId) -> ApiResult<Option<TeamView>> {
     let (exec, state) = super::executions::lookup(core, run)?;
-    let events = honeypot_store::read_from::<ExecutionEvent>(exec.folder.run_events(run), 1)?;
+    if state.agents.len() < 2 {
+        return Ok(None);
+    }
+    let events = core.run_events(&exec.folder.run_events(run))?;
     let documents = core.task(task)?.read(|state| state.documents.clone());
     let frozen = recipe::agents_of(&state.resolved_config);
     let profiles = |name: &str| {

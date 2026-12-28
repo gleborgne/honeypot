@@ -1,7 +1,10 @@
 //! The places where a task works (`honeypot_workspace::places`): what git says about each one,
 //! and what the human does there: commit, push, merge.
 
+use crate::core::lock;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, Weak};
+use tokio::sync::OnceCell;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -23,12 +26,35 @@ use crate::error::{ApiError, ApiResult};
 const PARALLEL: usize = 2;
 static LISTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
-#[derive(Serialize)]
+/// Only overlapping requests share a scan. The weak reference cannot retain a
+/// result after its last reader leaves, even if a request is cancelled.
+#[derive(Default)]
+pub(crate) struct PlaceReads(Mutex<Weak<OnceCell<PlaceList>>>);
+
+impl PlaceReads {
+    fn join(&self) -> Arc<OnceCell<PlaceList>> {
+        let mut current = lock(&self.0);
+        if let Some(scan) = current.upgrade()
+            && !scan.initialized()
+        {
+            return scan;
+        }
+        let scan = Arc::new(OnceCell::new());
+        *current = Arc::downgrade(&scan);
+        scan
+    }
+
+    pub(super) fn invalidate(&self) {
+        *lock(&self.0) = Weak::new();
+    }
+}
+
+#[derive(Clone, Serialize)]
 pub struct PlaceList {
     places: Vec<PlaceView>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct PlaceView {
     id: String,
     kind: &'static str,
@@ -39,7 +65,7 @@ struct PlaceView {
     git: Option<GitView>,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 struct GitView {
     branch: Option<String>,
     main: Option<String>,
@@ -54,7 +80,7 @@ struct GitView {
     error: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct FileView {
     path: String,
     change: &'static str,
@@ -62,7 +88,7 @@ struct FileView {
     removed: u32,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct CommitView {
     id: String,
     short: String,
@@ -263,6 +289,15 @@ pub async fn list(
     Path(task): Path<String>,
 ) -> ApiResult<Json<PlaceList>> {
     let task = task_id(task);
+    let scan = state.core.task(&task)?.places.join();
+    scan.get_or_try_init(|| scan_places(state, task)).await?;
+    let list = Arc::unwrap_or_clone(scan)
+        .into_inner()
+        .expect("initialized above");
+    Ok(Json(list))
+}
+
+async fn scan_places(state: AppState, task: TaskId) -> ApiResult<PlaceList> {
     let permit = LISTS.acquire().await.map_err(ApiError::internal)?;
     blocking(&state, move |core| {
         let _permit = permit;
@@ -284,7 +319,7 @@ pub async fn list(
                 })?);
             }
         }
-        Ok(Json(PlaceList { places: views }))
+        Ok(PlaceList { places: views })
     })
     .await
 }
@@ -314,6 +349,9 @@ async fn act<T: Send + 'static>(
             .and_then(|repo| action(&repo).map_err(|e| action_error(&place.shown_dir(), e)));
         // Even after a failure: a refused commit may have staged files, a push stopped too
         // late may be there.
+        if let Ok(runtime) = core.task(&task) {
+            runtime.places.invalidate();
+        }
         core.publish(Frame::PlacesChanged { task });
         done
     })
@@ -393,4 +431,18 @@ pub(super) fn action_error(dir: &str, error: ActionError) -> ApiError {
         }
         ActionError::Git(error) => git_error(error),
     }
+}
+
+#[test]
+fn scans_are_shared_only_while_in_flight() {
+    let reads = PlaceReads::default();
+    let first = reads.join();
+    for _ in 1..4 {
+        assert!(Arc::ptr_eq(&first, &reads.join()));
+    }
+    reads.invalidate();
+    let next = reads.join();
+    assert!(!Arc::ptr_eq(&first, &next));
+    assert!(next.set(PlaceList { places: Vec::new() }).is_ok());
+    assert!(!Arc::ptr_eq(&next, &reads.join()));
 }

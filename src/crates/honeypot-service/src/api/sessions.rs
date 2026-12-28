@@ -3,9 +3,11 @@
 //! Shared by the agents of an execution and the free chats (`chats.rs`): the message body,
 //! the attachment download, and the transcript answer.
 
+use crate::core::lock;
 use std::cell::LazyCell;
 use std::collections::BTreeMap;
 use std::path::Path as FsPath;
+use std::sync::{Arc, Mutex, Weak};
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -121,25 +123,24 @@ pub struct Recorded {
 
 impl Recorded {
     pub fn of(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Self {
+        Self::with_accounts(events, agent, AccountsInUse::of(events))
+    }
+
+    fn with_accounts(
+        events: &[EventEnvelope<ExecutionEvent>],
+        agent: &str,
+        accounts: AccountsInUse,
+    ) -> Self {
         Self {
             settings: agent_settings(events, agent),
             context: agent_context(events, agent),
-            accounts: AccountsInUse::of(events),
+            accounts,
             suggestion: reply_suggestion(events, agent),
         }
     }
 }
 
 impl Conversation {
-    pub fn of(
-        core: &Core,
-        harness: HarnessKind,
-        events: &[EventEnvelope<ExecutionEvent>],
-        agent: &str,
-    ) -> Self {
-        Self::from_recorded(core, harness, &Recorded::of(events, agent))
-    }
-
     pub fn from_recorded(core: &Core, harness: HarnessKind, recorded: &Recorded) -> Self {
         Self {
             controls: core.engine.controls(harness),
@@ -171,13 +172,79 @@ pub struct TranscriptView {
     conversation: Conversation,
     #[serde(flatten)]
     runs_with: RunsWith,
+    #[serde(serialize_with = "serialize_entries")]
+    entries: Arc<SavedTranscript>,
+}
+
+type Events = Vec<EventEnvelope<ExecutionEvent>>;
+
+struct SavedTranscript {
+    execution: ExecutionId,
+    agent: String,
+    source: Weak<Events>,
+    harness: HarnessKind,
+    recorded: Recorded,
     entries: Vec<TranscriptEntry>,
 }
 
-fn journal(
-    core: &Core,
-    id: &ExecutionId,
-) -> ApiResult<std::sync::Arc<Vec<honeypot_core::EventEnvelope<ExecutionEvent>>>> {
+fn serialize_entries<S: serde::Serializer>(
+    saved: &SavedTranscript,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    saved.entries.serialize(serializer)
+}
+
+/// Keep just the last transcript. JournalTail appends through Arc::make_mut, so
+/// a weak pointer identifies an exact revision without pinning its event array.
+#[derive(Default)]
+pub(crate) struct TranscriptCache(Mutex<Option<Arc<SavedTranscript>>>);
+
+impl TranscriptCache {
+    pub(crate) fn forget(&self, id: &ExecutionId) {
+        lock(&self.0).take_if(|saved| saved.execution == *id);
+    }
+
+    fn read(
+        &self,
+        id: &ExecutionId,
+        agent: &str,
+        events: &Arc<Events>,
+    ) -> ApiResult<Arc<SavedTranscript>> {
+        let source = Arc::downgrade(events);
+        if let Some(saved) = lock(&self.0).as_ref()
+            && saved.execution == *id
+            && saved.agent == agent
+            && saved.source.ptr_eq(&source)
+        {
+            return Ok(Arc::clone(saved));
+        }
+        let summary = sessions(events)
+            .into_iter()
+            .find(|s| s.agent == agent)
+            .ok_or_else(|| {
+                ApiError::not_found(
+                    "unknown_agent",
+                    format!("no session of agent {agent} in execution {id}"),
+                )
+            })?;
+        let saved = Arc::new(SavedTranscript {
+            execution: id.clone(),
+            agent: agent.into(),
+            source,
+            harness: summary.harness,
+            recorded: Recorded::of(events, agent),
+            entries: transcript(events, agent),
+        });
+        // Uncached large journals have no other owner to reuse this result.
+        if Arc::strong_count(events) > 1 {
+            let previous = lock(&self.0).replace(saved.clone());
+            drop(previous);
+        }
+        Ok(saved)
+    }
+}
+
+fn journal(core: &Core, id: &ExecutionId) -> ApiResult<Arc<Events>> {
     let exec = core
         .exec_ref(id)
         .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
@@ -195,11 +262,16 @@ pub async fn list(
         let id = execution_id(execution);
         let events = journal(core, &id)?;
         let rest = LazyCell::new(|| at_rest(&events));
+        let accounts = AccountsInUse::of(&events);
         Ok(Json(
             sessions(&events)
                 .into_iter()
                 .map(|summary| SessionView {
-                    conversation: Conversation::of(core, summary.harness, &events, &summary.agent),
+                    conversation: Conversation::from_recorded(
+                        core,
+                        summary.harness,
+                        &Recorded::with_accounts(&events, &summary.agent, accounts.clone()),
+                    ),
                     runs_with: RunsWith::of(core, &id, &summary.agent, &rest),
                     summary,
                 })
@@ -218,17 +290,12 @@ pub async fn get_transcript(
         let core = &state.core;
         let id = execution_id(execution);
         let events = journal(core, &id)?;
-        let Some(summary) = sessions(&events).into_iter().find(|s| s.agent == agent) else {
-            return Err(ApiError::not_found(
-                "unknown_agent",
-                format!("no session of agent {agent} in execution {id}"),
-            ));
-        };
+        let saved = core.transcript.read(&id, &agent, &events)?;
         let rest = LazyCell::new(|| at_rest(&events));
         Ok(Json(TranscriptView {
-            conversation: Conversation::of(core, summary.harness, &events, &agent),
+            conversation: Conversation::from_recorded(core, saved.harness, &saved.recorded),
             runs_with: RunsWith::of(core, &id, &agent, &rest),
-            entries: transcript(&events, &agent),
+            entries: saved,
             agent,
         }))
     })
@@ -290,4 +357,47 @@ pub async fn attachment(
         .exec_ref(&id)
         .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
     attachment_response(&exec.folder.run_attachments(&id), &file)
+}
+
+#[test]
+fn the_last_transcript_is_shared_only_for_the_same_journal_revision() {
+    let cache = TranscriptCache::default();
+    let id = ExecutionId::from("run");
+    let mut journal = Arc::new(vec![EventEnvelope {
+        v: 1,
+        seq: 1,
+        ts: jiff::Timestamp::UNIX_EPOCH,
+        event: ExecutionEvent::AgentSessionStarted {
+            step: "build".into(),
+            agent: "dev".into(),
+            name: "dev".into(),
+            harness: HarnessKind::Codex,
+            model: None,
+            account: None,
+            handover: false,
+        },
+    }]);
+    let first = cache.read(&id, "dev", &journal.clone()).unwrap();
+    assert!(Arc::ptr_eq(
+        &first,
+        &cache.read(&id, "dev", &journal).unwrap()
+    ));
+    assert!(cache.read(&id, "other", &journal).is_err());
+    Arc::make_mut(&mut journal).push(EventEnvelope {
+        v: 1,
+        seq: 2,
+        ts: jiff::Timestamp::UNIX_EPOCH,
+        event: ExecutionEvent::AgentMessage {
+            step: "build".into(),
+            agent: "dev".into(),
+            text: "done".into(),
+        },
+    });
+    let updated = cache.read(&id, "dev", &journal.clone()).unwrap();
+    assert_eq!(updated.entries.len(), first.entries.len() + 1);
+    cache.forget(&id);
+    assert!(!Arc::ptr_eq(
+        &updated,
+        &cache.read(&id, "dev", &journal).unwrap()
+    ));
 }

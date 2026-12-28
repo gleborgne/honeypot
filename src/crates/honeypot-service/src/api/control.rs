@@ -18,7 +18,7 @@ use honeypot_core::{ExecutionStatus, HarnessKind};
 
 use honeypot_engine::scheduler::QuotaKey;
 
-use super::executions::{ExecutionView, lookup, view};
+use super::executions::{ExecutionView, checked_ref, lookup, view};
 use super::runs::{started_runs, task_spec};
 use super::{ApiJson, ApiQuery, execution_id};
 use crate::AppState;
@@ -48,7 +48,7 @@ pub async fn pause(
 ) -> ApiResult<Json<ExecutionView>> {
     let core = &state.core;
     let id = execution_id(execution);
-    lookup(core, &id)?;
+    checked_ref(core, &id)?;
     core.engine.pause(&id).map_err(|e| control_error(&id, e))?;
     current(core, &id)
 }
@@ -183,7 +183,7 @@ pub async fn cancel_step(
 ) -> ApiResult<Json<CancelledStep>> {
     let core = &state.core;
     let id = execution_id(execution);
-    lookup(core, &id)?;
+    checked_ref(core, &id)?;
     // The body is optional: no body = the innermost running step.
     let body: CancelStepBody = if body.iter().all(u8::is_ascii_whitespace) {
         CancelStepBody::default()
@@ -223,7 +223,7 @@ pub async fn rewind(
 ) -> ApiResult<Json<ExecutionView>> {
     let core = &state.core;
     let id = execution_id(execution);
-    lookup(core, &id)?;
+    checked_ref(core, &id)?;
     core.engine
         .rewind(&id, &body.step, body.force)
         .map_err(|e| control_error(&id, e))?;

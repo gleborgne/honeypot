@@ -54,14 +54,15 @@ impl<'a> Names<'a> {
             return view;
         };
         let agents = self.runs.entry(agent.execution.clone()).or_insert_with(|| {
-            match self.core.exec_state(&agent.execution) {
-                Some(state) => state
-                    .agents
-                    .into_iter()
-                    .map(|(id, a)| (id, (a.name, a.label)))
-                    .collect(),
-                None => BTreeMap::new(),
-            }
+            self.core
+                .read_exec(&agent.execution, |state| {
+                    state
+                        .agents
+                        .iter()
+                        .map(|(id, a)| (id.clone(), (a.name.clone(), a.label.clone())))
+                        .collect()
+                })
+                .unwrap_or_default()
         });
         if let Some((name, label)) = agents.get(&agent.agent) {
             view.name = Some(name.clone());

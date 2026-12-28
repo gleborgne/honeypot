@@ -157,14 +157,18 @@ fn progress(
     }
     // Only a running recipe is worth reading its state for.
     status.filter(|s| is_active(*s))?;
-    let state = core.exec_state(record.leading_execution(|e| core.exec_status(e))?.0)?;
-    // One agent has no recipe: "step 1 of 2" would say nothing about its work. Its own steps do,
-    // as long as it is alone.
-    let recipe = state.resolved_config["root"]["name"].as_str();
-    if recipe.and_then(honeypot_config::single_agent).is_some() {
+    let leading = record.leading_execution(|e| core.exec_status(e))?.0;
+    let brief = core.read_exec(leading, |state| {
+        let recipe = state.resolved_config["root"]["name"].as_str();
+        recipe
+            .and_then(honeypot_config::single_agent)
+            .is_none()
+            .then(|| steps_brief(state))
+    })?;
+    // Ask the engine for the lone agent only after releasing the state lock.
+    let Some(brief) = brief else {
         return lone_agent_brief(core, record);
-    }
-    let brief = steps_brief(&state);
+    };
     (brief.total > 0).then_some(brief)
 }
 

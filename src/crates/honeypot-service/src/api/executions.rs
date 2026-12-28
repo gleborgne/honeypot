@@ -123,7 +123,7 @@ pub(crate) fn step_agents(config: &serde_json::Value) -> BTreeMap<String, Vec<St
         }
     }
     let mut out = BTreeMap::new();
-    if let Ok(resolved) = serde_json::from_value::<ResolvedOrchestration>(config.clone()) {
+    if let Ok(resolved) = <ResolvedOrchestration as serde::Deserialize>::deserialize(config) {
         walk("", &resolved.root.steps, &mut out);
     }
     out
@@ -205,10 +205,23 @@ pub(crate) fn view(
 }
 
 pub(crate) fn lookup(core: &Core, id: &ExecutionId) -> ApiResult<(ExecRef, ExecutionState)> {
+    lookup_with(core, id, || core.exec_state(id))
+}
+
+/// Validate both the execution and its journal without copying the state.
+pub(super) fn checked_ref(core: &Core, id: &ExecutionId) -> ApiResult<ExecRef> {
+    lookup_with(core, id, || core.read_exec(id, |_| ())).map(|(exec, ())| exec)
+}
+
+fn lookup_with<T>(
+    core: &Core,
+    id: &ExecutionId,
+    read: impl FnOnce() -> Option<T>,
+) -> ApiResult<(ExecRef, T)> {
     let exec = core
         .exec_ref(id)
         .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
-    let state = core.exec_state(id).ok_or_else(|| {
+    let state = read().ok_or_else(|| {
         ApiError::not_found(
             "unknown_execution",
             format!("no journal for execution {id}"),
@@ -637,7 +650,7 @@ pub async fn cancel(
 ) -> ApiResult<Json<ExecutionView>> {
     let core = &state.core;
     let id = execution_id(execution);
-    let (exec, _) = lookup(core, &id)?;
+    let exec = checked_ref(core, &id)?;
     core.engine.cancel(&id).await.map_err(|e| match e {
         EngineError::UnknownExecution(_) => {
             ApiError::conflict("not_running", format!("execution {id} is not running"))
@@ -663,7 +676,7 @@ pub async fn events(
     super::thread::journal_read(move || {
         let core = &state.core;
         let id = execution_id(execution);
-        let (exec, _) = lookup(core, &id)?;
+        let exec = checked_ref(core, &id)?;
         let path = exec.folder.run_events(&id);
         let events = honeypot_store::read_from::<ExecutionEvent>(path, q.from.unwrap_or(1))?;
         Ok(Json(
@@ -710,7 +723,7 @@ pub async fn artifacts(
 ) -> ApiResult<Json<Vec<ArtifactFile>>> {
     let core = &state.core;
     let id = execution_id(execution);
-    let (exec, _) = lookup(core, &id)?;
+    let exec = checked_ref(core, &id)?;
     let mut files = Vec::new();
     collect_artifacts(&exec.folder.run_artifacts(&id), "", &mut files);
     // The diff is computed on demand, like for the agents.

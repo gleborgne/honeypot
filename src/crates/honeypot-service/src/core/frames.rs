@@ -1,9 +1,11 @@
 //! The frames of the live event hub.
 
+use axum::extract::ws::Utf8Bytes;
 use honeypot_core::{ChatId, ProjectId, TaskId};
 use jiff::Timestamp;
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 
 /// Frames the service itself publishes on the WebSocket, next to the engine events.
 #[derive(Debug, Clone, Serialize)]
@@ -100,4 +102,46 @@ pub enum Frame {
     Lagged {
         skipped: u64,
     },
+}
+
+/// Only interested sockets encode a live event. All of them share the same bytes.
+pub(crate) struct LiveFrame {
+    pub frame: Arc<Frame>,
+    encoded: OnceLock<Option<Utf8Bytes>>,
+}
+
+impl LiveFrame {
+    pub(super) fn new(frame: Arc<Frame>) -> Self {
+        Self {
+            frame,
+            encoded: OnceLock::new(),
+        }
+    }
+
+    pub fn text(&self) -> Option<Utf8Bytes> {
+        self.encoded
+            .get_or_init(|| {
+                serde_json::to_string(self.frame.as_ref())
+                    .ok()
+                    .map(Into::into)
+            })
+            .clone()
+    }
+}
+
+#[test]
+fn live_text_is_lazy_and_shared() {
+    let frame = LiveFrame::new(Arc::new(Frame::Lagged { skipped: 3 }));
+    assert!(frame.encoded.get().is_none());
+    let first = frame.text().unwrap();
+    assert_eq!(
+        first.as_str(),
+        serde_json::to_string(frame.frame.as_ref()).unwrap()
+    );
+    for _ in 1..4 {
+        assert_eq!(
+            first.as_str().as_ptr(),
+            frame.text().unwrap().as_str().as_ptr()
+        );
+    }
 }

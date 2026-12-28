@@ -76,7 +76,7 @@ pub(super) fn agents_of(config: &serde_json::Value) -> Vec<ResolvedAgent> {
         }
     }
     let mut out = Vec::new();
-    if let Ok(resolved) = serde_json::from_value::<ResolvedOrchestration>(config.clone()) {
+    if let Ok(resolved) = <ResolvedOrchestration as serde::Deserialize>::deserialize(config) {
         walk(resolved.root.steps, &mut out);
         out.extend(resolved.agents);
     }
