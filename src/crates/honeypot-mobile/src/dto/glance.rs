@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{GroupKind, RequestCard};
+use super::{AgentPlace, GroupKind, RequestCard};
 
 /// The colour of a text or a mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -29,6 +29,16 @@ pub enum SegmentView {
     Added,
 }
 
+/// Where a task is among its steps: the line above the bar of its header.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct StepNow {
+    /// "Step 3 of 7", or "7 steps done".
+    pub words: String,
+    /// The title of that step; empty once they are all done.
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct MeasureView {
@@ -36,6 +46,8 @@ pub struct MeasureView {
     pub segments: Vec<SegmentView>,
     /// "3 of 9 done, +3 steps".
     pub words: String,
+    /// "3/9"; `None` without segments.
+    pub count: Option<String>,
     /// The other plans, in words only.
     pub others: Vec<String>,
     pub mood: MoodView,
@@ -205,6 +217,8 @@ pub struct StandsView {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct AgentLine {
+    /// `null`: the one that reads the work of the others. It opens `#/tasks/<id>/review`.
+    pub place: Option<AgentPlace>,
     pub name: String,
     /// "Runs the tests, 2 min".
     pub does: String,

@@ -37,23 +37,25 @@ export function MarkSign({ mark }: { mark: Mark }) {
   return <span className={`gl-dot gl-dot-${mark}`} />;
 }
 
-/** `brief`: the other plans are left to the chips. */
-export function Measure({ measure, brief = false }: { measure: MeasureView; brief?: boolean }) {
-  const many = measure.segments.length > 20;
+function Bar({ measure }: { measure: MeasureView }) {
+  return (
+    <span className={`gl-bar gl-bar-${measure.mood}${measure.segments.length > 20 ? ' gl-bar-many' : ''}`} aria-hidden="true">
+      {measure.segments.map((segment, index) => (
+        <i key={index} className={`gl-${segment}`} />
+      ))}
+    </span>
+  );
+}
+
+export function Measure({ measure }: { measure: MeasureView }) {
   return (
     <>
       <span className="gl-measure">
         {/* The words beside it say the same to a screen reader. */}
-        {measure.segments.length > 0 ? (
-          <span className={`gl-bar gl-bar-${measure.mood}${many ? ' gl-bar-many' : ''}`} aria-hidden="true">
-            {measure.segments.map((segment, index) => (
-              <i key={index} className={`gl-${segment}`} />
-            ))}
-          </span>
-        ) : null}
+        {measure.segments.length > 0 ? <Bar measure={measure} /> : null}
         <span className="gl-num">{measure.words}</span>
       </span>
-      {(brief ? [] : measure.others).map((words) => (
+      {measure.others.map((words) => (
         <span className="gl-small" key={words}>
           {words}
         </span>
@@ -80,28 +82,28 @@ export function Sentence({ text, mood, whole = false }: { text: string; mood: Mo
   return text ? <span className={`gl-say gl-mood-${mood}${whole ? '' : ' gl-two'}`}>{text}</span> : null;
 }
 
-export function CardHead({ mark, title, when, isNew = false }: { mark: Mark; title: string; when: string; isNew?: boolean }) {
-  const { t } = useWords();
-  return (
-    <span className="gl-head">
-      <MarkSign mark={mark} />
-      <strong className="gl-title">{title}</strong>
-      {isNew ? <span className="gl-new">{t('board.is_new')}</span> : null}
-      <span className="gl-when">{when}</span>
-    </span>
-  );
-}
-
-/** A task that goes on without the human, or that is over: the whole card opens it. */
+/** A task that goes on without the human, or that is over: the whole line opens it. */
 export function TaskCard({ row, group }: { row: TaskRow; group: GroupKind }) {
+  const { t } = useWords();
+  const { measure } = row;
+  const mark = markOf(row, group);
   return (
-    <a className="card gl-card" href={href('tasks', row.id)}>
-      {row.project ? <span className="gl-kind">{row.project}</span> : null}
-      <CardHead mark={markOf(row, group)} title={row.title} when={row.when} isNew={row.is_new} />
-      <Sentence text={row.sentence} mood={row.mood} />
-      {row.measure ? <Measure measure={row.measure} brief /> : null}
-      <Chips chips={row.chips} />
-    </a>
+    <li>
+      <a className="row-task" href={href('tasks', row.id)}>
+        <span className="gl-head">
+          {mark === 'moving' ? null : <MarkSign mark={mark} />}
+          <strong className="row-title">{row.title}</strong>
+          {row.is_new ? <span className="gl-new">{t('board.is_new')}</span> : null}
+          {measure?.count ? <span className={`row-count row-count-${measure.mood}`} aria-hidden="true">{measure.count}</span> : null}
+        </span>
+        <Sentence text={row.sentence} mood={row.mood} />
+        {measure ? measure.count ? <><span className="sr-only">{measure.words}</span><Bar measure={measure} /></> : <span className="gl-small">{measure.words}</span> : null}
+        <span className="row-foot">
+          <span className="gl-small">{[row.project, row.when].filter(Boolean).join(' · ')}</span>
+          <Chips chips={row.chips} />
+        </span>
+      </a>
+    </li>
   );
 }
 

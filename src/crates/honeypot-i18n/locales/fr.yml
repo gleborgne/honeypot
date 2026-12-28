@@ -4017,6 +4017,10 @@ mobile:
     close_search: "Fermer la recherche"
     your_turn: "À toi"
     handle_all: "Tout traiter"
+    skip: "Passer"
+    more:
+      one: "Voir l'autre"
+      other: "Voir les %{count} autres"
     empty_title: "Rien pour l'instant"
     empty_text: "Crée une tâche ici ou sur ton PC : elle apparaîtra sur cet écran."
     no_match: "Aucune tâche ne correspond."
@@ -4109,6 +4113,8 @@ mobile:
     see_look: "Voir le résultat"
     resume: "Reprendre"
     resumed: "La tâche repart."
+    title: "Cette tâche est arrêtée"
+    text: "Plus personne n'y travaille. Elle repart quand tu le dis."
   answered:
     allow: "Autorisé, pour cette fois."
     deny: "Refusé."
@@ -4136,8 +4142,14 @@ mobile:
   task:
     back: "Revenir aux tâches"
     views: "Vues de la tâche"
+    summary: "Résumé"
     thread: "Fil"
     progress: "Où ça en est"
+    crew: "Agents"
+    file: "Dossier"
+    see_agent: "Voir l'agent"
+    no_crew: "Aucun agent n'a encore travaillé ici."
+    waits: "À toi"
     pause: "Mettre en pause"
     resume: "Reprendre"
     actions: "Autres actions"
@@ -4155,6 +4167,21 @@ mobile:
     documents: "Documents"
     changes: "Voir les changements"
     description: "Demande de départ"
+  agent:
+    back: "Revenir aux agents"
+    others: "Les agents de la tâche"
+    closed: "Cet agent ne lit plus de messages."
+    to_task: "Écrire à la tâche"
+    answer: "Répondre"
+    older: "Actions plus anciennes sur le PC."
+    state:
+      asks: "Attend ta réponse"
+      working: "Au travail"
+      asleep: "En attente"
+      queued: "Pas encore démarré"
+      done: "Fini"
+      failed: "En échec"
+      cut: "Arrêté"
   step:
     done: "Fait"
     running: "En cours"
@@ -4169,6 +4196,7 @@ mobile:
     busy: "Répond…"
   write:
     task: "Écris à cette tâche"
+    agent: "Écris à %{name}"
     chat: "Écrire un message"
     send: "Envoyer"
     sending: "Envoi en cours…"
@@ -4379,6 +4407,22 @@ mobile_gateway:
       one: "%{n} fichier non commité"
       other: "%{n} fichiers non commités"
     on_pc: "%{counts}. Pour pousser ou fusionner, passe par le PC."
+  step:
+    now: "Étape %{n} sur %{total}"
+    all_done:
+      one: "%{n} étape faite"
+      other: "%{n} étapes faites"
+  crew:
+    working: "Au travail"
+    waiting: "En attente"
+    over: "Fini"
+  agent:
+    order_from: "Consigne de %{name}"
+    order: "Sa consigne"
+    asks: "L'agent attend ta permission."
+    failed:
+      one: "%{n} en échec"
+      other: "%{n} en échec"
   chat:
     asks: "L'agent demande ta permission."
     no_longer_asks: "L'agent n'attend plus cette permission."

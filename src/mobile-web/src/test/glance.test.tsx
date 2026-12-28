@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TaskView } from '../api/types/TaskView';
 import { App, PRESENT_MS, screenFor } from '../app';
-import { HIDE_MS } from '../screens/standing';
+import { HIDE_MS } from '../screens/circles';
 import { UNDO_MS } from '../screens/since';
 import { connection } from '../state/connection';
 import { parseRoute } from '../state/router';

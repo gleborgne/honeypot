@@ -174,7 +174,8 @@ describe('the page of a task', () => {
     const steps = states.map((state) => ({ title: `Step ${state}`, detail: '', state }));
     gateway({ 'GET /api/tasks/t1': { ...sample.task, steps }, 'GET /api/tasks/t1/thread': sample.thread });
     draw(screenFor(parseRoute('#/tasks/t1')));
-    const waiting = await screen.findByText('Step waiting');
+    fireEvent.click(await screen.findByRole('button', { name: /Steps/ }));
+    const waiting = screen.getByText('Step waiting');
     expect(screen.getByRole('banner').textContent).toContain('website');
     expect(waiting.textContent).toContain('Waits for your answer');
     expect(screen.getByText('Step failed').textContent).toContain('Failed');

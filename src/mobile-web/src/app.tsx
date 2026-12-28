@@ -16,6 +16,7 @@ import { forgetData, invalidate, refresh } from './state/resource';
 import { useRoute, type Route } from './state/router';
 import { useStore } from './state/store';
 import { Accounts } from './screens/accounts';
+import { Agent } from './screens/agent';
 import { AgentReview, AskReview, RemarkCode } from './screens/agent-review';
 import { Board } from './screens/board';
 import { Chat, Chats, NewChat } from './screens/chats';
@@ -122,6 +123,8 @@ export function screenFor(route: Route) {
       return <TurnsEnd />;
     case 'task':
       return <Task key={route.id} id={route.id} tab={route.tab} />;
+    case 'agent':
+      return <Agent key={`${route.id}/${route.execution}/${route.agent}`} id={route.id} place={route} />;
     case 'document':
       return <Document key={`${route.id}/${route.document}/${route.version}`} id={route.id} name={route.document} version={route.version} />;
     case 'compare':

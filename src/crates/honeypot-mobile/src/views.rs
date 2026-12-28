@@ -4,6 +4,7 @@
 
 pub(crate) mod accounts;
 pub(crate) mod agent_review;
+pub(crate) mod agents;
 pub(crate) mod board;
 pub(crate) mod chat;
 mod credit;

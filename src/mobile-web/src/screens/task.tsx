@@ -1,23 +1,20 @@
-// A task: its header, where it stands and its thread.
+// A task: its header, and its four views: the summary, the thread, the agents, the file.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { api } from '../api/client';
-import type { ThreadView } from '../api/types/ThreadView';
 import { useWords } from '../i18n/strings';
-import { useResource, type Resource } from '../state/resource';
-import { go, href } from '../state/router';
-import { IconLink } from '../ui/controls';
-import { Foot, Loaded, Screen, Title } from '../ui/layout';
+import { useResource } from '../state/resource';
+import { go, href, type TaskTab } from '../state/router';
+import { Foot, Loaded, Screen } from '../ui/layout';
 import { Composer } from './composer';
+import { Crew } from './crew';
 import { Standing } from './standing';
 import { TaskActions } from './task-actions';
+import { TaskFile } from './task-file';
+import { Head, Progress, Tabs, waitsForYou } from './task-head';
 import { Thread } from './thread';
 
-function TaskThread({ id, thread }: { id: string; thread: Resource<ThreadView> }) {
-  return <Loaded resource={thread}>{(view) => <Thread thread={view} scope={`task:${id}`} task={id} />}</Loaded>;
-}
-
-export function Task({ id, tab }: { id: string; tab: 'thread' | 'progress' }) {
+export function Task({ id, tab }: { id: string; tab: TaskTab }) {
   const { t } = useWords();
   const task = useResource(`task:${id}`, () => api.task(id));
   const thread = useResource(`thread:${id}`, () => api.thread(id));
@@ -28,27 +25,25 @@ export function Task({ id, tab }: { id: string; tab: 'thread' | 'progress' }) {
     api.taskOpened(id);
     return () => api.taskOpened(id);
   }, [id]);
+  // Each view opens from its top; the thread goes to its end by itself.
+  useLayoutEffect(() => {
+    if (tab !== 'thread') document.querySelector('[data-scroll]')?.scrollTo?.(0, 0);
+  }, [tab]);
   return (
     <Screen
       header={
-        <header className="task-head">
-          <div className="task-head-row">
-            <IconLink icon="chevron-left" label={t('task.back')} to="#/" />
-            <div className="task-head-name">
-              <Title>{data?.title ?? ''}</Title>
-              {data?.project ? <span className="meta">{data.project}</span> : null}
-            </div>
-            {data ? <TaskActions task={data} fresh={task.fresh} /> : null}
-          </div>
-          <nav className="tabs" aria-label={t('task.views')}>
-            <a href={href('tasks', id)} aria-current={tab === 'progress' ? 'page' : undefined}>
-              {t('task.progress')}
-            </a>
-            <a href={href('tasks', id, 'thread')} aria-current={tab === 'thread' ? 'page' : undefined}>
-              {t('task.thread')}
-            </a>
-          </nav>
-        </header>
+        <>
+          <Head
+            yours={data !== undefined && waitsForYou(data)}
+            back={{ label: t('task.back'), to: '#/' }}
+            above={data?.project}
+            title={data?.title ?? ''}
+            actions={data ? <TaskActions task={data} fresh={task.fresh} /> : null}
+          >
+            {data ? <Progress task={data} /> : null}
+          </Head>
+          <Tabs id={id} on={tab} task={data} />
+        </>
       }
       foot={
         data?.can_write ? (
@@ -59,7 +54,7 @@ export function Task({ id, tab }: { id: string; tab: 'thread' | 'progress' }) {
             send={(body) => api.taskMessage(id, body)}
             field={field}
             // What was said is in the thread, and so will be the answer.
-            sent={() => (tab === 'progress' ? go(href('tasks', id, 'thread')) : undefined)}
+            sent={() => (tab === 'thread' ? undefined : go(href('tasks', id, 'thread')))}
           />
         ) : data ? (
           <Foot>
@@ -69,10 +64,20 @@ export function Task({ id, tab }: { id: string; tab: 'thread' | 'progress' }) {
       }
     >
       {tab === 'thread' ? (
-        <TaskThread id={id} thread={thread} />
+        <Loaded key={tab} resource={thread}>
+          {(view) => <Thread thread={view} scope={`task:${id}`} task={id} />}
+        </Loaded>
       ) : (
-        <Loaded resource={task}>
-          {(view) => <Standing task={view} fresh={task.fresh} write={view.can_write ? () => field.current?.focus() : null} />}
+        <Loaded key={tab} resource={task}>
+          {(view) =>
+            tab === 'agents' ? (
+              <Crew task={view} />
+            ) : tab === 'file' ? (
+              <TaskFile task={view} />
+            ) : (
+              <Standing task={view} fresh={task.fresh} write={view.can_write ? () => field.current?.focus() : null} />
+            )
+          }
         </Loaded>
       )}
     </Screen>

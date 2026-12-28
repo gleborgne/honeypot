@@ -12,7 +12,7 @@ import { answerLost } from '../state/request-memory';
 import { refresh } from '../state/resource';
 import { requestHref } from '../state/router';
 import { confirmSpec } from '../ui/confirm-answer';
-import { Button, ButtonLink, Notice } from '../ui/controls';
+import { Button, ButtonLink, Notice, type Tone } from '../ui/controls';
 import { useOnline } from '../ui/layout';
 import { ARM_MS, useConfirm } from '../ui/sheet';
 import { failure } from './failure';
@@ -44,18 +44,18 @@ export function answersHere(card: RequestCard, options: string[] = []): boolean 
 }
 
 /** To where the request is answered. Nothing can be answered while the PC is lost: it stops too. */
-export function SeeRequest({ card, children }: { card: RequestCard; children?: ReactNode }) {
+export function SeeRequest({ card, tone = 'secondary', children }: { card: RequestCard; tone?: Tone; children?: ReactNode }) {
   const { t } = useWords();
   const online = useOnline();
   const label = t(`request.see.${card.team ? 'permission' : card.kind}`);
   return (
     <div className={`buttons gl-buttons${children ? ' tm-beside' : ''}`}>
       {online ? (
-        <ButtonLink tone="secondary" to={requestHref(card)}>
+        <ButtonLink tone={tone} to={requestHref(card)}>
           {label}
         </ButtonLink>
       ) : (
-        <Button tone="secondary" disabled>
+        <Button tone={tone} disabled>
           {label}
         </Button>
       )}

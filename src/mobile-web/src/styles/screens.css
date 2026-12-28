@@ -310,57 +310,6 @@ ul.plan {
   top: 100%;
   z-index: 1;
 }
-.tabs {
-  display: flex;
-  margin-top: 0.25rem;
-}
-.tabs a {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.75rem;
-  border-bottom: 2px solid transparent;
-  color: var(--hp-text-subtle);
-  font-weight: 500;
-}
-.tabs a[aria-current] {
-  border-color: var(--hp-text);
-  color: var(--hp-text);
-  font-weight: 600;
-}
-.steps {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-}
-.steps li {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.625rem;
-  padding: 0.25rem 0.625rem;
-  border: 1px solid transparent;
-  border-radius: 0.625rem;
-}
-.steps .step-running {
-  padding-block: 0.625rem;
-  border-color: var(--hp-running);
-  background: var(--hp-running-bg);
-  font-weight: 600;
-}
-.steps .step-waiting {
-  padding-block: 0.625rem;
-  border-color: var(--hp-accent-text-on-soft);
-  background: var(--hp-your-turn-bg);
-  font-weight: 600;
-}
-.steps .step-failed {
-  color: var(--hp-danger);
-  font-weight: 600;
-}
-.steps .step-todo {
-  color: var(--hp-text-subtle);
-}
 .detail {
   display: block;
   color: var(--hp-text-subtle);
@@ -385,44 +334,6 @@ ul.plan {
 }
 
 /* Thread */
-.thread {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-.event {
-  text-align: center;
-  color: var(--hp-text-subtle);
-  font-size: 0.8125rem;
-}
-.msg {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  max-width: min(88%, 20rem);
-  min-width: 0;
-}
-.msg.mine {
-  align-self: flex-end;
-  align-items: flex-end;
-}
-.msg.theirs {
-  align-self: flex-start;
-}
-.stamp {
-  color: var(--hp-text-subtle);
-  font-size: 0.75rem;
-}
-.bubble {
-  max-width: 100%;
-  padding: 0.625rem 0.75rem;
-  border-radius: 0.25rem 0.875rem 0.875rem;
-  background: var(--hp-surface-muted);
-}
-.mine .bubble {
-  border-radius: 0.875rem 0.25rem 0.875rem 0.875rem;
-  background: var(--hp-bubble-you);
-}
 .bubble-images {
   display: flex;
   flex-wrap: wrap;

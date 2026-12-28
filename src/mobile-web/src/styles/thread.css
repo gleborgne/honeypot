@@ -1,0 +1,149 @@
+/* A thread: who speaks, what happened, what an agent was asked and did. */
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+.event {
+  text-align: center;
+  color: var(--hp-text-subtle);
+  font-size: 0.8125rem;
+}
+.event-line {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+.event-line::before,
+.event-line::after {
+  content: '';
+  flex: 1 1 1rem;
+  min-width: 1rem;
+  border-top: 1px solid var(--hp-border-strong);
+}
+.event-line > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.msg {
+  display: flex;
+  min-width: 0;
+}
+.msg.mine {
+  flex-direction: column;
+  align-self: flex-end;
+  align-items: flex-end;
+  gap: 0.25rem;
+  max-width: 82%;
+}
+.msg.theirs {
+  gap: 0.5rem;
+}
+.said {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+.speaker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.5rem;
+  min-height: 28px;
+}
+.speaker strong,
+.speaker a {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.speaker a {
+  display: inline-flex;
+  align-items: center;
+  /* The room of a finger, without moving the words. */
+  min-height: 44px;
+  margin: -8px 0;
+}
+.stamp {
+  color: var(--hp-text-subtle);
+  font-size: 0.75rem;
+}
+.bubble {
+  max-width: 100%;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--hp-border);
+  border-radius: 0.25rem 0.875rem 0.875rem;
+  background: var(--hp-surface);
+}
+.mine .bubble {
+  border-color: transparent;
+  border-radius: 0.875rem 0.875rem 0.25rem;
+  background: var(--hp-bubble-you);
+}
+
+/* What it was asked */
+.order {
+  padding-block: 0;
+}
+.order > button,
+.work > button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.order .icon,
+.work .icon {
+  flex: none;
+}
+.order > div {
+  padding-bottom: 0.875rem;
+}
+
+/* What it did */
+.work {
+  padding: 0 0.75rem;
+  border-radius: 0.625rem;
+  background: var(--hp-running-bg);
+  color: var(--hp-running-text);
+  font-size: 0.875rem;
+}
+.work > button {
+  font-weight: 600;
+}
+.work ul {
+  padding-bottom: 0.5rem;
+}
+.work-bad,
+.tool-failed {
+  color: var(--hp-danger);
+}
+.work-cut {
+  padding-bottom: 0.25rem;
+}
+.tool {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.3125rem 0;
+}
+.tool > .icon {
+  margin-top: 0.125rem;
+}
+.tool-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tool .gl-when {
+  max-width: 45%;
+  overflow-wrap: anywhere;
+}

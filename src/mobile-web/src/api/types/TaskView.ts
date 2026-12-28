@@ -2,6 +2,7 @@
 import type { AgentLine } from "./AgentLine";
 import type { AskView } from "./AskView";
 import type { CirclesView } from "./CirclesView";
+import type { CrewSection } from "./CrewSection";
 import type { DocumentLink } from "./DocumentLink";
 import type { LogbookPage } from "./LogbookPage";
 import type { PointsEntryView } from "./PointsEntryView";
@@ -10,6 +11,7 @@ import type { ReportView } from "./ReportView";
 import type { ReviewEntryView } from "./ReviewEntryView";
 import type { StandingView } from "./StandingView";
 import type { StandsView } from "./StandsView";
+import type { StepNow } from "./StepNow";
 import type { StepRow } from "./StepRow";
 import type { TeamEntryView } from "./TeamEntryView";
 
@@ -52,7 +54,15 @@ logbook: LogbookPage | null,
 /**
  * Empty when nobody works.
  */
-agents: Array<AgentLine>, steps: Array<StepRow>, documents: Array<DocumentLink>, 
+agents: Array<AgentLine>, 
+/**
+ * Every agent, those at work first. Empty until one started.
+ */
+crew: Array<CrewSection>, 
+/**
+ * `None` without steps.
+ */
+now: StepNow | null, steps: Array<StepRow>, documents: Array<DocumentLink>, 
 /**
  * The line that opens the points of the task.
  */
