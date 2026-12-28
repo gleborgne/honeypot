@@ -14,6 +14,9 @@ pub enum WorkspaceError {
     },
     #[error("unknown repository {0:?}")]
     UnknownRepo(String),
+    /// Neither a folder nor the Git history holds the code of this repository any more.
+    #[error("the worktree of repository {0:?} is gone, and Git no longer holds its changes")]
+    CodeLost(String),
     #[error("{0}")]
     Invalid(String),
 }

@@ -6,7 +6,8 @@ use honeypot_core::projection::{TaskPoint, TaskRecord};
 use honeypot_core::review_guide::points_of;
 use honeypot_core::{ItemStatus, PointEdge, TaskId};
 use honeypot_engine::marks::Place;
-use honeypot_git::{GitError, Repo};
+use honeypot_git::Repo;
+use honeypot_workspace::WorkspaceError;
 use honeypot_workspace::point_marks::trees_of;
 
 use crate::api::review::issued::knows_revision;
@@ -97,12 +98,11 @@ impl CodeNow {
     }
 
     /// Written as the engine writes it at a gate.
-    fn revision(&self) -> Result<String, GitError> {
+    fn revision(&self) -> Result<String, WorkspaceError> {
         let repos = self.places.iter().map(|place| {
             let git = Repo::open(&place.workdir)?.within(GIT_LIMIT);
-            let (tree, head) = (git.working_tree_id()?, git.head()?);
-            Ok(format!("{tree}.{}", head.as_deref().unwrap_or("none")))
+            Ok(place.code_with(&git)?.revision())
         });
-        Ok(repos.collect::<Result<Vec<_>, GitError>>()?.join("+"))
+        Ok(repos.collect::<Result<Vec<_>, WorkspaceError>>()?.join("+"))
     }
 }

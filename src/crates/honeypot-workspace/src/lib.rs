@@ -2,6 +2,7 @@
 //!
 //! - [`workspace`]: one directory (or worktree) per repository, and the checkpoints (§8);
 //! - [`marks`]: the code around a `human_gate`, and what changed since;
+//! - [`lost`]: the code of a run whose worktree is gone, read in the Git history;
 //! - [`release`]: what a finished or deleted run leaves behind, and the work at risk;
 //! - [`places`], [`place_files`]: the directories of a task and their files, for a client;
 //! - [`actions`]: shell commands and the contract of the git host (push, pull request);
@@ -15,6 +16,8 @@ pub mod actions;
 pub mod error;
 pub mod git_env;
 pub mod git_host;
+mod last_copy;
+pub mod lost;
 pub mod marks;
 pub mod place_files;
 pub mod places;

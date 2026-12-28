@@ -224,6 +224,7 @@ async fn agents_get_their_own_copy_of_the_code() {
     let target = ReleaseTarget {
         execution: id.clone(),
         folder: folder.clone(),
+        mode: honeypot_engine::WorkspaceMode::Worktree,
         worktrees: names,
         repos: vec![ReleaseRepo {
             name: "app".into(),

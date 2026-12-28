@@ -10,7 +10,7 @@ use honeypot_view::hand_edits::{
 
 use crate::caller::Pc;
 use crate::dto::{AnswerKind, Confirm, HandEditLine, HandEditsPart};
-use crate::refusal::Answer;
+use crate::refusal::{Answer, is_code};
 
 #[derive(Default)]
 pub(super) struct WaitingCode {
@@ -24,9 +24,17 @@ pub(super) struct WaitingCode {
 impl WaitingCode {
     /// Nothing for a request that waits on no code: a permission, a question of an agent.
     pub fn of(pc: &Pc<'_>, decision: &Decision) -> Answer<Self> {
+        let mut diff = None;
         let read = match &decision.body {
             DecisionBody::PlanReview { .. } | DecisionBody::DiffReview { .. } => {
-                pc.review_code(&decision.execution)?
+                match pc.review_code(&decision.execution) {
+                    // Neither its folder nor Git holds it any more: the review says so.
+                    Err(error) if is_code(&error, "code_lost") => {
+                        diff = Some(None);
+                        ReviewCode::default()
+                    }
+                    read => read?,
+                }
             }
             // Without its code the question of an agent can still be answered. The engine refuses
             // the answer when the question was one of the recipe.
@@ -42,13 +50,16 @@ impl WaitingCode {
         Ok(Self {
             code: if its_own { read } else { ReviewCode::default() },
             held: decision.agent_at_work,
-            diff: None,
+            diff,
         })
     }
 
     /// Reads the changes of the run. The revision is known already: what changes in between is
     /// refused rather than missed.
     pub fn read_diff(&mut self, pc: &Pc<'_>, execution: &ExecutionId) -> Answer<()> {
+        if self.is_unreadable() {
+            return Ok(());
+        }
         self.diff = Some(match pc.diff(execution) {
             Ok(diff) => Some(diff),
             Err(

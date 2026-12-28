@@ -16,7 +16,8 @@ use honeypot_core::{
 };
 use honeypot_engine::marks::{self, Base, Place};
 use honeypot_engine::tools::VerdictRecord;
-use honeypot_workspace::point_marks::{code_between, tree_now, trees_of};
+use honeypot_workspace::WorkspaceError;
+use honeypot_workspace::point_marks::{code_between, trees_of};
 use serde::Deserialize;
 
 use super::{Compared, blocking};
@@ -218,8 +219,10 @@ impl Trees {
         let places = super::in_order(state, places).unwrap_or_default();
         let known = revision.map(|revision| trees_of(revision, places.len()));
         let now = known.filter(|trees| !trees.is_empty()).unwrap_or_else(|| {
-            let trees = places.iter().map(|place| tree_now(&place.workdir));
-            trees.collect::<Result<_, _>>().unwrap_or_default()
+            let trees = places.iter().map(|place| Ok(place.code()?.tree));
+            trees
+                .collect::<Result<_, WorkspaceError>>()
+                .unwrap_or_default()
         });
         Self { places, now }
     }
@@ -229,7 +232,7 @@ impl Trees {
         let known = { self.places.iter().zip(&self.now) }.find(|(p, _)| p.repo == place.repo);
         known
             .map(|(_, tree)| tree.clone())
-            .or_else(|| tree_now(&place.workdir).ok())
+            .or_else(|| Some(place.code().ok()?.tree))
     }
 }
 
@@ -389,7 +392,7 @@ fn reviewed(place: &Place, last: Option<&LastReview>) -> ApiResult<Option<(Strin
         return Ok(None);
     };
     let mark = last.repos.iter().find(|mark| mark.repo == place.repo);
-    let base = marks::review_base(&place.workdir, mark).map_err(ApiError::internal)?;
+    let base = marks::review_base(place, mark).map_err(super::unread)?;
     Ok(match base {
         (Base::LastReview, Some(base)) => Some((base, last.seq)),
         _ => None,

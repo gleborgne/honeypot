@@ -71,7 +71,16 @@ impl Repo {
     /// The commits HEAD has and `base` does not, `most` of them described. `base` is `None`
     /// when there was no commit yet.
     pub fn commits_since(&self, base: Option<&str>, most: usize) -> Result<CommitsSince> {
-        let head = self.head()?;
+        self.commits_up_to(self.head()?, base, most)
+    }
+
+    /// [`Self::commits_since`] for another tip than HEAD.
+    pub fn commits_up_to(
+        &self,
+        head: Option<String>,
+        base: Option<&str>,
+        most: usize,
+    ) -> Result<CommitsSince> {
         if head.as_deref() == base {
             return Ok(CommitsSince::default());
         }

@@ -28,6 +28,7 @@ mod launch_preview;
 mod launch_revision;
 mod lifecycle;
 mod logbook;
+mod lost_worktree;
 mod machine;
 mod messages;
 mod mobile;
