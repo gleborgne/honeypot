@@ -1,5 +1,6 @@
 /src/target/
-
+/scratchpad
+/.impeccable
 # Installers (scripts/build-installer.ps1)
 /dist/
 *.log
