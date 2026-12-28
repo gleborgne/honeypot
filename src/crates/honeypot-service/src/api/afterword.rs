@@ -33,7 +33,11 @@ pub(super) async fn write_to(
             | EngineError::UnknownAgent(_)
             | EngineError::AgentNotRunning(_),
         ) => {}
-        sent => return Ok(sent?),
+        sent => {
+            let sent = sent?;
+            core.wake_task_of(execution);
+            return Ok(sent);
+        }
     }
     let exec = core.exec_ref(execution).ok_or_else(|| {
         ApiError::not_found("unknown_execution", format!("no execution {execution}"))
@@ -51,6 +55,7 @@ pub(super) async fn write_to(
     if record.is_closed() {
         core.append_task(&exec.task, TaskEvent::TaskReopened)?;
     }
+    core.wake_task_of(execution);
     Ok(sent)
 }
 

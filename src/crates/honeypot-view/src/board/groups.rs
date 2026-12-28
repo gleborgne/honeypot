@@ -4,7 +4,7 @@ use honeypot_core::TaskId;
 use jiff::Timestamp;
 
 use super::Scene;
-use super::row::row;
+use super::row::{is_finished, row};
 use super::scene::over_at;
 use crate::viewmodel;
 use honeypot_client::board::BoardTask;
@@ -21,22 +21,22 @@ pub enum Group {
     Waiting,
     /// Not started, and the proposals of the agents.
     Later,
-    DoneToday,
-    /// Finished before today, or closed.
-    DoneEarlier,
+    /// Put aside by the human, until they take it back or act on it.
+    Snoozed,
+    /// Done or cancelled, whatever the day.
+    Finished,
     /// Closed by the human (§8): put away, to reopen or to delete.
     Closed,
 }
 
 impl Group {
-    /// In display order: the place of a group here is its place in the preferences of the app.
     pub const ALL: [Self; 7] = [
         Self::YourTurn,
         Self::Moving,
         Self::Waiting,
         Self::Later,
-        Self::DoneToday,
-        Self::DoneEarlier,
+        Self::Snoozed,
+        Self::Finished,
         Self::Closed,
     ];
 
@@ -46,8 +46,8 @@ impl Group {
             Self::Moving => "ui.board.group.moving",
             Self::Waiting => "ui.board.group.waiting",
             Self::Later => "ui.board.group.later",
-            Self::DoneToday => "ui.board.group.done_today",
-            Self::DoneEarlier => "ui.board.group.done_earlier",
+            Self::Snoozed => "ui.board.group.snoozed",
+            Self::Finished => "ui.board.group.finished",
             Self::Closed => "ui.board.group.closed",
         }
     }
@@ -81,6 +81,15 @@ pub struct Row {
 }
 
 impl Row {
+    /// Nothing is left to do in it, put aside or not.
+    pub fn is_over(&self) -> bool {
+        match self.group {
+            Group::Finished | Group::Closed => true,
+            Group::Snoozed => is_finished(&self.task) && self.decision.is_none(),
+            _ => false,
+        }
+    }
+
     /// All that is asked, as the page of the task counts it: the requests, and the questions only
     /// a document asks.
     pub fn to_decide(&self) -> usize {
@@ -101,8 +110,8 @@ pub struct Board {
     pub later: Vec<Row>,
     /// Tasks the agents propose, shown after `later`.
     pub proposals: Vec<Decision>,
-    pub done_today: Vec<Row>,
-    pub done_earlier: Vec<Row>,
+    pub snoozed: Vec<Row>,
+    pub finished: Vec<Row>,
     pub closed: Vec<Row>,
 }
 
@@ -113,8 +122,8 @@ impl Board {
             Group::Moving => &self.moving,
             Group::Waiting => &self.waiting,
             Group::Later => &self.later,
-            Group::DoneToday => &self.done_today,
-            Group::DoneEarlier => &self.done_earlier,
+            Group::Snoozed => &self.snoozed,
+            Group::Finished => &self.finished,
             Group::Closed => &self.closed,
         }
     }
@@ -184,19 +193,18 @@ pub fn board(
 
 pub(super) fn board_by(scene: &Scene<'_>, turn: Turn, only: Option<&Links>) -> Board {
     let mut board = Board::default();
-    let day = viewmodel::local_day_start(scene.now);
     for task in scene.tasks {
         if only.is_some_and(|only| !is_linked(task, only)) {
             continue;
         }
-        let row = row(task, scene, turn, day);
+        let row = row(task, scene, turn);
         match row.group {
             Group::YourTurn => board.your_turn.push(row),
             Group::Moving => board.moving.push(row),
             Group::Waiting => board.waiting.push(row),
             Group::Later => board.later.push(row),
-            Group::DoneToday => board.done_today.push(row),
-            Group::DoneEarlier => board.done_earlier.push(row),
+            Group::Snoozed => board.snoozed.push(row),
+            Group::Finished => board.finished.push(row),
             Group::Closed => board.closed.push(row),
         }
     }
@@ -219,9 +227,12 @@ pub(super) fn board_by(scene: &Scene<'_>, turn: Turn, only: Option<&Links>) -> B
             row.task.created_at,
         )
     });
-    for rows in [&mut board.done_today, &mut board.done_earlier] {
-        rows.sort_by_key(|row| std::cmp::Reverse(over_at(&row.task)));
-    }
+    board
+        .finished
+        .sort_by_key(|row| std::cmp::Reverse(over_at(&row.task)));
+    board
+        .snoozed
+        .sort_by_key(|row| std::cmp::Reverse(row.task.snoozed_at));
     board
         .closed
         .sort_by_key(|row| std::cmp::Reverse(row.task.closed_at));

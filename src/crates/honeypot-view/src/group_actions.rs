@@ -18,9 +18,9 @@ pub enum GroupAction {
 /// What the menu of a group offers: nothing on what is still to do.
 pub fn group_actions(group: Group) -> &'static [GroupAction] {
     match group {
-        Group::DoneToday | Group::DoneEarlier => &[GroupAction::Close, GroupAction::Delete],
+        Group::Finished => &[GroupAction::Close, GroupAction::Delete],
         Group::Closed => &[GroupAction::Delete],
-        Group::YourTurn | Group::Moving | Group::Waiting | Group::Later => &[],
+        Group::YourTurn | Group::Moving | Group::Waiting | Group::Later | Group::Snoozed => &[],
     }
 }
 
@@ -170,7 +170,7 @@ mod tests {
         task.closed_at = None;
         Row {
             task,
-            group: Group::DoneToday,
+            group: Group::Finished,
             decision: None,
             more: 0,
             sentence: String::new(),
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn only_what_is_over_is_closed_or_deleted_at_once() {
         for group in Group::ALL {
-            let over = matches!(group, Group::DoneToday | Group::DoneEarlier | Group::Closed);
+            let over = matches!(group, Group::Finished | Group::Closed);
             assert_eq!(!group_actions(group).is_empty(), over, "{group:?}");
         }
         assert_eq!(group_actions(Group::Closed), [GroupAction::Delete]);

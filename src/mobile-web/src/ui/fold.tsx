@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import type { GroupKind } from '../api/types/GroupKind';
 import { Icon, type IconName } from './icons';
 
-const FOLD_ICON: Partial<Record<GroupKind, IconName>> = { waiting: 'clock', done_earlier: 'circle-check' };
+const FOLD_ICON: Partial<Record<GroupKind, IconName>> = { waiting: 'clock', snoozed: 'clock' };
 
 /** `open`: it cannot stay folded, what is looked for may be in it. */
 export function Fold({ kind, title, count, open, children }: { kind: GroupKind; title: string; count: number | string; open: boolean; children: ReactNode }) {

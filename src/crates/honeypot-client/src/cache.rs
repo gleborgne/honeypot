@@ -524,6 +524,10 @@ impl ServiceClient for CachedClient {
         self.wrote(self.inner.reopen_task(project, task))
     }
 
+    fn snooze_task(&self, task: &TaskId, on: bool) -> ClientResult<()> {
+        self.wrote(self.inner.snooze_task(task, on))
+    }
+
     fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
         self.inner.task_fields(task)
     }

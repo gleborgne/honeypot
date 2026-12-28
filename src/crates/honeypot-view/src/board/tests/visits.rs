@@ -200,7 +200,7 @@ fn a_board_of_twenty_tasks_counts_each_thing_once() {
         now: noon(),
     };
     let board = scene.board(None);
-    let groups = [Group::YourTurn, Group::Moving, Group::DoneToday];
+    let groups = [Group::YourTurn, Group::Moving, Group::Finished];
     assert_eq!(groups.map(|g| board.rows(g).len()), [8, 8, 4]);
     // The stuck ones first among those that move.
     assert!(board.moving[..4].iter().all(|r| r.tone == Tone::Alert));
@@ -323,7 +323,7 @@ fn a_filter_keeps_its_tasks_and_leaves_the_drawer_whole() {
     assert_eq!(board.later.len(), 2);
 
     let finished = Filter::Finished.only(board.clone(), &scene, Some(&visit));
-    assert_eq!(finished.done_today.len(), 2);
+    assert_eq!(finished.finished.len(), 2);
     assert!(finished.your_turn.is_empty() && finished.moving.is_empty());
     assert_eq!(finished.later.len(), 2);
 
@@ -332,7 +332,7 @@ fn a_filter_keeps_its_tasks_and_leaves_the_drawer_whole() {
         Group::YourTurn,
         Group::Moving,
         Group::Waiting,
-        Group::DoneToday,
+        Group::Finished,
     ]
     .map(|group| to_check.rows(group).len())
     .iter()
@@ -356,5 +356,5 @@ fn a_task_renamed_once_finished_did_not_finish_again() {
         one.on(|row, scene| Filter::Finished.count(row, scene, Some(&visit(180)))),
         1
     );
-    assert_eq!(one.on(|row, _| row.group), Group::DoneToday);
+    assert_eq!(one.on(|row, _| row.group), Group::Finished);
 }

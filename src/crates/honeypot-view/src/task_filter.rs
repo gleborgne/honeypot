@@ -78,8 +78,8 @@ pub fn keep_only(
         &mut board.moving,
         &mut board.waiting,
         &mut board.later,
-        &mut board.done_today,
-        &mut board.done_earlier,
+        &mut board.snoozed,
+        &mut board.finished,
         &mut board.closed,
     ] {
         rows.retain(|row: &Row| task(&row.task));

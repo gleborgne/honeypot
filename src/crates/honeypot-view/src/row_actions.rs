@@ -1,5 +1,6 @@
 //! What can be done on a task from its row, without opening it.
 
+use crate::board::{Group, Row};
 use honeypot_client::api;
 use honeypot_client::board::BoardTask;
 use honeypot_core::ExecutionStatus;
@@ -14,7 +15,28 @@ pub enum RowAction {
     /// Puts a finished task away; its history is kept.
     Close,
     Reopen,
+    /// Puts a task aside: it waits for the human, or it is over.
+    Snooze,
+    Unsnooze,
     Delete,
+}
+
+/// Putting the task aside, or taking it back: what its group allows.
+pub fn aside_action(row: &Row) -> Option<RowAction> {
+    match row.group {
+        Group::YourTurn | Group::Finished => Some(RowAction::Snooze),
+        Group::Snoozed => Some(RowAction::Unsnooze),
+        Group::Moving | Group::Waiting | Group::Later | Group::Closed => None,
+    }
+}
+
+/// The same as [`row_actions`], with [`aside_action`] before what ends the task.
+pub fn actions_of_row(row: &Row) -> Vec<RowAction> {
+    let mut actions = row_actions(&row.task);
+    let ends = |action: &RowAction| matches!(action, RowAction::Close | RowAction::Delete);
+    let at = actions.iter().position(ends).unwrap_or(actions.len());
+    actions.splice(at..at, aside_action(row));
+    actions
 }
 
 /// In the order they are shown, deletion last. Stopping a run is left to the page of the task,
@@ -125,6 +147,32 @@ mod tests {
         let mut task = started(ExecutionStatus::Succeeded);
         task.agents = 1;
         assert_eq!(row_actions(&task), []);
+    }
+
+    #[test]
+    fn a_task_that_waits_for_the_human_or_is_over_is_put_aside() {
+        let client = MockClient::new();
+        let (cards, inbox) = (client.kanban().unwrap(), client.inbox().unwrap());
+        let now = jiff::Timestamp::now();
+        let board = |tasks: &[BoardTask]| crate::board::board(tasks, &cards, &inbox, None, now);
+        let mut tasks = client.board().unwrap();
+        let before = board(&tasks);
+        for group in Group::ALL {
+            let expected = match group {
+                Group::YourTurn | Group::Finished => Some(RowAction::Snooze),
+                _ => None,
+            };
+            let actions = before.rows(group).iter().map(aside_action);
+            assert!(actions.into_iter().all(|a| a == expected), "{group:?}");
+        }
+        let finished = before.finished[0].task.id.clone();
+        let task = tasks.iter_mut().find(|t| t.id == finished).unwrap();
+        task.snoozed_at = Some(now);
+        let after = board(&tasks);
+        assert_eq!(
+            actions_of_row(&after.snoozed[0]),
+            [RowAction::Unsnooze, RowAction::Close, RowAction::Delete]
+        );
     }
 
     #[test]

@@ -77,8 +77,6 @@ pub struct BoardState {
     preview: preview::PreviewState,
     /// One line for each task, in place of the cards.
     list: bool,
-    /// "Finished yesterday" was folded by hand while the list filters.
-    yesterday_folded: bool,
     /// "To watch" was folded by hand, until the app stops.
     watch_folded: bool,
     /// The chosen line of the list must come in view.
@@ -102,7 +100,6 @@ impl BoardState {
             notice: Undo::default(),
             preview: preview::PreviewState::new(cx),
             list: prefs::board_list(),
-            yesterday_folded: false,
             watch_folded: false,
             reveal: Rc::default(),
             measured: Rc::default(),
@@ -123,7 +120,6 @@ impl BoardState {
         if self.filter != filter {
             self.filter = filter;
             self.folds.clear();
-            self.yesterday_folded = false;
             self.watch_folded = false;
             if self.list {
                 prefs::set_list_filter(filter);
@@ -287,7 +283,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let all = task_filter::filtered(shell);
     let board = narrowed(shell, all.clone());
     let as_list = shell.board.list;
-    let sections = as_list.then(|| list::sections(shell, &all, &board));
+    let sections = as_list.then(|| list::sections(&all, &board));
     if let Some(sections) = &sections {
         list::prepare(shell, sections, &board, window, cx);
     }
@@ -371,7 +367,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         if !open {
             continue;
         }
-        let finished = matches!(group, Group::DoneToday | Group::DoneEarlier);
+        let finished = group == Group::Finished;
         page = page.child(match group {
             Group::YourTurn => asked::grid(drawn, rows, cx),
             Group::Moving => moving::grid(drawn, rows, cx),

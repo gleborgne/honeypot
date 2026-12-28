@@ -85,6 +85,10 @@ impl Filter {
 
     /// How much of it this task holds: requests, documents, points, or 1 for the task itself.
     pub fn count(self, row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) -> usize {
+        // Put aside: it asks for nothing until it comes back.
+        if row.group == Group::Snoozed {
+            return 0;
+        }
         let task = &row.task;
         let new = |at: Timestamp| visit.is_some_and(|visit| visit.is_new(&task.id, at));
         let open = row.group != Group::Closed;
@@ -97,7 +101,7 @@ impl Filter {
                 one(asked.any(|d| needs_you(d, scene.now) && new(d.asked(scene.now))))
             }
             Self::Finished => {
-                let over = matches!(row.group, Group::DoneToday | Group::DoneEarlier);
+                let over = row.group == Group::Finished;
                 let given_up = task.column == KanbanColumn::Cancelled;
                 one(over && !given_up && new(over_at(task)))
             }
@@ -167,8 +171,8 @@ impl Filter {
             &mut board.your_turn,
             &mut board.moving,
             &mut board.waiting,
-            &mut board.done_today,
-            &mut board.done_earlier,
+            &mut board.snoozed,
+            &mut board.finished,
             &mut board.closed,
         ] {
             rows.retain(kept);

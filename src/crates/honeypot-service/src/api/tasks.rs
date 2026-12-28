@@ -28,7 +28,7 @@ use crate::error::{ApiError, ApiResult};
 
 mod close;
 
-pub use close::{CloseReport, close, reopen};
+pub use close::{CloseReport, close, reopen, snooze, unsnooze};
 pub(super) use close::{release_target, still_open};
 
 /// Statuses in which an execution is still going (no new execution, no deletion).
@@ -108,6 +108,8 @@ pub struct TaskView {
     /// When the task was closed (§8); `null` while it is open. A closed task is out of
     /// the kanban columns and of the default lists.
     closed_at: Option<Timestamp>,
+    /// When the human put it aside; `null` once they acted on it again.
+    snoozed_at: Option<Timestamp>,
     documents: DocumentsBrief,
     document_names: Vec<DocumentName>,
     /// Every branch its runs worked on.
@@ -224,6 +226,7 @@ pub fn task_view(
         todo_rank: board.todo_rank(id),
         scheduled: board.scheduled.get(id).cloned(),
         closed_at: record.closed_at,
+        snoozed_at: record.snoozed_at,
         documents: DocumentsBrief { count, items },
         document_names: core
             .task(id)

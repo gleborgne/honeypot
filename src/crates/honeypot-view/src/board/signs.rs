@@ -28,10 +28,7 @@ pub enum Sign {
 
 /// `alert`: the first one of the task. `cut`: the service does not answer.
 pub fn sign(row: &Row, say: &Say, alert: Option<&Decision>, silent: bool, cut: bool) -> Sign {
-    let finished = matches!(
-        row.group,
-        Group::DoneToday | Group::DoneEarlier | Group::Closed
-    );
+    let finished = row.is_over();
     if silent {
         return Sign::Silent;
     }
@@ -44,6 +41,9 @@ pub fn sign(row: &Row, say: &Say, alert: Option<&Decision>, silent: bool, cut: b
     // What waits for the human still does, whoever answers.
     if row.group == Group::YourTurn {
         return Sign::Yours;
+    }
+    if row.group == Group::Snoozed {
+        return Sign::Waits;
     }
     if cut {
         return Sign::Offline;

@@ -552,6 +552,7 @@ impl NoteWindow {
             &Default::default(),
             picture,
             |this: &mut Self| Some(&mut this.field),
+            None,
             cx,
         );
         // The service does not answer: said here, the words stay.

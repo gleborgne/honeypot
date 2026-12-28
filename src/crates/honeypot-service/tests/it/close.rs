@@ -314,3 +314,34 @@ async fn a_review_with_steps_left_after_it_does_not_close_the_task() {
     assert_eq!(still["request"], item["request"]);
     service.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_put_aside_comes_back_when_the_human_answers() {
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("Not now").await;
+    let (execution, request) = run_to_gate(&service, &task).await;
+
+    let at = format!("/tasks/{task}");
+    let snoozed = service.post(&format!("{at}/snooze"), json!({})).await;
+    assert!(snoozed["snoozed_at"].is_string(), "{snoozed}");
+    let back = service.post(&format!("{at}/unsnooze"), json!({})).await;
+    assert!(back["snoozed_at"].is_null(), "{back}");
+
+    service.post(&format!("{at}/snooze"), json!({})).await;
+    let (status, answer) = service
+        .call(
+            Method::POST,
+            &format!("/inbox/{request}/answer"),
+            Some(json!({ "kind": "approve" })),
+        )
+        .await;
+    assert!(status.is_success(), "{answer}");
+    assert!(service.get(&at).await["snoozed_at"].is_null());
+    service.wait_for_status(&execution, "succeeded").await;
+
+    service.post(&format!("{at}/close"), json!({})).await;
+    let (status, error) = (service.call(Method::POST, &format!("{at}/snooze"), None)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    service.shutdown();
+}

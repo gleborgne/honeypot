@@ -124,9 +124,9 @@ pub enum GroupKind {
     Moving,
     Waiting,
     Later,
-    DoneToday,
-    DoneYesterday,
-    DoneEarlier,
+    /// Put aside by the human.
+    Snoozed,
+    Finished,
     Closed,
 }
 

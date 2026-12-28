@@ -62,7 +62,7 @@ pub fn standing(row: &Row, scene: &Scene<'_>) -> Option<String> {
     if row.group == Group::Closed {
         return Some(tr("ui.board.say.closed"));
     }
-    if matches!(row.group, Group::DoneToday | Group::DoneEarlier) {
+    if row.is_over() && row.group != Group::Closed {
         return Some(tr("ui.glance.head.finished"));
     }
     let ended = match task.status {
@@ -112,10 +112,7 @@ pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
         let parts: Vec<String> = count.clone().into_iter().chain(more).collect();
         (title, (!parts.is_empty()).then(|| parts.join(", ")), None)
     };
-    let over = matches!(
-        row.group,
-        Group::DoneToday | Group::DoneEarlier | Group::Closed
-    );
+    let over = row.is_over();
     let read = agent_review::head(&row.task, row.decision.as_ref(), scene.now);
     if let Some(read) = read.filter(|_| !over) {
         let (title, beside, added) = state(read.title, read.beside);

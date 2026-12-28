@@ -174,7 +174,7 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
 (what only the phone shows is in `board/phone.rs`). The page draws them and works out nothing.
 
 - `#/`: the Board. Since the last visit, your turn, what goes on without you (the task that goes in circles first),
-  finished today, finished yesterday, then the folds.
+  finished, then the folds (waiting, later, snoozed, closed).
 - `#/only/<filter>`: the Board reduced to one count of "Since your last visit". It is an address, so that "back" works.
 - The Board is seen as cards or as a compact list (the icon in the header; `hp.board` in the storage of the page).
   The list has its chips under the header: all, `yours`, `blocked`, `points_to_check`, `new`, each an address `#/only/…`.

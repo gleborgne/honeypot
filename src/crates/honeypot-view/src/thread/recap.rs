@@ -149,7 +149,7 @@ mod tests {
             )
         };
         assert!(board.moving.iter().all(|row| of(row).is_none()));
-        let mut finished = board.done_today.iter().chain(&board.done_earlier);
+        let mut finished = board.finished.iter();
         let row = finished
             .find(|row| row.task.status == Some(ExecutionStatus::Succeeded))
             .unwrap();

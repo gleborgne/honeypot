@@ -1,7 +1,6 @@
 //! The column of the tasks, in the groups of the Board, and J / K to move in it. "For later" is a
 //! drawer at the bottom: one line when it is folded.
 
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
@@ -69,8 +68,8 @@ const GROUPS: [Group; 7] = [
     Group::YourTurn,
     Group::Moving,
     Group::Waiting,
-    Group::DoneToday,
-    Group::DoneEarlier,
+    Group::Finished,
+    Group::Snoozed,
     Group::Closed,
     Group::Later,
 ];
@@ -131,7 +130,7 @@ fn reveal(shell: &mut Shell, board: &Board) {
 }
 
 /// The title of a group, quieter than the tasks under it. A click folds the group: the sign for it
-/// shows under the pointer, and stays while the group is folded.
+/// is always there, or its place would look like a hole.
 fn heading(
     group: Group,
     count: usize,
@@ -149,8 +148,7 @@ fn heading(
     let sign = icon_colored(sign, ICON_SMALL, theme::TEXT_SUBTLE);
     focusable(
         div()
-            .id(name.clone())
-            .group(name.clone())
+            .id(name)
             .flex()
             .flex_none()
             .items_center()
@@ -190,12 +188,7 @@ fn heading(
             .child(count.to_string()),
     )
     .children(more)
-    .child(
-        div()
-            .when(open, |sign| sign.opacity(0.))
-            .group_hover(name, |s| s.opacity(1.))
-            .child(sign),
-    )
+    .child(sign)
 }
 
 pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) -> Div {

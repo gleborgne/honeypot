@@ -7,7 +7,7 @@ use super::{Confirm, open_result, run, show_error};
 use crate::app::{Route, Shell};
 use crate::screens::launch::LaunchDialog;
 use crate::screens::pull_request::copy_square;
-use crate::screens::{close_task, delete_task, thread};
+use crate::screens::{close_task, delete_task, row_actions, thread};
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -315,6 +315,7 @@ pub fn action_bar(
         if pull_request::is_offered(status) && !unchanged {
             bar = bar.child(copy_square(&card.id, cx));
         }
+        bar = bar.children(row_actions::aside_button(shell, &card.id, true, cx));
         bar = bar.children(close_task::close_button(card, status, true, cx));
         let over = close_task::can_close(Some(status));
         return bar.children(over.then(|| delete_task::delete_square(&card.id, &card.title, cx)));
@@ -378,6 +379,7 @@ pub fn action_bar(
                 })),
             );
     }
+    tools = tools.children(row_actions::aside_button(shell, &card.id, false, cx));
     tools = tools.children(close_task::close_button(card, status, false, cx));
     if close_task::can_close(Some(status)) {
         tools = tools.child(delete_task::delete_icon(&card.id, &card.title, cx));

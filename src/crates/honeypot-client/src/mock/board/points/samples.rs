@@ -39,7 +39,10 @@ pub(super) fn every_state(mut points: Points) -> Points {
     };
     let texts: [(&str, Option<PointPlace>); 6] = [
         ("Le lien de désinscription ne marche pas", None),
-        ("Ajouter le logo du client en tête", None),
+        (
+            "Ajouter le logo du client en tête\n\n![capture 3](attachments/capture-3.png)",
+            None,
+        ),
         ("Aligner le bouton sur téléphone", Some(code)),
         ("Retirer la date de naissance", None),
         ("Prévenir quand l'adresse est fausse", None),

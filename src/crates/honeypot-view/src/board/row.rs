@@ -5,7 +5,7 @@ use jiff::Timestamp;
 
 use super::groups::Turn;
 use super::progress::progress;
-use super::scene::{holds, over_at, somebody_works};
+use super::scene::{days_before, holds, over_at, somebody_works};
 use super::{Group, Row, Scene, Tone, decision_text};
 use crate::agent_review;
 use crate::agent_review::Standing;
@@ -17,7 +17,7 @@ use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody, api};
 use honeypot_i18n::{tr, trf, trn};
 
-pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestamp) -> Row {
+pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn) -> Row {
     let Scene {
         tasks,
         cards,
@@ -73,16 +73,11 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
         };
         (group, phrase, Tone::Plain)
     } else if finished {
-        let group = if over_at(task) >= day {
-            Group::DoneToday
-        } else {
-            Group::DoneEarlier
-        };
         let key = match state {
             TaskState::Cancelled => "ui.board.say.cancelled",
             _ => "ui.board.say.done",
         };
-        (group, tr(key), Tone::Plain)
+        (Group::Finished, tr(key), Tone::Plain)
     } else {
         match state {
             TaskState::Todo => draft(task, tasks),
@@ -119,12 +114,25 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
     };
 
     let (done, progress) = progress(task, group);
+    let snoozed = task
+        .snoozed_at
+        .filter(|at| stays_aside(task, group, &yours, *at));
+    let group = if snoozed.is_some() {
+        Group::Snoozed
+    } else {
+        group
+    };
     let started = card.and_then(|c| c.activity.started_at);
     let when = match group {
-        Group::DoneToday => trf(
-            "ui.board.at",
-            &[("time", viewmodel::local_clock(over_at(task)))],
-        ),
+        Group::Finished => match days_before(over_at(task), now) {
+            0 => trf(
+                "ui.board.at",
+                &[("time", viewmodel::local_clock(over_at(task)))],
+            ),
+            1 => tr("ui.list.yesterday"),
+            _ => span(over_at(task), now),
+        },
+        Group::Snoozed => span(snoozed.unwrap_or(task.updated_at), now),
         Group::YourTurn if your_turn.is_some() => span(yours[0].asked(now), now),
         Group::Closed => span(task.closed_at.unwrap_or(task.updated_at), now),
         Group::Moving => span(started.unwrap_or(task.created_at), now),
@@ -146,6 +154,21 @@ pub(super) fn row(task: &BoardTask, scene: &Scene<'_>, turn: Turn, day: Timestam
         progress,
         when,
     }
+}
+
+/// Put aside at `at`, and nothing new since: the run did not end meanwhile, and no agent asked
+/// something else. A review or a plan asked again after a restart is not new.
+fn stays_aside(task: &BoardTask, group: Group, yours: &[&Decision], at: Timestamp) -> bool {
+    let asks_again = |d: &&Decision| {
+        let gate = matches!(
+            d.body,
+            DecisionBody::DiffReview { .. } | DecisionBody::PlanReview { .. }
+        );
+        !gate && d.asked_at.is_some_and(|asked| asked > at)
+    };
+    matches!(group, Group::YourTurn | Group::Finished)
+        && task.ended_at.is_none_or(|ended| ended <= at)
+        && !yours.iter().any(asks_again)
 }
 
 fn span(from: Timestamp, now: Timestamp) -> String {

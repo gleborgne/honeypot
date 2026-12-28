@@ -145,3 +145,28 @@ pub async fn reopen(
     }
     Ok(Json(view_of(core, &task)?))
 }
+
+/// `POST /tasks/{t}/snooze`: the human puts the task aside until they act on it again. Nothing
+/// stops in it. A closed task is already put away.
+pub async fn snooze(
+    State(state): State<AppState>,
+    Path(path): Path<TaskPath>,
+) -> ApiResult<Json<TaskView>> {
+    let core = &state.core;
+    if path.find(&*path.board(core)?)?.is_closed() {
+        return Err(ApiError::conflict("task_closed", "reopen the task first"));
+    }
+    core.append_task(&path.task, TaskEvent::TaskSnoozed)?;
+    Ok(Json(view_of(core, &path.task)?))
+}
+
+/// `POST /tasks/{t}/unsnooze`: the task is back among the others.
+pub async fn unsnooze(
+    State(state): State<AppState>,
+    Path(path): Path<TaskPath>,
+) -> ApiResult<Json<TaskView>> {
+    let core = &state.core;
+    path.find(&*path.board(core)?)?;
+    core.wake_task(&path.task)?;
+    Ok(Json(view_of(core, &path.task)?))
+}

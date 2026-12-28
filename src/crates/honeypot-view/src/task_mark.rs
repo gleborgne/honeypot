@@ -34,10 +34,11 @@ pub fn mark(row: &Row) -> Mark {
         }
         Group::Later => sign(AppIcon::CircleTodo, palette::TEXT_SUBTLE),
         Group::Closed => sign(AppIcon::Archive, palette::TEXT_SUBTLE),
-        Group::DoneToday | Group::DoneEarlier if row.task.column == KanbanColumn::Cancelled => {
+        Group::Snoozed => sign(AppIcon::Snooze, palette::TEXT_SUBTLE),
+        Group::Finished if row.task.column == KanbanColumn::Cancelled => {
             sign(AppIcon::Close, palette::TEXT_SUBTLE)
         }
-        Group::DoneToday | Group::DoneEarlier => sign(AppIcon::Check, palette::SUCCESS),
+        Group::Finished => sign(AppIcon::Check, palette::SUCCESS),
     }
 }
 
@@ -56,7 +57,7 @@ pub fn card_mark(row: &Row, scene: &Scene<'_>) -> CardMark {
             CardMark::Icon(AppIcon::InCircles, palette::DANGER)
         }
         Group::Moving => CardMark::Dot(palette::RUNNING),
-        Group::DoneToday | Group::DoneEarlier if row.task.column != KanbanColumn::Cancelled => {
+        Group::Finished if row.task.column != KanbanColumn::Cancelled => {
             CardMark::Icon(AppIcon::CircleCheck, palette::SUCCESS)
         }
         _ => {
@@ -146,7 +147,7 @@ mod tests {
             assert_eq!(card_mark(row, &scene), CardMark::Dot(palette::ACCENT));
         }
         let mut done = board.moving[0].clone();
-        done.group = Group::DoneToday;
+        done.group = Group::Finished;
         let check = CardMark::Icon(AppIcon::CircleCheck, palette::SUCCESS);
         assert_eq!(card_mark(&done, &scene), check);
         done.task.column = KanbanColumn::Cancelled;
@@ -175,7 +176,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_task_has_no_green_check() {
-        let mut done = row(Group::DoneToday, Some(ExecutionStatus::Succeeded));
+        let mut done = row(Group::Finished, Some(ExecutionStatus::Succeeded));
         assert_eq!(mark(&done).icon, AppIcon::Check);
         done.task.column = KanbanColumn::Cancelled;
         assert_eq!(mark(&done).icon, AppIcon::Close);

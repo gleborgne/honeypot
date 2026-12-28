@@ -97,6 +97,18 @@ impl Say {
 }
 
 pub fn sentence(row: &Row, scene: &Scene<'_>) -> Say {
+    let say = words(row, scene);
+    // Put aside: it still says what it waits for, and calls for nobody.
+    match row.group {
+        Group::Snoozed => Say {
+            mood: Mood::Plain,
+            ..say
+        },
+        _ => say,
+    }
+}
+
+fn words(row: &Row, scene: &Scene<'_>) -> Say {
     let task = &row.task;
     let glance = &task.glance;
     let cancelled = task.column == KanbanColumn::Cancelled;
@@ -122,7 +134,7 @@ pub fn sentence(row: &Row, scene: &Scene<'_>) -> Say {
             None => decision_say(decision),
         };
     }
-    let finished = matches!(row.group, Group::DoneToday | Group::DoneEarlier);
+    let finished = row.is_over() && row.group != Group::Closed;
     if !finished && let Some(alert) = alert(task, scene) {
         return alert;
     }
@@ -313,7 +325,7 @@ fn wait(row: &Row, scene: &Scene<'_>) -> Option<Say> {
     if forgotten > 0 {
         let points = trn("ui.glance.points.forgotten", forgotten);
         let why = tr(match (row.group, task.status) {
-            (Group::DoneToday | Group::DoneEarlier, _) => "ui.glance.wait.nobody",
+            _ if row.is_over() => "ui.glance.wait.nobody",
             (_, Some(ExecutionStatus::Interrupted | ExecutionStatus::Failed)) => {
                 "ui.glance.wait.stopped"
             }
@@ -336,7 +348,7 @@ fn wait(row: &Row, scene: &Scene<'_>) -> Option<Say> {
     let slot = agents.any(|a| a.status == AgentRunStatus::Queued) || waits(WaitReason::Slot);
     let text = if task.status == Some(ExecutionStatus::PausedQuota) || waits(WaitReason::Quota) {
         quota_text(row, scene)
-    } else if row.group == Group::YourTurn {
+    } else if matches!(row.group, Group::YourTurn | Group::Snoozed) {
         return None;
     } else if task.status == Some(ExecutionStatus::Paused) {
         tr("ui.glance.wait.paused_alone")

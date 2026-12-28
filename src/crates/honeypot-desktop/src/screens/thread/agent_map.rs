@@ -13,9 +13,9 @@ use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, Mark, Talk};
 
 /// Narrower pages have no room for the ticks beside the text.
-const ROOM: f32 = 560.;
+pub(super) const ROOM: f32 = 560.;
 /// From this width the ticks stand apart from the text.
-const WIDE: f32 = 900.;
+pub(super) const WIDE: f32 = 900.;
 /// The card at its tallest, and how far under its top its main message is.
 const CARD_HEIGHT: f32 = 310.;
 const LEVEL: f32 = 80.;
@@ -166,7 +166,12 @@ fn tick(
             }))
             .on_click(goes(reader.tab, mark.seq, cx)),
     )
-    .child(div().w(px(length)).h(px(3.)).rounded_full().bg(c(color)))
+    .child(dash(length, color))
+}
+
+/// One small line of a map.
+pub(super) fn dash(length: f32, color: theme::Color) -> Div {
+    div().w(px(length)).h(px(3.)).rounded_full().bg(c(color))
 }
 
 /// The message of turn `at` with the start of its answer, between its neighbours.

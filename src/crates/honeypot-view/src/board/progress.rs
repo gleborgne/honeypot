@@ -9,7 +9,7 @@ use honeypot_i18n::{tr, trf, trn};
 /// The part done and its words.
 pub(super) fn progress(task: &BoardTask, group: Group) -> (f32, String) {
     match group {
-        Group::DoneToday | Group::DoneEarlier | Group::Closed => {
+        Group::Finished | Group::Closed => {
             let key = if task.column == KanbanColumn::Cancelled {
                 "ui.board.progress.cancelled"
             } else if task.status.is_none() {

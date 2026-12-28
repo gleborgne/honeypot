@@ -306,6 +306,8 @@ fn task_actions() -> Router<AppState> {
         .route("/close", post(tasks::close))
         .route("/approve-and-close", post(approve_close::approve_and_close))
         .route("/reopen", post(tasks::reopen))
+        .route("/snooze", post(tasks::snooze))
+        .route("/unsnooze", post(tasks::unsnooze))
         .merge(agent_review::task_routes())
         .route(
             "/executions",

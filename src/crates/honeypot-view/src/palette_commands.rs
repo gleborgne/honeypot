@@ -88,8 +88,10 @@ impl Command {
             Self::Row(RowAction::Pause) => AppIcon::Pause,
             Self::Row(RowAction::Close) => AppIcon::Archive,
             Self::Row(RowAction::Reopen) => AppIcon::Reopen,
+            Self::Row(RowAction::Snooze) => AppIcon::Snooze,
+            Self::Row(RowAction::Unsnooze) => AppIcon::WakeUp,
             Self::Row(RowAction::Delete) => AppIcon::Trash,
-            Self::AddPoint => AppIcon::ToTask,
+            Self::AddPoint => AppIcon::AddPoint,
             Self::Ide(_) => AppIcon::Ide,
             Self::Terminal(_) => AppIcon::Terminal,
             Self::ClearFilters => AppIcon::Filter,
@@ -127,6 +129,8 @@ impl Command {
                 RowAction::Relaunch => "ui.lifecycle.action.relaunch",
                 RowAction::Close => "ui.close_task.button",
                 RowAction::Reopen => "ui.icons.reopen",
+                RowAction::Snooze => "ui.icons.snooze",
+                RowAction::Unsnooze => "ui.icons.unsnooze",
                 RowAction::Delete => "ui.delete_task.button",
             },
             Self::AddPoint => "ui.points.add",
@@ -158,10 +162,11 @@ impl Command {
 
 /// What can be done on a task. `decision`: the request it waits on. Only a review and a plan are
 /// answered from here, with the rule of the reviewer's verdict; a permission or a question is
-/// read on its card first.
+/// read on its card first. `aside`: putting it aside or taking it back, when its group allows it.
 pub fn of_task(
     task: &BoardTask,
     decision: Option<&Decision>,
+    aside: Option<RowAction>,
     places: &[TaskPlace],
 ) -> Vec<Command> {
     let mut commands = Vec::new();
@@ -184,6 +189,7 @@ pub fn of_task(
     if task.closed_at.is_none() {
         commands.push(Command::AddPoint);
     }
+    commands.extend(aside.map(Command::Row));
     commands.extend(ends.into_iter().map(Command::Row));
     commands
 }
@@ -270,7 +276,7 @@ mod tests {
     fn a_review_with_a_blocker_is_opened_but_not_approved() {
         let approve = Command::Answer(Choice::ApproveReview);
         let open = Command::Answer(Choice::OpenReview);
-        let offered = |kind| of_task(&task("t-theme"), Some(&review(kind)), &[]);
+        let offered = |kind| of_task(&task("t-theme"), Some(&review(kind)), None, &[]);
         let blocked = offered(Some(VerdictKind::ChangesRequested));
         assert!(blocked.contains(&open) && !blocked.contains(&approve));
         assert!(offered(Some(VerdictKind::Approved)).contains(&approve));
@@ -283,7 +289,7 @@ mod tests {
         let asked = inbox
             .iter()
             .find(|d| matches!(d.body, DecisionBody::Permission { .. }));
-        let offered = of_task(&task("t-dates"), asked, &[]);
+        let offered = of_task(&task("t-dates"), asked, None, &[]);
         assert!(asked.is_some());
         assert!(!offered.iter().any(|c| matches!(c, Command::Answer(_))));
     }
@@ -291,7 +297,8 @@ mod tests {
     #[test]
     fn enter_right_after_the_sign_changes_nothing() {
         for id in ["t-theme", "t-azure", "t-journal", "t-sort", "t-cache"] {
-            let mut commands = of_task(&task(id), Some(&review(None)), &[]);
+            let mut commands =
+                of_task(&task(id), Some(&review(None)), Some(RowAction::Snooze), &[]);
             commands.extend(anywhere(true, 2, &Appearance::System));
             let count = commands.len();
             let shown = search(lines(commands), " ");

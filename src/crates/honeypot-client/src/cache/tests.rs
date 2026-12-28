@@ -289,6 +289,9 @@ impl ServiceClient for MockDown {
     fn reopen_task(&self, _: &ProjectId, _: &TaskId) -> ClientResult<()> {
         unimplemented!()
     }
+    fn snooze_task(&self, _: &TaskId, _: bool) -> ClientResult<()> {
+        unimplemented!()
+    }
     fn task_fields(&self, _: &TaskId) -> ClientResult<TaskFields> {
         unimplemented!()
     }

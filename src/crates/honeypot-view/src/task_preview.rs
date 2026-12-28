@@ -106,10 +106,7 @@ pub fn task_preview(row: &Row, project_name: impl Fn(&ProjectId) -> String) -> T
 }
 
 fn ending(row: &Row) -> Option<Ending> {
-    let over = matches!(
-        row.group,
-        Group::DoneToday | Group::DoneEarlier | Group::Closed
-    );
+    let over = row.is_over();
     // A task closed before any work has only its request.
     let worked = is_finished(&row.task) || row.task.latest_execution.is_some();
     (over && worked).then(|| ending_of(&row.task))
@@ -406,7 +403,7 @@ mod tests {
         row.decision = None;
         row.more = 0;
         assert_eq!(preview(&row).ending, None);
-        row.group = Group::DoneEarlier;
+        row.group = Group::Finished;
         row.task.column = KanbanColumn::Done;
         let document = |name: &str| DocumentName {
             name: name.into(),

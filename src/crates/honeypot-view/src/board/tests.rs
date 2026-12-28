@@ -4,6 +4,7 @@ mod phone;
 pub(crate) mod sample;
 mod sentences;
 mod signs;
+mod snoozed;
 mod told;
 mod visits;
 mod watch;
@@ -14,7 +15,7 @@ use honeypot_client::board::{BoardClient, BoardTask, TaskProgress};
 use honeypot_client::mock::MockClient;
 use honeypot_client::{Decision, DecisionBody, Links, ServiceClient, TaskCard};
 use honeypot_core::{ExecutionStatus, KanbanColumn, TaskId};
-use honeypot_i18n::{tr, trn};
+use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
 struct Data {
@@ -99,7 +100,7 @@ fn a_draft_says_its_age_not_a_running_time() {
 fn every_task_is_in_one_group() {
     let data = data();
     let b = view(&data, None);
-    let shown = b.open() + b.later.len() + b.done_today.len() + b.done_earlier.len();
+    let shown = b.open() + b.later.len() + b.finished.len();
     assert_eq!(shown, data.tasks.len());
     for row in b.your_turn.iter().chain(&b.moving).chain(&b.waiting) {
         assert!(!row.sentence.is_empty(), "{}", row.task.id);
@@ -203,8 +204,7 @@ fn a_closed_task_has_its_own_group() {
     // The last one closed comes first.
     let expected = [ended[1], ended[0]].map(|ix| data.tasks[ix].id.as_str());
     assert_eq!(ids(&b.closed), expected);
-    assert!(b.done_today.iter().all(|r| r.task.closed_at.is_none()));
-    assert!(b.done_earlier.iter().all(|r| r.task.closed_at.is_none()));
+    assert!(b.finished.iter().all(|r| r.task.closed_at.is_none()));
 }
 
 #[test]

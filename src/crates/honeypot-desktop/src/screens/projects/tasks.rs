@@ -28,7 +28,8 @@ fn status_key(group: Group) -> Option<&'static str> {
         Group::Moving => "ui.tree.column.moving",
         Group::Waiting => "ui.tree.column.waiting",
         Group::Later => "ui.tree.column.later",
-        Group::DoneToday | Group::DoneEarlier | Group::Closed => return None,
+        Group::Snoozed => "ui.tree.column.snoozed",
+        Group::Finished | Group::Closed => return None,
     })
 }
 

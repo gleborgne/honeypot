@@ -120,6 +120,16 @@ impl ServiceClient for HttpClient {
         Ok(())
     }
 
+    fn snooze_task(&self, task: &TaskId, on: bool) -> ClientResult<()> {
+        let verb = if on { "snooze" } else { "unsnooze" };
+        self.send(
+            Method::POST,
+            &format!("/tasks/{}/{verb}", segment(task.as_str())),
+            Some(&json!({})),
+        )?;
+        Ok(())
+    }
+
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
         let detail = self.task_detail(task)?;
         let Some(id) = detail.latest_execution else {

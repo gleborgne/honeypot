@@ -94,6 +94,7 @@ async fn send_message_now(
 ) -> ApiResult<StatusCode> {
     let id = known_execution(&state.core, execution)?;
     state.core.engine.send_message_now(&id, &agent, &message)?;
+    state.core.wake_task_of(&id);
     Ok(StatusCode::NO_CONTENT)
 }
 

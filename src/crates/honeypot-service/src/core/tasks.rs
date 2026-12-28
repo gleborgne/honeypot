@@ -2,8 +2,8 @@
 
 use crate::error::{ApiError, ApiResult};
 use honeypot_core::{
-    DocumentKind, EventEnvelope, GroupId, ItemCounts, ItemStatus, PlanStatus, PlanStep, ProjectId,
-    TaskBoard, TaskEvent, TaskId, TaskState,
+    DocumentKind, EventEnvelope, ExecutionId, GroupId, ItemCounts, ItemStatus, PlanStatus,
+    PlanStep, ProjectId, TaskBoard, TaskEvent, TaskId, TaskState,
 };
 use honeypot_store::TaskLayout;
 use std::sync::{Arc, Mutex};
@@ -156,6 +156,25 @@ impl Core {
             return Err(e);
         }
         Ok(task)
+    }
+
+    /// The human acts on the task: it is no longer put aside.
+    pub fn wake_task(&self, id: &TaskId) -> ApiResult<()> {
+        let board = self.board();
+        if (board.tasks.get(id)).is_some_and(|record| record.snoozed_at.is_some()) {
+            self.append_task(id, TaskEvent::TaskUnsnoozed)?;
+        }
+        Ok(())
+    }
+
+    /// The same, after something of the run was done: a failure here does not undo it.
+    pub fn wake_task_of(&self, run: &ExecutionId) {
+        let Some(exec) = self.exec_ref(run) else {
+            return;
+        };
+        if let Err(e) = self.wake_task(&exec.task) {
+            tracing::warn!(task = %exec.task, error = %e.message, "the task stays put aside");
+        }
     }
 
     pub fn append_task(

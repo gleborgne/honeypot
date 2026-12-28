@@ -70,6 +70,8 @@ pub trait ServiceClient:
     fn close_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>>;
     /// Puts a closed task back on the Board.
     fn reopen_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<()>;
+    /// Puts a task aside until the human acts on it again, or takes it back.
+    fn snooze_task(&self, task: &TaskId, on: bool) -> ClientResult<()>;
 
     /// Latest execution of a task, `None` if it never started.
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>>;
