@@ -88,7 +88,7 @@ describe('what a task did', () => {
   });
 
   it('shows the last batch whole, and unfolds the others', async () => {
-    open('#/tasks/t1');
+    open('#/tasks/t1/file');
     await screen.findByRole('heading', { name: 'Batch 2: the menu' });
     screen.getByText('The menu answers the keyboard.');
     const older = screen.getByText('Batch 1: the plan').closest('details')!;

@@ -1,6 +1,6 @@
 // The Board: what changed since the last visit, what waits for the human, then the other tasks.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import type { BoardView } from '../api/types/BoardView';
 import type { FilterView } from '../api/types/FilterView';
@@ -19,8 +19,9 @@ import { href, requestHref } from '../state/router';
 import { useStore } from '../state/store';
 import { Empty, IconButton, IconLink } from '../ui/controls';
 import { Fold } from '../ui/fold';
-import { CardHead, GroupTitle, Sentence, TaskCard } from '../ui/glance';
+import { GroupTitle, TaskCard } from '../ui/glance';
 import { Icon, type IconName } from '../ui/icons';
+import { Line, Lines } from '../ui/lines';
 import { Loaded, Nav, Screen, Title, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
 import { CompactList, FilterChips } from './board-list';
@@ -75,24 +76,94 @@ function Kind({ card, stopped, project }: { card: RequestCard | null; stopped: S
   ) : null;
 }
 
-function YourCard({ one: { row, card, stopped }, fresh, guard }: { one: Mine; fresh: boolean; guard: Guard }) {
+/** The first thing to answer. `skip` puts it after the others. */
+function YourCard({ one: { row, card, stopped }, fresh, guard, skip }: { one: Mine; fresh: boolean; guard: Guard; skip: (() => void) | null }) {
+  const { t } = useWords();
   const sentence = row?.sentence ?? card?.sentence ?? '';
+  const title = row?.title ?? card?.task_title ?? '';
   const here = card !== null && answersHere(card);
   return (
-    <article className="card waiting gl-card">
+    <article className="card gl-card hot">
       <a className="gl-enter" href={row ? href('tasks', row.id) : card ? requestHref(card) : '#/'}>
         <Kind card={card} stopped={stopped} project={row?.project ?? card?.project ?? null} />
-        <CardHead mark="yours" title={row?.title ?? card?.task_title ?? ''} when={row?.when ?? card?.since ?? ''} isNew={row?.is_new ?? false} />
-        <Sentence text={sentence} mood="plain" whole />
+        <strong className="hot-title">{sentence || title}</strong>
+        <span className="hot-task">
+          {[sentence ? title : null, row?.when ?? card?.since].filter(Boolean).join(' · ')}
+          {row?.is_new ? <span className="gl-new">{t('board.is_new')}</span> : null}
+        </span>
       </a>
       {/* Nobody allows a command they were not shown. */}
       {here && card.command && !sentence.includes(card.command) ? <code className="command">{card.command}</code> : null}
       {card?.held ? <span className="gl-small gl-mood-alert">{card.held}</span> : null}
       {here ? <QuickAnswers card={card} fresh={fresh} guard={guard} /> : null}
-      {card && !here ? <SeeRequest card={card} /> : null}
+      {card && !here ? <SeeRequest card={card} tone="primary" /> : null}
       {!card && stopped ? <StoppedAnswer card={stopped} fresh={fresh} guard={guard} /> : null}
-      {row?.more ? <span className="gl-small">{row.more}</span> : null}
+      {row?.more || skip ? (
+        <div className="hot-foot">
+          <span className="gl-small">{row?.more}</span>
+          {skip ? (
+            <button type="button" className="gl-quiet" onClick={skip}>
+              {t('board.skip')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </article>
+  );
+}
+
+/** The next ones: a line each, answered where they open. */
+function YourLine({ one: { row, card, stopped } }: { one: Mine }) {
+  const { t } = useWords();
+  const word = card && !card.team ? t(`request.kind.${card.kind}`) : stopped ? t(`stopped.${stopped.kind}`) : null;
+  return (
+    <Line
+      to={row ? href('tasks', row.id) : card ? requestHref(card) : '#/'}
+      icon={card?.team ? 'users' : card ? KIND_ICON[card.kind] : stopped ? STOPPED_ICON[stopped.kind] : 'hand'}
+      tone="yours"
+      name={row?.title ?? card?.task_title ?? ''}
+      say={row?.sentence ?? card?.sentence ?? ''}
+      when={row?.when ?? card?.since ?? ''}
+      hidden={word}
+    />
+  );
+}
+
+/** Lines shown before the others are asked for. */
+const NEXT = 3;
+
+function Yours({ mine, fresh, guard }: { mine: Mine[]; fresh: boolean; guard: Guard }) {
+  const { plural } = useWords();
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [all, setAll] = useState(false);
+  // The latest one skipped comes last.
+  const ordered = [...mine.filter((one) => !skipped.includes(one.id)), ...skipped.flatMap((id) => mine.filter((one) => one.id === id))];
+  const [first, ...next] = ordered;
+  if (!first) return null;
+  // A line for one more takes no more room than the button that hides it.
+  const shown = all || next.length <= NEXT + 1 ? next : next.slice(0, NEXT);
+  const skip = () => {
+    if (guard.open()) setSkipped([...skipped.filter((id) => id !== first.id), first.id]);
+  };
+  return (
+    <>
+      <YourCard key={first.id} one={first} fresh={fresh} guard={guard} skip={next.length > 0 ? skip : null} />
+      {next.length > 0 ? (
+        <Lines>
+          {shown.map((one) => (
+            <YourLine key={one.id} one={one} />
+          ))}
+          {shown.length < next.length ? (
+            <li>
+              <button type="button" className="line line-more" onClick={() => setAll(true)}>
+                {plural('board.more', next.length - shown.length)}
+                <Icon name="chevron-down" size={18} />
+              </button>
+            </li>
+          ) : null}
+        </Lines>
+      ) : null}
+    </>
   );
 }
 
@@ -104,7 +175,8 @@ function matching(search: string): (...texts: (string | null)[]) => boolean {
 /** Shown open; the others are folds. */
 const OPEN: GroupKind[] = ['watch', 'moving', 'done_today', 'done_yesterday'];
 
-function Content({ board, search, only, fresh }: { board: BoardView; search: string; only: ListFilter | null; fresh: boolean }) {
+/** `since`: what changed since the last visit, after what waits for the human. */
+function Content({ board, search, only, fresh, since }: { board: BoardView; search: string; only: ListFilter | null; fresh: boolean; since: ReactNode }) {
   const { t } = useWords();
   const online = useOnline();
   const match = matching(search);
@@ -133,7 +205,14 @@ function Content({ board, search, only, fresh }: { board: BoardView; search: str
   const guard = useShiftGuard(mine.map((one) => one.id));
 
   if (mine.length === 0 && groups.length === 0) {
-    return narrowed ? <Empty title={t('board.no_match')} /> : <Empty title={t('board.empty_title')} text={t('board.empty_text')} />;
+    return narrowed ? (
+      <Empty title={t('board.no_match')} />
+    ) : (
+      <>
+        {since}
+        <Empty title={t('board.empty_title')} text={t('board.empty_text')} />
+      </>
+    );
   }
   const others = groups.filter((group) => group.kind !== 'your_turn');
   const opened = (kind: GroupKind) =>
@@ -142,9 +221,11 @@ function Content({ board, search, only, fresh }: { board: BoardView; search: str
       .map((group) => (
         <section className="gl-list" key={group.kind}>
           <GroupTitle title={group.title} count={group.rows.length} />
-          {group.rows.map((row) => (
-            <TaskCard key={row.id} row={row} group={group.kind} />
-          ))}
+          <ul className="card lines">
+            {group.rows.map((row) => (
+              <TaskCard key={row.id} row={row} group={group.kind} />
+            ))}
+          </ul>
         </section>
       ));
   const folds = others.filter((group) => !OPEN.includes(group.kind));
@@ -159,11 +240,10 @@ function Content({ board, search, only, fresh }: { board: BoardView; search: str
               </a>
             ) : null}
           </GroupTitle>
-          {mine.map((one) => (
-            <YourCard key={one.id} one={one} fresh={fresh} guard={guard} />
-          ))}
+          <Yours mine={mine} fresh={fresh} guard={guard} />
         </section>
       ) : null}
+      {since}
       {opened('watch')}
       {opened('moving')}
       {board.digest && !narrowed ? <Digest title={board.digest.title} text={board.digest.text} /> : null}
@@ -173,9 +253,11 @@ function Content({ board, search, only, fresh }: { board: BoardView; search: str
         <div>
           {folds.map((group) => (
             <Fold key={group.kind} kind={group.kind} title={group.title} count={group.rows.length} open={narrowed}>
-              {group.rows.map((row) => (
-                <TaskCard key={row.id} row={row} group={group.kind} />
-              ))}
+              <ul className="card lines">
+                {group.rows.map((row) => (
+                  <TaskCard key={row.id} row={row} group={group.kind} />
+                ))}
+              </ul>
             </Fold>
           ))}
         </div>
@@ -285,10 +367,16 @@ function Tasks({ only }: { only: FilterView | null }) {
           <>
             {only ? (
               <FilterBar key={only} title={line?.title ?? t('board.no_match')} />
-            ) : view.since && online && search === null ? (
-              <Since since={view.since} />
             ) : null}
-            {only && !line ? null : <Content board={view} search={search ?? ''} only={line} fresh={board.fresh} />}
+            {only && !line ? null : (
+              <Content
+                board={view}
+                search={search ?? ''}
+                only={line}
+                fresh={board.fresh}
+                since={!only && view.since && online && search === null ? <Since since={view.since} /> : null}
+              />
+            )}
           </>
         )}
       </Loaded>

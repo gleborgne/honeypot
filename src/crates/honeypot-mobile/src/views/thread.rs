@@ -6,6 +6,7 @@ use honeypot_core::{Actor, AgentRef, TaskId};
 use honeypot_i18n::tr;
 use honeypot_view::thread::{Block, agent_title, blocks, find_agent};
 
+use super::agents::place;
 use super::board::{card, row_of};
 use crate::caller::{Pc, is_name};
 use crate::dto::{ImageLink, MessageBody, ThreadBlock, ThreadView};
@@ -64,7 +65,7 @@ pub(super) fn latest(mut blocks: Vec<ThreadBlock>) -> (Vec<ThreadBlock>, bool) {
 
 /// What waits is asked in the words of its own screen: the prompt of an agent may be a whole
 /// command, or a summary that leaves out what blocks.
-fn as_asked(pc: &Pc<'_>, mut block: ThreadBlock) -> Answer<ThreadBlock> {
+pub(super) fn as_asked(pc: &Pc<'_>, mut block: ThreadBlock) -> Answer<ThreadBlock> {
     if let ThreadBlock::Ask { request, text, .. } = &mut block
         && let Some(decision) = (pc.inbox()?.iter()).find(|asked| asked.id.as_str() == request)
         && let Some(card) = card(pc, decision, row_of(pc, &decision.task)?.as_ref())
@@ -75,9 +76,12 @@ fn as_asked(pc: &Pc<'_>, mut block: ThreadBlock) -> Answer<ThreadBlock> {
 }
 
 fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {
-    let theirs = |id, author, stamp, text| ThreadBlock::Theirs {
+    // An agent that is not in the list has no page.
+    let page = |agent: &AgentRef| find_agent(runs, agent).map(|_| place(agent));
+    let theirs = |id, author, agent, stamp, text| ThreadBlock::Theirs {
         id,
         author,
+        agent,
         stamp,
         text,
         images: Vec::new(),
@@ -116,13 +120,15 @@ fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {
                 waiting,
             }
         }
-        Block::Concierge { id, text, stamp } => theirs(id, tr("ui.thread.concierge"), stamp, text),
+        Block::Concierge { id, text, stamp } => {
+            theirs(id, tr("ui.thread.concierge"), None, stamp, text)
+        }
         Block::Agent {
             id,
             from,
             text,
             stamp,
-        } => theirs(id, agent_title(runs, &from), stamp, text),
+        } => theirs(id, agent_title(runs, &from), page(&from), stamp, text),
         Block::Update {
             id,
             from,
@@ -132,7 +138,7 @@ fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {
             ..
         } => {
             let author = format!("{} · {label}", agent_title(runs, &from));
-            theirs(id, author, stamp, text)
+            theirs(id, author, page(&from), stamp, text)
         }
         Block::Document {
             id, name, title, ..

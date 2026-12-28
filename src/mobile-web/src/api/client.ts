@@ -21,6 +21,8 @@ import type { StopReviewBody } from './types/StopReviewBody';
 import type { TeamPageView } from './types/TeamPageView';
 import type { VersionsPageView } from './types/VersionsPageView';
 import type { ActPointBody } from './types/ActPointBody';
+import type { AgentPageView } from './types/AgentPageView';
+import type { AgentPlace } from './types/AgentPlace';
 import type { AnswerBody } from './types/AnswerBody';
 import type { BoardView } from './types/BoardView';
 import type { BranchesView } from './types/BranchesView';
@@ -66,6 +68,7 @@ import type { UndoSeenBody } from './types/UndoSeenBody';
 const enc = encodeURIComponent;
 const pointsPath = (id: string) => `/api/tasks/${enc(id)}/points`;
 const privatePath = (id: string, point: string) => `/api/tasks/${enc(id)}/private-points/${enc(point)}`;
+const agentPath = (id: string, place: AgentPlace) => `/api/tasks/${enc(id)}/agents/${enc(place.execution)}/${enc(place.agent)}`;
 const reviewPath = (id: string) => `/api/requests/${enc(id)}/review`;
 const agentReviewPath = (id: string) => `/api/tasks/${enc(id)}/review`;
 const teamPath = (id: string) => `/api/tasks/${enc(id)}/team`;
@@ -104,6 +107,8 @@ export const api = {
   branches: (id: string) => get<BranchesView>(`/api/tasks/${enc(id)}/branches`),
   thread: (id: string) => get<ThreadView>(`/api/tasks/${enc(id)}/thread`),
   taskMessage: (id: string, body: MessageBody) => post(`/api/tasks/${enc(id)}/messages`, body),
+  agent: (id: string, place: AgentPlace) => get<AgentPageView>(agentPath(id, place)),
+  agentMessage: (id: string, place: AgentPlace, body: MessageBody) => post(`${agentPath(id, place)}/messages`, body),
   /** `version` null: the newest one. */
   document: (id: string, name: string, version: number | null) =>
     get<DocumentView>(`${documentPath(id, name)}${version === null ? '' : `/versions/${version}`}`),

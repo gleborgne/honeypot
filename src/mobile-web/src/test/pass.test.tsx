@@ -65,7 +65,8 @@ function open(hash: string, over: Record<string, Route> = {}) {
 
 const heading = (name: string) => screen.findByRole('heading', { name });
 const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-const card = (title: string) => within(screen.getByText(title).closest('article')!);
+const first = () => within(screen.getByRole('article'));
+const line = (name: RegExp) => screen.getByRole('link', { name }).getAttribute('href');
 const posts = (sent: ReturnType<typeof gateway>, path: string) => sent.filter((call) => call.method === 'POST' && call.path === path);
 
 describe('handle all', () => {
@@ -127,13 +128,15 @@ describe('handle all', () => {
     const view = { task: 't8', offer: null, team: null, plan: null, open_plan: '' };
     open('#/', { 'GET /api/board': { ...board, turns, requests: [offer, reviewCard], stopped: [] }, 'GET /api/tasks/t8/team': view });
     fireEvent.click(await screen.findByRole('link', { name: /Handle all/ }));
+    // The Board has a "Skip" of its own.
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Handle all/ })).toBeNull());
     fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
     await waitFor(() => expect(location.hash).toBe('#/requests/r3'));
   });
 });
 
 describe('the cards of what waits', () => {
-  it('say the kind and the project, and name what their button does', async () => {
+  it('show the first one whole, a line for each of the next ones, and put a skipped one last', async () => {
     open('#/', {
       'GET /api/board': {
         ...board,
@@ -142,17 +145,32 @@ describe('the cards of what waits', () => {
       },
     });
     await heading('3 wait for you');
-    card('Ship the new pricing page').getByText('Permission · website');
-    card('Ship the new pricing page').getByRole('link', { name: 'See the request' });
-    card('New menu').getByText('Review · docs');
-    card('New menu').getByRole('link', { name: 'Review it' });
-    card('Update the footer').getByText('Stopped · docs');
-    card('Update the footer').getByRole('button', { name: 'Resume' });
-    expect(card('Move the files').getByRole('link', { name: 'See the failure' }).getAttribute('href')).toBe('#/tasks/t6');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const skip = () => {
+      // Not the second half of a double tap.
+      vi.setSystemTime(Date.now() + ARM_MS);
+      tap('Skip');
+    };
+    first().getByText('Permission · website');
+    first().getByRole('link', { name: 'See the request' });
+    expect(line(/New menu.*Review/)).toBe('#/tasks/t3');
+    expect(line(/Update the footer.*Stopped/)).toBe('#/tasks/t5');
+    expect(line(/Move the files/)).toBe('#/tasks/t6');
+    skip();
+    first().getByText('Stopped · docs');
+    first().getByRole('button', { name: 'Resume' });
+    expect(line(/Ship the new pricing page/)).toBe('#/tasks/t1');
+    skip();
+    first().getByText('Review · docs');
+    first().getByRole('link', { name: 'Review it' });
+    skip();
+    expect(first().getByRole('link', { name: 'See the failure' }).getAttribute('href')).toBe('#/tasks/t6');
+    skip();
+    first().getByText('Permission · website');
   });
 
   it('resume a stopped task from the Board', async () => {
-    const sent = open('#/');
+    const sent = open('#/', { 'GET /api/board': { ...board, requests: [], groups: [{ ...board.groups[0]!, rows: [board.groups[0]!.rows[1]!] }] } });
     fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
     await screen.findByText('The task starts again.');
     expect(posts(sent, '/api/tasks/t5/control')).toHaveLength(1);

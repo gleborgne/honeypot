@@ -2,6 +2,7 @@
 //! it stands" and the agents at work, one line each. The words are those of the other screens.
 
 use honeypot_client::{Decision, DecisionBody, StallDetails};
+use honeypot_core::AgentRef;
 use honeypot_i18n::{tr, trf, trn};
 
 use super::action::{action_chip, action_words};
@@ -84,6 +85,8 @@ pub fn stands(row: &Row, scene: &Scene<'_>) -> Stands {
 /// One agent, on one line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentRow {
+    /// `None`: the one that reads the work of the others, whose page is the review.
+    pub agent: Option<AgentRef>,
     pub name: String,
     /// "Runs the tests, 2 min", "Waits for Dev".
     pub does: String,
@@ -116,6 +119,10 @@ pub fn agents_at_work(row: &Row, scene: &Scene<'_>) -> Vec<AgentRow> {
             }
         });
         AgentRow {
+            agent: Some(AgentRef {
+                execution: agent.execution.clone(),
+                agent: agent.id.clone(),
+            }),
             name: agent_name(agent.label.as_deref(), &agent.id),
             does,
             working,
@@ -123,6 +130,7 @@ pub fn agents_at_work(row: &Row, scene: &Scene<'_>) -> Vec<AgentRow> {
         }
     });
     let reviewer = agent_review::is_reviewing(&row.task).then(|| AgentRow {
+        agent: None,
         name: agent_review::reviewer(),
         does: match &row.task.agent_review {
             Some(review) => timed(tr("ui.agent_review.agent.reads"), review.started_at),

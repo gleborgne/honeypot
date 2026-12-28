@@ -1,0 +1,339 @@
+//! The agents of a task, and the page of one of them: what it was asked, what it did, what it
+//! says. The words are those of the thread of the PC.
+
+use honeypot_client::{AgentTranscript, ClientError};
+use honeypot_core::{AgentRef, RequestId, TaskId};
+use honeypot_i18n::{tr, trf, trn};
+use honeypot_view::board::{Row, Scene, agent_words};
+use honeypot_view::thread::{
+    AgentRow, AgentState, Outcome, ToolLine, Verb, Work, add_reviewer, agent_groups, agent_title,
+    failures, find_agent, stamp, talk, tell_agents, tools_title,
+};
+use honeypot_view::viewmodel::ImageRef;
+
+use super::glance;
+use super::logbook::Known;
+use super::thread::{as_asked, latest, message};
+use super::{chat, labelled};
+use crate::caller::{Pc, is_name};
+use crate::dto::{
+    AgentPageView, AgentPlace, CrewKind, CrewRow, CrewSection, CrewState, ImageLink, MessageBody,
+    ThreadBlock, ThreadView, ToolKind, ToolState, ToolView,
+};
+use crate::images;
+use crate::paths::without_folders;
+use crate::refusal::{Answer, Refusal};
+
+/// The latest actions of one block.
+const ACTIONS: usize = 40;
+/// A command may be a whole script.
+const WHAT_CHARS: usize = 300;
+
+pub(crate) fn named(execution: &str, agent: String) -> AgentRef {
+    AgentRef {
+        execution: execution.into(),
+        agent,
+    }
+}
+
+pub(super) fn place(agent: &AgentRef) -> AgentPlace {
+    AgentPlace {
+        execution: agent.execution.to_string(),
+        agent: agent.agent.clone(),
+    }
+}
+
+pub(super) fn crew(known: &Known, row: &Row, scene: &Scene<'_>) -> Vec<CrewSection> {
+    let mut groups = agent_groups(&known.runs, &known.thread, scene.now);
+    tell_agents(&mut groups, &agent_words(row, scene));
+    add_reviewer(&mut groups, &row.task, scene.now);
+    let rows: Vec<AgentRow> = groups.into_iter().flat_map(|group| group.rows).collect();
+    let section = |kind, key| {
+        let of_kind = rows.iter().filter(|row| kind_of(row.state) == kind);
+        CrewSection {
+            kind,
+            title: tr(key),
+            agents: of_kind.map(crew_row).collect(),
+        }
+    };
+    let mut sections = vec![
+        section(CrewKind::Working, "mobile_gateway.crew.working"),
+        section(CrewKind::Waiting, "mobile_gateway.crew.waiting"),
+        section(CrewKind::Over, "mobile_gateway.crew.over"),
+    ];
+    sections.retain(|section| !section.agents.is_empty());
+    // Who waits for the human comes before who goes on alone.
+    for section in &mut sections {
+        (section.agents).sort_by_key(|agent| agent.state != CrewState::Asks);
+    }
+    sections
+}
+
+fn kind_of(state: AgentState) -> CrewKind {
+    match state {
+        AgentState::Asks | AgentState::Working => CrewKind::Working,
+        AgentState::Asleep | AgentState::Queued => CrewKind::Waiting,
+        AgentState::Done | AgentState::Failed | AgentState::Cut => CrewKind::Over,
+    }
+}
+
+fn crew_row(row: &AgentRow) -> CrewRow {
+    CrewRow {
+        place: (!row.reviewer).then(|| place(&row.agent)),
+        name: row.title.clone(),
+        state: match row.state {
+            AgentState::Asks => CrewState::Asks,
+            AgentState::Working => CrewState::Working,
+            AgentState::Asleep => CrewState::Asleep,
+            AgentState::Queued => CrewState::Queued,
+            AgentState::Done => CrewState::Done,
+            AgentState::Failed => CrewState::Failed,
+            AgentState::Cut => CrewState::Cut,
+        },
+        line: without_folders(&row.line),
+        when: row.age.clone(),
+        circles: row.circles,
+    }
+}
+
+pub(crate) fn view(pc: &Pc<'_>, id: &TaskId, agent: &AgentRef) -> Answer<AgentPageView> {
+    let known = Known::of(pc, id)?;
+    find_agent(&known.runs, agent).ok_or_else(Refusal::not_found)?;
+    let read = match pc.transcript(&agent.execution, &agent.agent) {
+        Ok(read) => Some(read),
+        // It has not started yet.
+        Err(ClientError::NotFound(_)) => None,
+        Err(error) => return Err(error.into()),
+    };
+    let thread = match read {
+        Some(read) => thread(pc, &known, agent, &read)?,
+        None => ThreadView {
+            blocks: Vec::new(),
+            cut: false,
+            can_write: false,
+            accepts_images: false,
+            busy: false,
+        },
+    };
+    known.page(pc, id, |page, _| {
+        let sections = crew(&known, page.row, page.scene).into_iter();
+        let crew: Vec<CrewRow> = sections
+            .flat_map(|section| section.agents)
+            .filter(|row| row.place.is_some())
+            .collect();
+        let here = Some(place(agent));
+        let row = crew.iter().find(|row| row.place == here).cloned();
+        let row = row.ok_or_else(Refusal::not_found)?;
+        Ok(AgentPageView {
+            circles: (row.circles)
+                .then(|| glance::circles_view(page.row, page.scene))
+                .flatten(),
+            agent: row,
+            crew,
+            thread,
+        })
+    })
+}
+
+fn thread(
+    pc: &Pc<'_>,
+    known: &Known,
+    agent: &AgentRef,
+    read: &AgentTranscript,
+) -> Answer<ThreadView> {
+    let live = read.live.as_ref();
+    let busy = live.is_some_and(|live| live.busy);
+    // Its folders are not known here: `without_folders` cuts the paths.
+    let talk = talk(&read.entries, &[], busy);
+    let turns = talk.turns.into_iter();
+    let read_by_it =
+        turns.flat_map(|turn| turn.ask.into_iter().chain(turn.steps).chain(turn.answer));
+    let scribe = Scribe { pc, known, agent };
+    let mut blocks = Vec::new();
+    for (works, waiting) in [
+        (read_by_it.collect::<Vec<_>>(), false),
+        (talk.waiting, true),
+    ] {
+        for work in works {
+            blocks.extend(scribe.block(work, waiting)?);
+        }
+    }
+    let (blocks, cut) = latest(blocks);
+    Ok(ThreadView {
+        blocks,
+        cut,
+        // A session that is gone reads nothing: the task is written to, and wakes it.
+        can_write: live.is_some(),
+        accepts_images: live.is_some_and(|live| live.accepts_images),
+        busy,
+    })
+}
+
+struct Scribe<'a> {
+    pc: &'a Pc<'a>,
+    known: &'a Known,
+    agent: &'a AgentRef,
+}
+
+impl Scribe<'_> {
+    /// `waiting`: the agent has not read it yet.
+    fn block(&self, work: Work, waiting: bool) -> Answer<Option<ThreadBlock>> {
+        let (id, now) = (work.seq().to_string(), self.pc.now);
+        let event = |id, text: String, alert| ThreadBlock::Event {
+            id,
+            text: without_folders(&text),
+            alert,
+        };
+        let says = |id, author, at, text, images| ThreadBlock::Theirs {
+            id,
+            author,
+            agent: None,
+            stamp: at,
+            text,
+            images,
+        };
+        let me = || agent_title(&self.known.runs, self.agent);
+        Ok(Some(match work {
+            Work::Order { at, text, from, .. } => ThreadBlock::Order {
+                id,
+                title: match &from {
+                    Some(from) => trf(
+                        "mobile_gateway.agent.order_from",
+                        &[("name", agent_title(&self.known.runs, from))],
+                    ),
+                    None => tr("mobile_gateway.agent.order"),
+                },
+                agent: from
+                    .filter(|from| find_agent(&self.known.runs, from).is_some())
+                    .map(|from| place(&from)),
+                stamp: stamp(at, now),
+                text,
+            },
+            Work::Human {
+                at,
+                text,
+                images,
+                concierge: true,
+                ..
+            } => says(
+                id,
+                tr("ui.thread.concierge"),
+                stamp(at, now),
+                text,
+                self.links(&images),
+            ),
+            Work::Human {
+                at, text, images, ..
+            } => ThreadBlock::Mine {
+                id,
+                stamp: stamp(at, now),
+                text,
+                images: self.links(&images),
+                waiting,
+            },
+            Work::Said { at, text, .. } => says(id, me(), stamp(at, now), text, Vec::new()),
+            // Those of the steps are shown again with the answer: once is enough.
+            Work::Drawn { again: true, .. } => return Ok(None),
+            Work::Drawn { at, images, .. } => {
+                let links = self.links(&images);
+                if links.is_empty() {
+                    return Ok(None);
+                }
+                let id = format!("{id}-pictures");
+                says(id, me(), stamp(at, now), String::new(), links)
+            }
+            Work::Tools { lines, .. } => work_block(id, &lines),
+            Work::Permission {
+                request,
+                text,
+                allowed,
+                ..
+            } => return self.permission(id, &request, &text, allowed).map(Some),
+            Work::Error { text, .. } => event(id, text, true),
+            Work::Background { line, .. } => event(id, line.title(), false),
+            Work::Note { note, .. } => event(id, note.text(), false),
+        }))
+    }
+
+    fn permission(
+        &self,
+        id: String,
+        request: &RequestId,
+        text: &str,
+        allowed: Option<bool>,
+    ) -> Answer<ThreadBlock> {
+        let text = without_folders(text);
+        let event = |id, text| ThreadBlock::Event {
+            id,
+            text,
+            alert: false,
+        };
+        let Some(allowed) = allowed else {
+            if !self.pc.inbox()?.iter().any(|asked| asked.id == *request) {
+                return Ok(event(id, tr("mobile_gateway.chat.no_longer_asks")));
+            }
+            let ask = ThreadBlock::Ask {
+                id,
+                request: request.to_string(),
+                text: tr("mobile_gateway.agent.asks"),
+                command: None,
+                choices: Vec::new(),
+            };
+            return as_asked(self.pc, ask);
+        };
+        Ok(event(id, labelled(&chat::answer_words(allowed), &text)))
+    }
+
+    fn links(&self, images: &[ImageRef]) -> Vec<ImageLink> {
+        let files = images.iter().map(|image| &image.file);
+        files
+            .filter(|file| is_name(file) && images::is_picture(file))
+            .map(|file| images::link("execution", self.agent.execution.as_str(), file))
+            .collect()
+    }
+}
+
+fn work_block(id: String, lines: &[ToolLine]) -> ThreadBlock {
+    let old = lines.len().saturating_sub(ACTIONS);
+    let failed = failures(lines);
+    ThreadBlock::Work {
+        id,
+        title: tools_title(lines),
+        failed: (failed > 0).then(|| trn("mobile_gateway.agent.failed", failed)),
+        lines: lines[old..].iter().map(tool_view).collect(),
+        cut: old > 0,
+    }
+}
+
+fn tool_view(line: &ToolLine) -> ToolView {
+    let what = without_folders(&line.what);
+    ToolView {
+        kind: match line.verb {
+            Verb::Read => ToolKind::Read,
+            Verb::Search => ToolKind::Search,
+            Verb::Write => ToolKind::Write,
+            Verb::Run => ToolKind::Run,
+            Verb::Web => ToolKind::Web,
+            Verb::Use => ToolKind::Use,
+        },
+        verb: line.verb.text(),
+        what: match what.char_indices().nth(WHAT_CHARS) {
+            Some((end, _)) => format!("{}…", &what[..end]),
+            None => what,
+        },
+        note: line.note(),
+        state: match line.outcome {
+            Outcome::Pending => ToolState::Pending,
+            Outcome::Done => ToolState::Done,
+            Outcome::Failed => ToolState::Failed,
+        },
+    }
+}
+
+pub(crate) fn write(pc: &Pc<'_>, id: &TaskId, agent: &AgentRef, body: MessageBody) -> Answer<()> {
+    // A phone names no agent of its own: only those of the task.
+    find_agent(&pc.task_agents(id)?, agent).ok_or_else(Refusal::not_found)?;
+    let message = message(body)?;
+    pc.send_message(&agent.execution, &agent.agent, message)?;
+    Ok(())
+}

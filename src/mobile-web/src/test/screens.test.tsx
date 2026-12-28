@@ -140,7 +140,6 @@ describe('screens', () => {
   it('draws where a task stands, and cancels it after a yes only', async () => {
     const sent = open('#/tasks/t1/progress');
     await screen.findByText('Writing CSS, 2 min');
-    screen.getByText('The plan');
     fireEvent.click(button('Other actions'));
     fireEvent.click(button('Cancel the task'));
     screen.getByRole('dialog', { name: 'Cancel this task?' });

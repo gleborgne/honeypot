@@ -6,6 +6,7 @@
 
 mod accounts;
 mod agent_review;
+mod agents;
 mod document;
 mod glance;
 mod logbook;
@@ -16,6 +17,7 @@ mod turns;
 
 pub use accounts::*;
 pub use agent_review::*;
+pub use agents::*;
 pub use document::*;
 pub use glance::*;
 pub use logbook::*;
@@ -394,6 +396,10 @@ pub struct TaskView {
     pub logbook: Option<LogbookPage>,
     /// Empty when nobody works.
     pub agents: Vec<AgentLine>,
+    /// Every agent, those at work first. Empty until one started.
+    pub crew: Vec<CrewSection>,
+    /// `None` without steps.
+    pub now: Option<StepNow>,
     pub steps: Vec<StepRow>,
     pub documents: Vec<DocumentLink>,
     /// The line that opens the points of the task.
@@ -541,6 +547,8 @@ pub enum ThreadBlock {
     Theirs {
         id: String,
         author: String,
+        /// The agent that speaks, when its work can be opened.
+        agent: Option<AgentPlace>,
         stamp: String,
         /// Markdown.
         text: String,
@@ -565,6 +573,29 @@ pub enum ThreadBlock {
         answer: String,
         by: String,
         stamp: String,
+    },
+    /// What another agent asked of this one, on the page of an agent. It may be long.
+    Order {
+        id: String,
+        /// "Asked by Lead".
+        title: String,
+        /// The agent that asks.
+        agent: Option<AgentPlace>,
+        stamp: String,
+        /// Markdown.
+        text: String,
+    },
+    /// What an agent did between two sentences.
+    Work {
+        id: String,
+        /// "2 files read, 3 commands run".
+        title: String,
+        /// "1 failed".
+        failed: Option<String>,
+        /// The latest ones, oldest first.
+        lines: Vec<ToolView>,
+        /// Older ones were left out.
+        cut: bool,
     },
 }
 

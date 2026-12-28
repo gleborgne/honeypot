@@ -4011,6 +4011,10 @@ mobile:
     close_search: "Close the search"
     your_turn: "Your turn"
     handle_all: "Handle all"
+    skip: "Skip"
+    more:
+      one: "See the other one"
+      other: "See the %{count} others"
     empty_title: "Nothing yet"
     empty_text: "Create a task here or on your PC: it shows up on this screen."
     no_match: "No task matches."
@@ -4103,6 +4107,8 @@ mobile:
     see_look: "See the result"
     resume: "Resume"
     resumed: "The task starts again."
+    title: "This task is stopped"
+    text: "Nobody works on it any more. It goes on when you say so."
   answered:
     allow: "Allowed, this time only."
     deny: "Denied."
@@ -4130,8 +4136,14 @@ mobile:
   task:
     back: "Back to the tasks"
     views: "Views of the task"
+    summary: "Summary"
     thread: "Thread"
     progress: "Where it stands"
+    crew: "Agents"
+    file: "File"
+    see_agent: "See the agent"
+    no_crew: "No agent has worked here yet."
+    waits: "Your turn"
     pause: "Pause"
     resume: "Resume"
     actions: "Other actions"
@@ -4149,6 +4161,21 @@ mobile:
     documents: "Documents"
     changes: "See the changes"
     description: "Request"
+  agent:
+    back: "Back to the agents"
+    others: "The agents of the task"
+    closed: "This agent no longer reads messages."
+    to_task: "Write to the task"
+    answer: "Answer"
+    older: "Older actions are on the PC."
+    state:
+      asks: "Waits for your answer"
+      working: "At work"
+      asleep: "Waiting"
+      queued: "Not started yet"
+      done: "Done"
+      failed: "Failed"
+      cut: "Stopped"
   step:
     done: "Done"
     running: "In progress"
@@ -4163,6 +4190,7 @@ mobile:
     busy: "Replying…"
   write:
     task: "Write to this task"
+    agent: "Write to %{name}"
     chat: "Write a message"
     send: "Send"
     sending: "Sending…"
@@ -4373,6 +4401,22 @@ mobile_gateway:
       one: "%{n} file not committed"
       other: "%{n} files not committed"
     on_pc: "%{counts}. To push or merge, use the PC."
+  step:
+    now: "Step %{n} of %{total}"
+    all_done:
+      one: "%{n} step done"
+      other: "%{n} steps done"
+  crew:
+    working: "At work"
+    waiting: "Waiting"
+    over: "Finished"
+  agent:
+    order_from: "Asked by %{name}"
+    order: "What it was asked"
+    asks: "The agent waits for your permission."
+    failed:
+      one: "%{n} failed"
+      other: "%{n} failed"
   chat:
     asks: "The agent asks for your permission."
     no_longer_asks: "The agent no longer waits for this permission."

@@ -13,6 +13,7 @@ use honeypot_view::board::{
 };
 use honeypot_view::viewmodel::{attempts, stall_sentence};
 
+use super::agents::place;
 use super::board::card;
 use super::{credit, request};
 use crate::caller::Pc;
@@ -45,7 +46,9 @@ pub(super) fn measure_view(row: &Row) -> Option<MeasureView> {
         Some(_) => &[],
         None => measure.segments.as_slice(),
     };
+    let done = segments.iter().filter(|s| **s == Segment::Done).count();
     Some(MeasureView {
+        count: (!segments.is_empty()).then(|| format!("{done}/{}", segments.len())),
         segments: (segments.iter())
             .map(|segment| match segment {
                 Segment::Done => SegmentView::Done,
@@ -277,6 +280,7 @@ pub(super) fn stands_view(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>) -> StandsVi
 
 pub(super) fn agent_lines(row: &Row, scene: &Scene<'_>) -> Vec<AgentLine> {
     let line = |agent: honeypot_view::board::phone::AgentRow| AgentLine {
+        place: agent.agent.as_ref().map(place),
         name: agent.name,
         does: without_folders(&agent.does),
         working: agent.working,

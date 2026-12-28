@@ -114,7 +114,7 @@ export const board: BoardView = {
           sentence: 'Goes in circles: the same test fails.',
           mood: 'alert',
           circles: true,
-          measure: { segments: ['done', 'doing', 'todo', 'added'], words: '1 of 4 done, +1 step', others: [], mood: 'plain' },
+          measure: { segments: ['done', 'doing', 'todo', 'added'], words: '1 of 4 done, +1 step', count: '1/4', others: [], mood: 'plain' },
           chips: [{ kind: 'points', text: '2 points to do', mood: 'plain' }],
           is_new: true,
         },
@@ -243,7 +243,7 @@ export const task: TaskView = {
     sentence: 'The page loads.',
     mood: 'plain',
     when: 'at 10:24',
-    measure: { segments: ['done', 'doing', 'todo'], words: '1 of 3 done', others: [], mood: 'plain' },
+    measure: { segments: ['done', 'doing', 'todo'], words: '1 of 3 done', count: '1/3', others: [], mood: 'plain' },
     tests: '212 tests passed',
     tests_failed: false,
   },
@@ -252,7 +252,20 @@ export const task: TaskView = {
     { title: 'Build', detail: 'images', state: 'running' },
     { title: 'Review', detail: '', state: 'todo' },
   ],
-  agents: [{ name: 'builder', does: 'Writing CSS, 2 min', working: true, circles: false }],
+  now: { words: 'Step 2 of 3', name: 'Build' },
+  agents: [{ name: 'builder', does: 'Writing CSS, 2 min', working: true, circles: false, place: { execution: 'run-a', agent: 'builder' } }],
+  crew: [
+    {
+      kind: 'working',
+      title: 'At work',
+      agents: [{ place: { execution: 'run-a', agent: 'builder' }, name: 'builder', line: 'Writing CSS', when: '2 min', state: 'working', circles: false }],
+    },
+    {
+      kind: 'over',
+      title: 'Over',
+      agents: [{ place: { execution: 'run-a', agent: 'planner' }, name: 'planner', line: 'Plan', when: '10:02', state: 'done', circles: false }],
+    },
+  ],
   documents: [{ name: 'plan.md', title: 'The plan' }],
   points: null,
   agent_review: null,
@@ -268,7 +281,7 @@ export const task: TaskView = {
 export const thread: ThreadView = {
   blocks: [
     { type: 'event', id: '1', text: 'Task started', alert: false },
-    { type: 'theirs', id: '2', author: 'builder', stamp: '10:05', text: 'I am on it.', images: [] },
+    { type: 'theirs', id: '2', author: 'builder', agent: { execution: 'run-a', agent: 'builder' }, stamp: '10:05', text: 'I am on it.', images: [] },
     { type: 'mine', id: '3', stamp: '10:06', text: 'Keep it short', images: [], waiting: true },
     { type: 'document', id: '4', name: 'plan.md', title: 'The plan' },
     { type: 'answered', id: '5', question: 'Run tests?', answer: 'Allowed', by: 'You', stamp: '10:07' },

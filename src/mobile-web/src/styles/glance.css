@@ -47,8 +47,8 @@
 .gl-filter h2 {
   flex: 1;
   min-width: 0;
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: 1.125rem;
+  font-weight: 700;
 }
 .gl-group h2 span {
   margin-left: 0.25rem;
@@ -98,8 +98,8 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: inherit;
-  font-weight: 600;
+  font-size: 1.0625rem;
+  font-weight: 700;
 }
 .gl-when,
 .gl-small,
@@ -376,6 +376,12 @@
 }
 .lost .spin {
   animation: none;
+}
+
+/* The big title of a home screen; the compact list keeps the room for its lines. */
+.home-head:not(.li-head) h1.title {
+  font-size: min(1.625rem, 7vw);
+  letter-spacing: -0.015em;
 }
 
 /* The compact list */

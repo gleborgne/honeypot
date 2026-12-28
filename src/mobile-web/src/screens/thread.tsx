@@ -1,19 +1,22 @@
 // The messages of a task or of a chat.
 
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import type { AgentPlace } from '../api/types/AgentPlace';
 import type { Choice } from '../api/types/Choice';
 import type { ImageLink } from '../api/types/ImageLink';
 import type { ThreadBlock } from '../api/types/ThreadBlock';
 import type { ThreadView } from '../api/types/ThreadView';
 import { useWords } from '../i18n/strings';
 import { draft } from '../state/draft';
-import { href } from '../state/router';
+import { agentHref, href } from '../state/router';
 import { useStore } from '../state/store';
 import { Button, Disc } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
+import { Tile } from '../ui/lines';
 import { PrivateImage } from '../ui/private-image';
+import { OrderBlock, WorkBlock } from './work';
 
 /** Answers a request inside a chat; a task sends to the screen of the request instead. */
 export type AnswerHere = (block: Extract<ThreadBlock, { type: 'ask' }>, choice: Choice) => void;
@@ -29,12 +32,39 @@ function Images({ images }: { images: ImageLink[] }) {
   );
 }
 
-function Block({ block, task, answer, busy }: { block: ThreadBlock; task: string | null; answer?: AnswerHere | undefined; busy: boolean }) {
+/** Who speaks; the name opens the work of the agent, unless it is already on screen. */
+function Speaker({ block, task, here }: { block: Extract<ThreadBlock, { type: 'theirs' }>; task: string | null; here: AgentPlace | null }) {
+  const { t } = useWords();
+  const { agent } = block;
+  const door = task && agent && !(here && here.execution === agent.execution && here.agent === agent.agent) ? agentHref(task, agent) : null;
+  return (
+    <span className="speaker">
+      {door ? (
+        <a href={door} title={t('task.see_agent')}>
+          {block.author}
+          <Icon name="chevron-right" size={16} />
+        </a>
+      ) : (
+        <strong>{block.author}</strong>
+      )}
+      <span className="stamp">{block.stamp}</span>
+    </span>
+  );
+}
+
+function Block({ block, task, here, last, answer, busy }: {
+  block: ThreadBlock;
+  task: string | null;
+  here: AgentPlace | null;
+  last: boolean;
+  answer?: AnswerHere | undefined;
+  busy: boolean;
+}) {
   const { t } = useWords();
   const online = useOnline();
   switch (block.type) {
     case 'event':
-      return <p className={`event${block.alert ? ' alert' : ''}`}>{block.text}</p>;
+      return <p className={`event event-line${block.alert ? ' alert' : ''}`}><span>{block.text}</span></p>;
     case 'mine':
       return (
         <div className="msg mine">
@@ -48,15 +78,20 @@ function Block({ block, task, answer, busy }: { block: ThreadBlock; task: string
     case 'theirs':
       return (
         <div className="msg theirs">
-          <span className="stamp">
-            <strong>{block.author}</strong> · {block.stamp}
-          </span>
-          <div className="bubble">
-            <Markdown text={block.text} />
-            <Images images={block.images} />
+          <Tile icon="bot" tone="run" small />
+          <div className="said">
+            <Speaker block={block} task={task} here={here} />
+            <div className="bubble">
+              <Markdown text={block.text} />
+              <Images images={block.images} />
+            </div>
           </div>
         </div>
       );
+    case 'order':
+      return <OrderBlock block={block} task={task} />;
+    case 'work':
+      return <WorkBlock block={block} last={last} />;
     case 'document':
       return task === null ? (
         <p className="event">{block.title}</p>
@@ -155,11 +190,13 @@ function useFollow(marker: string, sending: boolean) {
   return end;
 }
 
-export function Thread({ thread, scope, task, answer, answering = false, children }: {
+export function Thread({ thread, scope, task, here = null, answer, answering = false, children }: {
   thread: ThreadView;
   /** The draft of this conversation. */
   scope: string;
   task: string | null;
+  /** The agent whose page this is. */
+  here?: AgentPlace | null;
   answer?: AnswerHere;
   answering?: boolean;
   children?: ReactNode;
@@ -173,7 +210,7 @@ export function Thread({ thread, scope, task, answer, answering = false, childre
       {thread.cut ? <p className="event">{t('thread.older')}</p> : null}
       {thread.blocks.length === 0 && !current.sending ? <p className="event">{t('thread.empty')}</p> : null}
       {thread.blocks.map((block) => (
-        <Block key={block.id} block={block} task={task} answer={answer} busy={answering} />
+        <Block key={block.id} block={block} task={task} here={here} last={block === last} answer={answer} busy={answering} />
       ))}
       {current.sending ? (
         <div className="msg mine" role="status">

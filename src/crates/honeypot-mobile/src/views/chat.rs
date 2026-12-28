@@ -141,6 +141,7 @@ fn blocks(id: &ChatId, chat: &ChatDetail, now: Timestamp) -> Vec<ThreadBlock> {
                 if !text.is_empty() || !images.is_empty() {
                     out.push(ThreadBlock::Theirs {
                         id: block(""),
+                        agent: None,
                         author: author.clone(),
                         stamp: at,
                         text: text.join("\n\n"),
@@ -182,6 +183,7 @@ fn blocks(id: &ChatId, chat: &ChatDetail, now: Timestamp) -> Vec<ThreadBlock> {
     if let Some(writing) = chat.writing.clone().filter(|text| !text.trim().is_empty()) {
         out.push(ThreadBlock::Theirs {
             id: "writing".into(),
+            agent: None,
             author,
             stamp: stamp(now, now),
             text: writing,
@@ -228,15 +230,20 @@ fn permission(
         Some(allowed) => ThreadBlock::Answered {
             id,
             question: command.unwrap_or(question),
-            answer: tr(if allowed {
-                "mobile_gateway.answered.allowed"
-            } else {
-                "mobile_gateway.answered.denied"
-            }),
+            answer: answer_words(allowed),
             by: tr("ui.thread.you"),
             stamp: answered_at.map_or_else(String::new, |at| stamp(at, now)),
         },
     }
+}
+
+/// "Allowed", "Refused".
+pub(super) fn answer_words(allowed: bool) -> String {
+    tr(if allowed {
+        "mobile_gateway.answered.allowed"
+    } else {
+        "mobile_gateway.answered.denied"
+    })
 }
 
 /// The request as the harness made it.

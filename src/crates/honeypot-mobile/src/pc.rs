@@ -16,9 +16,9 @@ use honeypot_client::results::{
     DocumentVersion, Made, QuestionReply, Reacted, Reaction, TaskQuestion, TaskResult,
 };
 use honeypot_client::{
-    AgentDetail, AgentSession, AnswerRequest, AttachmentSource, ChatActivity, ChatDetail,
-    ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters, Decided,
-    Decision, DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion,
+    AgentDetail, AgentSession, AgentTranscript, AnswerRequest, AttachmentSource, ChatActivity,
+    ChatDetail, ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters,
+    Decided, Decision, DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion,
     MessageDelivery, NewChat, OutgoingMessage, ProjectSummary, RemarkAction, RemarksDecided,
     RemoteClient, ReviewAtLaunch, ReviewCode, ReviewDecision, ReviewOffer, ReviewView, TaskCard,
     TaskFields, TaskPlace, TeamAnswer, UploadedAttachment, WhichVersions,
@@ -156,6 +156,7 @@ reads! {
     fn team(task: &TaskId, execution: Option<&ExecutionId>) -> Option<TeamView>;
     fn team_proposal(task: &TaskId) -> Option<TeamProposal>;
     fn thread(task: &TaskId) -> TaskThread;
+    fn transcript(execution: &ExecutionId, agent: &str) -> AgentTranscript;
     fn versions(task: &TaskId, which: &WhichVersions) -> VersionsView;
     fn visit() -> Option<Visit>;
 }
@@ -213,6 +214,9 @@ writes! {
     fn restore_point(task: &TaskId, id: u64) -> PointView;
     fn seen() -> Option<Timestamp>;
     fn send_chat(chat: &ChatId, message: OutgoingMessage) -> MessageDelivery;
+    fn send_message(
+        execution: &ExecutionId, agent: &str, message: OutgoingMessage
+    ) -> MessageDelivery;
     fn send_points(task: &TaskId, ids: &[u64], to: Option<&AgentRef>) -> PointsRoute;
     fn set_task_description(project: &ProjectId, task: &TaskId, description: &str) -> ();
     fn settle_versions_from(device: &DeviceRef, task: &TaskId, request: &RequestId, action: &VersionAction
@@ -399,6 +403,7 @@ mod tests {
             pc.put_visit(pc.now).err(),
             pc.seen().err(),
             pc.send_chat(&chat, message()).err(),
+            pc.send_message(&execution, "dev-1", message()).err(),
             pc.set_task_description(&project, &task, "x").err(),
             pc.start_shown(&task, LaunchOptions::default(), "r").err(),
             pc.stop_chat(&chat).err(),

@@ -19,16 +19,16 @@ use crate::caller::{Body, Caller, Keyed, Names};
 use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
-    AccountRow, AnswerBody, BoardView, BranchesView, ChatRow, ChatView, CompareView, ControlBody,
-    DiffView, DocumentView, ExplainedView, MadeView, MessageBody, NewChatBody, NewTaskBody,
-    NewTaskChoices, QuestionAnswerBody, ReactBody, RequestView, RunnerChoice, SeenView, StartBody,
-    StoryView, TaskView, ThreadView, UndoSeenBody,
+    AccountRow, AgentPageView, AnswerBody, BoardView, BranchesView, ChatRow, ChatView, CompareView,
+    ControlBody, DiffView, DocumentView, ExplainedView, MadeView, MessageBody, NewChatBody,
+    NewTaskBody, NewTaskChoices, QuestionAnswerBody, ReactBody, RequestView, RunnerChoice,
+    SeenView, StartBody, StoryView, TaskView, ThreadView, UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
 use crate::refusal::{Answer, Refusal};
 use crate::views::{
-    accounts, board, chat, document, new_task, request, story, task, thread, visit,
+    accounts, agents, board, chat, document, new_task, request, story, task, thread, visit,
 };
 use crate::{entry, images, live, page, theme_css};
 
@@ -52,6 +52,10 @@ pub(crate) fn router(phone: Phone) -> Router {
     let with_images = Router::new()
         .route("/api/tasks", post(create_task))
         .route("/api/tasks/{id}/messages", post(write_to_task))
+        .route(
+            "/api/tasks/{id}/agents/{execution}/{agent}/messages",
+            post(write_to_agent),
+        )
         .route("/api/chats", get(chats).post(create_chat))
         .route("/api/chats/{id}/messages", post(write_to_chat))
         .merge(crate::point_routes::with_pictures())
@@ -65,6 +69,10 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/requests/{id}/answer", post(answer_request))
         .route("/api/tasks/{id}", get(read_task))
         .route("/api/tasks/{id}/thread", get(read_thread))
+        .route(
+            "/api/tasks/{id}/agents/{execution}/{agent}",
+            get(read_agent),
+        )
         .route("/api/tasks/{id}/branches", get(read_branches))
         .route("/api/tasks/{id}/documents/{name}", get(read_document))
         .route(
@@ -188,6 +196,17 @@ async fn read_task(caller: Caller, Names([id]): Names<1>) -> Answer<Json<TaskVie
 async fn read_thread(caller: Caller, Names([id]): Names<1>) -> Answer<Json<ThreadView>> {
     let id = id.as_str().into();
     caller.ask(move |pc| thread::view(pc, &id)).await.map(Json)
+}
+
+async fn read_agent(
+    caller: Caller,
+    Names([id, execution, agent]): Names<3>,
+) -> Answer<Json<AgentPageView>> {
+    let (id, agent) = (id.as_str().into(), agents::named(&execution, agent));
+    caller
+        .ask(move |pc| agents::view(pc, &id, &agent))
+        .await
+        .map(Json)
 }
 
 async fn read_branches(caller: Caller, Names([id]): Names<1>) -> Answer<Json<BranchesView>> {
@@ -411,6 +430,22 @@ async fn write_to_task(
     let id = id.as_str().into();
     caller
         .act_once(&what, &print, &key, move |pc| thread::write(pc, &id, body))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn write_to_agent(
+    caller: Caller,
+    Names([id, execution, agent]): Names<3>,
+    Keyed { body, print }: Keyed<MessageBody>,
+) -> Answer<StatusCode> {
+    let what = format!("agent {id} {execution} {agent}");
+    let key = body.key.clone();
+    let (id, agent) = (id.as_str().into(), agents::named(&execution, agent));
+    caller
+        .act_once(&what, &print, &key, move |pc| {
+            agents::write(pc, &id, &agent, body)
+        })
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -46,7 +46,7 @@ pub(super) struct Known {
     read: Read,
     logbook: Logbook,
     pub thread: TaskThread,
-    runs: Vec<RunAgents>,
+    pub runs: Vec<RunAgents>,
     pub documents: Vec<DocumentSummary>,
     pub questions: Vec<TaskQuestion>,
 }

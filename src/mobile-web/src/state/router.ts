@@ -1,8 +1,11 @@
 // Screens are addresses after `#`: the back button of the phone works, and the PC serves one page.
 
 import { useSyncExternalStore } from 'react';
+import type { AgentPlace } from '../api/types/AgentPlace';
 import type { FilterView } from '../api/types/FilterView';
 import type { RequestCard } from '../api/types/RequestCard';
+
+export type TaskTab = 'summary' | 'thread' | 'agents' | 'file';
 
 export type Route =
   | { name: 'board'; only?: FilterView }
@@ -17,7 +20,9 @@ export type Route =
   | { name: 'review-part'; id: string; part: string }
   /** The changes of one of them: a point, or a part. */
   | { name: 'review-diff'; id: string; what: string }
-  | { name: 'task'; id: string; tab: 'thread' | 'progress' }
+  | { name: 'task'; id: string; tab: TaskTab }
+  /** One agent of a task: its order, its work, its words. */
+  | { name: 'agent'; id: string; execution: string; agent: string }
   /** `version` null: the newest one. */
   | { name: 'document'; id: string; document: string; version: number | null }
   | { name: 'compare'; id: string; document: string; from: number }
@@ -93,7 +98,8 @@ export function parseRoute(hash: string): Route {
       if (part === 'compare' && version !== null) return { name: 'compare', id, document: rest, from: version };
       return { name: 'document', id, document: rest, version: part === 'versions' ? version : null };
     }
-    return { name: 'task', id, tab: sub === 'thread' ? 'thread' : 'progress' };
+    if (sub === 'agents' && rest && part) return { name: 'agent', id, execution: rest, agent: part };
+    return { name: 'task', id, tab: sub === 'thread' || sub === 'agents' || sub === 'file' ? sub : 'summary' };
   }
   if (head === 'chats') {
     if (id === 'new') return { name: 'new-chat' };
@@ -116,6 +122,11 @@ export function requestHref(card: RequestCard): string {
   if (card.team === 'team') return href('tasks', card.task, 'team', card.id);
   if (card.team === 'versions') return href('tasks', card.task, 'versions', card.id);
   return href('requests', card.id);
+}
+
+/** Where an agent of a task is read; `null`: the one that reads the work of the others. */
+export function agentHref(task: string, place: AgentPlace | null): string {
+  return place ? href('tasks', task, 'agents', place.execution, place.agent) : href('tasks', task, 'review');
 }
 
 /** A document of a task; `version` null: the newest one. */

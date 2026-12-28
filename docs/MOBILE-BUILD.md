@@ -50,6 +50,8 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/branches` | → `BranchesView`, what git says of the task; apart, because git is slow |
 | `GET /api/tasks/{id}/thread` | → `ThreadView` |
 | `POST /api/tasks/{id}/messages` | `MessageBody` → 204 |
+| `GET /api/tasks/{id}/agents/{execution}/{agent}` | → `AgentPageView`, one agent: its order, what it did, what it says; the other agents of the task |
+| `POST /api/tasks/{id}/agents/{execution}/{agent}/messages` | `MessageBody` → 204, to that agent only |
 | `GET /api/tasks/{id}/documents/{name}` | → `DocumentView`, its newest version |
 | `GET /api/tasks/{id}/documents/{name}/versions/{version}` | → `DocumentView`, that version: no question, no gesture |
 | `POST /api/tasks/{id}/documents/{name}/read/{version}` | → 204, someone read this version |
@@ -181,9 +183,19 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   - `BoardView.filters` gives each chip its label, its count, its title and its sections with the ids of their tasks:
     the page counts nothing. `views/tests/counts.rs` compares the counts of the Board, the list, the task bar and the phone.
   - A line has its two buttons only for a permission the phone may answer on the spot; any other task opens.
-- `#/tasks/<id>`: where the task stands. `#/tasks/<id>/thread`: its thread.
-  In order: what is urgent, where it stands (or what was done), what the last run gave, what is to decide, the
-  answers already given, who works, then the logbook: the last batch whole, the others on one line.
+  - Your turn: the first thing to answer is a yellow card with its buttons, the next ones are a line each. "Skip" puts
+    the first one after the others, on this screen only.
+- `#/tasks/<id>`: a task. Its header is blue while it goes on alone and yellow when it waits for the user or stopped. It says
+  the step under way (`TaskView.now`) above a bar of the steps, and opens their list. Under it, four views:
+  - `#/tasks/<id>`, the summary: what is urgent, an agent that goes in circles, what is to decide, who works, where it
+    stands (or what was done), what the last run gave, the answers already given. A task that stopped and asks nothing
+    starts with a card that says so and makes it go on.
+  - `…/thread`: the thread. The name of an agent opens its page.
+  - `…/agents`: the team, then the agents (`TaskView.crew`): at work, waiting, over.
+  - `…/file`: the changes, the points, the documents, the logbook (the last batch whole, the others on one line), the request.
+- `#/tasks/<id>/agents/<execution>/<agent>`: one agent. Its order, its actions by group (the latest unfolded, never their
+  output), what it says, and a message box that writes to it. A row of chips goes from one agent to another. When it waits
+  for the user, "Answer" leads to the summary of the task, where the question is.
 - `#/requests/<id>` of a guided review: the start. The report of the batch, the requests (those unchanged since the
   approval folded), the rest of the code, the criteria, and "Corrections" and "Approve". Today, the Board, a task and a
   notification lead there.

@@ -1,0 +1,155 @@
+// A task and its agents: the header, the four views, the steps, the page of an agent.
+
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { AgentPageView } from '../api/types/AgentPageView';
+import type { TaskView } from '../api/types/TaskView';
+import { screenFor } from '../app';
+import { useRoute } from '../state/router';
+import { draw, gateway, type Route } from './gateway';
+import * as sample from './samples';
+
+const BUILDER = '#/tasks/t1/agents/run-a/builder';
+const [working, over] = sample.task.crew.map((section) => section.agents[0]!);
+
+const agent: AgentPageView = {
+  agent: working!,
+  crew: [working!, over!],
+  circles: null,
+  thread: {
+    ...sample.thread,
+    blocks: [
+      { type: 'order', id: 'o', title: 'Order from planner', text: 'Write the **page**.', agent: { execution: 'run-a', agent: 'planner' }, stamp: '10:04' },
+      {
+        type: 'work',
+        id: 'w1',
+        title: '1 file read',
+        failed: null,
+        cut: false,
+        lines: [{ kind: 'read', verb: 'Reads', what: 'price.ts', note: '96 lines', state: 'done' }],
+      },
+      { type: 'theirs', id: 't', author: 'builder', agent: { execution: 'run-a', agent: 'builder' }, stamp: '10:05', text: 'I am on it.', images: [] },
+      {
+        type: 'work',
+        id: 'w2',
+        title: '1 command',
+        failed: '1 failed',
+        cut: true,
+        lines: [{ kind: 'run', verb: 'Runs', what: 'npm test', note: null, state: 'failed' }],
+      },
+    ],
+  },
+};
+
+function Page() {
+  return screenFor(useRoute());
+}
+
+function open(hash: string, over: Record<string, Route> = {}) {
+  const sent = gateway({
+    'GET /api/tasks/t1': sample.task,
+    'GET /api/tasks/t1/thread': sample.thread,
+    'GET /api/tasks/t1/agents/run-a/builder': agent,
+    ...over,
+  });
+  location.hash = hash;
+  const { container } = draw(<Page />);
+  return { sent, container };
+}
+
+const link = (name: string | RegExp) => screen.getByRole('link', { name });
+const task = (over: Partial<TaskView>): Record<string, Route> => ({ 'GET /api/tasks/t1': { ...sample.task, ...over } });
+
+describe('the header of a task', () => {
+  it('says how far it is, and opens the steps', async () => {
+    const { container } = open('#/tasks/t1');
+    const steps = await screen.findByRole('button', { name: /Step 2 of 3.*Build/ });
+    expect(container.querySelector('.th-yours')).toBeNull();
+    expect(container.querySelectorAll('.th-bar i')).toHaveLength(3);
+    fireEvent.click(steps);
+    const sheet = within(screen.getByRole('dialog', { name: 'Step 2 of 3' }));
+    expect(sheet.getAllByRole('listitem')).toHaveLength(3);
+    sheet.getByText('1 of 3 done');
+    fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('turns yellow when the task waits for the human, or stopped', async () => {
+    const { container } = open('#/tasks/t1', task({ can_resume: true, can_pause: false }));
+    await screen.findByRole('button', { name: /Your turn.*Step 2 of 3/ });
+    expect(container.querySelector('.th-yours')).not.toBeNull();
+  });
+
+  it('says what to do about a stopped task, and does it', async () => {
+    const { sent } = open('#/tasks/t1', { ...task({ can_resume: true, can_pause: false, ask: null, questions: [] }), 'POST /api/tasks/t1/control': null });
+    const card = (await screen.findByRole('heading', { name: 'This task is stopped' })).closest('section')!;
+    fireEvent.click(within(card).getByRole('button'));
+    await waitFor(() => expect(sent.filter((call) => call.path === '/api/tasks/t1/control')).toHaveLength(1));
+  });
+});
+
+describe('the views of a task', () => {
+  it('open one at a time, each at its own address', async () => {
+    open('#/tasks/t1');
+    await screen.findByText('Writing CSS, 2 min');
+    expect(link('Summary').getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByText('The plan')).toBeNull();
+    fireEvent.click(link('File'));
+    await screen.findByText('The plan');
+    screen.getByText('A clearer pricing page.');
+    expect(screen.queryByText('Writing CSS, 2 min')).toBeNull();
+  });
+
+  it('list the agents by what they do, and each one opens', async () => {
+    open('#/tasks/t1/agents');
+    await screen.findByRole('heading', { name: /^At work/ });
+    screen.getByRole('heading', { name: /^Over/ });
+    expect(link(/^planner/).getAttribute('href')).toBe('#/tasks/t1/agents/run-a/planner');
+    fireEvent.click(link(/^builder/));
+    await screen.findByText('Order from planner');
+  });
+
+  it('lead from what an agent says to its page', async () => {
+    open('#/tasks/t1/thread');
+    expect((await screen.findByRole('link', { name: 'builder' })).getAttribute('href')).toBe(BUILDER);
+  });
+});
+
+describe('the page of an agent', () => {
+  it('shows its order, what it says and what it did, the latest unfolded', async () => {
+    open(BUILDER);
+    await screen.findByRole('heading', { name: 'builder' });
+    screen.getByText('Order from planner');
+    screen.getByText('I am on it.');
+    // It is already open: its name leads nowhere.
+    expect(screen.queryByRole('link', { name: 'builder' })?.getAttribute('aria-current')).toBe('page');
+    const before = screen.getByRole('button', { name: '1 file read' });
+    expect(before.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: /1 command.*1 failed/ }).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(before);
+    expect(before.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('says once that it waits, and leads to where to answer', async () => {
+    const asks = { ...agent, agent: { ...agent.agent, state: 'asks' as const, line: 'Waits for your answer' } };
+    open(BUILDER, { ...task({ questions: [sample.asked] }), 'GET /api/tasks/t1/agents/run-a/builder': asks });
+    expect((await screen.findByRole('link', { name: 'Answer' })).getAttribute('href')).toBe('#/tasks/t1');
+    expect(screen.getAllByText(/Waits for your answer/)).toHaveLength(1);
+  });
+
+  it('writes to that agent, not to the task', async () => {
+    const { sent } = open(BUILDER, { 'POST /api/tasks/t1/agents/run-a/builder/messages': null });
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Write to builder' }), { target: { value: 'Keep it short' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(sent.filter((call) => call.path.endsWith('/builder/messages'))).toHaveLength(1));
+    expect(sent.some((call) => call.path === '/api/tasks/t1/messages')).toBe(false);
+  });
+
+  it('offers the task when the agent reads no more messages', async () => {
+    open(BUILDER, { 'GET /api/tasks/t1/agents/run-a/builder': { ...agent, thread: { ...agent.thread, can_write: false } } });
+    await screen.findByText('Order from planner');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    const last = screen.getAllByRole('link').at(-1)!;
+    expect(last.getAttribute('href')).toBe('#/tasks/t1/thread');
+  });
+});

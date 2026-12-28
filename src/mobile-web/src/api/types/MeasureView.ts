@@ -12,6 +12,10 @@ segments: Array<SegmentView>,
  */
 words: string, 
 /**
+ * "3/9"; `None` without segments.
+ */
+count: string | null, 
+/**
  * The other plans, in words only.
  */
 others: Array<string>, mood: MoodView, };

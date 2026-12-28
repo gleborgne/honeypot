@@ -21,7 +21,7 @@ import { NextTurn, TurnHead } from './turn';
 export const STOPPED_ICON: Record<StoppedKind, IconName> = { failed: 'triangle-alert', interrupted: 'pause', look: 'eye' };
 
 /** Makes the run go on. `resumed` is told once the PC took it. */
-export function ResumeButton({ card, fresh, guard, resumed }: { card: StoppedCard; fresh: boolean; guard: Guard; resumed: () => void }) {
+export function ResumeButton({ card, fresh, guard, resumed }: { card: Pick<StoppedCard, 'task' | 'execution'>; fresh: boolean; guard: Guard; resumed: () => void }) {
   const words = useWords();
   const online = useOnline();
   const [busy, setBusy] = useState(false);

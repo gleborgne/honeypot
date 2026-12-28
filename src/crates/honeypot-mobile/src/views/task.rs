@@ -47,6 +47,7 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         true => logbook::report_view(pc, &result_of(id, None))?,
         false => None,
     };
+    let steps = super::steps::of(task, run.as_ref());
     let asked_too = |ask: &AskView| {
         let twin = |text: &str| same_question::in_conversation(&known.thread, text);
         let mut requests = logbook::questions(waits).filter_map(|card| twin(&card.text));
@@ -68,7 +69,9 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         team: super::team::entry(pc, task)?,
         logbook: logbook::logbook_view(page),
         agents: glance::agent_lines(row, scene),
-        steps: super::steps::of(task, run.as_ref()),
+        crew: super::agents::crew(known, row, scene),
+        now: super::steps::now(&steps),
+        steps,
         documents: (task.document_names.iter())
             .filter(|document| is_name(&document.name))
             .map(|document| DocumentLink {
