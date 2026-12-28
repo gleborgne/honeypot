@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use honeypot_core::{ExecutionEvent, PointEdge, PointMark, RepoMark};
+use honeypot_workspace::lost::Traces;
 use honeypot_workspace::marks::{self, Place};
 use honeypot_workspace::point_marks::{forget_old_rounds, keep, point_checkpoint};
 use tokio::sync::watch;
@@ -206,12 +207,15 @@ impl ExecutionCtx {
 
     fn places_of(&self, worktree: Option<&str>) -> Result<Vec<Place>, EngineError> {
         let Some(name) = worktree else {
-            return Ok(self.workspace.places());
+            return Ok(self.places());
         };
         let place = self
             .named_place(name)
             .map_err(|e| EngineError::Invalid(e.message))?;
-        Ok(place.workspace.places())
+        Ok(place.workspace.places(Traces {
+            execution: self.id.as_str(),
+            marks: &[],
+        }))
     }
 }
 

@@ -734,7 +734,7 @@ Both start from a message the user picks in the conversation of an agent, or in 
   The Board, the task list, the Thread and the command palette share this one rule. An approval of the reviewer agent no longer counts when the code changed since; a request for changes stays until a new verdict. Any new place that approves must use it too.
 - A closed task **leaves the kanban** and moves to a folded **"Closed"** group, last on the Board and in the task list. There it is reopened, or deleted for good. Its history, artifacts and journals are kept.
 - Its changes can no longer be compared, since the checkpoints are gone: the service answers `diff_gone` and the Diff tab says so.
-- Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed.
+- Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed. When the worktree had disappeared, the snapshot of the last review is kept too if nothing else holds its work.
 - A **report** says what was freed, what was kept and why: "See details" in the status bar opens it. Closing again retries the release. Reopening does not recreate the worktrees; writing to an agent does.
 
 ### Deleting a task **[MVP]**
@@ -758,6 +758,16 @@ Both start from a message the user picks in the conversation of an agent, or in 
 - **A fresh look before approval**: the review keeps the revision of the code the user saw first. When the code changed since, the answer waits: the review shows what changed, then offers to look again or to answer with these edits. The service checks the same thing (`code_changed`), for the answers given elsewhere.
 - **In "current branch" mode**, the folder is shared: other runs and other programs may have made some of these changes. HoneyPot cannot tell them apart, so it lists them all and says so.
 - **Known limit**: what the user edits while an agent answers a message during the gate counts as the work of that agent.
+
+#### When the worktree of a run is gone
+
+**Implemented.** An agent, the user or another program may remove the worktree of a run, or empty it, before the review is answered.
+
+- The changes are then read in the Git history: the branch of the run when it has commits newer than the snapshot of the review, that snapshot otherwise. The review, "since my last review", the approval (on the PC and on a phone) and the closing work as usual.
+- The folder of the project is never read in its place: another branch may be checked out there. A run in "current branch" mode works in that folder, and is read there as always.
+- The worktree is created again, with that code, when a later step needs it or when the run is resumed. A folder that still holds files is left as it is: the step fails, and says so.
+- When Git does not hold the changes either, the review cannot be answered: the service says `code_lost`, a phone `diff_unavailable`.
+- **Known limit**: what was changed after the last snapshot and never committed is lost with the folder.
 
 #### Changes since the previous review
 

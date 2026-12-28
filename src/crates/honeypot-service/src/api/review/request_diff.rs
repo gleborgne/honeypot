@@ -4,7 +4,7 @@ use honeypot_core::ExecutionId;
 use honeypot_core::projection::ExecutionState;
 use honeypot_engine::marks::Place;
 use honeypot_git::Repo;
-use honeypot_workspace::point_marks::{is_of_run, tree_now};
+use honeypot_workspace::point_marks::is_of_run;
 
 use super::{Compared, issued};
 use crate::core::{Core, ExecRef};
@@ -107,7 +107,7 @@ pub fn text(
     let git = Repo::open(&place.workdir).map_err(|_| gone())?;
     let to = match &asked.to {
         Some(to) => to.clone(),
-        None => tree_now(&place.workdir).map_err(ApiError::internal)?,
+        None => place.code_with(&git).map_err(super::unread)?.tree,
     };
     for rev in [&asked.from, &to] {
         if !git.holds_tree(rev).map_err(ApiError::internal)? {

@@ -145,6 +145,7 @@ api:
     bad_request: "invalid request"
     empty_title: "the title is empty"
     forbidden_origin: "the Origin header is not a local address"
+    code_lost: "the working folder of this run is gone, and Git no longer holds its changes. Nothing can be approved: stop this run, then start it again"
     diff_gone: "the changes can no longer be compared: closing the task removed its checkpoints"
     internal: "internal error of the service"
     invalid: "invalid request"

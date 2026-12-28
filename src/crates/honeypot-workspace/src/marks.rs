@@ -1,9 +1,11 @@
 //! The code of a run around a `human_gate` (spec §8 "Reviewing the result"): snapshots of its
 //! repositories, what changed by hand since one, and the changes since the last review.
 //!
-//! Everything here reads the working trees and writes hidden refs only: the files, the index
+//! Everything here reads the working trees (or the history of one that is gone, see
+//! [`crate::lost`]) and writes hidden refs only: the files, the index
 //! and the branches are left as they are.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use honeypot_core::{EditedFile, FileChange, HandCommit, RepoEdits, RepoMark};
@@ -11,7 +13,8 @@ use honeypot_git::{Change, PathChange, Repo};
 use serde::Serialize;
 
 use crate::error::WorkspaceError;
-use crate::workspace::Workspace;
+use crate::lost::{Code, Lost, Traces};
+use crate::workspace::{Workspace, WorkspaceMode};
 
 /// Files and commits described for one repository; the others are counted.
 pub(crate) const MAX_FILES: usize = 200;
@@ -31,11 +34,20 @@ pub fn gate_checkpoint(seq: u64) -> String {
     format!("{OWN_PREFIX}gate-{seq}")
 }
 
-/// A repository of a run, by name, and the folder where its agents work.
+/// The number [`gate_checkpoint`] wrote in `name`.
+pub(crate) fn gate_number(name: &str) -> Option<u64> {
+    let number = name.strip_prefix(OWN_PREFIX)?.strip_prefix("gate-")?;
+    number.parse().ok()
+}
+
+/// A repository of a run, by name, and where its code is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
     pub repo: String,
+    /// The folder where its agents work; the repository itself when that folder is gone. Any
+    /// snapshot can be read from it, but only [`Place::code`] says what the code is now.
     pub workdir: PathBuf,
+    pub(crate) lost: Option<Lost>,
 }
 
 /// What changed in the repositories since their marks.
@@ -68,15 +80,19 @@ pub struct RepoSince {
 }
 
 impl Workspace {
-    /// The repositories of the run and where its agents work.
-    pub fn places(&self) -> Vec<Place> {
-        self.repos()
-            .iter()
-            .map(|repo| Place {
-                repo: repo.name.clone(),
-                workdir: repo.workdir.clone(),
-            })
-            .collect()
+    /// The repositories of the run and where its code is.
+    pub fn places(&self, traces: Traces<'_>) -> Vec<Place> {
+        let place = |repo: &crate::workspace::RepoWorkspace| match self.mode() {
+            WorkspaceMode::CurrentBranch => Place::here(&repo.name, &repo.workdir),
+            WorkspaceMode::Worktree => Place::of_worktree(
+                &repo.name,
+                &repo.source,
+                &repo.workdir,
+                repo.branch.as_deref(),
+                traces,
+            ),
+        };
+        self.repos().iter().map(place).collect()
     }
 
     /// Gives the first checkpoint of each repository a name of its own ([`start_checkpoint`]).
@@ -102,11 +118,22 @@ pub fn mark(
     let mut marks = Vec::new();
     for place in places {
         let git = Repo::open(&place.workdir)?;
-        marks.push(RepoMark {
-            repo: place.repo.clone(),
-            git_ref: git.create_checkpoint(execution, name)?.reference,
-            head: git.head()?,
-            branch: git.current_branch()?,
+        marks.push(if place.is_lost() {
+            let code = place.code_with(&git)?;
+            let rev = code.rev.as_deref().unwrap_or(&code.tree);
+            RepoMark {
+                repo: place.repo.clone(),
+                git_ref: git.keep_revision(execution, rev, name)?,
+                head: code.head,
+                branch: code.branch,
+            }
+        } else {
+            RepoMark {
+                repo: place.repo.clone(),
+                git_ref: git.create_checkpoint(execution, name)?.reference,
+                head: git.head()?,
+                branch: git.current_branch()?,
+            }
         });
     }
     Ok(marks)
@@ -117,18 +144,15 @@ pub fn edits_since(places: &[Place], marks: &[RepoMark]) -> Result<Edits, Worksp
     let mut out = Edits::default();
     for place in places {
         let git = Repo::open(&place.workdir)?;
-        let tree = git.working_tree_id()?;
-        let head = git.head()?;
+        let code = place.code_with(&git)?;
         if !out.revision.is_empty() {
             out.revision.push('+');
         }
-        out.revision.push_str(&tree);
-        out.revision.push('.');
-        out.revision.push_str(head.as_deref().unwrap_or("none"));
+        out.revision.push_str(&code.revision());
         let Some(mark) = marks.iter().find(|m| m.repo == place.repo) else {
             continue;
         };
-        let edits = repo_edits(&git, mark, &tree)?;
+        let edits = repo_edits(&git, mark, code)?;
         if !edits.is_empty() {
             out.repos.push(edits);
         }
@@ -136,7 +160,7 @@ pub fn edits_since(places: &[Place], marks: &[RepoMark]) -> Result<Edits, Worksp
     Ok(out)
 }
 
-fn repo_edits(git: &Repo, mark: &RepoMark, tree: &str) -> Result<RepoEdits, WorkspaceError> {
+fn repo_edits(git: &Repo, mark: &RepoMark, code: Code) -> Result<RepoEdits, WorkspaceError> {
     let mut out = RepoEdits {
         repo: mark.repo.clone(),
         ..RepoEdits::default()
@@ -145,12 +169,12 @@ fn repo_edits(git: &Repo, mark: &RepoMark, tree: &str) -> Result<RepoEdits, Work
         out.unknown = true;
         return Ok(out);
     }
-    let files = git.changes_between(&mark.git_ref, tree)?;
+    let files = git.changes_between(&mark.git_ref, &code.tree)?;
     out.more_files = left(files.len(), MAX_FILES);
     out.files = files.into_iter().take(MAX_FILES).map(edited).collect();
-    let since = git.commits_since(mark.head.as_deref(), MAX_COMMITS)?;
+    let since = git.commits_up_to(code.head, mark.head.as_deref(), MAX_COMMITS)?;
     // Another branch at the same commit: the commits to come go elsewhere.
-    out.rewritten = since.rewritten || git.current_branch()? != mark.branch;
+    out.rewritten = since.rewritten || code.branch != mark.branch;
     out.more_commits = since
         .total
         .saturating_sub(u32::try_from(since.commits.len()).unwrap_or(u32::MAX));
@@ -201,20 +225,42 @@ pub fn start_ref(
     })
 }
 
+/// Diff of the code of every repository against its base (`bases[repo]`, else its last commit).
+pub fn diff(places: &[Place], bases: &BTreeMap<String, String>) -> Result<String, WorkspaceError> {
+    let mut out = String::new();
+    for place in places {
+        let base = bases.get(&place.repo).map(String::as_str);
+        let git = Repo::open(&place.workdir)?;
+        if base.is_none() && git.head()?.is_none() {
+            continue;
+        }
+        let diff = place.diff(&git, base)?;
+        if places.len() > 1 {
+            out.push_str(&format!("# repository: {}\n", place.repo));
+        }
+        out.push_str(&diff);
+    }
+    Ok(out)
+}
+
 /// What to compare a repository with to show the changes since the last review, whose mark is
 /// `mark`: the ref of the mark while it is good.
 pub fn review_base(
-    workdir: &Path,
+    place: &Place,
     mark: Option<&RepoMark>,
 ) -> Result<(Base, Option<String>), WorkspaceError> {
     let Some(mark) = mark else {
         return Ok((Base::Gone, None));
     };
-    let git = Repo::open(workdir)?;
+    let git = Repo::open(&place.workdir)?;
     if git.resolve(&mark.git_ref)?.is_none() {
         return Ok((Base::Gone, None));
     }
-    if git.commits_since(mark.head.as_deref(), 0)?.rewritten {
+    let head = match place.is_lost() {
+        true => place.code_with(&git)?.head,
+        false => git.head()?,
+    };
+    if git.commits_up_to(head, mark.head.as_deref(), 0)?.rewritten {
         return Ok((Base::Rewritten, None));
     }
     Ok((Base::LastReview, Some(mark.git_ref.clone())))

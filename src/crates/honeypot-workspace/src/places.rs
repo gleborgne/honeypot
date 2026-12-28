@@ -160,6 +160,7 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 mod tests {
     use super::*;
     use crate::release::ReleaseRepo;
+    use crate::workspace::WorkspaceMode;
     use honeypot_store::TaskLayout;
     use std::fs;
 
@@ -203,6 +204,7 @@ mod tests {
             target: ReleaseTarget {
                 execution: run.clone(),
                 folder: folder.clone(),
+                mode: WorkspaceMode::Worktree,
                 worktrees: vec!["ui".into(), "removed".into()],
                 repos: vec![source("api", &api), source("web", &web)],
             },
