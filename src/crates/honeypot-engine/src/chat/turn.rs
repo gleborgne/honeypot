@@ -2,7 +2,7 @@
 //! events.
 
 use honeypot_core::{
-    BackgroundCommandChanged, ExecutionEvent, MessageDelivery, PermissionDecision,
+    BackgroundCommandChanged, ExecutionEvent, MessageDelivery, PermissionDecision, ReplySuggested,
 };
 use honeypot_harness::{HarnessEvent, HarnessSession, LiveSettings, MidTurn, TokenUsage};
 use tokio::time::Instant;
@@ -61,6 +61,22 @@ struct Player<'a> {
     stopping: Option<Instant>,
     /// What the agent never read, to say before the next message.
     carry: Option<Outgoing>,
+    /// The turn just ended: the harness may still propose an answer to it.
+    listens: bool,
+}
+
+/// What a session says, during a turn or after it.
+enum Heard {
+    Event(Option<HarnessEvent>),
+    Suggestion(Option<String>),
+}
+
+async fn hear(session: &mut dyn HarnessSession, busy: bool) -> Heard {
+    if busy {
+        Heard::Event(session.next_event().await)
+    } else {
+        Heard::Suggestion(session.reply_suggestion().await)
+    }
 }
 
 pub(super) async fn play(
@@ -81,6 +97,7 @@ pub(super) async fn play(
         reopen: false,
         stopping: None,
         carry: start.note,
+        listens: false,
     };
     let mut end = match start.opening {
         Some(opening) => player.next(opening).await?,
@@ -109,9 +126,10 @@ impl Player<'_> {
             biased;
             () = ctx.stop.notified() => Ok(Some(End::Over)),
             () = ctx.inbox.news() => self.on_news().await,
-            event = self.session.next_event(), if busy => match event {
-                Some(event) => self.on_event(event).await,
-                None => self.gone("the chat session ended during the turn".to_owned()),
+            heard = hear(self.session, busy), if busy || self.listens => match heard {
+                Heard::Event(Some(event)) => self.on_event(event).await,
+                Heard::Suggestion(text) => self.suggested(text),
+                Heard::Event(None) => self.gone("the chat session ended during the turn".to_owned()),
             },
             () = until(self.stopping) => {
                 tracing::warn!(chat = %ctx.spec.chat, "the turn does not stop: stopping the session");
@@ -119,6 +137,19 @@ impl Player<'_> {
                 Ok(Some(End::Over))
             }
         }
+    }
+
+    fn suggested(&mut self, text: Option<String>) -> Result<Option<End>, EngineError> {
+        self.listens = false;
+        if let Some(text) = text {
+            self.ctx
+                .append(ExecutionEvent::ReplySuggested(ReplySuggested {
+                    step: step(),
+                    agent: CHAT_AGENT.to_owned(),
+                    text,
+                }))?;
+        }
+        Ok(None)
     }
 
     /// How many messages the process leaves unread. A session nobody can resume leaves all.
@@ -209,6 +240,7 @@ impl Player<'_> {
                     }
                     self.asked.push(next);
                     self.turn_heard = false;
+                    self.listens = false;
                     self.ctx.inbox.begin_turn();
                     // What came while nothing ran may go to this turn.
                     self.ctx.inbox.nudge();
@@ -371,6 +403,7 @@ impl Player<'_> {
                     agent,
                     usage: usage.and_then(TokenUsage::counted),
                 })?;
+                self.listens = true;
                 let waiting = ctx.inbox.take_next();
                 if !waiting.is_empty() {
                     return self.next(Outgoing::humans(waiting)).await;

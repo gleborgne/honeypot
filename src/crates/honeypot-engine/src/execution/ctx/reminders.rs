@@ -60,7 +60,8 @@ impl ExecutionCtx {
             .unwrap_or_default()
     }
 
-    fn parent_of(&self, id: &AgentId) -> Option<AgentId> {
+    /// The agent that created it.
+    pub(crate) fn parent_of(&self, id: &AgentId) -> Option<AgentId> {
         self.with_agent(id, |e| e.info.parent.clone()).flatten()
     }
 

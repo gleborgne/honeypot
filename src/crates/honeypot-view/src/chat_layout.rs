@@ -11,14 +11,6 @@ const WITH_DETAILS: f32 = 640.;
 /// The same before the list may: a chat is changed more often than its folder is looked at.
 const WITH_LIST: f32 = 500.;
 
-/// Below this window width the navigation of the Configuration section is narrower.
-const LARGE_WINDOW: f32 = 1400.;
-
-/// The width of the navigation of the Configuration section, in a window this wide.
-pub fn config_nav_width(window: f32) -> f32 {
-    if window < LARGE_WINDOW { 168. } else { 208. }
-}
-
 /// What stands beside the conversation. What does not is one button away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChatLayout {
@@ -29,16 +21,11 @@ pub struct ChatLayout {
 }
 
 impl ChatLayout {
-    /// For a window this wide, in logical pixels.
+    /// For a window this wide, in logical pixels. The panel on the right goes first.
     pub fn of_window(window: f32) -> Self {
-        Self::of_room(window - config_nav_width(window))
-    }
-
-    /// `room`: what is left once the navigation is drawn. The panel on the right goes first.
-    fn of_room(room: f32) -> Self {
         Self {
-            list: room - LIST_WIDTH >= WITH_LIST,
-            details: room - LIST_WIDTH - DETAILS_WIDTH >= WITH_DETAILS,
+            list: window - LIST_WIDTH >= WITH_LIST,
+            details: window - LIST_WIDTH - DETAILS_WIDTH >= WITH_DETAILS,
         }
     }
 
@@ -46,7 +33,7 @@ impl ChatLayout {
     pub fn conversation(self, window: f32) -> f32 {
         let list = if self.list { LIST_WIDTH } else { 0. };
         let details = if self.details { DETAILS_WIDTH } else { 0. };
-        window - config_nav_width(window) - list - details
+        window - list - details
     }
 }
 
@@ -62,16 +49,16 @@ mod tests {
     #[test]
     fn the_right_panel_goes_first_then_the_list() {
         assert_eq!(panels(1920.), (true, true));
-        assert_eq!(panels(1200.), (true, false));
-        assert_eq!(panels(850.), (false, false));
+        assert_eq!(panels(1100.), (true, false));
+        assert_eq!(panels(760.), (false, false));
     }
 
     #[test]
     fn a_screen_at_150_percent_still_shows_the_conversation() {
         // 1920, 1440 and 1280 screen pixels, once divided by 1.5.
-        assert_eq!(panels(1280.), (true, false));
+        assert_eq!(panels(1280.), (true, true));
         assert_eq!(panels(960.), (true, false));
-        assert_eq!(panels(853.), (false, false));
+        assert_eq!(panels(853.), (true, false));
     }
 
     #[test]

@@ -209,6 +209,13 @@ fn answer(
     );
 }
 
+/// What the human may answer in the open discussion.
+pub fn suggestion(shell: &Shell) -> Option<String> {
+    let detail = shell.chats.detail.as_ref()?;
+    let busy = detail.live.is_some_and(|live| live.busy);
+    detail.conversation.suggestion.clone().filter(|_| !busy)
+}
+
 fn title(summary: &ChatSummary) -> String {
     if summary.title.trim().is_empty() {
         tr("ui.chats.untitled").to_string()
@@ -255,13 +262,14 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     }
     let scroll = shell.chats.scroll.clone();
     conversation::settle(shell, &WriteTo::Chat, Some(&scroll), window, cx);
+    let filter = shell.project_filter(false, cx);
     let shell = &*shell;
     let st = &shell.chats;
     let Some(detail) = st.detail.as_ref() else {
         return div()
             .size_full()
             .flex()
-            .child(list::list(shell, cx))
+            .child(list::list(shell, filter, cx))
             .child(empty_state_icon(AppIcon::Chat, tr("ui.chats.empty")))
             .into_any_element();
     };
@@ -324,26 +332,41 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .child(body),
         )
         .child(composer);
+    let (beside, over) = if layout.list {
+        (Some(list::list(shell, filter, cx)), None)
+    } else {
+        (None, Some(filter))
+    };
     div()
         .relative()
         .size_full()
         .flex()
-        .children(layout.list.then(|| list::list(shell, cx)))
+        .children(beside)
         .child(center)
         .children(layout.details.then(|| details::side_panel(st, detail, cx)))
-        .children(st.drawer.map(|open| drawer(shell, detail, open, cx)))
+        .children(st.drawer.map(|open| drawer(shell, detail, open, over, cx)))
         .into_any_element()
 }
 
 /// The panel opened over the conversation. The conversation stays as it was underneath: its
 /// place, and the words being written.
-fn drawer(shell: &Shell, detail: &ChatDetail, open: Drawer, cx: &mut Context<Shell>) -> AnyElement {
+/// `filter`: the choice of the project, for the list.
+fn drawer(
+    shell: &Shell,
+    detail: &ChatDetail,
+    open: Drawer,
+    filter: Option<Div>,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
     let close = |this: &mut Shell, cx: &mut Context<Shell>| {
         this.chats.drawer = None;
         cx.notify();
     };
     let (name, panel) = match open {
-        Drawer::List => (tr("ui.chats.picker_title"), list::list(shell, cx)),
+        Drawer::List => (
+            tr("ui.chats.picker_title"),
+            list::list(shell, filter.unwrap_or_else(div), cx),
+        ),
         Drawer::Details => (
             tr("ui.chats.details"),
             details::side_panel(&shell.chats, detail, cx),

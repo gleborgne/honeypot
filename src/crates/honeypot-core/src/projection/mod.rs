@@ -28,6 +28,7 @@ mod result_facts;
 mod said;
 mod session;
 mod shared_files;
+mod suggestion;
 mod task;
 mod task_glance;
 mod task_point;
@@ -73,6 +74,7 @@ pub use result_facts::{
 pub use said::plain;
 pub use session::{agent_context, agent_settings, unanswered};
 pub use shared_files::SharedFile;
+pub use suggestion::reply_suggestion;
 pub use task::{
     ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState, TeamAnswer,
     UnsortedMessage,

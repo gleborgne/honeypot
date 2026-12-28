@@ -111,7 +111,9 @@ impl KanbanColumn {
     /// execution. The execution stays finished, but the task is in progress until the agent ends.
     pub fn of_task(status: Option<ExecutionStatus>, agents_at_work: bool) -> Self {
         match Self::from_execution(status) {
-            Self::Done | Self::Failed | Self::Cancelled if agents_at_work => Self::InProgress,
+            Self::Done | Self::Failed | Self::Cancelled | Self::Interrupted if agents_at_work => {
+                Self::InProgress
+            }
             column => column,
         }
     }
@@ -133,7 +135,7 @@ mod tests {
     #[test]
     fn a_finished_task_is_in_progress_while_an_agent_works() {
         use ExecutionStatus as S;
-        for status in [S::Succeeded, S::Failed, S::Cancelled].map(Some) {
+        for status in [S::Succeeded, S::Failed, S::Cancelled, S::Interrupted].map(Some) {
             assert_eq!(
                 KanbanColumn::of_task(status, true),
                 KanbanColumn::InProgress

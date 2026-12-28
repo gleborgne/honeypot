@@ -26,9 +26,9 @@ pub use gestures::{
     Done, Gesture, Gestures, PointGesture, UndoWords, Undoing, done, done_private, gestures, moved,
 };
 pub use list::{
-    ClosedPoints, EmptyPoints, GroupKind, PointGroup, PointKey, PointList, PointRow, Sight, groups,
-    handled, handled_in, handled_words, menu_words, point_list, point_row, private_row,
-    unfold_words,
+    ClosedPoints, EmptyPoints, GroupKind, PointGroup, PointKey, PointList, PointRow, Sight,
+    drawer_words, groups, handled, handled_in, handled_words, menu_words, point_list, point_row,
+    private_row, unfold_words,
 };
 pub use noting::{
     EditForm, For, NoteForm, Noting, PictureWords, PointDraft, edit_form, edit_private_form,

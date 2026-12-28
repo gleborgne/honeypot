@@ -19,7 +19,6 @@ use honeypot_core::PrivatePoint;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_view::points::{self as model, Picture, PlaceWords, PointKey, Sight};
-use honeypot_view::tabs::Tab;
 use honeypot_view::undo::Undo;
 
 mod across;
@@ -85,8 +84,8 @@ pub struct Points {
     review: Option<review::Sending>,
     /// The message of a conversation the mouse was last pressed on.
     pressed: Option<(TaskId, String)>,
-    /// How far the list and the open point are read.
-    scrolls: HashMap<TaskId, (ScrollHandle, ScrollHandle)>,
+    /// How far the list is read.
+    scrolls: HashMap<TaskId, ScrollHandle>,
 }
 
 impl Points {
@@ -190,7 +189,7 @@ pub fn escape(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     form.is_some_and(|form| form.has_keyboard(window, cx)) && form::close(shell, window, cx)
 }
 
-/// Opens the tab of a task, on one point when `point` names it.
+/// Opens the points of a task, on one point when `point` names it.
 pub fn show(
     shell: &mut Shell,
     task: &TaskId,
@@ -212,7 +211,7 @@ pub fn show(
         }
         shell.points.open.insert(task.clone(), key);
     }
-    thread::open_tab(shell, Tab::Points, cx);
+    thread::open_points(shell, cx);
 }
 
 /// Opens a point in the tab, ready to be changed.

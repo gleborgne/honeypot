@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ExecutionStatus;
+use crate::{ExecutionStatus, StepId};
 
 /// Why an execution waits for a human (§8, kanban mapping).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,4 +76,23 @@ pub enum HumanAnswer {
     Skip,
     /// Stop the execution.
     Abort,
+}
+
+/// When a human message reaches the agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageDelivery {
+    /// Sent to the session at once (between turns, or mid-turn when the harness takes it).
+    Immediate,
+    /// The harness cannot take input during a turn: sent when the running turn ends.
+    NextTurn,
+}
+
+/// What the human may answer to the turn an agent just ended, as its harness guesses it. A
+/// message, or another turn, makes it old.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplySuggested {
+    pub step: StepId,
+    pub agent: String,
+    pub text: String,
 }

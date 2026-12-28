@@ -24,6 +24,8 @@ use honeypot_view::points::{
 /// The sign, then the number: the text starts after them.
 const SIGN: f32 = 18.;
 const NUMBER: f32 = 28.;
+/// In the narrow column of a task.
+const NUMBER_NARROW: f32 = 18.;
 const GAP: f32 = 10.;
 
 /// How the rows stand.
@@ -31,8 +33,6 @@ const GAP: f32 = 10.;
 pub struct Shape {
     /// Not the room for the buttons at the right of the text.
     pub narrow: bool,
-    /// The open point is beside the list: this row is only marked.
-    pub beside: Option<bool>,
 }
 
 /// A name for what is drawn, one per point.
@@ -53,12 +53,12 @@ pub fn render(
     cx: &mut Context<Shell>,
 ) -> Div {
     let task = &sight.task.id;
-    let unfolded = shape.beside.is_none() && shell.points.is_open(task, &row.key);
+    let unfolded = shell.points.is_open(task, &row.key);
     let asked = form::title(shell, task, &row.key);
-    let edits = shape.beside != Some(true) && form::edits(shell, task, &row.key);
+    let edits = form::edits(shell, task, &row.key);
     let number = div()
         .flex_none()
-        .w(px(NUMBER))
+        .w(px(if shape.narrow { NUMBER_NARROW } else { NUMBER }))
         .text_color(c(theme::TEXT_SUBTLE))
         .children(row.number.map(|n| n.to_string()));
     let mut text = div()
@@ -68,16 +68,13 @@ pub fn render(
         .min_w_0()
         .gap(px(2.))
         // The field has the text: it is not there twice.
-        .children((!edits).then(|| title(task, row, unfolded, shape.beside.is_some(), cx)));
+        .children((!edits).then(|| title(task, row, unfolded, cx)));
     if !unfolded && !edits {
         text = text
             .children(row.line.clone().map(said))
             .children(signs(shell, sight, row, cx));
     }
-    // Beside the list, the open point has the form: one field, one keyboard.
-    if shape.beside != Some(true) {
-        text = text.children(form::render(shell, task, &row.key, cx));
-    }
+    text = text.children(form::render(shell, task, &row.key, cx));
     let side = (row.side.iter())
         .chain(&row.leaves)
         .chain(&asked)
@@ -88,7 +85,7 @@ pub fn render(
         gestures(shell, task, &row.key, &row.gestures, unfolded, cut, cx)
     });
     let judged = row.gestures.offers(PointGesture::Good);
-    let folds = shape.beside.is_none() && asked.is_none() && (judged || unfolded);
+    let folds = asked.is_none() && (judged || unfolded);
     let fold = folds.then(|| chevron(task, row, unfolded, cx));
     let side = div()
         .flex()
@@ -112,24 +109,6 @@ pub fn render(
         head.child(text).child(side.min_h(px(28.)))
     };
     let line = div().flex().flex_col().py(px(10.)).child(head);
-    let line = match shape.beside {
-        Some(true) => line
-            .relative()
-            .pl(px(12.))
-            .pr_2()
-            .bg(c(theme::SURFACE_SOFT))
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(3.))
-                    .bg(c(theme::TEXT)),
-            ),
-        Some(false) => line.pr_2(),
-        None => line,
-    };
     if !unfolded {
         return line;
     }
@@ -206,14 +185,8 @@ fn sign(shell: &Shell, sight: &Sight<'_>, row: &PointRow, cx: &mut Context<Shell
     )
 }
 
-/// Its words. A click unfolds the point, or folds it; with `beside`, it shows it beside the list.
-fn title(
-    task: &TaskId,
-    row: &PointRow,
-    open: bool,
-    beside: bool,
-    cx: &mut Context<Shell>,
-) -> Stateful<Div> {
+/// Its words. A click unfolds the point, or folds it.
+fn title(task: &TaskId, row: &PointRow, open: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let (task, key) = (task.clone(), row.key.clone());
     let name = match row.number {
         Some(n) => format!("{n}. {}", row.title),
@@ -230,12 +203,7 @@ fn title(
     )
     .child(row.title.clone())
     .on_click(cx.listener(move |shell, _, _, cx| {
-        if beside {
-            shell.points.open.insert(task.clone(), key.clone());
-            cx.notify();
-        } else {
-            flip(shell, &task, &key, cx);
-        }
+        flip(shell, &task, &key, cx);
     }));
     if open {
         title.font_weight(FontWeight::SEMIBOLD)

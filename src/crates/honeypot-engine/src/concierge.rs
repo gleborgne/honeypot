@@ -288,6 +288,7 @@ impl Engine {
                 deny: None,
             },
             read_only: false,
+            suggests: false,
         };
 
         // A bridged harness (the fake one) asks for its tools in its event stream.

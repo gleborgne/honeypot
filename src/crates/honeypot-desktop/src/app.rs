@@ -83,17 +83,26 @@ pub enum NavTarget {
     Thread,
     /// The groups, their projects, and the tasks of each.
     Projects,
-    /// Settings of the projects, agents, orchestrations, chats and this machine.
+    /// The free chats with an agent.
+    Chats,
+    /// Settings of the projects, agents, orchestrations and this machine.
     Config,
 }
 
 impl NavTarget {
+    /// The chats and the Configuration choose their own project: it filters no task, and the one
+    /// of the tasks comes back when they are left.
+    pub fn has_own_project(self) -> bool {
+        matches!(self, Self::Chats | Self::Config)
+    }
+
     /// The section a route belongs to.
     pub fn of(route: &Route) -> Self {
         match route {
             Route::Board | Route::Decisions => Self::Board,
             Route::Thread | Route::Cockpit | Route::Review(_) => Self::Thread,
             Route::Projects => Self::Projects,
+            Route::Chats => Self::Chats,
             Route::Settings
             | Route::GlobalSettings
             | Route::Accounts
@@ -101,7 +110,6 @@ impl NavTarget {
             | Route::Appearance
             | Route::Agents
             | Route::Orchestrations
-            | Route::Chats
             | Route::Concierge
             | Route::Phones
             | Route::Dictation

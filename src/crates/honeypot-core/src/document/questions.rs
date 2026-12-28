@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use super::{Actor, AgentRef, DocumentRecord};
 use crate::ExecutionId;
 use crate::event::{
-    AnswerDelivery, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered,
-    HumanRequestKind,
+    AnswerDelivery, DocumentAnswerDelivery, DocumentDiscussed, DocumentQuestion,
+    DocumentQuestionAnswered, HumanRequestKind,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +22,16 @@ pub struct QuestionRecord {
     pub asked_at: Timestamp,
     #[serde(default)]
     pub answer: Option<AnswerRecord>,
+    /// The human wrote to its agent since, without the card.
+    #[serde(default)]
+    pub talk: Option<TalkRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TalkRecord {
+    pub with: AgentRef,
+    pub message: String,
+    pub at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,11 +97,16 @@ impl QuestionRecord {
         self.answer.is_none()
     }
 
-    /// The human still has to answer: nothing was said, or the answer was taken back before an
-    /// agent read it.
+    /// The human still has to answer: nothing was said, on the card or in the conversation, or the
+    /// answer was taken back before an agent read it.
     pub fn needs_answer(&self) -> bool {
+        !self.is_answered() && self.talk.is_none()
+    }
+
+    /// With the card, and the answer was not taken back.
+    pub fn is_answered(&self) -> bool {
         let sent = self.answer.as_ref().and_then(|a| a.sent.as_ref());
-        self.is_open() || sent.is_some_and(|s| s.status == AnswerDelivery::Removed)
+        !self.is_open() && sent.is_none_or(|s| s.status != AnswerDelivery::Removed)
     }
 
     /// The answer in words: the label of the option, then what the human wrote.
@@ -126,10 +141,18 @@ impl DocumentRecord {
         asked: &[DocumentQuestion],
     ) {
         self.questions.retain_mut(|known| {
-            if !known.needs_answer() {
+            if known.is_answered() {
                 return true;
             }
             let again = asked.iter().find(|q| q.id == known.question.id);
+            if known.talk.is_some() {
+                // Read, and asked again: what the human wrote did not answer it.
+                if again.is_none() {
+                    return true;
+                }
+                known.talk = None;
+                known.asked_at = at;
+            }
             if let Some(again) = again.filter(|again| **again != known.question) {
                 known.question.clone_from(again);
                 // The answer taken back was to other words.
@@ -145,6 +168,7 @@ impl DocumentRecord {
                     execution: execution.cloned(),
                     asked_at: at,
                     answer: None,
+                    talk: None,
                 });
             }
         }
@@ -172,6 +196,23 @@ impl DocumentRecord {
                 at,
                 moving: delivery.moving,
             });
+        }
+    }
+
+    pub(crate) fn discussed(&mut self, at: Timestamp, discussed: &DocumentDiscussed) {
+        for question in &mut self.questions {
+            let talk = question.talk.as_ref();
+            if discussed.taken_back {
+                if talk.is_some_and(|talk| talk.message == discussed.message) {
+                    question.talk = None;
+                }
+            } else if question.needs_answer() {
+                question.talk = Some(TalkRecord {
+                    with: discussed.with.clone(),
+                    message: discussed.message.clone(),
+                    at,
+                });
+            }
         }
     }
 

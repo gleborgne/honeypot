@@ -55,6 +55,8 @@ pub struct ApiConversation {
     /// What an agent that does not work goes on with. An older service does not tell it.
     #[serde(default)]
     pub next: Option<ApiNext>,
+    #[serde(default)]
+    pub suggestion: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -84,6 +86,7 @@ impl ApiConversation {
             effort,
             context: self.context,
             quota: self.quota,
+            suggestion: self.suggestion,
         }
     }
 }

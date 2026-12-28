@@ -668,7 +668,7 @@ pub(super) fn see(shell: &mut Shell, tab: &Tab, cx: &mut Context<Shell>) {
             open_tab(shell, place, cx);
         }
         See::Review => open_tab(shell, Tab::Home, cx),
-        See::Points => open_tab(shell, Tab::Points, cx),
+        See::Points => super::open_points(shell, cx),
     }
 }
 

@@ -71,6 +71,19 @@ pub struct DocumentAnswerDelivery {
     pub moving: bool,
 }
 
+/// The human wrote to the agent that asks, or to one that takes its answers, instead of using the
+/// card: what the document asks is no longer put to them, until its author asks it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentDiscussed {
+    pub document: String,
+    pub with: AgentRef,
+    /// The message, in the run of `with`.
+    pub message: String,
+    /// The human took that message back before it was read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub taken_back: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AnswerDelivery {

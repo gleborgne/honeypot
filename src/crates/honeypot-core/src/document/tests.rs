@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::event::{
-    AnswerDelivery, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered,
-    QuestionOption, TaskEvent,
+    AnswerDelivery, DocumentAnswerDelivery, DocumentDiscussed, DocumentQuestion,
+    DocumentQuestionAnswered, QuestionOption, TaskEvent,
 };
 use crate::projection::test_util::envelopes;
 use crate::projection::{Projection, TaskState};
@@ -231,6 +231,45 @@ fn a_question_whose_answer_was_taken_back_may_be_asked_otherwise() {
     assert_eq!(other.questions[0].answer, None);
     let same = after(vec![question("q1", "Delete?")]);
     assert!(same.questions[0].answer.is_some() && same.questions[0].needs_answer());
+}
+
+#[test]
+fn a_message_to_the_agent_stands_for_an_answer_until_it_asks_again() {
+    let me = || Actor::Agent(agent("dev-1"));
+    let asked = || {
+        asking(
+            me(),
+            1,
+            vec![question("q1", "Delete?"), question("q2", "When?")],
+        )
+    };
+    let discussed = |taken_back| {
+        TaskEvent::DocumentDiscussed(DocumentDiscussed {
+            document: "audit".into(),
+            with: agent("dev-1"),
+            message: "m1".into(),
+            taken_back,
+        })
+    };
+    let open = |events: Vec<TaskEvent>| {
+        let record = audit(events);
+        let open = record.open_questions().map(|q| q.question.id.clone());
+        open.collect::<Vec<_>>()
+    };
+    assert_eq!(open(vec![asked(), discussed(false)]), [""; 0]);
+    // The agent never read it.
+    assert_eq!(
+        open(vec![asked(), discussed(false), discussed(true)]),
+        ["q1", "q2"]
+    );
+    // It read it, and still needs one of them.
+    let again = asking(me(), 2, vec![question("q2", "When?")]);
+    let events = vec![asked(), discussed(false), again];
+    assert_eq!(open(events.clone()), ["q2"]);
+    assert_eq!(audit(events).questions.len(), 2);
+    // The card answers it all the same.
+    let events = vec![asked(), discussed(false), answered("q1", Some("no"), None)];
+    assert!(audit(events).questions[0].is_answered());
 }
 
 #[test]

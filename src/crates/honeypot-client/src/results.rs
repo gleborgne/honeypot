@@ -65,6 +65,15 @@ pub struct AskedQuestion {
     pub mark: Option<String>,
     #[serde(default)]
     pub answer: Option<GivenAnswer>,
+    /// The human wrote to its agent since, and is no longer asked.
+    #[serde(default)]
+    pub talk: Option<Talk>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Talk {
+    pub with: Author,
+    pub at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

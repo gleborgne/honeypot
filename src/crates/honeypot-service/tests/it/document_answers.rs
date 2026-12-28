@@ -76,6 +76,18 @@ async fn wait_state(s: &Setup, id: &str, state: &str) -> Value {
     .await
 }
 
+/// The id of the message to the agent that holds `words`.
+async fn message_with(s: &Setup, words: &str) -> String {
+    let path = format!("/executions/{}/events", s.run);
+    let events = s.service.get(&path).await;
+    let events = events["events"].as_array().or(events.as_array()).unwrap();
+    let message = events.iter().find_map(|e| {
+        let is_it = e.to_string().contains(words);
+        is_it.then(|| e["id"].as_str().or(e["event"]["id"].as_str()))?
+    });
+    message.unwrap().to_owned()
+}
+
 /// How many times the agent got a text that holds `words`.
 pub fn heard(agent: &Puppet, words: &str) -> usize {
     let prompts = agent.prompts();
@@ -165,20 +177,8 @@ async fn a_message_that_answers_is_not_rewritten_but_taken_back() {
     lead.ok("publish_document", asking(questions())).await;
     answered(&s, "q2", json!({ "text": "Two days" })).await;
 
-    let events = s
-        .service
-        .get(&format!("/executions/{}/events", s.run))
-        .await;
-    let events = events["events"].as_array().or(events.as_array()).unwrap();
-    let message = events.iter().find_map(|e| {
-        let is_it = e.to_string().contains("Two days");
-        is_it.then(|| e["id"].as_str().or(e["event"]["id"].as_str()))?
-    });
-    let path = format!(
-        "/executions/{}/sessions/lead-1/messages/{}",
-        s.run,
-        message.unwrap()
-    );
+    let message = message_with(&s, "Two days").await;
+    let path = format!("/executions/{}/sessions/lead-1/messages/{}", s.run, message);
     let body = Some(json!({ "text": "Three days" }));
     let (status, error) = s.service.call(Method::PATCH, &path, body).await;
     assert_eq!(status, StatusCode::CONFLICT, "{error}");
@@ -374,4 +374,47 @@ async fn an_answer_nobody_can_take_waits_for_the_next_agent() {
     wait_state(&s, "q2", "delivered").await;
     assert_eq!(heard(&next, "Two days"), 1, "{:?}", next.prompts());
     s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_in_the_conversation_ends_the_question_until_the_author_asks_again() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    lead.ok("publish_document", asking(questions())).await;
+    let open = || async {
+        let document = s.service.get(&format!("{}/audit", s.documents)).await;
+        document["open_questions"].as_u64().unwrap()
+    };
+    let service = &s.service;
+    let say = |text: &'static str| {
+        let to = json!({ "execution": s.run, "agent": "lead-1" });
+        let body = json!({ "to": to, "text": text, "hold": true });
+        let path = format!("/tasks/{}/messages", s.task);
+        async move { service.call(Method::POST, &path, Some(body)).await }
+    };
+    assert_eq!(open().await, 2);
+    let (status, sent) = say("Yes, remove it, 200 ms").await;
+    assert_eq!(status, StatusCode::CREATED, "{sent}");
+    assert_eq!(open().await, 0);
+    let q1 = question(&s, "q1").await;
+    assert_eq!(q1["answer"], Value::Null);
+    assert_eq!(q1["talk"]["with"]["agent"], "lead-1", "{q1}");
+
+    // The author publishes before it reads the message: it does not know, nobody is asked again.
+    let mut again = asking(questions());
+    again["content"] = json!("# Audit\n\n## F1 - Slow query\n\nMore.\n");
+    lead.ok("publish_document", again).await;
+    assert_eq!(open().await, 0);
+
+    // Taken back before it was read: the questions are asked again.
+    let id = message_with(&s, "Yes, remove it, 200 ms").await;
+    let path = format!("/executions/{}/sessions/lead-1/messages/{id}", s.run);
+    let (status, _) = s.service.call(Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(open().await, 2);
+
+    // Answering one on its card does not end the other.
+    answered(&s, "q1", json!({ "option": "yes" })).await;
+    assert_eq!(open().await, 1);
 }

@@ -41,6 +41,8 @@ pub struct ConversationState {
     pub context: ContextUse,
     /// The account it works under (`claude/work`); `None`: not known.
     pub quota: Option<String>,
+    /// What the human may answer to its last turn, as its harness guesses it.
+    pub suggestion: Option<String>,
 }
 
 /// The commands on a conversation. A race is normal: the agent may read a message while the

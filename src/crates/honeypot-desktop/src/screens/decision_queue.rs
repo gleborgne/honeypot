@@ -166,7 +166,7 @@ pub fn start(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 /// How many tasks a visit started now would go through. None is offered during a visit, nor in the
 /// Configuration, where the project is the one being edited.
 pub fn waiting(shell: &Shell) -> usize {
-    if shell.queue.is_open() || NavTarget::of(&shell.route) == NavTarget::Config {
+    if shell.queue.is_open() || NavTarget::of(&shell.route).has_own_project() {
         return 0;
     }
     board::visible(shell).your_turn.len()

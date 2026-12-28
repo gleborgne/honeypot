@@ -52,7 +52,7 @@ pub use permissions::{
 };
 pub use quick_review::{QuickReview, quick_review, quick_review_of};
 pub use review::{ReviewButton, changes_message, producer_label, proof_text, review_buttons};
-pub use slash::{slash_matches, slash_query, slash_step, slash_summary, slash_text};
+pub use slash::{SlashTyped, slash_matches, slash_step, slash_summary, slash_typed};
 pub use states::{StateFamily, TagKind, TaskState, status_colors, status_label_key};
 pub use steps::{
     StepVisual, queue_text, step_agents_text, step_duration, step_kind_key, step_meta,

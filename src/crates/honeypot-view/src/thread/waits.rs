@@ -159,7 +159,8 @@ pub fn waits(page: &Page<'_>, talk: &HomeTalk) -> Waits {
     for question in page.questions {
         let asked = &question.asked;
         let answer = standing_answer(asked);
-        if answer.is_some_and(|answer| !answer.can_change) {
+        let talked = answer.is_none() && asked.talk.is_some();
+        if talked || answer.is_some_and(|answer| !answer.can_change) {
             continue;
         }
         // The concierge looks for the answer: the conversation says until when.

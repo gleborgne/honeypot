@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use super::afterword::{last_in_charge, write_to};
 use super::control::{AgentsView, agents_view};
+use super::documents::discussed;
 use super::sessions::MessageBody;
 use super::tasks::unknown_task;
 use super::{ApiJson, ApiQuery, task_id};
@@ -302,8 +303,10 @@ pub(crate) fn hand_over(
         reply(core, to, &request, text, device)?;
     } else {
         let text = format!("The user wrote to the task:\n\n{text}");
-        core.engine
+        let sent = core
+            .engine
             .send_concierge_message(&to.execution, &to.agent, text)?;
+        discussed(core, to, &sent.id);
     }
     Ok(())
 }
@@ -343,6 +346,7 @@ async fn deliver(
     let question = open_question(core, &to, None).filter(|_| !message.text.trim().is_empty());
     let Some(request) = question else {
         let sent = write_to(core, &to.execution, &to.agent, message, hold).await?;
+        discussed(core, &to, &sent.id);
         return Ok(Written {
             to: Some(to),
             answered: None,

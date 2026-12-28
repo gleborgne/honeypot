@@ -13,8 +13,6 @@ pub const MAX_PANES: usize = 4;
 pub enum Tab {
     /// The task itself: progress, description, conversation.
     Home,
-    /// The points the human noted on it.
-    Points,
     /// What the team did. There as long as the team is over ([`Tabs::with_team`]): the human
     /// does not open nor close it.
     Team,

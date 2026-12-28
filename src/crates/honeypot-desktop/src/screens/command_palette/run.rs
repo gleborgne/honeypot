@@ -107,7 +107,7 @@ pub(super) fn lines(shell: &Shell, cx: &App) -> (Option<(TaskId, Option<RequestI
 fn is_filtered(shell: &Shell) -> bool {
     let by_project = shell.project.is_some() || shell.group.is_some();
     let by_machine = machine_filter::is_on(shell);
-    let free = NavTarget::of(&shell.route) != NavTarget::Config && !shell.queue.is_open();
+    let free = !NavTarget::of(&shell.route).has_own_project() && !shell.queue.is_open();
     free && (by_project || by_machine || shell.filter.is_on())
 }
 

@@ -18,6 +18,7 @@ use tokio::time::Instant;
 use super::artifacts;
 use super::background::starts_a_turn;
 use super::control::{Answer, Control, control_response, is_own_turn, is_result};
+use super::suggestion::suggestion;
 use super::{
     ClaudeConfig, StreamParser, env_is_set, external_auth, is_replayed_user_message, is_yes,
     signed_out, user_content,
@@ -42,6 +43,11 @@ pub(super) struct ClaudeSession {
     external_auth: bool,
     control: Control,
     pending: VecDeque<HarnessEvent>,
+    /// Lines read while the end of the turn was over, before the next one.
+    early: VecDeque<String>,
+    /// What the human may answer to the last turn.
+    suggestion: Option<String>,
+    suggests: bool,
     session_id: Option<String>,
     /// Waiting for a `send`: no turn in flight.
     idle: bool,
@@ -167,6 +173,9 @@ impl ClaudeSession {
             external_auth: external,
             control: Control::default(),
             pending: VecDeque::new(),
+            early: VecDeque::new(),
+            suggestion: None,
+            suggests: spec.suggests,
             session_id: None,
             idle: true,
             exited: false,
@@ -262,6 +271,9 @@ impl ClaudeSession {
     /// The next stdout line. While a turn end is held, silence releases it.
     async fn next_line(&mut self) -> Option<Result<String, HarnessEvent>> {
         loop {
+            if let Some(line) = self.early.pop_front() {
+                return Some(Ok(line));
+            }
             let Some(held) = &self.held else {
                 return self.lines.recv().await.map(Ok);
             };
@@ -339,6 +351,8 @@ impl HarnessSession for ClaudeSession {
         line.push('\n');
         self.write(&line).await?;
         self.sent += 1;
+        // It answered the turn before this message.
+        self.suggestion = None;
         if self.idle {
             self.mid_turn_sends = 0;
             self.spent = Spent::Nothing;
@@ -372,6 +386,10 @@ impl HarnessSession for ClaudeSession {
                     continue;
                 }
             };
+            if let Some(text) = suggestion(&line) {
+                self.suggestion = Some(text);
+                continue;
+            }
             if let Some(response) = control_response(&line) {
                 self.on_control_response(&response).await;
                 continue;
@@ -380,6 +398,10 @@ impl HarnessSession for ClaudeSession {
                 // For the unread message, or about a command that ended: the turn goes on.
                 self.held = None;
                 self.mid_turn_sends = 0;
+            }
+            if is_result(&line) {
+                // A guess that came late was about the turn before.
+                self.suggestion = None;
             }
             if is_replayed_user_message(&line) {
                 self.acked += 1;
@@ -445,6 +467,23 @@ impl HarnessSession for ClaudeSession {
                     _ => {}
                 }
                 self.pending.push_back(event);
+            }
+        }
+    }
+
+    async fn reply_suggestion(&mut self) -> Option<String> {
+        if !self.suggests || !self.idle || !self.pending.is_empty() {
+            return None;
+        }
+        loop {
+            if let Some(text) = self.suggestion.take() {
+                return Some(text);
+            }
+            let line = self.lines.recv().await?;
+            match suggestion(&line) {
+                Some(text) => self.suggestion = Some(text),
+                // For the next turn, or for `next_event`.
+                None => self.early.push_back(line),
             }
         }
     }

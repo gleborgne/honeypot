@@ -83,6 +83,9 @@ pub struct FakeTurn {
     /// What the turn cost, reported at its end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TokenUsage>,
+    /// What the human may answer, told after the end of the turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
@@ -182,6 +185,7 @@ impl Harness for FakeHarness {
             turns: turns.into(),
             hanging: false,
             unread: 0,
+            suggestion: None,
             fixed_settings: self.script.fixed_settings,
             no_interrupt: self.script.no_interrupt,
             configured: Arc::clone(&self.configured),
@@ -205,6 +209,7 @@ struct FakeSession {
     /// The running turn waits to be interrupted.
     hanging: bool,
     unread: usize,
+    suggestion: Option<String>,
     fixed_settings: bool,
     no_interrupt: bool,
     configured: Arc<Mutex<Vec<LiveSettings>>>,
@@ -256,6 +261,7 @@ impl HarnessSession for FakeSession {
             Some(turn) => {
                 self.hanging = turn.hang;
                 self.unread = turn.unread;
+                self.suggestion = turn.suggestion;
                 self.pending.extend(turn.events);
                 if !turn.hang {
                     self.pending
@@ -281,6 +287,10 @@ impl HarnessSession for FakeSession {
             self.waiting_permission = Some(request_id.clone());
         }
         Some(event)
+    }
+
+    async fn reply_suggestion(&mut self) -> Option<String> {
+        self.suggestion.take()
     }
 
     async fn answer_permission(

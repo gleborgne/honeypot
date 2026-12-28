@@ -408,3 +408,28 @@ async fn missing_binary_is_a_spawn_error() {
     let result = harness.start(env.spec()).await;
     assert!(matches!(result, Err(HarnessError::Spawn(_))));
 }
+
+#[tokio::test]
+async fn what_the_human_may_answer_comes_after_the_turn() {
+    let guess = json!({"type": "prompt_suggestion", "suggestion": "push it", "uuid": "u"});
+    let turn = format!("{}\n{guess}", SIMPLE_TURN.trim_end());
+    let env = Env::new(&format!("{turn}\n---\n{}", SIMPLE_TURN.trim_end()));
+    let mut spec = env.spec();
+    spec.suggests = true;
+    let harness = ClaudeHarness::with_binary(FAKE);
+    let mut session = harness.start(spec).await.expect("start");
+
+    session.send("hello".into()).await.expect("send");
+    drain(session.as_mut()).await;
+    let read = tokio::time::timeout(Duration::from_secs(10), session.reply_suggestion());
+    assert_eq!(read.await.expect("in time").as_deref(), Some("push it"));
+
+    // The next turn proposes nothing, and is read whole.
+    session.send("again".into()).await.expect("send 2");
+    assert_eq!(completions(&drain(session.as_mut()).await), 1);
+    let read = tokio::time::timeout(Duration::from_millis(200), session.reply_suggestion());
+    assert!(!matches!(read.await, Ok(Some(_))));
+
+    let args = env.record()["args"].to_string();
+    assert!(args.contains(r#""--prompt-suggestions","true""#), "{args}");
+}

@@ -80,8 +80,8 @@ be put aside. They turn `placeholder` when another window has the focus; close t
 | **Tableau / Board** (default) | `Board` | Every task at a glance, what waits for you first. |
 | **Fil / Thread** | `Thread` | One task: its conversation, its agents, its description and documents. |
 | **Projets / Projects** | `Projects` | The tree of the groups and the projects, with the tasks under each project. |
-| **Configuration** (icon button) | `Settings` and siblings | Projects, agents, orchestrations, chats, this machine, appearance, concierge (sub-navigation on the left). Comes back to the page you left, except the chats. |
-| **Discussion / Chat** (icon button) | `Chats` | The chats, in one click. The same page as in the Configuration. |
+| **Configuration** (icon button) | `Settings` and siblings | Projects, agents, orchestrations, this machine, appearance, concierge (sub-navigation on the left). Comes back to the page you left. |
+| **Discussion / Chat** (icon button) | `Chats` | The chats, in one click: a page of its own, with its project filter above the list. |
 
 By default Ctrl+1 … Ctrl+4 follow this order and Ctrl+N opens "New task". The review and the technical
 details of a run are reached from a task; they are not header entries.
@@ -110,8 +110,8 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
 A point is a numbered remark the user leaves on a task. Its number never changes. "Handled" means
 checked or dropped by the user: an agent saying "done" only moves it to **To review**.
 
-- **The tab Points** of a task is the one place where they are listed. Title, "2 handled out of 9", "Add a
-  point". Then groups, always in this order, an empty one left out: to review, to resume, sent, in
+- **The section Points** of the column of a task, under Agents, Git and Files, is the one place where they are
+  listed. Its heading says what waits ("1 to review"), else "2 handled out of 9", and has a "+". Then groups, always in this order, an empty one left out: to review, to resume, sent, in
   progress, available, for me. Each has its count and one short line that says what it means. The
   handled ones are one folded line at the end.
 - **A row**: sign or box, number, text on one line, then in `text-muted` what the agent said or the note
@@ -119,8 +119,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   "Share"), a pencil, and "…" for the rest (move, drop, delete). Only what can be sent has a box.
 - **A place** (lines of a file, passage of a document, message, terminal, picture) is a link that opens it there.
 - **An open point** shows its rounds, oldest first: what was asked, what the agent answered, the proof, the
-  verdict. From 1700 px the open point stays in a column at the right of the list; under that, it unfolds
-  under its row.
+  verdict. It unfolds under its row.
 - **The band** at the bottom exists only while something is ticked: the count, the numbers, what will happen,
   and one dark button whose words follow the route ("Send to Dev", "Launch with 2 points"). The arrow beside
   it gives the other ways: next batch, with my review, new task. A promised point says when it leaves, with
@@ -365,7 +364,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 - **Widths**: 272 for the task list, 264 for the open task's column, 52 for each once folded. Their right
   edges can be dragged (220 to 640), or moved with the arrow keys; a double-click gives the usual width back. The widths are kept
   between runs. In a small window the columns shrink, so that the conversation keeps its room.
-- **Agents, Git and Files** are the sections of the column of the open task. One is open at a time:
+- **Agents, Git, Files and Points** are the sections of the column of the open task. One is open at a time:
   it takes all the height, and the headings of the others stay in sight. A closed Git section says
   what waits ("5 files not committed").
 - **Git**: the branches of the task. A branch shows up to three lists: changed files, commits to
@@ -398,6 +397,10 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   What happened (a launch, a step) is a small centred line. Once answered, a question stays as a
   quote with the answer. The box at the bottom writes to the task. A short conversation sits at the
   bottom, over the box.
+- **What to answer**: when the agent has finished and proposes an answer, it is in `text-subtle` in the empty box,
+  with a small "Tab" key after it. Tab, or a click on the key, writes it in the box; nothing is sent before Enter.
+  Typing hides it. Claude Code alone proposes one.
+- **Commands**: "/" opens the list of the commands at the start of the message or after a space.
 - **Logbook**: a **batch** is what you asked in one go and what came of it. When it ends, its card
   takes its place between the messages, as wide as the box to write.
   - The card: "Batch 3: what you asked", how long and when it ended, then named lines: Done, Left, To
@@ -425,8 +428,8 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
     buttons, since nothing says which one is right, then **Answer something else**, which opens a field
     under them with the keyboard in it. Enter sends, Escape folds it and keeps the words. The one dark
     answer is the one its author recommends. A question asked in a document and in the conversation
-    is one card, and its answer goes to both; "in Plan, version 3" opens the document. Once answered, the
-    card says your answer and **Change**, until the agent has read it.
+    is one card, and its answer goes to both; "in Plan, version 3" opens the document. Writing to its
+    author in the conversation answers it too: the card leaves. Once answered on the card, it says your answer and **Change**, until the agent has read it.
   - **An agent that goes in circles**: a white card with a title in `danger`, one sentence with the count, then
     each try with its time, what failed and what had changed. Three icons: open the agent, write to it
     (the keyboard goes to its message box), hide. A hidden alert leaves one line with **Undo** for 6

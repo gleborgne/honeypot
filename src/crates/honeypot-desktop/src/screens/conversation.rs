@@ -8,6 +8,7 @@ mod fold;
 mod pictures;
 mod sending;
 mod slash_menu;
+mod suggestion;
 mod write_box;
 
 pub use fold::settle;
@@ -115,6 +116,7 @@ impl WriteTo {
 
 pub struct Composer {
     pub input: Entity<TextareaState>,
+    reply: suggestion::Suggestion,
     pub images: Vec<ImageAttachment>,
     /// One preview per picked image, in the same order (built once, not at each frame).
     previews: Vec<Arc<Image>>,
@@ -134,6 +136,7 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) -> Self {
+        let reply = suggestion::Suggestion::new(placeholder.clone());
         // Enter sends, Shift+Enter goes to the next line.
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -153,6 +156,7 @@ impl Composer {
         .detach();
         Self {
             input,
+            reply,
             images: Vec::new(),
             previews: Vec::new(),
             pasted: 0,

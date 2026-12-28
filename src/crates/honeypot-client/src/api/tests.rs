@@ -630,7 +630,7 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
         "settings": { "mode": "edit_freely", "model": "opus" },
         "full_access": true,
         "context": { "tokens": 1200 },
-        "quota": "claude/work",
+        "quota": "claude/work", "suggestion": "push it",
         "live": { "busy": true, "accepts_images": true, "queues_mid_turn": false,
                   "model": "opus", "effort": null, "signed_out": true, "out_of_credit": true }
     }))
@@ -658,6 +658,7 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
                 window: None,
             },
             quota: Some("claude/work".into()),
+            suggestion: Some("push it".into()),
         }
     );
     assert_eq!(session.agent, "dev-1");

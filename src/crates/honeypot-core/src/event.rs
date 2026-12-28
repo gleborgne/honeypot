@@ -51,15 +51,17 @@ pub use background::{
 };
 pub use batches::{BatchClosed, BatchNoted};
 pub use document_questions::{
-    AnswerDelivery, DocumentAnswerDelivery, DocumentQuestion, DocumentQuestionAnswered,
-    MAX_OPTIONS, MAX_QUESTIONS, QuestionOption,
+    AnswerDelivery, DocumentAnswerDelivery, DocumentDiscussed, DocumentQuestion,
+    DocumentQuestionAnswered, MAX_OPTIONS, MAX_QUESTIONS, QuestionOption,
 };
 pub use gate::{
     EditedFile, FileChange, GateAnswered, GateOpened, HandCommit, HandEdits, NoteLines, NoteSide,
     RepoEdits, RepoMark, ReviewNote,
 };
 pub use global::GlobalEvent;
-pub use human::{AnswerSource, HumanAnswer, HumanRequestKind, SourceKind};
+pub use human::{
+    AnswerSource, HumanAnswer, HumanRequestKind, MessageDelivery, ReplySuggested, SourceKind,
+};
 pub use mail::{AgentMailSent, MailOutcome};
 pub use permission::{LearnScope, PermissionDecision};
 pub use point_mark::{PointEdge, PointMark};
@@ -320,6 +322,7 @@ pub enum TaskEvent {
     },
     DocumentQuestionAnswered(DocumentQuestionAnswered),
     DocumentAnswerDelivery(DocumentAnswerDelivery),
+    DocumentDiscussed(DocumentDiscussed),
     ItemUpdated {
         document: String,
         item: String,
@@ -625,6 +628,8 @@ pub enum ExecutionEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         usage: Option<TokenUsage>,
     },
+    /// Not something the agent did.
+    ReplySuggested(ReplySuggested),
     /// The human stopped the running turn: the agent waits for a message. `waiting` are the
     /// messages it was sent but had not read, which wait again.
     AgentTurnStopped {
@@ -755,16 +760,6 @@ pub struct Attachment {
     pub size: u64,
     /// File name in the attachments folder.
     pub file: String,
-}
-
-/// When a human message reaches the agent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MessageDelivery {
-    /// Sent to the session at once (between turns, or mid-turn when the harness takes it).
-    Immediate,
-    /// The harness cannot take input during a turn: sent when the running turn ends.
-    NextTurn,
 }
 
 impl EventPayload for ExecutionEvent {

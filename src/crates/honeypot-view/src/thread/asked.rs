@@ -10,6 +10,7 @@ use super::page::Page;
 use super::waits::asks_the_same;
 use super::{author_name, question_parts};
 use crate::documents::{answer_words, standing_answer};
+use honeypot_i18n::tr;
 
 pub(super) struct Asked {
     /// Its first line, as it was written.
@@ -73,6 +74,11 @@ fn of_document(question: &honeypot_client::results::TaskQuestion, page: &Page<'_
         text: asked.question.text.trim().to_owned(),
         who: page.author(&question.document).map(author_name),
         at: asked.asked_at,
-        answer: standing_answer(asked).map(|a| (answer_words(asked, a), a.at)),
+        answer: standing_answer(asked)
+            .map(|a| (answer_words(asked, a), a.at))
+            .or_else(|| {
+                let talk = asked.talk.as_ref()?;
+                Some((tr("ui.document.question.in_talk"), talk.at))
+            }),
     }
 }

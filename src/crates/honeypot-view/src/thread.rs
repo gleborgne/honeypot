@@ -36,7 +36,7 @@ use crate::viewmodel;
 
 pub use agents::{
     AgentGroup, AgentRow, AgentState, Place, add_reviewer, agent_groups, agent_inbox, agent_places,
-    agent_title, find_agent, harness_title, tell_agents,
+    agent_title, find_agent, harness_title, suggested_reply, tell_agents,
 };
 pub use background::BackgroundLine;
 pub use blocks::{Block, blocks};

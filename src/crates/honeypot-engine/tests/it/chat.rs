@@ -318,3 +318,29 @@ async fn a_stopped_chat_resumes_its_harness_session() {
         .unwrap();
     assert_eq!(sessions[1].spec.resume.as_deref(), Some(journaled.as_str()));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chat_proposes_an_answer_until_the_human_writes() {
+    let script = serde_json::json!({"turns": [
+        {"events": [{"type": "message", "text": "Done."}], "suggestion": "Push it."},
+        {"events": [{"type": "message", "text": "Pushed."}]}]});
+    let f = Fixture::new(&[("dev", "")], &[], None);
+    f.router.script(CHAT_AGENT, &script.to_string());
+    let mut rx = f.engine.subscribe_chats();
+    let chat = ChatId::new();
+    let send = |text: &str| {
+        f.engine
+            .send_chat_message(spec(&f, &chat), text.into(), false)
+    };
+    let proposed = || honeypot_core::projection::reply_suggestion(&journal(&f, &chat), CHAT_AGENT);
+
+    send("Fix it").await.unwrap();
+    next_chat(&mut rx, |e| {
+        matches!(e, ExecutionEvent::ReplySuggested(_)).then_some(())
+    })
+    .await;
+    assert_eq!(proposed().as_deref(), Some("Push it."));
+    send("Push it.").await.unwrap();
+    turn_end(&mut rx).await;
+    assert_eq!(proposed(), None);
+}

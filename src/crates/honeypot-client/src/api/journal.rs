@@ -275,6 +275,7 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::GateAnswered(_)
         | ExecutionEvent::PointMarked(_)
         | ExecutionEvent::Team(_)
+        | ExecutionEvent::ReplySuggested(_)
         | ExecutionEvent::AgentTurnCompleted { .. } => {
             return None;
         }

@@ -21,14 +21,13 @@ impl Shell {
         }
         // Before the filter of the tasks is put away for the Configuration.
         decision_queue::leaving(self, &route, window, cx);
-        let in_config = |route: &Route| NavTarget::of(route) == NavTarget::Config;
-        match (in_config(&self.route), in_config(&route)) {
+        let apart = |route: &Route| NavTarget::of(route).has_own_project();
+        match (apart(&self.route), apart(&route)) {
             (false, true) => self.task_filter = (self.project.clone(), self.group.take()),
             (true, false) => (self.project, self.group) = std::mem::take(&mut self.task_filter),
             _ => {}
         }
-        // The chats have their own button in the header: the one of the Configuration leads elsewhere.
-        if in_config(&route) && route != Route::Chats {
+        if NavTarget::of(&route) == NavTarget::Config {
             self.last_config = route.clone();
         }
         // A shortcut that changes the screen closes the new task, whose words are kept.
@@ -63,6 +62,7 @@ impl Shell {
             NavTarget::Board => Route::Board,
             NavTarget::Thread => Route::Thread,
             NavTarget::Projects => Route::Projects,
+            NavTarget::Chats => Route::Chats,
             NavTarget::Config => self.last_config.clone(),
         };
         self.go(route, window, cx);

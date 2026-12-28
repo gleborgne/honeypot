@@ -70,6 +70,7 @@ pub(super) fn conversation(
         },
         // Told when it is read: the accounts of the demo change.
         quota: None,
+        suggestion: None,
     }
 }
 

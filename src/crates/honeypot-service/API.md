@@ -325,7 +325,7 @@ Which document is the result of which run is decided here only (`result_for`), n
 | GET | `/tasks/{t}/result?execution=&version=` | the result of a run (the latest one of the user by default): see below. 404 `unknown_execution`, `unknown_document_version` |
 | GET | `/tasks/{t}/documents/{d}/versions` | every version, last first: `[{version, at, by, kind, title, summary, execution, step, code}]` (`code`: the commit or tree the document speaks of) |
 | POST | `/tasks/{t}/documents/{d}/read` | `{version}`: the user read it. 204; never goes back. 404 `unknown_document_version` |
-| GET | `/tasks/{t}/questions` | the questions of all the documents, open ones first: `[{document, title, ...question}]` |
+| GET | `/tasks/{t}/questions` | the questions of all the documents, open ones first: `[{document, title, ...question}]`. `talk: {with, at}`: the user wrote to its agent since, and is no longer asked; it leaves when that message is taken back, or when the author asks again |
 | POST | `/tasks/{t}/documents/{d}/questions/{q}/answer` | `{option, mark?}` or `{text, mark?}`; answers the document. `mark`: the one of the question the user saw; 409 `question_changed` when the question is not that one any more, and nothing is written. Without it, nothing is compared. It goes to the author at its next turn, else it is kept until an agent takes it. Until then the same route changes it; after, 409 `answer_delivered`. 404 `unknown_question`, 422 `invalid_answer` |
 | POST | `/tasks/{t}/documents/{d}/reactions` | `{kind: note\|ask\|review\|point, version, quote, text?}`: `quote` 2,000 characters at most, `text` 4,000, needed for `ask`. 201 `{made, can_undo, number?, to?}`; `made`: `{kind: note, id}`, `{kind: message, execution, agent, id}` or `{kind: point, id}` |
 | POST | `/tasks/{t}/reactions/undo` | the `made` of a reaction: removes it while it is unsent. 204; 409 `message_delivered`, `stale_points`; 404 `unknown_note` |
@@ -587,7 +587,7 @@ Pairing and removing a phone are journaled in the global journal (`device_paired
 ### Agent sessions as a chat (§6 "Mode chat")
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/executions/{e}/sessions` | agents that had a session: `agent` (id, `dev-1`), `name`, `step`, `harness`, `model`, `started_at`, `last_activity`, `messages`, `controls`, `settings`, `context`, `live` |
+| GET | `/executions/{e}/sessions` | agents that had a session: `agent` (id, `dev-1`), `name`, `step`, `harness`, `model`, `started_at`, `last_activity`, `messages`, `controls`, `settings`, `context`, `live`, `suggestion` (what the user may answer now, as the harness guesses it) |
 | GET | `/executions/{e}/sessions/{agent}/transcript` | `{agent, controls, settings, context, live, entries}`, folded from the journal |
 | POST | `/executions/{e}/sessions/{agent}/messages` | message body (below) -> 201 `{id, delivery, attachments}`; 409 `agent_not_running` when the agent has no running session |
 | GET | `/executions/{e}/attachments/{file}` | an image of a message, with its media type |

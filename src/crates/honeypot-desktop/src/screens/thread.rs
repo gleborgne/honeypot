@@ -104,7 +104,7 @@ pub use points_places::{
     Passage, document_place, leave_passage, open_document_at, open_file, open_message,
     terminal_selection,
 };
-pub use state::{ThreadState, reach, send};
+pub use state::{ThreadState, reach, send, suggestion};
 pub use task_list::next_to;
 pub(crate) use team_state::go_compare;
 pub use terminal::{
@@ -157,7 +157,6 @@ pub fn reload(shell: &mut Shell) {
                     shell.thread.page_mut(&tab).document = Some(document);
                 }
             }
-            Tab::Points => points::read(shell, client.as_ref(), &task),
             Tab::Agent(agent) => {
                 let read = client.transcript(&agent.execution, &agent.agent);
                 if let Some(transcript) = shell.store.keep(read) {
@@ -181,6 +180,9 @@ pub fn reload(shell: &mut Shell) {
     if Drawer::Files.is_open() {
         files_drawer::read(shell, &task);
     }
+    if Drawer::Points.is_open() {
+        points::read(shell, client.as_ref(), &task);
+    }
     document_links::resume(shell);
     document_notes::read(shell, &task);
 }
@@ -197,6 +199,14 @@ pub fn open_tab(shell: &mut Shell, tab: Tab, cx: &mut Context<Shell>) {
     // Another task may have been opened by the same click.
     reload(shell);
     shell.thread.change_tabs(|tabs| tabs.show(tab));
+    reload(shell);
+    cx.notify();
+}
+
+/// Unfolds the column of the task on its points.
+pub fn open_points(shell: &mut Shell, cx: &mut Context<Shell>) {
+    prefs::set_column_folded(false);
+    Drawer::Points.open();
     reload(shell);
     cx.notify();
 }
@@ -607,7 +617,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let column = if folds.column {
         drawers::strip(shell, &row, cx)
     } else {
-        let column = drawers::column(shell, &row, column_width, cx);
+        let points =
+            (Drawer::Points.is_open()).then(|| points::page(shell, &row.task.id, column_width, cx));
+        let column = drawers::column(shell, &row, column_width, points, cx);
         side_edge::with_edge(Side::Task, column_width, column, cx)
     };
     let room = width - tasks_width - column_width;

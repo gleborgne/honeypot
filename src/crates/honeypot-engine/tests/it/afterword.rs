@@ -597,3 +597,43 @@ async fn an_agent_that_waits_for_a_slot_gets_its_messages_when_it_starts() {
     let prompts = sessions[1].prompts.join(" ");
     assert!(prompts.contains("Mind the tests."), "{prompts}");
 }
+
+/// Proposes an answer after each turn.
+const PROPOSES: &str = "
+turns:
+  - events: [{ type: message, text: First. }]
+    suggestion: Push it.
+resumed:
+  - events: [{ type: message, text: Again. }]
+    suggestion: Close the task.
+";
+
+fn proposed(f: &Fixture, id: &ExecutionId) -> Option<String> {
+    honeypot_core::projection::reply_suggestion(&f.journal(id), AGENT)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_finished_agent_proposes_what_to_answer() {
+    let run = Run::over(PROPOSES, WorkspaceMode::Worktree).await;
+    let is = |text: &'static str| {
+        let run = &run;
+        move || proposed(&run.f, &run.id).filter(|t| t == text)
+    };
+    until("the first suggestion", is("Push it.")).await;
+    run.quiet().await;
+    run.write("Do it.").await;
+    until("the second suggestion", is("Close the task.")).await;
+    let state = run.f.replay(&run.id);
+    assert_eq!(state.lifecycle, ExecutionStatus::Succeeded);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_with_a_step_after_it_proposes_nothing() {
+    let f = Fixture::new(&[("dev", "")], &[("gated", GATED)], None);
+    f.router.script("dev", PROPOSES);
+    let mut rx = f.engine.subscribe();
+    let handle = f.start("gated", WorkspaceMode::CurrentBranch);
+    next_human(&mut rx, handle.id()).await;
+    assert!(!f.router.sessions_of("dev")[0].spec.suggests);
+    assert_eq!(proposed(&f, handle.id()), None);
+}

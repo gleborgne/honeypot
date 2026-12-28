@@ -368,6 +368,16 @@ pub fn find_agent<'a>(runs: &'a [RunAgents], agent: &AgentRef) -> Option<&'a Tas
         .find(|a| a.id == agent.agent)
 }
 
+/// What the human may answer to it. One that works, or is about to, has something else to say.
+pub fn suggested_reply(runs: &[RunAgents], agent: &AgentRef) -> Option<String> {
+    let agent = find_agent(runs, agent)?;
+    let works = matches!(
+        agent.status,
+        AgentRunStatus::Queued | AgentRunStatus::Running
+    );
+    agent.pulse.suggestion.clone().filter(|_| !works)
+}
+
 /// Its short name; its id when the list of agents is not there yet.
 pub fn agent_title(runs: &[RunAgents], agent: &AgentRef) -> String {
     find_agent(runs, agent).map_or_else(|| agent.agent.clone(), TaskAgent::title)

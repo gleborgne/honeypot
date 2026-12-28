@@ -149,6 +149,7 @@ mod limits;
 mod parse;
 mod session;
 mod signed_out;
+mod suggestion;
 mod todo;
 
 use std::ffi::OsString;
@@ -269,6 +270,9 @@ impl ClaudeHarness {
             flag("--setting-sources", sources);
         } else if !spec.user_settings {
             flag("--setting-sources", "project,local");
+        }
+        if spec.suggests && !spec.read_only {
+            flag("--prompt-suggestions", "true");
         }
         if spec.read_only {
             // Without this, the servers of the person would start too.

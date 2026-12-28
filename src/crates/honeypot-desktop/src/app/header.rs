@@ -172,8 +172,7 @@ impl Shell {
         if in_chats {
             chats = chats.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT));
         }
-        // The chats are in the Configuration too, but one button at a time is lit.
-        let in_config = !in_chats && NavTarget::of(&self.route) == NavTarget::Config;
+        let in_config = NavTarget::of(&self.route) == NavTarget::Config;
         let mut settings = square_button(
             "nav-config",
             AppIcon::Settings,

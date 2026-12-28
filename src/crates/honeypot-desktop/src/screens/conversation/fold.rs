@@ -93,6 +93,7 @@ pub fn settle(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
+    super::suggestion::follow(shell, to, window, cx);
     let error = shell.store.error.is_some();
     let menu = shell.open_menu;
     let picks_reader = matches!(to, WriteTo::Run) && cockpit::picks_reader(shell);

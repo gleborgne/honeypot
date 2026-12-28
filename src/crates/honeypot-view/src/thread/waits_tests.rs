@@ -200,3 +200,17 @@ fn a_document_with_only_answers_takes_no_line() {
     let [mut fr, _] = list(&mut open, &[]);
     assert!(fr.take_documents().is_empty() && fr.list.is_empty());
 }
+
+#[test]
+fn a_question_answered_in_the_conversation_waits_no_more() {
+    let mut open = with_question(Open::running(), None);
+    for asked in &mut open.questions {
+        asked.asked.talk = serde_json::from_value(serde_json::json!({
+            "at": "2026-12-27T09:00:00Z", "with": { "by": "concierge" }
+        }))
+        .unwrap();
+    }
+    for waits in list(&mut open, &[]) {
+        assert!(cards(&waits).is_empty());
+    }
+}

@@ -220,6 +220,10 @@ impl HarnessSession for Recording {
         self.inner.next_event().await
     }
 
+    async fn reply_suggestion(&mut self) -> Option<String> {
+        self.inner.reply_suggestion().await
+    }
+
     async fn answer_permission(
         &mut self,
         request_id: &str,

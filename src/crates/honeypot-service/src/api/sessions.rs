@@ -12,11 +12,11 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use honeypot_core::projection::{
-    AccountsInUse, SessionSummary, TranscriptEntry, agent_context, agent_settings, sessions,
-    transcript,
+    AccountsInUse, SessionSummary, TranscriptEntry, agent_context, agent_settings,
+    reply_suggestion, sessions, transcript,
 };
 use honeypot_core::{
-    ContextUse, EventEnvelope, ExecutionEvent, ExecutionId, HarnessKind, SessionControls,
+    AgentRef, ContextUse, EventEnvelope, ExecutionEvent, ExecutionId, HarnessKind, SessionControls,
     SessionSettings,
 };
 use honeypot_engine::messages::{self, SentMessage, SessionInfo};
@@ -105,6 +105,9 @@ pub struct Conversation {
     context: ContextUse,
     /// The account it works under (`claude/work`), or the one it would start under.
     quota: String,
+    /// What the human may answer to its last turn, as its harness guesses it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suggestion: Option<String>,
 }
 
 /// What its journal alone says of a conversation.
@@ -113,6 +116,7 @@ pub struct Recorded {
     settings: SessionSettings,
     context: ContextUse,
     accounts: AccountsInUse,
+    suggestion: Option<String>,
 }
 
 impl Recorded {
@@ -121,6 +125,7 @@ impl Recorded {
             settings: agent_settings(events, agent),
             context: agent_context(events, agent),
             accounts: AccountsInUse::of(events),
+            suggestion: reply_suggestion(events, agent),
         }
     }
 }
@@ -144,6 +149,7 @@ impl Conversation {
                 Some(used) => used.quota(),
                 None => core.engine.account_for_new_work(harness).to_string(),
             },
+            suggestion: recorded.suggestion.clone(),
         }
     }
 }
@@ -240,6 +246,11 @@ pub async fn send(
     }
     let hold = body.hold;
     let sent = write_to(core, &id, &agent, body.into(), hold).await?;
+    let to = AgentRef {
+        execution: id,
+        agent,
+    };
+    super::documents::discussed(core, &to, &sent.id);
     Ok((StatusCode::CREATED, Json(sent)))
 }
 

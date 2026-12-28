@@ -10,7 +10,8 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::chat_layout::LIST_WIDTH;
 use honeypot_view::viewmodel;
 
-pub(super) fn list(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
+/// `filter`: the choice of the project.
+pub(super) fn list(shell: &Shell, filter: Div, cx: &mut Context<Shell>) -> AnyElement {
     let st = &shell.chats;
     let mut list = div()
         .id("chat-list")
@@ -22,7 +23,8 @@ pub(super) fn list(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         .p_3()
         .border_r_1()
         .border_color(c(theme::BORDER))
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .child(div().pb_1().child(filter));
     if let Some(project) = &st.project {
         let project = project.as_str().to_owned();
         list = list.child(with_tooltip(

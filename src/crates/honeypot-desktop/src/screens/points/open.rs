@@ -11,9 +11,7 @@ use crate::screens::description;
 use honeypot_client::description as links;
 use honeypot_ui::components::*;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::points::{
-    self as model, OpenPoint, PlaceWords, PointKey, PointRow, Round, Sight,
-};
+use honeypot_view::points::{self as model, OpenPoint, PlaceWords, PointKey, Round, Sight};
 
 /// The names of the rounds, at the left of what is said.
 const LABEL: f32 = 84.;
@@ -223,69 +221,4 @@ fn round(
                 (opinion.note.as_ref()).map(|note| words(shell, sight, name("note"), note, cx)),
             )
     }))
-}
-
-/// The open point beside the list, on a large screen.
-pub fn beside(
-    shell: &Shell,
-    sight: &Sight<'_>,
-    row: &PointRow,
-    cx: &mut Context<Shell>,
-) -> Option<Div> {
-    let open = told(sight, &row.key)?;
-    let task = &sight.task.id;
-    let cut = shell.store.cut_for(task).is_some();
-    let writes = form::render(shell, task, &row.key, cx);
-    // The list has the menu, and the other buttons: here, only what the reading leads to.
-    let judge = honeypot_view::points::Gestures {
-        main: (open.gestures.main.iter())
-            .filter(|gesture| {
-                use honeypot_view::points::PointGesture as G;
-                matches!(gesture.kind, G::Good | G::Redo | G::Complete | G::Restore)
-            })
-            .cloned()
-            .collect(),
-        menu: Vec::new(),
-    };
-    let buttons = writes
-        .is_none()
-        .then(|| super::row::gestures(shell, task, &row.key, &judge, true, cut, cx));
-    let edits = form::edits(shell, task, &row.key);
-    let title = div()
-        .flex()
-        .flex_1()
-        .min_w_0()
-        .gap_3()
-        .text_size(theme::text_heading())
-        .children(row.number.map(|n| {
-            div()
-                .flex_none()
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(n.to_string())
-        }))
-        .children((!edits).then(|| {
-            div()
-                .min_w_0()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(row.title.clone())
-        }));
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .px(px(32.))
-            .py(px(28.))
-            .max_w(px(900.))
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap_2()
-                    .child(title)
-                    .children(buttons.into_iter().flatten()),
-            )
-            .children(writes)
-            .child(rounds(shell, sight, &open, false, cx)),
-    )
 }

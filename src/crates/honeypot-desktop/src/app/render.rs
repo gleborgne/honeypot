@@ -114,10 +114,7 @@ impl Render for Shell {
                 let page = concierge::render(self, window, cx);
                 config::render(self, page, window, cx)
             }
-            Route::Chats => {
-                let page = chats::render(self, window, cx);
-                config::render(self, page, window, cx)
-            }
+            Route::Chats => chats::render(self, window, cx),
         };
         root = root.child(self.header(window.viewport_size().width, cx));
         root = root.children(super::banner::render(&self.store, cx));

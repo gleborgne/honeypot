@@ -13,6 +13,7 @@ mod session;
 mod setup;
 mod silence;
 mod steps;
+mod suggestion;
 mod toolset;
 mod turn;
 

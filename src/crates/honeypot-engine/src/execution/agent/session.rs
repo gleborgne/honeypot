@@ -28,7 +28,7 @@ use super::idle::{called, nap, next_turn};
 use super::opening::{Next, Opening, after_restart, resume_prompt};
 use super::setup::{mcp_session, remove_session_dir, session_dir, skill_sources};
 use super::turn::{Turn, play_turn};
-use super::{AgentRun, Attempt, Exhausted, effort_name, role_name};
+use super::{AgentRun, Attempt, Exhausted, effort_name, role_name, suggestion};
 
 /// While no process runs, human messages wait for the next session.
 pub(super) fn hold_messages(ctx: &ExecutionCtx, run: &AgentRun) {
@@ -161,6 +161,7 @@ fn spec_of(
         mcp_servers: run.agent.mcp_servers.clone(),
         tools: run.agent.tools.clone(),
         read_only: ctx.resolved.read_only,
+        suggests: suggestion::is_wanted(ctx, run),
     }
 }
 
@@ -310,7 +311,9 @@ async fn play_session(
         // Over: a message written from now on is refused.
         ctx.with_agent(&run.id, |e| e.live = None);
     }
-    if let Err(e) = session.stop().await {
+    if matches!(result, Ok(Turn::End(Attempt::Completed(_)))) && suggestion::is_wanted(ctx, run) {
+        suggestion::wait_then_stop(ctx, run, session);
+    } else if let Err(e) = session.stop().await {
         tracing::debug!(agent = %run.id, error = %e, "stopping the session");
     }
     result

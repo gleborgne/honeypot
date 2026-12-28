@@ -36,6 +36,8 @@ pub struct QuestionCard {
     /// The person answers once.
     pub request: Option<RequestId>,
     pub answered: Option<Answered>,
+    /// "You wrote to Dev about it at 15:52…": nobody waits for the card, which still answers.
+    pub talk: Option<String>,
     /// Why nobody can answer now: the buttons are faded with it.
     pub refused: Option<String>,
 }
@@ -60,7 +62,7 @@ pub struct Answered {
 
 impl QuestionCard {
     pub fn is_open(&self) -> bool {
-        self.answered.is_none()
+        self.answered.is_none() && self.talk.is_none()
     }
 
     /// The same question waits in the conversation, where it holds the work or not.
@@ -115,6 +117,18 @@ pub fn question_card(
         choices: choices.collect(),
         request: None,
         answered: standing_answer(asked).map(|answer| answered(asked, answer, cut, now)),
+        talk: asked
+            .talk
+            .as_ref()
+            .filter(|_| standing_answer(asked).is_none())
+            .map(|talk| {
+                let when = at_words(talk.at, now);
+                let who = author_name(&talk.with);
+                trf(
+                    "ui.document.question.talked",
+                    &[("who", who), ("when", when)],
+                )
+            }),
         refused: cut.then(|| tr("ui.glance.cut.refused")),
     }
 }

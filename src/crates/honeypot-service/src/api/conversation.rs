@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
-use honeypot_core::{ChatId, ExecutionId, SessionSettings, SettingsChange, SlashCommand};
+use honeypot_core::{AgentRef, ChatId, ExecutionId, SessionSettings, SettingsChange, SlashCommand};
 use honeypot_engine::EngineError;
 use honeypot_store::TaskLayout;
 use serde::Deserialize;
@@ -85,6 +85,11 @@ async fn remove_message(
 ) -> ApiResult<StatusCode> {
     let id = known_execution(&state.core, execution)?;
     state.core.engine.remove_message(&id, &agent, &message)?;
+    let from = AgentRef {
+        execution: id,
+        agent,
+    };
+    super::documents::undiscussed(&state.core, &from, &message)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

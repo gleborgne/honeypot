@@ -247,6 +247,17 @@ pub fn handled_words((done, total): (usize, usize)) -> String {
     )
 }
 
+/// What the closed section of the points says: what the human has to check first, else how far
+/// they are. `true`: it waits for the human.
+pub fn drawer_words(task: &BoardTask) -> Option<(String, bool)> {
+    let checks = task.points.iter();
+    let checks = checks.filter(|p| p.state == PointState::ToCheck).count();
+    if checks > 0 {
+        return Some((trn("ui.thread.items.to_verify_count", checks), true));
+    }
+    (!task.points.is_empty()).then(|| (handled_words(handled(task)), false))
+}
+
 fn why(sight: &Sight<'_>, state: PointState, points: &[&PointView]) -> String {
     match state {
         PointState::ToCheck => tr("ui.points.why.to_check"),

@@ -367,7 +367,11 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
             progress: None,
             harness: Some("claude · sonnet".into()),
             last_activity_at: card.activity.last_event_at,
-            pulse: Default::default(),
+            pulse: honeypot_core::projection::AgentPulse {
+                suggestion: (status == ExecutionStatus::Succeeded)
+                    .then(|| "pousse main en ligne".to_owned()),
+                ..Default::default()
+            },
             wait: None,
             requests: Default::default(),
             shared_files: Vec::new(),

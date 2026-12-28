@@ -152,7 +152,6 @@ fn home_tab(
 fn face(shell: &Shell, row: &Row, tab: &Tab, cx: &App) -> (AppIcon, String, Option<theme::Color>) {
     match tab {
         Tab::Home => (AppIcon::Home, tr("ui.thread.tabs.home").into(), None),
-        Tab::Points => (AppIcon::Points, tr("ui.points.tab").into(), None),
         Tab::Team => (AppIcon::Supervised, tr("ui.team.tab").into(), None),
         Tab::Agent(agent) => {
             let dot = match told_agent(shell, row, agent).map(|a| a.state) {

@@ -320,7 +320,7 @@ impl Projection for TaskState {
     /// Version 14: the promise of a point whose mark changed, a point the human judged belongs to
     /// no agent, and a question whose answer was taken back may be asked otherwise.
     /// Version 15: the tasks the human put aside.
-    const STATE_VERSION: u32 = 15;
+    const STATE_VERSION: u32 = 16;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -613,6 +613,11 @@ impl Projection for TaskState {
             TaskEvent::DocumentAnswerDelivery(delivery) => {
                 if let Some(record) = self.documents.get_mut(&delivery.document) {
                     record.answer_sent(ts, delivery);
+                }
+            }
+            TaskEvent::DocumentDiscussed(discussed) => {
+                if let Some(record) = self.documents.get_mut(&discussed.document) {
+                    record.discussed(ts, discussed);
                 }
             }
             TaskEvent::ItemUpdated {

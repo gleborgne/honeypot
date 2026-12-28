@@ -296,6 +296,7 @@ pub(super) fn question(
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .child(selectable(format!("why-{}", card.id), why))
     }));
+    view = view.children(card.talk.clone().map(small));
     let buttons = div().flex().flex_wrap().items_center().gap_2();
     if state.sending {
         return view.child(

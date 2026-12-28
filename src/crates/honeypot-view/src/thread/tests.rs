@@ -412,3 +412,20 @@ fn restarts_in_a_row_are_one_line_red_only_while_it_lasts() {
         [("cut-0".to_owned(), false), ("cut-2".to_owned(), true)]
     );
 }
+
+#[test]
+fn an_agent_proposes_an_answer_only_when_it_does_not_work() {
+    let (mock, task) = big();
+    let mut runs = mock.task_agents(&task).unwrap();
+    let execution = runs[0].execution.clone();
+    let agent = &mut runs[0].agents[0];
+    agent.pulse.suggestion = Some("push it".into());
+    agent.status = AgentRunStatus::Succeeded;
+    let of = AgentRef {
+        execution,
+        agent: agent.id.clone(),
+    };
+    assert_eq!(suggested_reply(&runs, &of).as_deref(), Some("push it"));
+    runs[0].agents[0].status = AgentRunStatus::Running;
+    assert_eq!(suggested_reply(&runs, &of), None);
+}

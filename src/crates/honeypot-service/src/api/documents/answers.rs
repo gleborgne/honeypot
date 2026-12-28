@@ -234,7 +234,7 @@ pub(super) fn leaves(core: &Core, task: &TaskId, sent: &SentAnswer) -> ApiResult
         // A stop may have come after it was taken out.
         let journal = core.task(task)?.folder.run_events(&sent.to.execution);
         let events = honeypot_store::read_from(journal, 1)?;
-        if outcome(&events, &sent.message) == Some(AnswerDelivery::Removed) {
+        if delivery_of(&events, &sent.message) == Some(AnswerDelivery::Removed) {
             return Ok(true);
         }
     }
@@ -329,7 +329,7 @@ pub(super) fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<
                 execution: run.execution.clone(),
                 agent,
             };
-            return Ok(outcome(&events, &message).map(|status| (to, message, status)));
+            return Ok(delivery_of(&events, &message).map(|status| (to, message, status)));
         }
         Ok(None)
     };
@@ -339,7 +339,7 @@ pub(super) fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<
             Some(sent)
                 if sent.status == AnswerDelivery::Waiting || stopped.contains(&sent.message) =>
             {
-                let status = outcome(&read(&sent.to.execution)?, &sent.message);
+                let status = delivery_of(&read(&sent.to.execution)?, &sent.message);
                 match status {
                     // Taken out for another agent, which may have it: it is still to give.
                     Some(AnswerDelivery::Removed) if sent.moving => unnoted(name, asked, sent.at)?,
@@ -386,7 +386,10 @@ fn sent_since(
     })
 }
 
-fn outcome(events: &[EventEnvelope<ExecutionEvent>], id: &str) -> Option<AnswerDelivery> {
+pub(super) fn delivery_of(
+    events: &[EventEnvelope<ExecutionEvent>],
+    id: &str,
+) -> Option<AnswerDelivery> {
     let mut status = None;
     for e in events {
         match &e.event {

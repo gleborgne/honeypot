@@ -193,6 +193,9 @@ pub struct AgentPulse {
     /// Its harness does not number its calls: when they end is not known.
     #[serde(default)]
     pub partial: bool,
+    /// What the human may answer to its last turn, as its harness guesses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
 }
 
 impl AgentPulse {

@@ -1,6 +1,6 @@
 //! The Configuration section (DESIGN.md "Navigation"): a sub-navigation on the left, then one of
 //! the pages: projects (`settings.rs`), agents (`agents.rs`), the model of each role (`roles.rs`), orchestrations
-//! (`orchestrations.rs`), free chats (`chats.rs`), the accounts (`accounts.rs`), this machine (`global_settings.rs`), the
+//! (`orchestrations.rs`), the accounts (`accounts.rs`), this machine (`global_settings.rs`), the
 //! other ones (`machines.rs`), the dictation (`dictation.rs`), the
 //! look of the app (`appearance.rs`) and the concierge (`concierge.rs`). This module only draws the sub-navigation around the page.
 
@@ -12,10 +12,12 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::chat_layout::config_nav_width;
+
+/// Below this window width the sub-navigation is narrower.
+const LARGE_WINDOW: f32 = 1400.;
 
 /// A page of the section: `(element id, label key, icon, route)`.
-const PAGES: [(&str, &str, AppIcon, ConfigPage); 13] = [
+const PAGES: [(&str, &str, AppIcon, ConfigPage); 12] = [
     (
         "config-projects",
         "ui.settings.tab.projects",
@@ -39,12 +41,6 @@ const PAGES: [(&str, &str, AppIcon, ConfigPage); 13] = [
         "ui.nav.orchestrations",
         AppIcon::Workflow,
         ConfigPage::Orchestrations,
-    ),
-    (
-        "config-chats",
-        "ui.nav.chats",
-        AppIcon::Chat,
-        ConfigPage::Chats,
     ),
     (
         "config-accounts",
@@ -102,7 +98,6 @@ enum ConfigPage {
     Agents,
     Roles,
     Orchestrations,
-    Chats,
     Accounts,
     Machine,
     Machines,
@@ -120,7 +115,6 @@ impl ConfigPage {
             Self::Agents => Route::Agents,
             Self::Roles => Route::Roles,
             Self::Orchestrations => Route::Orchestrations,
-            Self::Chats => Route::Chats,
             Self::Accounts => Route::Accounts,
             Self::Machine => Route::GlobalSettings,
             Self::Machines => Route::Machines,
@@ -140,7 +134,11 @@ pub fn render(
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let width = config_nav_width(viewport_width(window));
+    let width = if viewport_width(window) < LARGE_WINDOW {
+        168.
+    } else {
+        208.
+    };
     let mut nav = div()
         .id("config-nav")
         .flex()
@@ -208,10 +206,7 @@ pub fn render(
         nav = nav.child(focusable(item));
     }
     // These pages show what one project sees; the others choose their project themselves.
-    if matches!(
-        shell.route,
-        Route::Agents | Route::Orchestrations | Route::Chats
-    ) {
+    if matches!(shell.route, Route::Agents | Route::Orchestrations) {
         nav = nav.child(div().pt_4().child(shell.project_filter(false, cx)));
     }
     div()

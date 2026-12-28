@@ -66,6 +66,8 @@ pub fn standing(row: &Row, scene: &Scene<'_>) -> Option<String> {
         return Some(tr("ui.glance.head.finished"));
     }
     let ended = match task.status {
+        // The human wrote to an agent since, and it works again.
+        _ if row.group == Group::Moving => None,
         Some(ExecutionStatus::Interrupted) => Some("ui.glance.head.stopped"),
         Some(ExecutionStatus::Failed) => Some("ui.glance.head.failed"),
         _ => None,
@@ -107,7 +109,7 @@ pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
     let ended = matches!(
         row.task.status,
         Some(ExecutionStatus::Interrupted | ExecutionStatus::Failed)
-    );
+    ) && row.group != Group::Moving;
     let state = |title: String, more: Option<String>| {
         let parts: Vec<String> = count.clone().into_iter().chain(more).collect();
         (title, (!parts.is_empty()).then(|| parts.join(", ")), None)

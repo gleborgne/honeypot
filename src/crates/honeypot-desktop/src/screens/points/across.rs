@@ -72,10 +72,7 @@ pub fn render(
             .child(div().flex_1())
             .child(row::meta(of.count.clone()))
             .child(open);
-        let shape = Shape {
-            narrow,
-            beside: None,
-        };
+        let shape = Shape { narrow };
         let rows: Vec<_> = (of.rows.iter())
             .map(|row| {
                 let row = row::render(shell, &sight, row, shape, cx);

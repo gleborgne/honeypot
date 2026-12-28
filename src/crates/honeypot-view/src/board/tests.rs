@@ -164,14 +164,21 @@ fn a_task_whose_agent_works_again_moves_even_when_its_run_is_over() {
     for d in data.inbox.iter_mut().filter(|d| d.task == id) {
         d.agent_at_work = true;
     }
-    use ExecutionStatus::{Failed, Running, Succeeded};
-    for status in [Running, Succeeded, Failed].map(Some) {
+    use ExecutionStatus::{Failed, Interrupted, Running, Succeeded};
+    for status in [Running, Succeeded, Failed, Interrupted].map(Some) {
         for task in data.tasks.iter_mut().filter(|t| t.id == id) {
             (task.status, task.column) = (status, KanbanColumn::of_task(status, true));
         }
         let b = view(&data, None);
         let row = b.find(&id).unwrap();
         assert_eq!((row.group, &row.decision), (Group::Moving, &None));
+        let scene = Scene {
+            tasks: &data.tasks,
+            cards: &data.cards,
+            inbox: &data.inbox,
+            now: Timestamp::now(),
+        };
+        assert!(!task_head(row, &scene).alert, "{status:?}");
     }
 }
 

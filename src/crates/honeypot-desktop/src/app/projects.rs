@@ -181,8 +181,8 @@ impl Shell {
     }
 
     fn project_menu_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        // A page of the Configuration is about one project: there the groups are only titles.
-        let in_config = NavTarget::of(&self.route) == NavTarget::Config;
+        // A page of the Configuration and the chats are about one project: there the groups are only titles.
+        let in_config = NavTarget::of(&self.route).has_own_project();
         let query = self.picker_search.read(cx).value();
         let searching = !query.trim().is_empty();
         let store = &self.store;

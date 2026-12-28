@@ -65,7 +65,7 @@ pub(super) fn checked_questions(
         }
         match current
             .and_then(|d| d.question(id))
-            .filter(|q| !q.needs_answer())
+            .filter(|q| q.is_answered())
         {
             // Published again with its new version: the answer stands.
             Some(answered) if answered.question.text == question.text => {}
@@ -152,6 +152,14 @@ pub struct QuestionView {
     version: u32,
     asked_at: Timestamp,
     answer: Option<AnswerView>,
+    /// The human wrote to its agent since, and is no longer asked. The card still takes an answer.
+    talk: Option<TalkView>,
+}
+
+#[derive(Serialize)]
+struct TalkView {
+    with: ActorView,
+    at: Timestamp,
 }
 
 #[derive(Serialize)]
@@ -186,6 +194,10 @@ impl QuestionView {
             version: asked.version,
             asked_at: asked.asked_at,
             answer: asked.answer.as_ref().map(|a| AnswerView::new(names, a)),
+            talk: asked.talk.as_ref().map(|talk| TalkView {
+                with: names.view(&Actor::Agent(talk.with.clone())),
+                at: talk.at,
+            }),
         }
     }
 }

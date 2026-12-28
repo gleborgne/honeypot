@@ -3,7 +3,7 @@
 use honeypot_client::board::BoardTask;
 use honeypot_client::points::When;
 use honeypot_core::PrivatePoint;
-use honeypot_core::projection::{PointCount, PointRound};
+use honeypot_core::projection::{PointCount, PointRound, PointState};
 
 use super::sample::*;
 use crate::points::*;
@@ -229,4 +229,18 @@ fn the_menu_names_what_it_holds() {
         ]
     );
     assert_eq!(words[1][1], "Drop or delete");
+}
+
+#[test]
+fn the_closed_section_says_first_what_the_human_checks() {
+    let mut some = every_state();
+    let said = both(|| drawer_words(&some).unwrap());
+    assert!(
+        said.iter()
+            .all(|(words, waits)| words.contains('1') && *waits)
+    );
+    some.points.retain(|p| p.state != PointState::ToCheck);
+    assert!(!drawer_words(&some).unwrap().1);
+    some.points.clear();
+    assert_eq!(drawer_words(&some), None);
 }

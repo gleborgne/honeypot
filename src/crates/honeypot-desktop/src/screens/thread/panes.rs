@@ -7,7 +7,7 @@ use super::{
     team_page, terminal, terminal_screen,
 };
 use crate::app::{Shell, primary};
-use crate::screens::{machine_notice, points};
+use crate::screens::machine_notice;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::{Tab, Tabs};
@@ -62,7 +62,6 @@ pub(super) fn change(shell: &mut Shell, change: impl FnOnce(&mut Tabs), cx: &mut
 pub(super) fn tab_id(tab: &Tab) -> SharedString {
     match tab {
         Tab::Home => "page-home".into(),
-        Tab::Points => "page-points".into(),
         Tab::Team => "page-team".into(),
         Tab::Agent(agent) => format!("page-agent-{}-{}", agent.execution, agent.agent).into(),
         Tab::Document(name) => format!("page-document-{name}").into(),
@@ -124,7 +123,6 @@ fn pane_view(
     let band = machine_notice::thread_band(shell, &row.task.id, cx);
     let page = match &tab {
         Tab::Home => home::render(shell, row, width, window, cx),
-        Tab::Points => points::page(shell, &row.task.id, width, window, cx),
         Tab::Team => team_page::tab(shell, width, window, cx),
         Tab::Agent(agent) => agent::render(shell, row, agent, window, cx),
         Tab::Document(name) => document_page::document(shell, row, name, width, window, cx),

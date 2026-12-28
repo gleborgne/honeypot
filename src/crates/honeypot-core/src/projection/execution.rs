@@ -6,6 +6,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::pulse::doer;
+use super::suggestion;
 use super::{
     AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, PointMarks, Projection, TeamSeen,
     Tokens, WorkSeen,
@@ -495,7 +496,7 @@ impl Projection for ExecutionState {
     /// Version 14: what happens to the team. Version 15: the points worked on in another folder,
     /// and the checks without the arguments of their commands. Version 16: the files written since
     /// the last tests of an agent, their whole path, and the agents a call waits for.
-    const STATE_VERSION: u32 = 16;
+    const STATE_VERSION: u32 = 17;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -617,6 +618,7 @@ impl Projection for ExecutionState {
             | ExecutionEvent::AgentSignedOut { .. }
             | ExecutionEvent::AgentOutOfCredit(_)
             | ExecutionEvent::AgentTurnCompleted { .. }
+            | ExecutionEvent::ReplySuggested(_)
             | ExecutionEvent::AgentError { .. } => {
                 // Timeline only: read from the journal, not kept in the state.
             }
@@ -786,6 +788,7 @@ impl Projection for ExecutionState {
             }),
         }
         self.see_work(&envelope.event, seq, ts);
+        suggestion::follow(&mut self.agents, &envelope.event);
         if let Some(track) = doer(&envelope.event).and_then(|id| self.agents.get_mut(id)) {
             track.pulse.apply(&envelope.event, seq, ts);
         }

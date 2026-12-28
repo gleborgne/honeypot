@@ -10,7 +10,7 @@ use std::sync::Arc;
 use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, Position};
 use gpui_kit::*;
 
-use super::{Composer, WriteTo};
+use super::{Composer, WriteTo, suggestion};
 use crate::app::Shell;
 use crate::screens::catalog_kit::harness_label;
 use crate::screens::chats;
@@ -61,7 +61,7 @@ enum Key {
     Close,
 }
 
-/// The text changed: opens the menu on the first `/` or on the values of a command of HoneyPot,
+/// The text changed: opens the menu on a `/` that starts a word or on the values of a command of HoneyPot,
 /// closes it when the name is over.
 pub(super) fn text_changed(shell: &mut Shell, to: &WriteTo, cx: &mut Context<Shell>) {
     let (reader, reach) = (to.reader(shell), to.reach(shell));
@@ -69,9 +69,10 @@ pub(super) fn text_changed(shell: &mut Shell, to: &WriteTo, cx: &mut Context<She
     let Some(composer) = to.composer(shell) else {
         return;
     };
-    let text = composer.input.read(cx).value();
+    let (text, caret) = written(composer, cx);
+    let typed = viewmodel::slash_typed(&text, caret).map(|typed| typed.query);
     let menu = &mut composer.commands;
-    match (viewmodel::slash_query(&text), reader) {
+    match (typed, reader) {
         // Only the `/` opens it: once closed, the rest of the name does not bring it back.
         (Some(""), Some(reader)) => {
             conversation_commands::refresh(&reader, client, cx);
@@ -94,6 +95,12 @@ pub(super) fn text_changed(shell: &mut Shell, to: &WriteTo, cx: &mut Context<She
     cx.notify();
 }
 
+/// The text of the box, and the place of the caret in it, in bytes.
+fn written(composer: &Composer, cx: &App) -> (SharedString, usize) {
+    let input = composer.input.read(cx);
+    (input.value(), input.cursor())
+}
+
 /// Shows the values of the command written in the box.
 fn open_values(
     menu: &mut SlashMenu,
@@ -111,7 +118,7 @@ fn open_values(
 fn shown(composer: &Composer, cx: &App) -> Option<Shown> {
     let state = &composer.commands;
     let reader = state.reader.as_ref()?;
-    let text = composer.input.read(cx).value();
+    let (text, caret) = written(composer, cx);
     if let Some((command, query)) = own_commands::choosing(&text) {
         let (values, note) = value_choices(command, &state.reach, query);
         return Some(Shown {
@@ -119,10 +126,17 @@ fn shown(composer: &Composer, cx: &App) -> Option<Shown> {
             note,
         });
     }
-    let query = viewmodel::slash_query(&text)?;
+    let typed = viewmodel::slash_typed(&text, caret)?;
+    let query = typed.query;
     let known = conversation_commands::known(reader, cx);
     let theirs = known.list.as_deref().map_or(&[][..], Vec::as_slice);
-    let all = own_commands::with_own(theirs, &state.reach);
+    // Beside other words, HoneyPot does nothing itself: the message goes to the agent.
+    let nothing = Reach::default();
+    let reach = match typed.is_alone() {
+        true => &state.reach,
+        false => &nothing,
+    };
+    let all = own_commands::with_own(theirs, reach);
     let found = viewmodel::slash_matches(&all, query);
     let note = match &known.list {
         None if known.failed => Some("ui.commands.failed"),
@@ -181,7 +195,7 @@ fn press(
     let Some(Shown { rows, .. }) = shown(composer, cx) else {
         return false;
     };
-    let text = composer.input.read(cx).value();
+    let (text, caret) = written(composer, cx);
     let menu = &mut composer.commands;
     match key {
         Key::Close => menu.close(),
@@ -197,7 +211,7 @@ fn press(
             // The whole name of a command of the harness is already there: Enter sends it.
             if let Row::Command(command) = &row
                 && OwnCommand::of(&command.name).is_none()
-                && viewmodel::slash_query(&text) == Some(&command.name)
+                && viewmodel::slash_typed(&text, caret).is_some_and(|t| t.query == command.name)
             {
                 menu.close();
                 return false;
@@ -217,7 +231,11 @@ fn take(shell: &mut Shell, to: &WriteTo, row: Row, window: &mut Window, cx: &mut
             None => {
                 if let Some(composer) = to.composer(shell) {
                     composer.commands.close();
-                    write(composer, viewmodel::slash_text(&command), window, cx);
+                    let (text, caret) = written(composer, cx);
+                    if let Some(typed) = viewmodel::slash_typed(&text, caret) {
+                        let (text, caret) = typed.with(&command);
+                        write_at(composer, text, caret, window, cx);
+                    }
                 }
             }
         },
@@ -290,11 +308,30 @@ fn start(
 }
 
 /// Puts `text` in the message box, the caret after it.
-fn write(composer: &mut Composer, text: String, window: &mut Window, cx: &mut Context<Shell>) {
-    let end = Position::new(0, text.chars().count() as u32);
+pub(super) fn write(
+    composer: &mut Composer,
+    text: String,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let end = text.len();
+    write_at(composer, text, end, window, cx);
+}
+
+/// `caret`: in bytes.
+fn write_at(
+    composer: &mut Composer,
+    text: String,
+    caret: usize,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let line = text[..caret].matches('\n').count();
+    let start = text[..caret].rfind('\n').map_or(0, |at| at + 1);
+    let column = text[start..caret].chars().count();
     composer.input.update(cx, |input, cx| {
         input.set_value(text, window, cx);
-        input.set_cursor_position(end, window, cx);
+        input.set_cursor_position(Position::new(line as u32, column as u32), window, cx);
     });
 }
 
@@ -321,7 +358,9 @@ pub(super) fn around(
             }
         }))
         .capture_action(cx.listener(move |shell, _: &IndentInline, window, cx| {
-            if press(shell, &tab, Key::Choose, window, cx) {
+            if press(shell, &tab, Key::Choose, window, cx)
+                || suggestion::take(shell, &tab, window, cx)
+            {
                 cx.stop_propagation();
             }
         }))
@@ -336,6 +375,7 @@ pub(super) fn around(
             }
         }))
         .child(field)
+        .children(suggestion::ghost(composer, to, cx))
         .children(menu(composer, to, cx))
 }
 

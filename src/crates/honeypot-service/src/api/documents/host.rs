@@ -16,7 +16,7 @@ use std::sync::{Arc, Weak};
 
 use super::{
     adopt_edits, check_content, check_rewrite, check_status, checked_questions, clean, document,
-    is_same, item, may_decide, name_of, normalized, refused, store_version, text_of,
+    is_same, item, known_to_ask, may_decide, name_of, normalized, refused, store_version, text_of,
 };
 
 struct Host {
@@ -364,7 +364,10 @@ pub(super) fn publish_for_agent(
     let current = state.documents.get(&new.name);
     new.items = normalized(new.items, current);
     new.questions = match new.questions {
-        Some(asked) => Some(checked_questions(asked, current)?),
+        Some(asked) => {
+            let asked = known_to_ask(&runtime.folder, asked, current)?;
+            Some(checked_questions(asked, current)?)
+        }
         None => None,
     };
     let version = match current {

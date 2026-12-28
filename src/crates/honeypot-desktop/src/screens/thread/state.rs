@@ -29,7 +29,7 @@ use honeypot_client::{AgentTranscript, TaskPlace};
 use honeypot_ui::i18n::tr;
 use honeypot_view::own_commands::{Reach, harness_alone};
 use honeypot_view::tabs::{MAX_PANES, Tab, Tabs};
-use honeypot_view::thread::{AgentState, ItemFilter, Place, find_agent};
+use honeypot_view::thread::{AgentState, ItemFilter, Place, find_agent, suggested_reply};
 
 /// One tab: what it read, and how the human left it.
 #[derive(Default)]
@@ -229,9 +229,8 @@ impl ThreadState {
             work.git.say_hint(window, cx);
             work.team.forget_example(cx);
             for (tab, page) in &mut work.pages {
-                if let Some(message) = &page.message {
-                    let hint = tr(write_hint(tab));
-                    (message.input).update(cx, |field, cx| field.set_placeholder(hint, window, cx));
+                if let Some(message) = &mut page.message {
+                    message.say_hint(tr(write_hint(tab)), window, cx);
                 }
                 if let Some(search) = &page.reading.search {
                     home_state::say_hint(&search.input, "ui.talk.search", window, cx);
@@ -363,6 +362,18 @@ pub(super) fn message_box(
     let scroll = (*tab == Tab::Home).then(|| shell.thread.page(tab).scroll.clone());
     conversation::settle(shell, &to, scroll.as_ref(), window, cx);
     Some(to)
+}
+
+/// What the human may answer in a tab: to its agent, or to the one that reads what is written to
+/// the task.
+pub fn suggestion(shell: &Shell, task: &TaskId, tab: &Tab) -> Option<String> {
+    let st = &shell.thread;
+    let agent = match tab {
+        Tab::Agent(agent) => agent,
+        _ => st.thread.recipient.as_ref()?,
+    };
+    let open = st.task.as_ref() == Some(task);
+    open.then(|| suggested_reply(&st.runs, agent)).flatten()
 }
 
 /// What the commands of HoneyPot can do in the conversation of a tab: nothing when it is not the

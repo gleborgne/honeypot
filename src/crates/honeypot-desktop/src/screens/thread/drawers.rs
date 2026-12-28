@@ -9,12 +9,14 @@ use crate::prefs;
 use crate::screens::board::mono_label;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::machine_notice;
+use crate::screens::points::note_at;
 use crate::screens::{prepare, task_filter};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Row, agent_words, is_held_by_you};
 use honeypot_view::branches;
+use honeypot_view::points;
 use honeypot_view::row_actions::{LaunchBlocker, launch_blocker};
 use honeypot_view::thread::{self as model, AgentGroup, AgentState};
 
@@ -30,10 +32,11 @@ pub(super) enum Drawer {
     Agents,
     Git,
     Files,
+    Points,
 }
 
 impl Drawer {
-    pub(super) const ALL: [Self; 3] = [Self::Agents, Self::Git, Self::Files];
+    pub(super) const ALL: [Self; 4] = [Self::Agents, Self::Git, Self::Files, Self::Points];
 
     pub(super) fn is_open(self) -> bool {
         Self::ALL
@@ -53,6 +56,7 @@ impl Drawer {
             Self::Agents => tr("ui.thread.agents.title"),
             Self::Git => tr("ui.thread.git.title"),
             Self::Files => tr("ui.thread.files.title"),
+            Self::Points => tr("ui.points.tab"),
         }
     }
 
@@ -61,6 +65,7 @@ impl Drawer {
             Self::Agents => AppIcon::Agent,
             Self::Git => AppIcon::Branch,
             Self::Files => AppIcon::Folder,
+            Self::Points => AppIcon::Points,
         }
     }
 }
@@ -118,6 +123,14 @@ fn git_note(shell: &Shell) -> Option<Note> {
     })
 }
 
+fn points_note(row: &Row) -> Option<Note> {
+    let (text, alert) = points::drawer_words(&row.task)?;
+    Some(Note {
+        text: text.into(),
+        alert,
+    })
+}
+
 /// The name of the task; the pencil changes it in place.
 fn title(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     let line = div().flex().items_start().gap_1().min_w_0();
@@ -150,7 +163,14 @@ fn title(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     )
 }
 
-pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shell>) -> Div {
+/// `points`: what the section of the points shows, when it is open.
+pub(super) fn column(
+    shell: &Shell,
+    row: &Row,
+    width: f32,
+    mut points: Option<AnyElement>,
+    cx: &mut Context<Shell>,
+) -> Div {
     let head = div()
         .flex()
         .flex_none()
@@ -207,7 +227,7 @@ pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shel
         let (note, body, tools) = match drawer {
             Drawer::Agents => (
                 agents_note(&groups, held),
-                open.then(|| agent_list::agents(shell, &groups, held, cx)),
+                open.then(|| agent_list::agents(shell, &groups, held, cx).into_any_element()),
                 open.then(|| {
                     div()
                         .flex()
@@ -218,10 +238,20 @@ pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shel
             ),
             Drawer::Git => (
                 git_note(shell).filter(|_| !open),
-                open.then(|| git_drawer::git(shell, cx)),
+                open.then(|| git_drawer::git(shell, cx).into_any_element()),
                 None,
             ),
-            Drawer::Files => (None, open.then(|| files_drawer::files(shell, cx)), None),
+            Drawer::Files => (
+                None,
+                open.then(|| files_drawer::files(shell, cx).into_any_element()),
+                None,
+            ),
+            Drawer::Points => (
+                points_note(row),
+                points.take(),
+                (open && row.task.closed_at.is_none())
+                    .then(|| div().flex_none().child(add_point(row, cx))),
+            ),
         };
         let section = div()
             .flex()
@@ -305,6 +335,21 @@ fn heading(
     }))
 }
 
+/// "+": notes a point on the task.
+fn add_point(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let task = row.task.id.clone();
+    square_button(
+        "points-add",
+        AppIcon::Plus,
+        vec![tr("ui.points.add")],
+        SquareKind::Ghost,
+    )
+    .size(px(36.))
+    .on_click(cx.listener(move |this, _, window, cx| {
+        note_at(this, Some(task.clone()), None, window, cx);
+    }))
+}
+
 /// "+": launches an agent in the task. When it is off, its tooltip says why.
 fn add_button(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     let blocker = launch_blocker(&row.task);
@@ -375,6 +420,7 @@ pub(super) fn strip(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
             Drawer::Agents => agents_note(&groups, is_held_by_you(row)),
             Drawer::Git => git_note(shell),
             Drawer::Files => None,
+            Drawer::Points => points_note(row),
         };
         let alert = note.as_ref().is_some_and(|note| note.alert);
         let mut lines = vec![drawer.title()];

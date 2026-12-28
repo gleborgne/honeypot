@@ -122,6 +122,10 @@ pub struct SessionSpec {
     /// a tool without asking.
     #[serde(default)]
     pub read_only: bool,
+    /// The human answers this agent: a harness that can guess the answer proposes it (see
+    /// [`HarnessSession::reply_suggestion`]). It costs a few tokens at each turn.
+    #[serde(default)]
+    pub suggests: bool,
 }
 
 /// A skill to install: a folder holding a `SKILL.md`, copied whole.
@@ -185,6 +189,7 @@ impl Default for SessionSpec {
             mcp_servers: Vec::new(),
             tools: ToolSelection::default(),
             read_only: false,
+            suggests: false,
         }
     }
 }
@@ -507,6 +512,13 @@ pub trait HarnessSession: Send {
     /// Next event. `None` = the session is waiting for input (message or permission)
     /// or has ended.
     async fn next_event(&mut self) -> Option<HarnessEvent>;
+
+    /// After the end of a turn: what the human may want to answer, as the harness guesses it.
+    /// It may never come: the caller chooses how long it waits, and may give up at any time.
+    /// `None`: there will be none for this turn.
+    async fn reply_suggestion(&mut self) -> Option<String> {
+        None
+    }
 
     async fn answer_permission(
         &mut self,
