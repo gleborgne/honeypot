@@ -587,6 +587,7 @@ label:focus-within {
   overflow: hidden;
 }
 .diff-file h2 {
+  font-family: inherit;
   font-size: inherit;
 }
 .diff-file button {

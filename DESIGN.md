@@ -848,6 +848,8 @@ The values are those of the light theme; `palette.rs` has the dark ones beside t
 The values of HoneyPot's own themes; an imported one may change them.
 
 - **Sans:** IBM Plex Sans 400/500/600/700. Body 14px, line-height 1.5.
+- **Phone page:** Funnel Display 600/700 for titles and the figures of progress, Funnel Sans for the
+  rest. Its files are in `src/mobile-web/src/styles/fonts/`. The desktop app follows with its new design.
 - **Mono:** IBM Plex Mono 400/500. Code-like names (13px), log (12.5px), quotas (12px).
 - Sizes: page title 26px/600 (letter-spacing −0.02em); section title 18/16/15px/600;
   body 14px; secondary 13px; meta 12px; group heading 12px/600 uppercase, letter-spacing 0.06em.

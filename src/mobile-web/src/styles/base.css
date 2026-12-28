@@ -1,28 +1,17 @@
 /* Type, page and accessibility. Colours are the --hp-* variables of /theme.css, served by the PC. */
 
+/* One variable file for each family: every weight, about 24 KB. */
 @font-face {
-  font-family: 'IBM Plex Sans';
-  font-weight: 400;
+  font-family: 'Funnel Sans';
+  font-weight: 300 800;
   font-display: swap;
-  src: url('../../../crates/honeypot-ui/assets/fonts/IBMPlexSans-Regular.ttf');
+  src: url('./fonts/FunnelSans.woff2') format('woff2');
 }
 @font-face {
-  font-family: 'IBM Plex Sans';
-  font-weight: 500;
+  font-family: 'Funnel Display';
+  font-weight: 300 800;
   font-display: swap;
-  src: url('../../../crates/honeypot-ui/assets/fonts/IBMPlexSans-Medium.ttf');
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  font-weight: 600;
-  font-display: swap;
-  src: url('../../../crates/honeypot-ui/assets/fonts/IBMPlexSans-SemiBold.ttf');
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  font-weight: 700;
-  font-display: swap;
-  src: url('../../../crates/honeypot-ui/assets/fonts/IBMPlexSans-Bold.ttf');
+  src: url('./fonts/FunnelDisplay.woff2') format('woff2');
 }
 @font-face {
   font-family: 'IBM Plex Mono';
@@ -52,7 +41,7 @@ body {
   margin: 0;
   background: var(--hp-bg);
   color: var(--hp-text);
-  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-family: 'Funnel Sans', system-ui, sans-serif;
   font-size: 0.9375rem;
   line-height: 1.45;
   overflow-wrap: break-word;
@@ -76,6 +65,17 @@ pre {
 ul,
 ol {
   list-style: none;
+}
+
+/* Titles, and the figures that say how far a task is. */
+h1,
+h2,
+.gl-title,
+.hot-title,
+.row-count,
+.sheet-title,
+.th-words strong {
+  font-family: 'Funnel Display', 'Funnel Sans', system-ui, sans-serif;
 }
 
 fieldset {

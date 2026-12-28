@@ -30,6 +30,7 @@
 }
 .tm-name {
   min-width: 0;
+  font-family: inherit;
   font-size: inherit;
   font-weight: 500;
   overflow-wrap: anywhere;
