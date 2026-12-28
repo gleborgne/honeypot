@@ -29,6 +29,7 @@ pub struct RequestList {
     pub title: String,
     /// "1 of 4 looked at", "3 reviewed, 1 to resume".
     pub count: String,
+    pub reading: Option<Reading>,
     /// In the order of the service: those that came back first.
     pub rows: Vec<RequestRow>,
     pub folded: Option<Folded>,
@@ -125,20 +126,54 @@ fn requests(review: &Review<'_>) -> Option<RequestList> {
         open: review.writing.unfolded,
         rows: rows(&unchanged),
     });
+    let tally = review.tally();
     Some(RequestList {
         title: tr("ui.guided.requests"),
-        count: count(review),
+        count: count_with(&tally, false),
+        reading: reading(&tally),
         rows: rows(&live),
         folded,
     })
 }
 
-fn count(review: &Review<'_>) -> String {
-    let tally = review.tally();
+/// Only requests the human can judge this round belong in the meter.
+/// Unchanged points and those waiting for an agent stay in the list count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reading {
+    pub looked: usize,
+    pub total: usize,
+    pub label: String,
+    pub detail: String,
+}
+
+fn reading(tally: &super::Tally) -> Option<Reading> {
+    let looked = tally.good + tally.redo;
+    let total = looked + tally.to_check;
+    if total == 0 {
+        return None;
+    }
+    Some(Reading {
+        looked,
+        total,
+        label: looked_label(looked, total),
+        detail: count_with(tally, true),
+    })
+}
+
+fn looked_label(looked: usize, total: usize) -> String {
+    trf(
+        "ui.guided.count.looked",
+        &[("n", looked.to_string()), ("total", total.to_string())],
+    )
+}
+
+fn count_with(tally: &super::Tally, beside_meter: bool) -> String {
     let looked = tally.good + tally.redo;
     let some = |key: &str, n: usize| (n > 0).then(|| trn(key, n));
     let first = match (looked, tally.to_check) {
-        (0, n) if n > 0 && tally.unchanged > 0 => vec![trn("ui.guided.count.to_check", n)],
+        (done, n) if n > 0 && (beside_meter || done == 0 && tally.unchanged > 0) => {
+            vec![trn("ui.guided.count.to_check", n)]
+        }
         (_, 0) => [
             some("ui.guided.count.good", tally.good),
             some("ui.guided.count.redo", tally.redo),
@@ -146,13 +181,7 @@ fn count(review: &Review<'_>) -> String {
         .into_iter()
         .flatten()
         .collect(),
-        (_, left) => {
-            let total = ("total", (looked + left).to_string());
-            vec![trf(
-                "ui.guided.count.looked",
-                &[("n", looked.to_string()), total],
-            )]
-        }
+        (_, left) => vec![looked_label(looked, looked + left)],
     };
     let rest = [
         some("ui.guided.count.to_resume", tally.to_resume),

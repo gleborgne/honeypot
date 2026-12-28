@@ -9,7 +9,7 @@ use super::super::previous::previous_list;
 use super::super::remark_place::marked;
 use super::super::verdict_and_files::verdict_banner;
 use super::super::worktrees;
-use super::screen::{Shown, back, small_words, title_text};
+use super::screen::{Shown, small_words};
 use super::{change, request, select, show_whole};
 use crate::app::Shell;
 use crate::screens::{agent_review, thread};
@@ -22,7 +22,7 @@ use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{BatchFact, Opens};
 
 /// The bar at the left of what is selected.
-const BAR: f32 = 3.;
+const BAR: f32 = 5.;
 
 pub(super) fn render(
     shell: &Shell,
@@ -31,30 +31,17 @@ pub(super) fn render(
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let column = &shown.column;
-    let title = shell.review.guided.open.as_ref();
-    let title = title.and_then(|open| shell.store.board_task(&open.task));
-    let title = title.map(|task| task.title.clone()).unwrap_or_default();
-    let head = div()
-        .flex()
-        .flex_none()
-        .items_start()
-        .gap_3()
-        .child(back(shell, cx))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(title_text(&title))
-                .child(small_words(column.subtitle.clone())),
-        );
     let old = shell.review.review.as_deref();
     let split = shell.review.changes.is_split(window);
-    let mut all: Vec<AnyElement> = vec![head.into_any_element()];
+    let mut all: Vec<AnyElement> = Vec::new();
     all.extend((column.batch.as_ref()).map(|block| batch(shell, block, cx).into_any_element()));
     all.extend((column.requests.as_ref()).map(|list| {
-        section(&list.title, &list.count)
-            .child(request::list(shell, shown, list, cx))
-            .into_any_element()
+        section(
+            &list.title,
+            list.reading.as_ref().map_or(&list.count, |r| &r.detail),
+        )
+        .child(request::list(shell, shown, list, cx))
+        .into_any_element()
     }));
     all.extend((column.rest.as_ref()).map(|list| {
         section(&list.title, &list.count)
@@ -99,17 +86,10 @@ fn section(title: &str, count: &str) -> Div {
         div()
             .flex()
             .flex_wrap()
+            .items_center()
             .gap_x_2()
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title.to_owned()),
-            )
-            .children((!count.is_empty()).then(|| {
-                div()
-                    .text_color(c(theme::TEXT_SUBTLE))
-                    .child(count.to_owned())
-            })),
+            .child(super::super::heading(title.to_owned()))
+            .children((!count.is_empty()).then(|| small_words(count.to_owned()))),
     )
 }
 
@@ -144,7 +124,7 @@ pub(super) fn line(id: SharedString, edge: Edge, on: bool) -> Stateful<Div> {
     if !on {
         return line;
     }
-    line.bg(c(theme::SURFACE_SOFT)).child(
+    line.bg(c(theme::YOUR_TURN_BG)).child(
         // Straight: it stops where a round corner of the card begins.
         div()
             .absolute()
@@ -152,7 +132,7 @@ pub(super) fn line(id: SharedString, edge: Edge, on: bool) -> Stateful<Div> {
             .w(px(BAR))
             .top(if edge.first { inside } else { px(0.) })
             .bottom(if edge.last { inside } else { px(0.) })
-            .bg(c(theme::TEXT)),
+            .bg(c(theme::HONEY)),
     )
 }
 
@@ -182,7 +162,7 @@ fn batch(shell: &Shell, batch: &BatchBlock, cx: &mut Context<Shell>) -> Div {
         .items_center()
         .gap_2()
         .font_weight(FontWeight::SEMIBOLD)
-        .child(name.to_owned())
+        .child(super::super::heading(name.to_owned()).text_size(theme::text_heading()))
         .child(
             div()
                 .flex_1()
@@ -299,6 +279,7 @@ fn fact(shell: &Shell, n: usize, fact: &BatchFact, cx: &mut Context<Shell>) -> A
     };
     let color = match fact.passed {
         Some(false) => theme::DANGER,
+        Some(true) => theme::SUCCESS,
         _ => theme::TEXT,
     };
     let shown = sign(icon, color, fact.text.clone());
@@ -372,7 +353,7 @@ fn part(row: &RestRow, edge: Edge, on: bool, cx: &mut Context<Shell>) -> Statefu
         .role(Role::Button)
         .aria_label(format!("{}, {}", row.label, row.count))
         .aria_selected(row.selected)
-        .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
+        .when(!on, |line| line.hover(|s| s.bg(c(theme::SURFACE_SOFT))))
         .child(icon_colored(row.icon, ICON, theme::TEXT))
         .child(div().flex_1().min_w_0().child(row.label.clone()))
         .children(row.by_hand.clone().map(small_words))

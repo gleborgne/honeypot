@@ -46,6 +46,8 @@ fn head(title: &str, back: impl Into<SharedString>, cx: &mut Context<Shell>) -> 
             div()
                 .flex_1()
                 .min_w_0()
+                .font_family(theme::display())
+                .text_size(theme::text_heading())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title.to_owned()),
         )

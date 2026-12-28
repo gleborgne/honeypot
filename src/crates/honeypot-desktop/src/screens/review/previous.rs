@@ -84,7 +84,7 @@ pub(super) fn previous_list(
     }
     let now = jiff::Timestamp::now();
     let when = viewmodel::format_age_seconds(viewmodel::seconds_since(last.at, now));
-    let mut section = div().flex().flex_col().gap_2().child(section_label(trf(
+    let mut section = div().flex().flex_col().gap_2().child(super::heading(trf(
         "ui.review.previous.title",
         &[("when", when)],
     )));

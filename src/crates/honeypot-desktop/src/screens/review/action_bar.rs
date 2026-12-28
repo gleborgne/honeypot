@@ -165,7 +165,7 @@ pub(super) fn action_bar(
     bar = bar.children(points::leaving(shell, &review.task));
     if shell.review.asking_changes {
         return bar
-            .child(section_label(tr("ui.review.message")))
+            .child(super::heading(tr("ui.review.message")))
             .child(dictation::beside(
                 &shell.review.comment,
                 Textarea::new(&shell.review.comment),

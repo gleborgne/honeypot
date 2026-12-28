@@ -231,3 +231,24 @@ fn what_cannot_be_listed_is_said() {
     assert!(fr.starts_with("Le code du début n'est plus là"), "{fr}");
     assert!(en.starts_with("The code of the start"), "{en}");
 }
+
+#[test]
+fn reading_counts_judgements_independently_of_the_selected_row() {
+    let mut shown = Shown::new(MockGuide::First);
+    shown.writing.selected = None;
+    let [fr, en] = shown.both(|review| column(review).requests.unwrap().reading.unwrap());
+    assert_eq!((fr.looked, fr.total), (1, 4));
+    assert_eq!(fr.label, "1 vue sur 4");
+    assert_eq!(fr.detail, "3 à vérifier");
+    assert_eq!(en.label, "1 of 4 looked at");
+    for id in [12, 14, 16] {
+        shown.good(id);
+    }
+    let full = column(&shown.review()).requests.unwrap().reading.unwrap();
+    assert_eq!((full.looked, full.total), (4, 4));
+    assert!(
+        column(&Shown::new(MockGuide::WithoutPoints).review())
+            .requests
+            .is_none()
+    );
+}

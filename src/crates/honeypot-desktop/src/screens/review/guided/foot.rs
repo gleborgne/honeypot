@@ -51,7 +51,18 @@ pub(super) fn render(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) -> D
         return frame.child(asks);
     }
 
-    let foot = &shown.foot;
+    // A judgement or the note being edited takes precedence over the batch.
+    let mut foot = shown.foot.clone();
+    if shown.request.as_ref().is_some_and(|request| {
+        request.form.is_some()
+            || request
+                .main
+                .iter()
+                .any(|gesture| gesture.look == BtnKind::Primary)
+    }) {
+        foot.corrections.look = BtnKind::Secondary;
+        foot.approve.look = BtnKind::Secondary;
+    }
     let dark = foot.corrections.look == BtnKind::Primary;
     let redo = dark.then(|| state_icon(RequestState::Redo));
     let corrections = answer(
