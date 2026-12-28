@@ -108,7 +108,11 @@ pub fn alert_lines(
             "ui.stall.reported",
             &[("age", viewmodel::format_age(alert.minutes_ago))],
         );
-        let mut words = vec![format!("{sentence} {age}")];
+        let mut words = vec![if sentence.ends_with('.') {
+            format!("{sentence} {age}")
+        } else {
+            format!("{sentence} · {age}")
+        }];
         words.extend(agent_of(alert));
         if !alert.step.as_str().is_empty() {
             words.push(alert.step.to_string());
