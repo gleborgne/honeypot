@@ -15,6 +15,8 @@ pub enum OpenChoice {
     NewTask,
     /// The task is approved and the points are dropped.
     Accept,
+    /// The task is approved and the points are judged good. Journaled as point judgements.
+    MarkDone,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

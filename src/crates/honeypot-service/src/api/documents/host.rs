@@ -1,10 +1,10 @@
 //! The [`DocumentHost`] given to the engine: what agents do with documents.
 
-use crate::api::points::{marks as point_marks, note_received};
+use crate::api::points::{marks as point_marks, note_received, settle, state_of};
 use crate::api::runs::api_to_tool;
 use crate::core::{Core, TaskRuntime, lock};
 use crate::error::{ApiError, ApiResult};
-use honeypot_core::projection::{TASK_POINTS, TaskPoint, TaskRecord, TaskState};
+use honeypot_core::projection::{PointState, TASK_POINTS, TaskPoint, TaskRecord, TaskState};
 use honeypot_core::{Actor, AgentRef, DocumentRecord, ItemRecord, ItemStatus, TaskEvent, TaskId};
 use honeypot_engine::documents::{StoredDocument, excerpt};
 use honeypot_engine::tools::ToolError;
@@ -99,10 +99,10 @@ pub(crate) fn part(
 ) -> ApiResult<serde_json::Value> {
     with_documents(core, task, |runtime, state| {
         let view = match name {
-            None => serde_json::to_value(briefs(state, &all_points(state))),
+            None => serde_json::to_value(briefs(state, &all_points(state), &[])),
             Some(name) => {
                 let name = name_of(name)?;
-                let document = current(runtime, state, &name, &all_points(state))?;
+                let document = current(runtime, state, &name, &all_points(state), &[])?;
                 let item = item.map(|id| document.record.item_id(id));
                 let found = excerpt(name, &document, section, item)
                     .map_err(|e| ApiError::invalid("invalid_document", e.message))?;
@@ -148,15 +148,63 @@ fn points_of<'a>(state: &'a TaskState, by: &DocumentCaller) -> Vec<&'a TaskPoint
     record.map_or_else(Vec::new, |r| r.entrusted_to(&by.agent.execution))
 }
 
+fn unsent<'a>(core: &Core, state: &'a TaskState) -> Vec<&'a TaskPoint> {
+    all_points(state)
+        .into_iter()
+        .filter(|point| state_of(core, point) == PointState::Available)
+        .collect()
+}
+
+fn unsent_summary(count: usize) -> String {
+    format!("{count} point(s) have not been sent by the user.")
+}
+
+fn with_unsent(
+    document: Option<(DocumentRecord, String)>,
+    drafts: &[&TaskPoint],
+) -> Option<(DocumentRecord, String)> {
+    if drafts.is_empty() {
+        return document;
+    }
+    let (mut record, mut text) = match document {
+        Some(document) => document,
+        None => {
+            let (mut record, _) = TaskRecord::points_document(drafts.first().copied())?;
+            record.items.clear();
+            (record, String::new())
+        }
+    };
+    record.summary = unsent_summary(drafts.len());
+    text.insert_str(
+        0,
+        &format!(
+            "{} Do not work on them unless the user explicitly asks you in \
+         the conversation to take them. When asked, use `update_items` with `doing` and a note \
+         citing the user's request to take each requested point, then read the document again.\n\n",
+            record.summary
+        ),
+    );
+    text.push_str("\n\n# Points not sent\n");
+    for point in drafts {
+        text.push_str(&format!(
+            "\n- `{TASK_POINTS}#{}` (point {}, not sent): {}",
+            point.id, point.number, point.item.title
+        ));
+    }
+    Some((record, text))
+}
+
 /// A document as it is now, with its text. The points of the human read like one.
 fn current(
     runtime: &TaskRuntime,
     state: &TaskState,
     name: &str,
     points: &[&TaskPoint],
+    drafts: &[&TaskPoint],
 ) -> ApiResult<StoredDocument> {
     if name == TASK_POINTS
-        && let Some((record, text)) = TaskRecord::points_document(points.iter().copied())
+        && let Some((record, text)) =
+            with_unsent(TaskRecord::points_document(points.iter().copied()), drafts)
     {
         // What the human wrote may hold any heading: a point is found by its number.
         let texts = points.iter().map(|p| (p.item.id.clone(), p.for_agent()));
@@ -174,7 +222,7 @@ fn current(
     })
 }
 
-fn briefs(state: &TaskState, points: &[&TaskPoint]) -> Vec<DocumentBrief> {
+fn briefs(state: &TaskState, points: &[&TaskPoint], drafts: &[&TaskPoint]) -> Vec<DocumentBrief> {
     let brief = |name: &str, d: &DocumentRecord| DocumentBrief {
         name: name.to_owned(),
         kind: d.kind,
@@ -183,7 +231,7 @@ fn briefs(state: &TaskState, points: &[&TaskPoint]) -> Vec<DocumentBrief> {
         version: d.version,
         items: d.counts(),
     };
-    let points = TaskRecord::points_document(points.iter().copied());
+    let points = with_unsent(TaskRecord::points_document(points.iter().copied()), drafts);
     let points = points.map(|(d, _)| brief(TASK_POINTS, &d));
     let documents = state.documents.iter().map(|(name, d)| brief(name, d));
     points.into_iter().chain(documents).collect()
@@ -191,15 +239,21 @@ fn briefs(state: &TaskState, points: &[&TaskPoint]) -> Vec<DocumentBrief> {
 
 impl DocumentHost for Host {
     fn list(&self, by: &DocumentCaller) -> Vec<DocumentBrief> {
-        self.with(&by.task, |_, _, state| {
-            Ok(briefs(state, &points_of(state, by)))
+        self.with(&by.task, |core, _, state| {
+            Ok(briefs(state, &points_of(state, by), &unsent(core, state)))
         })
         .unwrap_or_default()
     }
 
     fn read(&self, by: &DocumentCaller, name: &str) -> Result<StoredDocument, ToolError> {
-        self.with(&by.task, |_, runtime, state| {
-            current(runtime, state, &name_of(name)?, &points_of(state, by))
+        self.with(&by.task, |core, runtime, state| {
+            current(
+                runtime,
+                state,
+                &name_of(name)?,
+                &points_of(state, by),
+                &unsent(core, state),
+            )
         })
     }
 
@@ -216,9 +270,14 @@ impl DocumentHost for Host {
         status: ItemStatus,
         note: Option<String>,
     ) -> Result<(), ToolError> {
-        self.with(&by.task, |core, _, state| {
-            let found = item(state, key, &points_of(state, by))?;
+        self.with(&by.task, |core, runtime, state| {
             let note = clean(note);
+            let points = points_of(state, by);
+            let found = item(state, key, &points);
+            if found.is_err() && key.document == TASK_POINTS && status == ItemStatus::Doing {
+                return take_unsent(core, runtime, by, key, note);
+            }
+            let found = found?;
             let agent = check_status(core, by, key, found, status, note.as_deref())?;
             let event = TaskEvent::ItemUpdated {
                 document: key.document.clone(),
@@ -300,6 +359,47 @@ impl DocumentHost for Host {
         })
         .unwrap_or_default()
     }
+}
+
+fn take_unsent(
+    core: &Core,
+    runtime: &TaskRuntime,
+    by: &DocumentCaller,
+    key: &ItemKey,
+    note: Option<String>,
+) -> ApiResult<()> {
+    let note = note.ok_or_else(|| {
+        refused("cite the user's explicit request to take this unsent point in `note`")
+    })?;
+    // The documents are already locked. Avoid waiting on a command that might need them.
+    let _gate = runtime
+        .gate
+        .try_lock()
+        .map_err(|_| crate::api::points::stale())?;
+    settle(core, &by.task)?;
+    let state = runtime.state();
+    let point = state
+        .record
+        .as_ref()
+        .filter(|record| !record.is_closed())
+        .and_then(|record| record.points.iter().find(|p| p.item.is(&key.item)))
+        .filter(|p| state_of(core, p) == PointState::Available)
+        .ok_or_else(|| refused(format!("`{key}` is no longer available to take")))?;
+    let status = ItemStatus::Doing;
+    let agent = check_status(core, by, key, &point.item, status, Some(&note))?;
+    core.append_task(
+        &by.task,
+        TaskEvent::ItemUpdated {
+            document: key.document.clone(),
+            item: point.item.id.clone(),
+            status,
+            by: Actor::Agent(by.agent.clone()),
+            note: Some(note),
+            agent,
+        },
+    )?;
+    point_marks::moved(core, &by.task, &point.item.id, status);
+    Ok(())
 }
 
 fn check_assign<'a>(

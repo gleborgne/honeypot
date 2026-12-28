@@ -1,4 +1,4 @@
-//! What the answer to a review does of the points: three choices for those still open, the ones
+//! What the answer to a review does of the points: choices for those still open, the ones
 //! nobody looked at accepted by an approval, and corrections that leave together or not at all.
 
 use crate::document_answers::heard;
@@ -69,6 +69,26 @@ async fn open_points_need_a_choice_and_the_work_can_be_approved_without_them() {
         saw["open"],
         json!({ "choice": "accept", "points": [escape] })
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn approval_can_mark_open_points_good_including_an_unsent_point() {
+    let r = one_refused().await;
+    add(&r.s.service, &r.s.task, "Try it on the phone", None).await;
+    let unsent = id(points(&r.s.service, &r.s.task).await.last().unwrap());
+    let guide = r.guide().await;
+    let open = guide["open_points"].as_array().unwrap();
+    assert_eq!(open.len(), 2);
+    assert!(open.contains(&json!(r.ids[1])) && open.contains(&json!(unsent)));
+
+    let (status, decided) = approve(&r, Some("mark_done")).await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    assert_eq!(decided, json!({ "accepted": 1, "open": "mark_done" }));
+    for id in [r.ids[0], r.ids[1], unsent] {
+        let accepted = point(&r.s, id).await;
+        assert_eq!(accepted["state"], "good", "{accepted}");
+        assert_eq!(accepted["item"]["status"], "verified", "{accepted}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

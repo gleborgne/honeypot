@@ -369,12 +369,15 @@ pub struct PointUndoView {
     pub call: PointUndoCall,
 }
 
-/// What to say once a gesture is done.
+/// What to say once a gesture is done. Selects a new shared point if an agent can take it.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct PointDoneView {
     pub text: String,
     pub undo: Option<PointUndoView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub select: Option<u64>,
 }
 
 /// A passage of a document the point is about.

@@ -19,7 +19,7 @@ use honeypot_ui::layers::{self, Shade};
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch;
-use honeypot_view::points::{self as model, For, NoteForm, PointDraft};
+use honeypot_view::points::{self as model, For, NoteForm, PointDraft, Undoing};
 use honeypot_view::quick_note::offered;
 
 const WIDTH: f32 = 500.;
@@ -179,6 +179,11 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         (Ok(_), None) => return,
     };
     let (task, project) = (card.id.clone(), project_of(card));
+    let has_recipient = shell
+        .points
+        .read
+        .get(&task)
+        .is_some_and(|read| read.route.is_some());
     let of = task.clone();
     shell.points.busy = true;
     if let Some(note) = shell.points.note.as_mut() {
@@ -195,6 +200,16 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 Ok(done) => {
                     shell.points.note = None;
                     prefs::set_point_task(task.as_str());
+                    if has_recipient
+                        && let Some(Undoing::Delete(id)) = done.undo.as_ref().map(|one| &one.call)
+                    {
+                        shell
+                            .points
+                            .checked
+                            .entry(task.clone())
+                            .or_default()
+                            .insert(*id);
+                    }
                     tell(shell, Told::new(&task, done), window, cx);
                 }
                 Err(error) => {

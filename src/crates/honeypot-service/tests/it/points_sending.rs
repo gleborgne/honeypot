@@ -391,3 +391,57 @@ async fn a_promised_point_leaves_with_the_next_message() {
     assert_eq!(point(&s, second).await["state"], "available");
     s.service.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_can_take_an_unsent_point_at_the_users_request() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let path = format!("/tasks/{}/points", s.task);
+    let added = s
+        .service
+        .post(
+            &path,
+            json!({ "text": "Speed up the menu\n\nOn the first click." }),
+        )
+        .await;
+    let id = added["id"].as_u64().unwrap();
+    let key = format!("task-points#{id}");
+    let doc = json!({ "name": "task-points" });
+    let read = lead.ok("read_document", doc.clone()).await;
+    let text = read["text"].as_str().unwrap();
+    assert!(text.contains("1 point(s) have not been sent"));
+    assert!(text.contains(&format!("`{key}` (point 1, not sent)")));
+    assert!(!text.contains("On the first click."));
+    lead.refused("update_item", json!({ "item": key, "status": "doing" }))
+        .await;
+    lead.refused(
+        "update_item",
+        crate::documents::update(&key, "done", "Fixed."),
+    )
+    .await;
+    assert_eq!(point(&s, id).await["state"], "available");
+
+    let path = format!("/tasks/{}/messages", s.task);
+    s.service
+        .post(&path, json!({ "text": "Take the point I just added." }))
+        .await;
+    lead.ok(
+        "update_items",
+        json!({ "items": [
+        { "id": key, "status": "doing", "note": "User said: Take the point I just added." }
+    ] }),
+    )
+    .await;
+    let taken = wait_state(&s, id, "doing").await;
+    assert_eq!(taken["item"]["agent"]["execution"], s.run.as_str());
+    let read = lead.ok("read_document", doc).await;
+    let text = read["text"].as_str().unwrap();
+    assert!(text.contains("On the first click.") && !text.contains("Points not sent"));
+    lead.ok(
+        "update_item",
+        crate::documents::update(&key, "done", "Verified first click."),
+    )
+    .await;
+    wait_state(&s, id, "to_check").await;
+}

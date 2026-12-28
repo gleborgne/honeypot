@@ -2,6 +2,6 @@
 import type { PointUndoView } from "./PointUndoView";
 
 /**
- * What to say once a gesture is done.
+ * What to say once a gesture is done. Selects a new shared point if an agent can take it.
  */
-export type PointDoneView = { text: string, undo: PointUndoView | null, };
+export type PointDoneView = { text: string, undo: PointUndoView | null, select?: number, };

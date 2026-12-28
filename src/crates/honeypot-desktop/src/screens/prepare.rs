@@ -315,6 +315,21 @@ pub fn render(
     shell.prepare.writing = true;
     let shell: &Shell = shell;
     let st = &shell.prepare;
+    let suggestion =
+        super::launch::title_suggestion(shell, task, &st.title.read(cx).value(), &task.projects)
+            .map(|title| {
+                super::launch::title_button(
+                    title,
+                    "prepare-suggested-title",
+                    cx,
+                    |shell, title, window, cx| {
+                        shell
+                            .prepare
+                            .title
+                            .update(cx, |input, cx| input.set_value(title, window, cx));
+                    },
+                )
+            });
     let what = card()
         .rounded(theme::radius_section())
         .gap(px(22.))
@@ -386,6 +401,7 @@ pub fn render(
                         .font_weight(FontWeight::SEMIBOLD),
                     cx,
                 ))
+                .children(suggestion)
                 .child(what)
                 .children(review)
                 .child(options_card(shell, task, cx)),

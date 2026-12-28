@@ -508,6 +508,7 @@ pub(super) fn open_view(review: &Review<'_>) -> Option<GuidedOpen> {
                     OpenChoice::SendBack => GuidedChoice::SendBack,
                     OpenChoice::NewTask => GuidedChoice::NewTask,
                     OpenChoice::Accept => GuidedChoice::Accept,
+                    OpenChoice::MarkDone => GuidedChoice::MarkDone,
                 },
                 label: line.label,
                 detail: line.detail,

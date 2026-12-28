@@ -69,6 +69,24 @@ const settle = () => act(async () => new Promise((done) => setTimeout(done, 0)))
 const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 describe('ticked points', () => {
+  it('shows the existing send action for a newly saved point with a recipient', async () => {
+    let rows: PointRowView[] = [];
+    const sent = open('#/tasks/t1/points', {
+      [`GET ${LIST}`]: () => list(rows),
+      [`POST ${LIST}`]: () => {
+        rows = [row(3)];
+        return { text: 'Noted', undo: null, select: 3 };
+      },
+      [`POST ${LIST}/band`]: { band: { ids: [3], detail: 'Dev is working', button: 'Send to Dev', way: { kind: 'next' }, other: 'Other', choices: [], to_task: null } },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'New point' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Adjust the menu' } });
+    tap('Save');
+    await screen.findByRole('button', { name: 'Send to Dev' });
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Send point 3' }).checked).toBe(true);
+    expect(sent.find((call) => call.path === `${LIST}/band`)?.body).toEqual({ ids: [3] });
+  });
+
   it('the band asks for what is ticked, and no longer for a point that lost its box', async () => {
     let rows = [row(1), row(2)];
     const band = { ids: [1, 2], detail: 'Two points', button: 'Send 2 points', way: { kind: 'next' }, other: 'Other', choices: [], to_task: null };

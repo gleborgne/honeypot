@@ -190,7 +190,9 @@ pub(in crate::api) fn approve(
     let choice = match words.open {
         // Chosen while a point was open, and none is any more: they did not mean a plain
         // approval, so nothing is decided for them.
-        Some(OpenChoice::SendBack | OpenChoice::NewTask) if left.is_empty() => {
+        Some(OpenChoice::SendBack | OpenChoice::NewTask | OpenChoice::MarkDone)
+            if left.is_empty() =>
+        {
             let text = "no point is open any more: look at the review again";
             return Err(ApiError::conflict("nothing_open", text));
         }
@@ -235,11 +237,21 @@ pub(in crate::api) fn approve(
             }
         }
     }
-    let open = choice.map(|choice| OpenPoints {
+    let mark_done = choice == Some(OpenChoice::MarkDone);
+    let recorded_choice = choice.filter(|choice| *choice != OpenChoice::MarkDone);
+    let open = recorded_choice.map(|choice| OpenPoints {
         choice,
         points: left.clone(),
     });
-    let words = words.into_review(judged(core, review)?, open);
+    let mut judged = judged(core, review)?;
+    if mark_done {
+        for id in &left {
+            if !judged.contains(id) {
+                judged.push(*id);
+            }
+        }
+    }
+    let words = words.into_review(judged, open);
     let answer = HumanAnswer::Approve { comment };
     if left.is_empty() && accepted.is_empty() {
         core.engine
@@ -254,7 +266,7 @@ pub(in crate::api) fn approve(
     let to = PointsTo::Approval {
         execution: run.clone(),
         request: request.clone(),
-        choice,
+        choice: recorded_choice,
         accepted: accepted.clone(),
     };
     let intent = announce(core, task, left.clone(), to)?;
@@ -270,7 +282,7 @@ pub(in crate::api) fn approve(
     {
         draft.sent(core, task);
     }
-    let follow_up = match apply(core, task, run, choice, &left, &accepted) {
+    let follow_up = match apply(core, task, run, recorded_choice, &left, &accepted) {
         Ok(follow_up) => {
             closed(core, task, &intent, None);
             follow_up
@@ -326,7 +338,29 @@ pub(in crate::api) fn apply(
         }
     }
     match choice {
-        None | Some(OpenChoice::SendBack) => Ok(None),
+        Some(OpenChoice::SendBack) => Ok(None),
+        // An approval with no open-point disposal records its explicitly judged IDs here.
+        // Before this choice existed an intent with no choice always had an empty ID list.
+        None | Some(OpenChoice::MarkDone) => {
+            for id in ids {
+                let board = core.board();
+                let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
+                if let Some(point) = record.point(*id).filter(|p| !state_of(core, p).is_closed()) {
+                    if point.carried_by().is_some() {
+                        crate::api::points::remove_from_message(core, task, record, point)?;
+                    }
+                    change(
+                        point,
+                        PointChange::Judged {
+                            good: true,
+                            note: None,
+                            seen: seen.clone(),
+                        },
+                    )?;
+                }
+            }
+            Ok(None)
+        }
         Some(OpenChoice::NewTask) => follow_up(core, task, ids.to_vec(), None).map(Some),
         Some(OpenChoice::Accept) => {
             let locale = core.concierge.language();

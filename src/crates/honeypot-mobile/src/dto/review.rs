@@ -353,6 +353,7 @@ pub enum GuidedChoice {
     SendBack,
     NewTask,
     Accept,
+    MarkDone,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

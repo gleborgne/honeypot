@@ -164,6 +164,7 @@ export function Points({ id }: { id: string }) {
           words={view.note}
           noted={(done) => {
             setNoting(false);
+            if (done.select !== undefined) tick(done.select, true);
             sayDone(id, done);
           }}
           onClose={() => setNoting(false)}

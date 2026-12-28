@@ -181,8 +181,8 @@ mod tests {
             let panel = look.choices(&task).unwrap();
             panel.choices.iter().map(|line| line.choice).collect()
         };
-        use OpenChoice::{Accept, NewTask, SendBack};
-        assert_eq!(offered(&look), [SendBack, NewTask, Accept]);
+        use OpenChoice::{Accept, MarkDone, NewTask, SendBack};
+        assert_eq!(offered(&look), [SendBack, NewTask, MarkDone, Accept]);
 
         let decision = look.decision(Some(Accept));
         assert_eq!(decision.words.seen.as_deref(), Some("now"));
@@ -192,6 +192,6 @@ mod tests {
             code: "review_stops".into(),
             message: String::new(),
         });
-        assert_eq!(offered(&look), [NewTask, Accept]);
+        assert_eq!(offered(&look), [NewTask, MarkDone, Accept]);
     }
 }

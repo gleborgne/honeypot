@@ -486,6 +486,22 @@ impl GuideClient for MockClient {
         let accepted = self.accept_unseen(&task, &run);
         let follow_up = match choice {
             Some(OpenChoice::NewTask) => Some(self.points_to_task(&task, &left, None)?),
+            Some(OpenChoice::MarkDone) => {
+                let mut state = self.lock();
+                for id in left {
+                    state.points.entry(task.clone()).or_default().change(
+                        Timestamp::now(),
+                        id,
+                        PointChange::Judged {
+                            good: true,
+                            note: None,
+                            seen: decision.words.seen.clone(),
+                        },
+                    );
+                }
+                state.changed();
+                None
+            }
             Some(OpenChoice::Accept) => {
                 let reason = honeypot_i18n::translate("review.point_left_out", &[]);
                 for id in left {
