@@ -8,7 +8,8 @@ use honeypot_core::{AgentRef, AgentRunStatus, Progress};
 
 use super::agent_talk::{self, Reader};
 use super::page_parts::{
-    PAGE_SIDE, agent_state, column, follow, older, segment_line, step_rows, told_agent,
+    PAGE_SIDE, agent_ink, agent_squares, agent_state, column, follow, older, segment_line,
+    step_rows, told_agent,
 };
 use super::reading::{self, Jump};
 use super::state::message_box;
@@ -320,6 +321,7 @@ fn head(
 ) -> Div {
     let status = agent.map(|agent| agent.status);
     let state = told.map(|told| told.state);
+    let ink = state.and_then(agent_ink);
     // Amber only when nothing goes on in the task without the human.
     let held = is_held_by_you(row) || at_work(&row.task) == 0;
     let asking = if held {
@@ -344,6 +346,9 @@ fn head(
     };
     // Its run goes on, but it waits: for what, in the words of the Board.
     let words = match told {
+        Some(told) if told.state == AgentState::Asks && !told.age.is_empty() => {
+            trf("ui.talk.state.asks_for", &[("time", told.age.clone())])
+        }
         Some(told)
             if told.state == AgentState::Asleep && status == Some(AgentRunStatus::Running) =>
         {
@@ -353,15 +358,9 @@ fn head(
     };
     let page = reader.page();
     let search = agent_search::bar(reader, cx);
-    let steps = agent.filter(|_| search.is_none()).and_then(|agent| {
-        let quiet = state == Some(AgentState::Asks) && !held;
-        let state = if quiet {
-            Some(AgentState::Asleep)
-        } else {
-            state
-        };
-        steps(reader, agent, state, cx)
-    });
+    let steps = agent
+        .filter(|_| search.is_none())
+        .and_then(|agent| steps(reader, agent, state, cx));
     let list = agent
         .and_then(|agent| agent.progress.as_ref())
         .filter(|progress| page.show_steps && !progress.steps.is_empty());
@@ -377,49 +376,73 @@ fn head(
         }),
         IconBtnKind::Ghost,
     )
+    .when_some(ink, |b, ink| b.text_color(c(ink.text)))
     .aria_selected(only_pictures)
-    .when(only_pictures, |b| b.bg(c(theme::SURFACE_MUTED)))
+    .when(only_pictures, |b| {
+        b.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT))
+    })
     .on_click(cx.listener(move |this, _, _, cx| {
         let reading = &mut this.thread.page_mut(&tab).reading;
         reading.only_pictures = !reading.only_pictures;
         cx.notify();
     }));
+    let has_steps = steps.is_some();
     let line = div()
         .flex()
         .items_center()
         .gap(px(10.))
-        .h(px(HEAD))
-        .child(status_dot(Some(color)))
+        .min_h(px(HEAD))
+        .flex_wrap()
+        .when_some(ink, |line, ink| line.bg(c(ink.bg)))
+        .px(px(PAGE_SIDE))
+        .when(ink.is_none(), |line| line.child(status_dot(Some(color))))
         .child(
             div()
-                .flex_none()
+                .min_w_0()
+                .font_family(theme::display())
+                .text_size(theme::text_title())
+                .when_some(ink, |d, ink| d.text_color(c(ink.text)))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(words),
         )
         .children(steps);
     let line = match search {
-        Some(search) => line.child(search),
+        Some(search) => line.child(
+            search
+                .min_w(px(330.))
+                .bg(c(theme::SURFACE))
+                .rounded(theme::radius_small()),
+        ),
         None => line
-            .child(div().flex_1())
-            .child(pictures)
-            .child(agent_width::button(reader, cx))
+            .when(!has_steps, |line| line.child(div().flex_1()))
             .child(
-                icon_button(
-                    "agent-search",
-                    AppIcon::Search,
-                    tr("ui.talk.search"),
-                    IconBtnKind::Ghost,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    agent_search::open(this, &searched, window, cx)
-                })),
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(pictures)
+                    .child(agent_width::button(reader, ink.map(|i| i.text), cx))
+                    .child(
+                        icon_button(
+                            "agent-search",
+                            AppIcon::Search,
+                            tr("ui.talk.search"),
+                            IconBtnKind::Ghost,
+                        )
+                        .when_some(ink, |b, ink| b.text_color(c(ink.text)))
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                agent_search::open(this, &searched, window, cx)
+                            },
+                        )),
+                    ),
             ),
     };
     div()
         .flex()
         .flex_none()
         .flex_col()
-        .px(px(PAGE_SIDE))
         .border_b_1()
         .border_color(c(theme::BORDER))
         .child(line)
@@ -458,15 +481,20 @@ fn steps(
         _ => title.to_string(),
     };
     let segments = model::step_segments(progress, state);
+    let ink = state.and_then(agent_ink);
     let line = div()
         .id("agent-steps")
         .flex()
+        .flex_1()
         .items_center()
         .gap(px(10.))
-        .min_w_0()
-        .text_color(c(theme::TEXT_SUBTLE))
-        .children((!segments.is_empty()).then(|| segment_line(&segments, 16., false)))
-        .child(div().min_w_0().truncate().child(title));
+        .min_w(px(210.))
+        .text_color(c(ink.map_or(theme::TEXT_SUBTLE, |i| i.muted)))
+        .children((!segments.is_empty()).then(|| match ink {
+            Some(ink) => agent_squares(&segments, ink),
+            None => segment_line(&segments, 16., false),
+        }))
+        .child(div().min_w_0().child(title));
     if progress.steps.is_empty() {
         return Some(line);
     }
@@ -478,7 +506,7 @@ fn steps(
             .role(Role::Button)
             .aria_label(tr("ui.talk.steps"))
             .aria_expanded(open)
-            .hover(|s| s.text_color(c(theme::TEXT)))
+            .hover(|s| s.text_color(c(ink.map_or(theme::TEXT, |i| i.text))))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let page = this.thread.page_mut(&tab);
                 page.show_steps = !page.show_steps;
@@ -498,6 +526,8 @@ fn steps(
 fn step_list(progress: &Progress) -> Stateful<Div> {
     div()
         .id("agent-step-list")
+        .px(px(PAGE_SIDE))
+        .pt_2()
         .pb_4()
         .max_h(px(260.))
         .overflow_y_scroll()

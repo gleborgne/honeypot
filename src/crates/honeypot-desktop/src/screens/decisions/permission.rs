@@ -20,6 +20,7 @@ pub(super) fn body(
     decision: &Decision,
     facts: &PermissionFacts,
     said: [&String; 4],
+    alerts: Option<Div>,
     cx: &mut Context<Shell>,
 ) -> Div {
     let [agent, tool, command, reason] = said;
@@ -57,6 +58,7 @@ pub(super) fn body(
     let picked = shell.decisions.folders.get(&decision.id.to_string());
     let always = facts.always_in(picked.map(String::as_str));
     body.children(reach_row(decision, facts, picked, cx))
+        .children(alerts)
         .child(choice_row(shell, decision, Some(&always), cx))
         .child(always_line(&always))
 }

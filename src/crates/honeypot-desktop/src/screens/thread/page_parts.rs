@@ -72,6 +72,54 @@ pub(super) fn agent_state(shell: &Shell, agent: &AgentRef) -> Option<AgentState>
         .map(|row| row.state)
 }
 
+/// The active agent keeps the same colours across its row, tab and heading.
+#[derive(Clone, Copy)]
+pub(super) struct AgentInk {
+    pub bg: theme::Color,
+    pub text: theme::Color,
+    pub muted: theme::Color,
+}
+
+pub(super) fn agent_ink(state: AgentState) -> Option<AgentInk> {
+    match state {
+        AgentState::Asks => Some(AgentInk {
+            bg: theme::HONEY,
+            text: theme::ON_ACCENT,
+            muted: theme::ON_ACCENT_MUTED,
+        }),
+        AgentState::Working => Some(AgentInk {
+            bg: theme::GOING,
+            text: theme::ON_GOING,
+            muted: theme::ON_GOING_MUTED,
+        }),
+        _ => None,
+    }
+}
+
+pub(super) fn agent_squares(segments: &[Segment], ink: AgentInk) -> Div {
+    let mut line = div().flex().flex_none().gap_1();
+    for segment in segments {
+        let square = div().size(px(14.)).rounded(theme::radius_tiny());
+        line = line.child(match segment {
+            Segment::Done | Segment::Verified => square.bg(c(ink.text)),
+            Segment::Asking => square
+                .border_1()
+                .border_color(c(ink.text))
+                .bg(c(theme::ON_SCRIM)),
+            Segment::Doing => square
+                .border_1()
+                .border_color(c(ink.text))
+                .flex()
+                .flex_col()
+                .justify_end()
+                .overflow_hidden()
+                .child(div().w_full().h(relative(0.5)).bg(c(ink.text))),
+            Segment::Todo | Segment::Dropped => square.border_1().border_color(c(ink.muted)),
+        });
+    }
+    line
+}
+
 /// The narrowest piece of a progress, when the line has to give up some room.
 const SEGMENT_MIN: f32 = 6.;
 

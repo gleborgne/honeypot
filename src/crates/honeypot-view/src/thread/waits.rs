@@ -239,6 +239,37 @@ impl Waits {
         found.into_iter().map(line).collect()
     }
 
+    /// After document questions and any review shown elsewhere have been taken out,
+    /// attach the task's alerts once, to its first request in priority order.
+    /// Proposals and agents going in circles have their own specialised cards.
+    pub fn take_cards(&mut self) -> Vec<(WaitingCard, Vec<Decision>)> {
+        let mut cards: Vec<_> = std::mem::take(&mut self.list)
+            .into_iter()
+            .filter_map(|wait| match wait {
+                Wait::Card(card) => Some((card, Vec::new())),
+                Wait::Question(_) => None,
+            })
+            .collect();
+        let request = cards.iter().position(|(card, _)| match card {
+            WaitingCard::Ask { .. } => true,
+            WaitingCard::Request { decision, .. } => {
+                !matches!(decision.body, DecisionBody::TaskProposal { .. })
+            }
+            _ => false,
+        });
+        let alerts = cards
+            .iter()
+            .position(|(card, _)| matches!(card, WaitingCard::Alerts(_)));
+        if let (Some(to), Some(from)) = (request, alerts) {
+            if let WaitingCard::Alerts(alerts) = &mut cards[from].0 {
+                let alerts = std::mem::take(alerts);
+                cards[to].1 = alerts;
+            }
+            cards.remove(from);
+        }
+        cards
+    }
+
     fn of(list: Vec<Wait>) -> Self {
         let count = list.iter().filter(|wait| wait.asks()).count();
         let held = list.iter().any(|wait| wait.rank() == 0);
@@ -313,6 +344,34 @@ mod tests {
                 WaitingCard::Alerts(_) => "alerts",
             })
             .collect()
+    }
+
+    #[test]
+    fn alerts_share_one_request_and_remain_visible_without_it() {
+        let (_, question, alerts) = circling();
+        let alerts = alerts
+            .into_iter()
+            .filter(|d| !is_circles(d))
+            .collect::<Vec<_>>();
+        assert!(alerts.len() > 1);
+        let stalled = Wait::Card(WaitingCard::Alerts(alerts.clone()));
+        let asked = Wait::Card(WaitingCard::Ask {
+            block: ask(&question),
+            held: false,
+        });
+        let request = Wait::Card(WaitingCard::Request {
+            decision: question,
+            held: true,
+        });
+        let cards = Waits::of(vec![request, stalled.clone(), asked.clone()]).take_cards();
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].1, alerts);
+        assert!(cards[1].1.is_empty());
+        let cards = Waits::of(vec![stalled.clone(), asked]).take_cards();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].1, alerts);
+        let cards = Waits::of(vec![stalled]).take_cards();
+        assert_eq!(cards, vec![(WaitingCard::Alerts(alerts), vec![])]);
     }
 
     #[test]

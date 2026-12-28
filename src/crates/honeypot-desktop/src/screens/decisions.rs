@@ -35,7 +35,7 @@ pub use review_words::{is_unchanged, review_label, review_notice, review_tip};
 
 pub use hiding::{hide_alert, show_again};
 pub use reply::{send_reply, toggle_reply};
-pub use stuck::alerts_card;
+pub use stuck::{alert_lines, alerts_card};
 
 #[derive(Default)]
 pub struct DecisionsState {
@@ -316,7 +316,7 @@ pub fn decision_card(
             },
             &[("age", viewmodel::format_age(decision.minutes_ago))],
         ))));
-    let body = decision_body(shell, decision, window, cx);
+    let body = decision_body(shell, decision, None, window, cx);
     card().gap_3().p_4().child(head).child(body)
 }
 
@@ -324,11 +324,12 @@ pub fn decision_card(
 pub fn decision_body(
     shell: &mut Shell,
     decision: &Decision,
+    alerts: Option<Div>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
     if let Some(asked) = versions_asked(decision) {
-        return versions::body(shell, decision, asked, cx);
+        return versions::body(shell, decision, asked, alerts, cx);
     }
     match &decision.body {
         DecisionBody::Permission {
@@ -340,7 +341,14 @@ pub fn decision_body(
         } => {
             let workdir = workdir_of(shell, decision);
             let facts = viewmodel::permission_facts(tool, input, workdir.as_deref());
-            permission::body(shell, decision, &facts, [agent, tool, command, reason], cx)
+            permission::body(
+                shell,
+                decision,
+                &facts,
+                [agent, tool, command, reason],
+                alerts,
+                cx,
+            )
         }
         DecisionBody::Question { text, .. } => {
             let input = shell.decisions.reply_input(&decision.id, window, cx);
@@ -352,6 +360,7 @@ pub fn decision_body(
                 .flex_col()
                 .gap_2()
                 .child(selectable(format!("question-{key}"), text.clone()))
+                .children(alerts)
                 .child(choice_row(shell, decision, None, cx))
                 // One answer at a time: the field comes back, with its words, if it is refused.
                 .children((!sending::is_busy(shell, &key)).then(|| {
@@ -442,6 +451,7 @@ pub fn decision_body(
                 .child(list)
                 .child(section_label(tr("ui.inbox.plan.criteria")))
                 .child(crit)
+                .children(alerts)
                 .child(choice_row(shell, decision, None, cx))
         }
         DecisionBody::DiffReview { summary, files, .. } => div()
@@ -459,6 +469,7 @@ pub fn decision_body(
             ))
             // The service does not count them for a decision: 0 is "not known".
             .children((*files > 0).then(|| muted(trn("ui.inbox.diff.files", *files))))
+            .children(alerts)
             .child(choice_row(shell, decision, None, cx)),
         DecisionBody::StepFailure { agent, error } => {
             // No empty line above the error when the agent is unknown.
@@ -484,6 +495,7 @@ pub fn decision_body(
                         .child(section_label(tr("ui.inbox.failure.message")))
                         .child(dictation::beside(&input, Input::new(&input), cx)),
                 )
+                .children(alerts)
                 .child(choice_row(shell, decision, None, cx))
         }
         // Shown above, in its own form.

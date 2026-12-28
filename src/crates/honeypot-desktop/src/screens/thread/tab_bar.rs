@@ -1,16 +1,17 @@
 //! The row of tabs of a pane: the home of the task first, then what the human opened.
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::file_editor::{close_tab, is_dirty};
-use super::page_parts::told_agent;
+use super::page_parts::{agent_ink, told_agent};
 use super::panes::{change, shows, tab_id};
 use super::terminal;
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{Row, is_held_by_you};
+use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, AgentState};
 
@@ -130,14 +131,19 @@ fn home_tab(on: bool, mark: theme::Color, cx: &mut Context<Shell>) -> Stateful<D
 }
 
 /// The icon, the name and the state of what a tab shows.
-fn face(shell: &Shell, row: &Row, tab: &Tab, cx: &App) -> (AppIcon, String, Option<theme::Color>) {
+fn face(
+    shell: &Shell,
+    state: Option<AgentState>,
+    tab: &Tab,
+    cx: &App,
+) -> (AppIcon, String, Option<theme::Color>) {
     match tab {
         Tab::Home => (AppIcon::Home, tr("ui.thread.tabs.home").into(), None),
         Tab::Team => (AppIcon::Supervised, tr("ui.team.tab").into(), None),
         Tab::Agent(agent) => {
-            let dot = match told_agent(shell, row, agent).map(|a| a.state) {
-                Some(AgentState::Asks) if is_held_by_you(row) => Some(theme::ACCENT),
-                Some(AgentState::Asks | AgentState::Asleep) => Some(theme::TEXT_SUBTLE),
+            let dot = match state {
+                Some(AgentState::Asks) => Some(theme::HONEY),
+                Some(AgentState::Asleep) => Some(theme::TEXT_SUBTLE),
                 Some(AgentState::Working) => Some(theme::RUNNING),
                 Some(AgentState::Failed) => Some(theme::DANGER),
                 Some(AgentState::Queued | AgentState::Done | AgentState::Cut) | None => None,
@@ -175,11 +181,17 @@ fn open_tab_view(
     mark: theme::Color,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let (name_icon, name, dot) = face(shell, row, tab, cx);
+    let state = match tab {
+        Tab::Agent(agent) => told_agent(shell, row, agent).map(|a| a.state),
+        _ => None,
+    };
+    let ink = state.filter(|_| on).and_then(agent_ink);
+    let (name_icon, name, dot) = face(shell, state, tab, cx);
     let (middle, cross) = (tab.clone(), tab.clone());
     let id = tab_id(tab);
     let label = div().min_w_0().truncate().child(name.clone());
     let view = cell(SharedString::from(format!("tab-{id}")), on, mark)
+        .when_some(ink, |cell, ink| cell.bg(c(ink.bg)).text_color(c(ink.text)))
         .aria_label(name.clone())
         .max_w(px(230.))
         .pl(px(12.))
@@ -190,7 +202,10 @@ fn open_tab_view(
         } else {
             label
         })
-        .children(dot.map(|color| status_dot(Some(color))))
+        .children(
+            dot.filter(|_| ink.is_none())
+                .map(|color| status_dot(Some(color))),
+        )
         .on_click(shows(tab, cx));
     // The team of a task stays with it.
     if *tab == Tab::Team {
@@ -205,6 +220,7 @@ fn open_tab_view(
                 SquareKind::Ghost,
             )
             .size(px(28.))
+            .when_some(ink, |b, ink| b.text_color(c(ink.text)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 close_tab(this, &cross, cx);

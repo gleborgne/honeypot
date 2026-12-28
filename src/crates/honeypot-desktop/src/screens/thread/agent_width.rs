@@ -15,7 +15,7 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::thread::ReadingWidth;
 
-pub(super) fn button(reader: &Reader, cx: &mut Context<Shell>) -> Div {
+pub(super) fn button(reader: &Reader, color: Option<theme::Color>, cx: &mut Context<Shell>) -> Div {
     // Two agents side by side: only the menu of this one opens.
     let mut hasher = DefaultHasher::new();
     format!("{:?}", reader.agent).hash(&mut hasher);
@@ -27,8 +27,11 @@ pub(super) fn button(reader: &Reader, cx: &mut Context<Shell>) -> Div {
         tr("ui.talk.width"),
         IconBtnKind::Ghost,
     )
+    .when_some(color, |b, color| b.text_color(c(color)))
     .aria_expanded(open)
-    .when(open, |b| b.bg(c(theme::SURFACE_MUTED)))
+    .when(open, |b| {
+        b.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT))
+    })
     .on_click(cx.listener(move |shell, _, _, cx| toggle(shell, menu, cx)));
     let list = open.then(|| {
         let now = prefs::reading_width();

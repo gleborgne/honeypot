@@ -190,6 +190,8 @@ fn agent_item(
 ) -> Stateful<Div> {
     let selected = *shell.thread.tabs().active() == Tab::Agent(row.agent.clone());
     let asks = row.state == AgentState::Asks;
+    let ink = super::page_parts::agent_ink(row.state).filter(|_| selected);
+    let muted = ink.map_or(theme::TEXT_SUBTLE, |i| i.muted);
     let cut = cut_notice::open_cut(shell);
     let sign = sign_square(row, cut.is_some());
     let agent = row.agent.clone();
@@ -250,7 +252,7 @@ fn agent_item(
                         div()
                             .flex_none()
                             .text_size(theme::text_meta())
-                            .text_color(c(theme::TEXT_SUBTLE))
+                            .text_color(c(muted))
                             .child(row.age.clone()),
                     ),
             )
@@ -261,27 +263,26 @@ fn agent_item(
                     .text_size(theme::text_secondary())
                     .text_color(c(match row.state {
                         AgentState::Failed => theme::DANGER,
-                        // Over amber, the subtle grey is hard to read.
-                        AgentState::Asks => theme::TEXT_STRONG_MUTED,
-                        _ => theme::TEXT_SUBTLE,
+                        AgentState::Asks if !selected => theme::TEXT_STRONG_MUTED,
+                        _ => muted,
                     }))
                     .child(line)
             }))
-            .children(worktree.map(mono_label)),
+            .children(worktree.map(|name| mono_label(name).text_color(c(muted)))),
     );
     if reviewer {
         item = with_tooltip(item, tr("ui.agent_review.agent.open"));
     }
-    if asks {
-        item = item.bg(c(theme::YOUR_TURN_BG));
-    } else if !selected {
-        item = item.hover(|s| s.bg(c(theme::SURFACE_MUTED)));
+    if let Some(ink) = ink {
+        item.bg(c(ink.bg))
+            .text_color(c(ink.text))
+            .border_2()
+            .border_color(c(ink.text))
+    } else if selected {
+        item.border_color(c(theme::TEXT)).bg(c(theme::SURFACE))
+    } else if asks {
+        item.bg(c(theme::YOUR_TURN_BG))
+    } else {
+        item.hover(|s| s.bg(c(theme::SURFACE_MUTED)))
     }
-    if selected {
-        item = item.border_color(c(theme::TEXT));
-        if !asks {
-            item = item.bg(c(theme::SURFACE));
-        }
-    }
-    item
 }

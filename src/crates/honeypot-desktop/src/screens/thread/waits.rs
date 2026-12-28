@@ -12,7 +12,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme;
 use honeypot_view::board::Row;
-use honeypot_view::thread::{DocumentAsks, Wait, WaitingCard, Waits};
+use honeypot_view::thread::{DocumentAsks, WaitingCard, Waits};
 
 /// `on_lines`: the page has the room for one line each.
 pub(super) fn cards(
@@ -25,7 +25,8 @@ pub(super) fn cards(
 ) -> Vec<AnyElement> {
     let mut cards = Vec::new();
     let documents = waits.take_documents();
-    let count = waits.list.len() + documents.len();
+    let grouped = waits.take_cards();
+    let count = grouped.len() + documents.len();
     let asked = count > 0;
     // One card says by itself what it is.
     if let Some(title) = waits.title.filter(|_| count > 1) {
@@ -51,23 +52,17 @@ pub(super) fn cards(
         held.iter()
             .map(|asks| document(asks, cx).into_any_element()),
     );
-    for wait in waits.list {
+    for (wait, alerts) in grouped {
         cards.extend(match wait {
-            // Taken with its document.
-            Wait::Question(_) => None,
-            Wait::Card(WaitingCard::Ask { block, .. }) => {
-                Some(talk::ask_view(shell, row, block, on_lines, window, cx))
-            }
-            Wait::Card(WaitingCard::Request { decision, held }) => {
-                Some(ask_card::decision_view(shell, &decision, held, window, cx))
-            }
-            Wait::Card(WaitingCard::Circles(alert)) => {
-                circles_card::circles_card(shell, &row.task, &alert, cx)
-                    .map(IntoElement::into_any_element)
-            }
-            Wait::Card(WaitingCard::Alerts(alerts)) => {
-                Some(alerts_card(&alerts, cx).into_any_element())
-            }
+            WaitingCard::Ask { block, .. } => Some(talk::ask_view(
+                shell, row, block, on_lines, &alerts, window, cx,
+            )),
+            WaitingCard::Request { decision, held } => Some(ask_card::decision_view(
+                shell, &decision, held, &alerts, window, cx,
+            )),
+            WaitingCard::Circles(alert) => circles_card::circles_card(shell, &row.task, &alert, cx)
+                .map(IntoElement::into_any_element),
+            WaitingCard::Alerts(alerts) => Some(alerts_card(&alerts, cx).into_any_element()),
         });
     }
     cards.extend(

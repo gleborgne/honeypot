@@ -35,6 +35,10 @@ pub(super) struct Ask {
 
 /// The card of what waits, with its title: "Your turn", or "To decide".
 pub(super) fn frame(held: bool) -> Div {
+    request_frame(held, None)
+}
+
+fn request_frame(held: bool, by: Option<Div>) -> Div {
     let head = RequestHead::of(held);
     div()
         .flex()
@@ -55,7 +59,7 @@ pub(super) fn frame(held: bool) -> Div {
                 .items_baseline()
                 .justify_between()
                 .gap_x_3()
-                .child(small().child(head.title))
+                .child(by.unwrap_or_else(|| small().child(head.title)))
                 .child(small().font_weight(FontWeight::SEMIBOLD).child(head.detail)),
         )
 }
@@ -119,12 +123,19 @@ pub(super) fn one_line(
 }
 
 /// `on_lines`: the page has the room for one line each.
-pub(super) fn question(shell: &Shell, ask: Ask, on_lines: bool, cx: &mut Context<Shell>) -> Div {
+pub(super) fn question(
+    shell: &Shell,
+    ask: Ask,
+    on_lines: bool,
+    alerts: &[Decision],
+    cx: &mut Context<Shell>,
+) -> Div {
     let (head, rest) = question_parts(&ask.prompt);
     let held = ask.held && ask.concierge.is_none();
     let key = ask.request.to_string();
     let field = reply_field(shell, &ask.request, cx);
     if on_lines
+        && alerts.is_empty()
         && !held
         && ask.concierge.is_none()
         && model::fits_one_line(&head, &rest, &ask.options)
@@ -145,7 +156,10 @@ pub(super) fn question(shell: &Shell, ask: Ask, on_lines: bool, cx: &mut Context
         .from
         .as_ref()
         .map(|agent| asked_by(shell, &ask.id, agent, cx));
-    frame(held)
+    let (lines, actions) = decisions::alert_lines(alerts, false, cx);
+    let mut by = by;
+    let heading = if alerts.is_empty() { None } else { by.take() };
+    request_frame(held, heading)
         .child(asked(selectable(format!("ask-head-{}", ask.id), head)))
         .children((!rest.is_empty()).then(|| {
             div()
@@ -154,8 +168,9 @@ pub(super) fn question(shell: &Shell, ask: Ask, on_lines: bool, cx: &mut Context
                 .child(spoken(shell, format!("ask-{}", ask.id), &rest, cx))
         }))
         .children(by)
+        .children(lines)
         .children(sending::failed_line(shell, &key))
-        .child(answers(shell, &ask, cx))
+        .child(with_actions(answers(shell, &ask, cx), actions))
         .children(field)
         .children(
             ask.concierge
@@ -283,11 +298,25 @@ fn reply_field(shell: &Shell, request: &RequestId, cx: &mut Context<Shell>) -> O
     )
 }
 
+fn with_actions(buttons: Div, actions: Option<Div>) -> Div {
+    match actions {
+        Some(actions) => div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_3()
+            .child(buttons)
+            .child(actions),
+        None => buttons,
+    }
+}
+
 /// The card of a permission, of a review, of a plan, of a failed step.
 pub(super) fn decision_view(
     shell: &mut Shell,
     decision: &Decision,
     held: bool,
+    alerts: &[Decision],
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -295,9 +324,14 @@ pub(super) fn decision_view(
         return decisions::decision_card(shell, decision, window, cx).into_any_element();
     }
     let kind = viewmodel::decision_kind(decision);
+    let (lines, actions) = decisions::alert_lines(
+        alerts,
+        matches!(decision.body, DecisionBody::DiffReview { .. }),
+        cx,
+    );
     if let DecisionBody::DiffReview { summary, .. } = &decision.body {
         let rule = quick_review_of(&decision.body);
-        let title = if rule.is_some_and(|rule| rule.is_blocked()) {
+        let title = if rule.as_ref().is_some_and(|rule| rule.is_blocked()) {
             tr("ui.review.override.title")
         } else if decisions::is_unchanged(decision) {
             tr("ui.board.say.result")
@@ -309,15 +343,31 @@ pub(super) fn decision_view(
             true => String::new(),
             false => summary.trim().to_owned(),
         };
-        return frame(held)
-            .child(asked(div().child(title)))
-            .children(decisions::review_notice(shell, decision))
+        let card = match rule {
+            Some(viewmodel::QuickReview::Blocked { sentence }) if !alerts.is_empty() => {
+                request_frame(held, Some(small().child(title)))
+                    .gap_3()
+                    .p_5()
+                    .child(
+                        div()
+                            .font_family(theme::display())
+                            .text_size(theme::text_headline())
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(sentence),
+                    )
+            }
+            _ => frame(held)
+                .child(asked(div().child(title)))
+                .children(decisions::review_notice(shell, decision)),
+        };
+        return card
             .children(
                 (!summary.is_empty())
                     .then(|| selectable(format!("review-summary-{}", decision.id), summary)),
             )
             .children(sending::failed_line(shell, decision.id.as_str()))
-            .child(review_buttons(shell, decision, cx))
+            .children(lines)
+            .child(with_actions(review_buttons(shell, decision, cx), actions))
             .into_any_element();
     }
     // The task is the page itself: only what is asked, by whom and where.
@@ -327,10 +377,11 @@ pub(super) fn decision_view(
             .map(|agent| trf("ui.inbox.by", &[("agent", agent)]).to_string()),
     );
     meta.extend(Some(decision.step.to_string()).filter(|step| !step.trim().is_empty()));
-    let body = decisions::decision_body(shell, decision, window, cx);
+    let body = decisions::decision_body(shell, decision, lines, window, cx);
     frame(held)
         .child(small().child(meta.join(" · ")))
         .child(body)
+        .children(actions)
         .into_any_element()
 }
 

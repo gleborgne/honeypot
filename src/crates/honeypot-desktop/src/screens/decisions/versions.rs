@@ -14,6 +14,7 @@ pub(super) fn body(
     shell: &Shell,
     decision: &Decision,
     asked: VersionsAsked,
+    alerts: Option<Div>,
     cx: &mut Context<Shell>,
 ) -> Div {
     let key = decision.id.to_string();
@@ -31,5 +32,6 @@ pub(super) fn body(
         .child(selectable(format!("versions-{key}"), asked.title).font_weight(FontWeight::MEDIUM))
         .child(muted(asked.kept))
         .child(div().flex().child(compare))
+        .children(alerts)
         .child(choice_row(shell, decision, None, cx))
 }

@@ -12,7 +12,7 @@ use super::{open_tab, page_parts::column, spoken::spoken};
 use crate::app::Shell;
 use crate::screens::board::proposal_view;
 use crate::screens::conversation;
-use honeypot_client::{AttachmentSource, DecisionBody};
+use honeypot_client::{AttachmentSource, Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
@@ -246,7 +246,7 @@ pub(super) fn block_view(
             };
             to_you(sign, who, document_card(&id, name, title, line, cx)).into_any_element()
         }
-        ask @ Block::Ask { .. } => ask_view(shell, row, ask, false, window, cx),
+        ask @ Block::Ask { .. } => ask_view(shell, row, ask, false, &[], window, cx),
         Block::Answered {
             id,
             prompt,
@@ -479,6 +479,7 @@ pub(super) fn ask_view(
     row: &Row,
     ask: Block,
     on_lines: bool,
+    alerts: &[Decision],
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -501,7 +502,7 @@ pub(super) fn ask_view(
         Some(decision)
             if concierge.is_none() && !matches!(decision.body, DecisionBody::Question { .. }) =>
         {
-            decision_view(shell, &decision, held, window, cx)
+            decision_view(shell, &decision, held, alerts, window, cx)
         }
         _ => {
             let ask = Ask {
@@ -513,7 +514,7 @@ pub(super) fn ask_view(
                 concierge,
                 held,
             };
-            question(shell, ask, on_lines, cx).into_any_element()
+            question(shell, ask, on_lines, alerts, cx).into_any_element()
         }
     }
 }
