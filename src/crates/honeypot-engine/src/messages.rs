@@ -75,7 +75,7 @@ pub(crate) fn for_agent(by: &Actor, text: String) -> String {
     match by {
         Actor::Human | Actor::Agent(_) => text,
         Actor::Concierge => format!(
-            "Message from the concierge of the task, which speaks for the human (they can read \
+            "Message from the concierge of the task, which speaks for the user (they can read \
              it too):\n\n{text}"
         ),
     }
@@ -95,13 +95,13 @@ pub(crate) fn answer_for_agent(
                     SourceKind::Document => {
                         format!("the document `{}`", s.document.as_deref().unwrap_or("?"))
                     }
-                    SourceKind::Human => "what the human wrote".to_owned(),
+                    SourceKind::Human => "what the user wrote".to_owned(),
                 };
                 format!(", from {place}: \"{}\"", s.quote)
             });
             HumanAnswer::Reply {
                 text: format!(
-                    "{text}\n\n(Answered by the concierge of the task{origin}. The human can \
+                    "{text}\n\n(Answered by the concierge of the task{origin}. The user can \
                      read this answer and may correct it.)"
                 ),
             }

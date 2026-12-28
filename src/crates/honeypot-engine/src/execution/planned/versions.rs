@@ -73,7 +73,7 @@ pub(crate) async fn integrate(
             if ctx.merge_stopped(name) == 1 {
                 let advice = Some(format!(
                     "{by_hand} When you cannot tell which version is right, call it again with \
-                     `ask_human: true`: the human chooses."
+                     `ask_human: true`: the user chooses."
                 ));
                 return Ok(Merged { done, advice });
             }
@@ -91,7 +91,7 @@ pub(crate) async fn integrate(
                 let what = match choice {
                     VersionChoice::Left => format!("keep {}", side(left)),
                     VersionChoice::Right => format!("keep {}", side(right)),
-                    VersionChoice::United { .. } => "the human united it already".to_owned(),
+                    VersionChoice::United { .. } => "the user united it already".to_owned(),
                     VersionChoice::Say { text } => {
                         spoke = true;
                         format!("\"{text}\"")
@@ -102,7 +102,7 @@ pub(crate) async fn integrate(
         }
         if spoke {
             let advice = Some(format!(
-                "The human decided:\n{}\n\n{by_hand} Unite the versions as they said.",
+                "The user decided:\n{}\n\n{by_hand} Unite the versions as they said.",
                 said.join("\n")
             ));
             return Ok(Merged { done, advice });

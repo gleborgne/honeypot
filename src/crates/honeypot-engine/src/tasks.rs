@@ -38,7 +38,7 @@ pub enum ChatTaskCall {
     Read {
         task: String,
     },
-    /// Adds a point, which waits for the human to send it.
+    /// Adds a point, which waits for the user to send it.
     AddPoint {
         task: String,
         text: String,

@@ -157,7 +157,7 @@ steps:
     assert_finished(&state, ExecutionStatus::Succeeded);
     let feedback = std::fs::read_to_string(f.artifacts_dir(&id).join("human_feedback.md")).unwrap();
     assert!(feedback.contains("`check` failed"), "{feedback}");
-    assert!(!feedback.contains("Message from the human"), "{feedback}");
+    assert!(!feedback.contains("Message from the user"), "{feedback}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

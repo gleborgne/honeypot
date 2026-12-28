@@ -10,7 +10,7 @@ copy the new version.
 
 ## Identity (read this first)
 
-HoneyPot is a **hive**. The agents work; the human passes by to check the hive and harvest
+HoneyPot is a **hive**. The agents work; the user passes by to check the hive and harvest
 decisions, then leaves. The user does **not** live in HoneyPot. They come for two short gestures:
 
 1. **Take stock** — "where is each task?" Answered in ten seconds, without a click.
@@ -20,7 +20,7 @@ Every screen serves one of these gestures. Watching agents work live is possible
 a task) but it is never the default path. When in doubt, remove what invites the user to stay.
 
 - **Honey amber means "your turn".** The accent (`accent`, the color of honey) marks what waits
-  for the human, and nothing else: a badge, a dot, a band, a group title. It is **not** a button
+  for the user, and nothing else: a badge, a dot, a band, a group title. It is **not** a button
   color. Buttons that answer a decision are `Primary` (dark), so that a "Yes" on a database
   command does not invite a reflex click.
 - **Calm and dense.** A warm off-white background, white work surfaces, thin borders.
@@ -48,14 +48,14 @@ a task) but it is never the default path. When in doubt, remove what invites the
 |---|---|---|
 | A human gate in a task | décision | decision |
 | Code review by an agent step | revue (par un agent) | agent review |
-| Review by the human | relecture | review |
+| Review by the user | relecture | review |
 | Saved point to go back to | point de reprise | checkpoint |
 | Conditions a task must meet | critères de réussite | success criteria |
 | One run of an orchestration | exécution | run |
 | Folder of a project | dossier du projet | project folder |
 | Failed / interrupted / quota-paused tasks | à reprendre | to resume |
 | Waiting for a free harness slot | en attente d'une place | waiting for a slot |
-| A point an agent handled, not yet checked by the human | à vérifier | to review |
+| A point an agent handled, not yet checked by the user | à vérifier | to review |
 | A point left to do in a task where nobody works | point oublié | forgotten point |
 | The same failure again and again | tourne en rond | going in circles |
 | What came since the last look at the Board | Nouveau | New |
@@ -107,15 +107,15 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
 
 ## Points
 
-A point is a numbered remark the human leaves on a task. Its number never changes. "Handled" means
-checked or dropped by the human: an agent saying "done" only moves it to **To review**.
+A point is a numbered remark the user leaves on a task. Its number never changes. "Handled" means
+checked or dropped by the user: an agent saying "done" only moves it to **To review**.
 
 - **The tab Points** of a task is the one place where they are listed. Title, "2 handled out of 9", "Add a
   point". Then groups, always in this order, an empty one left out: to review, to resume, sent, in
   progress, available, for me. Each has its count and one short line that says what it means. The
   handled ones are one folded line at the end.
 - **A row**: sign or box, number, text on one line, then in `text-muted` what the agent said or the note
-  of the human, then the place. At the right, words for what is asked now ("It is good", "Do again", "Take back",
+  of the user, then the place. At the right, words for what is asked now ("It is good", "Do again", "Take back",
   "Share"), a pencil, and "…" for the rest (move, drop, delete). Only what can be sent has a box.
 - **A place** (lines of a file, passage of a document, message, terminal, picture) is a link that opens it there.
 - **An open point** shows its rounds, oldest first: what was asked, what the agent answered, the proof, the
@@ -145,7 +145,7 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
 
 ### From anywhere
 
-- One shortcut works outside HoneyPot, hidden in the tray included. It is off until the human records keys
+- One shortcut works outside HoneyPot, hidden in the tray included. It is off until the user records keys
   in Keyboard shortcuts, under the shortcuts of the app: at least two modifiers or a function key, never
   Alt+N. Keys that another program has, or that type a character (AltGr), are refused and the old ones stay.
   `--quiet` and `--mock` ask no key of the computer. Linux says that it cannot.
@@ -198,7 +198,7 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
   you**; two, three, four for the small cards. A row that is not full gives its room to its
   cards. The widths where it changes are in `honeypot_view::board_layout`.
 - The search field and the project filter are right beside the title, not at the other end of the
-  window. When work goes on and nothing waits for the human, a green check says so after them, unless
+  window. When work goes on and nothing waits for the user, a green check says so after them, unless
   a filter hides tasks.
 - **Your turn** comes first, as cards that take the answer on the spot: title (two lines at most), the request (two lines), at most two answers (and an "open" icon), project,
   progress, agent and worktree counts. Cards have an `accent` border. Failed, interrupted and
@@ -225,7 +225,7 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
   the task.
 - **Actions on a task**, in the task list of the Thread and on the small cards of the Board: small grey icons
   with a tooltip, never text buttons. Only what the task allows now is there: launch, pause, resume,
-  relaunch, close, reopen, delete. Close and delete still ask first. Deleting keeps the human on the
+  relaunch, close, reopen, delete. Close and delete still ask first. Deleting keeps the user on the
   same screen: when the open task goes, its neighbour in the list opens in its place.
 - **The preview.** Resting the pointer 500 ms on any task, or Space on the card that has the
   keyboard, shows more of it: the step in progress, the last words of an agent, what is to decide
@@ -251,7 +251,7 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
     bar call the same functions.
 - **Several machines**: each has its own mark of the visit. The band names the machine only when there
   are several.
-- **The icon in the task bar** (Windows) has the number of tasks that wait for the human, "9+" at most,
+- **The icon in the task bar** (Windows) has the number of tasks that wait for the user, "9+" at most,
   and no mark at zero. `--quiet` holds it back.
 - **For later** is a drawer at the bottom, outside the scroll: one line when folded, half of the page
   at most when open. It holds the tasks not started (the last line written in them, how long ago,
@@ -318,7 +318,7 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
 - **Task list**: the project filter and the search field, then the groups of the Board, with the same folds, and the
   drawer **For later** at the bottom. J / K move to the next or previous task of the open groups.
   Folded into its rail, the list shows the tasks in progress and the open one.
-  **The more a task needs the human, the more room it takes.** Your turn: a card with an `accent`
+  **The more a task needs the user, the more room it takes.** Your turn: a card with an `accent`
   border, what it waits for, then since when for the open one. Moving: a white card with a thin border,
   one sentence that says what it obtained last, then its measure: a bar in pieces and its words ("4 of
   7 done"). Waiting: one line, with why it waits in a few words. Finished and closed: one grey line; the
@@ -495,7 +495,7 @@ checked or dropped by the human: an agent saying "done" only moves it to **To re
 ## Review by an agent
 
 A second agent reads the request and the changed code, changes nothing, and gives its opinion. In French
-"revue" is always the one of an agent and "relecture" the one of the human.
+"revue" is always the one of an agent and "relecture" the one of the user.
 
 - **Ask for a review** is in the head of a task to review, beside **Review**: a light button, because reading
   the work yourself stays the first answer. It opens a small window under it, not a dialog: the agent
@@ -515,7 +515,7 @@ A second agent reads the request and the changed code, changes nothing, and give
   **Review** becomes the dark button. Once handled, a remark loses its box and says what became of it,
   with a link to its point.
 - **A failure** is one red sentence in the head, with **Start the review again**. It never blocks the review of
-  the human.
+  the user.
 - **At a launch** (New task, Prepare, Launch), "Ask for a review at the end" is a box above the folded
   options, with the model and, once ticked, the cost. It starts as at the last launch of the project.
 - In the guided review the opinion is the first card of the left column, with the same boxes. Its first gesture
@@ -538,7 +538,7 @@ Several agents share a plan, a supervisor leads them. The words, counts and choi
   Blue is work, a dashed line is a wait, the end is a green or red mark. The tooltip of a wait says
   for whom and how long. A click on a row opens the conversation of the agent. In a narrow window,
   the name and the words go above the bar.
-- **Amber cards come first**, and only when nothing goes on without the human: an agent failed, the
+- **Amber cards come first**, and only when nothing goes on without the user: an agent failed, the
   supervisor failed, two versions of a file change the same lines. Each choice says what it does.
   The task is then in "Your turn", and its Board card says the same words.
 - **A file in two copies** is not amber: HoneyPot told the agents, the supervisor unites them.
@@ -621,7 +621,7 @@ the wheel moves the page.
 
 ## Guided review
 
-The review of the code of a run. It goes through the requests of the human, not through the files. Plan
+The review of the code of a run. It goes through the requests of the user, not through the files. Plan
 reviews, the other decisions, and a service too old to give the guide keep the screen of "Review", below.
 
 - **The left column** (a third of the window, 380 to 520 px), in this order: the summary of the batch (its text, who
@@ -646,7 +646,7 @@ reviews, the other decisions, and a service too old to give the guide keep the s
 - **Request changes** and **Approve** open a panel in place of the bottom, never a dialog. The first has the
   message and the list of what leaves with it. The second shows only when requests are still open, and gives three choices:
   approve and make a follow-up task, send them back, approve anyway.
-- **After a decision**, the human goes to the task, or back to the decision queue when they came from it, and a notice says what happened, with the
+- **After a decision**, the user goes to the task, or back to the decision queue when they came from it, and a notice says what happened, with the
   link to the follow-up task when there is one.
 - **"…"** has "Copy as PR description" and "Reject and go back to the checkpoint", which asks first.
 - **Keys**: Up and Down move, `V` it is good, `X` do again, `R` request changes, `A` approve. Escape closes the
@@ -656,9 +656,9 @@ reviews, the other decisions, and a service too old to give the guide keep the s
 
 ## Review
 
-- Left: the title, the verdict of the agent reviewer, the report, the human's comments, the message
+- Left: the title, the verdict of the agent reviewer, the report, the user's comments, the message
   and the decisions, pinned at the bottom. Right: the files, then the changes.
-- **Go back**: a square button before the title returns to the screen the human came from, the task
+- **Go back**: a square button before the title returns to the screen the user came from, the task
   when there is none.
 - **Files**: the right edge of the list is dragged like the other columns of the Thread ("Widths"),
   and its width is kept between runs. The changes keep their room in a small window.
@@ -671,10 +671,10 @@ reviews, the other decisions, and a service too old to give the guide keep the s
   is typed. One comment per place. It shows under its line and in the left column, where a click goes
   to the line; the file list counts them. "Ask for changes" then leads.
 - The comments leave with the answer, after the message, each with its file, its line and its code.
-  Until then they and the message stay when the human goes elsewhere, but not when the app closes.
+  Until then they and the message stay when the user goes elsewhere, but not when the app closes.
 - **The last review**: its message and its comments are in the left column. Each comment is also under
   its lines, with a clock icon, and says whether these lines changed since.
-- **Changed by hand**: when the human changed the code while the review waited, a block above the
+- **Changed by hand**: when the user changed the code while the review waited, a block above the
   decisions lists the files and the commits, before any answer leaves. It folds in a small window.
 - **A fresh look**: when the code moved after the review was opened, the answer is held and the block
   says so: "Look again" shows the new changes, "Approve with these edits" sends it as it is. Outside
@@ -765,7 +765,7 @@ first task.
 ## Themes
 
 A theme holds every color, font, text size, radius and shadow of the app. HoneyPot has two, light
-and dark, and "System" follows the computer. The human picks one on the Appearance page; it applies
+and dark, and "System" follows the computer. The user picks one on the Appearance page; it applies
 at once and this machine remembers it.
 
 - **A screen never writes a color, a size or a radius.** It names a role (`theme::SURFACE`,

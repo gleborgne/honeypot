@@ -515,7 +515,7 @@ impl LogbookClient for MockClient {
             if !force && entry.note.as_ref().is_some_and(|n| n.by == Actor::Human) {
                 return Err(ClientError::Api {
                     code: "edited_by_human".into(),
-                    message: "the human wrote this note".into(),
+                    message: "the user wrote this note".into(),
                 });
             }
             let done = entry.last_words.as_ref().map(|said| said.text.clone());

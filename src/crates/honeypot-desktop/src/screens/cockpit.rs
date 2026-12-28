@@ -7,7 +7,7 @@ use honeypot_core::{AgentRef, ExecutionId, RequestId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::code_colors::CodeColors;
-use crate::screens::conversation::{Composer, WriteTo};
+use crate::screens::conversation::{Composer, WriteTo, deliver};
 use crate::screens::decisions;
 use crate::screens::lifecycle::LifecycleState;
 use crate::store::Store;
@@ -319,12 +319,15 @@ pub fn send_message(shell: &mut Shell, window: &mut Window, cx: &mut Context<She
         return;
     };
     let (id, agent) = (exec.id.clone(), session.agent.clone());
-    shell.call_to(
-        shell.open_machine(),
+    let (to, machine) = (WriteTo::Run, shell.open_machine());
+    deliver(
+        shell,
+        to,
+        machine,
+        message,
         window,
         cx,
-        move |client| client.send_message(&id, &agent, message),
-        |shell, _, window, cx| shell.cockpit.message.clear(window, cx),
+        move |client, message| client.send_message(&id, &agent, message),
     );
 }
 

@@ -126,7 +126,7 @@ pub(super) fn after_restart(run: &AgentRun, restart: Restart, inbox: &Mailbox) -
 /// The prompt that resumes a parked session.
 pub(super) fn resume_prompt(answers: &[(String, HumanAnswer)]) -> String {
     let mut out = String::from(
-        "While you waited for the human, your session was paused. The human has now \
+        "While you waited for the user, your session was paused. The user has now \
          answered; continue your work with these answers.\n",
     );
     for (question, answer) in answers {

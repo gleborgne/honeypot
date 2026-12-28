@@ -57,6 +57,8 @@ struct Prefs {
     note_draft: Option<NoteDraft>,
     /// The keys that open the note window from any program; empty: none.
     quick_note: String,
+    /// The task the last point went to, or that was chosen for one.
+    point_task: Option<String>,
     /// The task whose page was opened last.
     last_task: Option<String>,
     shortcuts: BTreeMap<String, String>,
@@ -86,6 +88,8 @@ struct Prefs {
     /// The folded groups of tasks, on the Board and in the list, in the order of `Group::ALL`.
     /// A group without a place here (a newer one) is as in [`folded_at_first`].
     groups_folded: Vec<bool>,
+    /// The finished groups were folded once, whatever the file said ([`Prefs::fold_finished_once`]).
+    finished_folded: bool,
     /// The lines of the Projects view the human folded or unfolded, by `Node::key`.
     tree_open: BTreeMap<String, bool>,
     /// The order of the tasks that wait for the human.
@@ -111,6 +115,7 @@ impl Default for Prefs {
             note_private: false,
             note_draft: None,
             quick_note: String::new(),
+            point_task: None,
             last_task: None,
             shortcuts: BTreeMap::new(),
             appearance: Appearance::default(),
@@ -126,6 +131,7 @@ impl Default for Prefs {
             reading_width: ReadingWidth::default(),
             last_seen: Vec::new(),
             groups_folded: Vec::new(),
+            finished_folded: false,
             tree_open: BTreeMap::new(),
             your_turn_sort: Sort::default(),
             machines: Vec::new(),
@@ -209,6 +215,21 @@ pub fn set_quick_note(keys: String) {
     load(&mut st);
     st.prefs.quick_note = keys;
     save(st);
+}
+
+pub fn point_task() -> Option<String> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.point_task.clone()
+}
+
+pub fn set_point_task(task: &str) {
+    let mut st = state();
+    load(&mut st);
+    if st.prefs.point_task.as_deref() != Some(task) {
+        st.prefs.point_task = Some(task.to_owned());
+        save(st);
+    }
 }
 
 pub fn last_task() -> Option<String> {
@@ -480,6 +501,21 @@ pub fn set_last_seen(agent: &str, at: u64) {
     save(st);
 }
 
+impl Prefs {
+    /// A fold used to be written for every group at once, so the finished ones stayed open for who
+    /// had touched any group. They fold once; what is opened after that stays open.
+    fn fold_finished_once(&mut self) {
+        if std::mem::replace(&mut self.finished_folded, true) {
+            return;
+        }
+        for group in [Group::DoneEarlier, Group::Closed] {
+            if let Some(folded) = self.groups_folded.get_mut(group_place(group)) {
+                *folded = true;
+            }
+        }
+    }
+}
+
 fn folded_at_first(group: Group) -> bool {
     matches!(group, Group::Later | Group::DoneEarlier | Group::Closed)
 }
@@ -550,6 +586,22 @@ mod tests {
         set_group_open(Group::Closed, true);
         assert!(group_open(Group::Closed) && group_open(Group::DoneEarlier));
         assert!(!group_open(Group::Later));
+    }
+
+    #[test]
+    fn the_finished_groups_fold_once() {
+        let open = r#"{"groups_folded":[false,false,false,false,false,false,false,false]}"#;
+        let mut prefs: Prefs = serde_json::from_str(open).unwrap();
+        prefs.fold_finished_once();
+        let (earlier, closed) = (group_place(Group::DoneEarlier), group_place(Group::Closed));
+        assert!(prefs.groups_folded[earlier] && prefs.groups_folded[closed]);
+        assert!(!prefs.groups_folded[group_place(Group::Moving)]);
+        // Opened by hand since: it stays open at the next start.
+        prefs.groups_folded[closed] = false;
+        let written = serde_json::to_string(&prefs).unwrap();
+        let mut next: Prefs = serde_json::from_str(&written).unwrap();
+        next.fold_finished_once();
+        assert!(!next.groups_folded[closed]);
     }
 
     #[test]

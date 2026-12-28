@@ -190,7 +190,7 @@ impl ExecutionCtx {
                 self.tell_author(&reader, &request, |from, _| {
                     format!(
                         "The run of {from} ended without an answer to your request {}. Go on \
-                         without it, or ask the human if only they can decide.",
+                         without it, or ask the user if only they can decide.",
                         request.id
                     )
                 });

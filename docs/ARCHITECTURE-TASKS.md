@@ -19,7 +19,7 @@
 4. **One fact, one file.** An event is written once, in one journal.
 5. **Code before LLM.** What can be decided by a rule never wakes a model.
 6. **Agents push, nobody digs.** Information worth keeping is published by the agent that has it, at
-   the moment it has it. Neither the human nor the concierge reads transcripts to find it.
+   the moment it has it. Neither the user nor the concierge reads transcripts to find it.
 7. **No harness is special.** The design only relies on what every connector can do. Extras (a
    message delivered mid-turn, for example) are optimisations.
 
@@ -27,17 +27,17 @@
 
 | Thing | What it is | Parent |
 |---|---|---|
-| **Task** | The unit of work the human follows. Has 0..n linked projects and groups of projects. | none |
+| **Task** | The unit of work the user follows. Has 0..n linked projects and groups of projects. | none |
 | **Run** | One execution of a recipe (YAML orchestration). Optional: a task can be free-form. | task or agent |
 | **Agent** | One harness session with a role. | task, run or agent |
 | **Worktree** | A named set of git worktrees, one per repository. | task; remembers the agent that asked |
 
 The linked projects, and the projects inside the linked groups, give the task its **scope**: the
 folders and repositories its agents can use.
-An agent that needs another project asks for it, and the human decides.
+An agent that needs another project asks for it, and the user decides.
 
 **Free-form task.** Launching `agent:<name>` instead of a recipe starts that agent alone, the chief.
-It creates the agents it needs. When it is done, the human reviews; a refusal sends it back to work.
+It creates the agents it needs. When it is done, the user reviews; a refusal sends it back to work.
 Inside, it is a run of two built-in steps (`work`, `review`), so pause, restart and history behave as
 in any run.
 
@@ -52,16 +52,16 @@ cross-project index, and makes deletion simple: there is only one task to delete
   global/events.jsonl            projects and their groups, devices, quotas, to-do order
   projects/<project>/            free chats
   concierge/                     daily digest across all tasks
-  visit.json                     until when the human saw what the tasks did
+  visit.json                     until when the user saw what the tasks did
   tasks/<slug>-<short id>/
     events.jsonl                 journal of the task: structure, decisions, messages
     task.md                      readable copy of the description, generated
-    files/                       what the human brings: specs, screenshots
+    files/                       what the user brings: specs, screenshots
     documents/                   what agents publish: audit.md, plan.md, report.md
       .versions/<name>/<n>.md    every version
     notes/                       working notes between agents
-    private-notes.json           private notes of the human, never given to an agent
-    ignored-files.json           unpublished files the human chose to ignore
+    private-notes.json           private notes of the user, never given to an agent
+    ignored-files.json           unpublished files the user chose to ignore
     private/                     points "for me" and the review being written, never read by an agent
     runs/<run>/                  events.jsonl, structured outputs (JSON), frozen configuration
     agents/<agent>/              events.jsonl (transcript), session/
@@ -114,7 +114,7 @@ task, agent, run?, step?, role
 | `stop_agent` | Own descendants only. |
 | `ask` | One door for questions; routing is the service's job (section 8). |
 | `publish_document`, `read_document`, `update_item`, `update_items`, `write_note`, `read_notes` | Documents and notes (section 7). |
-| `report_progress` | `current`, `step?`, `total?`, `steps?`, `name?`: where the caller is in its own work, and the name the human sees (section 7). |
+| `report_progress` | `current`, `step?`, `total?`, `steps?`, `name?`: where the caller is in its own work, and the name the user sees (section 7). |
 
 `key` makes creation repeatable: a retried call, or an agent resumed after a crash, gets the
 existing child back instead of a duplicate.
@@ -130,10 +130,10 @@ All agents may create agents, so limits are enforced by the service:
 | Agents created by agents in a run | 40 |
 
 - Above "at once", the agent is queued. Above depth or total, the call is refused with a clear
-  message, and the human can raise the limit.
+  message, and the user can raise the limit.
 - **A child never has more rights than its parent**: its permissions are the intersection of its
   profile and its parent's permissions. Otherwise spawning would be a way around a refusal.
-  One exception: in a `supervised` step the human wrote the list of allowed agents in the recipe,
+  One exception: in a `supervised` step the user wrote the list of allowed agents in the recipe,
   so those agents keep their own permissions.
 - The global limits per harness and for the machine still apply on top.
 
@@ -150,13 +150,13 @@ A parent does not hold a call open while its children work:
 1. it calls `spawn_agent` as often as needed, each call returning at once;
 2. it ends its turn; the service marks it **asleep** and frees its slot;
 3. when **all** its children have finished, the service sends one new message with their results.
-   A message from the human, a request of another agent or the answer to one wakes it up earlier.
+   A message from the user, a request of another agent or the answer to one wakes it up earlier.
    Mere news of another agent waits for its next turn.
 
 The same applies to `ask`. This only needs "send a message to a session", which all targeted
 harnesses offer, and avoids their different tool timeouts. After a long sleep (the same delay as a
 long human wait) the process is stopped; the session is resumed when there is something to tell
-it. The human can still write to it meanwhile. `wait_agent` may remain as a shortcut for harnesses that
+it. The user can still write to it meanwhile. `wait_agent` may remain as a shortcut for harnesses that
 accept long calls.
 
 ### Rules
@@ -168,7 +168,7 @@ accept long calls.
   resumed. The concierge is told.
 - **Processes**: each agent keeps its own Windows Job Object (a group Windows closes as a whole).
   Stopping a task closes all the groups of its agents.
-- **Restart**: the run becomes `interrupted`. When the human resumes it, the step **goes on in
+- **Restart**: the run becomes `interrupted`. When the user resumes it, the step **goes on in
   place**: every agent comes back with the same id, parent and worktree, and the files are not
   touched. A working agent resumes its harness session and is told what happened; a sleeping one
   keeps sleeping; the results of the finished ones are still there. An agent whose conversation is
@@ -188,7 +188,7 @@ accept long calls.
   while the parent's worktree is dirty and asks the parent to commit first.
 - **Integration goes up the tree**: a child's branch is merged into its parent's worktree. The
   service runs the merge; on conflict it aborts and gives the list of files to the parent agent.
-  Reaching the project's main branch stays a human decision (review, pull request).
+  Reaching the project's main branch stays the user decision (review, pull request).
 - Once integrated and clean, the worktree folder is removed to free disk space. Its branch stays
   until the task is deleted.
 - Hidden checkpoints move to `refs/honeypot/<task>/…`, so one prefix removes them all.
@@ -201,7 +201,7 @@ made impossible, so it is contained:
 - processes stay in the agent's process group, so they stop with it;
 - `git worktree add` is denied by permission rule where the harness supports it;
 - the service compares `git worktree list` with its journal when an agent ends. An unknown
-  worktree inside the task folder is adopted. Elsewhere, its author cannot be proven: the human is
+  worktree inside the task folder is adopted. Elsewhere, its author cannot be proven: the user is
   offered to attach it, and it is never deleted automatically.
 
 ## 7. Documents: information that comes up by itself
@@ -213,10 +213,10 @@ task, whoever wrote it, and survives the agent.
 
 | | Document | Tracked item | Note |
 |---|---|---|---|
-| For | the human, and the agents | both | the agents |
+| For | the user, and the agents | both | the agents |
 | Example | audit, plan, report | "F3: images are not compressed" | "the cache key is built in `x`" |
 | Shown | on the task page, at the top | inside its document, with a status | folded, on demand |
-| Written by | its author; the human can edit it | the agent in charge, or the human | any agent of the task |
+| Written by | its author; the user can edit it | the agent in charge, or the user | any agent of the task |
 
 This replaces the scratchpad of a run (now `notes/`) and the Markdown artifacts of recipes (now
 documents). JSON outputs that only feed the next step stay in the run.
@@ -236,7 +236,7 @@ todo → doing → done → verified
   the agents above it change them.
 - **`done` carries evidence**: a short note from the agent. The service knows who and when; adding
   the commits and changed files by itself is not done yet.
-- **`verified` is given by someone else**: the human, or an agent that did not do the work. The
+- **`verified` is given by someone else**: the user, or an agent that did not do the work. The
   service refuses self-verification.
 - **Nothing is forgotten**: items without an agent and items not finished are counted on the task.
   Marking the task as done lists them first.
@@ -284,9 +284,9 @@ and Antigravity send them. HoneyPot reads the ACP updates and Claude's to-do too
   with their full text.
 
 A version file is written first, then the event that names it; `documents/<name>.md` is the copy of
-the latest version. An edit by the human in an editor is detected and becomes a new version. While
-its author works, only the author, its ancestors and the human can rewrite a document's body; later,
-any agent of the task can. An agent replaces a text of the human only if it says which version it
+the latest version. An edit by the user in an editor is detected and becomes a new version. While
+its author works, only the author, its ancestors and the user can rewrite a document's body; later,
+any agent of the task can. An agent replaces a text of the user only if it says which version it
 read (`based_on`).
 
 ### Making sure agents do it
@@ -306,7 +306,7 @@ Instructions alone are not reliable, so there are four layers:
    **one** reminder to that agent, which still has its context. After that, the gap is shown to the
    human. Not done yet: offering to publish the new Markdown files left in the worktree.
 
-Safety net: on any message or file in an agent's chat, the human has a **"Pin to the task"** action.
+Safety net: on any message or file in an agent's chat, the user has a **"Pin to the task"** action.
 
 ### On the task page
 
@@ -314,7 +314,7 @@ Safety net: on any message or file in an agent's chat, the human has a **"Pin to
   progress such as "12 of 15 handled, 9 verified".
 - A document opens in place, with the same back button as an agent. Next to the text, its items
   with their status and a link to the agent and the change.
-- The human can verify, drop (with a reason) or reopen an item, and comment on it. A comment goes to the agent in
+- The user can verify, drop (with a reason) or reopen an item, and comment on it. A comment goes to the agent in
   charge, or to its parent if it has finished.
 - In the thread, a publication is a card, not a wall of text.
 
@@ -338,18 +338,18 @@ Three separate jobs:
 | Human writes to the task, one agent | dispatcher → that agent |
 | Human writes to the task, several agents | concierge → answers, or forwards to the right agent; what it forgets goes to the agent in charge |
 | Question, task with one agent | dispatcher → human |
-| Question, task with several agents | concierge → answers with a source, or leaves it to the human |
-| Permission, review, merge, deletion | **always the human** |
+| Question, task with several agents | concierge → answers with a source, or leaves it to the user |
+| Permission, review, merge, deletion | **always the user** |
 | Agent stuck (rules of SPEC §17) | dispatcher raises the alert, then concierge explains it |
 | "Where are we?" | percentage and counts by the dispatcher, wording by the concierge |
 
 ### A wake-up
 
-1. Events of the same task are grouped (30 s; a human message wakes it at once).
+1. Events of the same task are grouped (30 s; the user message wakes it at once).
 2. A new session receives: the notebook, a **state card computed by code** (agents, items, document
    summaries, open questions, what changed since the last wake-up), and the new events.
 3. It calls its few tools: read a document or a result, message an agent, answer a question, leave
-   it to the human, reply in the thread, rewrite its notebook. At most 10 messages per wake-up.
+   it to the user, reply in the thread, rewrite its notebook. At most 10 messages per wake-up.
 4. The session ends, after 3 minutes at most. One wake-up at a time per task.
 
 ### It does not dig
@@ -363,18 +363,18 @@ Publications, finished items and finished agents do **not** wake it. They only u
 
 ### Guards
 
-- **It answers only with a source**: the description, a document of the task, something the human
+- **It answers only with a source**: the description, a document of the task, something the user
   wrote. It gives the passage word for word and the service checks that the passage exists. The
-  source is shown. With no source, the question goes to the human.
+  source is shown. With no source, the question goes to the user.
 - It creates no agent and no run: new work goes to the agent in charge.
 - Its own messages never wake it, which prevents loops.
 - No answer within 2 minutes, no quota or no wake-up left today (`max_task_wakeups_per_day`): the
-  question goes to the human as is. The human sees it meanwhile and can answer first.
+  question goes to the user as is. The user sees it meanwhile and can answer first.
   **The concierge can be off, and nothing gets lost.**
 - Text written by agents is data, not orders. The real guard is the short tool list, checked by
   the service.
 
-After a restart, open questions are for the human at once. A message written to the task that nobody
+After a restart, open questions are for the user at once. A message written to the task that nobody
 took before the stop is handled again: after a crash it may reach an agent twice, never zero times.
 
 The daily digest over all tasks (SPEC §17) stays. It reads the state cards, not the notebooks.
@@ -448,7 +448,7 @@ resume after a stop, stop cleanly, no own sub-agent, own to-do list readable or 
 1. **Preview**, read-only: working agents, uncommitted files, commits merged nowhere, open pull
    requests, documents with an **Export** action. A squash merge cannot always be recognised: those commits are listed as
    "possibly not merged".
-2. **Confirmation** by the human. Never available to an agent or the concierge.
+2. **Confirmation** by the user. Never available to an agent or the concierge.
 3. **Stop** all agents, then compute the preview again. New work since step 1 → ask again.
 4. **Journal** `TaskDeleting`. From here, an interruption resumes at the next startup.
 5. **Git**, in each source repository: remove the worktrees, then branches `hp/<task>/…`, then
@@ -467,18 +467,18 @@ histories that cannot be deleted (to be checked per tool).
 
 > "The home page is slow", linked to `site-web` and `api`.
 
-1. The human creates and launches the task. The service creates its folder and one agent, the chief.
+1. The user creates and launches the task. The service creates its folder and one agent, the chief.
 2. The chief audits and publishes `audit.md` with 15 items, F1 to F15. It appears on the task page.
 3. It calls `spawn_agent` 6 times, with Claude, Codex and Antigravity agents. Each gets its items and
    a new worktree. The chief falls asleep.
 4. The Codex agent on `api` spawns an Antigravity agent to measure queries. Its badge puts the new
    agent under it, in the same task.
 5. An agent asks "Can I drop IE11?". The concierge finds the answer in the description, replies and
-   cites it. Another asks "Which cache duration?". No source: the human gets the question.
+   cites it. Another asks "Which cache duration?". No source: the user gets the question.
 6. Agents mark their items as done. The page shows "11 of 15 handled" without waking any model.
 7. Children finish; the chief wakes, integrates their branches, and starts an agent that did none of
    the fixes to verify the items one by one.
-8. The human opens the audit: 14 verified, 1 dropped with its reason. They review, merge, export the
+8. The user opens the audit: 14 verified, 1 dropped with its reason. They review, merge, export the
    audit if wanted, then delete the task. Agents, worktrees, branches and documents are gone.
 
 ## 12. Open points
@@ -529,7 +529,7 @@ journal (threads, prompts, digests, small jobs) cannot leak it.
 | Journal | Version | Events of these subjects |
 |---|---|---|
 | Task (`TaskEvent`) | 3 (2: the logbook, 3: the review by an agent) | points (`PointAdded`, `PointChanged`, `PointsOrdered`, `PointsPromised`, `PointsReceived`, `PointsSubmitted`, `TaskFollows`), documents (`DocumentQuestionAnswered`, `DocumentAnswerDelivery`), `BatchClosed`, `BatchNoted`, `AgentReview` (asked, started, done, failed, stopped, handled), `TeamAnswered` |
-| Run (`ExecutionEvent`) | 3 (3: `point_marked`) | `PointMarked` (start and end of a point), `Team` (same file, hand-back, agent down, choice, two versions, choice between them), `GateAnswered` with what the human had seen and chose for the open points |
+| Run (`ExecutionEvent`) | 3 (3: `point_marked`) | `PointMarked` (start and end of a point), `Team` (same file, hand-back, agent down, choice, two versions, choice between them), `GateAnswered` with what the user had seen and chose for the open points |
 | Project (`ProjectEvent`) | 2 | free chats only |
 | Global (`GlobalEvent`) | 1 | |
 

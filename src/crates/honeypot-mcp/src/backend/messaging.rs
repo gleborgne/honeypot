@@ -42,7 +42,7 @@ pub struct SendMessageResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<AgentMessage>,
     /// You waited and no answer came. It may still come later. Go on without it, or ask the
-    /// human if only they can decide.
+    /// user if only they can decide.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unanswered: bool,
     /// What to know and to do next, when the agent had finished: it works again.

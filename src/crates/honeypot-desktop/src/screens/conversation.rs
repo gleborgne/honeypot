@@ -6,11 +6,13 @@
 
 mod fold;
 mod pictures;
+mod sending;
 mod slash_menu;
 mod write_box;
 
 pub use fold::settle;
 pub use pictures::{DRAWN, SENT, stored_image, stored_images};
+pub use sending::deliver;
 pub use slash_menu::value_choices;
 pub use write_box::{Extras, write_box};
 
@@ -121,6 +123,8 @@ pub struct Composer {
     /// The commands of the harness, while the human writes a `/`.
     pub commands: slash_menu::SlashMenu,
     fold: fold::Fold,
+    /// What left the field and is not with the service yet.
+    leaving: Option<sending::Leaving>,
 }
 
 impl Composer {
@@ -154,6 +158,7 @@ impl Composer {
             pasted: 0,
             commands: Default::default(),
             fold: fold::Fold::new(cx),
+            leaving: None,
         }
     }
 
@@ -167,7 +172,7 @@ impl Composer {
         })
     }
 
-    pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Shell>) {
+    fn clear(&mut self, window: &mut Window, cx: &mut Context<Shell>) {
         self.images.clear();
         self.previews.clear();
         self.commands.close();

@@ -66,6 +66,10 @@ pub struct Written {
 }
 
 impl Written {
+    pub fn pictures(&self) -> Vec<String> {
+        self.files.iter().map(|(name, _)| name.clone()).collect()
+    }
+
     /// For a new task: its pictures are files of the task like any other, under the usual
     /// names, not those of the pictures of a point.
     pub fn of_task(self) -> (String, Vec<(String, Incoming)>) {
@@ -204,12 +208,29 @@ impl Field {
         self.files = files.map(|(name, file)| Added::new(name, file)).collect();
     }
 
-    fn remove(&mut self, file: &str) {
+    /// The text is on the service as `stored`, with the pictures `sent`: they are among those it
+    /// has now. The human may have written more, or removed one, meanwhile.
+    pub fn stored(&mut self, stored: &str, sent: &[String]) {
+        self.error = None;
+        let known: Vec<String> = pictures(stored).into_iter().map(|p| p.file).collect();
+        // The new ones are at the end, in the order they were added.
+        let new = known.len().saturating_sub(sent.len());
+        for (name, file) in sent.iter().zip(&known[new..]) {
+            if let Some(ix) = self.files.iter().position(|added| added.name == *name) {
+                self.files.remove(ix);
+                self.kept.push(file.clone());
+            }
+        }
+    }
+
+    fn remove(&mut self, file: &str, cx: &mut App) {
         if self.sending {
             return;
         }
         self.kept.retain(|kept| kept != file);
         self.files.retain(|added| added.name != file);
+        // For whoever saves as the human writes.
+        self.input.update(cx, |_, cx| cx.emit(InputEvent::Change));
     }
 
     pub fn paperclip(
@@ -318,7 +339,7 @@ impl Field {
             }
             chip.child(remove.on_click(cx.listener(move |view, _, _, cx| {
                 if let Some(field) = find(view) {
-                    field.remove(&gone);
+                    field.remove(&gone, cx);
                 }
                 cx.notify();
             })))

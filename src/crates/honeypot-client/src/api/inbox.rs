@@ -69,6 +69,7 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
             summary: prompt,
             files: 0,
             last_step: p.last_step,
+            unchanged: item.unchanged,
             verdict: p.verdict.as_ref().and_then(verdict_view),
         },
         "step_failure" | "loop_max" => DecisionBody::StepFailure {

@@ -49,6 +49,12 @@ impl Measure {
         }
     }
 
+    /// The part of the steps that is done, 0 to 1: what a ring draws.
+    pub fn part_done(&self) -> f32 {
+        let done = self.segments.iter().filter(|s| **s == Segment::Done);
+        done.count() as f32 / self.segments.len().max(1) as f32
+    }
+
     /// What the bar draws: a piece and how many steps it stands for. Each step has its own
     /// piece, up to [`MOST_PIECES`]; past that, neighbours that look the same are one long piece.
     pub fn pieces(&self) -> Vec<(Segment, usize)> {

@@ -20,7 +20,7 @@ async fn every_task_that_waits_for_the_human_has_its_turn() {
         .collect();
     let yours = (list(&board, "groups").iter())
         .find(|group| group["kind"] == "your_turn")
-        .expect("tasks of the human");
+        .expect("tasks of the user");
     for task in ids(list(yours, "rows"), "id") {
         assert!(held.iter().any(|turn| turn["task"] == task), "{task}");
     }

@@ -1,7 +1,7 @@
 # honeypot-desktop
 
 Desktop UI for HoneyPot, built with GPUI. It is a thin layer: it shows what the service says and sends
-the human's answers. No business logic lives here.
+the user's answers. No business logic lives here.
 
 This crate is its own Cargo workspace (excluded from `src/Cargo.toml`). Build it from this folder:
 

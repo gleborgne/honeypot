@@ -212,7 +212,7 @@ fn save(
 }
 
 pub(crate) fn edited_by_human() -> ApiError {
-    ApiError::conflict("edited_by_human", "the human wrote this note")
+    ApiError::conflict("edited_by_human", "the user wrote this note")
 }
 
 #[cfg(test)]

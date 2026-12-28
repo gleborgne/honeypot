@@ -7,6 +7,8 @@
 use honeypot_client::board::BoardTask;
 use honeypot_core::TaskId;
 
+use crate::board::is_finished;
+
 mod drop;
 mod gestures;
 mod list;
@@ -44,14 +46,23 @@ pub use to_task::{ToTaskForm, moved_to_task, task_title, to_task_form};
 pub use words::{Picture, note, pictures, point_name, private_word, state_icon, state_word, title};
 pub(crate) use words::{human_words, numbers, who, worded};
 
-/// The open tasks a new point can go to, the last one used first, then the pinned one.
+/// Where a new point can go.
+pub struct Destinations<'a> {
+    pub tasks: Vec<&'a BoardTask>,
+    /// The finished tasks of the same search, listed or not.
+    pub finished: usize,
+}
+
+/// The open tasks a new point can go to, the last one used first, then the pinned one. The
+/// finished ones come after them, and only when they are asked for.
 pub fn destinations<'a>(
     tasks: &'a [BoardTask],
     query: &str,
     last: Option<&TaskId>,
     pin: Option<&str>,
+    with_finished: bool,
     project: impl Fn(&TaskId, &honeypot_core::ProjectId) -> String,
-) -> Vec<&'a BoardTask> {
+) -> Destinations<'a> {
     let q = query.to_lowercase();
     let mut matches: Vec<_> = tasks
         .iter()
@@ -75,14 +86,22 @@ pub fn destinations<'a>(
             q.split_whitespace().all(|word| names.contains(word))
         })
         .collect();
+    let finished = matches.iter().filter(|t| is_finished(t)).count();
+    if !with_finished {
+        matches.retain(|t| !is_finished(t));
+    }
     matches.sort_by_key(|t| {
         (
+            is_finished(t),
             Some(&t.id) != last,
             Some(t.id.as_str()) != pin,
             std::cmp::Reverse(t.updated_at),
         )
     });
-    matches
+    Destinations {
+        tasks: matches,
+        finished,
+    }
 }
 
 #[cfg(test)]

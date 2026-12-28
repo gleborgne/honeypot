@@ -120,14 +120,14 @@ fn action_words(action: &OpenAction) -> String {
 fn wait_words(wait: &AgentWait, now: Timestamp) -> String {
     let what = match wait.reason {
         WaitReason::Human => "the answer to its question".to_owned(),
-        WaitReason::Permission => "a permission of the human".to_owned(),
+        WaitReason::Permission => "a permission of the user".to_owned(),
         WaitReason::Children if !wait.agents.is_empty() => wait.agents.join(", "),
         WaitReason::Children => "the agents it created".to_owned(),
-        WaitReason::Message => "the next message of the human".to_owned(),
-        WaitReason::SignIn => "the human to sign in".to_owned(),
+        WaitReason::Message => "the next message of the user".to_owned(),
+        WaitReason::SignIn => "the user to sign in".to_owned(),
         WaitReason::Slot => "a free place".to_owned(),
         WaitReason::Quota => "the quota of its harness".to_owned(),
-        WaitReason::Paused => "the human to resume the run".to_owned(),
+        WaitReason::Paused => "the user to resume the run".to_owned(),
     };
     match wait.since {
         Some(since) => format!("waits for {what} for {}", minutes(since, now)),

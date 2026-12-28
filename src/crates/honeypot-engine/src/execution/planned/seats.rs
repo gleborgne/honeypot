@@ -22,9 +22,9 @@ pub(crate) fn instructions(max_agents: Option<u32>) -> String {
          they use `send_message`, and so may you.\n\
          2. Then merge the worktree of each one with `integrate_worktree`. When a file stops the \
          merge, unite the two versions yourself. When you cannot tell which one is right, call \
-         `integrate_worktree` again with `ask_human: true`: the human chooses.\n\
+         `integrate_worktree` again with `ask_human: true`: the user chooses.\n\
          3. Check that the whole works, then call `complete_step`.\n\n\
-         When one of them fails, the human decides what becomes of it. You are told only of what \
+         When one of them fails, the user decides what becomes of it. You are told only of what \
          is yours to do.\n",
     );
     if let Some(max) = max_agents {

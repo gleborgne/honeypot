@@ -232,7 +232,7 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   - An agent opens the thread of the task.
   - The versions are read only while one of their two agents works. "Say what to keep" needs a supervisor.
   - `views/tests/said_alike.rs` compares the sentences of the Board, the list and the task with those of the PC.
-- Amber, and "your turn", only when nothing goes on without the human. A request or a question that does not hold up the work is
+- Amber, and "your turn", only when nothing goes on without the user. A request or a question that does not hold up the work is
   "to decide", without amber.
 - The visit is one for all the screens of the person. The page says `present` when it comes on screen, then every
   minute while it is, never in the background; it says `opened` when a task opens and when it is left. These two are

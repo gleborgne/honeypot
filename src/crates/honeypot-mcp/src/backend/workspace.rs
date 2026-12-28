@@ -73,7 +73,7 @@ pub struct CreateWorktreeResponse {
 pub struct IntegrateWorktreeRequest {
     /// Name of the worktree (`worktree` in the result of `spawn_agent`).
     pub name: String,
-    /// On a conflict, ask the human which version of each file to keep, and wait for it. Only
+    /// On a conflict, ask the user which version of each file to keep, and wait for it. Only
     /// when you cannot tell yourself.
     #[serde(default)]
     pub ask_human: bool,

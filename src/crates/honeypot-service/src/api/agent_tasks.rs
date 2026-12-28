@@ -2,7 +2,7 @@
 //!
 //! An agent reaches its own task and those that share a project with it. For the others it is
 //! told that they do not exist. A free chat reaches the tasks of its project (`chat_tasks.rs`).
-//! The private notes of the human are never read here.
+//! The private notes of the user are never read here.
 
 use std::sync::{Arc, Weak};
 

@@ -121,6 +121,12 @@ fn menu(shell: &Shell, tab: &Tab, cx: &mut Context<Shell>) -> Stateful<Div> {
                 gesture.detail,
                 true,
             ),
+            Line::Copy => (
+                AppIcon::Copy,
+                tr("ui.document.copy_text").to_string(),
+                String::new(),
+                false,
+            ),
             Line::Open(target) => (AppIcon::External, target.hint(), String::new(), false),
         };
         let row = focusable(

@@ -4,7 +4,7 @@ harness: claude
 model: opus
 instructions: |
   You split the plan into subtasks and launch agents with spawn_agent.
-  When everything is done, you write summary.md for the human who reviews: what was done,
+  When everything is done, you write summary.md for the user who reviews: what was done,
   the choices made, what to check. Then you call complete_step.
 permissions:
   edit_files: deny

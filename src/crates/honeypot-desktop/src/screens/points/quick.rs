@@ -20,6 +20,7 @@ use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch;
 use honeypot_view::points::{self as model, For, NoteForm, PointDraft};
+use honeypot_view::quick_note::offered;
 
 const WIDTH: f32 = 500.;
 const LARGE: f32 = 700.;
@@ -80,6 +81,11 @@ pub fn note_at(
     let task = task.filter(open);
     // The place is on another task than the one that will be chosen.
     let place = place.filter(|_| task.is_some());
+    // On no task: the last one chosen, while work goes on there.
+    let task = task.or_else(|| {
+        let wanted = [prefs::point_task(), prefs::point_pin()];
+        offered(&shell.store.board, wanted).map(|task| task.id.clone())
+    });
     let keep = if prefs::note_private() {
         For::Me
     } else {
@@ -106,6 +112,7 @@ pub fn note_at(
 
 /// The task was chosen.
 pub(super) fn into(shell: &mut Shell, task: TaskId, window: &mut Window, cx: &mut Context<Shell>) {
+    prefs::set_point_task(task.as_str());
     if let Some(note) = shell.points.note.as_mut() {
         // What was selected belongs to the page of the first task.
         if note.task.as_ref() != Some(&task) {
@@ -187,7 +194,7 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             match result {
                 Ok(done) => {
                     shell.points.note = None;
-                    shell.points.last = Some(task.clone());
+                    prefs::set_point_task(task.as_str());
                     tell(shell, Told::new(&task, done), window, cx);
                 }
                 Err(error) => {

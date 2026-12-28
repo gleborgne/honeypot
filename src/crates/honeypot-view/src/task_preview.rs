@@ -3,13 +3,14 @@
 //! glance: the whole of it, and most answers, are in the task.
 
 use crate::agent_review;
-use crate::board::{Group, Row, Tone};
+use crate::board::{Group, Row, Tone, is_finished};
 use crate::task_mark::has_progress;
+use crate::thread::is_summary;
 use crate::viewmodel::{self, DecisionKind};
 use honeypot_client::board::BoardTask;
 use honeypot_client::description::without_images;
 use honeypot_client::{Decision, DecisionBody};
-use honeypot_core::ProjectId;
+use honeypot_core::{KanbanColumn, ProjectId};
 use honeypot_i18n::{tr, trf, trn};
 
 /// Most commands, steps or answers listed.
@@ -23,6 +24,10 @@ const ITEM_CHARS: usize = 160;
 /// The same for a description above a request: the request is what the human comes to read.
 const BRIEF_LINES: usize = 3;
 const BRIEF_CHARS: usize = 200;
+
+/// The same for the request of a finished task.
+const REQUEST_LINES: usize = 60;
+const REQUEST_CHARS: usize = 4000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
@@ -39,6 +44,16 @@ pub enum Part {
     Steps(Vec<String>),
 }
 
+/// What a finished task left to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ending {
+    /// The document that sums it up; the screen loads its text.
+    Document(String),
+    /// The last sentence of an agent, without a summary.
+    Words(String),
+    Nothing,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskPreview {
     /// `None`: the task asks for nothing precise.
@@ -53,6 +68,8 @@ pub struct TaskPreview {
     /// `None` when it says nothing more than the title.
     pub description: Option<String>,
     pub parts: Vec<Part>,
+    /// Only for a finished task: it is read before the request.
+    pub ending: Option<Ending>,
 }
 
 /// The preview of a row. `project_name`: how the screens call a project.
@@ -62,7 +79,10 @@ pub fn task_preview(row: &Row, project_name: impl Fn(&ProjectId) -> String) -> T
         Some(decision) => body_parts(&row.task, decision),
         None => Vec::new(),
     };
-    if parts.is_empty() {
+    let ending = ending(row);
+    // "Finished" is the heading already.
+    let told = ending.is_some() && row.task.column != KanbanColumn::Cancelled;
+    if parts.is_empty() && !told {
         parts = standing(row);
     }
     let others = row.others_to_decide();
@@ -81,6 +101,30 @@ pub fn task_preview(row: &Row, project_name: impl Fn(&ProjectId) -> String) -> T
         title: row.task.title.clone(),
         description: description(row),
         parts,
+        ending,
+    }
+}
+
+fn ending(row: &Row) -> Option<Ending> {
+    let over = matches!(
+        row.group,
+        Group::DoneToday | Group::DoneEarlier | Group::Closed
+    );
+    // A task closed before any work has only its request.
+    let worked = is_finished(&row.task) || row.task.latest_execution.is_some();
+    (over && worked).then(|| ending_of(&row.task))
+}
+
+/// The text of the summary itself is not in the board.
+pub fn ending_of(task: &BoardTask) -> Ending {
+    let summaries = task.document_names.iter();
+    let summary = summaries
+        .filter_map(|d| Some((is_summary(&d.name)?, d.published_at, &d.name)))
+        .max();
+    match (summary, &task.glance.said) {
+        (Some((_, _, name)), _) => Ending::Document(name.clone()),
+        (None, Some(said)) => Ending::Words(said.text.clone()),
+        (None, None) => Ending::Nothing,
     }
 }
 
@@ -106,6 +150,9 @@ fn description(row: &Row) -> Option<String> {
     }
     Some(if row.group == Group::YourTurn {
         cut(whole, BRIEF_LINES, BRIEF_CHARS)
+    } else if ending(row).is_some() {
+        // Alone in its tab, that scrolls.
+        cut(whole, REQUEST_LINES, REQUEST_CHARS)
     } else {
         text(whole)
     })
@@ -188,7 +235,11 @@ fn body_parts(task: &BoardTask, decision: &Decision) -> Vec<Part> {
                     Part::Note(notice)
                 });
             }
-            push_text(&mut parts, summary);
+            if viewmodel::quick_review_of(body) == Some(viewmodel::QuickReview::Unchanged) {
+                parts.push(Part::Text(tr("ui.board.say.result")));
+            } else {
+                push_text(&mut parts, summary);
+            }
             if *files > 0 {
                 parts.push(Part::Note(trn("ui.inbox.diff.files", *files)));
             }
@@ -247,7 +298,7 @@ mod tests {
     use super::*;
     use crate::board::board;
     use honeypot_client::ServiceClient;
-    use honeypot_client::board::BoardClient;
+    use honeypot_client::board::{BoardClient, DocumentName};
     use honeypot_client::mock::MockClient;
     use jiff::Timestamp;
 
@@ -347,6 +398,28 @@ mod tests {
         assert_eq!(preview(&row).parts, []);
         row.sentence = "After the export".into();
         assert_eq!(preview(&row).parts.len(), 1);
+    }
+
+    #[test]
+    fn a_finished_task_leads_to_its_summary_else_to_the_last_words() {
+        let mut row = row("t-csv");
+        row.decision = None;
+        row.more = 0;
+        assert_eq!(preview(&row).ending, None);
+        row.group = Group::DoneEarlier;
+        row.task.column = KanbanColumn::Done;
+        let document = |name: &str| DocumentName {
+            name: name.into(),
+            title: name.into(),
+            published_at: None,
+        };
+        row.task.document_names = ["audit", "z-summary", "summary"].map(document).into();
+        let shown = preview(&row);
+        assert_eq!(shown.ending, Some(Ending::Document("summary".into())));
+        assert_eq!(shown.parts, []);
+        row.task.document_names.clear();
+        row.task.glance.said = None;
+        assert_eq!(preview(&row).ending, Some(Ending::Nothing));
     }
 
     #[test]

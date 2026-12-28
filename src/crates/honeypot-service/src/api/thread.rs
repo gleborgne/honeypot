@@ -301,7 +301,7 @@ pub(crate) fn hand_over(
     if let Some(request) = open_question(core, to, Some(written)) {
         reply(core, to, &request, text, device)?;
     } else {
-        let text = format!("The human wrote to the task:\n\n{text}");
+        let text = format!("The user wrote to the task:\n\n{text}");
         core.engine
             .send_concierge_message(&to.execution, &to.agent, text)?;
     }

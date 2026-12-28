@@ -24,7 +24,7 @@ This document specifies the target interactions. [SPEC.md](SPEC.md) defines task
 
 Keep the Board as the default destination. The initial reading order is the same at every width.
 
-1. **Live summary and scope.** Show active tasks and tasks needing the human, with the current project or group filter. If none need attention, say so explicitly.
+1. **Live summary and scope.** Show active tasks and tasks needing the user, with the current project or group filter. If none need attention, say so explicitly.
 2. **Since the last visit.** The band of counts (F2). When a concierge digest is available, show its publication time and keep refresh accessible.
 3. **Your turn.** Count, queue entry and view controls, followed by the first actionable row. Hide the group and queue entry at zero. Keep the view controls available above the remaining groups, preserving their order and remembered folds.
 4. **To watch.** Tasks that stopped or slowed down without needing an answer yet. The band is absent when it is empty.
@@ -60,7 +60,7 @@ Use the same counting rules on the Board, in the Thread's task list and in Proje
 | Label | Count or time reference |
 |---|---|
 | Active | Your turn + Moving without you + Waiting |
-| Your turn | Distinct tasks requiring a human decision or recovery. A task with three requests counts once and shows “+2 autres demandes”. |
+| Your turn | Distinct tasks requiring the user decision or recovery. A task with three requests counts once and shows “+2 autres demandes”. |
 | To watch | Tasks taken out of Moving without you or Waiting because something looks wrong. They stay in the active count, once, and never in “Your turn”. |
 | Waiting | Tasks waiting for a slot, quota reset, scheduled launch or resume. A scheduled task waiting on a prerequisite stays here. |
 | For later | Unscheduled drafts, including blocked ones, and proposals counted separately. Neither inflates the active count. |
@@ -113,7 +113,7 @@ While the concierge checks a question (§17), keep it accessible in the Thread. 
 
 ### R1 · One verdict across entry points · P0
 
-**Partly implemented:** one rule for the Board, the task list, the Thread, the review and the command palette, first blocker included. The revision is checked when submitting: an answer to code that changed is held back until the human saw the changes.
+**Partly implemented:** one rule for the Board, the task list, the Thread, the review and the command palette, first blocker included. The revision is checked when submitting: an answer to code that changed is held back until the user saw the changes.
 
 Match the verdict to the pending review, run and code revision. The Board, compact list, Thread, queue, palette and keyboard all apply the same rules.
 
@@ -249,7 +249,7 @@ Label the preview by task, worktree, branch and actual listening port. If two va
 
 ## 7. Follow, understand, act
 
-The rules are in [SPEC.md](SPEC.md) §8 and §17; here, where the human does each thing. The words and the counts are worked out in `honeypot-view`, so the app and the phone say the same.
+The rules are in [SPEC.md](SPEC.md) §8 and §17; here, where the user does each thing. The words and the counts are worked out in `honeypot-view`, so the app and the phone say the same.
 
 ### F1 · Read the Board · P0
 
@@ -257,7 +257,7 @@ The rules are in [SPEC.md](SPEC.md) §8 and §17; here, where the human does eac
 
 - A card carries one sentence and one measure. Resting the pointer on it, or Space, opens its preview, which can be kept on the right. Enter or a click opens the task.
 - A switch shows **cards** or **one line per task**. The list keeps its filter chips over it, the arrows move from line to line, and a permission can be answered on the line.
-- On Windows, the icon on the task bar shows how many tasks wait for the human.
+- On Windows, the icon on the task bar shows how many tasks wait for the user.
 - When the service stops answering, the page stays, says from when its state is, and reconnects by itself.
 
 ### F2 · Come back · P0
@@ -286,7 +286,7 @@ The rules are in [SPEC.md](SPEC.md) §8 and §17; here, where the human does eac
 
 - **Note**: in the “Points” tab of the task, from a selection in a document, a file, a message or a terminal, or from any program with the shortcut (a small window; the choice is a point or a new task). Pictures go beside the words. Noting never starts an agent.
 - **Send**: tick points → the band says who gets them and offers the other ways (now, at the next batch, with the review, as a new task).
-- **Follow**: the tab lists what waits for the human first, then what can be sent, then what is handled. An open point shows each round: the answer, its proof, the opinion of the human.
+- **Follow**: the tab lists what waits for the user first, then what can be sent, then what is handled. An open point shows each round: the answer, its proof, the opinion of the user.
 - **Judge**: “good”, or “to do again” with a note. The points to review of all tasks have one page, from the Board.
 
 ### F6 · Look over the work · P0
@@ -295,7 +295,7 @@ The rules are in [SPEC.md](SPEC.md) §8 and §17; here, where the human does eac
 
 ### F7 · Ask an agent to read it first · P1
 
-**Implemented.** In the head of the task, or “Ask for a review at the end” at launch → the window says who reads what → the task moves forward alone, and the review can be stopped → its summary and remarks beside the report of the agent → tick remarks: fix, keep as points, or set aside. A remark opens its place in the changes. The human still gives the answer.
+**Implemented.** In the head of the task, or “Ask for a review at the end” at launch → the window says who reads what → the task moves forward alone, and the review can be stopped → its summary and remarks beside the report of the agent → tick remarks: fix, keep as points, or set aside. A remark opens its place in the changes. The user still gives the answer.
 
 ### F8 · Work with a team · P2
 

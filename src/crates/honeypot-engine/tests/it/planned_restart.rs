@@ -80,7 +80,7 @@ async fn an_agent_the_human_starts_again_does_so_after_a_restart_of_the_service(
     assert_finished(&state, ExecutionStatus::Succeeded);
     let service = f.router.sessions_of("service").split_off(sessions);
     let told = &service[0].prompts[0];
-    assert!(told.contains("The human asks you to go on"), "{told}");
+    assert!(told.contains("The user asks you to go on"), "{told}");
     assert!(told.contains("The test database does not answer"), "{told}");
     assert_eq!(read(&f.worktree(&id), "service.txt"), "x\n");
 }
@@ -106,7 +106,7 @@ async fn a_supervisor_the_human_starts_again_does_so_after_a_restart_of_the_serv
     let state = finish(h).await;
     assert_finished(&state, ExecutionStatus::Succeeded);
     assert_eq!(state.agents.len(), 4);
-    assert!(told(&f, "lead").contains("The human asks you to go on"));
+    assert!(told(&f, "lead").contains("The user asks you to go on"));
     assert_eq!(read(&f.worktree(&id), "service.txt"), "x\n");
 }
 

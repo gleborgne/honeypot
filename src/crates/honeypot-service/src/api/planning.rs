@@ -206,7 +206,7 @@ pub async fn unschedule(
         core.append_task(
             &task,
             TaskEvent::LaunchUnscheduled {
-                reason: Some("cancelled by the human".to_owned()),
+                reason: Some("cancelled by the user".to_owned()),
             },
         )?;
     }

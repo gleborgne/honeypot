@@ -161,6 +161,19 @@ impl Shell {
         job: impl FnOnce(&dyn ServiceClient) -> ClientResult<T> + Send + 'static,
         done: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
     ) {
+        self.call_or(machine, window, cx, job, done, |_, _, _| {});
+    }
+
+    /// [`Self::call_to`], with what to put back when the machine refuses or does not answer.
+    pub fn call_or<T: Send + 'static>(
+        &mut self,
+        machine: Option<MachineId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        job: impl FnOnce(&dyn ServiceClient) -> ClientResult<T> + Send + 'static,
+        done: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+        failed: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         let client = Arc::clone(&self.store.side(machine.as_ref()).client);
         self.store.error = None;
         let running = cx
@@ -172,7 +185,10 @@ impl Shell {
                 let result = result.map_err(|error| shell.store.refusal(error, machine.as_ref()));
                 match result {
                     Ok(value) => done(shell, value, window, cx),
-                    Err(problem) => shell.store.error = problem.or(shell.store.error.take()),
+                    Err(problem) => {
+                        shell.store.error = problem.or(shell.store.error.take());
+                        failed(shell, window, cx);
+                    }
                 }
                 shell.reload_live(window, cx);
             });

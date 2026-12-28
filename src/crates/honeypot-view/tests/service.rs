@@ -447,7 +447,7 @@ fn opens_agents_and_free_chats_of_the_real_service() {
             TranscriptItem::HumanMessage { attachments, .. } => Some(attachments.len()),
             _ => None,
         })
-        .expect("the human message");
+        .expect("the user message");
     assert_eq!(human, 1);
     assert!(
         honeypot_view::viewmodel::chat_messages(&detail.entries)
@@ -513,7 +513,7 @@ fn commands_a_conversation(client: &HttpClient, chat: &honeypot_core::ChatId) {
             TranscriptItem::HumanMessage { id, .. } => Some(id.clone()),
             _ => None,
         })
-        .expect("the human message");
+        .expect("the user message");
     assert_eq!(code(client.stop_turn(&talk)), "no_turn");
     assert_eq!(
         code(client.edit_message(&talk, &sent, "Too late")),

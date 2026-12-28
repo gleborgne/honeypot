@@ -17,8 +17,8 @@ use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::RequestHead;
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{self as model, question_parts};
-use honeypot_view::viewmodel::{self, decision_choices, quick_review_of};
+use honeypot_view::thread::{self as model, question_parts, result_document};
+use honeypot_view::viewmodel::{self, Choice, decision_choices, quick_review_of};
 
 /// A question of the conversation.
 pub(super) struct Ask {
@@ -297,10 +297,16 @@ pub(super) fn decision_view(
         let rule = quick_review_of(&decision.body);
         let title = if rule.is_some_and(|rule| rule.is_blocked()) {
             tr("ui.review.override.title")
+        } else if decisions::is_unchanged(decision) {
+            tr("ui.board.say.result")
         } else {
             tr("ui.board.say.review")
         };
-        let summary = summary.trim().to_owned();
+        // The words of the gate name the file of the changes, and there are none.
+        let summary = match decisions::is_unchanged(decision) {
+            true => String::new(),
+            false => summary.trim().to_owned(),
+        };
         return frame(held)
             .child(div().font_weight(FontWeight::MEDIUM).child(title))
             .children(decisions::review_notice(shell, decision))
@@ -331,7 +337,12 @@ fn review_buttons(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>) -
         return line;
     }
     let mut row = div().flex().flex_wrap().w_full().gap_2();
-    for (ix, choice) in decision_choices(&decision.body).into_iter().enumerate() {
+    let choices = decision_choices(&decision.body).into_iter();
+    // Without a document, the result is the conversation on this very page.
+    let card = shell.store.board_task(&decision.task);
+    let reads = card.is_some_and(|task| result_document(task).is_some());
+    let choices = choices.filter(|choice| reads || *choice != Choice::ReadResult);
+    for (ix, choice) in choices.enumerate() {
         let kind = if ix == 0 {
             BtnKind::Primary
         } else {

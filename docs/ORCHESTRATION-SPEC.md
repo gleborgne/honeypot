@@ -48,10 +48,10 @@ before the service stopped is handled again at the next start.
 - The same facts per agent for the Thread, the task concierge and the global digest (7.1).
 - The message that wakes the task concierge up aims at 8,000 characters, about 2,000 tokens
   (7.3). Old lines of the thread give way first, then the description, and what is cut says so. It can be
-  longer: news, what the human wrote and the agents at work are never cut. With a question of an agent, the
+  longer: news, what the user wrote and the agents at work are never cut. With a question of an agent, the
   description keeps 6,000 characters instead of 2,000.
 - `write_note` with an audience and a kind (7.4, second layer).
-- Two agents at work that change the same file of the same worktree are told to the human and to the
+- Two agents at work that change the same file of the same worktree are told to the user and to the
   concierge (6.3).
 
 **D.**
@@ -93,18 +93,18 @@ HoneyPot's own reviewer on the harness that did the work
 
 - The items of a plan may say `waits_for` (ids) and `files` (paths or globs). `honeypot-core/src/team_plan.rs`
   groups them: items linked by `waits_for`, or that aim at the same file, are one part. From 2 parts that remain,
-  each with its files, HoneyPot offers a team, once per version of the plan. Nothing starts without the human's yes.
+  each with its files, HoneyPot offers a team, once per version of the plan. Nothing starts without the user's yes.
 - The run is the usual recipe of one agent, with its working step replaced by a supervised one whose **seats** are
   known: the supervisor, then one agent per part with its items, its own worktree and its model. HoneyPot
   creates these agents itself. Limits of number and depth, slots and merging are the usual ones.
 - `submit_result` of a child takes `done`, `left` and `risks`, 3 lines each at most. HoneyPot adds the files it
   wrote and the tests it saw. The parent reads that; `read_result` still gives the full report.
-- **An agent of the plan fails**: the others go on and the human chooses: start it again, leave its work to the
+- **An agent of the plan fails**: the others go on and the user chooses: start it again, leave its work to the
   supervisor, or go on without it (its items are dropped, with that reason). **The supervisor fails**: start it
   again, with the facts so far, or go on without it. HoneyPot then merges the work itself.
 - **Same file in two copies**: each agent is told once, with its mail, and the journal keeps it.
 - **Merge that Git cannot do**: the supervisor is first asked to unite the file by hand. At its second failure, or
-  at once with `ask_human: true` in `integrate_worktree`, the human compares both versions file by
+  at once with `ask_human: true` in `integrate_worktree`, the user compares both versions file by
   file and keeps one or says what to keep. Without a supervisor, they can also unite the file themselves.
 - **Mail without a tool call**: an agent that only uses the tools of its harness gets its mail as a message in
   its running turn, like a reminder, when its harness allows it.
@@ -205,7 +205,7 @@ first waits a moment to end the answer of a HoneyPot tool instead of being a mes
 2. **Preserve provenance.** Observed activity, declared progress and interpretation stay distinct.
 3. **Account for each request.** Every accepted message has a destination or a visible outcome.
 4. **Wake for a useful decision.** Batch routine news; react promptly to blocking information.
-5. **Keep authority explicit.** Routing never turns another agent's suggestion into a human order.
+5. **Keep authority explicit.** Routing never turns another agent's suggestion into the user order.
 6. **Measure usefulness and cost together.** Optimize user effort and completion, not token count alone.
 
 ## 2. Reconciliation with the existing implementation
@@ -215,7 +215,7 @@ first waits a moment to end the answer of a HoneyPot tool instead of being a mes
 | Passive `AgentPulse` derived from events | Adopt. It provides observations, with explicit unknowns; it cannot guarantee semantic progress. |
 | Per-agent inactivity instead of execution-wide activity | Adopt. Reuse the existing `last_activity` projection and distinguish known waits. |
 | Native plans instead of duplicate progress reporting | Adopt. Harness support does not guarantee that a session emits a plan. |
-| Hide `report_progress` for every native-plan harness | Modify. Prefer native plans, but keep the tool: it is also how an agent gives its name to the human. |
+| Hide `report_progress` for every native-plan harness | Modify. Prefer native plans, but keep the tool: it is also how an agent gives its name to the user. |
 | Remove repeated `ASK_PROGRESS` injections | Adopt after passive visibility ships. No recurring progress interrogation. |
 | Smaller tool catalogue | Adopt by stable session capabilities and actual contracts, not only live agent count or role names. |
 | Unified agent, concierge and human delivery | Adopt as an internal module; no external broker or generic distributed bus. |
@@ -425,14 +425,14 @@ No sibling is cancelled automatically unless an explicit dependency or existing 
 
 ### 6.2 Agent questions and human decisions
 
-Preserve `ask_human`: it explicitly addresses the human and remains visible immediately.
-No supervisor silently consumes it or chooses a human preference. The task concierge may
+Preserve `ask_human`: it explicitly addresses the user and remains visible immediately.
+No supervisor silently consumes it or chooses the user preference. The task concierge may
 answer an already-established fact under the existing source policy and 120-second limit.
-The human can answer first; the first valid answer wins and later responses are rejected.
+The user can answer first; the first valid answer wins and later responses are rejected.
 
 For technical coordination, extend `send_message` with an optional reply expectation and
 correlation id. The agent can address its parent and wait while yielding its slot, instead
-of opening a human decision. Initially support one outstanding blocking coordination request
+of opening the user decision. Initially support one outstanding blocking coordination request
 per agent; reuse wait infrastructure instead of adding a general workflow language.
 
 Engine checks reject self-waits and cycles in known blocking relationships. A parent awaiting
@@ -441,7 +441,7 @@ arrives, return an explicit unresolved result to the requester and surface the b
 The requester can then use `ask_human`; no inferred answer or automatic preference escalation.
 
 No extra LLM classifier is inserted before every question. Agent-facing instructions explain
-the distinction between asking a colleague and requesting a human decision.
+the distinction between asking a colleague and requesting the user decision.
 
 ### 6.3 Dependencies and shared files
 
@@ -466,7 +466,7 @@ Notebooks remain optional contextual memory. Open obligations and delivery facts
 structured projections, so forgetting a notebook update cannot lose a request.
 
 Passive visibility applies to single-agent tasks too. Keep direct routing to a single agent.
-An enabled task concierge may answer a human-requested task question or explain an anomaly
+An enabled task concierge may answer the user-requested task question or explain an anomaly
 regardless of team size. Source-based automatic question triage retains its current multi-agent
 scope initially; widening it to all single-agent questions requires an explicit product setting.
 
@@ -477,14 +477,14 @@ scope initially; widening it to all single-agent questions requires an explicit 
 | Routine activity, phase change, successful tool | Update factual views; no concierge call. |
 | Ordinary child completion | Notify its parent according to supervision policy; update the task card. |
 | Human asks for an explanation | Wake the task concierge when enabled; provide fresh state, not a worker interrogation by default. |
-| Agent asks the human | Existing bounded source triage, with immediate human visibility. |
-| Agent publishes a document with questions | Show them to the human; no concierge call. |
+| Agent asks the user | Existing bounded source triage, with immediate human visibility. |
+| Agent publishes a document with questions | Show them to the user; no concierge call. |
 | Human answers a question of a document | Message to its author at its next turn, else kept until an agent takes it; no concierge call. |
 | Human asks about a passage | Message to its author with the passage; no concierge call. |
 | Human keeps a private note | Nobody is woken or told, and no context ever holds it. |
 | New actionable stall occurrence | Show a factual alert immediately; an enabled concierge may add one explanation. |
 | Material change to an unresolved blocker | May justify a new explanation; do not repeatedly explain unchanged evidence. |
-| A batch of work is over and changed something | Write its facts in the logbook at once; an enabled concierge adds one short note in the background, even with a single agent. A lost note is not retried: the human can ask for it. |
+| A batch of work is over and changed something | Write its facts in the logbook at once; an enabled concierge adds one short note in the background, even with a single agent. A lost note is not retried: the user can ask for it. |
 | Human asks for a small text (since the last visit, two versions, points, pull request) | One small job: no tool, 60 s, answer checked, kept in memory. Otherwise a stated reason, never a wait. |
 | Global digest or cross-task question | One global analysis over task cards; do not wake task concierges to prepare it. |
 
@@ -505,16 +505,16 @@ Do not silently remove conflicting evidence or shorten a question into a differe
 
 Answers about current activity can inspect the pulse without messaging the worker. If evidence
 is insufficient, say what is unknown. A worker contact is justified when the missing answer
-helps a human decision, rather than solely to freshen a status label.
+helps the user decision, rather than solely to freshen a status label.
 
 Source-based answers include document revision or message id. Quote existence is validated;
-ambiguous, conflicting, stale or preference-setting material is left to the human. Concierge
+ambiguous, conflicting, stale or preference-setting material is left to the user. Concierge
 interpretations stay labeled, with evidence links; they never overwrite runtime facts.
 
 ### 7.4 Two layers in the Thread
 
 1. **Live state card.** Updated in place while work runs. Shows active work, known waits,
-   freshness, recent outcomes and whether the human needs to act. Generated from facts and
+   freshness, recent outcomes and whether the user needs to act. Generated from facts and
    localized templates; no LLM is required. Each row opens the relevant agent, result or decision.
 2. **Durable narrative.** Questions, material milestones, warnings, documents and conclusions.
    Preserve chronology and stable links. Ordinary tool calls remain in transcripts.
@@ -648,7 +648,7 @@ Use fake harnesses and deterministic clocks; no real LLM in engine/service tests
    delivery through an explicit wait. Independent siblings are not cancelled automatically.
 10. A child asks its waiting parent a technical question: the parent can answer without a
     wait cycle. A timeout is explicit. `ask_human` remains immediately visible to the person.
-11. The human answers during source triage: the concierge cannot overwrite the answer or
+11. The user answers during source triage: the concierge cannot overwrite the answer or
     approve a permission/review. A valid quote with ambiguous relevance is not guaranteed sufficient.
 12. Concierge disabled, out of budget or unavailable: pulse, alerts, direct messages and human
     decisions remain usable. Concurrent wakes respect reservations and unknown usage is labeled.

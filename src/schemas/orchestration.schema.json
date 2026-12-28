@@ -166,7 +166,7 @@
         },
         {
           "const": "human",
-          "description": "The human says \"that's enough\".",
+          "description": "The user says \"that's enough\".",
           "type": "string"
         }
       ]
@@ -482,7 +482,7 @@
             "show": {
               "$ref": "#/$defs/OneOrMany",
               "default": [],
-              "description": "Artifacts shown to the human."
+              "description": "Artifacts shown to the user."
             },
             "type": {
               "const": "human_gate",

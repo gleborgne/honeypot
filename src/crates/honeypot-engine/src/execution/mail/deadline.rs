@@ -55,7 +55,7 @@ impl ExecutionCtx {
             self.tell_author(&reader, &request, |from, quote| {
                 format!(
                     "{from} has not answered your request {id} in time{quote}. The answer may \
-                     still come. Go on without it, or ask the human if only they can decide."
+                     still come. Go on without it, or ask the user if only they can decide."
                 )
             });
         }

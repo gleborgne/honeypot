@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::*;
-use honeypot_core::RequestId;
+use honeypot_core::{RequestId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::dictation;
@@ -17,16 +17,21 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::agent_review;
+use honeypot_view::tabs::Tab;
 use honeypot_view::team::versions_asked;
+use honeypot_view::thread::result_document;
 use honeypot_view::viewmodel::{self, Always, Choice, DecisionKind};
 
 mod hiding;
 mod permission;
 mod reply;
+mod review_words;
 pub mod sending;
 mod stuck;
 mod versions;
+
+use review_words::ends_run;
+pub use review_words::{is_unchanged, review_label, review_notice, review_tip};
 
 pub use hiding::{hide_alert, show_again};
 pub use reply::{send_reply, toggle_reply};
@@ -127,6 +132,16 @@ pub fn answer(
     sending::send(shell, id, answer, words, window, cx);
 }
 
+/// Opens the summary of a task, else its last document, else the task itself.
+fn read_result(shell: &mut Shell, task: &TaskId, window: &mut Window, cx: &mut Context<Shell>) {
+    let name = shell.store.board_task(task).and_then(result_document);
+    let name = name.map(str::to_owned);
+    shell.open_task(task, window, cx);
+    if let Some(name) = name {
+        super::thread::open_tab(shell, Tab::Document(name), cx);
+    }
+}
+
 /// "Always", for the folder picked on the card when there is one.
 fn allow_always(shell: &Shell, id: &RequestId, scope: PermissionScope) -> Answer {
     match shell.decisions.folders.get(&id.to_string()) {
@@ -144,7 +159,7 @@ pub fn run_choice(
     cx: &mut Context<Shell>,
 ) {
     let id = &decision.id;
-    let opens = matches!(choice, Choice::OpenReview);
+    let opens = matches!(choice, Choice::OpenReview | Choice::ReadResult);
     if !opens && shell.store.last_known().is_some() && shell.store.asker(id).is_none() {
         // Nobody would take the answer, and none is kept for later.
         shell.store.error = Some(super::cut_notice::refused().to_string().into());
@@ -168,6 +183,10 @@ pub fn run_choice(
         Choice::PlanChanges => Answer::RequestChanges,
         Choice::OpenReview => {
             shell.go(Route::Review(decision.task.clone()), window, cx);
+            return;
+        }
+        Choice::ReadResult => {
+            read_result(shell, &decision.task, window, cx);
             return;
         }
         // A blocker: the review comes first, whatever asked for the approval.
@@ -432,7 +451,11 @@ pub fn decision_body(
             .children(review_notice(shell, decision))
             .child(selectable(
                 format!("diff-summary-{}", decision.id),
-                summary.clone(),
+                if is_unchanged(decision) {
+                    tr("ui.board.say.result").to_string()
+                } else {
+                    summary.clone()
+                },
             ))
             // The service does not count them for a decision: 0 is "not known".
             .children((*files > 0).then(|| muted(trn("ui.inbox.diff.files", *files))))
@@ -526,75 +549,6 @@ fn workdir_of(shell: &mut Shell, decision: &Decision) -> Option<String> {
         .and_then(|exec| exec.workdirs.first().cloned())
 }
 
-/// Is it a review after which nothing is left to run?
-fn ends_run(decision: &Decision) -> bool {
-    matches!(
-        decision.body,
-        DecisionBody::DiffReview {
-            last_step: true,
-            ..
-        }
-    )
-}
-
-/// What the reviewer agent found, or that no agent reviewed; nothing after an approval.
-pub fn review_notice(shell: &Shell, decision: &Decision) -> Option<Div> {
-    let rule = viewmodel::quick_review_of(&decision.body)?;
-    let notice = agent_review::notice(shell.store.board_task(&decision.task), decision)?;
-    Some(if rule.is_blocked() {
-        div()
-            .flex()
-            .w_full()
-            .gap_1p5()
-            .text_color(c(theme::DANGER))
-            .child(div().pt(px(2.)).flex_none().child(icon_colored(
-                AppIcon::Failure,
-                ICON_SMALL,
-                theme::DANGER,
-            )))
-            .child(div().flex_1().min_w_0().child(notice))
-    } else {
-        muted(notice)
-    })
-}
-
-/// The label of a button of a review outside the Review screen.
-pub fn review_label(decision: &Decision, choice: Choice) -> SharedString {
-    match viewmodel::quick_review_of(&decision.body) {
-        Some(rule) if choice == Choice::OpenReview => rule.open_label().into(),
-        _ => approve_label(decision),
-    }
-}
-
-/// What that button does, for its tooltip.
-pub fn review_tip(decision: &Decision, choice: Choice) -> SharedString {
-    match viewmodel::quick_review_of(&decision.body) {
-        Some(rule) if choice == Choice::OpenReview && rule.is_blocked() => {
-            tr("ui.review.quick.see_blocker_tip")
-        }
-        Some(_) if choice == Choice::OpenReview => tr("ui.inbox.tip.review"),
-        _ => approve_tip(decision),
-    }
-}
-
-/// The button that approves a review without opening it.
-fn approve_label(decision: &Decision) -> SharedString {
-    if ends_run(decision) {
-        tr("ui.review.quick.approve_close")
-    } else {
-        tr("ui.review.quick.approve")
-    }
-}
-
-/// What that button does, for its tooltip.
-fn approve_tip(decision: &Decision) -> SharedString {
-    if ends_run(decision) {
-        tr("ui.review.quick.approve_close_tip")
-    } else {
-        tr("ui.review.quick.approve_tip")
-    }
-}
-
 /// The label of an answer button.
 pub fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
     let agent = agent_of(decision).unwrap_or_default();
@@ -612,7 +566,9 @@ pub fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
         Choice::PauseTask => tr("ui.inbox.reply.pause"),
         Choice::ApprovePlan => tr("ui.inbox.plan.approve"),
         Choice::PlanChanges => tr("ui.inbox.plan.changes"),
-        Choice::OpenReview | Choice::ApproveReview => review_label(decision, choice),
+        Choice::OpenReview | Choice::ReadResult | Choice::ApproveReview => {
+            review_label(decision, choice)
+        }
         Choice::FixIt => tr("ui.inbox.failure.fix"),
         Choice::Retry => tr("ui.inbox.failure.retry"),
         Choice::Skip => tr("ui.inbox.failure.skip"),
@@ -644,7 +600,9 @@ fn choice_tips(decision: &Decision, choice: Choice, always: Option<&Always>) -> 
         Choice::Deny => vec![tr("ui.inbox.tip.deny")],
         Choice::ApprovePlan => vec![tr("ui.inbox.tip.plan_approve")],
         Choice::PlanChanges => vec![tr("ui.inbox.tip.plan_changes")],
-        Choice::OpenReview | Choice::ApproveReview => vec![review_tip(decision, choice)],
+        Choice::OpenReview | Choice::ReadResult | Choice::ApproveReview => {
+            vec![review_tip(decision, choice)]
+        }
         Choice::FixIt => vec![tr("ui.inbox.tip.fix")],
         Choice::Retry => vec![tr("ui.inbox.tip.retry")],
         Choice::Skip => vec![tr("ui.inbox.tip.skip")],

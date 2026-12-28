@@ -39,6 +39,13 @@ pub fn decision_text(decision: &Decision) -> String {
             n => trn("ui.board.ask.plan_steps", n),
         },
         DecisionBody::DiffReview {
+            unchanged: true, ..
+        } if viewmodel::quick_review_of(&decision.body)
+            == Some(viewmodel::QuickReview::Unchanged) =>
+        {
+            tr("ui.board.say.result")
+        }
+        DecisionBody::DiffReview {
             summary, verdict, ..
         } => {
             let rule = viewmodel::quick_review(verdict.as_ref());

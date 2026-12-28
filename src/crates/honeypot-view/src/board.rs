@@ -22,6 +22,7 @@ mod progress;
 mod request;
 mod results;
 mod row;
+pub use row::{changed_nothing, is_finished};
 mod scene;
 mod sentence;
 mod signs;

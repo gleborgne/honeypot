@@ -136,7 +136,7 @@ pub(super) fn check_quiet(core: &Arc<Core>, task: &TaskId, record: &TaskRecord) 
     {
         Some(_) => Err(ApiError::conflict(
             "agent_talking",
-            format!("an agent of task {task} is answering the human"),
+            format!("an agent of task {task} is answering the user"),
         )),
         None => Ok(()),
     }

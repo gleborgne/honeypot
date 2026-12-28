@@ -144,6 +144,7 @@ fn choices_follow_the_card_order_and_answers_are_primary() {
         summary: String::new(),
         files: 0,
         last_step: true,
+        unchanged: false,
         verdict: verdict.map(|kind| VerdictView {
             kind,
             agent: "rev".into(),

@@ -179,11 +179,15 @@ pub fn send(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(message) = shell.chats.composer.message(cx) else {
         return;
     };
-    shell.call(
+    let to = conversation::WriteTo::Chat;
+    conversation::deliver(
+        shell,
+        to,
+        None,
+        message,
         window,
         cx,
-        move |client| client.send_chat(&chat, message),
-        |shell, _, window, cx| shell.chats.composer.clear(window, cx),
+        move |client, message| client.send_chat(&chat, message),
     );
 }
 

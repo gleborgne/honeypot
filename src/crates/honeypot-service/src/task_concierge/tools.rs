@@ -290,7 +290,7 @@ pub(super) fn answer_question(
         .and_then(|d| d.questions.get_mut(&request))
         .filter(|q| q.held_until.is_some())
         .ok_or_else(|| {
-            ConciergeToolError::Invalid(format!("the human has {label} now: leave it"))
+            ConciergeToolError::Invalid(format!("the user has {label} now: leave it"))
         })?;
     core.engine
         .answer_for_human(

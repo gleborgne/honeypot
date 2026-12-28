@@ -1,5 +1,5 @@
 //! What a free chat does with the tasks of its project (spec §9): create one, read them, add a
-//! point to one. Nothing starts from here: the human launches a task and sends its points.
+//! point to one. Nothing starts from here: the user launches a task and sends its points.
 
 use honeypot_core::ProjectId;
 use honeypot_core::projection::PointView;

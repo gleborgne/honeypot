@@ -649,7 +649,7 @@ async fn waiting_mail_is_a_second_block_and_never_next_to_a_permission() {
     let ask = json!({"question": "which db?"});
     let r = h.call(chat.expose(), "ask_human", ask).await;
     assert!(r["result"].is_null(), "{r}");
-    // Only a chat adds a point: an agent does not give itself work in the name of the human.
+    // Only a chat adds a point: an agent does not give itself work in the name of the user.
     let point = json!({"task": "t-1", "text": "Say hello."});
     for role in [Role::Agent, Role::Supervisor, Role::Concierge] {
         let caller = token(role);

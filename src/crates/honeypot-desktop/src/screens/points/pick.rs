@@ -11,8 +11,10 @@ use crate::prefs;
 use crate::store::Store;
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::tr;
+use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::board::is_finished;
+use honeypot_view::points::Destinations;
 use honeypot_view::quick_note::{ProjectRow, Spot};
 
 /// The list of the tasks, open in the card.
@@ -20,6 +22,8 @@ pub struct Pick {
     search: Entity<InputState>,
     cursor: usize,
     scroll: ScrollHandle,
+    /// The finished tasks are listed too.
+    finished: bool,
 }
 
 /// The view that shows the list.
@@ -28,8 +32,6 @@ pub trait Chooser: Sized + 'static {
     fn pick_mut(&mut self) -> Option<&mut Pick>;
     /// Where the tasks are read.
     fn store(&self) -> &Store;
-    /// The task listed first.
-    fn last(&self) -> Option<&TaskId>;
     fn choose(&mut self, task: TaskId, window: &mut Window, cx: &mut Context<Self>);
     /// The lines of the list when it is one of projects. `None`: it lists the tasks.
     fn projects(&self, _query: &str) -> Option<Vec<ProjectRow>> {
@@ -53,10 +55,6 @@ impl Chooser for Shell {
 
     fn store(&self) -> &Store {
         &self.store
-    }
-
-    fn last(&self) -> Option<&TaskId> {
-        self.points.last.as_ref()
     }
 
     fn choose(&mut self, task: TaskId, window: &mut Window, cx: &mut Context<Self>) {
@@ -98,6 +96,7 @@ pub fn searching<V: Chooser>(
         search,
         cursor: on,
         scroll,
+        finished: false,
     }
 }
 
@@ -113,19 +112,21 @@ fn take<V: Chooser>(view: &mut V, window: &mut Window, cx: &mut Context<V>) {
         }
         return;
     }
-    let tasks = matches(view, pick, cx);
+    let tasks = matches(view, pick, cx).tasks;
     let task = tasks.get(pick.cursor).map(|task| task.id.clone());
     if let Some(task) = task {
         view.choose(task, window, cx);
     }
 }
 
-fn matches<'a, V: Chooser>(view: &'a V, pick: &Pick, cx: &App) -> Vec<&'a BoardTask> {
+fn matches<'a, V: Chooser>(view: &'a V, pick: &Pick, cx: &App) -> Destinations<'a> {
+    let last = prefs::point_task().map(TaskId::from);
     model::destinations(
         &view.store().board,
         &pick.search.read(cx).value(),
-        view.last(),
+        last.as_ref(),
         prefs::point_pin().as_deref(),
+        pick.finished,
         |task, project| view.store().at(task).project_name(project),
     )
 }
@@ -145,7 +146,7 @@ pub fn step<V: Chooser>(view: &mut V, up: bool, cx: &mut Context<V>) {
             .filter(|(_, row)| row.spot().is_some())
             .map(|(ix, _)| ix)
             .collect(),
-        None => (0..matches(view, pick, cx).len()).collect(),
+        None => (0..matches(view, pick, cx).tasks.len()).collect(),
     };
     let n = lines.len();
     if let Some(pick) = view.pick_mut()
@@ -179,16 +180,39 @@ pub fn render<V: Chooser>(view: &V, pick: &Pick, cx: &mut Context<V>) -> Div {
 }
 
 fn task_lines<V: Chooser>(view: &V, pick: &Pick, cx: &mut Context<V>) -> Vec<AnyElement> {
-    let tasks = matches(view, pick, cx);
-    if tasks.is_empty() {
-        return vec![muted(view.no_task()).into_any_element()];
-    }
-    let pin = prefs::point_pin();
-    (tasks.into_iter().enumerate())
+    let found = matches(view, pick, cx);
+    let (pin, last) = (prefs::point_pin(), prefs::point_task());
+    let mut lines: Vec<AnyElement> = (found.tasks.into_iter().enumerate())
         .map(|(ix, task)| {
-            line(view, task, ix == pick.cursor, pin.as_deref(), cx).into_any_element()
+            let kept = (pin.as_deref(), last.as_deref());
+            line(view, task, ix == pick.cursor, kept, cx).into_any_element()
         })
-        .collect()
+        .collect();
+    if lines.is_empty() {
+        lines.push(muted(view.no_task()).into_any_element());
+    }
+    if found.finished > 0 {
+        lines.push(finished_switch(pick.finished, found.finished, cx).into_any_element());
+    }
+    lines
+}
+
+/// Lists the finished tasks too, or no longer. It says how many answer the search.
+fn finished_switch<V: Chooser>(shown: bool, count: usize, cx: &mut Context<V>) -> Stateful<Div> {
+    let (sign, label) = match shown {
+        true => (AppIcon::DismissAlert, tr("ui.points.hide_finished")),
+        false => (AppIcon::Preview, trn("ui.points.show_finished", count)),
+    };
+    low(button("point-finished", label, BtnKind::Ghost))
+        .child(icon(sign, ICON_SMALL))
+        .flex_none()
+        .on_click(cx.listener(|view: &mut V, _, _, cx| {
+            if let Some(pick) = view.pick_mut() {
+                pick.finished = !pick.finished;
+                pick.cursor = 0;
+            }
+            cx.notify();
+        }))
 }
 
 fn project_lines<V: Chooser>(
@@ -267,7 +291,7 @@ fn line<V: Chooser>(
     view: &V,
     task: &BoardTask,
     on: bool,
-    pin: Option<&str>,
+    (pin, last): (Option<&str>, Option<&str>),
     cx: &mut Context<V>,
 ) -> Stateful<Div> {
     let id = task.id.clone();
@@ -279,7 +303,10 @@ fn line<V: Chooser>(
     if pinned {
         words.push(tr("ui.points.pinned").to_string());
     }
-    if view.last() == Some(&id) {
+    if is_finished(task) {
+        words.push(tr("ui.board.say.done").to_string());
+    }
+    if last == Some(id.as_str()) {
         words.push(tr("ui.points.last").to_string());
     }
     let row = focusable(

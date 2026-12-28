@@ -2,7 +2,7 @@
 
 use honeypot_client::*;
 
-use super::{circles_reason_with, quick_review};
+use super::{circles_reason_with, quick_review_of};
 
 /// Longest error excerpt in the one-line reason of a stuck-task alert.
 const STALL_ERROR_CHARS: usize = 100;
@@ -159,6 +159,8 @@ pub enum Choice {
     ApprovePlan,
     PlanChanges,
     OpenReview,
+    /// Reads what a task without changed code leaves: its summary, or its last document.
+    ReadResult,
     /// Approve without opening the review; closes the task too when nothing is left to run.
     ApproveReview,
     /// "Have the agents fix it": the failure (and the human's message) goes back to the run.
@@ -185,7 +187,9 @@ pub fn decision_choices(body: &DecisionBody) -> Vec<Choice> {
             .chain([Choice::PauseTask])
             .collect(),
         DecisionBody::PlanReview { .. } => vec![Choice::ApprovePlan, Choice::PlanChanges],
-        DecisionBody::DiffReview { verdict, .. } => quick_review(verdict.as_ref()).choices(),
+        DecisionBody::DiffReview { .. } => {
+            quick_review_of(body).map_or_else(Vec::new, |rule| rule.choices())
+        }
         DecisionBody::StepFailure { .. } => {
             vec![Choice::FixIt, Choice::Retry, Choice::Skip, Choice::Abort]
         }
@@ -199,9 +203,11 @@ pub fn decision_choices(body: &DecisionBody) -> Vec<Choice> {
 pub fn choice_style(choice: Choice) -> crate::style::BtnKind {
     use crate::style::BtnKind;
     match choice {
-        Choice::AllowOnce | Choice::ApprovePlan | Choice::OpenReview | Choice::FixIt => {
-            BtnKind::Primary
-        }
+        Choice::AllowOnce
+        | Choice::ApprovePlan
+        | Choice::OpenReview
+        | Choice::ReadResult
+        | Choice::FixIt => BtnKind::Primary,
         Choice::Deny | Choice::Abort => BtnKind::Danger,
         Choice::PauseTask | Choice::DismissProposal | Choice::DismissAlert => BtnKind::Ghost,
         _ => BtnKind::Secondary,

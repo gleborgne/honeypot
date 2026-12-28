@@ -348,7 +348,7 @@ pub(super) fn publish_for_agent(
     new.name = name_of(&new.name)?;
     if new.name == TASK_POINTS {
         return Err(refused(format!(
-            "`{TASK_POINTS}` holds the points of the human: follow them with `update_items`, and \
+            "`{TASK_POINTS}` holds the points of the user: follow them with `update_items`, and \
              publish your document under another name"
         )));
     }

@@ -71,7 +71,7 @@ pub(super) fn checked_questions(
             Some(answered) if answered.question.text == question.text => {}
             Some(_) => {
                 return Err(refused(format!(
-                    "the human already answered the question `{id}`: give a new question another id"
+                    "the user already answered the question `{id}`: give a new question another id"
                 )));
             }
             None => open.push(question),

@@ -55,6 +55,7 @@ pub fn render(
     let task = &sight.task.id;
     let unfolded = shape.beside.is_none() && shell.points.is_open(task, &row.key);
     let asked = form::title(shell, task, &row.key);
+    let edits = shape.beside != Some(true) && form::edits(shell, task, &row.key);
     let number = div()
         .flex_none()
         .w(px(NUMBER))
@@ -66,8 +67,9 @@ pub fn render(
         .flex_1()
         .min_w_0()
         .gap(px(2.))
-        .child(title(task, row, unfolded, shape.beside.is_some(), cx));
-    if !unfolded {
+        // The field has the text: it is not there twice.
+        .children((!edits).then(|| title(task, row, unfolded, shape.beside.is_some(), cx)));
+    if !unfolded && !edits {
         text = text
             .children(row.line.clone().map(said))
             .children(signs(shell, sight, row, cx));

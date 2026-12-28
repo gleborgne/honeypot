@@ -35,6 +35,8 @@ pub enum DecisionBody {
         files: u32,
         /// Approving it ends the run: the task can be closed right after.
         last_step: bool,
+        /// Git found no changed file: there is a result to read, and no code to review.
+        unchanged: bool,
         /// What the reviewer agent said about this work; `None` when no agent did.
         verdict: Option<VerdictView>,
     },

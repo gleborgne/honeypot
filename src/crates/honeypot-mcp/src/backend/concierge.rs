@@ -55,7 +55,7 @@ pub struct MessageAgentRequest {
     pub agent: String,
     /// What to tell it. It reads this and nothing else: make it complete.
     pub text: String,
-    /// The messages of the human this hands over, as the news name them (`M1`). Needed when
+    /// The messages of the user this hands over, as the news name them (`M1`). Needed when
     /// the news have several items; `[]` for none.
     #[serde(default)]
     pub messages: Option<Vec<String>>,
@@ -68,7 +68,7 @@ pub struct AnswerQuestionRequest {
     /// The answer the agent receives.
     pub text: String,
     /// Where the answer is written: `description` (description or success criteria),
-    /// `document`, or `human` (a message or an answer of the human).
+    /// `document`, or `human` (a message or an answer of the user).
     pub source: String,
     /// Name of the document, for the source `document`.
     #[serde(default)]
@@ -87,9 +87,9 @@ pub struct LeaveToHumanRequest {
 /// `reply`, for the concierge of a task.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ReplyRequest {
-    /// What the human reads in the thread of the task (short Markdown).
+    /// What the user reads in the thread of the task (short Markdown).
     pub text: String,
-    /// The messages of the human this answers in full, as the news name them (`M1`). Needed
+    /// The messages of the user this answers in full, as the news name them (`M1`). Needed
     /// when the news have several items; `[]` for none.
     #[serde(default)]
     pub messages: Option<Vec<String>>,

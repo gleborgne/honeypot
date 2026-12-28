@@ -86,6 +86,7 @@ fn review(kind: VerdictKind, points: &[&str]) -> One {
         summary: "Le menu marche au clavier".into(),
         files: 3,
         last_step: true,
+        unchanged: false,
         verdict: Some(verdict),
     };
     One::running()
@@ -99,6 +100,7 @@ fn a_review_nobody_gave_an_opinion_on_says_so() {
         summary: "Le menu marche au clavier".into(),
         files: 3,
         last_step: true,
+        unchanged: false,
         verdict: None,
     };
     let one = One::running().idle(ExecutionStatus::WaitingReview);

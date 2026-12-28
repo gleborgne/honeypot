@@ -19,8 +19,8 @@ const COMMIT_NOTE: &str = "If you change files, commit your work on this branch 
 /// Told to an agent that may create others, whatever its skills and its notes say: an agent
 /// started elsewhere is seen by nobody, and its result reaches nobody.
 fn other_agents_note(crew: &Crew) -> String {
-    let mut out = "## Other agents\n\nWhen the human or your work calls for another agent, \
-         create it with `spawn_agent`: the human sees it, and you are woken up with its result."
+    let mut out = "## Other agents\n\nWhen the user or your work calls for another agent, \
+         create it with `spawn_agent`: the user sees it, and you are woken up with its result."
         .to_owned();
     if !crew.recipe {
         out.push_str(
@@ -119,7 +119,7 @@ pub(super) fn build_prompt(
     {
         // Their words too, not only the file: an agent does not always open its inputs.
         out.push_str(&format!(
-            "A human reviewed the previous attempt: address the feedback in human_feedback.md, \
+            "The user reviewed the previous attempt: address the feedback in human_feedback.md, \
              which says:\n\n{}\n\n",
             feedback.trim()
         ));

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::*;
 
+use super::document_question::{self, Asking};
 use super::document_state::shown;
 use crate::app::Shell;
 use crate::dictation;
@@ -26,13 +27,15 @@ pub struct Answering {
     /// They change an answer already given.
     changing: bool,
     words: Option<Entity<TextareaState>>,
+    /// What they ask before they decide.
+    pub(super) asking: Asking,
     sending: bool,
     failed: Option<String>,
 }
 
 impl Answering {
     pub(super) fn has_words(&self, cx: &App) -> bool {
-        self.words.as_ref().is_some_and(|words| written(words, cx))
+        self.asking.has_words(cx) || self.words.as_ref().is_some_and(|words| written(words, cx))
     }
 }
 
@@ -120,7 +123,7 @@ pub(super) fn not_sent(shell: &Shell, error: ClientError) -> String {
     trf("ui.document.not_sent", &[("why", why)]).into()
 }
 
-fn answering<'a>(shell: &'a mut Shell, tab: &Tab, question: &str) -> &'a mut Answering {
+pub(super) fn answering<'a>(shell: &'a mut Shell, tab: &Tab, question: &str) -> &'a mut Answering {
     let answers = &mut shell.thread.page_mut(tab).paper.answers;
     answers.entry(question.to_owned()).or_default()
 }
@@ -287,7 +290,12 @@ pub(super) fn question(
             .children(answered.note.clone().map(|note| small(note).pl(px(24.))));
         return view.children(state.failed.as_deref().map(failure));
     }
-    view = view.children(card.why.clone().map(small));
+    // What helps to choose is read like the text, not like a footnote.
+    view = view.children(card.why.clone().map(|why| {
+        div()
+            .text_color(c(theme::TEXT_STRONG_MUTED))
+            .child(selectable(format!("why-{}", card.id), why))
+    }));
     let buttons = div().flex().flex_wrap().items_center().gap_2();
     if state.sending {
         return view.child(
@@ -315,6 +323,7 @@ pub(super) fn question(
             .on_click(cx.listener(move |shell, _, window, cx| write(shell, &tab, &id, window, cx))),
         );
     }
+    buttons = buttons.child(document_question::ask_button(tab, card, cut, cx));
     let keep = card.answered.is_some().then(|| {
         let (tab, id) = (tab.clone(), card.id.clone());
         low(button(
@@ -334,7 +343,8 @@ pub(super) fn question(
     if own {
         view = view.child(own_words(tab, card, state, main, cut, cx));
     }
-    view.children(state.failed.as_deref().map(failure))
+    view.children(document_question::asked(tab, card, &state.asking, cut, cx))
+        .children(state.failed.as_deref().map(failure))
 }
 
 fn choice_button(

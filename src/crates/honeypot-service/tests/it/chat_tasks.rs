@@ -68,7 +68,7 @@ async fn a_chat_reads_the_tasks_of_its_project_and_adds_points() {
     let closed = agent.ok("list_tasks", json!({ "closed": true })).await;
     assert!(ids(&closed).is_empty(), "{closed}");
 
-    // By its title, as the human says it.
+    // By its title, as the user says it.
     let point = json!({ "task": "speed up the site", "text": "Say how fast it is." });
     let added = agent.ok("add_point", point).await;
     assert_eq!(added["task"], s.task.as_str());
