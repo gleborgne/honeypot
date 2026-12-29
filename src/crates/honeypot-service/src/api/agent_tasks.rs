@@ -337,6 +337,7 @@ impl TaskHost for Host {
                 "long_wait_minutes": machine.long_wait_minutes,
                 "stall_alerts": machine.stall_alerts,
                 "limits_warn_from": machine.limits_warn_from,
+                "resume_on_reset": machine.resume_on_reset,
                 "roles": machine.roles,
                 "concierge": machine.concierge,
             },

@@ -44,6 +44,8 @@ mod roles;
 mod runs;
 mod sessions;
 pub(crate) use sessions::TranscriptCache;
+mod repeats;
+pub(crate) use repeats::{launch_repeat, resolve_launch};
 mod request_step;
 mod settings;
 mod sign_in;
@@ -159,6 +161,7 @@ pub fn routes() -> Router<AppState> {
         .merge(private_notes::routes())
         .merge(project_memory::routes())
         .merge(pulls::routes())
+        .merge(repeats::routes())
         .merge(private_drafts::routes())
         .merge(points::routes())
         .merge(team::routes())
@@ -342,6 +345,7 @@ fn task_actions() -> Router<AppState> {
 fn settings_routes() -> Router<AppState> {
     Router::new()
         .route("/settings", get(settings::get).put(settings::put))
+        .route("/settings/resume-on-reset", put(settings::resume_on_reset))
         .route("/shutdown", post(settings::shutdown))
         .merge(roles::routes())
         .merge(agent_review::project_routes())

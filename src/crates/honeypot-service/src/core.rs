@@ -83,6 +83,8 @@ pub struct Core {
     pub(crate) watcher: Mutex<Option<notify::RecommendedWatcher>>,
     /// The time of the time-based rules (stall alerts, overdue decisions).
     clock: Clock,
+    /// Where the days of the recurring tasks start.
+    pub(crate) time_zone: jiff::tz::TimeZone,
     /// Stall alert thresholds of the machine settings, updated by `PUT /settings`.
     stall_settings: RwLock<StallAlertSettings>,
     /// The concierge (spec §17): its journal, its wake-up, its settings.

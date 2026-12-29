@@ -23,6 +23,7 @@ mod orphans;
 pub mod platform;
 mod private_data;
 mod pulls;
+mod repeats;
 mod roles;
 pub mod sign_in;
 pub mod task_concierge;
@@ -229,6 +230,7 @@ impl Service {
         tokio::spawn(batches::close_forgotten(Arc::clone(&core)));
         tokio::spawn(concierge::run_schedule(Arc::clone(&core)));
         tokio::spawn(accounts::keep_fresh(Arc::clone(&core), limits_every));
+        tokio::spawn(repeats::follow(Arc::clone(&core)));
         tokio::spawn(pulls::follow(Arc::clone(&core), pulls_every));
         let sign_in = SignInDesk::new(Arc::clone(&core), sign_in);
         tokio::spawn(Arc::clone(&sign_in).watch());

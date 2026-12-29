@@ -83,8 +83,9 @@ impl Core {
                 .with_git_host(Arc::clone(&outside.git_host)),
         )
         .context("starting the engine and its MCP server")?;
-        let concierge = crate::concierge::ConciergeRuntime::open(&layout, clock.now(), time_zone)
-            .context("reading the concierge journal")?;
+        let concierge =
+            crate::concierge::ConciergeRuntime::open(&layout, clock.now(), time_zone.clone())
+                .context("reading the concierge journal")?;
         let visit = VisitStore::open(&layout, clock.now());
         let (frames, _) = broadcast::channel(FRAME_CHANNEL_CAPACITY);
         let (shutdown, _) = watch::channel(false);
@@ -116,6 +117,7 @@ impl Core {
             },
             watcher: Mutex::new(None),
             clock,
+            time_zone,
             stall_settings: RwLock::new(StallAlertSettings::default()),
             concierge,
             accounts,

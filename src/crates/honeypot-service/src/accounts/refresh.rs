@@ -33,13 +33,42 @@ impl Core {
         self.publish(Frame::AccountsChanged);
         let core = Arc::clone(self);
         tokio::spawn(async move {
+            // Before the question: the answer only speaks of the next reset.
+            let renewed = core.renewed_accounts();
             core.ask_limits().await;
             core.accounts.end_refresh();
+            core.resume_renewed(&renewed);
             // An account may have credit again.
             core.engine.accounts_changed();
             core.publish(Frame::AccountsChanged);
         });
         true
+    }
+
+    /// The accounts an agent found empty, and of which a window started again since.
+    fn renewed_accounts(&self) -> Vec<QuotaKey> {
+        let now = self.now();
+        let empty = self.engine.exhausted_accounts().into_iter();
+        empty
+            .filter(|(key, since)| !self.accounts.still_empty(key, *since, now))
+            .map(|(key, _)| key)
+            .collect()
+    }
+
+    /// Lets the work stopped by an empty quota go on, if the user wants it. The slots of the
+    /// scheduler say how many agents start again together. Without a date of reset, the user
+    /// says when: trying again and again would cost for nothing.
+    fn resume_renewed(&self, renewed: &[QuotaKey]) {
+        if !self.accounts.resume_on_reset() {
+            return;
+        }
+        let now = self.now();
+        // Another window may still be used up.
+        let ready = |key: &&QuotaKey| self.accounts.has_credit(key, &[], now);
+        for key in renewed.iter().filter(ready) {
+            tracing::info!(quota = %key, "the quota is back: the work goes on");
+            self.engine.restore_account(key);
+        }
     }
 
     async fn ask_limits(self: &Arc<Self>) {

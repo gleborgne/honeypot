@@ -229,6 +229,9 @@ pub struct MachineSettings {
     /// The projects whose last launch asked for a review by an agent (spec §8): what the next
     /// one offers. Only a launch changes it.
     pub agent_review: BTreeSet<ProjectId>,
+    /// Work stopped by an empty quota starts again by itself once the quota is back (spec §14).
+    /// Only `PUT /settings/resume-on-reset` changes it.
+    pub resume_on_reset: bool,
 }
 
 impl Default for MachineSettings {
@@ -246,6 +249,7 @@ impl Default for MachineSettings {
             limits_warn_from: DEFAULT_WARN_FROM,
             roles: RoleModels::default(),
             agent_review: BTreeSet::new(),
+            resume_on_reset: true,
         }
     }
 }

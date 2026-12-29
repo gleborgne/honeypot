@@ -10,13 +10,14 @@ use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
 use honeypot_core::ProjectId;
 use honeypot_core::mobile::MobileChange;
 use honeypot_core::roles::{RoleModel, TeamRole};
 use honeypot_engine::scheduler::QuotaKey;
 use honeypot_harness::doctor::{self, HarnessHealth};
 use honeypot_store::{MachineSettings, SettingsError, parse_quota_key};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::ApiJson;
@@ -89,6 +90,7 @@ pub fn apply_machine_settings(core: &Core) {
             apply_limits(core, &settings);
             core.set_stall_settings(settings.stall_alerts);
             core.accounts.set_warn_from(settings.limits_warn_from);
+            core.accounts.set_resume_on_reset(settings.resume_on_reset);
             core.concierge
                 .set_settings(settings.concierge.clone(), settings.language.clone());
         }
@@ -134,6 +136,24 @@ pub fn remember_review(core: &Core, project: &ProjectId, on: bool) -> ApiResult<
     settings.save(&core.layout).map_err(settings_error)
 }
 
+#[derive(Deserialize)]
+pub struct ResumeOnReset {
+    on: bool,
+}
+
+/// Whether work stopped by an empty quota starts again by itself.
+pub async fn resume_on_reset(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<ResumeOnReset>,
+) -> ApiResult<StatusCode> {
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = MachineSettings::load(&state.core.layout).map_err(settings_error)?;
+    settings.resume_on_reset = body.on;
+    settings.save(&state.core.layout).map_err(settings_error)?;
+    state.core.accounts.set_resume_on_reset(body.on);
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Replaces the settings, but `mobile`: an app that shows older ones must not open a door the
 /// human closed. The roles and the reviews at launch stay too: they have their own routes, and
 /// an older app does not know them. The root folder must be an existing folder.
@@ -157,6 +177,7 @@ pub async fn put(
         settings.mobile = kept.mobile;
         settings.roles = kept.roles;
         settings.agent_review = kept.agent_review;
+        settings.resume_on_reset = kept.resume_on_reset;
         settings.save(&state.core.layout).map_err(settings_error)?;
     }
     apply_limits(&state.core, &settings);

@@ -34,6 +34,8 @@ pub struct Accounts {
     hidden: Mutex<BTreeSet<String>>,
     refreshing: AtomicBool,
     warn_from: AtomicU8,
+    /// Work stopped by an empty quota starts again by itself.
+    resume_on_reset: AtomicBool,
     book: Mutex<AccountBook>,
     /// The sign-ins of the machine, for the harnesses that can hold several accounts.
     logins: Vec<Arc<HarnessAccount>>,
@@ -58,6 +60,7 @@ impl Accounts {
             hidden: Mutex::default(),
             refreshing: AtomicBool::new(false),
             warn_from: AtomicU8::new(DEFAULT_WARN_FROM),
+            resume_on_reset: AtomicBool::new(true),
         }
     }
 
@@ -210,6 +213,14 @@ impl Accounts {
         }
         let empty = !used.iter().any(|key| self.has_credit(key, paused, now));
         empty.then_some(FallbackReason::NoQuota)
+    }
+
+    pub fn set_resume_on_reset(&self, on: bool) {
+        self.resume_on_reset.store(on, Ordering::Relaxed);
+    }
+
+    pub fn resume_on_reset(&self) -> bool {
+        self.resume_on_reset.load(Ordering::Relaxed)
     }
 
     pub fn set_warn_from(&self, share: u8) {
