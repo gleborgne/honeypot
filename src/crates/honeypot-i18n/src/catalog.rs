@@ -1,8 +1,8 @@
 //! The catalogs in memory: `locales/<lang>.yml`, flattened into dotted keys.
 //!
 //! A **debug** build reads the files of the source tree when it starts: changing a text compiles
-//! nothing, restarting the program is enough. When it cannot, it uses the copy made by `build.rs`: a
-//! missing or broken file never stops the program. A **release** build embeds them.
+//! nothing, restarting the program is enough. Every build embeds the catalogs so that a removed
+//! worktree or an older checkout cannot leave the running program without its translations.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -22,13 +22,21 @@ fn load(locale: &str) -> Texts {
     load_from(&folder, locale)
 }
 
-/// The catalog of `folder`, else the copy embedded at build time.
+/// Local edits win, but the checkout may lack keys used by this binary.
 #[cfg(debug_assertions)]
 fn load_from(folder: &std::path::Path, locale: &str) -> Texts {
     let path = folder.join(format!("{locale}.yml"));
     let read = std::fs::read_to_string(&path)
         .map_err(|error| error.to_string())
-        .and_then(|yaml| parse(&yaml).map_err(|error| error.to_string()));
+        .and_then(|yaml| {
+            let mut texts = parse(&yaml).map_err(|error| error.to_string())?;
+            if yaml != embedded_source(locale) {
+                for (key, value) in embedded(locale) {
+                    texts.entry(key).or_insert(value);
+                }
+            }
+            Ok(texts)
+        });
     read.unwrap_or_else(|error| {
         eprintln!(
             "cannot use the texts of {}: {error}; using the ones of the build",
@@ -51,15 +59,6 @@ fn embedded(locale: &str) -> Texts {
     })
 }
 
-#[cfg(debug_assertions)]
-fn embedded_source(locale: &str) -> &'static str {
-    match locale {
-        "fr" => include_str!(concat!(env!("OUT_DIR"), "/fr.yml")),
-        _ => include_str!(concat!(env!("OUT_DIR"), "/en.yml")),
-    }
-}
-
-#[cfg(not(debug_assertions))]
 fn embedded_source(locale: &str) -> &'static str {
     match locale {
         "fr" => include_str!("../locales/fr.yml"),
@@ -142,6 +141,29 @@ mod tests {
         for locale in LOCALES {
             assert!(!load_from(gone, locale).is_empty(), "{locale}");
         }
+    }
+
+    #[test]
+    fn an_older_source_catalog_keeps_the_review_sentences_of_the_build() {
+        let folder = std::env::temp_dir().join(format!("honeypot-old-i18n-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for locale in LOCALES {
+            std::fs::write(
+                folder.join(format!("{locale}.yml")),
+                "ui.board.kind.review: Edited",
+            )
+            .unwrap();
+            let texts = load_from(&folder, locale);
+            assert_eq!(texts["ui.board.kind.review"], "Edited");
+            for key in [
+                "ui.glance.review.done_files.one",
+                "ui.glance.review.done_files.other",
+                "ui.glance.review.expects",
+            ] {
+                assert!(texts.contains_key(key), "{locale}: {key}");
+            }
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
