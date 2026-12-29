@@ -7,23 +7,22 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PublishDocumentRequest {
     /// Short name, unique in the task: lowercase letters, digits and `-` (e.g. `cache-audit`).
-    /// The same name again publishes a new version.
     pub name: String,
     /// `audit`, `plan` (what will be done), `report` (what was done) or `other`.
     #[serde(default)]
     pub kind: DocumentKind,
     pub title: String,
-    /// One or two sentences for somebody who will not read the text: the conclusion first.
+    /// One or two sentences, the conclusion first.
     pub summary: String,
     /// Markdown file to publish, in one of your folders (not the artifacts folder, where you
-    /// cannot write). Prefer it to `content`.
+    /// cannot write).
     #[serde(default)]
     pub path: Option<String>,
-    /// The Markdown text itself, when it is not in a file.
+    /// The Markdown text, without a file.
     #[serde(default)]
     pub content: Option<String>,
-    /// The points somebody has to handle, if any. The heading of each one in the text starts
-    /// with its id (`### F1 — Slow query`). Items already declared keep their status.
+    /// The heading of each one in the text starts with its id
+    /// (`### F1 — Slow query`). Items already declared keep their status.
     #[serde(default)]
     pub items: Vec<DocumentItem>,
     /// Version you read before writing this one. Needed when the user wrote the last one.
@@ -40,7 +39,7 @@ pub struct PublishDocumentRequest {
 pub struct AskedQuestion {
     /// Short id, unique in the document (e.g. `q1`). A new question takes a new id.
     pub id: String,
-    /// The question, in one sentence.
+    /// In one sentence.
     pub text: String,
     /// To choose without the text: what you found, what each answer changes. 2 to 4 sentences.
     #[serde(default)]
@@ -48,7 +47,7 @@ pub struct AskedQuestion {
     /// The answers you propose, 6 at most. The user can always answer in their own words.
     #[serde(default)]
     pub options: Vec<AskedOption>,
-    /// The id of the option you would take. Omit it when you have no opinion.
+    /// The id of the option you would take, if any.
     #[serde(default)]
     pub recommended: Option<String>,
 }
@@ -57,7 +56,7 @@ pub struct AskedQuestion {
 pub struct AskedOption {
     /// Short id, unique in the question (e.g. `keep`).
     pub id: String,
-    /// The answer, in a few words.
+    /// In a few words.
     pub label: String,
 }
 

@@ -56,14 +56,13 @@ pub struct AddPointRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ProposeMemoryRequest {
-    /// The fact: one idea in one or two sentences, in the language of the user, that will still be
-    /// true in a month. No secret.
+    /// One idea in one or two sentences, in the language of the user. No secret.
     pub fact: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct SearchMemoryRequest {
-    /// Words the fact must hold. Absent: every fact.
+    /// Words it must hold. Absent: all.
     #[serde(default)]
     pub query: String,
 }

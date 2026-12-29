@@ -107,8 +107,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Publish an audit, a plan or a report in the documents of the task, where the user \
              and every agent read it. Write it to a file first and give its `path`. Declare as \
              `items` the points somebody has to handle: each one is then followed until it is \
-             verified. Put in `questions` the decisions you leave to the user. The same name \
-             again publishes a new version.",
+             verified. The same name again publishes a new version.",
         ),
         spec::<ReadDocumentRequest>(
             "read_document",
@@ -284,15 +283,10 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<ProposeMemoryRequest>(
             PROPOSE_MEMORY,
-            "Propose a fact to remember in the project, for every agent to come: a rule, a trap, a \
-             decision that the code does not say. The user keeps it or not. Look first at what \
-             the memory already holds. Not for the progress of a task: use `write_note`.",
+            "Propose a lasting fact for every agent to come, not yet in the memory. The user keeps \
+             it or not.",
         ),
-        spec::<SearchMemoryRequest>(
-            SEARCH_MEMORY,
-            "Read the facts the user keeps about the project: those that hold every word of \
-             `query`, or all of them.",
-        ),
+        spec::<SearchMemoryRequest>(SEARCH_MEMORY, "Read the facts kept about the project."),
         spec::<ReadSettingsRequest>(
             "read_settings",
             "Read the settings of HoneyPot, those of the projects of your task (repositories, \

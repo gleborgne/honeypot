@@ -282,8 +282,8 @@ the way that is the most efficient: points that overlap are done together.
 know before the end, add the audience `human` with a kind: `milestone`, `warning` or `finding`. \
 It is never required.
 - `propose_memory` when you learn something that every future agent of the project must know and \
-that the code does not say: a rule of the user, a trap that cost you time. The user keeps it or \
-not. Rarely: one or two facts in a whole task, often none.
+that the code does not say: a rule of the user, a trap that cost you time. It must still be true \
+in a month. The user keeps it or not. Rarely: one or two facts in a whole task, often none.
 ";
 
 /// For an agent whose harness may not give a to-do list.
