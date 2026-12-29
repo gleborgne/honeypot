@@ -47,6 +47,7 @@ pub trait ServiceClient:
     + PlacesClient
     + PhonesClient
     + PointsClient
+    + ProjectSheetClient
     + ResultsClient
     + ReviewClient
     + RolesClient

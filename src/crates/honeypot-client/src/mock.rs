@@ -19,6 +19,7 @@ pub mod board;
 mod groups;
 mod phones;
 mod places;
+mod project_sheet;
 mod remote;
 mod review;
 pub mod task_attachments;
@@ -117,6 +118,8 @@ struct State {
     phones: phones::Demo,
     /// Until when the human saw what the tasks did.
     visit: honeypot_core::Visit,
+    /// The sheets of the projects.
+    sheets: project_sheet::Demo,
     code: code::Demo,
     logbooks: logbook::Demo,
     agent_review: agent_review::Demo,
@@ -276,7 +279,7 @@ impl MockClient {
             folders: vec!["/home/demo".into()],
             lost: Vec::new(),
             log: sample_log(),
-            chats: sample_chats(),
+            chats: project_sheet::with_talk(sample_chats()),
             agent_chats: [sample_agent_chats(), board::sample_agent_chats()].concat(),
             conversations: conversation_calls::Demo::default(),
             subscribers: Vec::new(),
@@ -299,6 +302,7 @@ impl MockClient {
             places: places::Demo::new(),
             phones: phones::Demo::new(),
             visit: visit::sample_visit(),
+            sheets: project_sheet::Demo::new(),
             code: code::Demo::default(),
             logbooks: logbook::sample_logbooks(),
             agent_review: agent_review::Demo::default(),

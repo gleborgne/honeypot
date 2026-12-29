@@ -22,6 +22,9 @@ pub struct RepoDraft {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProjectConfigDraft {
     pub name: String,
+    /// What the project is for, in one or two sentences.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default)]
     pub repos: Vec<RepoDraft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

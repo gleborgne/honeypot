@@ -35,6 +35,7 @@ pub mod mock;
 pub mod phones;
 pub mod places;
 pub mod points;
+pub mod project_sheet;
 pub mod remote;
 pub mod results;
 pub mod roles;
@@ -123,6 +124,7 @@ pub use places::{
 pub use points::{
     DraftSaved, Judgement, NewPoint, PointEdit, PointsClient, PointsRoute, Recipient, When,
 };
+pub use project_sheet::{LaunchError, ProjectSheetClient, SheetChange, SheetChanged};
 pub use remote::{ChatActivity, RemoteClient};
 pub use results::{
     AnswerState, AskedQuestion, DocumentEdit, DocumentVersion, GivenAnswer, Made, PublishedFile,

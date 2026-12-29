@@ -16,6 +16,11 @@ impl Default for MockConfig {
             (
                 ProjectConfigDraft {
                     name: name.into(),
+                    description: (name == "HoneyPot").then(|| {
+                        "Application de bureau qui fait travailler des agents de code sur tes \
+                         projets. Tu suis des tâches, pas des agents."
+                            .to_owned()
+                    }),
                     repos,
                     max_agents: Some(4),
                     other: Map::new(),

@@ -305,6 +305,7 @@ impl LifecycleClient for MockDown {
 }
 impl TaskAttachmentClient for MockDown {}
 impl PlacesClient for MockDown {}
+impl crate::ProjectSheetClient for MockDown {}
 impl crate::PhonesClient for MockDown {}
 impl ReviewClient for MockDown {
     fn review_now(&self, _: &TaskId) -> ClientResult<ReviewView> {

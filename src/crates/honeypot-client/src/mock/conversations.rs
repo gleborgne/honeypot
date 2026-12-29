@@ -140,6 +140,7 @@ impl MockClient {
             .lock()
             .chats
             .iter()
+            .filter(|c| !super::project_sheet::is_talk(&c.summary.id))
             .map(|c| c.summary.clone())
             .collect())
     }

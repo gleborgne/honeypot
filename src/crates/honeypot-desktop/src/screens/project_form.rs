@@ -28,6 +28,8 @@ pub struct RepoRow {
 
 pub struct ProjectForm {
     pub name: Entity<InputState>,
+    /// What the project is for.
+    pub description: Entity<InputState>,
     /// The folder name under `projects/` (creation only; empty = from the name).
     pub id: Entity<InputState>,
     pub max_agents: Entity<InputState>,
@@ -75,6 +77,7 @@ impl ProjectForm {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
         Self {
             name: text_input(tr("ui.project.name_placeholder"), window, cx),
+            description: text_input(tr("ui.project.description_placeholder"), window, cx),
             id: text_input(tr("ui.project.id_placeholder"), window, cx),
             max_agents: text_input(tr("ui.project.max_agents_placeholder"), window, cx),
             repos: Vec::new(),
@@ -117,6 +120,8 @@ impl ProjectForm {
         cx: &mut Context<Shell>,
     ) {
         set_text(&self.name, draft.name.clone(), window, cx);
+        let about = draft.description.clone().unwrap_or_default();
+        set_text(&self.description, about, window, cx);
         set_text(
             &self.max_agents,
             draft.max_agents.map(|n| n.to_string()).unwrap_or_default(),
@@ -159,6 +164,7 @@ impl ProjectForm {
         };
         Some(ProjectConfigDraft {
             name: value(&self.name, cx),
+            description: Some(value(&self.description, cx)).filter(|d| !d.is_empty()),
             repos: self
                 .repos
                 .iter()
@@ -180,6 +186,7 @@ impl ProjectForm {
     /// Something was typed (for the guard of a form never saved).
     pub fn touched(&self, cx: &App) -> bool {
         !value(&self.name, cx).is_empty()
+            || !value(&self.description, cx).is_empty()
             || !value(&self.id, cx).is_empty()
             || !value(&self.max_agents, cx).is_empty()
             || self
