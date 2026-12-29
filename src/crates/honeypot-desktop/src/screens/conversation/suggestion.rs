@@ -56,7 +56,7 @@ pub(super) fn follow(
     let text = match to {
         WriteTo::Chat => chats::suggestion(shell),
         WriteTo::Task(task, tab) => thread::suggestion(shell, task, tab),
-        WriteTo::Run => None,
+        WriteTo::Run | WriteTo::Project => None,
     };
     let Some(composer) = to.composer(shell) else {
         return;

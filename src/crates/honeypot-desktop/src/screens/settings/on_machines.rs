@@ -8,6 +8,7 @@ use honeypot_view::machines::{self, Look};
 
 use super::mono_meta;
 use crate::app::Shell;
+use crate::screens::project_sheet;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -65,6 +66,14 @@ fn line(shell: &Shell, row: Row, cx: &mut Context<Shell>) -> AnyElement {
                 .child(row.name.clone()),
         )
         .children(row.note.map(muted));
+    let sheet = row.home.as_ref();
+    let sheet = sheet.map(|id| project_sheet::sheet_button(shell, id, "settings", cx));
+    let name = div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .children(sheet)
+        .child(name.flex_1().min_w_0());
     let online = if row.online.is_empty() {
         muted(row.no_online)
     } else {

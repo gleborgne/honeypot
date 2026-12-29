@@ -11,7 +11,8 @@ use super::team_page::{self, Fills};
 use crate::app::{Route, Shell};
 use crate::screens::lifecycle::{self, BarLook};
 use crate::screens::{
-    agent_review, close_task, cut_notice, delete_task, machine_notice, prepare, task_filter,
+    agent_review, close_task, cut_notice, delete_task, machine_notice, prepare, project_sheet,
+    task_filter,
 };
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -116,17 +117,21 @@ fn name(shell: &Shell, row: &Row, room: f32, muted: Color, cx: &mut Context<Shel
     let project = Some(linked_text(&row.task))
         .filter(|project| !project.is_empty() && room >= WITH_PROJECT)
         .map(|project| {
-            div()
+            let words = div()
                 .flex_none()
                 .max_w(px(200.))
                 .truncate()
                 .text_size(theme::text_secondary())
                 .text_color(c(muted))
-                .child(project)
+                .child(project);
+            project_sheet::project_label(shell, &row.task, "thread", words, cx)
         });
+    // Without the room for its name, its icon opens the same sheet.
+    let sign = (room < WITH_PROJECT).then(|| project_sheet::project_icon(shell, &row.task, cx));
     let line = line
         .child(with_tooltip(shown, title))
         .children(project)
+        .children(sign.flatten())
         .children(machine_notice::badge(&shell.store, &row.task.id));
     // Never started, its own page has the name.
     if row.task.latest_execution.is_none() || row.task.closed_at.is_some() {

@@ -5,8 +5,8 @@ use honeypot_core::TaskId;
 
 use super::{NavTarget, Route, Shell};
 use crate::screens::{
-    agents, cockpit, concierge, decision_queue, global_settings, new_task, orchestrations, review,
-    settings, thread,
+    agents, cockpit, concierge, decision_queue, global_settings, new_task, orchestrations,
+    project_sheet, review, settings, thread,
 };
 use honeypot_ui::layers;
 use honeypot_view::tabs::Tab;
@@ -17,6 +17,10 @@ impl Shell {
         if route != self.route && settings::hold(self, settings::Pending::Route(route.clone()), cx)
         {
             self.project_menu = false;
+            return;
+        }
+        // Something typed in the sheet of a project is not saved: it asks.
+        if !project_sheet::leave(self, cx) {
             return;
         }
         // Before the filter of the tasks is put away for the Configuration.

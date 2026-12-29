@@ -10,7 +10,7 @@ use super::card_head::{frame, new_badge, told};
 use super::{Drawn, counts, held, measure, mono_label};
 use crate::app::Shell;
 use crate::screens::decisions::sending;
-use crate::screens::machine_notice;
+use crate::screens::{machine_notice, project_sheet};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
@@ -48,7 +48,7 @@ pub(super) fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Statefu
         .children(held::line(shell, &task.id, true, cx))
         .child(div().flex_grow(1.))
         .child(buttons(drawn, row, cx))
-        .child(last(drawn, row))
+        .child(last(drawn, row, cx))
 }
 
 fn quiet() -> Div {
@@ -163,14 +163,15 @@ fn buttons(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Div {
         .children(others.map(|others| quiet().child(trn("ui.board.more", others))))
 }
 
-fn last(drawn: &Drawn, row: &Row) -> Div {
+fn last(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Div {
     let task = &row.task;
     let measure = board::measure(row);
     let project = Some(linked_text(task)).filter(|project| !project.is_empty());
     let project = project.map(|project| {
-        mono_label(project)
+        let words = mono_label(project)
             .max_w(relative(0.4))
-            .text_color(c(theme::ON_ACCENT_MUTED))
+            .text_color(c(theme::ON_ACCENT_MUTED));
+        project_sheet::project_label(drawn.shell, task, "first", words, cx)
     });
     let machine = machine_notice::badge(&drawn.shell.store, &task.id);
     let faded = drawn.cut_for(&task.id).is_some();

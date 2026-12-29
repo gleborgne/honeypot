@@ -96,6 +96,10 @@ app_icons! {
     Send => SendHorizontal,
     Play => Play,
     Schedule => CalendarClock,
+    // The pages of a project.
+    Overview => LayoutDashboard,
+    Memory => BookOpen,
+    PullRequest => GitPullRequest,
     Plus => Plus,
     Trash => Trash,
     ChevronDown => ChevronDown,

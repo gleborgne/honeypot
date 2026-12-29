@@ -27,7 +27,7 @@ use gpui_kit::*;
 use crate::app::Shell;
 use crate::dictation;
 use crate::screens::background_row::background_row;
-use crate::screens::{chats, cockpit, cut_notice, thread};
+use crate::screens::{chats, cockpit, cut_notice, project_sheet, thread};
 use crate::store::Side;
 use honeypot_client::{AttachmentSource, ConversationRef, ImageAttachment, OutgoingMessage};
 use honeypot_core::{RequestId, TaskId};
@@ -48,6 +48,8 @@ pub enum WriteTo {
     Run,
     /// A task, or one of its agents: the box of this tab.
     Task(TaskId, Tab),
+    /// The conversation of the project whose sheet is open.
+    Project,
 }
 
 impl WriteTo {
@@ -57,6 +59,7 @@ impl WriteTo {
             Self::Chat => Some(chats::composer(shell)),
             Self::Run => Some(cockpit::composer(shell)),
             Self::Task(task, tab) => shell.thread.composer(task, tab),
+            Self::Project => Some(shell.sheets.composer()),
         }
     }
 
@@ -67,13 +70,14 @@ impl WriteTo {
             Self::Run => cockpit::message_reader(shell).map(ConversationRef::Agent),
             Self::Task(_, Tab::Agent(agent)) => Some(ConversationRef::Agent(agent.clone())),
             Self::Task(..) => None,
+            Self::Project => project_sheet::reader(shell),
         }
     }
 
     /// What the machine of this conversation said.
     fn side<'a>(&self, shell: &'a Shell) -> &'a Side {
         match self {
-            Self::Chat => &shell.store,
+            Self::Chat | Self::Project => &shell.store,
             Self::Run | Self::Task(..) => shell.open_side(),
         }
     }
@@ -84,13 +88,14 @@ impl WriteTo {
             Self::Chat => chats::reach(shell),
             Self::Run => cockpit::message_reach(shell),
             Self::Task(task, tab) => thread::reach(shell, task, tab),
+            Self::Project => Reach::default(),
         }
     }
 
     /// Its machine does not answer: nothing can be sent, the text stays.
     fn is_held(&self, shell: &Shell) -> bool {
         match self {
-            Self::Chat => false,
+            Self::Chat | Self::Project => false,
             Self::Run => cut_notice::open_is_quiet(shell),
             Self::Task(task, _) => shell.store.is_quiet(task),
         }
@@ -110,6 +115,7 @@ impl WriteTo {
             Self::Chat => chats::send(shell, window, cx),
             Self::Run => cockpit::send_message(shell, window, cx),
             Self::Task(task, tab) => thread::send(shell, task, tab, window, cx),
+            Self::Project => project_sheet::send(shell, window, cx),
         }
     }
 }
@@ -473,7 +479,7 @@ pub fn bubbles(
 }
 
 /// The "the agent is working" line: a green dot and what the agent is doing.
-fn working_line(text: SharedString) -> Div {
+pub fn working_line(text: SharedString) -> Div {
     div()
         .flex()
         .items_center()
@@ -504,14 +510,26 @@ pub fn bubbles_with_status(
         .items_center()
         .px_5()
         .overflow_y_scroll();
+    list.child(column(messages, status, id, source, thumbs, answer, cx).py_5())
+}
+
+/// The bubbles alone, for a place that scrolls by itself.
+pub fn column(
+    messages: &[ChatMessage],
+    status: Option<SharedString>,
+    id: &str,
+    source: &AttachmentSource,
+    thumbs: &Thumbs,
+    answer: Answer,
+    cx: &mut Context<Shell>,
+) -> Div {
     let mut column = div()
         .flex()
         .flex_col()
         .flex_none()
         .gap_4()
         .w_full()
-        .max_w(px(820.))
-        .py_5();
+        .max_w(px(820.));
     for (n, message) in messages.iter().enumerate() {
         column = column.child(match message {
             ChatMessage::User {
@@ -717,7 +735,7 @@ pub fn bubbles_with_status(
     if let Some(status) = status {
         column = column.child(working_line(status));
     }
-    list.child(column)
+    column
 }
 
 #[cfg(test)]

@@ -59,8 +59,9 @@ pub use steps::{
     step_started_text, step_visual,
 };
 pub use time::{
-    clock_text, clock_time, day_words, format_age, format_age_seconds, format_duration,
-    format_span, local_clock, local_day_start, relative_when, scheduled_when, seconds_since,
+    clock_text, clock_time, clock_words, day_words, format_age, format_age_seconds,
+    format_duration, format_span, local_clock, local_day_start, relative_when, scheduled_when,
+    seconds_since,
 };
 
 /// Joins the non-empty parts of a meta line with " · ", so an empty part never leaves a

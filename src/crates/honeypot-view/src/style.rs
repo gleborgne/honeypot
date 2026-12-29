@@ -93,6 +93,10 @@ app_icons! {
     Send,
     Play,
     Schedule,
+    // The pages of a project.
+    Overview,
+    Memory,
+    PullRequest,
     Plus,
     Trash,
     ChevronDown,

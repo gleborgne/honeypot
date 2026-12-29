@@ -5,7 +5,7 @@ use gpui_kit::*;
 
 use super::{Drawn, meta};
 use crate::app::Shell;
-use crate::screens::machine_notice;
+use crate::screens::{machine_notice, project_sheet};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -182,12 +182,11 @@ pub(super) fn told(say: &Say, color: theme::Color) -> StyledText {
 }
 
 /// The project and the machine of the task, at the start of the last line of a card.
-pub(super) fn place(shell: &Shell, row: &Row) -> Vec<AnyElement> {
+pub(super) fn place(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let project = honeypot_view::board::linked_text(&row.task);
     let project = (!project.is_empty()).then(|| {
-        super::mono_label(project)
-            .max_w(relative(0.4))
-            .into_any_element()
+        let words = super::mono_label(project).max_w(relative(0.4));
+        project_sheet::project_label(shell, &row.task, "card", words, cx)
     });
     let machine = machine_notice::badge(&shell.store, &row.task.id);
     let machine = machine.map(IntoElement::into_any_element);

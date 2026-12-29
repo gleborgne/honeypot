@@ -199,6 +199,7 @@ impl Route {
             | "machines-rename"
             | "machines-remove" => Self::Machines,
             "settings-roles" => Self::Roles,
+            name if name.starts_with("project-sheet") => Self::Board,
             name if name.starts_with("agent-review-") => Self::Thread,
             "phones" => Self::Phones,
             name if name.starts_with("phones-") => Self::Phones,
@@ -255,6 +256,8 @@ pub struct Shell {
     pub sign_in: sign_in::SignInBar,
     /// The dialog of the Accounts page.
     pub accounts: Option<crate::screens::accounts::Dialog>,
+    /// The sheet of a project, over any screen.
+    pub sheets: crate::screens::project_sheet::ProjectSheets,
     pub cockpit: cockpit::CockpitState,
     pub thread: thread::ThreadState,
     pub board: board::BoardState,
@@ -347,6 +350,7 @@ impl Shell {
             picker_unfolded: HashSet::new(),
             sign_in: sign_in::SignInBar::default(),
             accounts: None,
+            sheets: crate::screens::project_sheet::ProjectSheets::new(window, cx),
             cockpit: cockpit::CockpitState::new(window, cx),
             thread: thread::ThreadState::new(cx),
             board: board::BoardState::new(cx),
@@ -427,6 +431,7 @@ impl Shell {
         agent_review::rebuild_reasons(self, window, cx);
         self.chats = chats::ChatsState::new(window, cx);
         self.decisions.say_hints(window, cx);
+        self.sheets.say_hints(window, cx);
         self.startup = self.startup.rebuilt(window, cx);
         self.enter_route(window, cx);
         cx.notify();
@@ -520,6 +525,9 @@ impl Shell {
             || crate::screens::machines::close_dialog(self)
             || self.launch.take().is_some()
         {
+            return true;
+        }
+        if crate::screens::project_sheet::close(self, cx) {
             return true;
         }
         // What a page opens in itself.

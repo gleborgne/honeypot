@@ -8,6 +8,7 @@ use crate::app::{Route, Shell};
 use crate::opener;
 use crate::screens::link_picker::tree_row;
 use crate::screens::pickers::{Menu, below, menu_box, menu_title};
+use crate::screens::project_sheet;
 use crate::screens::remove_project::RemoveProjectDialog;
 use crate::screens::settings;
 use honeypot_ui::components::*;
@@ -88,8 +89,16 @@ fn actions(node: &Node, cx: &mut Context<Shell>) -> Stateful<Div> {
     };
     match node.clone() {
         Node::Project(id) => {
-            let (edited, folder, removed) = (id.clone(), id.clone(), id);
-            menu.child(write)
+            let (edited, folder, removed) = (id.clone(), id.clone(), id.clone());
+            let sheet = item(
+                "sheet",
+                AppIcon::Project,
+                "ui.sheet.open_menu",
+                cx,
+                move |shell, window, cx| project_sheet::open(shell, id.clone(), window, cx),
+            );
+            menu.child(sheet)
+                .child(write)
                 .child(board)
                 .child(elsewhere)
                 .child(item(
@@ -241,7 +250,7 @@ fn show_on_board(shell: &mut Shell, node: &Node, window: &mut Window, cx: &mut C
 }
 
 /// Opens the folder of the project, the one of its `project.yaml`.
-fn open_folder(shell: &mut Shell, id: ProjectId, window: &mut Window, cx: &mut Context<Shell>) {
+pub fn open_folder(shell: &mut Shell, id: ProjectId, window: &mut Window, cx: &mut Context<Shell>) {
     shell.call(
         window,
         cx,

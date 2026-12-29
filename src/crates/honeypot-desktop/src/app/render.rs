@@ -149,6 +149,10 @@ impl Render for Shell {
                     })),
             );
         }
+        // What it opens is drawn over it.
+        if self.sheets.is_open() {
+            root = root.child(crate::screens::project_sheet::render(self, window, cx));
+        }
         if self.launch.is_some() {
             root = root.child(launch::render(self, window, cx));
         }

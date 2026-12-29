@@ -28,6 +28,7 @@ mod tasks;
 mod worktrees;
 
 pub use demos::demo;
+pub use menu::open_folder;
 pub use moving::{show_added, show_changed};
 
 /// How long the last action stays said at the bottom of the screen.

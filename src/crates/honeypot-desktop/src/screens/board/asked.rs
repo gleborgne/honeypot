@@ -102,7 +102,7 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         .items_center()
         .gap_3()
         .min_h(px(18.))
-        .children(place(shell, row))
+        .children(place(shell, row, cx))
         .children(measure.as_ref().map(|m| measure::bar(m, faded)))
         .children(measure.as_ref().map(measure::words))
         .children(measure.is_none().then(|| div().flex_1()))

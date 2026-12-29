@@ -8,6 +8,7 @@ use super::moving::{self, Lifted};
 use super::{Naming, compose, fold, menu, naming, tasks, worktrees};
 use crate::app::Shell;
 use crate::screens::board::pill;
+use crate::screens::project_sheet;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
@@ -28,7 +29,7 @@ const COLUMNS: [(&str, f32); 4] = [
     ("ui.tree.column.waiting", 100.),
     ("ui.tree.column.later", 100.),
 ];
-const BUTTONS: f32 = 88.;
+const BUTTONS: f32 = 126.;
 
 /// A line `depth` levels down, with a thin rule for each level above it.
 pub(super) fn indented(depth: usize) -> Div {
@@ -434,8 +435,12 @@ fn buttons(shell: &Shell, node: &Node, name: &str, cx: &mut Context<Shell>) -> D
             compose::start(this, node.clone(), window, cx);
         }))
     });
+    let sheet = match node {
+        Node::Project(id) => Some(project_sheet::sheet_button(shell, id, "tree", cx)),
+        _ => None,
+    };
     let more = (*node != Node::Loose).then(|| menu::button(shell, node, name, cx));
-    bar.children(add).children(more)
+    bar.children(sheet).children(add).children(more)
 }
 
 fn empty(depth: usize, node: &Node) -> Div {

@@ -10,7 +10,7 @@ use super::saving::reload;
 use super::{Conflict, mono_meta, page};
 use crate::app::Shell;
 use crate::screens::project_form::field_error;
-use crate::screens::{project_learned, remove_project};
+use crate::screens::{project_learned, project_sheet, remove_project};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self};
@@ -60,7 +60,17 @@ pub(super) fn render_detail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         return page;
     };
     let folder = file.path.parent().map(|p| p.to_path_buf());
-    let mut actions = div().flex().items_center().gap_1();
+    let id = d.id.clone();
+    let sheet = button_with_icon(
+        "project-sheet",
+        AppIcon::Project,
+        tr("ui.sheet.open_menu"),
+        BtnKind::Secondary,
+    )
+    .on_click(
+        cx.listener(move |this, _, window, cx| project_sheet::open(this, id.clone(), window, cx)),
+    );
+    let mut actions = div().flex().items_center().gap_1().child(sheet);
     if let Some(dir) = folder.clone() {
         actions = actions.child(
             icon_button(

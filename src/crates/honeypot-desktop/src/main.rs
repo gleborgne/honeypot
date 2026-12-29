@@ -123,6 +123,9 @@
 //! - Appearance: `appearance`, `appearance-themes` (two imported themes and a broken file).
 //! - Project page: `project`, `project-yaml`, `project-learned` (scrolled to the learned
 //!   permissions), `project-revoke`, `project-delete`, `project-delete-busy`, `project-guard`.
+//! - The sheet of a project: `project-sheet` and `project-sheet-<page>` (`overview`, `talk`, `memory`, `pulls`, `planned`): the
+//!   window over the Board; `project-sheet-empty…` for one with nothing yet;
+//!   `project-sheet-new-repeat` and `project-sheet-new-fact` with their form open.
 //!
 //! The `dialog-*` names that open a settings or catalog screen are aliases of that screen's
 //! demo (`dialog-revoke-permission` is `project-revoke`).
@@ -301,6 +304,7 @@ fn show_window(cx: &mut App) {
             }
             if let Some(screen) = config.screen.as_deref() {
                 demo::apply(&mut shell, screen, window, cx);
+                screens::project_sheet::demo(&mut shell, screen, window, cx);
             }
             if let Some((task, execution)) = &config.task {
                 if execution.is_none() {

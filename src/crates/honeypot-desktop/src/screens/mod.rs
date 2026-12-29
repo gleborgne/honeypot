@@ -45,6 +45,7 @@ pub mod points;
 pub mod prepare;
 pub mod project_form;
 pub mod project_learned;
+pub mod project_sheet;
 pub mod projects;
 pub mod pull_request;
 pub mod remove_project;

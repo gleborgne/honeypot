@@ -414,6 +414,14 @@ pub fn render_fields(
             ))),
     );
 
+    let label = tr("ui.project.description");
+    col = col.child(labelled(
+        label.clone(),
+        Some(tr("ui.project.description_help")),
+        Input::new(&form.description).aria_label(label),
+        vec![],
+    ));
+
     // Repositories.
     let first_empty_name = form
         .repos

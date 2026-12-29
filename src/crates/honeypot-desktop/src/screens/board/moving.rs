@@ -50,7 +50,7 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         .gap_3()
         .child(sentence(&say).flex_1())
         .children(buttons);
-    let place = place(shell, row);
+    let place = place(shell, row, cx);
     // Without a bar, the project starts the line of the small facts.
     let (bar, facts) = match &measure {
         Some(measure) => {

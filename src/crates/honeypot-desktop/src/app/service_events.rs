@@ -88,6 +88,11 @@ impl Shell {
             self.new_task.fill(&self.store);
         }
         crate::screens::command_palette::reload(self, cx);
+        crate::screens::project_sheet::reload(self);
+        // The window that edits a project opens over any screen.
+        if self.settings.dialog {
+            settings::refresh(self, window, cx);
+        }
         match self.route.clone() {
             Route::Thread | Route::Cockpit => self.open_first_task(window, cx),
             Route::Review(task) => {
@@ -104,7 +109,6 @@ impl Shell {
                 self.chats
                     .load(self.project.clone(), &projects, &mut self.store)
             }
-            Route::Projects if self.settings.dialog => settings::refresh(self, window, cx),
             Route::Board
             | Route::Decisions
             | Route::Projects

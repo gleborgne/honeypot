@@ -16,7 +16,9 @@ use super::preview::previewed;
 use super::{Drawn, actions, asked, is_open, measure, meta, notice};
 use crate::app::{Route, Shell};
 use crate::focus::overlay_open;
-use crate::screens::{cut_notice, decision_queue, group_actions, machine_notice, task_filter};
+use crate::screens::{
+    cut_notice, decision_queue, group_actions, machine_notice, project_sheet, task_filter,
+};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
@@ -496,10 +498,12 @@ fn line(drawn: &Drawn, row: &Row, held: bool, cx: &mut Context<Shell>) -> Statef
         }))
         .children(machine_notice::sign(&shell.store, id));
     let project = says.project.clone().map(|project| {
-        meta(project)
+        let words = meta(project)
             .truncate()
             .line_height(px(PROJECT_LINE))
-            .text_size(theme::text_tiny())
+            .text_size(theme::text_tiny());
+        let link = project_sheet::project_label(shell, &row.task, "list", words, cx);
+        div().flex().min_w_0().child(link)
     });
     let title = div()
         .flex()

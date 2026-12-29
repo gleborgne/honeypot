@@ -6,6 +6,7 @@ use honeypot_core::ExecutionStatus;
 use super::create::open_create;
 use super::{mono_meta, on_machines, page};
 use crate::app::Shell;
+use crate::screens::project_sheet;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
@@ -150,6 +151,7 @@ pub(super) fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
                     honeypot_view::viewmodel::TagKind::Run,
                 ));
             }
+            row = row.child(project_sheet::sheet_button(shell, &id, "settings", cx));
             if ix > 0 {
                 row = row.border_t_1().border_color(c(theme::BORDER));
             }

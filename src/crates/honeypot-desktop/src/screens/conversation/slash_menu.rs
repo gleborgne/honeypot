@@ -271,7 +271,7 @@ fn take(shell: &mut Shell, to: &WriteTo, row: Row, window: &mut Window, cx: &mut
                 write(composer, String::new(), window, cx);
             }
             let at = match to {
-                WriteTo::Chat => None,
+                WriteTo::Chat | WriteTo::Project => None,
                 WriteTo::Run | WriteTo::Task(..) => shell.open_machine(),
             };
             shell.call_to(

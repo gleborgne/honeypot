@@ -77,6 +77,15 @@ pub fn clock_text(hour: i8, minute: i8) -> String {
     .to_string()
 }
 
+/// [`clock_text`], without the minutes on the hour where the language drops them: "9 h".
+pub fn clock_words(hour: i8, minute: i8) -> String {
+    if minute == 0 {
+        trf("ui.time.clock_round", &[("h", hour.to_string())])
+    } else {
+        clock_text(hour, minute)
+    }
+}
+
 /// A planned launch worded for a card, in the local time zone ("today 9:00").
 pub fn scheduled_when(at: jiff::Timestamp) -> String {
     relative_when(at, jiff::Timestamp::now(), &jiff::tz::TimeZone::system())
@@ -88,11 +97,7 @@ pub fn relative_when(at: jiff::Timestamp, now: jiff::Timestamp, tz: &jiff::tz::T
     let at = at.to_zoned_datetime(tz.clone());
     let today = now.to_zoned_datetime(tz.clone()).date();
     let date = at.date();
-    let time = if at.minute() == 0 {
-        trf("ui.time.clock_round", &[("h", at.hour().to_string())]).to_string()
-    } else {
-        clock_text(at.hour(), at.minute())
-    };
+    let time = clock_words(at.hour(), at.minute());
     if date == today {
         return trf("ui.time.when.today", &[("time", time)]).to_string();
     }

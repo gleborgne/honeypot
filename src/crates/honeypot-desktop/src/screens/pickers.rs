@@ -24,6 +24,8 @@ pub enum Place {
     Description,
     /// One more agent in the open task: agents only.
     NewAgent,
+    /// A task that comes back, in the sheet of a project.
+    Repeat,
 }
 
 /// The menu that is open.
@@ -122,6 +124,7 @@ impl Place {
     pub fn side(self, shell: &Shell) -> &Side {
         let task = match self {
             Self::NewTask => return shell.new_task.side(&shell.store),
+            Self::Repeat => return &shell.store,
             Self::Prepare => shell.prepare.task.as_ref(),
             Self::Launch => shell.launch.as_ref().map(|dialog| &dialog.task),
             Self::Description => shell.cockpit.selected.as_ref(),
