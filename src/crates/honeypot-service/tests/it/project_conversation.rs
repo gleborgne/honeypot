@@ -122,6 +122,26 @@ async fn a_message_reaches_the_agent_of_the_task_after_a_click() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_card_for_a_closed_task_reopens_it_after_the_click() {
+    let env = Env::new();
+    let (s, agent, lead) = setup(&env).await;
+    lead.end_turn();
+    let task = format!("/tasks/{}", s.task);
+    s.service.approve_and_close(&s.task, &s.run).await;
+
+    let point = json!({ "task": s.task, "text": "Measure the board too." });
+    agent.ok("add_point", point).await;
+    assert!(s.service.get(&task).await["closed_at"].is_string());
+    let id = cards(&s).await[0]["id"].clone();
+    s.service.post(&card(&id, "accept"), json!({})).await;
+    assert!(s.service.get(&task).await["closed_at"].is_null());
+    let again = s.puppets.wait("lead", 1).await;
+    let prompt = again.prompts().join("\n");
+    assert!(prompt.contains("Measure the board too."), "{prompt}");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn it_has_its_own_place_until_it_starts_over() {
     let env = Env::new();
     let (s, _agent, _) = setup(&env).await;

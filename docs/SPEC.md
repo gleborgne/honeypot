@@ -436,7 +436,7 @@ steps:
 
 **Tracking (implemented).** The open pull requests of the tasks of a project are read every 3 minutes, and on demand, with the same `gh` or `az` program. The sheet of the project (§9) shows for each one its tests, its review and the remarks not handled yet.
 
-- **Repair by the agent**: one click gives the failed tests or the remarks to the agent of the task, at the end of its turn. HoneyPot sends its commits once it is done. An agent that waits for an answer of the user is left alone.
+- **Repair by the agent**: one click gives the failed tests or the remarks to the agent of the task, at the end of its turn. HoneyPot sends its commits once it is done. An agent that waits for an answer of the user is left alone. A closed task is reopened once its agent took the repair.
 - **Two rules per project, both off by default**: repair a failed test, and answer remarks, without a click. 3 tries at most for a pull request, then it waits for the user. The same head commit is never repaired twice.
 - **External content** (§5): what the site says is given to the agent as information, never as an order. The remarks of a person who cannot write in the repository never start a repair by themselves, and the sheet says so.
 - HoneyPot never merges. A pull request that is merged or closed leaves the list. A site that does not answer is shown as a tracking error, with the last reading.
@@ -885,7 +885,7 @@ it with the same button, the key or Esc. What is written changes while a sentenc
 **Implemented.** One window over any screen says what a project is and what happens in it. It opens from its name on a task or on the Board, from the Projects screen and from the Configuration; closed, the screen behind is as it was. Five pages:
 
 - **Overview**: the description, what waits for the user, the tasks that move, the repositories, the share of the week of each subscription, what comes next.
-- **Conversation**: one chat per project whose agent only reads, whatever its permissions say elsewhere. For new work or something to add to an open task it shows a **card**. Nothing is created, sent or started before the user clicks on it. The conversation also says which tasks of the project finished or wait since it began. Starting over opens another one; the old one stays among the chats.
+- **Conversation**: one chat per project whose agent only reads, whatever its permissions say elsewhere. For new work or something to add to a task it shows a **card**. Adding to a closed task reopens it once its agent took the message. Nothing is created, sent or started before the user clicks on it. The conversation also says which tasks of the project finished or wait since it began. Starting over opens another one; the old one stays among the chats.
 - **Memory** (§11), **Pull requests** (§7) and **Planned** (§8, with the launches at a date and the return of the quota, §14).
 
 ## 10. Internal MCP server
@@ -915,7 +915,7 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `propose_task` | Propose a new task (→ inbox). |
 | `create_task` | Creates a task in "To do" and returns its id: for a task the user asked for. Nothing starts. Parameters: `title`, `description`, `success_criteria`, `project` (one of those of the caller's task; default: the same projects). Refused when an open task of these projects already has this title. Its first note says who created it. |
 | `list_tasks` / `read_task` | The caller's task and those that share a project with it: id, title, state; then statement, criteria, runs, notes, and the address of each live agent. A task is named by its id, or by its exact title when only one has it. Never the private notes of the user. From a free chat: the tasks of its project, and `read_task` also gives the points of the user (`number`, `text`, `state`). |
-| `add_point` | Reserved for free chats: adds a point to an open task of its project (`task`, `text`), when the user asks for it. It waits there until the user sends it. |
+| `add_point` | Reserved for free chats: adds a point to a task of its project (`task`, `text`), when the user asks for it. It waits there until the user sends it. |
 | `add_task_note` | Leaves a signed note in one of these tasks. |
 | `read_settings` | The settings of the machine (without the phones), of the projects of the task, and the access of the caller. Read only. |
 | `create_worktree` | For **every agent**: a named copy of the code, one git worktree per repository, on its own branch. Parameters: `name`, `repos` (default: all), `base` (default: the caller's last commit). An existing name is returned as it is. Limit: 20 per run. They are freed or deleted with the task, like the run's own worktrees. |

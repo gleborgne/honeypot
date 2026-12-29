@@ -273,12 +273,7 @@ async fn give(core: &Arc<Core>, project: &ProjectId, url: &str, repair: Repair) 
     // The one that wrote this code, not the agent of another run of the task.
     let mut own: TaskRecord = record.clone();
     own.executions.retain(|r| r.execution == branch.execution);
-    if record.is_closed() {
-        return Err(ApiError::conflict(
-            "task_closed",
-            "the task is closed: reopen it first",
-        ));
-    }
+    // A closed task is reopened by the message, once its agent took it.
     api::write_about_pull(core, &own, message(pull, &repair)).await?;
     change(core, project, |all| {
         if let Some(pull) = all.pulls.iter_mut().find(|p| p.pull.url == url) {

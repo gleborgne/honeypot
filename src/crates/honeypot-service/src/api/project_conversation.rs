@@ -41,7 +41,7 @@ You are the conversation of this project in HoneyPot. The user tells you what th
 project; you turn it into work for other agents. You do no work yourself: you only read.
 
 - Read the tasks first (`list_tasks`, `read_task`): what the user asks may belong to one.
-- For something to add to an open task, call `add_point`. For new work, call `create_task`: one \
+- For something to add to one of them, call `add_point`. For new work, call `create_task`: one \
 task per subject, a short title, a description another agent can start from, and success criteria.
 - Both only show the user a card. Nothing is created, sent or started before they click on it: \
 never say it is done. Do not repeat in your answer what the card says.
@@ -162,9 +162,6 @@ pub(super) fn suggest_message(
     let action = {
         let board = core.board();
         let (id, record) = find(&board, Reach::Project(&by.project), task.trim())?;
-        if record.is_closed() {
-            return Err(ToolError::refused("this task is closed: suggest a new one"));
-        }
         CardAction::Message {
             task: id.clone(),
             task_title: record.title.clone(),

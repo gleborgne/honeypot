@@ -270,7 +270,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<AddPointRequest>(
             ADD_POINT,
-            "Chat only. Add a point (one thing to do or to change) to an open task, when the \
+            "Chat only. Add a point (one thing to do or to change) to a task, when the \
              user asks for it. Nothing starts: it waits there until the user sends it to an \
              agent. A chat has a project and no task: `list_tasks` gives the tasks of the project, \
              `create_task` adds one there, and `read_task` needs a `task` and also gives its \

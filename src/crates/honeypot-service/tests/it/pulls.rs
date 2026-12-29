@@ -19,6 +19,8 @@ const LEAD: &str = "name: lead\nharness: fake\ninstructions: Lead.\n";
 
 struct Setup {
     service: Running,
+    task: String,
+    run: String,
     puppets: Puppets,
     site: Arc<FakeGitHost>,
     branch: String,
@@ -67,6 +69,8 @@ async fn setup(env: &Env) -> Setup {
     git(&worktree, &["update-ref", &online, "HEAD"]);
     Setup {
         service,
+        task,
+        run,
         puppets,
         site,
         branch,
@@ -95,6 +99,18 @@ impl Setup {
             is(&all["pulls"][0]).then_some(all)
         })
         .await
+    }
+
+    /// The user closes the task: its code copy goes, its pull request is still open.
+    async fn close(&self) {
+        self.service.approve_and_close(&self.task, &self.run).await;
+        assert!(self.is_closed().await);
+        assert!(!self.worktree.exists());
+    }
+
+    async fn is_closed(&self) -> bool {
+        let task = self.service.get(&format!("/tasks/{}", self.task)).await;
+        task["closed_at"].is_string()
     }
 
     fn pushes(&self) -> usize {
@@ -213,4 +229,36 @@ async fn a_click_gives_the_remarks_and_an_agent_that_does_nothing_is_said() {
     assert_eq!(all["pulls"][0]["trouble"], "nothing_changed");
     assert_eq!(s.pushes(), 0);
     s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_pull_request_of_a_closed_task_is_repaired_and_reopens_it() {
+    for by_itself in [false, true] {
+        let env = Env::new();
+        let s = setup(&env).await;
+        s.pull(failing(), vec![]);
+        s.service.post(&format!("{PULLS}/refresh"), json!({})).await;
+        s.close().await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(s.is_closed().await, "nothing without the user");
+
+        let (method, path, body) = if by_itself {
+            let rules = json!({ "fix_tests": true, "fix_remarks": false });
+            (Method::PUT, "rules", rules)
+        } else {
+            (Method::POST, "repair", json!({ "url": URL }))
+        };
+        let path = format!("{PULLS}/{path}");
+        let (status, error) = s.service.call(method, &path, Some(body)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{error}");
+        let agent = s.puppets.wait("lead", 1).await;
+        wait_for("the task is open again", || async {
+            (!s.is_closed().await).then_some(())
+        })
+        .await;
+        commit(&s.worktree, "repair.txt");
+        agent.end_turn();
+        wait_for("the push", || async { (s.pushes() > 0).then_some(()) }).await;
+        s.service.shutdown();
+    }
 }

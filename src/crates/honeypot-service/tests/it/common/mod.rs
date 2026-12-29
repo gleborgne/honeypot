@@ -321,6 +321,17 @@ impl Running {
         .await
     }
 
+    /// The user approves the finished work, then closes the task.
+    pub async fn approve_and_close(&self, task: &str, execution: &str) {
+        let request = self.wait_for_inbox().await["request"].clone();
+        let request = request.as_str().unwrap();
+        let approve = json!({ "kind": "approve" });
+        self.post(&format!("/inbox/{request}/answer"), approve)
+            .await;
+        self.wait_for_status(execution, "succeeded").await;
+        self.post(&format!("/tasks/{task}/close"), json!({})).await;
+    }
+
     pub async fn wait_for_status(&self, execution: &str, status: &str) -> Value {
         let deadline = tokio::time::Instant::now() + TIMEOUT;
         loop {

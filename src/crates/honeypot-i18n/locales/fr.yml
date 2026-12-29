@@ -5348,7 +5348,7 @@ mobile.standing.evidence_failed: "Le détail n’a pas pu être chargé. Rouvre 
 "ui.sheet.talk.placeholder": "Dis ce que tu veux pour ce projet"
 "ui.sheet.talk.hint": "L'agent prépare les tâches. Rien ne démarre sans ton clic."
 "ui.sheet.talk.empty": "Parle du projet, l'agent prépare les tâches"
-"ui.sheet.talk.empty.text": "Il peut lire le projet, mais pas le modifier. Il te propose des cartes : créer une tâche, ou écrire dans une tâche ouverte."
+"ui.sheet.talk.empty.text": "Il peut lire le projet, mais pas le modifier. Il te propose des cartes : créer une tâche, ou écrire dans une tâche."
 "ui.sheet.talk.empty.example": "Exemple : « Le Tableau met trop de temps à s'ouvrir. »"
 "ui.sheet.talk.new": "Nouvelle conversation"
 "ui.sheet.talk.new.ask": "Commencer une nouvelle conversation ? Celle-ci ne s'affichera plus."
