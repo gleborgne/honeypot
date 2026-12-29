@@ -234,6 +234,8 @@ pub struct TaskChange {
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct TaskThread {
+    #[serde(default)]
+    pub requests: Option<honeypot_core::projection::requests::TaskRequests>,
     /// Oldest first.
     #[serde(default)]
     pub entries: Vec<ThreadEntry>,
@@ -581,6 +583,14 @@ pub trait BoardClient {
     }
 
     fn thread(&self, _task: &TaskId) -> ClientResult<TaskThread> {
+        unknown()
+    }
+    fn request_step(
+        &self,
+        _task: &TaskId,
+        _agent: &AgentRef,
+        _seq: u64,
+    ) -> ClientResult<Vec<honeypot_core::projection::requests::Evidence>> {
         unknown()
     }
     /// Writes to the task; `to` picks an agent, else HoneyPot chooses who reads it.

@@ -86,6 +86,7 @@ pub struct ExecutionState {
     /// Who shares a file, what was handed back, who failed.
     #[serde(default)]
     pub team: TeamSeen,
+    pub requests: BTreeMap<String, super::requests::RequestHistory>,
 }
 
 /// An agent of the execution: its step, definition name and scheduler status.
@@ -270,6 +271,7 @@ impl Default for ExecutionState {
             tokens: Tokens::default(),
             work: WorkSeen::default(),
             team: TeamSeen::default(),
+            requests: BTreeMap::new(),
         }
     }
 }
@@ -472,7 +474,7 @@ impl Projection for ExecutionState {
     /// Version 14: what happens to the team. Version 15: the points worked on in another folder,
     /// and the checks without the arguments of their commands. Version 16: the files written since
     /// the last tests of an agent, their whole path, and the agents a call waits for.
-    const STATE_VERSION: u32 = 17;
+    const STATE_VERSION: u32 = 18;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -480,6 +482,7 @@ impl Projection for ExecutionState {
         self.updated_at = Some(ts);
         self.last_seq = seq;
         self.tokens.apply(&envelope.event);
+        super::requests::fold(&mut self.requests, envelope);
         match &envelope.event {
             ExecutionEvent::Started {
                 task,

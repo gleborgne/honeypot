@@ -12,6 +12,7 @@ mod document;
 mod glance;
 mod logbook;
 mod points;
+mod request_standing;
 mod review;
 mod team;
 mod turns;
@@ -24,6 +25,7 @@ pub use document::*;
 pub use glance::*;
 pub use logbook::*;
 pub use points::*;
+pub use request_standing::*;
 pub use review::*;
 pub use team::*;
 pub use turns::*;
@@ -389,6 +391,9 @@ pub struct TaskView {
     pub questions: Vec<QuestionView>,
     pub circles: Option<CirclesView>,
     pub stands: StandsView,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_standing: Option<RequestStandingView>,
     /// Its text and its facts take the place of those of `stands`. `None`: nothing is known.
     pub standing: Option<StandingView>,
     /// What the last run gave, once nobody works and unless `standing` says it.

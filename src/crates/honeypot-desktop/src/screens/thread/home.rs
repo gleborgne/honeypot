@@ -27,7 +27,9 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Row, is_held_by_you};
 use honeypot_view::tabs::Tab;
 use honeypot_view::team;
-use honeypot_view::thread::{HomeLayout, Line, has_room_for_lines, home_layout};
+use honeypot_view::thread::{
+    HomeLayout, Line, has_room_for_lines, request_standing::request_layout,
+};
 
 /// Space on both sides of a column beside the conversation.
 const COLUMN_SIDE: f32 = 20.;
@@ -58,15 +60,15 @@ pub(super) fn render(
     if let Some(fills) = team_page::fills(shell, row) {
         return team_page::home(shell, row, fills, width, window, cx);
     }
-    let layout = home_layout(width);
     let mut told = home_state::told(shell, row);
+    let layout = request_layout(width, told.request.is_some());
     let mut waits = std::mem::take(&mut told.waits);
     let pane = agent_review::pane(shell, &row.task)
         .filter(|_| !agent_review::shows_talk(shell, &row.task.id));
     if pane.is_some() {
         waits = waits.beside_the_review(&shell.store.inbox);
     }
-    let on_lines = has_room_for_lines(width);
+    let on_lines = layout == HomeLayout::One && has_room_for_lines(width);
     let cards = waits::cards(shell, row, waits, on_lines, window, cx);
     // After what waits for the human: nothing is held by it.
     let plan = shell.thread.team().proposal.as_ref();
@@ -87,7 +89,12 @@ pub(super) fn render(
         HomeLayout::One => {
             let low = window.viewport_size().height < px(LOW_WINDOW);
             let asked_first = low && !cards.cards.is_empty() && cards.offer.is_none();
-            let band = (!asked_first).then(|| standing_band::band(shell, row, &told, window, cx));
+            let request = told
+                .request
+                .as_ref()
+                .map(|request| padded(super::request_card::card(shell, request, false, cx)).py_2());
+            let band = (!asked_first || request.is_some())
+                .then(|| standing_band::band(shell, row, &told, window, cx));
             let most = match asked_first {
                 true => MOST_OF_LOW_PAGE,
                 false => MOST_OF_PAGE,
@@ -101,8 +108,9 @@ pub(super) fn render(
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .children(band)
                     .children(waiting)
+                    .children(request)
+                    .children(band)
                     .child(talk),
             );
         }

@@ -346,7 +346,8 @@ fn parse_line<E: EventPayload>(content: &[u8]) -> Result<EventEnvelope<E>, LineE
         E::upgrade(raw.v, raw.event).map_err(LineError::Upgrade)?
     };
     Ok(EventEnvelope {
-        v: E::SCHEMA_VERSION,
+        // Projections can distinguish facts that were not recorded by older writers.
+        v: raw.v,
         seq: raw.seq,
         ts: raw.ts,
         event: serde_json::from_value(event).map_err(LineError::Json)?,
@@ -462,7 +463,7 @@ mod tests {
         .unwrap();
 
         let (mut log, events) = EventLog::<Renamed>::open(&path).unwrap();
-        assert_eq!(events[0].v, 1);
+        assert_eq!(events[0].v, 0);
         assert_eq!(events[0].event, Renamed::Hello { name: "a".into() });
 
         // Mixed old and new lines in the same file.

@@ -158,6 +158,7 @@ reads! {
     fn team(task: &TaskId, execution: Option<&ExecutionId>) -> Option<TeamView>;
     fn team_proposal(task: &TaskId) -> Option<TeamProposal>;
     fn thread(task: &TaskId) -> TaskThread;
+    fn request_step(task: &TaskId, agent: &AgentRef, seq: u64) -> Vec<honeypot_core::projection::requests::Evidence>;
     fn transcript(execution: &ExecutionId, agent: &str) -> AgentTranscript;
     fn versions(task: &TaskId, which: &WhichVersions) -> VersionsView;
     fn visit() -> Option<Visit>;

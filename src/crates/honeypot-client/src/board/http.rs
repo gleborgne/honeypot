@@ -174,6 +174,20 @@ impl BoardClient for HttpClient {
         self.get(&format!("{}/thread?limit={THREAD_LIMIT}", task_path(task)))
     }
 
+    fn request_step(
+        &self,
+        task: &TaskId,
+        agent: &AgentRef,
+        seq: u64,
+    ) -> ClientResult<Vec<honeypot_core::projection::requests::Evidence>> {
+        self.get(&format!(
+            "{}/request-steps/{}/{}/{seq}",
+            task_path(task),
+            segment(agent.execution.as_str()),
+            segment(&agent.agent)
+        ))
+    }
+
     fn write_to_task(
         &self,
         task: &TaskId,

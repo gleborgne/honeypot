@@ -40,6 +40,7 @@ mod roles;
 mod runs;
 mod sessions;
 pub(crate) use sessions::TranscriptCache;
+mod request_step;
 mod settings;
 mod sign_in;
 mod task_activity;
@@ -120,6 +121,10 @@ pub fn routes() -> Router<AppState> {
         .route("/tasks/{task}/projects", put(tasks::link_projects))
         // The conversation of the task, over all its runs
         .route("/tasks/{task}/thread", get(thread::get))
+        .route(
+            "/tasks/{task}/request-steps/{execution}/{agent}/{seq}",
+            get(request_step::get),
+        )
         .route("/tasks/{task}/agents", get(thread::agents))
         .route(
             "/tasks/{task}/messages",

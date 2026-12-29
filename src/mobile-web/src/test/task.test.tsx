@@ -153,3 +153,34 @@ describe('the page of an agent', () => {
     expect(last.getAttribute('href')).toBe('#/tasks/t1/thread');
   });
 });
+
+describe('the latest request', () => {
+  it('folds stages and history, and loads evidence only when its step opens', async () => {
+    const evidence = '/api/tasks/t1/request-steps/run-a/builder/12';
+    const { sent } = open('#/tasks/t1', {
+      ...task({
+        request_standing: {
+          title: 'Where it stands', when: '10:24', running: true, waiting: false,
+          lines: [['Request', 'Change the menu'], ['Done', 'Cards can fold'], ['Now', 'Check the menu'], ['Awaits', 'Nothing from you']],
+          now_detail: 'step 2 of 2, for 3 min',
+          stages: 'The steps · 1 of 2 done',
+          steps: [{ title: 'Edit the cards', detail: 'Cards can fold', duration: '8 min', done: true, marker: '✓',
+            link: { execution: 'run-a', agent: 'builder', seq: '12' } }],
+          history: 'Earlier requests · 1', earlier: [['Change the title', '2 steps', 'Title changed']], team: [],
+        },
+      }),
+      [`GET ${evidence}`]: { evidence: [['Changed', 'cards.tsx']] },
+    });
+    const pane = (await screen.findByText('Change the menu')).closest('section')!;
+    const folds = pane.querySelectorAll('details');
+    expect(folds).toHaveLength(3);
+    expect([...folds].every((fold) => !fold.open)).toBe(true);
+    fireEvent.click(folds[0]!.querySelector('summary')!);
+    expect(folds[0]!.open).toBe(true);
+    expect(sent.some((call) => call.path === evidence)).toBe(false);
+    fireEvent.click(folds[1]!.querySelector('summary')!);
+    expect(await within(pane).findByText('cards.tsx')).toBeTruthy();
+    expect(sent.filter((call) => call.path === evidence)).toHaveLength(1);
+    expect(folds[2]!.open).toBe(false);
+  });
+});

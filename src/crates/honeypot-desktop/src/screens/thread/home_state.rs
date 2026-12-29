@@ -47,6 +47,7 @@ pub(super) enum Part {
 
 #[derive(Default)]
 pub(super) struct HomeData {
+    pub(super) request_folds: super::request_card::Folds,
     pub(super) book: Logbook,
     pub(super) questions: Vec<TaskQuestion>,
     pub(super) private: Vec<PrivateNote>,
@@ -190,6 +191,7 @@ pub(super) fn busy_line(id: impl Into<ElementId>, text: impl Into<SharedString>)
 
 /// All the texts of one draw, made together from the same instant.
 pub(super) struct Told {
+    pub(super) request: Option<honeypot_view::thread::request_standing::RequestStanding>,
     pub(super) logbook: LogbookView,
     pub(super) standing: Option<Standing>,
     pub(super) waits: Waits,
@@ -228,6 +230,7 @@ pub(super) fn told(shell: &Shell, row: &Row) -> Told {
             return Told {
                 logbook: LogbookView::default(),
                 standing: None,
+                request: None,
                 waits,
                 lines: Vec::new(),
             };
@@ -236,6 +239,7 @@ pub(super) fn told(shell: &Shell, row: &Row) -> Told {
         Told {
             logbook: model::logbook(page),
             standing: model::standing(page),
+            request: model::request_standing::request_standing(page, &waits),
             waits,
             lines: model::timeline(page, said, shell.thread.home().only),
         }

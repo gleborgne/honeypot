@@ -49,6 +49,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `POST /api/tasks/{id}/opened` | → 204, what is new in this task was seen |
 | `GET /api/tasks/{id}/branches` | → `BranchesView`, what git says of the task; apart, because git is slow |
 | `GET /api/tasks/{id}/thread` | → `ThreadView` |
+| `GET /api/tasks/{id}/request-steps/{execution}/{agent}/{seq}` | → `RequestStepView`, the evidence of a step linked from `TaskView`. Read when its fold opens. |
 | `POST /api/tasks/{id}/messages` | `MessageBody` → 204 |
 | `GET /api/tasks/{id}/agents/{execution}/{agent}` | → `AgentPageView`, one agent: its order, what it did, what it says; the other agents of the task |
 | `POST /api/tasks/{id}/agents/{execution}/{agent}/messages` | `MessageBody` → 204, to that agent only |
@@ -355,7 +356,11 @@ The demo takes the name of a review case, to see the states that are rare: `… 
 or for the guided review `review-guide`, `-redo`, `-corrections`, `-approve`, `-mixed`, `-no-points`, `-again`,
 `-gone`. For the review by an agent: `agent-review-ask`, `-running`, `-done`, `-failed`, `-nothing`, `-handled`,
 `-fallback`. For a team: `team-proposal`, `team`, `team-failed`, `team-supervisor`, `team-versions`, `team-alone`,
-`team-over`, `team-none`. The task is `t-intervenants`. `HONEYPOT_DEMO_PORT` takes another port than 7431.
+`team-over`, `team-none`. The task is `t-intervenants`.
+Use `--example demo -- stands` for the six request views, with the tasks `stands-working`,
+`stands-waiting`, `stands-quiet`, `stands-new`, `stands-team`, and `stands-done`.
+The desktop mock opens the same cases with `--mock --screen thread --task <id>`.
+`HONEYPOT_DEMO_PORT` takes another port than 7431.
 
 `honeypot-mobile` embeds `src/mobile-web/dist/`. Without it, Cargo still builds and tests everything and the
 phone sees "page not built"; the release scripts build it first and stop if it is missing.

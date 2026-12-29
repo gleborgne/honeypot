@@ -1,0 +1,154 @@
+.request-standing {
+  padding: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.request-standing .gl-head {
+  margin-bottom: 12px;
+}
+
+.request-standing dl,
+.request-standing dd {
+  margin: 0;
+}
+
+.request-lines {
+  display: grid;
+  row-gap: 8px;
+}
+
+.request-lines > div {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.request-standing dt,
+.request-standing small {
+  color: var(--hp-text-subtle);
+}
+
+.request-standing small {
+  display: block;
+  font-size: 13px;
+}
+
+.request-running {
+  color: var(--hp-write);
+  font-weight: 600;
+}
+
+.request-awaits {
+  background: var(--hp-your-turn-bg);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.request-level,
+.request-person,
+.request-past,
+.request-step {
+  border-top: 1px solid var(--hp-border);
+}
+
+.request-person,
+.request-past {
+  padding: 8px 0;
+}
+
+.request-person:first-of-type,
+.request-level {
+  margin-top: 10px;
+}
+
+.request-level > summary,
+.request-step-head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.request-standing summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.request-standing summary::-webkit-details-marker {
+  display: none;
+}
+
+.request-level > summary {
+  font-weight: 600;
+}
+
+.request-standing summary::after {
+  border: solid var(--hp-text-subtle);
+  border-width: 0 2px 2px 0;
+  content: "";
+  flex: none;
+  height: 7px;
+  margin: 0 4px 3px auto;
+  transform: rotate(45deg);
+  width: 7px;
+}
+
+.request-standing details[open] > summary::after {
+  margin-bottom: 0;
+  transform: rotate(225deg);
+}
+
+.request-step-head {
+  padding: 6px 0;
+}
+
+.request-step-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.request-step--active {
+  background: var(--hp-running-bg);
+}
+
+.request-mark {
+  align-items: center;
+  border: 1px solid var(--hp-border-strong);
+  border-radius: 50%;
+  display: inline-flex;
+  flex: none;
+  height: 22px;
+  justify-content: center;
+  width: 22px;
+}
+
+.request-step--done .request-mark {
+  border-color: var(--hp-success);
+  color: var(--hp-success);
+}
+
+.request-step--active .request-mark {
+  border-color: var(--hp-going);
+  background: var(--hp-going);
+  color: var(--hp-on-going);
+}
+
+.request-step--waiting .request-mark {
+  background: var(--hp-your-turn-bg);
+  border-color: var(--hp-your-turn-border);
+}
+
+.request-duration {
+  white-space: nowrap;
+}
+
+.request-evidence {
+  margin: 0 8px 12px 30px;
+  white-space: pre-wrap;
+}
+
+.request-evidence dl {
+  display: grid;
+  gap: 6px;
+}

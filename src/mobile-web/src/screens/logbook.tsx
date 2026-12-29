@@ -14,18 +14,25 @@ import { Icon } from '../ui/icons';
 import { Markdown } from '../ui/markdown';
 
 /** "Where it stands", or "What was done" once the task is over. */
-export function Told({ standing, measure, task }: { standing: StandingView; measure: MeasureView | null; task: string }) {
+export function Told({ standing, measure, task, factsOnly = false }: {
+  standing: StandingView; measure: MeasureView | null; task: string; factsOnly?: boolean;
+}) {
+  if (factsOnly && !measure && standing.facts.length === 0) return null;
   return (
     <section className="card gl-card">
-      <div className="gl-head">
-        <h2 className="gl-title">{standing.title}</h2>
-        {standing.when ? <span className="gl-when">{standing.when}</span> : null}
-      </div>
-      <Markdown text={standing.text} />
+      {factsOnly ? null : (
+        <>
+          <div className="gl-head">
+            <h2 className="gl-title">{standing.title}</h2>
+            {standing.when ? <span className="gl-when">{standing.when}</span> : null}
+          </div>
+          <Markdown text={standing.text} />
+        </>
+      )}
       {measure ? <Measure measure={measure} /> : null}
       <Facts facts={standing.facts} task={task} changes={href('tasks', task, 'diff')} />
-      {standing.author ? <span className="gl-small">{standing.author}</span> : null}
-      {standing.before ? <span className="gl-small">{standing.before}</span> : null}
+      {!factsOnly && standing.author ? <span className="gl-small">{standing.author}</span> : null}
+      {!factsOnly && standing.before ? <span className="gl-small">{standing.before}</span> : null}
       {standing.document ? (
         <a className="gl-link lb-link" href={documentHref(task, standing.document.name)}>
           {standing.document.title}

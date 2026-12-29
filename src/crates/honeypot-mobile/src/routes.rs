@@ -63,6 +63,10 @@ pub(crate) fn router(phone: Phone) -> Router {
         .merge(crate::point_routes::with_pictures())
         .layer(DefaultBodyLimit::max(WITH_IMAGES));
     let private = Router::new()
+        .route(
+            "/api/tasks/{id}/request-steps/{execution}/{agent}/{seq}",
+            get(read_request_step),
+        )
         .route("/api/session", get(entry::session))
         .route("/api/unpair", post(entry::unpair))
         .route("/api/board", get(read_board))
@@ -199,6 +203,27 @@ async fn read_task(caller: Caller, Names([id]): Names<1>) -> Answer<Json<TaskVie
 async fn read_thread(caller: Caller, Names([id]): Names<1>) -> Answer<Json<ThreadView>> {
     let id = id.as_str().into();
     caller.ask(move |pc| thread::view(pc, &id)).await.map(Json)
+}
+
+async fn read_request_step(
+    caller: Caller,
+    Names([id, execution, agent, seq]): Names<4>,
+) -> Answer<Json<crate::dto::RequestStepView>> {
+    let (id, agent) = (id.as_str().into(), agents::named(&execution, agent));
+    let seq = seq
+        .parse()
+        .map_err(|_| crate::refusal::Refusal::not_found())?;
+    caller
+        .ask(move |pc| {
+            let evidence = pc
+                .request_step(&id, &agent, seq)?
+                .into_iter()
+                .map(honeypot_view::thread::request_standing::evidence_words)
+                .map(|(label, text)| (label, crate::paths::without_folders(&text)))
+                .collect();
+            Ok(Json(crate::dto::RequestStepView { evidence }))
+        })
+        .await
 }
 
 async fn read_agent(
