@@ -255,6 +255,8 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::AgentRegistered { .. }
         | ExecutionEvent::AgentStatusChanged { .. }
         | ExecutionEvent::AgentProgress { .. }
+        | ExecutionEvent::AgentPlanReset { .. }
+        | ExecutionEvent::AgentPlanFinished { .. }
         | ExecutionEvent::AgentReminded { .. }
         | ExecutionEvent::AgentSessionStarted { .. }
         | ExecutionEvent::HarnessSessionId { .. }

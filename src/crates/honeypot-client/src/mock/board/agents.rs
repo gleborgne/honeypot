@@ -263,6 +263,7 @@ pub(super) fn big_agents() -> Vec<TaskAgent> {
 fn steps_progress(steps: &[&str], current: u32) -> Progress {
     use honeypot_core::{PlanStatus, PlanStep};
     Progress {
+        finished: false,
         current,
         step: steps.get(current as usize - 1).map(|s| (*s).to_owned()),
         total: Some(steps.len() as u32),
@@ -270,6 +271,7 @@ fn steps_progress(steps: &[&str], current: u32) -> Progress {
             .iter()
             .enumerate()
             .map(|(n, title)| PlanStep {
+                result: None,
                 title: (*title).into(),
                 status: match (n as u32 + 1).cmp(&current) {
                     std::cmp::Ordering::Less => PlanStatus::Completed,

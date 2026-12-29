@@ -33,12 +33,35 @@ pub struct Tracking {
     /// Its last sign, or its first action when it gave none.
     #[serde(default)]
     pub quiet_since: Option<Timestamp>,
+    /// Ended turns of at least ten actions, and how many reported a current step.
+    #[serde(default)]
+    pub large_turns: u32,
+    #[serde(default)]
+    pub large_turns_with_step: u32,
+    #[serde(default, skip_serializing_if = "TurnTracking::is_empty")]
+    pub turn: TurnTracking,
+    /// Its journal says when a request starts. Older ones never do, nor that a plan is finished.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_request: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnTracking {
+    actions: u32,
+    has_step: bool,
+}
+
+impl TurnTracking {
+    fn is_empty(&self) -> bool {
+        self.actions == 0 && !self.has_step
+    }
 }
 
 impl Tracking {
     /// It called a tool that says nothing of its progress.
     pub(super) fn acted(&mut self, ts: Timestamp) {
         self.actions += 1;
+        self.turn.actions += 1;
         self.quiet_actions += 1;
         self.quiet_since.get_or_insert(ts);
     }
@@ -53,5 +76,17 @@ impl Tracking {
 
     pub(super) fn reminded(&mut self) {
         self.reminders += 1;
+    }
+
+    pub(super) fn reported_step(&mut self) {
+        self.turn.has_step = true;
+    }
+
+    pub(super) fn end_turn(&mut self) {
+        let turn = std::mem::take(&mut self.turn);
+        if turn.actions >= 10 {
+            self.large_turns += 1;
+            self.large_turns_with_step += u32::from(turn.has_step);
+        }
     }
 }

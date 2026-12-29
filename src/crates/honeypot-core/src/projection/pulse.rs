@@ -232,6 +232,9 @@ impl AgentPulse {
             ExecutionEvent::AgentProgress { progress, .. } => {
                 self.reported_at = Some(ts);
                 self.tracking.told(ts);
+                if progress.current > 0 {
+                    self.tracking.reported_step();
+                }
                 self.plan = Some(PlanTrack {
                     source: if progress.steps.is_empty() {
                         PlanSource::Report
@@ -242,8 +245,19 @@ impl AgentPulse {
                     changed_at: ts,
                 });
             }
+            ExecutionEvent::AgentPlanReset { .. } => {
+                self.tracking.end_turn();
+                self.tracking.by_request = true;
+                self.tracking.quiet_actions = 0;
+                self.tracking.quiet_since = None;
+                self.plan = None;
+                self.reported_at = None;
+            }
             ExecutionEvent::AgentStatusChanged { status, .. } => {
                 self.status_since = Some(ts);
+                if !status.is_live() {
+                    self.tracking.end_turn();
+                }
                 // An agent which sleeps, waits or is over runs no tool.
                 if *status != AgentRunStatus::Running {
                     self.close();
@@ -252,8 +266,11 @@ impl AgentPulse {
             // No call outlives its turn or its process.
             ExecutionEvent::AgentTurnCompleted { .. }
             | ExecutionEvent::AgentTurnStopped { .. }
-            | ExecutionEvent::AgentError { .. }
-            | ExecutionEvent::AgentSessionStarted { .. } => self.close(),
+            | ExecutionEvent::AgentSessionStarted { .. } => {
+                self.tracking.end_turn();
+                self.close();
+            }
+            ExecutionEvent::AgentError { .. } => self.close(),
             _ => {}
         }
     }
@@ -261,6 +278,7 @@ impl AgentPulse {
     /// The process of the agent is gone.
     pub(super) fn ended(&mut self, ts: Timestamp) {
         self.status_since = Some(ts);
+        self.tracking.end_turn();
         self.close();
     }
 
@@ -486,7 +504,8 @@ pub(super) fn doer(event: &ExecutionEvent) -> Option<&str> {
         | ExecutionEvent::AgentOutOfCredit(AgentOutOfCredit { agent, .. })
         | ExecutionEvent::AgentRegistered { agent, .. }
         | ExecutionEvent::AgentStatusChanged { agent, .. }
-        | ExecutionEvent::AgentProgress { agent, .. } => Some(agent),
+        | ExecutionEvent::AgentProgress { agent, .. }
+        | ExecutionEvent::AgentPlanReset { agent, .. } => Some(agent),
         _ => None,
     }
 }

@@ -43,6 +43,7 @@ impl TodoList {
                         .iter()
                         .filter_map(|todo| {
                             Some(PlanStep {
+                                result: None,
                                 title: text(todo, "content")?,
                                 status: status(todo).unwrap_or_default(),
                             })
@@ -78,7 +79,14 @@ impl TodoList {
                 let task = created_id(output)?;
                 self.steps.retain(|(known, _)| *known != task);
                 let status = PlanStatus::Pending;
-                self.steps.push((task, PlanStep { title, status }));
+                self.steps.push((
+                    task,
+                    PlanStep {
+                        title,
+                        status,
+                        result: None,
+                    },
+                ));
             }
             Call::Update(input) => self.update(&input)?,
         }

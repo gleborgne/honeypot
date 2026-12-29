@@ -132,6 +132,9 @@ pub struct Progress {
     /// The whole list, when the harness or the agent gives it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<PlanStep>,
+    /// The request ended successfully.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub finished: bool,
 }
 
 impl Progress {
@@ -149,6 +152,7 @@ impl Progress {
             step: Some(steps[current].title.clone()),
             total: Some(total as u32),
             steps,
+            finished: false,
         })
     }
 
@@ -162,6 +166,7 @@ impl Progress {
         before: Option<&Self>,
     ) -> Self {
         use crate::PlanStatus as S;
+        let before = before.filter(|b| !b.finished);
         let titles = if titles.is_empty() {
             before
                 .filter(|b| {
@@ -180,6 +185,9 @@ impl Progress {
             .into_iter()
             .enumerate()
             .map(|(n, title)| PlanStep {
+                result: before
+                    .and_then(|b| find_step(&b.steps, n, &title).map(|i| &b.steps[i]))
+                    .and_then(|s| s.result.clone()),
                 title,
                 status: match n.cmp(&at) {
                     std::cmp::Ordering::Less => S::Completed,
@@ -193,8 +201,45 @@ impl Progress {
             step: step.or_else(|| steps.get(at).map(|s| s.title.clone())),
             total: total.or((!steps.is_empty()).then_some(steps.len() as u32)),
             steps,
+            finished: false,
         }
     }
+
+    /// Gives the result of the step we just left, or of the current step if it is repeated.
+    /// The current plan must still contain that named step.
+    pub fn record_result(&mut self, before: Option<&Self>, result: String) -> bool {
+        let previous = before.filter(|b| !b.finished && b.current < self.current);
+        let index = previous
+            .map_or(self.current, |b| b.current)
+            .saturating_sub(1) as usize;
+        let target = match previous.and_then(|b| b.steps.get(index)) {
+            Some(step) => find_step(&self.steps, index, &step.title),
+            None => Some(index),
+        };
+        let Some(step) = target.and_then(|i| self.steps.get_mut(i)) else {
+            return false;
+        };
+        step.result = Some(result);
+        true
+    }
+
+    pub fn finish(&mut self) {
+        self.finished = true;
+        self.current = self.total.unwrap_or(self.current);
+        self.step = None;
+        for step in &mut self.steps {
+            step.status = crate::PlanStatus::Completed;
+        }
+    }
+}
+
+fn find_step(steps: &[PlanStep], at: usize, title: &str) -> Option<usize> {
+    if steps.get(at).is_some_and(|step| step.title == title) {
+        return Some(at);
+    }
+    let mut matching = steps.iter().enumerate().filter(|(_, s)| s.title == title);
+    let (index, _) = matching.next()?;
+    matching.next().is_none().then_some(index)
 }
 
 /// A document, as last journaled.
@@ -431,6 +476,7 @@ mod progress_tests {
                 .iter()
                 .zip(1..)
                 .map(|(status, n)| PlanStep {
+                    result: None,
                     title: format!("step {n}"),
                     status: *status,
                 })
@@ -465,6 +511,23 @@ mod progress_tests {
         assert_eq!((other.steps.len(), other.total), (0, Some(5)));
         let past = Progress::reported(4, None, None, Vec::new(), Some(&next));
         assert_eq!((past.steps.len(), past.total), (0, None));
+    }
+
+    #[test]
+    fn results_follow_named_steps_when_the_plan_changes() {
+        let report = |current, names: &[&str], before| {
+            let titles = names.iter().map(|name| (*name).to_owned()).collect();
+            Progress::reported(current, None, None, titles, before)
+        };
+        let plan = report(1, &["Read", "Write", "Check"], None);
+        let mut next = report(2, &[], Some(&plan));
+        assert!(next.record_result(Some(&plan), "Found the cause.".into()));
+        let mut revised = report(3, &["Write", "Read", "Check"], Some(&next));
+        assert!(revised.record_result(Some(&next), "Fixed the bug.".into()));
+        assert_eq!(revised.steps[0].result.as_deref(), Some("Fixed the bug."));
+        assert_eq!(revised.steps[1].result.as_deref(), Some("Found the cause."));
+        let mut unnamed = Progress::reported(1, None, Some(2), vec![], None);
+        assert!(!unnamed.record_result(None, "No row for this result.".into()));
     }
 
     #[test]

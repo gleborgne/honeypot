@@ -117,6 +117,7 @@ fn each_agent_has_its_items_and_what_it_does() {
         j.progress(
             "dev-3",
             Progress {
+                finished: false,
                 current: 1,
                 step,
                 total: None,

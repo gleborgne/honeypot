@@ -73,6 +73,7 @@ pub(crate) struct Saved {
     /// Sequence number of the last change of `status`.
     status_seq: u64,
     pub progress: Option<Progress>,
+    pub request: Option<String>,
     /// Definition its last session ran: its own, or a quota fallback.
     pub running_as: Option<String>,
     pub session: Option<String>,
@@ -179,6 +180,7 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     status: AgentStatus::Queued,
                     status_seq: env.seq,
                     progress: None,
+                    request: None,
                     running_as: None,
                     session: None,
                     account: None,
@@ -212,6 +214,17 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                 s.progress = Some(progress.clone());
                 if label.is_some() {
                     s.label.clone_from(label);
+                }
+            }),
+            ExecutionEvent::AgentPlanReset { agent, message, .. } => {
+                find(&mut out, agent, &mut |s| {
+                    s.progress = None;
+                    s.request = Some(message.clone());
+                });
+            }
+            ExecutionEvent::AgentPlanFinished { agent, .. } => find(&mut out, agent, &mut |s| {
+                if let Some(progress) = s.progress.as_mut() {
+                    progress.finish();
                 }
             }),
             ExecutionEvent::AgentSessionStarted {

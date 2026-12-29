@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn an_old_progress_event_keeps_its_steps_without_results() {
+    let raw = serde_json::json!({
+        "type": "agent_progress", "agent": "dev-1", "step": "work",
+        "progress": {"current": 1, "steps": [{"title": "Check the build", "status": "in_progress"}]}
+    });
+    let raw = ExecutionEvent::upgrade(3, raw).unwrap();
+    assert_eq!(raw["progress"]["finished"], false);
+    assert!(raw["progress"]["steps"][0].get("result").unwrap().is_null());
+    let ExecutionEvent::AgentProgress { progress, .. } = serde_json::from_value(raw).unwrap()
+    else {
+        panic!("expected progress");
+    };
+    assert!(!progress.finished);
+    assert_eq!(progress.steps[0].title, "Check the build");
+    assert_eq!(progress.steps[0].result, None);
+}
+
+#[test]
 fn envelope_roundtrip() {
     let env = EventEnvelope {
         v: TaskEvent::SCHEMA_VERSION,

@@ -17,7 +17,7 @@ use crate::error::EngineError;
 use crate::mailbox::Mailbox;
 use crate::slot::AgentSlot;
 use crate::sync::lock;
-use crate::tools::{AgentId, AgentInfo, AgentMail, AgentStatus, Role};
+use crate::tools::{AgentId, AgentInfo, AgentMail, AgentStatus, Role, ToolError};
 use crate::turns::{ContextMeter, wanted};
 
 use crate::execution::agent::AgentRun;
@@ -99,6 +99,8 @@ pub(crate) struct AgentEntry {
     pub context: ContextMeter,
     /// Its harness keeps a to-do list that is not over: what it reports does not replace it.
     pub follows_plan: bool,
+    /// The last human message that opened this agent's request, including retries.
+    request: Option<String>,
     /// The harness of its last session.
     pub harness: Option<HarnessKind>,
     /// Nothing is left of its account: it waits for credit, or for another account.
@@ -223,9 +225,8 @@ impl ExecutionCtx {
                 settings: saved.map(|s| s.settings.clone()).unwrap_or_default(),
                 defaults: LiveSettings::default(),
                 context: ContextMeter::new(saved.map(|s| s.context).unwrap_or_default()),
-                follows_plan: saved
-                    .and_then(|s| s.progress.as_ref())
-                    .is_some_and(|p| is_open(&p.steps)),
+                follows_plan: false,
+                request: saved.and_then(|s| s.request.clone()),
                 harness: None,
                 out_of_credit: false,
             },
@@ -245,52 +246,106 @@ impl ExecutionCtx {
         self.next_agent.fetch_max(used + 1, Ordering::SeqCst);
     }
 
+    pub fn start_agent_request(&self, id: &AgentId, message: &str) -> Result<bool, EngineError> {
+        self.with_agent(id, |entry| {
+            if entry.request.as_deref() == Some(message) {
+                return Ok(false);
+            }
+            self.append(ExecutionEvent::AgentPlanReset {
+                step: entry.info.step.clone(),
+                agent: id.to_string(),
+                message: message.to_owned(),
+            })?;
+            entry.info.progress = None;
+            entry.request = Some(message.to_owned());
+            entry.follows_plan = false;
+            Ok(true)
+        })
+        .unwrap_or(Ok(false))
+    }
+
+    pub fn finish_agent_plan(&self, id: &AgentId) -> Result<(), EngineError> {
+        self.with_agent(id, |entry| {
+            if let Some(progress) = entry.info.progress.as_mut().filter(|p| !p.finished) {
+                self.append(ExecutionEvent::AgentPlanFinished {
+                    step: entry.info.step.clone(),
+                    agent: id.to_string(),
+                })?;
+                progress.finish();
+                entry.follows_plan = false;
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+    }
+
     /// The to-do list of the harness of the agent, as it stands now. An empty one leaves the
     /// last known steps, and lets the agent report others.
     pub fn set_agent_plan(&self, id: &AgentId, steps: Vec<PlanStep>) -> Result<(), EngineError> {
-        // Closed for the time of the change: this list may replace the one before.
         let open = is_open(&steps);
-        self.with_agent(id, |e| e.follows_plan = false);
-        if let Some(progress) = honeypot_core::Progress::of_steps(steps) {
-            self.set_agent_progress(id, progress, None)?;
-        }
-        self.with_agent(id, |e| e.follows_plan = open);
-        Ok(())
+        let progress = honeypot_core::Progress::of_steps(steps);
+        self.with_agent(id, |e| {
+            if progress != e.info.progress {
+                self.save_agent_progress(id, e, progress, None)?;
+            }
+            e.follows_plan = open;
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
     }
 
-    /// Journals where the agent is in its work, when it moved. A report does not replace the
+    /// Journals where the agent is in its work. A report does not replace the
     /// to-do list of its harness while this list has work left. `name`: what the agent calls
     /// itself; kept only when it has no short name yet, so that it does not change on the way.
     pub fn set_agent_progress(
         &self,
         id: &AgentId,
-        progress: honeypot_core::Progress,
+        name: Option<String>,
+        report: impl FnOnce(
+            Option<&honeypot_core::Progress>,
+        ) -> Result<honeypot_core::Progress, ToolError>,
+    ) -> Result<bool, ToolError> {
+        let (accepted, moved) = self
+            .with_agent(id, |e| -> Result<_, ToolError> {
+                if e.follows_plan {
+                    self.save_agent_progress(id, e, None, name)?;
+                    return Ok((false, false));
+                }
+                let progress = report(e.info.progress.as_ref())?;
+                let moved = e.info.progress.as_ref() != Some(&progress);
+                self.save_agent_progress(id, e, Some(progress), name)?;
+                Ok((true, moved))
+            })
+            .unwrap_or(Ok((false, false)))?;
+        if moved {
+            self.told_news(id);
+        }
+        Ok(accepted)
+    }
+
+    fn save_agent_progress(
+        &self,
+        id: &AgentId,
+        entry: &mut AgentEntry,
+        progress: Option<honeypot_core::Progress>,
         name: Option<String>,
     ) -> Result<(), EngineError> {
-        let step = self
-            .with_agent(id, |e| {
-                let label = name.filter(|_| e.info.label.is_none());
-                let progress = match &e.info.progress {
-                    Some(plan) if e.follows_plan => plan.clone(),
-                    _ => progress,
-                };
-                let moved = label.is_some() || e.info.progress.as_ref() != Some(&progress);
-                e.info.progress = Some(progress.clone());
-                if label.is_some() {
-                    e.info.label.clone_from(&label);
-                }
-                moved.then(|| (e.info.step.clone(), progress, label))
-            })
-            .flatten();
-        match step {
-            Some((step, progress, label)) => self.append(ExecutionEvent::AgentProgress {
-                step,
+        let label = name.filter(|_| entry.info.label.is_none());
+        let progress =
+            progress.or_else(|| label.as_ref().and(entry.info.progress.as_ref()).cloned());
+        if let Some(progress) = progress {
+            self.append(ExecutionEvent::AgentProgress {
+                step: entry.info.step.clone(),
                 agent: id.to_string(),
-                progress,
-                label,
-            }),
-            None => Ok(()),
+                progress: progress.clone(),
+                label: label.clone(),
+            })?;
+            entry.info.progress = Some(progress);
+            if label.is_some() {
+                entry.info.label = label;
+            }
         }
+        Ok(())
     }
 
     pub fn set_agent_status(&self, id: &AgentId, status: AgentStatus) {

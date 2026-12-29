@@ -37,6 +37,7 @@ fn a_listed_step_has_its_title_and_its_own_state() {
     let mut one = One::running();
     one.glance().plans = vec![plan(PlanKind::Plan, 1, 3)];
     let step = |title: &str, status| PlanStep {
+        result: None,
         title: title.into(),
         status,
     };

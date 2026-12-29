@@ -289,19 +289,23 @@ const REPORTED_PROGRESS: &str = "\
 know them, with `current` 1, the titles of all the `steps`, and a `name` of two to four words that \
 says what you work on, in the language of the task. When the user asked for several points, a \
 step is a point, or the points you do together.
-- Call it again each time you start another step, with its number, and when the plan changes or \
-the user adds a point, with the new `steps`. If you keep a to-do list, only the first call is \
-needed.
+- Give each step a title that names the work itself (e.g. Fix the versions screen). When you \
+start another step, report its number and the previous step's short `result` (e.g. 246 tests \
+passed, 0 failed). Repeat the last step's number with its result before you end. Give the new \
+`steps` when the plan changes or a new request starts. If your harness shows its own to-do \
+list, use that list.
 - The user already sees the tools you use and the files you change: do not report them.
 ";
 
-/// For an agent whose harness gives its to-do list: `report_progress` only gives it a name.
+/// For an agent whose harness normally gives its to-do list.
 const SHOWN_PROGRESS: &str = "\
 - The user already sees the tools you use, the files you change and your to-do list: do not \
 report them. For work in several steps, keep that list up to date.
 - Say who you are, once, as soon as you know what the work is: call `report_progress` with \
 `current` 1 and a `name` of two to four words that says what you work on, in the language of the \
-task. The user sees this name instead of your id. Do not call it again.
+task. The user sees this name instead of your id. If your harness has no list for a new \
+request, report the titles of its steps and give a short `result` when you move to the next \
+one. Repeat the last step's number to give its result before you end.
 ";
 
 impl ExecutionCtx {

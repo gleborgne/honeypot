@@ -17,7 +17,10 @@ pub(super) fn of(task: &BoardTask, run: Option<&ExecutionView>) -> Vec<StepRow> 
     if !planned.is_empty() {
         return planned;
     }
-    let steps = run.iter().flat_map(|run| &run.steps);
+    let steps = run
+        .filter(|run| honeypot_config::single_agent(&run.orchestration).is_none())
+        .into_iter()
+        .flat_map(|run| &run.steps);
     steps.map(|step| recipe_step(step, started)).collect()
 }
 
@@ -76,7 +79,7 @@ fn recipe_step(step: &StepView, started: StepState) -> StepRow {
 fn planned_step(step: &PlanStep, started: StepState) -> StepRow {
     StepRow {
         title: step.title.clone(),
-        detail: String::new(),
+        detail: step.result.clone().unwrap_or_default(),
         state: match step.status {
             PlanStatus::Pending => StepState::Todo,
             PlanStatus::InProgress => started,
@@ -150,5 +153,19 @@ mod tests {
         let row = recipe_step(&step(RunStep::Queued), StepState::Running);
         assert!(row.title.contains("relecture"), "{}", row.title);
         assert_eq!(row.detail, "Human review");
+    }
+
+    #[test]
+    fn a_planned_step_shows_its_result() {
+        let row = planned_step(
+            &PlanStep {
+                title: "Run the suite".into(),
+                status: PlanStatus::Completed,
+                result: Some("246 tests passed".into()),
+            },
+            StepState::Running,
+        );
+        assert_eq!(row.state, StepState::Done);
+        assert_eq!(row.detail, "246 tests passed");
     }
 }

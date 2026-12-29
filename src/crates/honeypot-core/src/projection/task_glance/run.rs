@@ -195,8 +195,10 @@ fn list(id: &str, track: &AgentTrack, progress: &Progress, first: u32) -> Option
         ),
         true => (progress.current.saturating_sub(1).min(total), 1),
     };
-    // Its last report is often older than the end of its work.
-    if track.status == AgentRunStatus::Succeeded {
+    // Its last report is often older than the end of its work. An older journal does not say that
+    // the plan is finished: the success of the agent does.
+    let older = !track.pulse.tracking.by_request && track.status == AgentRunStatus::Succeeded;
+    if progress.finished || older {
         (done, doing) = (total, 0);
     }
     let current = match doing {

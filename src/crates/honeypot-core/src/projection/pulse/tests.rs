@@ -76,6 +76,41 @@ fn pulse(events: Vec<ExecutionEvent>) -> AgentPulse {
         .clone()
 }
 
+#[test]
+fn large_turns_count_only_steps_reported_in_that_turn() {
+    let report = ExecutionEvent::AgentProgress {
+        step: "build".into(),
+        agent: "dev-1".into(),
+        label: None,
+        progress: Progress {
+            current: 1,
+            step: Some("Check the output".into()),
+            ..Progress::default()
+        },
+    };
+    let actions = |n| std::iter::repeat_with(|| call(None, "Read", json!({}))).take(n);
+    let mut events = Vec::new();
+    events.extend(actions(9));
+    events.push(turn_over());
+    events.extend(actions(5));
+    events.push(report);
+    events.push(ExecutionEvent::AgentError {
+        step: "build".into(),
+        agent: "dev-1".into(),
+        message: "A non-terminal error".into(),
+    });
+    events.extend(actions(5));
+    events.push(turn_over());
+    events.extend(actions(12));
+    events.push(turn_over());
+    events.extend(actions(11));
+    let tracking = pulse(events).tracking;
+    assert_eq!(
+        (tracking.large_turns_with_step, tracking.large_turns),
+        (1, 2)
+    );
+}
+
 fn running(pulse: &AgentPulse) -> Vec<&str> {
     pulse.actions.iter().map(|a| a.call.as_str()).collect()
 }
@@ -262,6 +297,7 @@ fn a_report_that_changes_nothing_is_still_a_report() {
         label: None,
     };
     let native = vec![PlanStep {
+        result: None,
         title: "Read".into(),
         status: PlanStatus::InProgress,
     }];

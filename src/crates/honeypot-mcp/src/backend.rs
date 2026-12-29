@@ -53,11 +53,16 @@ pub type ToolResult<T> = Result<T, ToolError>;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Ack {
     pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 impl Ack {
     pub fn ok() -> Self {
-        Self { ok: true }
+        Self {
+            ok: true,
+            note: None,
+        }
     }
 }
 

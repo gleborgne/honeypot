@@ -191,6 +191,9 @@ pub(super) async fn play_turn(
         late_mail: None,
     };
     player.apply_access();
+    // The harness can send its list again once this session starts.
+    ctx.with_agent(&run.id, |entry| entry.follows_plan = false);
+    player.start_request(&opening.outgoing)?;
     let message = opening.outgoing.message();
     if let Err(e) = player.session.send(message).await {
         player.asked.push(opening.outgoing);
@@ -209,6 +212,15 @@ pub(super) async fn play_turn(
 }
 
 impl Player<'_> {
+    fn start_request(&mut self, outgoing: &Outgoing) -> Result<(), EngineError> {
+        if let Some(message) = outgoing.humans.last()
+            && self.ctx.start_agent_request(&self.run.id, &message.id)?
+        {
+            self.silence.broken(Instant::now());
+        }
+        Ok(())
+    }
+
     async fn step(&mut self) -> Result<Option<Turn>, EngineError> {
         // Only MCP sessions with a known id can be parked: their tool calls run
         // outside the event stream, and resuming needs the id.
@@ -266,6 +278,7 @@ impl Player<'_> {
     async fn on_news(&mut self) -> Result<Option<Turn>, EngineError> {
         if self.inbox.is_stop_asked() && self.stopping.is_none() {
             self.stopping = Some(Instant::now() + STOP_TURN_LIMIT);
+            self.drop_reminder();
             if let Err(e) = self.session.interrupt().await {
                 tracing::warn!(agent = %self.run.id, error = %e, "cannot interrupt: stopping the session");
                 return self.stopped(self.unread(), false).await;
@@ -351,6 +364,7 @@ impl Player<'_> {
         }
         let next = next.after(self.carry.take());
         if !self.reopen {
+            self.start_request(&next)?;
             match self.session.send(next.message()).await {
                 Ok(()) => return self.begin(next).map(|()| None),
                 Err(e) => {
@@ -708,6 +722,13 @@ impl Player<'_> {
         self.drop_reminder();
         self.asked.clear();
         self.flush_context()?;
+        if run.team.running().is_empty()
+            && !run.team.has_untold()
+            && !ctx.has_human_requests(&run.id)
+            && !ctx.has_pressing_mail(&run.id)
+        {
+            ctx.finish_agent_plan(&run.id)?;
+        }
         ctx.append(ExecutionEvent::AgentTurnCompleted {
             step: run.step.clone(),
             agent,

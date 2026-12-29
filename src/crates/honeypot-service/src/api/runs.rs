@@ -11,8 +11,8 @@ use async_trait::async_trait;
 use axum::http::StatusCode;
 use honeypot_core::projection::{ExecutionRef, ExecutionState, TaskRecord};
 use honeypot_core::{
-    AgentRunStatus, ExecutionEvent, ExecutionId, ExecutionStatus, PlanStatus, PlanStep, ProjectId,
-    RunOrigin, StepId, StepState, TaskId,
+    ExecutionEvent, ExecutionId, ExecutionStatus, PlanStatus, PlanStep, ProjectId, RunOrigin,
+    StepId, StepState, TaskId,
 };
 use honeypot_engine::artifacts::SUMMARY_MD;
 use honeypot_engine::runs::{MAX_RUN_DEPTH, MAX_RUNS};
@@ -162,29 +162,24 @@ pub(crate) fn lone_agent_brief(core: &Core, record: &TaskRecord) -> Option<Steps
     }
     let mut agents = core.engine.agents(leading);
     let agent = agents.pop().filter(|_| agents.is_empty())?;
-    // Finished: its last report may be older than the end of its work.
-    let finished = agent.status == AgentRunStatus::Succeeded;
     let steps = agent.progress?;
     let total = steps.total.filter(|total| *total > 0)?;
-    let mut list = steps.steps.iter();
-    let over =
-        finished || !steps.steps.is_empty() && list.all(|s| s.status == PlanStatus::Completed);
-    let done = if over {
-        total
-    } else {
-        steps.current.saturating_sub(1).min(total)
+    let done = match steps.steps.is_empty() {
+        true if steps.finished => total,
+        true => steps.current.saturating_sub(1).min(total),
+        false => steps
+            .steps
+            .iter()
+            .filter(|s| s.status == PlanStatus::Completed)
+            .count() as u32,
     };
-    let mut named = steps.steps;
-    if over {
-        named
-            .iter_mut()
-            .for_each(|s| s.status = PlanStatus::Completed);
-    }
     Some(StepsBrief {
         done: done as usize,
         total: total as usize,
-        current: steps.step.filter(|step| !over && !step.trim().is_empty()),
-        steps: named,
+        current: steps
+            .step
+            .filter(|step| done < total && !step.trim().is_empty()),
+        steps: steps.steps,
     })
 }
 

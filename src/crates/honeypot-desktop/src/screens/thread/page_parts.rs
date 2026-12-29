@@ -33,7 +33,18 @@ pub(super) fn step_rows(steps: &[PlanStep]) -> Div {
             PlanStatus::InProgress => (AppIcon::Doing, theme::RUNNING),
             PlanStatus::Pending => (AppIcon::CircleTodo, theme::TEXT_SUBTLE),
         };
-        let title = div().flex_1().min_w_0().child(step.title.clone());
+        let title = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .child(step.title.clone())
+            .children(step.result.as_ref().map(|result| {
+                div()
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .font_weight(FontWeight::NORMAL)
+                    .child(result.clone())
+            }));
         div()
             .flex()
             .flex_none()

@@ -41,6 +41,7 @@ pub(super) fn pulse_of(agent: &str, minutes: i64) -> AgentPulse {
                 reminders: 1,
                 quiet_actions: 18,
                 quiet_since: Some(mock_ago(25 * 60)),
+                ..Tracking::default()
             },
             actions: vec![
                 action("a", "Bash", Activity::Unknown, "npm run build", 4),

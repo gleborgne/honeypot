@@ -6,21 +6,21 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ReportProgressRequest {
-    /// Number of the step you are starting, from 1.
+    /// Step number, starting at 1.
     pub current: u32,
-    /// What this step is, in a few words.
+    /// Title of the current step.
     #[serde(default)]
     pub step: Option<String>,
-    /// Number of steps. Without it the user sees no progress bar: give your best estimate, you
-    /// may change it later. Not needed with `steps`.
+    /// Estimated number of steps when `steps` is omitted.
     #[serde(default)]
     pub total: Option<u32>,
-    /// With your first call, and when your plan changes: the titles of all your steps, in order,
-    /// a few words each. The user sees them as a list that ticks off as you move on.
+    /// All step titles in order. Name the work (e.g. Fix the versions screen).
     #[serde(default)]
     pub steps: Vec<String>,
-    /// With your first call: a name for you, two to four words that say what you work on, in the
-    /// language of the task (e.g. `Review screen`). The user sees it instead of your id.
+    /// One line for the step just finished, up to 240 characters.
+    #[serde(default)]
+    pub result: Option<String>,
+    /// Your name on the first call, two to four words in the task's language.
     #[serde(default)]
     pub name: Option<String>,
 }

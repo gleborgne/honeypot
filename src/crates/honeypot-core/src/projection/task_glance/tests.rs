@@ -69,6 +69,7 @@ fn of_run(script: impl FnOnce(&mut Agents)) -> TaskGlance {
 
 fn steps(list: &[(&str, PlanStatus)]) -> Progress {
     let steps = list.iter().map(|(title, status)| PlanStep {
+        result: None,
         title: (*title).into(),
         status: *status,
     });
@@ -590,4 +591,34 @@ fn an_agent_that_talks_again_after_the_end_is_at_work() {
     let agents: Vec<_> = seen.agents.iter().map(|a| a.id.as_str()).collect();
     assert_eq!(agents, ["dev-1"]);
     assert_eq!(seen.agents[0].wait, Some(WaitReason::Human));
+}
+
+/// Before version 4, no event finishes a plan: the last step stays the current one.
+#[test]
+fn the_success_of_an_agent_finishes_its_plan_only_in_an_older_journal() {
+    let done = |new_request: bool| {
+        let seen = of_run(|j| {
+            j.agent("dev-1", None);
+            if new_request {
+                j.events.push(ExecutionEvent::AgentPlanReset {
+                    step: "s".into(),
+                    agent: "dev-1".into(),
+                    message: "m1".into(),
+                });
+            }
+            let list = [
+                ("Read", PlanStatus::Completed),
+                ("Test", PlanStatus::InProgress),
+            ];
+            j.progress("dev-1", steps(&list));
+            j.status("dev-1", AgentRunStatus::Succeeded);
+            j.events.push(ExecutionEvent::StatusChanged {
+                status: ExecutionStatus::Succeeded,
+                reason: None,
+            });
+        });
+        (seen.plans[0].done, seen.plans[0].doing)
+    };
+    assert_eq!(done(false), (2, 0));
+    assert_eq!(done(true), (1, 1), "this turn was cut");
 }

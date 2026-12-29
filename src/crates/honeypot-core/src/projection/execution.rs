@@ -1,5 +1,8 @@
 //! State of an execution journal.
 
+mod records;
+pub use records::{ArtifactRecord, CheckpointRecord, RestoreRecord};
+
 use std::collections::BTreeMap;
 
 use jiff::Timestamp;
@@ -236,33 +239,6 @@ impl PendingKind {
             Self::Permission { .. } => ExecutionStatus::WaitingAnswer,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ArtifactRecord {
-    pub step: StepId,
-    pub name: String,
-    pub seq: u64,
-    pub written_at: Timestamp,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CheckpointRecord {
-    pub step: StepId,
-    pub repo: String,
-    pub git_ref: String,
-    pub seq: u64,
-    pub created_at: Timestamp,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RestoreRecord {
-    pub step: StepId,
-    pub repo: String,
-    pub git_ref: String,
-    pub safety_ref: Option<String>,
-    pub seq: u64,
-    pub restored_at: Timestamp,
 }
 
 impl Default for ExecutionState {
@@ -595,6 +571,27 @@ impl Projection for ExecutionState {
                     if label.is_some() {
                         track.label.clone_from(label);
                     }
+                }
+            }
+            ExecutionEvent::AgentPlanReset { agent, .. } => {
+                if let Some(track) = self.agents.get_mut(agent) {
+                    track.progress = None;
+                }
+            }
+            ExecutionEvent::AgentPlanFinished { agent, .. } => {
+                if let Some(track) = self.agents.get_mut(agent)
+                    && let Some(before) = track.progress.clone()
+                {
+                    let mut finished = before.clone();
+                    finished.finish();
+                    self.work.plan_changed(
+                        agent,
+                        track.parent.is_none(),
+                        Some(&before),
+                        &finished,
+                        ts,
+                    );
+                    track.progress = Some(finished);
                 }
             }
             ExecutionEvent::AgentReminded { agent, .. } => {
