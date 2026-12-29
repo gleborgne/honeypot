@@ -250,7 +250,15 @@ impl Field {
     }
 
     pub fn is_empty(&self, cx: &App) -> bool {
-        self.text(cx).trim().is_empty()
+        match &self.input {
+            Words::Page(page) => page
+                .editor()
+                .read(cx)
+                .text()
+                .chars()
+                .all(char::is_whitespace),
+            Words::Plain(_) => self.text(cx).is_empty(),
+        }
     }
 
     /// Pictures pasted, dropped or picked. The other files have nothing to do in a point.

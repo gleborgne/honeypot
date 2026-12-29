@@ -23,22 +23,11 @@ pub(super) fn edited(
     if !matches!(event, InputEvent::Change) {
         return;
     }
-    let st = &mut shell.prepare;
-    if st.fields(cx) == st.saved {
-        return;
-    }
-    st.edits += 1;
-    let edit = st.edits;
-    cx.notify();
-    cx.spawn_in(window, async move |this, cx| {
+    // Read the fields once the user pauses. save() already skips unchanged values.
+    shell.prepare.save_timer = Some(cx.spawn_in(window, async move |this, cx| {
         cx.background_executor().timer(SAVE_AFTER).await;
-        let _ = this.update_in(cx, |shell, window, cx| {
-            if shell.prepare.edits == edit {
-                save(shell, window, cx);
-            }
-        });
-    })
-    .detach();
+        let _ = this.update_in(cx, save);
+    }));
 }
 
 /// Sends what changed since the last save.
@@ -94,10 +83,18 @@ pub(super) fn sync(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let board = Fields::of(task);
     // Only the page of a task never started shows the text: it says so after this.
     shell.prepare.writing = false;
     let same = shell.prepare.task.as_ref() == Some(&task.id);
+    let seen = &shell.prepare.seen;
+    if same
+        && seen.title == task.title
+        && seen.description == task.description
+        && seen.criteria == task.success_criteria
+    {
+        return;
+    }
+    let board = Fields::of(task);
     if !same {
         // Words said for the previous task do not go in this one.
         for field in [
@@ -109,6 +106,7 @@ pub(super) fn sync(
         }
         // The last keys of the previous task.
         let st = &mut shell.prepare;
+        st.save_timer = None;
         if let Some(previous) = st.task.take()
             && let Some(change) = st.saved.change_to(&st.fields(cx))
         {

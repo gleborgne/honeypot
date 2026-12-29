@@ -62,8 +62,8 @@ pub struct Form {
     field: Field,
     /// The text the service has.
     before: String,
-    /// Counts the changes: only the last one saves.
-    edits: u64,
+    /// Replaced on the next change, cancelled when the form closes.
+    save_timer: Option<Task<()>>,
     saving: bool,
     /// Something was saved since it opened.
     saved: bool,
@@ -95,26 +95,25 @@ impl Form {
 }
 
 /// The point the form is about, as it is now.
-enum Subject {
-    Shared(Box<(BoardTask, PointView)>),
-    Private(PrivatePoint),
+enum Subject<'a> {
+    Shared(&'a BoardTask, &'a PointView),
+    Private(&'a PrivatePoint),
 }
 
-fn subject(shell: &Shell, task: &TaskId, key: &PointKey) -> Option<Subject> {
+fn subject<'a>(shell: &'a Shell, task: &'a TaskId, key: &PointKey) -> Option<Subject<'a>> {
     Some(match key {
         PointKey::Shared(id) => {
             let task = shell.store.board_task(task)?;
             let point = task.points.iter().find(|p| p.id == *id)?;
-            Subject::Shared(Box::new((task.clone(), point.clone())))
+            Subject::Shared(task, point)
         }
         PointKey::Private(id) => {
-            let mine = shell.points.private(task);
-            Subject::Private(mine.into_iter().find(|p| &p.id == id)?)
+            Subject::Private(shell.points.visible_private(task).find(|p| &p.id == id)?)
         }
     })
 }
 
-fn words(subject: &Subject, asks: Asks) -> Words {
+fn words(subject: Subject<'_>, asks: Asks) -> Words {
     let edit = |form: model::EditForm| Words {
         title: form.title,
         text: form.text,
@@ -126,9 +125,9 @@ fn words(subject: &Subject, asks: Asks) -> Words {
     };
     match (subject, asks) {
         (Subject::Private(point), _) => edit(model::edit_private_form(point)),
-        (Subject::Shared(of), Asks::Edit) => edit(model::edit_form(&of.1)),
-        (Subject::Shared(of), Asks::Redo) => {
-            let form = model::redo_form(&of.1, RedoIn::List);
+        (Subject::Shared(_, point), Asks::Edit) => edit(model::edit_form(point)),
+        (Subject::Shared(_, point), Asks::Redo) => {
+            let form = model::redo_form(point, RedoIn::List);
             Words {
                 title: form.title,
                 text: form.text,
@@ -139,8 +138,8 @@ fn words(subject: &Subject, asks: Asks) -> Words {
                 foot: form.foot,
             }
         }
-        (Subject::Shared(of), Asks::Drop) => {
-            let form = model::drop_form(&of.0, &of.1);
+        (Subject::Shared(task, point), Asks::Drop) => {
+            let form = model::drop_form(task, point);
             Words {
                 title: form.title,
                 text: String::new(),
@@ -173,7 +172,7 @@ pub fn open(
     let Some(subject) = subject(shell, task, &key) else {
         return;
     };
-    let words = words(&subject, asks);
+    let words = words(subject, asks);
     let (text, hint) = (&words.text, &words.placeholder);
     let field = if asks == Asks::Edit {
         Field::page(text, hint, save, window, cx)
@@ -202,7 +201,7 @@ pub fn open(
         asks,
         field,
         before,
-        edits: 0,
+        save_timer: None,
         saving: false,
         saved: false,
         then: None,
@@ -246,19 +245,10 @@ fn edited(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(form) = shell.points.form.as_mut() else {
         return;
     };
-    form.edits += 1;
-    let (edit, input) = (form.edits, form.field.id());
-    cx.notify();
-    cx.spawn_in(window, async move |this, cx| {
+    form.save_timer = Some(cx.spawn_in(window, async move |this, cx| {
         cx.background_executor().timer(SAVE_AFTER).await;
-        let _ = this.update_in(cx, |shell, window, cx| {
-            let form = shell.points.form.as_ref();
-            if form.is_some_and(|form| form.edits == edit && form.field.id() == input) {
-                autosave(shell, window, cx);
-            }
-        });
-    })
-    .detach();
+        let _ = this.update_in(cx, autosave);
+    }));
 }
 
 /// Sends the new text, unless the one before is still on its way: its answer sends the next.
@@ -382,15 +372,15 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(project) = shell.store.board_task(&task).map(project_of) else {
         return;
     };
+    let before = match subject {
+        Subject::Shared(_, point) => Some(point.clone()),
+        Subject::Private(_) => None,
+    };
     shell.points.busy = true;
     if let Some(form) = shell.points.form.as_mut() {
         form.field.leaves();
     }
     let of = task.clone();
-    let before = match &subject {
-        Subject::Shared(of) => Some(of.1.clone()),
-        Subject::Private(_) => None,
-    };
     let completes = before.as_ref().is_some_and(|point| {
         let given = point.opinion();
         given.is_some_and(|opinion| !opinion.good)
@@ -458,14 +448,13 @@ pub fn title(shell: &Shell, task: &TaskId, key: &PointKey) -> Option<String> {
     let here = (&form.task, &form.key) == (task, key);
     here.then(|| subject(shell, task, key))
         .flatten()
-        .map(|subject| words(&subject, form.asks).title)
+        .map(|subject| words(subject, form.asks).title)
 }
 
 /// The text of a point, in its own dialog.
 pub fn editor(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let form = shell.points.form.as_ref().filter(|form| form.is_editor())?;
-    let heading = title(shell, &form.task, &form.key)?;
-    let words = words(&subject(shell, &form.task, &form.key)?, form.asks);
+    let words = words(subject(shell, &form.task, &form.key)?, form.asks);
     let project = shell.store.board_task(&form.task).map(project_of)?;
     let field = form.field.page_view(
         shell,
@@ -488,7 +477,7 @@ pub fn editor(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Op
     ));
     let panel = modal_panel(WIDTH)
         .max_h(relative(0.92))
-        .child(dialog_title(heading, dismiss))
+        .child(dialog_title(words.title, dismiss))
         .child(
             div()
                 .id("point-edit-scroll")
@@ -530,7 +519,7 @@ pub fn render(
     if (&form.task, &form.key) != (task, key) {
         return None;
     }
-    let words = words(&subject(shell, task, key)?, form.asks);
+    let words = words(subject(shell, task, key)?, form.asks);
     let project = shell.store.board_task(task).map(project_of)?;
     let none = PictureWords {
         add: String::new(),

@@ -4029,6 +4029,7 @@ dependencies = [
  "honeypot-core",
  "honeypot-i18n",
  "honeypot-mermaid",
+ "honeypot-syntax",
  "honeypot-view",
 ]
 

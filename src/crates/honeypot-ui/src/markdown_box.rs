@@ -20,6 +20,8 @@ use crate::i18n::{tr, trf};
 use crate::markdown::{enlarge, markdown};
 use crate::theme::{self, c};
 
+mod colours;
+
 /// Height of a row of text.
 const ROW: f32 = 24.;
 /// Space of the editor above and under its text, together.
@@ -157,7 +159,7 @@ pub struct MarkdownBox {
 impl MarkdownBox {
     pub fn new(placeholder: SharedString, window: &mut Window, cx: &mut App) -> Self {
         let editor = cx.new(|cx| {
-            EditorState::new(window, cx)
+            let mut editor = EditorState::new(window, cx)
                 .language("markdown")
                 .line_number(false)
                 .folding(false)
@@ -165,7 +167,10 @@ impl MarkdownBox {
                 .auto_close(false)
                 .soft_wrap(true)
                 .active_line_only_when_focused(true)
-                .placeholder(placeholder)
+                .placeholder(placeholder);
+            editor
+                .set_highlighter_factory(Rc::new(|_| Some(Box::<colours::Colours>::default())), cx);
+            editor
         });
         let shared = Rc::new(Shared::default());
         let room = Rc::new(Room {
@@ -182,7 +187,7 @@ impl MarkdownBox {
     }
 
     pub fn value(&self, cx: &App) -> String {
-        self.editor.read(cx).value().to_string()
+        self.editor.read(cx).text().to_string()
     }
 
     pub fn set_placeholder(&self, words: SharedString, window: &mut Window, cx: &mut App) {
@@ -424,6 +429,9 @@ impl MarkdownBox {
         window: &mut Window,
         cx: &mut App,
     ) -> Vec<(usize, Drawn)> {
+        if pictures.is_empty() && self.shared.sizes.borrow().is_empty() {
+            return Vec::new();
+        }
         let ratio = window.scale_factor().max(1.);
         let mut sizes = HashMap::new();
         let mut drawn = Vec::new();
@@ -631,6 +639,23 @@ pub fn page(id: &str, text: &str, pictures: Pictures, missing: Option<Arc<Image>
 mod tests {
     // Not `super::*`: it would bring GPUI's own `test` macro over `#[test]`.
     use super::{rows_for, shown_size};
+    use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn typing_never_uses_the_kits_synchronous_markdown_parser(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let page = super::MarkdownBox::new("".into(), window, cx);
+            page.editor().update(cx, |editor, cx| {
+                // This is where the kit installs its default when rendering an editor.
+                editor
+                    .ensure_highlighter_factory(std::rc::Rc::new(|_| panic!("synchronous parser")));
+                editor.replace("**é**", window, cx);
+            });
+            assert_eq!(page.value(cx), "**é**");
+        });
+    }
 
     #[test]
     fn a_large_screenshot_shrinks_and_a_small_one_keeps_its_size() {

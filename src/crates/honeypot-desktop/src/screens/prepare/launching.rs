@@ -141,7 +141,7 @@ pub(super) fn launch(
     st.starting = true;
     st.notice = None;
     // The last keys go first: the agents read them.
-    st.edits += 1;
+    st.save_timer = None;
     let typed = st.fields(cx);
     let change = st.saved.change_to(&typed);
     shell.store.error = None;

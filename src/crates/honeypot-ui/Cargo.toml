@@ -14,6 +14,7 @@ honeypot-client = { path = "../honeypot-client" }
 honeypot-core = { path = "../honeypot-core" }
 honeypot-i18n = { path = "../honeypot-i18n" }
 honeypot-mermaid = { path = "../honeypot-mermaid" }
+honeypot-syntax = { path = "../honeypot-syntax" }
 honeypot-view = { path = "../honeypot-view" }
 
 [dev-dependencies]

@@ -675,7 +675,14 @@ fn subtle_icon(mark: AppIcon) -> Div {
 
 impl Render for NoteWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let form = model::note_form(&self.draft(cx), self.card());
+        // The editor already displays the pictures inline.
+        let form = model::note_form(
+            &PointDraft {
+                keep: self.keep,
+                ..PointDraft::default()
+            },
+            self.card(),
+        );
         let words = quick_note::words();
         let card = div().flex().flex_col().gap_3().px(px(18.)).py_4();
         let card = match &self.done {

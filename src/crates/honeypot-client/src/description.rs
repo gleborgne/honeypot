@@ -235,8 +235,8 @@ pub fn rename_link(text: &str, old: &str, new: &str) -> String {
 /// The draft differs from the saved text. Line endings do not count (`\r\n` from a Windows
 /// paste), nor trailing blank space at the end.
 pub fn is_dirty(saved: &str, draft: &str) -> bool {
-    let norm = |s: &str| s.replace("\r\n", "\n").trim_end().to_owned();
-    norm(saved) != norm(draft)
+    let (saved, draft) = (saved.trim_end(), draft.trim_end());
+    saved != draft && saved.lines().ne(draft.lines())
 }
 
 /// Why an upload failed, as the i18n key shown next to the image.
@@ -401,6 +401,9 @@ mod tests {
         assert!(!is_dirty("a\nb", "a\r\nb\n\n"));
         assert!(is_dirty("a\nb", "a\nb c"));
         assert!(!is_dirty("", "  \n"));
+        assert!(!is_dirty("café\r\n\r\n🐝", "café\n\n🐝  "));
+        assert!(is_dirty("a\rb", "a\nb"));
+        assert!(is_dirty("a \nb", "a\nb"));
     }
 
     #[test]

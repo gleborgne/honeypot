@@ -92,10 +92,15 @@ pub struct Points {
 
 impl Points {
     fn private(&self, task: &TaskId) -> Vec<PrivatePoint> {
+        self.visible_private(task).cloned().collect()
+    }
+
+    fn visible_private<'a>(&'a self, task: &'a TaskId) -> impl Iterator<Item = &'a PrivatePoint> {
         let read = self.read.get(task).into_iter();
         let all = read.flat_map(|read| &read.private);
-        let gone = |id: &str| self.leaving.contains(&(task.clone(), id.to_owned()));
-        all.filter(|point| !gone(&point.id)).cloned().collect()
+        all.filter(move |point| {
+            self.leaving.is_empty() || !self.leaving.contains(&(task.clone(), point.id.clone()))
+        })
     }
 
     /// Closes the note, or what is asked before a new task. `false` when nothing was open.

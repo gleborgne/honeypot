@@ -241,7 +241,15 @@ fn resize(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let note = shell.points.note.as_ref()?;
     let card = note.task.as_ref().and_then(|id| shell.store.board_task(id));
-    let form = model::note_form(&draft(note, cx), card);
+    // The page draws its own pictures. Only saving needs a copy of the text.
+    let form = model::note_form(
+        &PointDraft {
+            place: note.place.clone(),
+            keep: note.keep,
+            ..PointDraft::default()
+        },
+        card,
+    );
     let wanted = if note.large { LARGE } else { WIDTH };
     let panel = div()
         .id("point-note")

@@ -55,8 +55,8 @@ pub struct PrepareState {
     saved: Fields,
     /// The board's copy at the last look.
     seen: Fields,
-    /// Counts the edits: only the timer of the last one saves.
-    edits: u64,
+    /// Dropped on the next change, on launch or when leaving the task.
+    save_timer: Option<Task<()>>,
     saving: bool,
     /// The last save was refused.
     failed: bool,
@@ -122,7 +122,7 @@ impl PrepareState {
             criteria,
             saved: Fields::default(),
             seen: Fields::default(),
-            edits: 0,
+            save_timer: None,
             saving: false,
             failed: false,
             starting: false,

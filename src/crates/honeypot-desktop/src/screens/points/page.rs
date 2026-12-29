@@ -93,12 +93,17 @@ impl Field {
         cx.subscribe_in(
             page.editor(),
             window,
-            move |view: &mut V, _, event: &InputEvent, window, cx| match event {
-                InputEvent::PressEnter {
-                    secondary: true, ..
-                } => save(view, window, cx),
-                InputEvent::Change => cx.notify(),
-                _ => {}
+            move |view: &mut V, _, event: &InputEvent, window, cx| {
+                // Changes already redraw the editor's ancestors, including the save button.
+                if matches!(
+                    event,
+                    InputEvent::PressEnter {
+                        secondary: true,
+                        ..
+                    }
+                ) {
+                    save(view, window, cx);
+                }
             },
         )
         .detach();

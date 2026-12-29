@@ -6,9 +6,11 @@
 use std::ops::Range;
 
 mod languages;
+mod markdown;
 mod words;
 
 pub use languages::Language;
+pub use markdown::{Mark, markdown};
 pub use words::Word;
 
 use syntect::parsing::{ParseState, ScopeStack};
@@ -100,37 +102,44 @@ impl Reader {
 
     fn read(&mut self, text: &str, names: &mut Names) -> Pieces {
         let mut pieces = Pieces::new();
+        self.visit(text, |range, stack| {
+            let Some(piece) = text.get(range.clone()).filter(|p| !p.trim().is_empty()) else {
+                return;
+            };
+            if let Some(word) = names.word(stack, piece) {
+                match pieces.last_mut() {
+                    Some((last, same)) if last.end == range.start && *same == word => {
+                        last.end = range.end
+                    }
+                    _ => pieces.push((range, word)),
+                }
+            }
+        });
+        pieces
+    }
+
+    fn visit(&mut self, text: &str, mut emit: impl FnMut(Range<usize>, &ScopeStack)) {
         if text.len() > LONGEST {
-            return pieces;
+            return;
         }
         // The grammars want the end of the line.
         let line = format!("{text}\n");
         // A line the grammar cannot read stays plain; the next one goes on from there.
         let Ok(changes) = self.state.parse_line(&line, self.language.set) else {
-            return pieces;
+            return;
         };
         let mut from = 0;
         for (at, change) in changes {
             let at = at.min(text.len());
-            self.keep(text, from..at, &mut pieces, names);
+            if from < at {
+                emit(from..at, &self.stack);
+            }
             from = from.max(at);
             // Fails only on a broken grammar: the names are then those before.
             let _ = self.stack.apply(&change);
         }
-        self.keep(text, from..text.len(), &mut pieces, names);
-        pieces
-    }
-
-    fn keep(&self, text: &str, range: Range<usize>, pieces: &mut Pieces, names: &mut Names) {
-        let Some(piece) = text.get(range.clone()).filter(|p| !p.trim().is_empty()) else {
-            return;
-        };
-        let Some(word) = names.word(&self.stack, piece) else {
-            return;
-        };
-        match pieces.last_mut() {
-            Some((last, same)) if last.end == range.start && *same == word => last.end = range.end,
-            _ => pieces.push((range, word)),
+        if from < text.len() {
+            emit(from..text.len(), &self.stack);
         }
     }
 }
