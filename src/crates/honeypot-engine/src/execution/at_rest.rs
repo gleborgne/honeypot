@@ -105,11 +105,16 @@ impl Engine {
             .into_iter()
             .find(|s| s.id.as_str() == agent)
             .ok_or_else(|| EngineError::UnknownAgent(agent.to_owned()))?;
-        let harness = resolved(&events)
-            .and_then(|resolved| definition_of(&resolved, &saved))
-            .map(|definition| definition.harness)
+        let resolved = resolved(&events)
             .ok_or_else(|| EngineError::Invalid(restart::no_profile(&saved.name)))?;
-        check_change(change, self.controls(harness))?;
+        let definition = definition_of(&resolved, &saved)
+            .ok_or_else(|| EngineError::Invalid(restart::no_profile(&saved.name)))?;
+        let controls = super::agent::controls(
+            self.controls(definition.harness),
+            &definition,
+            resolved.read_only,
+        );
+        check_change(change, controls)?;
         let settings = saved.settings.with(change);
         if settings == saved.settings {
             return Ok(settings);

@@ -14,9 +14,9 @@
 //! # Permissions
 //!
 //! Codex decides **when** to ask: its `approval_policy`, `approvals_reviewer` and `sandbox_mode`
-//! are those of the user's `config.toml`, changed only for a session that must write nothing or
-//! have no built-in tool. What it asks goes to the
-//! permission policy of HoneyPot, in the words that policy knows (`approvals.rs`).
+//! normally follow the user's settings. Full access uses an open sandbox with untrusted
+//! approvals routed to HoneyPot. What Codex asks goes to the permission policy of HoneyPot,
+//! in the words that policy knows (`approvals.rs`).
 //!
 //! # Agent options
 //!
@@ -34,6 +34,7 @@
 //! <https://developers.openai.com/codex/config-reference>,
 //! <https://developers.openai.com/codex/skills>.
 
+mod access;
 mod approvals;
 mod command_line;
 mod commands;
@@ -83,7 +84,9 @@ impl CodexHarness {
     /// A process that said hello, without a conversation.
     async fn launch(&self, spec: &SessionSpec) -> Result<CodexSession, HarnessError> {
         let (child, stdin, stdout) = json_rpc::spawn(&self.program, &self.args, spec)?;
-        CodexSession::connect(stdout, stdin, child, spec).await
+        let mut session = CodexSession::connect(stdout, stdin, child, spec).await?;
+        session.access = access::Access::new(self.clone(), spec);
+        Ok(session)
     }
 }
 
@@ -104,7 +107,7 @@ impl Harness for CodexHarness {
     fn controls(&self) -> SessionControls {
         SessionControls {
             stop_turn: true,
-            // Codex decides by itself what to ask: no mode of HoneyPot could promise more.
+            // HoneyPot enables the access control for eligible run agents.
             access_mode: false,
             model: true,
             effort: true,

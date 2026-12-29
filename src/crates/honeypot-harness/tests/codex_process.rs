@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use honeypot_core::ContextUse;
+use honeypot_core::{ContextUse, ToolSelection};
 use honeypot_harness::codex::CodexHarness;
 use honeypot_harness::{
     Harness, HarnessEvent, HarnessSession, ImageInput, LiveSettings, MidTurn, PermissionDecision,
@@ -165,6 +165,255 @@ async fn a_session_is_opened_or_resumed_with_its_settings() {
     assert_eq!(last, Some(completed(Some((10, 1)))));
     session.stop().await.expect("stop");
     assert_eq!(env.asked("thread/resume")[0]["threadId"], "thread-1");
+}
+
+fn assert_full(params: &Value, sandbox_key: &str, sandbox: Value) {
+    assert_eq!(params[sandbox_key], sandbox);
+    assert_eq!(params["approvalPolicy"], "untrusted");
+    assert_eq!(params["approvalsReviewer"], "user");
+}
+
+fn assert_no_override(params: &Value) {
+    for key in [
+        "sandbox",
+        "sandboxPolicy",
+        "approvalPolicy",
+        "approvalsReviewer",
+    ] {
+        assert!(params.get(key).is_none(), "{params}");
+    }
+}
+
+#[tokio::test]
+async fn full_access_bundles_the_three_settings_when_opening_or_resuming() {
+    let env = Env::new();
+    for resume in [None, Some("thread-1".into())] {
+        let method = if resume.is_some() {
+            "thread/resume"
+        } else {
+            "thread/start"
+        };
+        let spec = SessionSpec {
+            codex_full_access: Some(true),
+            resume,
+            ..env.spec()
+        };
+        let mut session = harness().start(spec).await.unwrap();
+        session.send("hello".into()).await.unwrap();
+        assert!(matches!(
+            events(session.as_mut()).await.last(),
+            Some(HarnessEvent::TurnCompleted { .. })
+        ));
+        session.stop().await.unwrap();
+        assert_full(
+            &env.asked(method)[0],
+            "sandbox",
+            json!("danger-full-access"),
+        );
+    }
+    for turn in env.asked("turn/start") {
+        assert_no_override(&turn);
+    }
+}
+
+#[tokio::test]
+async fn opening_then_closing_restores_the_resolved_sandbox_policy_and_reviewer() {
+    let env = Env::new();
+    let root = env.dir.path().join("extra");
+    let spec = SessionSpec {
+        codex_full_access: Some(false),
+        additional_dirs: vec![root.clone()],
+        ..env.spec()
+    };
+    let mut session = harness().start(spec).await.unwrap();
+    for (full, text) in [
+        (false, "ordinary"),
+        (true, "open"),
+        (true, "still open"),
+        (false, "closed"),
+        (false, "still closed"),
+    ] {
+        session.set_codex_full_access(full);
+        session.send(text.into()).await.unwrap();
+        assert!(events(session.as_mut()).await.contains(&message(text)));
+    }
+    session.stop().await.unwrap();
+    assert_no_override(&env.asked("thread/start")[0]);
+    let turns = env.asked("turn/start");
+    assert_eq!(turns.len(), 5);
+    for index in [0, 2, 4] {
+        assert_no_override(&turns[index]);
+    }
+    assert_full(
+        &turns[1],
+        "sandboxPolicy",
+        json!({"type": "dangerFullAccess"}),
+    );
+    assert_eq!(turns[3]["approvalPolicy"], "on-request");
+    assert_eq!(turns[3]["approvalsReviewer"], "auto_review");
+    assert_eq!(
+        turns[3]["sandboxPolicy"],
+        json!({
+            "type": "workspaceWrite", "writableRoots": [env.dir.path().join("user-root"), root],
+            "networkAccess": true, "excludeSlashTmp": true, "excludeTmpdirEnvVar": false,
+        })
+    );
+    assert!(env.asked("thread/resume").is_empty());
+}
+
+#[tokio::test]
+async fn closing_resumes_when_the_previous_settings_are_unknown_or_refused() {
+    for known in [false, true] {
+        let env = Env::new();
+        let root = env.dir.path().join("extra");
+        let mut spec = SessionSpec {
+            codex_full_access: Some(!known),
+            additional_dirs: vec![root.clone()],
+            ..env.spec()
+        };
+        if known {
+            spec.env
+                .insert("FAKE_CODEX_REFUSE_RESTORE".into(), "1".into());
+        }
+        let mut session = harness().start(spec).await.unwrap();
+        session.set_codex_full_access(true);
+        session.send("open".into()).await.unwrap();
+        assert!(events(session.as_mut()).await.contains(&message("open")));
+        session.set_codex_full_access(false);
+        session.send("closed".into()).await.unwrap();
+        assert!(events(session.as_mut()).await.contains(&message("closed")));
+        session.stop().await.unwrap();
+
+        let resumed = env.asked("thread/resume");
+        assert_eq!(resumed.len(), 1);
+        assert_no_override(&resumed[0]);
+        assert_eq!(resumed[0]["threadId"], "thread-1");
+        assert_eq!(
+            resumed[0]["config"]["sandbox_workspace_write.writable_roots"],
+            json!([env.dir.path().join("user-root"), root])
+        );
+        let turns = env.asked("turn/start");
+        assert_eq!(turns.len(), if known { 3 } else { 2 });
+        assert_no_override(turns.last().unwrap());
+        assert_eq!(turns.last().unwrap()["input"][0]["text"], "closed");
+    }
+}
+
+#[tokio::test]
+async fn closing_preserves_an_unread_message_when_event_polling_is_cancelled() {
+    let env = Env::new();
+    let gate = env.dir.path().join("resume");
+    let mut spec = SessionSpec {
+        codex_full_access: Some(true),
+        ..env.spec()
+    };
+    spec.env.insert(
+        "FAKE_CODEX_HOLD_RESUME".into(),
+        gate.to_string_lossy().into_owned(),
+    );
+    let mut session = harness().start(spec).await.unwrap();
+    assert!(matches!(
+        next(session.as_mut()).await,
+        Some(HarnessEvent::SessionStarted { .. })
+    ));
+    session.send("wait".into()).await.unwrap();
+    session.set_codex_full_access(false);
+    // The fake server refuses to steer with this message and completes the open turn.
+    session.send("late".into()).await.unwrap();
+    tokio::select! {
+        event = next(session.as_mut()) => panic!("unexpected event: {event:?}"),
+        () = async {
+            while !std::fs::read_to_string(env.file()).unwrap().contains(r#""method":"thread/resume""#) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        } => {}
+    }
+    std::fs::write(&gate, "").unwrap();
+    assert!(events(session.as_mut()).await.contains(&message("late")));
+    session.stop().await.unwrap();
+    let turns = env.asked("turn/start");
+    assert_eq!(turns.len(), 2);
+    assert_no_override(&turns[1]);
+}
+
+#[tokio::test]
+async fn read_only_and_no_tools_ignore_full_access() {
+    for read_only in [true, false] {
+        let env = Env::new();
+        let tools = ToolSelection {
+            allow: (!read_only).then(Vec::new),
+            deny: None,
+        };
+        let spec = SessionSpec {
+            read_only,
+            tools,
+            codex_full_access: Some(true),
+            ..env.spec()
+        };
+        let mut session = harness().start(spec).await.unwrap();
+        session.set_codex_full_access(true);
+        session.send("hello".into()).await.unwrap();
+        assert!(events(session.as_mut()).await.contains(&message("hello")));
+        session.stop().await.unwrap();
+        let threads = env.asked("thread/start");
+        let turns = env.asked("turn/start");
+        assert_no_override(&threads[0]);
+        assert_no_override(&turns[0]);
+        assert_eq!(threads[0]["config"]["sandbox_mode"], "read-only");
+        if read_only {
+            assert_eq!(threads[0]["config"]["approval_policy"], "on-request");
+            assert_eq!(threads[0]["config"]["approvals_reviewer"], "user");
+            assert!(turns[0].get("environments").is_none());
+        } else {
+            assert_eq!(turns[0]["environments"], json!([]));
+            assert_eq!(threads[0]["config"]["approval_policy"], "on-request");
+        }
+    }
+}
+
+#[tokio::test]
+async fn full_access_routes_commands_and_patches_through_approval() {
+    let env = Env::new();
+    let spec = SessionSpec {
+        codex_full_access: Some(true),
+        ..env.spec()
+    };
+    let mut session = harness().start(spec).await.unwrap();
+    for (prompt, answers) in [
+        ("command", vec![("Bash", PermissionDecision::Deny)]),
+        (
+            "absolute patch",
+            vec![
+                ("Write", PermissionDecision::Allow),
+                ("Write", PermissionDecision::Deny),
+            ],
+        ),
+        ("patch", vec![]),
+    ] {
+        session.send(prompt.into()).await.unwrap();
+        for (expected, answer) in answers {
+            let asked = events(session.as_mut()).await;
+            let Some(HarnessEvent::PermissionRequested {
+                request_id, tool, ..
+            }) = asked.last()
+            else {
+                panic!("{asked:?}")
+            };
+            assert_eq!(tool, expected);
+            session.answer_permission(request_id, answer).await.unwrap();
+        }
+        let result = events(session.as_mut()).await;
+        assert!(
+            result
+                .iter()
+                .any(|e| matches!(e, HarnessEvent::ToolResult { is_error: true, .. }))
+        );
+        assert!(matches!(
+            result.last(),
+            Some(HarnessEvent::TurnCompleted { .. })
+        ));
+    }
+    session.stop().await.unwrap();
 }
 
 #[tokio::test]

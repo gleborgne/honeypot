@@ -190,6 +190,7 @@ pub(super) async fn play_turn(
         held_until: None,
         late_mail: None,
     };
+    player.apply_access();
     let message = opening.outgoing.message();
     if let Err(e) = player.session.send(message).await {
         player.asked.push(opening.outgoing);
@@ -299,6 +300,7 @@ impl Player<'_> {
 
     /// Changes the model and effort of the running session, when it takes them.
     async fn apply_settings(&mut self) -> Result<(), EngineError> {
+        self.apply_access();
         let wanted = self.ctx.wanted_settings(&self.run.id);
         let Some(change) = difference(&self.applied, &wanted) else {
             return Ok(());
@@ -318,6 +320,13 @@ impl Player<'_> {
             self.ctx.journal_context(self.run, context)?;
         }
         Ok(())
+    }
+
+    fn apply_access(&mut self) {
+        if super::manages_codex_access(&self.run.agent, self.ctx.resolved.read_only) {
+            self.session
+                .set_codex_full_access(self.ctx.codex_full_access(&self.run.id));
+        }
     }
 
     /// The message was sent: a turn runs.

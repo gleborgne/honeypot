@@ -161,6 +161,8 @@ fn spec_of(
         mcp_servers: run.agent.mcp_servers.clone(),
         tools: run.agent.tools.clone(),
         read_only: ctx.resolved.read_only,
+        codex_full_access: super::manages_codex_access(&run.agent, ctx.resolved.read_only)
+            .then(|| ctx.codex_full_access(&run.id)),
         suggests: suggestion::is_wanted(ctx, run),
     }
 }
@@ -333,7 +335,7 @@ pub(super) async fn play_sessions(
     ctx.with_agent(&run.id, |e| {
         e.permissions = run.agent.permissions.clone();
         e.grant = Some(Grant::of(&run.agent));
-        e.controls = harness.controls();
+        e.controls = super::controls(harness.controls(), &run.agent, ctx.resolved.read_only);
         e.harness = Some(kind);
         e.defaults = LiveSettings {
             model: run.agent.model.clone(),

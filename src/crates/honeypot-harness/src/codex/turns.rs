@@ -35,6 +35,12 @@ pub(super) struct Sent {
     steered: bool,
 }
 
+pub(super) struct Started {
+    request: u64,
+    ids: Vec<String>,
+    pub(super) access: Option<bool>,
+}
+
 impl CodexSession {
     pub(super) async fn submit(&mut self, action: Action) -> Result<(), HarnessError> {
         self.unread.push_back(Sent {
@@ -50,12 +56,23 @@ impl CodexSession {
     }
 
     /// Starts a turn with the messages that wait, if any.
-    async fn start_turn(&mut self) -> Result<(), HarnessError> {
-        let thread = json!(self.thread_id);
+    pub(super) async fn start_turn(&mut self) -> Result<(), HarnessError> {
         let Some(first) = self.unread.front() else {
             return Ok(());
         };
+        let takes_settings = matches!(first.action, Action::Say(_));
+        while self.resuming.is_some()
+            || self
+                .access
+                .as_ref()
+                .is_some_and(|access| access.needs_resume(takes_settings))
+        {
+            self.resume_for_access().await?;
+        }
+        let first = &self.unread[0];
+        let thread = json!(self.thread_id);
         let mut ids = vec![first.id.clone()];
+        let mut access_change = None;
         let (method, params) = match &first.action {
             Action::Compact => ("thread/compact/start", json!({"threadId": thread})),
             Action::Review(instructions) => {
@@ -86,6 +103,9 @@ impl CodexSession {
                 if let Some(effort) = self.settings.effort.take() {
                     params["effort"] = json!(effort);
                 }
+                if let Some(access) = &self.access {
+                    access_change = access.turn_params(&mut params);
+                }
                 if self.no_tools.is_some() {
                     // No place to work in: no tool can reach a file or run a command.
                     params["environments"] = json!([]);
@@ -94,7 +114,11 @@ impl CodexSession {
             }
         };
         let request = self.ask(method, params).await?;
-        self.asked = Some((request, ids));
+        self.asked = Some(Started {
+            request,
+            ids,
+            access: access_change,
+        });
         self.turn = Turn::Starting;
         Ok(())
     }
@@ -111,7 +135,10 @@ impl CodexSession {
             let Action::Say(input) = &sent.action else {
                 break;
             };
-            let starts = matches!(&self.asked, Some((_, ids)) if ids.contains(&sent.id));
+            let starts = self
+                .asked
+                .as_ref()
+                .is_some_and(|asked| asked.ids.contains(&sent.id));
             if !starts && !std::mem::replace(&mut sent.steered, true) {
                 requests.push(json!({"threadId": self.thread_id, "expectedTurnId": turn,
                     "clientUserMessageId": sent.id, "input": input}));
@@ -136,15 +163,31 @@ impl CodexSession {
 
     /// The answer to the request that starts a turn.
     pub(super) async fn turn_answered(&mut self, request: &Value, result: Result<Value, Value>) {
-        let Some((_, ids)) = self.asked.take_if(|(id, _)| *request == json!(*id)) else {
+        let Some(started) = self.asked.take_if(|asked| *request == json!(asked.request)) else {
             if let Err(error) = result {
                 tracing::debug!(%request, %error, "refused by codex");
             }
             return;
         };
-        self.unread.retain(|sent| !ids.contains(&sent.id));
+        if result.is_err() && started.access == Some(false) && !self.interrupting {
+            // Codex refused to restore the previous settings. Stop this process before
+            // retrying the unread turn under the user's settings.
+            self.rest();
+            let resumed = match self.resume_for_access().await {
+                Ok(()) => self.start_turn().await,
+                Err(error) => Err(error),
+            };
+            if let Err(error) = resumed {
+                self.fail(&json!({"message": error.to_string()})).await;
+            }
+            return;
+        }
+        self.unread.retain(|sent| !started.ids.contains(&sent.id));
         match result {
             Ok(value) => {
+                if let (Some(access), Some(active)) = (&mut self.access, started.access) {
+                    access.active = active;
+                }
                 if let Some(turn) = value["turn"]["id"].as_str() {
                     self.turn_runs(turn).await;
                 }

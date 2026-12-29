@@ -288,6 +288,7 @@ impl Engine {
                 deny: None,
             },
             read_only: false,
+            codex_full_access: None,
             suggests: false,
         };
 

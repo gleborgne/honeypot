@@ -18,6 +18,36 @@ use serde_json::{Value, json};
 
 const THREAD: &str = "thread-1";
 
+fn ordinary_sandbox(config: &Value) -> Value {
+    let roots = config["sandbox_workspace_write.writable_roots"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    json!({"type": "workspaceWrite", "writableRoots": roots, "networkAccess": true,
+        "excludeSlashTmp": true, "excludeTmpdirEnvVar": false})
+}
+
+fn opened(params: &Value) -> Value {
+    let config = &params["config"];
+    let sandbox = match params["sandbox"]
+        .as_str()
+        .or(config["sandbox_mode"].as_str())
+    {
+        Some("danger-full-access") => json!({"type": "dangerFullAccess"}),
+        Some("read-only") => json!({"type": "readOnly"}),
+        _ => ordinary_sandbox(config),
+    };
+    let approval = params["approvalPolicy"]
+        .as_str()
+        .or(config["approval_policy"].as_str());
+    let reviewer = params["approvalsReviewer"]
+        .as_str()
+        .or(config["approvals_reviewer"].as_str());
+    json!({"thread": {"id": THREAD}, "sandbox": sandbox,
+        "approvalPolicy": approval.unwrap_or("on-request"),
+        "approvalsReviewer": reviewer.unwrap_or("auto_review")})
+}
+
 fn record(line: &Value) {
     if let Some(path) = std::env::var_os("FAKE_CODEX_RECORD")
         && let Ok(mut file) = std::fs::OpenOptions::new()
@@ -117,13 +147,26 @@ impl Server {
                     json!({"command": line, "reason": "Publish?"}),
                 );
             }
-            "patch" => self.ask(
-                "item/fileChange/requestApproval",
-                json!({"type": "fileChange", "id": "p", "status": "inProgress", "changes": [
-                    {"path": "a", "kind": {"type": "add"}, "diff": "1"},
-                    {"path": "b", "kind": {"type": "add"}, "diff": "2"}]}),
-                json!({}),
-            ),
+            "patch" | "absolute patch" => {
+                let path = |name| {
+                    if text == "absolute patch" {
+                        json!(
+                            std::env::current_dir()
+                                .expect("working directory")
+                                .join(name)
+                        )
+                    } else {
+                        json!(name)
+                    }
+                };
+                self.ask(
+                    "item/fileChange/requestApproval",
+                    json!({"type": "fileChange", "id": "p", "status": "inProgress", "changes": [
+                        {"path": path("a"), "kind": {"type": "add"}, "diff": "1"},
+                        {"path": path("b"), "kind": {"type": "add"}, "diff": "2"}]}),
+                    json!({}),
+                );
+            }
             "wait" => {}
             "quota" => {
                 send(
@@ -162,7 +205,11 @@ impl Server {
             None => self.approved(&message["result"]),
             Some("initialize") => answer(json!({"userAgent": "fake"})),
             Some("config/read") => {
-                answer(json!({"config": {"developer_instructions": "Mine."}}));
+                let root = std::env::current_dir()
+                    .expect("working directory")
+                    .join("user-root");
+                answer(json!({"config": {"developer_instructions": "Mine.",
+                    "sandbox_workspace_write": {"writable_roots": [root]}}}));
             }
             Some("skills/list") => answer(json!({"data": [{"skills": [
                 {"name": "ask", "description": "Asks.", "path": "/s/ask", "enabled": true},
@@ -177,11 +224,23 @@ impl Server {
             {
                 send(&json!({"id": id, "error": {"code": -32600, "message": "invalid type"}}));
             }
-            Some("thread/start") => answer(json!({"thread": {"id": THREAD}})),
+            Some("thread/start") => answer(opened(params)),
             Some("thread/resume") => {
-                answer(json!({"thread": {"id": THREAD}}));
+                if let Some(gate) = std::env::var_os("FAKE_CODEX_HOLD_RESUME") {
+                    let gate = std::path::Path::new(&gate);
+                    while !gate.is_file() {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                }
+                answer(opened(params));
                 self.turns = 5;
                 self.count();
+            }
+            Some("turn/start")
+                if params["sandboxPolicy"]["type"] == "workspaceWrite"
+                    && std::env::var_os("FAKE_CODEX_REFUSE_RESTORE").is_some() =>
+            {
+                send(&json!({"id": id, "error": {"code": -32600, "message": "invalid sandbox"}}));
             }
             Some("turn/start") => {
                 let started = self.start();

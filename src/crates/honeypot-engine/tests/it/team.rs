@@ -3,8 +3,8 @@
 
 use crate::common::*;
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionStatus, HumanAnswer, HumanRequestKind,
-    PermissionDecision, RequestId,
+    AccessMode, ExecutionEvent, ExecutionId, ExecutionStatus, HumanAnswer, HumanRequestKind,
+    PermissionDecision, RequestId, SettingsChange,
 };
 use honeypot_engine::tools::{AgentId, AgentStatus, ToolErrorCode, ToolResponse};
 use honeypot_engine::{Caller, EngineEvent, ToolRequest, WorkspaceMode};
@@ -17,6 +17,11 @@ steps:
     type: agent
     agent: dev
 "#;
+
+const FULL: &str = concat!(
+    "permissions: { edit_files: allow, run_commands: allow, network: allow, ",
+    "delete_files: allow, git_push: allow }\n",
+);
 
 /// Blocks on a permission, then reports.
 const ASKS: &str = r#"
@@ -201,10 +206,11 @@ async fn the_tree_has_limits_and_stops_as_a_branch() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_never_gets_more_rights_than_its_parent() {
+    let child = format!("harness: codex\n{FULL}");
     let f = Fixture::new(
         &[
             ("dev", "permissions:\n  run_commands: deny\n"),
-            ("helper", "permissions:\n  run_commands: ['npm *']\n"),
+            ("helper", &child),
         ],
         &[("solo", SOLO)],
         None,
@@ -226,17 +232,23 @@ turns:
     assert_finished(&state, ExecutionStatus::Succeeded);
     let journal = std::fs::read_to_string(f.journal_path(&id)).unwrap();
     assert!(journal.contains("Permission p1 denied."));
+    assert_eq!(
+        f.router.sessions_of("helper")[0].spec.codex_full_access,
+        Some(false)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_with_full_access_creates_agents_that_ask_nothing() {
-    let full = "permissions: { edit_files: allow, run_commands: allow, network: allow, \
-                delete_files: allow, git_push: allow }\n";
+    let full = format!("harness: codex\n{FULL}");
     let f = Fixture::new(
         &[
-            ("dev", full),
-            ("helper", ""),
-            ("careful", "permissions:\n  run_commands: deny\n"),
+            ("dev", &full),
+            ("helper", "harness: codex"),
+            (
+                "careful",
+                "harness: codex\npermissions:\n  run_commands: deny\n",
+            ),
         ],
         &[("solo", SOLO)],
         None,
@@ -268,6 +280,110 @@ turns:
     // What a profile denies stays denied.
     let journal = std::fs::read_to_string(f.journal_path(&id)).unwrap();
     assert_eq!(journal.matches("Permission p1 denied.").count(), 1);
+    for (name, full) in [("dev", true), ("helper", true), ("careful", false)] {
+        assert_eq!(
+            f.router.sessions_of(name)[0].spec.codex_full_access,
+            Some(full),
+            "{name}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn full_access_codex_refuses_agent_launch_and_direct_artifact_patch_without_asking() {
+    let f = Fixture::new(
+        &[("dev", ""), ("patcher", "harness: codex")],
+        &[("solo", SOLO)],
+        None,
+    );
+    f.router.script(
+        "dev",
+        "
+turns:
+  - events: [{type: message, text: Ready}]
+    hang: true
+  - events: [{type: message, text: Done}]
+  - events: [{type: message, text: Result received}]
+",
+    );
+    let mut rx = f.engine.subscribe();
+    let handle = f.start("solo", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    next_journal(&mut rx, &id, |event| {
+        matches!(event, ExecutionEvent::AgentMessage { text, .. } if text == "Ready").then_some(())
+    })
+    .await;
+
+    f.engine
+        .change_settings(
+            &id,
+            "dev-1",
+            &SettingsChange {
+                mode: Some(AccessMode::Full),
+                ..SettingsChange::default()
+            },
+        )
+        .unwrap();
+    let artifact = f.artifacts_dir(&id).join("task.md");
+    let script = serde_json::json!({"turns": [{"events": [
+        {"type": "permission_requested", "request_id": "allow", "tool": "Bash", "input": {"command": "npm test"}},
+        {"type": "permission_requested", "request_id": "launch", "tool": "Bash", "input": {"command": "codex exec hello"}},
+        {"type": "permission_requested", "request_id": "edit", "tool": "Edit", "input": {"file_path": artifact}},
+        {"type": "permission_requested", "request_id": "delete", "tool": "Delete", "input": {"file_path": artifact}},
+        {"type": "message", "text": "Patch checked"}
+    ]}]}).to_string();
+    f.router.script("patcher", &script);
+    let caller = Caller {
+        execution: id.clone(),
+        agent: AgentId::from("dev-1"),
+    };
+    f.engine
+        .tools()
+        .call(&caller, spawn("patcher", None))
+        .await
+        .unwrap();
+    next_journal(&mut rx, &id, |event| {
+        matches!(event, ExecutionEvent::AgentMessage { text, .. } if text == "Patch checked")
+            .then_some(())
+    })
+    .await;
+    f.engine.stop_turn(&id, "dev-1").unwrap();
+    next_journal(&mut rx, &id, |event| {
+        matches!(event, ExecutionEvent::AgentTurnStopped { .. }).then_some(())
+    })
+    .await;
+    f.engine
+        .send_message(&id, "dev-1", "Finish.".into(), false)
+        .unwrap();
+    assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+
+    assert_eq!(
+        f.router.sessions_of("patcher")[0].spec.codex_full_access,
+        Some(true)
+    );
+    let journal = f.journal(&id);
+    assert!(
+        !journal
+            .iter()
+            .any(|entry| matches!(entry.event, ExecutionEvent::PermissionRequested { .. }))
+    );
+    let denials: Vec<_> = journal
+        .iter()
+        .filter_map(|entry| match &entry.event {
+            ExecutionEvent::AgentMessage { text, .. } if text.starts_with("Permission ") => {
+                Some(text.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        denials,
+        [
+            "Permission launch denied.",
+            "Permission edit denied.",
+            "Permission delete denied."
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

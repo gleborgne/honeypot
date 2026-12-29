@@ -50,6 +50,8 @@ pub struct SessionRecord {
     pub spec: SessionSpec,
     /// Settings changed while it ran.
     pub configured: Vec<LiveSettings>,
+    /// Full access requested for the Codex session.
+    pub codex_access: Vec<bool>,
 }
 
 #[derive(Default)]
@@ -179,6 +181,7 @@ impl Harness for Router {
                 messages: Vec::new(),
                 spec: spec.clone(),
                 configured: Vec::new(),
+                codex_access: Vec::new(),
             }));
             state.sessions.push(Arc::clone(&record));
             (script, record)
@@ -244,6 +247,10 @@ impl HarnessSession for Recording {
         self.inner.configure(settings.clone()).await?;
         self.record.lock().unwrap().configured.push(settings);
         Ok(())
+    }
+
+    fn set_codex_full_access(&mut self, full: bool) {
+        self.record.lock().unwrap().codex_access.push(full);
     }
 
     async fn stop(&mut self) -> Result<(), HarnessError> {

@@ -287,6 +287,7 @@ async fn open_session(
         mcp_servers: agent.mcp_servers.clone(),
         tools: agent.tools.clone(),
         read_only: false,
+        codex_full_access: None,
         suggests: true,
     };
     let session = harness

@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use honeypot_config::resolve::ResolvedAgent;
-use honeypot_core::{ExecutionEvent, ExecutionStatus, StepId};
+use honeypot_core::{ExecutionEvent, ExecutionStatus, HarnessKind, SessionControls, StepId};
 
 use crate::accounts::Working;
 use crate::error::EngineError;
@@ -44,6 +44,24 @@ pub(crate) use turn::{STOP_TURN_LIMIT, until};
 
 use opening::Opening;
 use session::{Start, attempt};
+
+/// Access controls for a run agent. Codex chats use the connector's ordinary controls.
+pub(super) fn controls(
+    mut controls: SessionControls,
+    agent: &ResolvedAgent,
+    read_only: bool,
+) -> SessionControls {
+    if manages_codex_access(agent, read_only) {
+        controls.access_mode = true;
+    }
+    controls
+}
+
+fn manages_codex_access(agent: &ResolvedAgent, read_only: bool) -> bool {
+    agent.harness == HarnessKind::Codex
+        && !read_only
+        && !agent.tools.allow.as_ref().is_some_and(Vec::is_empty)
+}
 
 /// One agent run: a session that plays its first turn, then one more each time it is woken
 /// up.

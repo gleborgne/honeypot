@@ -122,6 +122,9 @@ pub struct SessionSpec {
     /// a tool without asking.
     #[serde(default)]
     pub read_only: bool,
+    /// Full access for a Codex run agent. `None` leaves Codex access settings unmanaged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_full_access: Option<bool>,
     /// The human answers this agent: a harness that can guess the answer proposes it (see
     /// [`HarnessSession::reply_suggestion`]). It costs a few tokens at each turn.
     #[serde(default)]
@@ -189,6 +192,7 @@ impl Default for SessionSpec {
             mcp_servers: Vec::new(),
             tools: ToolSelection::default(),
             read_only: false,
+            codex_full_access: None,
             suggests: false,
         }
     }
@@ -538,6 +542,9 @@ pub trait HarnessSession: Send {
     async fn configure(&mut self, _settings: LiveSettings) -> Result<(), HarnessError> {
         Err(HarnessError::Unsupported("live settings".into()))
     }
+
+    /// Sets the access of a managed Codex session from its next turn.
+    fn set_codex_full_access(&mut self, _full: bool) {}
 
     /// How many of the last messages sent the agent has not read, as far as the harness told.
     /// Asked when the process is about to be stopped, or is gone.

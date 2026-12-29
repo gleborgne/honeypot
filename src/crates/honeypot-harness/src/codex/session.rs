@@ -1,7 +1,9 @@
 //! The state of a conversation with `codex app-server`, and what it offers to its callers.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::time::Duration;
 
 use honeypot_process::SupervisedChild;
@@ -10,10 +12,11 @@ use tokio::process::ChildStdin;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use super::access::Access;
 use super::approvals::{Answer, Approval};
 use super::incoming::{Limits, Typing, Usage};
 use super::no_tools::NoTools;
-use super::turns::{Sent, Turn};
+use super::turns::{Sent, Started, Turn};
 use crate::json_rpc::{self, Incoming};
 use crate::{
     HarnessError, HarnessEvent, HarnessSession, LiveSettings, MidTurn, PermissionDecision,
@@ -21,7 +24,10 @@ use crate::{
 };
 
 /// Time given to Codex to save the conversation once its input is closed.
-const STOP_GRACE: Duration = Duration::from_secs(1);
+pub(super) const STOP_GRACE: Duration = Duration::from_secs(1);
+
+/// Kept across cancelled `next_event` calls while a thread is being resumed.
+pub(super) type Resuming = Pin<Box<dyn Future<Output = Result<CodexSession, HarnessError>> + Send>>;
 
 /// A `codex app-server` process with its conversation.
 pub(super) struct CodexSession {
@@ -29,10 +35,12 @@ pub(super) struct CodexSession {
     pub(super) writer: Option<ChildStdin>,
     pub(super) rx: mpsc::UnboundedReceiver<Incoming>,
     pub(super) reader_task: JoinHandle<()>,
-    pub(super) child: SupervisedChild,
+    pub(super) child: Option<SupervisedChild>,
+    pub(super) resuming: Option<Resuming>,
     pub(super) workdir: PathBuf,
     /// Set when the session must have no built-in tool.
     pub(super) no_tools: Option<NoTools>,
+    pub(super) access: Option<Access>,
     /// Empty until the conversation is open.
     pub(super) thread_id: String,
     pub(super) next_id: u64,
@@ -43,7 +51,7 @@ pub(super) struct CodexSession {
     /// The messages Codex has not read, oldest first.
     pub(super) unread: VecDeque<Sent>,
     /// The request that starts the turn, and the messages it carries.
-    pub(super) asked: Option<(u64, Vec<String>)>,
+    pub(super) asked: Option<Started>,
     /// Goes with the next turn, and stays for the following ones.
     pub(super) settings: LiveSettings,
     /// The human stops the running turn.
@@ -97,7 +105,9 @@ impl CodexSession {
     /// A built-in tool shows up where there must be none: the process ends now.
     pub(super) async fn end_for_tool(&mut self, tool: &str) {
         self.writer = None;
-        json_rpc::end(&mut self.child, None).await;
+        if let Some(child) = &mut self.child {
+            json_rpc::end(child, None).await;
+        }
         self.closed = true;
         self.turn = Turn::Idle;
         self.unread.clear();
@@ -132,6 +142,9 @@ impl HarnessSession for CodexSession {
         if self.closed {
             return Err(HarnessError::Closed);
         }
+        if self.resuming.is_some() {
+            self.resume_for_access().await?;
+        }
         let action = self.action(message).await?;
         self.submit(action).await
     }
@@ -143,6 +156,17 @@ impl HarnessSession for CodexSession {
             }
             if self.closed || !self.approvals.is_empty() {
                 return None;
+            }
+            if self.resuming.is_some() {
+                if self.unread.is_empty() {
+                    return None;
+                }
+                if let Err(error) = self.start_turn().await {
+                    return Some(HarnessEvent::Error {
+                        message: error.to_string(),
+                    });
+                }
+                continue;
             }
             let message = if self.turn == Turn::Idle {
                 // Only surface what already arrived (e.g. process exit).
@@ -179,6 +203,12 @@ impl HarnessSession for CodexSession {
     }
 
     async fn interrupt(&mut self) -> Result<(), HarnessError> {
+        if self.resuming.is_some() && !self.unread.is_empty() {
+            let unread = std::mem::take(&mut self.unread).len();
+            self.usage.end_turn();
+            self.events.push_back(HarnessEvent::TurnStopped { unread });
+            return Ok(());
+        }
         if self.closed || self.turn == Turn::Idle || self.interrupting {
             return Ok(());
         }
@@ -193,9 +223,18 @@ impl HarnessSession for CodexSession {
     }
 
     async fn configure(&mut self, settings: LiveSettings) -> Result<(), HarnessError> {
+        if let Some(access) = &mut self.access {
+            access.remember_settings(&settings);
+        }
         self.settings.model = settings.model.or(self.settings.model.take());
         self.settings.effort = settings.effort.or(self.settings.effort.take());
         Ok(())
+    }
+
+    fn set_codex_full_access(&mut self, full: bool) {
+        if let Some(access) = &mut self.access {
+            access.want(full);
+        }
     }
 
     fn unread(&self) -> usize {
@@ -203,8 +242,11 @@ impl HarnessSession for CodexSession {
     }
 
     async fn stop(&mut self) -> Result<(), HarnessError> {
-        if self.writer.take().is_some() {
-            json_rpc::end(&mut self.child, Some(STOP_GRACE)).await;
+        self.resuming = None;
+        if self.writer.take().is_some()
+            && let Some(child) = &mut self.child
+        {
+            json_rpc::end(child, Some(STOP_GRACE)).await;
         }
         self.closed = true;
         self.turn = Turn::Idle;

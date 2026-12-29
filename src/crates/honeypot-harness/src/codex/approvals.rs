@@ -1,6 +1,7 @@
 //! What Codex asks before it acts, turned into permission requests, and the answers.
 
 use std::collections::VecDeque;
+use std::path::Path;
 
 use honeypot_core::{FOLDER_GRANT, HONEYPOT_MCP_SERVER};
 use serde_json::{Value, json};
@@ -48,7 +49,13 @@ pub(super) enum Request {
 }
 
 /// Reads a request. `changes`: those of the patch it is about, which it does not repeat.
-pub(super) fn read(rpc_id: Value, method: &str, params: &Value, changes: &[Value]) -> Request {
+pub(super) fn read(
+    rpc_id: Value,
+    method: &str,
+    params: &Value,
+    changes: &[Value],
+    open: bool,
+) -> Request {
     let ask = |form: Form, questions: Vec<Question>| {
         Request::Ask(Approval {
             rpc_id,
@@ -57,8 +64,18 @@ pub(super) fn read(rpc_id: Value, method: &str, params: &Value, changes: &[Value
         })
     };
     match method {
+        "item/commandExecution/requestApproval"
+            if open
+                && !params["command"].is_string()
+                && !params["networkApprovalContext"]["host"].is_string() =>
+        {
+            Request::Reply(Form::Decision.write(Answer::Deny))
+        }
         "item/commandExecution/requestApproval" => {
             ask(Form::Decision, vec![command_question(params)])
+        }
+        "item/fileChange/requestApproval" if open && !known_patch(changes) => {
+            Request::Reply(Form::Decision.write(Answer::Deny))
         }
         "item/fileChange/requestApproval" => ask(Form::Decision, patch_questions(params, changes)),
         "item/permissions/requestApproval" => ask(
@@ -85,6 +102,20 @@ pub(super) fn read(rpc_id: Value, method: &str, params: &Value, changes: &[Value
         "item/tool/requestUserInput" => Request::Reply(json!({"answers": {}})),
         _ => Request::Unknown,
     }
+}
+
+/// Codex supplies absolute paths in the pending file-change item. Without them the engine
+/// cannot check what a patch would write in an open sandbox.
+fn known_patch(changes: &[Value]) -> bool {
+    let absolute = |path: &Value| {
+        path.as_str()
+            .is_some_and(|path| Path::new(path).is_absolute())
+    };
+    !changes.is_empty()
+        && changes.iter().all(|change| {
+            let moved = &change["kind"]["move_path"];
+            absolute(&change["path"]) && (moved.is_null() || absolute(moved))
+        })
 }
 
 fn command_question(params: &Value) -> Question {
@@ -163,7 +194,7 @@ mod tests {
     use super::*;
 
     fn asked(method: &str, params: Value, changes: &[Value]) -> Approval {
-        match read(json!(0), method, &params, changes) {
+        match read(json!(0), method, &params, changes, false) {
             Request::Ask(approval) => approval,
             other => panic!("{other:?}"),
         }
@@ -243,7 +274,13 @@ mod tests {
         let request = |server: &str, kind: &str| {
             let params = json!({"serverName": server, "_meta": {
                 "codex_approval_kind": kind, "tool_name": "t", "tool_params": {"a": 1}}});
-            read(json!(1), "mcpServer/elicitation/request", &params, &[])
+            read(
+                json!(1),
+                "mcpServer/elicitation/request",
+                &params,
+                &[],
+                false,
+            )
         };
         let action = |r: Request| match r {
             Request::Reply(value) => value["action"].as_str().map(str::to_owned),
@@ -265,6 +302,9 @@ mod tests {
             other.questions,
             [("mcp__files__t".to_owned(), json!({"a": 1}))]
         );
-        assert_eq!(read(json!(1), "x/y", &json!({}), &[]), Request::Unknown);
+        assert_eq!(
+            read(json!(1), "x/y", &json!({}), &[], false),
+            Request::Unknown
+        );
     }
 }

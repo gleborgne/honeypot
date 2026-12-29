@@ -29,7 +29,12 @@ impl CodexSession {
         }
         let changes = params["itemId"].as_str().and_then(|i| self.changes.get(i));
         let changes = changes.map_or(&[][..], Vec::as_slice);
-        let written = match approvals::read(id.clone(), method, params, changes) {
+        let open = self.access.as_ref().is_some_and(|access| access.active)
+            || self
+                .asked
+                .as_ref()
+                .is_some_and(|turn| turn.access == Some(true));
+        let written = match approvals::read(id.clone(), method, params, changes, open) {
             Request::Ask(approval) if self.no_tools.is_some() => {
                 // Nothing to ask to anybody.
                 let refused = self.reply(&id, approval.write(Answer::Deny)).await;
@@ -202,7 +207,7 @@ impl CodexSession {
         self.closed = true;
         self.approvals.clear();
         self.end_items();
-        let code = exit_code(Some(&mut self.child)).await;
+        let code = exit_code(self.child.as_mut()).await;
         self.events.push_back(HarnessEvent::Exited { code });
     }
 }

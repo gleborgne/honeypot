@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use honeypot_config::model::{PermissionPolicy, PermissionRule};
+use honeypot_config::model::{PermissionMode, PermissionPolicy, PermissionRule};
 use honeypot_core::answered::DeviceRef;
 use honeypot_core::{
     AccessMode, ExecutionEvent, LearnScope, PermissionDecision, RequestId, SessionSettings, StepId,
@@ -58,6 +58,9 @@ impl ExecutionCtx {
             let mut reached = lock(&self.reached);
             return permissions::read_only::decide(tool, input, &dirs, &mut reached);
         }
+        if tool == "Delete" && permissions::writes_artifacts("Write", input, &dirs) {
+            return PolicyVerdict::Deny;
+        }
         let verdicts: Vec<PolicyVerdict> = std::iter::once(policy)
             .chain(self.bounding_policies(agent))
             .map(|policy| {
@@ -96,7 +99,8 @@ impl ExecutionCtx {
             workspace: &workspace,
             artifacts: &artifacts,
         };
-        if self.resolved.read_only || !permissions::writes_artifacts(tool, input, &dirs) {
+        let write = if tool == "Delete" { "Write" } else { tool };
+        if self.resolved.read_only || !permissions::writes_artifacts(write, input, &dirs) {
             return None;
         }
         Some(format!(
@@ -122,16 +126,43 @@ impl ExecutionCtx {
             })
     }
 
+    /// Only open Codex in a writing run, with full access from the effective mode or rules.
+    /// Keep a sandbox when any effective policy explicitly denies a category.
+    pub fn codex_full_access(&self, agent: &AgentId) -> bool {
+        if self.resolved.read_only || !self.works_without_asking(agent) {
+            return false;
+        }
+        let Some(own) = self.with_agent(agent, |entry| entry.permissions.clone()) else {
+            return false;
+        };
+        std::iter::once(own)
+            .chain(self.bounding_policies(agent))
+            .all(|policy| {
+                [
+                    policy.edit_files,
+                    policy.run_commands,
+                    policy.network,
+                    policy.delete_files,
+                    policy.git_push,
+                ]
+                .into_iter()
+                .all(|rule| rule != Some(PermissionRule::Mode(PermissionMode::Deny)))
+            })
+    }
+
+    fn works_without_asking(&self, agent: &AgentId) -> bool {
+        match self.with_agent(agent, |e| e.settings.mode) {
+            Some(AccessMode::Full) => true,
+            Some(AccessMode::FollowRules) => self.has_full_access(agent),
+            _ => false,
+        }
+    }
+
     /// `child`, created by `parent`, asks the human for nothing when its parent does not
     /// either: the person already gave this work full access. What the profile of the child
     /// denies stays denied. Journaled, so that it shows on the screen and survives a restart.
     pub fn inherit_access(&self, parent: &AgentId, child: &AgentId) -> Result<(), EngineError> {
-        let open = match self.with_agent(parent, |e| e.settings.mode) {
-            Some(AccessMode::Full) => true,
-            Some(AccessMode::FollowRules) => self.has_full_access(parent),
-            _ => false,
-        };
-        if !open || self.resolved.read_only {
+        if self.resolved.read_only || !self.works_without_asking(parent) {
             return Ok(());
         }
         let Some((step, settings)) = self.with_agent(child, |e| {

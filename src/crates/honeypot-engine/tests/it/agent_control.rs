@@ -442,6 +442,41 @@ async fn a_mode_does_not_change_what_the_rules_give() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn codex_receives_the_chosen_access_mode_while_running() {
+    let mut run = Run::of("harness: codex", HANGS);
+    run.said("Working.").await;
+    assert!(
+        run.f
+            .engine
+            .agent_session(&run.id, AGENT)
+            .unwrap()
+            .controls
+            .access_mode
+    );
+    run.change(mode(AccessMode::Full));
+    tokio::time::timeout(TIMEOUT, async {
+        while !run.f.router.sessions_of("dev")[0]
+            .codex_access
+            .contains(&true)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    run.change(mode(AccessMode::FollowRules));
+    run.f.engine.stop_turn(&run.id, AGENT).unwrap();
+    run.stopped().await;
+    run.send("Go on.", false);
+    let f = run.succeeds().await;
+    let sessions = f.router.sessions_of("dev");
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].spec.codex_full_access, Some(false));
+    assert_eq!(sessions[0].codex_access.last(), Some(&false));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ask_every_time_asks_for_what_the_rules_allow() {
     let mut run = Run::of("permissions:\n  run_commands: allow", EDIT_THEN_PUSH);
     run.said("Working.").await;
