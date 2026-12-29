@@ -247,6 +247,9 @@ pub fn panel(
                 toggle: false,
                 framed: true,
                 rows: 12,
+                tallest: None,
+                enlarges: true,
+                busy: false,
             };
             let editor = st.editor.clone();
             editor.view(view, window, cx).into_any_element()

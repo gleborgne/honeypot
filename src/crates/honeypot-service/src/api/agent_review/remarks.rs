@@ -327,7 +327,10 @@ impl Again {
 
 /// The commit that holds the work of each repository, what is not committed included. The folders
 /// of `run` stay as they are; the snapshot goes when they do.
-fn work_in(repos: &[(String, PathBuf)], run: &ExecutionId) -> ApiResult<BTreeMap<String, String>> {
+pub(in crate::api) fn work_in(
+    repos: &[(String, PathBuf)],
+    run: &ExecutionId,
+) -> ApiResult<BTreeMap<String, String>> {
     let read = |path: &PathBuf| {
         let repo = Repo::open(path)?;
         if repo.has_uncommitted_changes()? {

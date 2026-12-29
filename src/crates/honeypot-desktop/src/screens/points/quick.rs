@@ -8,6 +8,7 @@ use honeypot_core::{PointPlace, TaskId};
 
 use super::field::{self, Act, Field, Hold};
 use super::notice::{Told, tell};
+use super::page::{PageIds, Room};
 use super::pick::{self, Pick};
 use super::{places, row};
 use crate::app::Shell;
@@ -22,8 +23,18 @@ use honeypot_ui::view_switch;
 use honeypot_view::points::{self as model, For, NoteForm, PointDraft, Undoing};
 use honeypot_view::quick_note::offered;
 
-const WIDTH: f32 = 500.;
-const LARGE: f32 = 700.;
+const WIDTH: f32 = 760.;
+const LARGE: f32 = 1040.;
+/// Rows of text before it grows.
+const ROWS: usize = 10;
+const LARGE_ROWS: usize = 22;
+/// What the card has around the text, with the space above and under it.
+const AROUND: f32 = 340.;
+const IDS: PageIds = PageIds {
+    editor: "point-note-text",
+    attach: "point-picture",
+    dictate: "point-dictate",
+};
 /// From the edges of the window.
 const MARGIN: f32 = 16.;
 
@@ -39,16 +50,9 @@ pub struct Note {
     pub(super) pick: Option<Pick>,
 }
 
-fn new_field(
-    text: &str,
-    placeholder: &str,
-    large: bool,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> Field {
-    let lines = if large { (10, 24) } else { (3, 10) };
+fn new_field(text: &str, placeholder: &str, window: &mut Window, cx: &mut Context<Shell>) -> Field {
     let save: Act = save;
-    Field::new(text, placeholder, lines, save, window, cx)
+    Field::page(text, placeholder, save, window, cx)
 }
 
 /// Opens it with what is selected on the page on screen.
@@ -92,7 +96,7 @@ pub fn note_at(
         For::Task
     };
     let words = model::note_form(&PointDraft::default(), None);
-    let field = new_field("", &words.placeholder, false, window, cx);
+    let field = new_field("", &words.placeholder, window, cx);
     let at = place.as_ref().map(|_| window.mouse_position());
     let pick = task.is_none().then(|| pick::open(window, cx));
     if pick.is_none() {
@@ -138,9 +142,9 @@ pub(super) fn back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     back
 }
 
-fn receive(shell: &mut Shell, files: Vec<Incoming>, _: &mut Window, cx: &mut Context<Shell>) {
+fn receive(shell: &mut Shell, files: Vec<Incoming>, window: &mut Window, cx: &mut Context<Shell>) {
     if let Some(note) = shell.points.note.as_mut() {
-        note.field.receive(files);
+        note.field.receive(files, window, cx);
         cx.notify();
     }
 }
@@ -224,21 +228,17 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
-/// The same words in a field of the other height.
+/// The same words in a card of the other size.
 fn resize(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(note) = shell.points.note.as_mut() else {
         return;
     };
     note.large = !note.large;
-    let lines = if note.large { (10, 24) } else { (3, 10) };
-    note.field.input.update(cx, |input, cx| {
-        input.set_auto_grow(lines.0, lines.1, cx);
-    });
     note.field.focus(window, cx);
     cx.notify();
 }
 
-pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option<AnyElement> {
+pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let note = shell.points.note.as_ref()?;
     let card = note.task.as_ref().and_then(|id| shell.store.board_task(id));
     let form = model::note_form(&draft(note, cx), card);
@@ -265,10 +265,12 @@ pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option
         let place = card.map(|card| (project_of(card), card.id.clone()));
         let place = place.as_ref().map(|(project, task)| (project, task));
         let hold = Hold { receive, find };
-        let field = (note.field).view(shell, &label, place, &form.picture, hold, cx);
+        let rows = if note.large { LARGE_ROWS } else { ROWS };
+        let room = Room::within(window, rows, AROUND);
+        let field = (note.field).page_view(shell, IDS, &label, place, room, hold, window, cx);
         panel
-            .child(field)
-            .child(tools(&form, note, cx))
+            .children(field)
+            .child(tools(&form, cx))
             .child(foot(shell, &form, note, cx))
     };
     let at = note.at;
@@ -353,8 +355,8 @@ fn head(form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
         .child(close)
 }
 
-/// Its place, then what adds to the text.
-fn tools(form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
+/// Its place, then the size of the card.
+fn tools(form: &NoteForm, cx: &mut Context<Shell>) -> Div {
     let place = form.place.as_ref().map(|place| {
         div()
             .flex()
@@ -402,8 +404,6 @@ fn tools(form: &NoteForm, note: &Note, cx: &mut Context<Shell>) -> Div {
         .gap_1()
         .children(place)
         .child(div().flex_1())
-        .child(note.field.clip("point-picture", &form.picture, receive, cx))
-        .child(note.field.microphone("point-dictate", cx))
         .child(larger)
 }
 
@@ -485,8 +485,6 @@ pub(super) fn demo(
     if let Some(note) = shell.points.note.as_mut() {
         note.at = None;
         let text = text.to_owned();
-        note.field.input.update(cx, |input, cx| {
-            input.set_value(text, window, cx);
-        });
+        note.field.put(text, window, cx);
     }
 }

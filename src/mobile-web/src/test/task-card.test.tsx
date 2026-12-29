@@ -98,7 +98,7 @@ describe('the menu of a card', () => {
     await armed();
     press('Yes, close the task');
     await screen.findByText('An agent is answering.');
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     press(ACTIONS);
     await screen.findByRole('button', { name: 'Close the task' });

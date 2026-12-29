@@ -197,6 +197,10 @@ pub enum TaskEvent {
         /// Set when an agent of another run of the task started it (`start_run`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<RunOrigin>,
+        /// The first words of the human, when they opened a conversation with one more agent: it
+        /// answers them, it does not do the whole task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chat: Option<String>,
     },
     /// "B waits for A" (§8): the task cannot start before `depends_on` is done.
     TaskDependencyAdded {

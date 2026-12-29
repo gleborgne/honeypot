@@ -22,6 +22,8 @@ pub enum Place {
     Prepare,
     Launch,
     Description,
+    /// One more agent in the open task: agents only.
+    NewAgent,
 }
 
 /// The menu that is open.
@@ -76,10 +78,24 @@ pub enum Menu {
     /// The window that asks another agent for a review, and the list of its models
     /// (`agent_review/ask.rs`).
     AskReview {
-        models: bool,
+        list: Option<AskList>,
     },
     /// The model of a role of the team (`roles.rs`).
     Role(TeamRole),
+}
+
+/// A list of the window that asks for a review: what the nth agent runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AskList {
+    pub reader: usize,
+    pub of: AskPart,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskPart {
+    Harness,
+    Model,
+    Effort,
 }
 
 /// The menus of the page of a document.
@@ -109,6 +125,7 @@ impl Place {
             Self::Prepare => shell.prepare.task.as_ref(),
             Self::Launch => shell.launch.as_ref().map(|dialog| &dialog.task),
             Self::Description => shell.cockpit.selected.as_ref(),
+            Self::NewAgent => shell.thread.task.as_ref(),
         };
         task.map_or(&shell.store, |task| shell.store.at(task))
     }
@@ -204,7 +221,7 @@ pub fn below(menu: Stateful<Div>, right: bool) -> Div {
 
 /// A field that opens the list of its choices. The caller adds the click and the list.
 pub fn select(
-    id: &'static str,
+    id: impl Into<ElementId>,
     label: SharedString,
     value: impl Into<SharedString>,
     open: bool,
@@ -374,7 +391,10 @@ pub fn launcher_picker(
         .child(div().min_w_0().truncate().child(label))
         .child(icon(AppIcon::ChevronDown, ICON_SMALL));
     let list = (shell.open_menu == Some(menu)).then(|| {
-        let (agents, recipes) = launchers(place.side(shell), projects.first());
+        let (agents, mut recipes) = launchers(place.side(shell), projects.first());
+        if place == Place::NewAgent {
+            recipes.clear();
+        }
         let mut view = menu_box("launcher-menu");
         if agents.is_empty() && recipes.is_empty() {
             view = view.child(menu_title(tr("ui.pick.empty")));

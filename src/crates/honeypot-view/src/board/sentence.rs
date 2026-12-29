@@ -16,13 +16,13 @@ use jiff::Timestamp;
 
 use super::action::action_sentence;
 use super::request::decision_text;
-use super::results::last_result;
+use super::results::{last_result, tests_text};
 use super::scene::{agent_name, at_words, forgotten_points, is_held_by_you};
 use super::{Group, Row, Scene, Tone, at_work};
 use crate::agent_review::{self, Standing};
 use crate::request_summary::{irreversible, permission_question};
 use crate::team::team_sentence;
-use crate::viewmodel::{self, QuickReview, quick_review, quick_review_of};
+use crate::viewmodel::{self, QuickReview, quick_review_of};
 
 /// The agent spoke this long after the last result: what it says is fresher.
 const RESULT_KEEPS_MINUTES: i64 = 10;
@@ -131,7 +131,7 @@ fn words(row: &Row, scene: &Scene<'_>) -> Say {
                 mood: Mood::Yours,
                 ..Say::plain(SayKind::Decision, text)
             },
-            None => decision_say(decision),
+            None => decision_say(&row.task, decision),
         };
     }
     let finished = row.is_over() && row.group != Group::Closed;
@@ -204,7 +204,7 @@ pub(crate) fn full_stop(text: &str) -> String {
 
 // ---------------------------------------------------------------- what the human decides
 
-fn decision_say(decision: &Decision) -> Say {
+fn decision_say(task: &BoardTask, decision: &Decision) -> Say {
     let (text, short) = match &decision.body {
         DecisionBody::Permission {
             command,
@@ -259,8 +259,9 @@ fn decision_say(decision: &Decision) -> Say {
                     (join_summary(&short, summary), short)
                 }
                 (None, _) => {
-                    let short = quick_review(None).notice().map_or(ask.clone(), join);
-                    (join_summary(&short, summary), short)
+                    let (done, expects) = (work_done(task), tr("ui.glance.review.expects"));
+                    let text = format!("{} {expects}", join_summary(&done, summary));
+                    (text, format!("{done} {expects}"))
                 }
             }
         }
@@ -277,6 +278,21 @@ fn decision_say(decision: &Decision) -> Say {
         },
         short: flow(short),
         ..Say::plain(SayKind::Decision, flow(text))
+    }
+}
+
+/// "The work is finished: 12 files changed.", and the check that fails, if one does: what the human
+/// needs before they read it.
+fn work_done(task: &BoardTask) -> String {
+    let glance = &task.glance;
+    let done = match glance.files.filter(|files| files.count > 0) {
+        Some(files) => trn("ui.glance.review.done_files", files.count),
+        None => tr("ui.glance.review.done"),
+    };
+    let tests = glance.tests.as_ref();
+    match tests.filter(|tests| !tests.passed && tests.changes_since == 0) {
+        Some(tests) => format!("{done} {}", full_stop(&tests_text(tests))),
+        None => done,
     }
 }
 

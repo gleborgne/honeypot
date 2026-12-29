@@ -60,9 +60,7 @@ impl NoteWindow {
         }
         if name != "quick-note-empty" {
             let text = if new { task } else { point };
-            self.field.input.update(cx, |input, cx| {
-                input.set_value(text, window, cx);
-            });
+            self.field.put(text.to_owned(), window, cx);
         }
         self.keep = if name == "quick-note-mine" {
             For::Me

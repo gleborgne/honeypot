@@ -11,6 +11,13 @@ fn button(shown: &Shown) -> [Option<AskButton>; 2] {
     both(|| ask_button(&shown.task, Some(&shown.offer), shown.gate()))
 }
 
+fn opus() -> RoleModel {
+    RoleModel {
+        model: Some("opus".into()),
+        ..sonnet()
+    }
+}
+
 fn sonnet() -> RoleModel {
     RoleModel {
         harness: HarnessKind::Claude,
@@ -41,22 +48,32 @@ fn a_review_is_offered_once_for_each_work() {
     assert_eq!(en.label, "Start the review again");
     let again = fr.again.unwrap();
     assert_eq!(again.scope, ReviewScope::All);
-    assert!(again.model.is_some());
+    assert!(!again.readers.is_empty());
 }
 
-/// "Again" is on the agent that failed; one that is gone cannot, and the window opens.
+/// "Again" is on the agent that failed, also on a model the human named; when its account is gone,
+/// the window opens.
 #[test]
 fn a_review_starts_again_on_the_agent_that_failed() {
     let mut shown = Shown::new("agent-review-failed");
-    let on = |shown: &mut Shown, name: &str| {
+    let on = |shown: &mut Shown, agent: RoleModel| {
         let review = shown.task.agent_review.as_mut().unwrap();
-        review.agent.model = Some(name.into());
+        review.readers[0].agent = agent;
         let [_, en] = button(shown).map(Option::unwrap);
         assert_eq!(en.label, "Start the review again");
         en.again
     };
-    assert_eq!(on(&mut shown, "sonnet").unwrap().model, Some(sonnet()));
-    assert_eq!(on(&mut shown, "gone"), None);
+    assert_eq!(on(&mut shown, sonnet()).unwrap().readers, [sonnet()]);
+    let named = RoleModel {
+        model: Some("named-by-hand".into()),
+        ..sonnet()
+    };
+    assert!(on(&mut shown, named.clone()).is_some());
+    let gone = RoleModel {
+        harness: HarnessKind::Opencode,
+        ..named
+    };
+    assert_eq!(on(&mut shown, gone), None);
 }
 
 /// Nobody can review: the button stays, and says why.
@@ -86,7 +103,7 @@ fn the_window_says_what_is_read_and_what_it_costs() {
          Dev. Il ne change aucun fichier."
     );
     assert!(en.lead.contains("Dev"), "{}", en.lead);
-    assert_eq!(fr.model, "Claude, Opus");
+    assert_eq!(fr.readers, [opus()]);
     let scopes: Vec<_> = fr
         .scopes
         .iter()
@@ -107,10 +124,10 @@ fn the_window_says_what_is_read_and_what_it_costs() {
     assert!(en.cost.contains("40,000 to 90,000 tokens"), "{}", en.cost);
 
     // Another model was never tried.
-    form.model = Some(sonnet());
+    form.readers = vec![sonnet()];
     form.scope = ReviewScope::LastBatch;
     let [fr, en] = window(&form);
-    assert_eq!(fr.model, "Claude, Sonnet");
+    assert_eq!(fr.readers, [sonnet()]);
     assert_eq!(
         (fr.cost.as_str(), en.cost.as_str()),
         ("Coût : inconnu", "Cost: unknown")
@@ -156,7 +173,7 @@ fn a_model_that_cannot_work_is_said() {
     assert!(en.fallback.unwrap().contains("Codex"));
     assert_eq!(fr.cost, "Coût : inconnu");
     let by_hand = AskForm {
-        model: Some(sonnet()),
+        readers: vec![sonnet()],
         ..AskForm::default()
     };
     assert_eq!(ask(&shown.task, &shown.offer, &by_hand).fallback, None);
@@ -191,4 +208,56 @@ fn the_box_of_the_launch_says_who_and_how_much() -> ClientResult<()> {
     assert_eq!(launch_answer(Some(&option), Some(true)), None);
     assert_eq!(at_launch(None, Some(true)), None);
     Ok(())
+}
+
+#[test]
+fn several_agents_are_chosen_up_to_a_limit() {
+    let shown = Shown::new("agent-review-ask");
+    let window = |form: &AskForm| ask(&shown.task, &shown.offer, form);
+    let mut form = AskForm::default();
+    let alone = window(&form);
+    // The one that is offered next brings another program.
+    let next = alone.next.unwrap();
+    assert_ne!(next.harness, HarnessKind::Claude);
+    form.readers = vec![opus(), next];
+    let [fr, en] = both(|| window(&form));
+    assert_eq!(fr.readers.len(), 2);
+    assert!(fr.lead.contains("chacun"), "{}", fr.lead);
+    assert_ne!(fr.lead, en.lead);
+    assert!(fr.cost.contains("2 agents") || fr.cost == "Coût : inconnu");
+    form.readers = vec![sonnet(); honeypot_core::agent_review::MAX_READERS];
+    assert_eq!(window(&form).next, None);
+}
+
+/// Two reviewers: who says what is named, and the ones still at work too.
+#[test]
+fn each_of_several_reviewers_is_named() {
+    let mut shown = Shown::new("agent-review-done");
+    let review = shown.task.agent_review.as_mut().unwrap();
+    let mut other = review.readers[0].clone();
+    other.execution = "other".into();
+    other.agent = sonnet();
+    other.state = AgentReviewState::Done;
+    other.summary = Some("Nothing breaks.".into());
+    review.readers.push(other);
+    review.remarks[0].by = Some("other".into());
+    let task = shown.task.clone();
+    let review = task.agent_review.as_deref().unwrap();
+    let said = opinion(&task, review, None, &Ticks::of(review, None));
+    assert!(
+        said.by.contains("Claude Opus + Claude Sonnet"),
+        "{}",
+        said.by
+    );
+    let summary = said.summary.unwrap();
+    assert!(summary.contains("Claude Sonnet"), "{summary}");
+    assert!(summary.contains("Nothing breaks."), "{summary}");
+    assert_eq!(said.remarks[0].by.as_deref(), Some("Claude Sonnet"));
+
+    let review = shown.task.agent_review.as_mut().unwrap();
+    review.state = AgentReviewState::Running;
+    review.readers[0].state = AgentReviewState::Running;
+    let review = shown.task.agent_review.as_deref().unwrap();
+    let now = running(review, None, review.started_at);
+    assert_eq!(now.readers.len(), 2);
 }

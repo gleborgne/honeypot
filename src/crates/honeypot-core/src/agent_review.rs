@@ -14,6 +14,12 @@ use crate::{ExecutionId, HarnessKind, KanbanColumn, ProjectId, RequestId, TokenU
 /// The most remarks one review gives.
 pub const MAX_REMARKS: usize = 30;
 
+/// The most agents that read the same work together.
+pub const MAX_READERS: usize = 5;
+
+/// The most characters the human adds to what a reviewer is told.
+pub const MAX_INSTRUCTIONS: usize = 8_000;
+
 /// The fewest reviews of known size a cost is worked out from.
 pub const MIN_COST_SAMPLES: usize = 3;
 
@@ -63,6 +69,9 @@ pub struct Remark {
     /// The point of the human it is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub point: Option<u64>,
+    /// The run of the reviewer that made it, when several read the work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<ExecutionId>,
 }
 
 impl Remark {
@@ -202,10 +211,30 @@ pub struct ReviewedCriterion {
     pub note: Option<String>,
 }
 
-/// The last review of a task by an agent.
+/// One of the agents that read the work of a review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewReader {
+    pub execution: ExecutionId,
+    pub agent: RoleModel,
+    pub state: AgentReviewState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opinion: Option<ReviewOpinion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+}
+
+impl ReviewReader {
+    pub fn is_running(&self) -> bool {
+        self.state == AgentReviewState::Running
+    }
+}
+
+/// The last review of a task, by one agent or by several that read the same work together: their
+/// remarks make one list, and it ends with the last of them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentReview {
-    /// The run of the reviewer. It is not one of the runs of the task.
+    /// The run of the reviewer, the first one when there are several: it names the review. It is
+    /// not one of the runs of the task.
     pub execution: ExecutionId,
     pub project: ProjectId,
     /// The run whose work it reads.
@@ -237,11 +266,40 @@ pub struct AgentReview {
     pub remarks: Vec<Remark>,
     #[serde(default)]
     pub handled: Vec<HandledRemark>,
+    /// Every agent that reads, the first one included. Empty from an older service.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub readers: Vec<ReviewReader>,
+    /// What the human asked the reviewers to look at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
 }
 
 impl AgentReview {
     pub fn is_running(&self) -> bool {
         self.state == AgentReviewState::Running
+    }
+
+    /// Several agents read the work.
+    pub fn is_shared(&self) -> bool {
+        self.readers.len() > 1
+    }
+
+    pub fn reader(&self, run: &ExecutionId) -> Option<&ReviewReader> {
+        self.readers.iter().find(|r| r.execution == *run)
+    }
+
+    /// The models that read, in the order the human chose them.
+    pub fn agents(&self) -> Vec<&RoleModel> {
+        match self.readers.is_empty() {
+            true => vec![&self.agent],
+            false => self.readers.iter().map(|r| &r.agent).collect(),
+        }
+    }
+
+    /// The runs that still read.
+    pub fn running(&self) -> Vec<ExecutionId> {
+        let running = self.readers.iter().filter(|r| r.is_running());
+        running.map(|r| r.execution.clone()).collect()
     }
 
     pub fn remark(&self, id: u32) -> Option<&Remark> {
@@ -341,6 +399,7 @@ mod tests {
             }),
             criterion: None,
             point: None,
+            by: None,
         };
         let (text, place) = remark.as_point();
         assert_eq!(text, "Accents\n\nNot found.\n\n`src/search.ts`");
@@ -362,6 +421,7 @@ mod tests {
             place: None,
             criterion: None,
             point: Some(4),
+            by: None,
         };
         assert!(remark.is_unplaced());
         assert_eq!(remark.words(), "Accents");

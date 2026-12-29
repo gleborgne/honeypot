@@ -223,6 +223,7 @@ impl Task {
         self.add(
             second,
             TaskEvent::ExecutionCreated {
+                chat: None,
                 execution: run.into(),
                 project: "p".into(),
                 orchestration: "o".into(),

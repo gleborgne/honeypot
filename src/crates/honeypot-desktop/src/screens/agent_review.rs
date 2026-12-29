@@ -4,6 +4,7 @@
 //! `honeypot_view::agent_review`.
 
 mod ask;
+mod ask_readers;
 mod at_launch;
 mod cards;
 mod demo;
@@ -11,6 +12,7 @@ mod opinion;
 
 use std::collections::HashMap;
 
+use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
 use honeypot_core::{ExecutionId, RequestId, TaskId};
 
@@ -41,6 +43,8 @@ enum Act {
 #[derive(Default)]
 struct Kept {
     form: AskForm,
+    /// What the reviewers should look at, being written.
+    instructions: Option<Entity<TextareaState>>,
     ticks: Option<Ticks>,
     /// Why the ticked remarks of a review are set aside, being written.
     reason: Option<Reason>,
@@ -60,7 +64,7 @@ pub struct AgentReviews {
     kept: HashMap<TaskId, Kept>,
     /// The keyboard, in the window that asks for a review.
     focus: FocusHandle,
-    /// In the list of its models.
+    /// In the open list of one of its agents.
     models: MenuFocus,
     /// On the button that sets remarks aside, once the reason is closed.
     dismiss: FocusHandle,

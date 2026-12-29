@@ -189,6 +189,7 @@ fn fake_flow() -> LaunchOptions {
         end: None,
         code: Vec::new(),
         agent_review: None,
+        chat: None,
     }
 }
 

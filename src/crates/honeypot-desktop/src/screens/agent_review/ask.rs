@@ -2,22 +2,24 @@
 //! what, start it again, stop it, and come back to it from the conversation.
 
 use gpui_kit::base::FocusTrapElement;
+use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::*;
-use honeypot_core::{RoleModel, TaskId};
+use honeypot_core::TaskId;
 
+use super::ask_readers::readers;
 use super::{Act, call, gate, offer, show_talk, shows_talk, state_of};
 use crate::app::Shell;
 use crate::screens::cut_notice;
-use crate::screens::pickers::{self, Menu};
+use crate::screens::pickers::Menu;
 use honeypot_client::ReviewOffer;
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::agent_review::{self as model, Ask, AskForm, ScopeChoice, Standing};
+use honeypot_view::agent_review::{self as model, AskForm, ScopeChoice, Standing};
 
 /// The width of the window.
-const WIDTH: f32 = 400.;
+const WIDTH: f32 = 600.;
 /// As high as the squares beside it.
 const HIGH: f32 = 36.;
 
@@ -112,11 +114,31 @@ pub fn head_buttons(
 /// Opens or closes the window, with the keyboard in it.
 pub(super) fn open_window(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let open = matches!(shell.open_menu, Some(Menu::AskReview { .. }));
-    shell.open_menu = (!open).then_some(Menu::AskReview { models: false });
+    shell.open_menu = (!open).then_some(Menu::AskReview { list: None });
     if !open {
+        write_instructions(shell, window, cx);
         shell.agent_review.focus.focus(window, cx);
     }
     cx.notify();
+}
+
+/// The field of the instructions, made once for each task.
+fn write_instructions(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(task) = super::on_screen(shell) else {
+        return;
+    };
+    let kept = shell.agent_review.of_mut(&task);
+    if kept.instructions.is_some() {
+        return;
+    }
+    let text = kept.form.instructions.clone();
+    kept.instructions = Some(cx.new(|cx| {
+        let mut input = TextareaState::new(window, cx)
+            .auto_grow(3, 8)
+            .placeholder(tr("ui.agent_review.window.instructions_hint"));
+        input.set_value(text, window, cx);
+        input
+    }));
 }
 
 /// Under its button, inside the window of the app.
@@ -178,7 +200,7 @@ fn start(
         Act::Start,
         window,
         cx,
-        move |client, task| client.start_agent_review(task, form.model.as_ref(), form.scope),
+        move |client, task| client.start_agent_review(task, &form.start()),
         |shell, task, _, _, _| {
             if matches!(shell.open_menu, Some(Menu::AskReview { .. })) {
                 shell.open_menu = None;
@@ -186,6 +208,9 @@ fn start(
             // What was chosen for the last one says nothing of this one.
             let kept = shell.agent_review.of_mut(task);
             (kept.ticks, kept.reason, kept.talk) = (None, None, false);
+            // Said once: the next review looks at something else.
+            kept.instructions = None;
+            kept.form.instructions.clear();
         },
     );
 }
@@ -265,7 +290,12 @@ fn window(
     } else {
         let (id, form) = (task.id.clone(), ask.form.clone());
         go.on_click(cx.listener(move |shell, _, window, cx| {
-            start(shell, &id, form.clone(), window, cx);
+            let mut form = form.clone();
+            let field = shell.agent_review.of(&id);
+            if let Some(field) = field.and_then(|kept| kept.instructions.as_ref()) {
+                form.instructions = field.read(cx).value().to_string();
+            }
+            start(shell, &id, form, window, cx);
         }))
     };
     let cancel = card_button(button(
@@ -277,6 +307,16 @@ fn window(
         shell.open_menu = None;
         cx.notify();
     }));
+    let instructions = kept
+        .and_then(|kept| kept.instructions.as_ref())
+        .map(|field| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(section_label(ask.instructions_label.clone()))
+                .child(Textarea::new(field))
+        });
     div()
         .id("ask-review-window")
         .role(Role::Dialog)
@@ -295,81 +335,14 @@ fn window(
         .shadow(theme::shadow_floating())
         .child(head)
         .child(lead)
-        .child(agent(shell, &task.id, &ask, cx))
+        .child(readers(shell, &task.id, &ask, cx))
+        .children(instructions)
         .child(scopes)
         .child(cost)
         .children(refused)
         .child(div().flex().gap_2().child(go).child(cancel))
         .focus_trap("ask-review-window", &shell.agent_review.focus)
         .into_any_element()
-}
-
-/// The model, and the list of the ones that can review.
-fn agent(shell: &Shell, task: &TaskId, ask: &Ask, cx: &mut Context<Shell>) -> Div {
-    let open = shell.open_menu == Some(Menu::AskReview { models: true });
-    let picker = pickers::select(
-        "ask-review-model",
-        ask.model_label.clone().into(),
-        ask.model.clone(),
-        open,
-    )
-    .h(px(32.))
-    .track_focus(&shell.agent_review.models.button)
-    .on_click(cx.listener(move |shell, _, window, cx| {
-        shell.open_menu = Some(Menu::AskReview { models: !open });
-        if !open {
-            let first = shell.agent_review.models.first.clone();
-            window.focus(&first, cx);
-        }
-        cx.notify();
-    }));
-    let keys = shell.agent_review.models.clone();
-    let start = ask.models.iter().position(|one| one.chosen);
-    let start = start.unwrap_or_default();
-    let list = open.then(|| {
-        let rows = ask.models.iter().enumerate().map(|(n, one)| {
-            let (task, picked) = (task.clone(), one.model.clone());
-            let row = pickers::menu_row(
-                format!("ask-review-model-{n}"),
-                one.name.clone(),
-                one.note.clone().unwrap_or_default(),
-                one.chosen,
-            );
-            keys.row(n, start, row)
-                .on_click(cx.listener(move |shell, _, window, cx| {
-                    pick_model(shell, &task, picked.clone(), window, cx);
-                }))
-        });
-        let menu = pickers::menu_box("ask-review-models").children(rows);
-        pickers::below(keys.list(menu, cx), true).top(px(38.))
-    });
-    div()
-        .flex()
-        .items_center()
-        .gap_3()
-        .child(div().flex_1().child(ask.model_label.clone()))
-        .child(
-            div()
-                .relative()
-                .min_w_0()
-                .max_w(px(260.))
-                .child(picker)
-                .children(list),
-        )
-}
-
-fn pick_model(
-    shell: &mut Shell,
-    task: &TaskId,
-    model: RoleModel,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) {
-    shell.agent_review.of_mut(task).form.model = Some(model);
-    shell.open_menu = Some(Menu::AskReview { models: false });
-    let button = shell.agent_review.models.button.clone();
-    window.focus(&button, cx);
-    cx.notify();
 }
 
 fn scope(task: &TaskId, one: &ScopeChoice, cx: &mut Context<Shell>) -> Stateful<Div> {

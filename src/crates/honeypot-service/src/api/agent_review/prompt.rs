@@ -28,7 +28,13 @@ is about a point of the user, its number in `point`.
 Write in the language of the request.";
 
 /// What goes after the title of the task.
-pub fn description(record: &TaskRecord, scope: ReviewScope, patch: &str) -> String {
+/// `asked`: what the human wants the reviewer to look at.
+pub fn description(
+    record: &TaskRecord,
+    scope: ReviewScope,
+    asked: Option<&str>,
+    patch: &str,
+) -> String {
     let mut text = record.description.trim().to_owned();
     let points: Vec<&TaskPoint> = record.points.iter().filter(|p| is_known(p)).collect();
     if !points.is_empty() {
@@ -39,6 +45,14 @@ pub fn description(record: &TaskRecord, scope: ReviewScope, patch: &str) -> Stri
     }
     text.push_str("\n\n# What you do\n\n");
     text.push_str(JOB);
+    if let Some(asked) = asked {
+        text.push_str(
+            "\n\n# What the user asks of this review\n\n\
+             It goes first when you choose what to look at. You still change nothing, and you \
+             still end with `submit_verdict`.\n\n",
+        );
+        text.push_str(asked);
+    }
     text.push_str("\n\n# The changes\n\n");
     text.push_str(match scope {
         ReviewScope::All => "All the changes of the task.\n",

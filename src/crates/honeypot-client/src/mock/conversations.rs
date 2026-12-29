@@ -52,6 +52,9 @@ impl MockClient {
     pub(super) fn demo_sessions(&self, execution: &ExecutionId) -> ClientResult<Vec<AgentSession>> {
         let task = task_of_exec(execution);
         let s = self.lock();
+        if let Some(sessions) = s.sessions_beside(execution) {
+            return Ok(sessions);
+        }
         let team = s.team_run(execution);
         if task.as_str() == board::BIG_TASK || team.is_some() {
             let mut sessions = match team {

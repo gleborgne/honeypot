@@ -137,6 +137,7 @@ fn read_one(written: serde_json::Value, criteria: usize) -> Result<Remark, Strin
         place,
         criterion: written.criterion,
         point: written.point,
+        by: None,
     })
 }
 

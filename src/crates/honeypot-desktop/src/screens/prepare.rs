@@ -222,6 +222,9 @@ fn text_box(shell: &Shell, task: &BoardTask, window: &mut Window, cx: &mut Conte
         toggle: true,
         framed: true,
         rows: 10,
+        tallest: None,
+        enlarges: true,
+        busy: false,
     };
     div()
         .flex()

@@ -208,6 +208,7 @@ fn adopt(
     core.append_task(
         task,
         TaskEvent::ExecutionCreated {
+            chat: None,
             execution: run.clone(),
             project: project.clone(),
             orchestration: orchestration.to_owned(),

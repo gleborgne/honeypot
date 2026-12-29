@@ -1,6 +1,7 @@
 //! Decisions, alerts and proposals of the inbox, verdicts and answers.
 
 use super::*;
+use crate::gate_words::review_words;
 use honeypot_core::{RequestId, StepId, TaskId};
 use honeypot_i18n::trf;
 use jiff::Timestamp;
@@ -66,7 +67,10 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
             input: p.input.clone().unwrap_or(Value::Null),
         },
         "review" => DecisionBody::DiffReview {
-            summary: prompt,
+            summary: with_missing(
+                review_words(p.prompt.as_deref().unwrap_or_default()).to_owned(),
+                &p.missing,
+            ),
             files: 0,
             last_step: p.last_step,
             unchanged: item.unchanged,

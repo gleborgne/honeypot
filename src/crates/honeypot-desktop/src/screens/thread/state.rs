@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use gpui_kit::*;
-use honeypot_core::TaskId;
+use honeypot_core::{AgentRef, TaskId};
 
 use super::agent_waiting::Editing;
 use super::document_links::Opening;
@@ -15,6 +15,7 @@ use super::file_page::Source;
 use super::files_drawer::Explorer;
 use super::git_actions::GitWork;
 use super::home_state::{self, HomeData};
+use super::new_agent::{self, NewAgent};
 use super::page_parts::agent_state;
 use super::reading::Reading;
 use super::team_state::TeamData;
@@ -60,6 +61,8 @@ pub struct Page {
     /// Agent tab: the waiting message being changed.
     pub(super) editing: Option<Editing>,
     pub(super) scroll: ScrollHandle,
+    /// The tab of an agent not started yet: who, and on what.
+    pub(super) new_agent: NewAgent,
     /// Home tab: the column of the request when it has its own, and the one at the right.
     pub(super) request_scroll: ScrollHandle,
     pub(super) side_scroll: ScrollHandle,
@@ -330,6 +333,21 @@ impl ThreadState {
         }
     }
 
+    /// The agent of the "new agent" tab of a task runs: its conversation takes the place of the
+    /// tab. `None`: it waits for its turn, the list of agents shows it when it comes.
+    pub(super) fn started(&mut self, task: &TaskId, agent: Option<AgentRef>) {
+        let change = |tabs: &mut Tabs| match agent {
+            Some(agent) => tabs.replace(&Tab::NewAgent, Tab::Agent(agent)),
+            None => tabs.close(&Tab::NewAgent),
+        };
+        if self.task.as_ref() == Some(task) {
+            self.change_tabs(change);
+        } else if let Some(work) = self.kept.get_mut(task) {
+            change(&mut work.tabs);
+            work.pages.remove(&Tab::NewAgent);
+        }
+    }
+
     pub(super) fn page_of(&mut self, task: &TaskId, tab: &Tab) -> Option<&mut Page> {
         self.work_of(task)?.pages.get_mut(tab)
     }
@@ -347,6 +365,7 @@ impl ThreadState {
 fn write_hint(tab: &Tab) -> &'static str {
     match tab {
         Tab::Agent(_) => "ui.thread.write_agent",
+        Tab::NewAgent => "ui.thread.new_agent.write",
         _ => "ui.thread.write",
     }
 }
@@ -376,6 +395,7 @@ pub fn suggestion(shell: &Shell, task: &TaskId, tab: &Tab) -> Option<String> {
     let st = &shell.thread;
     let agent = match tab {
         Tab::Agent(agent) => agent,
+        Tab::NewAgent => return None,
         _ => st.thread.recipient.as_ref()?,
     };
     let open = st.task.as_ref() == Some(task);
@@ -413,6 +433,7 @@ pub fn send(
     cx: &mut Context<Shell>,
 ) {
     let agent = match tab {
+        Tab::NewAgent => return new_agent::start(shell, task, window, cx),
         Tab::Agent(agent) => Some(agent.clone()),
         _ if shell.thread.thread.can_write() => None,
         _ => return,

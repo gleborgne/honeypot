@@ -4,14 +4,14 @@ use std::collections::BTreeMap;
 
 use axum::http::StatusCode;
 use honeypot_client::api::NO_PROJECT;
-use honeypot_client::board::NewTask;
+use honeypot_client::board::{BoardTask, NewTask};
 use honeypot_client::description::{extension_for, image_link, next_capture_name};
 use honeypot_client::{
     ClientError, ClientResult, ImageAttachment, LaunchOptions, LaunchQuestion, Links, WorkMode,
 };
 use honeypot_config::SINGLE_AGENT_PREFIX;
 use honeypot_core::answered::LaunchEffects;
-use honeypot_core::{ProjectId, TaskId};
+use honeypot_core::{ExecutionId, ProjectId, TaskId};
 use honeypot_i18n::{trf, trn};
 use honeypot_view::launch_checks::{Gate, gate};
 use honeypot_view::task_title::title_of;
@@ -124,7 +124,11 @@ pub(crate) fn create(pc: &Pc<'_>, body: NewTaskBody) -> Answer<Created> {
         Err(refusal) => Some(("mobile_gateway.new_task.images_lost", refusal)),
         Ok(()) => match (&start, &project) {
             (Some(runner), Some(project)) => {
-                launch(pc, &task, project, runner, &[], body.agent_review)
+                let options = LaunchOptions {
+                    agent_review: body.agent_review,
+                    ..LaunchOptions::default()
+                };
+                launch(pc, &task, project, runner, options)
                     .err()
                     .map(|refusal| ("mobile_gateway.new_task.not_started", refusal))
             }
@@ -187,15 +191,43 @@ pub(crate) fn start(pc: &Pc<'_>, id: &TaskId, body: &StartBody) -> Answer<()> {
     if !can_start(&task, status) {
         return Err(Refusal::conflict("state_changed"));
     }
-    let project = task.project().ok_or_else(Refusal::bad_request)?;
-    // The task and its runners are read apart: the runners of another project may have been on
-    // screen under the name of the old one.
-    if body.project.as_deref() != Some(project.as_str()) {
-        return Err(Refusal::conflict("recipe_changed"));
+    let shown = Shown {
+        runner,
+        project: body.project.as_deref(),
+        revision: body.revision.as_deref(),
+        confirmed: body.confirmed,
+    };
+    let (project, runner) = shown.still(pc, &task)?;
+    let options = LaunchOptions {
+        points: body.points.clone(),
+        agent_review: body.agent_review,
+        ..LaunchOptions::default()
+    };
+    launch(pc, id, &project, &runner, options)?;
+    Ok(())
+}
+
+/// What the human saw when they chose who works on a task.
+pub(super) struct Shown<'a> {
+    pub runner: &'a str,
+    pub project: Option<&'a str>,
+    pub revision: Option<&'a str>,
+    pub confirmed: bool,
+}
+
+impl Shown<'_> {
+    /// The project and the runner, when they are still those.
+    pub fn still(&self, pc: &Pc<'_>, task: &BoardTask) -> Answer<(ProjectId, RunnerChoice)> {
+        let project = task.project().ok_or_else(Refusal::bad_request)?;
+        // The task and its runners are read apart: the runners of another project may have been on
+        // screen under the name of the old one.
+        if self.project != Some(project.as_str()) {
+            return Err(Refusal::conflict("recipe_changed"));
+        }
+        let offered = runners(pc.task_launch_effects(&task.id)?);
+        let runner = allowed_runner(offered, self.runner, self.revision, self.confirmed)?;
+        Ok((project.clone(), runner))
     }
-    let offered = runners(pc.task_launch_effects(id)?);
-    let runner = allowed_runner(offered, runner, body.revision.as_deref(), body.confirmed)?;
-    launch(pc, id, project, &runner, &body.points, body.agent_review)
 }
 
 /// Only what the form offers, as it was shown, and only with the yes of the human when it sends
@@ -219,14 +251,13 @@ fn allowed_runner(
 
 /// The service compares the revision again with what it really starts: the recipe may change
 /// until then.
-fn launch(
+pub(super) fn launch(
     pc: &Pc<'_>,
     task: &TaskId,
     project: &ProjectId,
     runner: &RunnerChoice,
-    points: &[u64],
-    agent_review: Option<bool>,
-) -> Answer<()> {
+    options: LaunchOptions,
+) -> Answer<ExecutionId> {
     let projects = match pc.board_task(task) {
         Ok(task) if !task.projects.is_empty() => task.projects,
         _ => vec![project.clone()],
@@ -247,10 +278,7 @@ fn launch(
     }
     let options = LaunchOptions {
         orchestration: runner.id.clone(),
-        points: points.to_vec(),
-        agent_review,
-        ..LaunchOptions::default()
+        ..options
     };
-    pc.start_shown(task, options, &runner.revision)?;
-    Ok(())
+    Ok(pc.start_shown(task, options, &runner.revision)?)
 }

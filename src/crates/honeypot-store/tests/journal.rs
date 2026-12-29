@@ -281,6 +281,7 @@ fn the_board_is_read_from_the_task_folders() {
         .unwrap();
         if task == "t1" {
             log.append(TaskEvent::ExecutionCreated {
+                chat: None,
                 execution: "e1".into(),
                 project: "p".into(),
                 orchestration: "default".into(),

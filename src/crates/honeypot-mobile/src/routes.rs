@@ -21,15 +21,16 @@ use crate::door::Door;
 use crate::dto::{
     AccountRow, AgentPageView, AnswerBody, BoardView, BranchesView, ChatRow, ChatView, CompareView,
     ControlBody, DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView,
-    MadeView, MessageBody, NewChatBody, NewTaskBody, NewTaskChoices, QuestionAnswerBody, ReactBody,
-    RequestView, RunnerChoice, SeenView, StartBody, StoryView, TaskView, ThreadView, UndoSeenBody,
+    MadeView, MessageBody, NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices,
+    QuestionAnswerBody, ReactBody, RequestView, RunnerChoice, SeenView, StartBody, StoryView,
+    TaskView, ThreadView, UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
 use crate::refusal::{Answer, Refusal};
 use crate::views::{
-    accounts, agents, board, chat, deletion, document, new_task, request, story, task, thread,
-    visit,
+    accounts, agents, board, chat, deletion, document, new_agent, new_task, request, story, task,
+    thread, visit,
 };
 use crate::{entry, images, live, page, theme_css};
 
@@ -109,6 +110,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/tasks/{id}/deletion", get(read_deletion))
         .route("/api/tasks/{id}/delete", post(delete_task))
         .route("/api/tasks/{id}/start", post(start_task))
+        .route("/api/tasks/{id}/agents", post(add_agent))
         .route("/api/tasks/{id}/opened", post(task_opened))
         .route("/api/visit/present", post(present))
         .route("/api/visit/seen", post(all_seen))
@@ -459,6 +461,21 @@ async fn start_task(
         })
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn add_agent(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Keyed { body, print }: Keyed<NewAgentBody>,
+) -> Answer<Json<Value>> {
+    let what = format!("agent of {id}");
+    let (id, key) = (id.as_str().into(), body.key.clone());
+    caller
+        .act_once(&what, &print, &key, move |pc| {
+            new_agent::open(pc, &id, body)
+        })
+        .await
+        .map(Json)
 }
 
 async fn create_task(

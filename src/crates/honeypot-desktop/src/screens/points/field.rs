@@ -1,5 +1,6 @@
-//! The text of a point being written, with its pictures: beside the words, not as links in them.
-//! The pictures go to the service when the text does.
+//! The text of a point being written, with its pictures. In a dialog it is a page of Markdown, its
+//! pictures in their place ([`page`](super::page)); in a row, plain words with the pictures
+//! beside them. The pictures go to the service when the text does.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,6 +9,7 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
+use super::page::Drawn;
 use crate::app::Shell;
 use crate::dictation;
 use crate::screens::description::{self, Incoming, Receive};
@@ -15,6 +17,7 @@ use honeypot_client::description as links;
 use honeypot_client::{ClientResult, ServiceClient};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::markdown_box::MarkdownBox;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::points::{self as model, Done, Noting, PictureWords, PointDraft, pictures};
 
@@ -28,8 +31,19 @@ pub struct Hold {
     pub find: fn(&mut Shell) -> Option<&mut Field>,
 }
 
+/// Where the words are written.
+#[derive(Clone)]
+pub(super) enum Words {
+    /// Enter sends them.
+    Plain(Entity<TextareaState>),
+    /// Ctrl+Enter sends them.
+    Page(MarkdownBox),
+}
+
 pub struct Field {
-    pub input: Entity<TextareaState>,
+    pub(super) input: Words,
+    /// The pictures of a page, by name: drawn before the service serves them.
+    pub(super) drawn: Drawn,
     /// Pictures the text had before.
     kept: Vec<String>,
     /// Pictures added here.
@@ -122,8 +136,21 @@ impl Field {
         )
         .detach();
         Self {
-            input,
+            input: Words::Plain(input),
+            drawn: Drawn::default(),
             kept,
+            files: Vec::new(),
+            error: None,
+            sending: false,
+        }
+    }
+
+    /// A page of Markdown, its pictures in the text.
+    pub(super) fn of_page(page: MarkdownBox) -> Self {
+        Self {
+            input: Words::Page(page),
+            drawn: Drawn::default(),
+            kept: Vec::new(),
             files: Vec::new(),
             error: None,
             sending: false,
@@ -148,14 +175,62 @@ impl Field {
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
-        self.input.update(cx, |input, cx| input.focus(window, cx));
+        match &self.input {
+            Words::Plain(input) => input.update(cx, |input, cx| input.focus(window, cx)),
+            Words::Page(page) => page.focus(window, cx),
+        }
+    }
+
+    /// The words as they are on screen.
+    pub fn typed(&self, cx: &App) -> String {
+        match &self.input {
+            Words::Plain(input) => input.read(cx).value().to_string(),
+            Words::Page(page) => page.value(cx),
+        }
+    }
+
+    pub fn put(&self, text: String, window: &mut Window, cx: &mut App) {
+        match &self.input {
+            Words::Plain(input) => {
+                input.update(cx, |input, cx| input.set_value(text, window, cx));
+            }
+            Words::Page(page) => page.set_value(text, window, cx),
+        }
+    }
+
+    pub fn set_placeholder(&self, words: String, window: &mut Window, cx: &mut App) {
+        match &self.input {
+            Words::Plain(input) => {
+                input.update(cx, |input, cx| input.set_placeholder(words, window, cx));
+            }
+            Words::Page(page) => page.set_placeholder(words.into(), window, cx),
+        }
+    }
+
+    pub fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        match &self.input {
+            Words::Plain(input) => input.focus_handle(cx).is_focused(window),
+            Words::Page(page) => page.editor().focus_handle(cx).is_focused(window),
+        }
+    }
+
+    /// Tells this field from the one opened after it.
+    pub fn id(&self) -> EntityId {
+        match &self.input {
+            Words::Plain(input) => input.entity_id(),
+            Words::Page(page) => page.editor().entity_id(),
+        }
     }
 
     /// The text with the links of its pictures. For each draw and each key: the pictures are not
     /// copied, as [`Field::written`] does.
     pub fn text(&self, cx: &App) -> String {
+        let typed = self.typed(cx).trim().to_owned();
+        if matches!(self.input, Words::Page(_)) {
+            return typed;
+        }
         let mut draft = PointDraft {
-            text: self.input.read(cx).value().trim().to_owned(),
+            text: typed,
             ..PointDraft::default()
         };
         let added = self.files.iter().map(|added| &added.name);
@@ -167,10 +242,11 @@ impl Field {
 
     /// What to send, with a copy of the pictures.
     pub fn written(&self, cx: &App) -> Written {
-        Written {
-            text: self.text(cx),
-            files: self.added(),
-        }
+        let text = self.text(cx);
+        let mut files = self.added();
+        // In a page, a picture leaves with its link.
+        files.retain(|(name, _)| links::is_referenced(&text, name));
+        Written { text, files }
     }
 
     pub fn is_empty(&self, cx: &App) -> bool {
@@ -178,7 +254,7 @@ impl Field {
     }
 
     /// Pictures pasted, dropped or picked. The other files have nothing to do in a point.
-    pub fn receive(&mut self, files: Vec<Incoming>) {
+    pub fn receive(&mut self, files: Vec<Incoming>, window: &mut Window, cx: &mut App) {
         if self.sending {
             return;
         }
@@ -193,6 +269,10 @@ impl Field {
             // Free on the service too, whatever the other points already have.
             let stamp = jiff::Timestamp::now().as_nanosecond();
             let name = format!("hp-point-{stamp}-{name}");
+            if let Words::Page(page) = &self.input {
+                self.drawn.add(&name, &file, page, cx);
+                page.insert_line(&links::image_link(&name), window, cx);
+            }
             self.files.push(Added::new(name, file));
         }
     }
@@ -203,15 +283,34 @@ impl Field {
         files.map(|f| (f.name.clone(), f.file.clone())).collect()
     }
 
-    pub fn restore(&mut self, files: Vec<(String, Incoming)>) {
+    pub fn restore(&mut self, files: Vec<(String, Incoming)>, cx: &mut App) {
+        if let Words::Page(page) = &self.input {
+            for (name, file) in &files {
+                self.drawn.add(name, file, page, cx);
+            }
+        }
         let files = files.into_iter();
         self.files = files.map(|(name, file)| Added::new(name, file)).collect();
     }
 
     /// The text is on the service as `stored`, with the pictures `sent`: they are among those it
     /// has now. The human may have written more, or removed one, meanwhile.
-    pub fn stored(&mut self, stored: &str, sent: &[String]) {
+    pub fn stored(&mut self, stored: &str, sent: &Written, window: &mut Window, cx: &mut App) {
         self.error = None;
+        let (text, sent) = (&sent.text, sent.pictures());
+        if let Words::Page(page) = &self.input {
+            // The service may have given a picture another name: the links are in the same order.
+            let names = links::referenced_files(text);
+            let new = links::referenced_files(stored);
+            for (old, new) in names.iter().zip(&new).filter(|(old, _)| sent.contains(old)) {
+                self.files.retain(|added| added.name != *old);
+                if old != new {
+                    self.drawn.rename(old, new);
+                    page.rewrite(|text| links::rename_link(text, old, new), window, cx);
+                }
+            }
+            return;
+        }
         let known: Vec<String> = pictures(stored).into_iter().map(|p| p.file).collect();
         // The new ones are at the end, in the order they were added.
         let new = known.len().saturating_sub(sent.len());
@@ -230,7 +329,9 @@ impl Field {
         self.kept.retain(|kept| kept != file);
         self.files.retain(|added| added.name != file);
         // For whoever saves as the human writes.
-        self.input.update(cx, |_, cx| cx.emit(InputEvent::Change));
+        if let Words::Plain(input) = &self.input {
+            input.update(cx, |_, cx| cx.emit(InputEvent::Change));
+        }
     }
 
     pub fn paperclip(
@@ -266,16 +367,23 @@ impl Field {
             let start = tr("ui.dictation.start");
             return disabled(icon_button(id, AppIcon::Mic, start, IconBtnKind::Ghost));
         }
-        dictation::button(id, self.input.clone(), cx)
+        match &self.input {
+            Words::Plain(input) => dictation::button(id, input.clone(), cx),
+            Words::Page(page) => dictation::named_button(id, page.editor().clone(), cx),
+        }
     }
 
-    /// The words being written, with no frame around them.
-    pub fn editor(&self, label: &str) -> Textarea {
-        Textarea::new(&self.input)
+    /// The plain words being written, with no frame around them.
+    pub fn editor(&self, label: &str) -> Option<Textarea> {
+        let Words::Plain(input) = &self.input else {
+            return None;
+        };
+        let editor = Textarea::new(input)
             .appearance(false)
             .bordered(false)
             .disabled(self.sending)
-            .aria_label(SharedString::from(label.to_owned()))
+            .aria_label(SharedString::from(label.to_owned()));
+        Some(editor)
     }
 
     /// The frame around the editor, weaker while the words are on their way: the editor fades them.
@@ -383,7 +491,7 @@ impl Field {
         let paste = description::on_paste(receive, cx);
         let editor = self
             .editor(label)
-            .on_paste(move |item, window, app| paste(item, window, app));
+            .map(|editor| editor.on_paste(move |item, window, app| paste(item, window, app)));
         let error = self.refusal();
         div()
             .flex()
@@ -399,7 +507,7 @@ impl Field {
                             description::take_drop(shell, paths, receive, window, cx);
                         }),
                     )
-                    .child(editor),
+                    .children(editor),
             )
             .children(chips)
             .children(error)

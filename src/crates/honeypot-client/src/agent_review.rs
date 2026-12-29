@@ -75,6 +75,16 @@ pub struct ReviewAtLaunch {
     pub who: Reviewer,
 }
 
+/// What a review is asked with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReviewStart {
+    /// Those that read together. Empty: the model of the role.
+    pub readers: Vec<RoleModel>,
+    pub scope: ReviewScope,
+    /// What to look at, in the words of the human.
+    pub instructions: Option<String>,
+}
+
 /// What the human decides of remarks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -135,14 +145,8 @@ pub trait AgentReviewClient {
         let _ = (task, model);
         Ok(None)
     }
-    /// Without a model: the one of the role.
-    fn start_agent_review(
-        &self,
-        task: &TaskId,
-        model: Option<&RoleModel>,
-        scope: ReviewScope,
-    ) -> ClientResult<AgentReview> {
-        let _ = (model, scope);
+    fn start_agent_review(&self, task: &TaskId, start: &ReviewStart) -> ClientResult<AgentReview> {
+        let _ = start;
         Err(ClientError::NotFound(task.to_string()))
     }
     /// `review`: the run of the review that was on the screen. Another one took its place: refused
@@ -224,13 +228,14 @@ impl AgentReviewClient for HttpClient {
         Ok(cost.flatten())
     }
 
-    fn start_agent_review(
-        &self,
-        task: &TaskId,
-        model: Option<&RoleModel>,
-        scope: ReviewScope,
-    ) -> ClientResult<AgentReview> {
-        let body = json!({ "model": model, "scope": scope });
+    fn start_agent_review(&self, task: &TaskId, start: &ReviewStart) -> ClientResult<AgentReview> {
+        let body = json!({
+            // What a service that knows one reviewer only reads.
+            "model": start.readers.first(),
+            "readers": start.readers,
+            "scope": start.scope,
+            "instructions": start.instructions,
+        });
         read(&self.send(Method::POST, &path_of(task), Some(&body))?)
     }
 
@@ -327,13 +332,8 @@ impl AgentReviewClient for CachedClient {
         })
     }
 
-    fn start_agent_review(
-        &self,
-        task: &TaskId,
-        model: Option<&RoleModel>,
-        scope: ReviewScope,
-    ) -> ClientResult<AgentReview> {
-        self.wrote(self.inner().start_agent_review(task, model, scope))
+    fn start_agent_review(&self, task: &TaskId, start: &ReviewStart) -> ClientResult<AgentReview> {
+        self.wrote(self.inner().start_agent_review(task, start))
     }
 
     fn stop_agent_review(&self, task: &TaskId, review: &ExecutionId) -> ClientResult<AgentReview> {

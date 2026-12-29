@@ -23,6 +23,8 @@ export type Route =
   | { name: 'task'; id: string; tab: TaskTab }
   /** One agent of a task: its order, its work, its words. */
   | { name: 'agent'; id: string; execution: string; agent: string }
+  /** The form of one more agent. */
+  | { name: 'new-agent'; id: string }
   /** `version` null: the newest one. */
   | { name: 'document'; id: string; document: string; version: number | null }
   | { name: 'compare'; id: string; document: string; from: number }
@@ -98,6 +100,7 @@ export function parseRoute(hash: string): Route {
       if (part === 'compare' && version !== null) return { name: 'compare', id, document: rest, from: version };
       return { name: 'document', id, document: rest, version: part === 'versions' ? version : null };
     }
+    if (sub === 'agents' && rest === 'new' && !part) return { name: 'new-agent', id };
     if (sub === 'agents' && rest && part) return { name: 'agent', id, execution: rest, agent: part };
     return { name: 'task', id, tab: sub === 'thread' || sub === 'agents' || sub === 'file' ? sub : 'summary' };
   }

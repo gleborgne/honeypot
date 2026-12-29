@@ -13,6 +13,7 @@
 pub mod accounts;
 pub mod agent_review;
 pub mod api;
+pub mod beside;
 pub mod board;
 pub mod cache;
 pub mod cannot_finish;
@@ -22,6 +23,7 @@ pub mod config;
 pub mod conversation;
 pub mod description;
 pub mod facts;
+pub mod gate_words;
 pub mod groups;
 pub mod http;
 pub mod launch_preview;
@@ -93,7 +95,7 @@ pub use settings::{
 pub use accounts::{AccountRemoval, AccountUse, AccountUseKind, AccountsClient};
 pub use agent_review::{
     AgentReviewClient, FilesToReview, FixSent, RemarkAction, RemarksDecided, ReviewAtLaunch,
-    ReviewModel, ReviewOffer, Reviewer,
+    ReviewModel, ReviewOffer, ReviewStart, Reviewer,
 };
 pub use board::BoardClient;
 pub use code::CodeClient;

@@ -161,7 +161,11 @@ pub(crate) fn failed_after(task: &BoardTask) -> Option<String> {
 
 /// "The review failed: the reviewer stopped before it gave its opinion."
 pub(super) fn failure(review: &AgentReview) -> Option<String> {
-    let AgentReviewState::Failed { reason } = &review.state else {
+    failure_of(&review.state)
+}
+
+pub(super) fn failure_of(state: &AgentReviewState) -> Option<String> {
+    let AgentReviewState::Failed { reason } = state else {
         return None;
     };
     let message = match reason {

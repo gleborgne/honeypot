@@ -54,7 +54,7 @@ async fn a_review_is_asked_once_and_stopped() {
     let model = form["models"].as_array().expect("models").last();
     let model = &model.expect("one")["id"];
 
-    let body = json!({ "key": "a", "model": model, "scope": "all" });
+    let body = json!({ "key": "a", "readers": [model], "scope": "all", "instructions": "Look at the accents." });
     for _ in 0..2 {
         let reply = site.write(REVIEW, &pass, body.clone()).await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
@@ -63,9 +63,12 @@ async fn a_review_is_asked_once_and_stopped() {
     assert!(running["form"].is_null(), "{running}");
     let bar = &running["running"]["bar"];
     assert!(bar["text"].as_str().expect("text").contains("Reviewer"));
+    let task = site.client.board_task(&"t-intervenants".into());
+    let review = task.expect("the task").agent_review.expect("a review");
+    assert_eq!(review.instructions.as_deref(), Some("Look at the accents."));
 
     // Another phone that still showed the form is told, not refused.
-    let late = json!({ "key": "b", "model": null, "scope": "all" });
+    let late = json!({ "key": "b", "readers": [], "scope": "all" });
     let late = site.write(REVIEW, &pass, late).await;
     assert_eq!(late.refusal(), refused(409, "already_answered"));
 
@@ -82,7 +85,7 @@ async fn a_review_is_asked_once_and_stopped() {
 #[tokio::test]
 async fn only_what_is_offered_can_be_asked() {
     let (site, pass) = site(MockAgentReview::Ask).await;
-    let model = json!({ "key": "a", "model": "codex|made-up|", "scope": "all" });
+    let model = json!({ "key": "a", "readers": ["codex|made-up|"], "scope": "all" });
     let reply = site.write(REVIEW, &pass, model).await;
     assert_eq!(reply.refusal(), refused(409, "state_changed"));
     for body in [
@@ -92,7 +95,7 @@ async fn only_what_is_offered_can_be_asked() {
         let reply = site.write(REVIEW, &pass, body).await;
         assert_eq!(reply.refusal(), refused(400, "bad_request"));
     }
-    let long = json!({ "key": "d", "scope": "all", "model": "x".repeat(70_000) });
+    let long = json!({ "key": "d", "scope": "all", "readers": ["x".repeat(70_000)] });
     let reply = site.write(REVIEW, &pass, long).await;
     assert_eq!(reply.refusal(), refused(413, "too_large"));
 }
@@ -120,7 +123,7 @@ async fn a_failed_review_starts_again_on_its_agent() {
     };
     let (site, pass) = on(MockClient::new().with_failed_review_on(model("sonnet"))).await;
     let ask = entry(&site, &pass).await["ask"].clone();
-    let body = json!({ "key": "a", "model": ask["model"], "scope": ask["again"] });
+    let body = json!({ "key": "a", "readers": ask["readers"], "scope": ask["again"] });
     let reply = site.write(REVIEW, &pass, body).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
     let task = site.client.board_task(&"t-intervenants".into());
@@ -128,10 +131,14 @@ async fn a_failed_review_starts_again_on_its_agent() {
     assert!(review.is_running());
     assert_eq!(review.agent, model("sonnet"));
 
-    let (site, pass) = on(MockClient::new().with_failed_review_on(model("gone"))).await;
+    let gone = RoleModel {
+        harness: HarnessKind::Opencode,
+        ..model("gone")
+    };
+    let (site, pass) = on(MockClient::new().with_failed_review_on(gone)).await;
     let ask = entry(&site, &pass).await["ask"].clone();
     assert_eq!(ask["label"], "Start the review again");
-    assert_eq!((&ask["again"], &ask["model"]), (&json!(null), &json!(null)));
+    assert_eq!((&ask["again"], &ask["readers"]), (&json!(null), &json!([])));
     let page = view(&site, &pass).await;
     assert!(
         page["failed"].is_string() && page["form"].is_object(),

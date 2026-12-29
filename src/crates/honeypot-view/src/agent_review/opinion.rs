@@ -3,19 +3,19 @@
 use honeypot_client::board::BoardTask;
 use honeypot_client::{FixSent, RemarkAction, RemarksDecided};
 use honeypot_core::agent_review::{
-    AgentReview, AgentReviewState, Remark, RemarkSeverity, ReviewOpinion, ReviewScope,
+    AgentReview, AgentReviewState, Remark, RemarkSeverity, ReviewOpinion, ReviewReader, ReviewScope,
 };
 use honeypot_core::{ExecutionId, KanbanColumn, RequestId};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
 use super::remarks::{RemarkActions, RemarkRow, Ticks, actions, criterion_text, rows};
-use super::standing::{failure, works};
-use super::{current, is_fresh, is_of_now, reviewer};
+use super::standing::{failure, failure_of, works};
+use super::{current, is_fresh, is_of_now, reader_name, reader_names, reviewer};
 use crate::board::span_words;
 use crate::points::worded;
 use crate::review::ReviewerWords;
-use crate::roles::{fallback_words, short_name};
+use crate::roles::fallback_words;
 
 /// What a task shows of its review, under the head.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +34,8 @@ pub struct Running {
     pub since: Option<String>,
     /// What it reads, and that the human need not wait.
     pub text: String,
+    /// Where each reviewer is, when there are several: "Claude Opus: has finished".
+    pub readers: Vec<String>,
     pub fallback: Option<String>,
 }
 
@@ -119,8 +121,34 @@ pub fn running(
         title: tr("ui.agent_review.head.running"),
         since: since.map(|time| trf("ui.agent_review.running.since", &[("time", time)])),
         text: format!("{text} {}", tr("ui.agent_review.running.no_wait")),
+        readers: match review.is_shared() {
+            true => readers_words(review),
+            false => Vec::new(),
+        },
         fallback: review.fallback.as_ref().map(fallback_words),
     }
+}
+
+/// What each of several reviewers does, or said of the whole.
+fn readers_words(review: &AgentReview) -> Vec<String> {
+    let line = |reader: &ReviewReader| {
+        let who = reader_name(review, &reader.execution).unwrap_or_default();
+        let said = worded(reader.summary.as_deref()).map(|said| said.trim().to_owned());
+        let what = match &reader.state {
+            AgentReviewState::Running => tr("ui.agent_review.reader.reads"),
+            AgentReviewState::Stopped => tr("ui.agent_review.reader.stopped"),
+            AgentReviewState::Failed { .. } => failure_of(&reader.state).unwrap_or_default(),
+            AgentReviewState::Done if review.is_running() => tr("ui.agent_review.reader.over"),
+            AgentReviewState::Done => said.unwrap_or_else(|| {
+                tr(match reader.opinion {
+                    Some(ReviewOpinion::ChangesRequested) => "ui.agent_review.reader.changes",
+                    _ => "ui.agent_review.reader.approves",
+                })
+            }),
+        };
+        trf("ui.agent_review.reader", &[("who", who), ("what", what)])
+    };
+    review.readers.iter().map(line).collect()
 }
 
 /// The tooltip of the button that stops it.
@@ -142,9 +170,12 @@ pub fn opinion(
     let took = review
         .ended_at
         .and_then(|at| span_words(review.started_at, at));
-    let by = [reviewer(), short_name(&review.agent)];
+    let by = [reviewer(), reader_names(review)];
     let by: Vec<String> = by.into_iter().chain(took).collect();
-    let said = worded(review.summary.as_deref()).map(str::to_owned);
+    let said = match review.is_shared() {
+        true => Some(readers_words(review).join("\n\n")),
+        false => worded(review.summary.as_deref()).map(str::to_owned),
+    };
     let nothing = || {
         let key = match asks_changes(review) {
             true => trf("ui.guided.reviewer.changes", &[("who", reviewer())]),
@@ -159,7 +190,9 @@ pub fn opinion(
         before: (!is_fresh(review, gate)).then(|| tr("ui.agent_review.before")),
         fallback: review.fallback.as_ref().map(fallback_words),
         summary: match (said, nothing()) {
-            (Some(said), Some(nothing)) => Some(format!("{} {nothing}", said.trim())),
+            (Some(said), Some(nothing)) if !review.is_shared() => {
+                Some(format!("{} {nothing}", said.trim()))
+            }
             (said, nothing) => said.or(nothing),
         },
         failed: failed_criteria(task, review),

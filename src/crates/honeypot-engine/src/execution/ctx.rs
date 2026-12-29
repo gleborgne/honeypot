@@ -17,7 +17,7 @@ mod talks;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 
 use honeypot_config::ResolvedOrchestration;
@@ -196,6 +196,8 @@ pub(crate) struct ExecutionCtx {
     /// Messages the human took back from agents that were not registered again yet. Only used
     /// under the lock of `agents`.
     taken_back: Mutex<BTreeSet<String>>,
+    /// The words that opened the conversation are in the journal.
+    pub(super) words_said: AtomicBool,
     next_agent: AtomicU64,
     verdicts: Mutex<Vec<(u64, VerdictRecord)>>,
     verdict_counter: AtomicU64,
@@ -255,6 +257,7 @@ impl ExecutionCtx {
             reached: Mutex::default(),
             agents: Mutex::new(BTreeMap::new()),
             taken_back: Mutex::default(),
+            words_said: AtomicBool::new(false),
             next_agent: AtomicU64::new(1),
             verdicts: Mutex::new(Vec::new()),
             verdict_counter: AtomicU64::new(0),

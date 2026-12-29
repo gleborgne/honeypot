@@ -4,10 +4,10 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::new_agent;
 use super::{agent_list, files_drawer, git_actions, git_drawer, reload};
 use crate::app::Shell;
 use crate::prefs;
-use crate::screens::launch::LaunchDialog;
 use crate::screens::points::note_at;
 use crate::screens::task_filter;
 use honeypot_ui::components::*;
@@ -297,7 +297,7 @@ fn add_point(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     }))
 }
 
-/// "+": launches an agent in the task. When it is off, its tooltip says why.
+/// "+": opens a conversation with one more agent of the task. When it is off, its tooltip says why.
 fn add_button(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     let blocker = launch_blocker(&row.task);
     let mut lines = vec![tr("ui.thread.agents.add")];
@@ -312,10 +312,7 @@ fn add_button(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         return disabled(add);
     }
     let task = row.task.id.clone();
-    add.on_click(cx.listener(move |this, _, _, cx| {
-        this.launch = Some(LaunchDialog::for_agent(&task, &this.store));
-        cx.notify();
-    }))
+    add.on_click(cx.listener(move |this, _, window, cx| new_agent::open(this, &task, window, cx)))
 }
 
 /// Switches between the tree and the inbox: shows the view it leads to.

@@ -6,7 +6,8 @@ use std::collections::{BTreeSet, HashMap};
 
 use honeypot_core::agent_review::{
     AgentReview, AgentReviewState, HandledRemark, Remark, RemarkOutcome, RemarkPlace,
-    RemarkSeverity, ReviewCost, ReviewFailure, ReviewOpinion, ReviewScope, ReviewedCriterion,
+    RemarkSeverity, ReviewCost, ReviewFailure, ReviewOpinion, ReviewReader, ReviewScope,
+    ReviewedCriterion,
 };
 use honeypot_core::event::PlaceLines;
 use honeypot_core::roles::{
@@ -21,7 +22,7 @@ use super::sample::activity;
 use super::{MockClient, State, exec_id, mock_ago, task};
 use crate::agent_review::{
     AgentReviewClient, FilesToReview, FixSent, RemarkAction, RemarksDecided, ReviewAtLaunch,
-    ReviewModel, ReviewOffer, Reviewer,
+    ReviewModel, ReviewOffer, ReviewStart, Reviewer,
 };
 use crate::points::{NewPoint, PointsClient};
 use crate::roles::{RoleView, RolesClient, RolesView};
@@ -143,6 +144,9 @@ impl Demo {
         let review = self.reviews.get_mut(task);
         if let Some(review) = review.filter(|r| r.is_running()) {
             review.state = AgentReviewState::Stopped;
+            for reader in &mut review.readers {
+                reader.state = AgentReviewState::Stopped;
+            }
             review.ended_at = Some(Timestamp::now());
         }
     }
@@ -242,8 +246,19 @@ fn remarks() -> Vec<Remark> {
         }),
         criterion: (id == 1).then_some(2),
         point: None,
+        by: None,
     };
     (1..).zip(REMARKS).map(remark).collect()
+}
+
+fn reader(execution: ExecutionId, agent: RoleModel) -> ReviewReader {
+    ReviewReader {
+        execution,
+        agent,
+        state: AgentReviewState::Running,
+        opinion: None,
+        summary: None,
+    }
 }
 
 /// A review of `task` that starts at `started_at`.
@@ -254,7 +269,12 @@ fn running(
     started_at: Timestamp,
     who: Reviewer,
 ) -> AgentReview {
+    let agent = who
+        .reviewer
+        .unwrap_or_else(|| model(HarnessKind::Claude, "opus"));
     AgentReview {
+        readers: vec![reader(execution.clone(), agent.clone())],
+        instructions: None,
         execution,
         project: project.clone(),
         reviewed: exec_id(task.as_str()),
@@ -263,9 +283,7 @@ fn running(
         scope: ReviewScope::All,
         started_at,
         ended_at: None,
-        agent: who
-            .reviewer
-            .unwrap_or_else(|| model(HarnessKind::Claude, "opus")),
+        agent,
         fallback: who.fallback,
         automatic: false,
         opinion: None,
@@ -304,6 +322,7 @@ fn review_of(case: MockAgentReview, demo: &Demo) -> Option<AgentReview> {
         review.state = AgentReviewState::Failed {
             reason: ReviewFailure::NoVerdict,
         };
+        review.readers[0].state = review.state.clone();
         return Some(review);
     }
     let found = case != C::Nothing;
@@ -327,6 +346,10 @@ fn review_of(case: MockAgentReview, demo: &Demo) -> Option<AgentReview> {
     if found {
         review.remarks = remarks();
     }
+    let reader = &mut review.readers[0];
+    reader.state = review.state.clone();
+    reader.opinion = review.opinion;
+    reader.summary.clone_from(&review.summary);
     Some(review)
 }
 
@@ -389,6 +412,7 @@ impl MockClient {
         let mock = self.with_agent_review(MockAgentReview::Failed);
         for review in mock.lock().agent_review.reviews.values_mut() {
             review.agent = agent.clone();
+            review.readers[0].agent = agent.clone();
         }
         mock
     }
@@ -579,12 +603,7 @@ impl AgentReviewClient for MockClient {
         })
     }
 
-    fn start_agent_review(
-        &self,
-        task: &TaskId,
-        model: Option<&RoleModel>,
-        scope: ReviewScope,
-    ) -> ClientResult<AgentReview> {
+    fn start_agent_review(&self, task: &TaskId, start: &ReviewStart) -> ClientResult<AgentReview> {
         let mut state = self.lock();
         if let Some(code) = state.review_refused(task)? {
             return Err(refused(code));
@@ -592,20 +611,26 @@ impl AgentReviewClient for MockClient {
         let project = state.card(task)?.0.project.clone();
         let gate = state.gate_of(&exec_id(task.as_str()));
         let mut who = state.agent_review.who();
-        if let Some(model) = model {
-            if state.agent_review.empty == Some(model.harness) {
-                return Err(refused("no_reviewer"));
-            }
+        let empty = state.agent_review.empty;
+        if (start.readers.iter()).any(|model| empty == Some(model.harness)) {
+            return Err(refused("no_reviewer"));
+        }
+        if let Some(model) = start.readers.first() {
             who.reviewer = Some(model.clone());
             who.fallback = None;
         }
         state.agent_review.started += 1;
         let run = format!("exec-revue-{}", state.agent_review.started);
         let now = Timestamp::now();
-        let review = AgentReview {
-            scope,
+        let others = (1..).zip(start.readers.iter().skip(1));
+        let others = others.map(|(n, model)| reader(format!("{run}-{n}").into(), model.clone()));
+        let others: Vec<ReviewReader> = others.collect();
+        let mut review = AgentReview {
+            scope: start.scope,
+            instructions: start.instructions.clone(),
             ..running(run.into(), (task, &project), gate, now, who)
         };
+        review.readers.extend(others);
         let reviews = &mut state.agent_review.reviews;
         reviews.insert(task.clone(), review.clone());
         state.changed();

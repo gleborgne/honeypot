@@ -52,6 +52,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/request-steps/{execution}/{agent}/{seq}` | → `RequestStepView`, the evidence of a step linked from `TaskView`. Read when its fold opens. |
 | `POST /api/tasks/{id}/messages` | `MessageBody` → 204 |
 | `GET /api/tasks/{id}/agents/{execution}/{agent}` | → `AgentPageView`, one agent: its order, what it did, what it says; the other agents of the task |
+| `POST /api/tasks/{id}/agents` | `NewAgentBody` → `NewAgentView`, a conversation with one more agent: the words start it. `place` is `null` while it waits for its turn |
 | `POST /api/tasks/{id}/agents/{execution}/{agent}/messages` | `MessageBody` → 204, to that agent only |
 | `GET /api/tasks/{id}/documents/{name}` | → `DocumentView`, its newest version |
 | `GET /api/tasks/{id}/documents/{name}/versions/{version}` | → `DocumentView`, that version: no question, no gesture |
@@ -200,7 +201,8 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   - The header holds in two short lines, so that the views have the screen: a tap on the title shows it whole. Its "…" menu
     starts, ends, closes and deletes the task. A deletion first says what would be lost.
   - `…/thread`: the thread. The name of an agent opens its page.
-  - `…/agents`: the team, then the agents (`TaskView.crew`): at work, waiting, over.
+  - `…/agents`: the team, then the agents (`TaskView.crew`): at work, waiting, over. "Add an agent" leads to `…/agents/new`:
+    who, and the first message. It then opens the page of the new agent.
   - `…/file`: the changes, the points, the documents, the logbook (the last batch whole, the others on one line), the request.
 - `#/tasks/<id>/agents/<execution>/<agent>`: one agent. Its order, its actions by group (the latest unfolded, never their
   output), what it says, and a message box that writes to it. A row of chips goes from one agent to another. When it waits

@@ -14,6 +14,7 @@ pub(crate) mod effects;
 mod glance;
 mod links;
 mod logbook;
+pub(crate) mod new_agent;
 pub(crate) mod new_task;
 pub(crate) mod permission;
 mod point_pictures;

@@ -52,6 +52,7 @@ impl Task {
 
     fn launched(mut self, minutes: i64, id: &str, from: Option<&str>) -> Self {
         let event = TaskEvent::ExecutionCreated {
+            chat: None,
             execution: id.into(),
             project: "p".into(),
             orchestration: "default".into(),

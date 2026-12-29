@@ -131,6 +131,7 @@ impl NoteWindow {
         &self,
         words: &ChoiceWords,
         form: &NoteForm,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let shelves = self.shelves();
@@ -151,7 +152,7 @@ impl NoteWindow {
             .flex_col()
             .gap_3()
             .child(self.project_field(words, &to, cx))
-            .children(self.words(&words.placeholder, &form.picture, cx))
+            .children(self.words(&words.placeholder, window, cx))
             .children(trouble)
             .child(
                 div()

@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use honeypot_client::api::with_missing;
 use honeypot_client::board::{RunAgents, TaskThread};
+use honeypot_client::gate_words::review_words;
 use honeypot_core::event::{Attachment, HumanAnswer, HumanRequestKind};
 use honeypot_core::projection::{ProposalResolution, ThreadItem};
 use honeypot_core::{
@@ -373,7 +374,10 @@ fn held_until(thread: &TaskThread, request: &RequestId, now: Timestamp) -> Optio
 }
 
 fn request_text(ask: HumanRequestKind, prompt: &str) -> String {
-    let prompt = prompt.trim();
+    let prompt = match ask {
+        HumanRequestKind::Review => review_words(prompt),
+        _ => prompt.trim(),
+    };
     match ask {
         HumanRequestKind::StepFailure => {
             trf("ui.board.ask.failure", &[("error", one_line(prompt))])

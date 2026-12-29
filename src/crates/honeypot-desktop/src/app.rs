@@ -439,8 +439,8 @@ impl Shell {
     /// A new dialog adds one line here, so Esc closes it too.
     pub fn close_top_dialog(&mut self, cx: &App) -> bool {
         // The list closes first, then the window it stands in.
-        if self.open_menu == Some(pickers::Menu::AskReview { models: true }) {
-            self.open_menu = Some(pickers::Menu::AskReview { models: false });
+        if let Some(pickers::Menu::AskReview { list: Some(_) }) = self.open_menu {
+            self.open_menu = Some(pickers::Menu::AskReview { list: None });
             return true;
         }
         if self.open_menu.take().is_some()

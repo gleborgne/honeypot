@@ -2,10 +2,9 @@
 
 use std::cell::Cell;
 
-use honeypot_client::AgentReviewClient;
 use honeypot_client::board::BoardClient;
 use honeypot_client::mock::{MockAgentReview, MockClient};
-use honeypot_core::agent_review::ReviewScope;
+use honeypot_client::{AgentReviewClient, ReviewStart};
 use honeypot_core::answered::DeviceRef;
 use honeypot_core::{ExecutionId, TaskId};
 use serde_json::{from_value, json};
@@ -35,7 +34,7 @@ fn meanwhile<T>(
             if of().is_running() {
                 client.stop_agent_review(&task, &shown).unwrap();
             }
-            let next = client.start_agent_review(&task, None, ReviewScope::All);
+            let next = client.start_agent_review(&task, &ReviewStart::default());
             assert_ne!(next.unwrap().execution, shown);
         }
         Ok(())

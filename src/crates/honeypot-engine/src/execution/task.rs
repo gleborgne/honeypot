@@ -25,6 +25,10 @@ pub struct TaskSpec {
     /// had started, to tell them where these stand.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub started_runs: Vec<StartedRun>,
+    /// What the human said to open the conversation: journaled as their message when the agent
+    /// starts. Not set when the run is resumed: it is already there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
 }
 
 /// A run started by an agent, as described to this agent after a restart.
@@ -45,6 +49,7 @@ impl TaskSpec {
             context: None,
             inputs: Vec::new(),
             started_runs: Vec::new(),
+            said: None,
         }
     }
 
@@ -62,17 +67,42 @@ impl TaskSpec {
         self
     }
 
+    /// The statement of a conversation the human opens beside the work: their words, with the
+    /// whole task as context.
+    pub fn chat(mut self, words: &str) -> Self {
+        self.context = Some(format!(
+            "The user opened this conversation with you beside the work on a larger task. Other \
+             agents work on it, or did: do not do it again. Answer the user, and change files only \
+             when they ask for it. The whole task:\n\n{}",
+            self.quoted()
+        ));
+        words.trim().clone_into(&mut self.description);
+        self.success_criteria.clear();
+        self
+    }
+
+    /// [`Self::chat`], when it starts: the words are not in the journal yet.
+    pub fn open_chat(self, words: &str) -> Self {
+        Self {
+            said: Some(words.trim().to_owned()),
+            ..self.chat(words)
+        }
+    }
+
+    fn quoted(&self) -> String {
+        let lines = self.to_markdown();
+        let lines = lines
+            .lines()
+            .map(|line| format!("> {line}").trim_end().to_owned());
+        lines.collect::<Vec<_>>().join("\n")
+    }
+
     /// The statement of a run an agent started: what it asked for, with the whole task as
     /// context. The success criteria are those of the whole task, not of the part.
     pub fn part(mut self, origin: &RunOrigin) -> Self {
-        let whole = self.to_markdown();
-        let quoted: Vec<String> = whole
-            .lines()
-            .map(|line| format!("> {line}").trim_end().to_owned())
-            .collect();
         self.context = Some(format!(
             "This run does one part of a larger task. Only do your part. The whole task:\n\n{}",
-            quoted.join("\n")
+            self.quoted()
         ));
         self.title = origin.title.clone();
         self.description = format!(

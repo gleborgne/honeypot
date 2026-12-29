@@ -113,8 +113,11 @@ fn an_older_review_is_not_the_opinion_of_this_work() {
         let [(fr, line), (en, _)] = guided(&Shown::new(screen), false);
         assert_eq!(line, None, "{screen}");
         assert!(!fr.approve_anyway, "{screen}");
-        assert_eq!(fr.notice.as_deref(), Some("Aucun avis de revue."));
-        assert_eq!(en.notice.as_deref(), Some("No review verdict."));
+        assert_eq!(
+            fr.notice.as_deref(),
+            Some("Aucun agent n'a relu ce travail.")
+        );
+        assert_eq!(en.notice.as_deref(), Some("No agent reviewed this work."));
     }
     let mut shown = Shown::new("agent-review-done");
     shown.task.agent_review.as_mut().unwrap().request = Some("req-before".into());

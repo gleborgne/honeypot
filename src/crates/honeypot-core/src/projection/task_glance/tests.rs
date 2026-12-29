@@ -24,6 +24,7 @@ fn run(script: impl FnOnce(&mut Agents)) -> ExecutionState {
 /// agent of `e1`.
 fn glance(task: Vec<TaskEvent>, runs: &[(&str, ExecutionState)]) -> TaskGlance {
     let launched = |id: &str| TaskEvent::ExecutionCreated {
+        chat: None,
         execution: id.into(),
         project: "p".into(),
         orchestration: "default".into(),

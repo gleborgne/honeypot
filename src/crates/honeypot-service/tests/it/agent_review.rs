@@ -546,3 +546,61 @@ async fn the_snapshot_the_corrections_start_from_goes_with_the_task() {
     assert!(status.is_success(), "{error}");
     assert_eq!(refs(), "");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn several_agents_review_together_with_the_words_of_the_human() {
+    let r = reviewed(&[]).await;
+    r.is_ready().await;
+    let on = |model: &str| json!({ "harness": "fake", "model": model, "effort": "high" });
+    let many: Vec<Value> = (0..6).map(|n| on(&format!("m{n}"))).collect();
+    let (status, error) = r
+        .review(Method::POST, "", Some(json!({ "readers": many })))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+    assert_eq!(error["error"]["code"], "too_many_reviewers");
+
+    // The same one twice counts once.
+    let body = json!({
+        "readers": [on("one"), on("two"), on("one")],
+        "instructions": "  Look at the accents.  ",
+    });
+    let (review, first) = r.asks(body).await;
+    let second = r.s.puppets.wait("reviewer", 1).await;
+    let readers = review["readers"].as_array().unwrap();
+    assert_eq!(readers.len(), 2, "{review}");
+    assert_eq!(readers[1]["agent"]["model"], "two");
+    assert_eq!(readers[1]["agent"]["effort"], "high");
+    assert_eq!(review["instructions"], "Look at the accents.");
+    for reviewer in [&first, &second] {
+        let told = reviewer.prompts().join("\n");
+        assert!(told.contains("Look at the accents."), "{told}");
+    }
+
+    // The review goes on until the last one.
+    answers(&first, 10_000).await;
+    wait_for("the first opinion", || async {
+        let task = r.task().await;
+        let left = task["agent_review"]["readers"].as_array()?.iter();
+        (left.filter(|one| one["state"]["kind"] == "running").count() == 1).then_some(())
+    })
+    .await;
+    assert_eq!(r.task().await["agent_review"]["state"]["kind"], "running");
+    answers(&second, 10_000).await;
+    let review = r.ends("done").await;
+    let remarks = review["remarks"].as_array().unwrap();
+    assert_eq!(remarks.len(), 6);
+    let mut ids: Vec<u64> = remarks.iter().map(|r| r["id"].as_u64().unwrap()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, [1, 2, 3, 4, 5, 6]);
+
+    // One decision on the remarks of both.
+    let all = json!({ "action": "dismiss", "ids": ids, "review": review["execution"] });
+    let (status, decided) = r.decides(all).await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+
+    // A stop ends all of them.
+    let (_, _) = r.asks(json!({ "readers": [on("one"), on("two")] })).await;
+    let (status, review) = r.review(Method::DELETE, "", None).await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    assert_eq!(review["state"]["kind"], "stopped");
+}

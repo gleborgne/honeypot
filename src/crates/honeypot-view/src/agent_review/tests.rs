@@ -297,7 +297,10 @@ fn a_card_to_read_says_where_the_review_is() {
         let decision = shown.inbox.iter().find(asks).unwrap().clone();
         both(|| notice(Some(&shown.task), &decision).unwrap_or_default())
     };
-    let none = pair("Aucun avis de revue.", "No review verdict.");
+    let none = pair(
+        "Aucun agent n'a relu ce travail.",
+        "No agent reviewed this work.",
+    );
     assert_eq!(notice(&Shown::new("agent-review-ask")), none);
     for screen in [
         "agent-review-done",

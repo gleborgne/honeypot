@@ -1,9 +1,9 @@
 //! The agents of a task: who works, who waits, who is over, and the work of one of them.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{CirclesView, ThreadView};
+use super::{CirclesView, ImageBody, ThreadView};
 
 /// Where an agent is: `#/tasks/<id>/agents/<execution>/<agent>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -11,6 +11,34 @@ use super::{CirclesView, ThreadView};
 pub struct AgentPlace {
     pub execution: String,
     pub agent: String,
+}
+
+/// `POST /api/tasks/{id}/agents`: a conversation with one more agent. The words start it.
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct NewAgentBody {
+    /// Like `MessageBody::key`.
+    pub key: String,
+    pub text: String,
+    #[serde(default)]
+    pub images: Vec<ImageBody>,
+    /// One of the agents of `GET /api/tasks/{id}/runners`: not a recipe.
+    pub runner: String,
+    /// The three below: like those of `StartBody`.
+    #[serde(default)]
+    pub revision: Option<String>,
+    #[serde(default)]
+    pub project: Option<String>,
+    #[serde(default)]
+    pub confirmed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct NewAgentView {
+    /// `None`: the agent waits for its turn, the list shows it when it starts.
+    pub place: Option<AgentPlace>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

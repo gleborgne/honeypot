@@ -139,6 +139,12 @@ pub struct BoxView {
     pub framed: bool,
     /// Fewest rows shown.
     pub rows: usize,
+    /// Height the text stops growing at; `None`: a part of the window.
+    pub tallest: Option<f32>,
+    /// A click on a picture of the text shows it whole.
+    pub enlarges: bool,
+    /// The text is on its way: it stays as it is.
+    pub busy: bool,
 }
 
 /// A Markdown text being written.
@@ -177,6 +183,11 @@ impl MarkdownBox {
 
     pub fn value(&self, cx: &App) -> String {
         self.editor.read(cx).value().to_string()
+    }
+
+    pub fn set_placeholder(&self, words: SharedString, window: &mut Window, cx: &mut App) {
+        self.editor
+            .update(cx, |e, cx| e.set_placeholder(words, window, cx));
     }
 
     /// Puts another text in, as if it had been there from the start.
@@ -233,6 +244,7 @@ impl MarkdownBox {
     /// The bar, then the text being written or the page it gives.
     pub fn view(&self, view: BoxView, window: &mut Window, cx: &mut App) -> Div {
         let preview = view.toggle && self.shared.preview.get();
+        let how = Writing::of(&view);
         let bar = self.bar(view.id, view.tools, view.voice, view.toggle, preview);
         let body = if preview {
             let text = self.value(cx);
@@ -242,14 +254,7 @@ impl MarkdownBox {
                 .child(page(view.id, &text, view.pictures, None))
                 .into_any_element()
         } else {
-            self.writing(
-                view.label,
-                view.pictures,
-                view.on_paste,
-                view.rows,
-                window,
-                cx,
-            )
+            self.writing(how, view.pictures, view.on_paste, window, cx)
         };
         let this = self.clone();
         let italic = self.clone();
@@ -362,20 +367,22 @@ impl MarkdownBox {
     /// The text being written, its pictures under their links.
     fn writing(
         &self,
-        label: SharedString,
+        how: Writing,
         pictures: Pictures,
         on_paste: OnPaste,
-        rows: usize,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
         let drawn = self.measure(&pictures, window, cx);
-        let wanted = self.shared.rows.get().max(rows) as f32 * ROW + PADDING;
-        let most = f32::from(window.viewport_size().height) * TALLEST_EDITOR;
-        let height = wanted.min(most.max(rows as f32 * ROW + PADDING));
+        let least = how.rows as f32 * ROW + PADDING;
+        let wanted = self.shared.rows.get().max(how.rows) as f32 * ROW + PADDING;
+        let window_height = f32::from(window.viewport_size().height);
+        let most = how.tallest.unwrap_or(window_height * TALLEST_EDITOR);
+        let height = wanted.min(most.max(least));
         let editor = Editor::new(&self.editor)
             .appearance(false)
-            .aria_label(label)
+            .disabled(how.busy)
+            .aria_label(how.label)
             .font_family(theme::sans())
             .text_size(theme::text_lead())
             .line_height(px(ROW))
@@ -391,7 +398,7 @@ impl MarkdownBox {
                 }
             })
             .child(editor)
-            .child(self.layer(drawn))
+            .child(self.layer(drawn, how.enlarges))
             .into_any_element()
     }
 
@@ -451,7 +458,7 @@ impl MarkdownBox {
     }
 
     /// Paints the pictures over the blank rows of the editor, painted just before.
-    fn layer(&self, drawn: Vec<(usize, Drawn)>) -> impl IntoElement {
+    fn layer(&self, drawn: Vec<(usize, Drawn)>, enlarges: bool) -> impl IntoElement {
         let shared = Rc::clone(&self.shared);
         let editor = self.editor.clone();
         canvas(
@@ -459,6 +466,9 @@ impl MarkdownBox {
                 let shared = Rc::clone(&shared);
                 // Where they were at the last frame: a move draws another one.
                 move |_, window, _| {
+                    if !enlarges {
+                        return Vec::new();
+                    }
                     shared
                         .placed
                         .borrow()
@@ -498,6 +508,27 @@ impl MarkdownBox {
         .absolute()
         .inset_0()
         .size_full()
+    }
+}
+
+/// How the text being written is shown.
+struct Writing {
+    label: SharedString,
+    rows: usize,
+    tallest: Option<f32>,
+    enlarges: bool,
+    busy: bool,
+}
+
+impl Writing {
+    fn of(view: &BoxView) -> Self {
+        Self {
+            label: view.label.clone(),
+            rows: view.rows,
+            tallest: view.tallest,
+            enlarges: view.enlarges,
+            busy: view.busy,
+        }
     }
 }
 

@@ -19,7 +19,7 @@ use honeypot_core::{ExecutionStatus, HarnessKind};
 use honeypot_engine::scheduler::QuotaKey;
 
 use super::executions::{ExecutionView, checked_ref, lookup, view};
-use super::runs::{started_runs, task_spec};
+use super::runs::{spec_of_run, started_runs};
 use super::{ApiJson, ApiQuery, execution_id};
 use crate::AppState;
 use crate::core::{Core, ExecRef};
@@ -132,8 +132,7 @@ pub(crate) async fn resume_locked(
     record: &TaskRecord,
 ) -> ApiResult<()> {
     check_not_review(exec)?;
-    let origin = record.execution(id).and_then(|e| e.origin.as_ref());
-    let mut task = task_spec(&exec.task, record, origin);
+    let mut task = spec_of_run(&exec.task, record, id);
     super::points::restore(record, id, &mut task.description);
     task.started_runs = started_runs(core, record, id);
     let engine = core.engine.clone();

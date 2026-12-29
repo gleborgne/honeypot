@@ -8,8 +8,9 @@ use gpui_kit::component::input::InputEvent;
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
-use super::field::{self, Field, Hold};
+use super::field::{self, Field, Hold, Words as Typed};
 use super::notice::{Told, tell};
+use super::page::{PageIds, Room};
 use crate::app::Shell;
 use crate::screens::close_task::project_of;
 use crate::screens::description::{self, Incoming};
@@ -20,6 +21,16 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::points::{self as model, Done, PictureWords, PointGesture, PointKey, RedoIn};
+
+/// The dialog that changes a text.
+const WIDTH: f32 = 960.;
+/// What this dialog has around the text, with the space above and under it.
+const AROUND: f32 = 320.;
+const IDS: PageIds = PageIds {
+    editor: "point-edit",
+    attach: "point-form-picture",
+    dictate: "point-form-dictate",
+};
 
 /// How long after the last key a new text is saved.
 const SAVE_AFTER: Duration = Duration::from_millis(700);
@@ -73,7 +84,7 @@ impl Form {
     }
 
     pub fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
-        self.field.input.focus_handle(cx).is_focused(window)
+        self.field.has_keyboard(window, cx)
     }
 
     /// Words the service does not have. An empty point is never saved.
@@ -163,22 +174,20 @@ pub fn open(
         return;
     };
     let words = words(&subject, asks);
-    let field = Field::new(
-        &words.text,
-        &words.placeholder,
-        if asks == Asks::Edit { (6, 14) } else { (1, 8) },
-        save,
-        window,
-        cx,
-    );
+    let (text, hint) = (&words.text, &words.placeholder);
+    let field = if asks == Asks::Edit {
+        Field::page(text, hint, save, window, cx)
+    } else {
+        Field::new(text, hint, (1, 8), save, window, cx)
+    };
     field.focus(window, cx);
-    if asks == Asks::Edit {
+    if let (Asks::Edit, Typed::Page(page)) = (asks, &field.input) {
         cx.subscribe_in(
-            &field.input,
+            page.editor(),
             window,
             |shell: &mut Shell, input, event: &InputEvent, window, cx| {
                 let form = shell.points.form.as_ref();
-                let here = form.is_some_and(|form| form.field.input == *input);
+                let here = form.is_some_and(|form| form.field.id() == input.entity_id());
                 if here && matches!(event, InputEvent::Change) {
                     edited(shell, window, cx);
                 }
@@ -238,13 +247,13 @@ fn edited(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     };
     form.edits += 1;
-    let (edit, input) = (form.edits, form.field.input.clone());
+    let (edit, input) = (form.edits, form.field.id());
     cx.notify();
     cx.spawn_in(window, async move |this, cx| {
         cx.background_executor().timer(SAVE_AFTER).await;
         let _ = this.update_in(cx, |shell, window, cx| {
             let form = shell.points.form.as_ref();
-            if form.is_some_and(|form| form.edits == edit && form.field.input == input) {
+            if form.is_some_and(|form| form.edits == edit && form.field.id() == input) {
                 autosave(shell, window, cx);
             }
         });
@@ -268,8 +277,8 @@ fn autosave(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         cx.notify();
         return;
     };
-    let (written, input) = (form.field.written(cx), form.field.input.clone());
-    let (text, sent) = (written.text.clone(), written.pictures());
+    let (written, input) = (form.field.written(cx), form.field.id());
+    let (text, sent) = (written.text.clone(), written.clone());
     form.saving = true;
     form.field.error = None;
     description::spawn_on(
@@ -294,15 +303,19 @@ fn autosave(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         },
         move |shell, result, window, cx| {
             let form = shell.points.form.as_mut();
-            let Some(form) = form.filter(|form| form.field.input == input) else {
+            let Some(form) = form.filter(|form| form.field.id() == input) else {
                 return;
             };
             form.saving = false;
             match result {
                 Ok(stored) => {
-                    form.field.stored(&stored, &sent);
+                    form.field.stored(&stored, &sent, window, cx);
                     // The names of the pictures sent changed, the words did not.
-                    form.before = if sent.is_empty() { text } else { stored };
+                    form.before = if sent.pictures().is_empty() {
+                        text
+                    } else {
+                        stored
+                    };
                     form.saved = true;
                     if form.is_new(cx) {
                         autosave(shell, window, cx);
@@ -335,7 +348,7 @@ fn receive(shell: &mut Shell, files: Vec<Incoming>, window: &mut Window, cx: &mu
     if let Some(form) = shell.points.form.as_mut()
         && form.asks != Asks::Drop
     {
-        form.field.receive(files);
+        form.field.receive(files, window, cx);
         let edits = form.asks == Asks::Edit;
         cx.notify();
         if edits {
@@ -448,16 +461,32 @@ pub fn title(shell: &Shell, task: &TaskId, key: &PointKey) -> Option<String> {
         .map(|subject| words(&subject, form.asks).title)
 }
 
-pub fn editor(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+/// The text of a point, in its own dialog.
+pub fn editor(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let form = shell.points.form.as_ref().filter(|form| form.is_editor())?;
     let heading = title(shell, &form.task, &form.key)?;
-    let body = render(shell, &form.task, &form.key, cx)?;
+    let words = words(&subject(shell, &form.task, &form.key)?, form.asks);
+    let project = shell.store.board_task(&form.task).map(project_of)?;
+    let field = form.field.page_view(
+        shell,
+        IDS,
+        &words.title,
+        Some((&project, &form.task)),
+        Room::within(window, 16, AROUND),
+        Hold { receive, find },
+        window,
+        cx,
+    )?;
+    let foot = super::row::meta(words.foot).flex_initial();
+    let line = saves_itself(form, cx);
+    let body = div().flex().flex_col().gap_2().w_full();
+    let body = body.child(field).child(line).child(foot);
     let dismiss = dialog_close("point-edit-close", !shell.points.busy).on_click(cx.listener(
         |shell, _, window, cx| {
             close(shell, window, cx);
         },
     ));
-    let panel = modal_panel(720.)
+    let panel = modal_panel(WIDTH)
         .max_h(relative(0.92))
         .child(dialog_title(heading, dismiss))
         .child(
@@ -470,7 +499,27 @@ pub fn editor(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     Some(modal("point-edit", panel))
 }
 
-/// Shared fields for the edit dialog and inline replies.
+/// It saves itself: one button, to leave, and whether it is saved.
+fn saves_itself(form: &Form, cx: &mut Context<Shell>) -> Div {
+    let done = low(button(
+        "point-form-done",
+        tr("ui.points.edit.close"),
+        BtnKind::Secondary,
+    ))
+    .on_click(cx.listener(|shell, _, window, cx| {
+        close(shell, window, cx);
+    }));
+    let state = if form.saving || (form.is_new(cx) && form.field.error.is_none()) {
+        Some("ui.points.saving")
+    } else {
+        (form.saved && !form.is_new(cx)).then_some("ui.points.edit.saved")
+    };
+    let state = state.map(|key| super::row::meta(tr(key)));
+    let line = div().flex().flex_wrap().items_center().gap_2();
+    line.child(done).children(state)
+}
+
+/// What is wrong, or why it is dropped, in the row of the point.
 pub fn render(
     shell: &Shell,
     task: &TaskId,
@@ -507,25 +556,6 @@ pub fn render(
         .child(words.foot);
     let view = div().flex().flex_col().gap_2().w_full().child(field);
     let line = div().flex().flex_wrap().items_center().gap_2();
-    if form.asks == Asks::Edit {
-        // It saves itself: one button, to leave.
-        let done = low(button(
-            "point-form-done",
-            tr("ui.points.edit.close"),
-            BtnKind::Secondary,
-        ))
-        .on_click(cx.listener(|shell, _, window, cx| {
-            close(shell, window, cx);
-        }));
-        let state = if form.saving || (form.is_new(cx) && form.field.error.is_none()) {
-            Some("ui.points.saving")
-        } else {
-            (form.saved && !form.is_new(cx)).then_some("ui.points.edit.saved")
-        };
-        let state = state.map(|key| super::row::meta(tr(key)));
-        let line = line.child(done).children(clip).child(microphone);
-        return Some(view.child(line.children(state)).child(foot));
-    }
     let main = low(button("point-form-save", words.save, BtnKind::Primary));
     let main = if shell.points.busy {
         disabled_primary(main)

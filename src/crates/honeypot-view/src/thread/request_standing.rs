@@ -173,7 +173,8 @@ pub fn request_standing(page: &Page<'_>, waits: &Waits) -> Option<RequestStandin
         .map(|work| completed_results(&work.plan))
         .unwrap_or_default();
     let results = match main {
-        _ if !results.is_empty() => results.join(" · "),
+        // The steps below say the rest, each one with its own result.
+        _ if !results.is_empty() => results.last().cloned().unwrap_or_default(),
         // No plan was announced for this request: its last words say how it ended.
         Some(work) if finished => {
             let said = work.plan.said.clone();

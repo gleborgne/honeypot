@@ -119,6 +119,7 @@ fn options(
         end: start.end.clone(),
         code: start.code(),
         agent_review: review,
+        chat: None,
     };
     Some((options, start))
 }

@@ -216,6 +216,7 @@ mod tests {
     #[test]
     fn a_run_belongs_to_the_one_the_human_started() {
         let run = |id: &str, above: Option<&str>| TaskEvent::ExecutionCreated {
+            chat: None,
             execution: id.into(),
             project: "p".into(),
             orchestration: "o".into(),

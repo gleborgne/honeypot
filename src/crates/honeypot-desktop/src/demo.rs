@@ -336,6 +336,7 @@ const OWN: &[(&str, &str)] = &[
     ("pull-request-kept", "thread"),
     ("thread-quiet", "thread"),
     ("thread-git", "thread"),
+    ("thread-new-agent", "thread"),
     ("thread-git-commit", "thread"),
     ("thread-git-push", "thread"),
     ("thread-git-conflict", "thread"),

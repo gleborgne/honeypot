@@ -18,11 +18,20 @@ use crate::api::tasks::unknown_task;
 use crate::core::{Core, ExecRef};
 use crate::error::{ApiError, ApiResult};
 
+/// What the human asks for.
+pub(super) struct Wanted {
+    /// Empty: the one of the role.
+    pub readers: Vec<RoleModel>,
+    pub scope: ReviewScope,
+    pub instructions: Option<String>,
+}
+
 /// What a review needs, read before anything is written.
 struct Ready {
     target: Target,
     patch: String,
     scope: ReviewScope,
+    instructions: Option<String>,
     automatic: bool,
 }
 
@@ -44,38 +53,39 @@ impl Ready {
 }
 
 /// The human asks for it now. Takes the gate of the task.
-pub(super) async fn start_now(
-    core: &Arc<Core>,
-    task: &TaskId,
-    scope: ReviewScope,
-    model: Option<RoleModel>,
-) -> ApiResult<()> {
+pub(super) async fn start_now(core: &Arc<Core>, task: &TaskId, wanted: Wanted) -> ApiResult<()> {
     let (at, of) = (Arc::clone(core), task.clone());
     // Git writes the patch.
     let read = tokio::task::spawn_blocking(move || {
         let core = &at;
-        if let Some(model) = &model {
+        for model in &wanted.readers {
             choice::asked(core, model)?;
         }
         let board = core.board();
         let record = board.tasks.get(&of).ok_or_else(|| unknown_task(&of))?;
         let target = target::ready(core, record)?;
-        let patch = target.patch(core, &of, scope)?;
+        let patch = target.patch(core, &of, wanted.scope)?;
         let (project, on) = (&target.exec.project, target.harness());
-        let reviewer = choice::reviewer(core, project, on, model.as_ref())?;
+        let reviewers = match wanted.readers.is_empty() {
+            true => vec![choice::reviewer(core, project, on, None)?],
+            false => (wanted.readers.iter())
+                .map(|model| choice::reviewer(core, project, on, Some(model)))
+                .collect::<Result<_, _>>()?,
+        };
         let ready = Ready {
             target,
             patch,
-            scope,
+            scope: wanted.scope,
+            instructions: wanted.instructions,
             automatic: false,
         };
-        ApiResult::Ok((ready, reviewer))
+        ApiResult::Ok((ready, reviewers))
     });
-    let (ready, reviewer) = read.await.map_err(ApiError::internal)??;
+    let (ready, reviewers) = read.await.map_err(ApiError::internal)??;
     let runtime = core.task(task)?;
     let _gate = runtime.gate.lock().await;
     ready.check(core, task)?;
-    start(core, task, ready, reviewer).await
+    start(core, task, ready, reviewers).await
 }
 
 /// The one the human asked for when they launched `run`. Nothing to read yet: it still waits.
@@ -99,6 +109,7 @@ pub(super) async fn start_asked(
             target,
             patch,
             scope,
+            instructions: None,
             automatic: true,
         };
         Some((ready, reviewer))
@@ -118,12 +129,12 @@ pub(super) async fn start_asked(
         return Ok(());
     }
     match reviewer {
-        Ok(reviewer) => start(core, task, ready, reviewer).await,
+        Ok(reviewer) => start(core, task, ready, vec![reviewer]).await,
         Err(refused) => {
             // They were promised a review: they are told why there is none.
             let Refused { wanted, reason } = refused;
             let id = ExecutionId::new();
-            let started = started(&ready, wanted, None);
+            let started = started(&ready, wanted, None, None);
             journal(core, task, &id, started)?;
             let reason = match reason {
                 FallbackReason::NoAccount | FallbackReason::ToolLimits => ReviewFailure::SignedOut,
@@ -138,6 +149,7 @@ fn started(
     ready: &Ready,
     agent: RoleModel,
     fallback: Option<honeypot_core::roles::RoleFallback>,
+    beside: Option<ExecutionId>,
 ) -> AgentReviewChange {
     AgentReviewChange::Started(Box::new(ReviewStarted {
         project: ready.target.exec.project.clone(),
@@ -147,45 +159,78 @@ fn started(
         agent,
         fallback,
         automatic: ready.automatic,
+        beside,
+        instructions: ready.instructions.clone(),
     }))
 }
 
-async fn start(core: &Arc<Core>, task: &TaskId, ready: Ready, reviewer: Reviewer) -> ApiResult<()> {
-    let id = ExecutionId::new();
-    let request = request(core, task, &ready, &id, reviewer.agent)?;
-    let exec = ExecRef {
-        orchestration: REVIEW_RUN.to_owned(),
-        reviews: true,
-        ..ready.target.exec.clone()
-    };
-    // First, so that no event of the run is taken for work, and that a stop in between is seen.
-    core.register_execution(id.clone(), exec);
-    let started = started(&ready, reviewer.runs_on, reviewer.fallback);
-    journal(core, task, &id, started)?;
+/// Starts every reviewer. All of them are in the journal before the first one works: the review
+/// is over when nobody reads any more.
+async fn start(
+    core: &Arc<Core>,
+    task: &TaskId,
+    ready: Ready,
+    reviewers: Vec<Reviewer>,
+) -> ApiResult<()> {
+    let mut requests = Vec::new();
+    for reviewer in reviewers {
+        let id = ExecutionId::new();
+        let request = request(core, task, &ready, &id, reviewer.agent)?;
+        requests.push((id, request, reviewer.runs_on, reviewer.fallback));
+    }
+    let mut runs = Vec::new();
+    let mut first = None;
+    for (id, request, runs_on, fallback) in requests {
+        let exec = ExecRef {
+            orchestration: REVIEW_RUN.to_owned(),
+            reviews: true,
+            ..ready.target.exec.clone()
+        };
+        // First, so that no event of the run is taken for work, and that a stop in between is
+        // seen.
+        core.register_execution(id.clone(), exec);
+        let started = started(&ready, runs_on, fallback, first.clone());
+        journal(core, task, &id, started)?;
+        first.get_or_insert_with(|| id.clone());
+        runs.push((id, request));
+    }
+    let (count, mut errors) = (runs.len(), Vec::new());
+    for (id, request) in runs {
+        errors.extend(run(core, task, id, request).await?);
+    }
+    // One that works is a review. The one of the launch has no one to answer to: the task says it.
+    match errors.pop() {
+        Some(error) if errors.len() + 1 == count && !ready.automatic => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Starts one reviewer. `Some`: why it could not, already in the journal.
+async fn run(
+    core: &Arc<Core>,
+    task: &TaskId,
+    id: ExecutionId,
+    request: ReviewRequest,
+) -> ApiResult<Option<ApiError>> {
     let engine = core.engine.clone();
     let handle = tokio::task::spawn_blocking(move || engine.start_review(request)).await;
-    let handle = match handle.map_err(ApiError::internal) {
-        Ok(Ok(handle)) => handle,
-        failed => {
-            let error = match failed {
-                Ok(Err(e)) => ApiError::invalid("start_failed", e.to_string()),
-                Err(e) => e,
-                Ok(Ok(_)) => unreachable!("matched above"),
-            };
-            let message = error.message.clone();
-            let reason = ReviewFailure::Error { message };
-            journal(core, task, &id, AgentReviewChange::Failed { reason })?;
-            // The one of the launch has no one to answer to: the task says it.
-            return if ready.automatic { Ok(()) } else { Err(error) };
+    let error = match handle.map_err(ApiError::internal) {
+        Ok(Ok(handle)) => {
+            let (core, task) = (Arc::clone(core), task.clone());
+            tokio::spawn(async move {
+                let outcome = handle.wait().await;
+                tracing::info!(execution = %id, status = ?outcome.status, "review ended");
+                end::look(&core, &task, &id).await;
+            });
+            return Ok(None);
         }
+        Ok(Err(e)) => ApiError::invalid("start_failed", e.to_string()),
+        Err(e) => e,
     };
-    let (core, task) = (Arc::clone(core), task.clone());
-    tokio::spawn(async move {
-        let outcome = handle.wait().await;
-        tracing::info!(execution = %id, status = ?outcome.status, "review ended");
-        end::look(&core, &task, &id).await;
-    });
-    Ok(())
+    let message = error.message.clone();
+    let reason = ReviewFailure::Error { message };
+    journal(core, task, &id, AgentReviewChange::Failed { reason })?;
+    Ok(Some(error))
 }
 
 fn request(
@@ -198,7 +243,12 @@ fn request(
     let board = core.board();
     let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
     let mut spec = task_spec(task, record, None);
-    spec.description = prompt::description(record, ready.scope, &ready.patch);
+    spec.description = prompt::description(
+        record,
+        ready.scope,
+        ready.instructions.as_deref(),
+        &ready.patch,
+    );
     let state = &ready.target.state;
     // The repositories of the run it reads, whatever the files of the project say now.
     let reviewed: ResolvedOrchestration =

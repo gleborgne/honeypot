@@ -39,6 +39,8 @@ import type { DocumentView } from './types/DocumentView';
 import type { ExplainedView } from './types/ExplainedView';
 import type { MadeView } from './types/MadeView';
 import type { MessageBody } from './types/MessageBody';
+import type { NewAgentBody } from './types/NewAgentBody';
+import type { NewAgentView } from './types/NewAgentView';
 import type { NewChatBody } from './types/NewChatBody';
 import type { NewTaskBody } from './types/NewTaskBody';
 import type { NewTaskChoices } from './types/NewTaskChoices';
@@ -165,6 +167,7 @@ export const api = {
   createTask: (body: NewTaskBody) => post<Created>('/api/tasks', body),
   taskRunners: (id: string) => get<RunnerChoice[]>(`/api/tasks/${enc(id)}/runners`),
   startTask: (id: string, body: StartBody) => post(`/api/tasks/${enc(id)}/start`, body),
+  addAgent: (id: string, body: NewAgentBody) => post<NewAgentView>(`/api/tasks/${enc(id)}/agents`, body),
   accounts: () => get<AccountRow[]>('/api/accounts'),
   chats: () => get<ChatRow[]>('/api/chats'),
   createChat: (body: NewChatBody) => post<Created>('/api/chats', body),

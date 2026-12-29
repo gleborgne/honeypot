@@ -14,6 +14,7 @@ use honeypot_core::{ExecutionId, ExecutionStatus, ProjectId, TaskId};
 
 use super::*;
 
+mod beside;
 pub mod board;
 mod groups;
 mod phones;
@@ -119,6 +120,8 @@ struct State {
     code: code::Demo,
     logbooks: logbook::Demo,
     agent_review: agent_review::Demo,
+    /// The conversations opened with one more agent ([`LaunchOptions::chat`]).
+    beside: Vec<beside::Beside>,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -299,6 +302,7 @@ impl MockClient {
             code: code::Demo::default(),
             logbooks: logbook::sample_logbooks(),
             agent_review: agent_review::Demo::default(),
+            beside: Vec::new(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);
@@ -371,7 +375,8 @@ fn task_of_exec(id: &ExecutionId) -> TaskId {
     if id.as_str() == OLDER_EXEC {
         return TaskId::from("t-journal");
     }
-    TaskId::from(id.as_str().trim_start_matches("exec-"))
+    let task = id.as_str().trim_start_matches("exec-");
+    TaskId::from(beside::task_part(task))
 }
 
 /// The older execution of the demo history (the task `t-journal` ran twice).

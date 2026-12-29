@@ -19,6 +19,7 @@ pub enum ModelPlace {
     NewTask,
     Prepare,
     Launch,
+    NewAgent,
     ConciergeNew,
     Concierge,
     Chat,

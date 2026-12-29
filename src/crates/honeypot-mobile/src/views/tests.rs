@@ -198,6 +198,40 @@ async fn a_task_of_several_projects_is_started_with_the_runners_of_the_main_one(
     assert!(phone.status(task.as_str()).is_some());
 }
 
+/// The phone opens a conversation with one more agent, whatever already runs.
+#[tokio::test]
+async fn one_more_agent_answers_the_words_of_the_phone() {
+    let phone = Phone::on(MockClient::new()).await;
+    let path = "/api/tasks/t-vague";
+    let view = phone.read(path).await;
+    assert_eq!(view["can_add_agent"], true, "{view}");
+    let runners = phone.read(&format!("{path}/runners")).await;
+    let runner = |agent: bool| {
+        let mut all = runners.as_array().expect("runners").iter();
+        let is = |id: &Value| id.as_str().is_some_and(|id| id.starts_with("agent:"));
+        all.find(|r| is(&r["id"]) == agent).expect("one").clone()
+    };
+    let body = |key: &str, runner: Value, text: &str| {
+        json!({
+            "key": key, "text": text, "runner": runner["id"], "revision": runner["revision"],
+            "project": view["project_id"], "confirmed": true,
+        })
+    };
+    let open = format!("{path}/agents");
+    for (key, runner, text) in [("k1", runner(false), "Explain"), ("k2", runner(true), "  ")] {
+        let (status, _) = phone.refused(&open, body(key, runner, text)).await;
+        assert_eq!(status, 400);
+    }
+    let words = body("k3", runner(true), "Explain the cache");
+    let (status, made) = phone.send("POST", &open, Some(words)).await;
+    assert_eq!(status, 200, "{made}");
+    let place = &made["place"];
+    let (run, agent) = (place["execution"].as_str(), place["agent"].as_str());
+    let (run, agent) = (run.expect("a run"), agent.expect("an agent"));
+    let page = phone.read(&format!("{path}/agents/{run}/{agent}")).await;
+    assert!(page.to_string().contains("Explain the cache"), "{page}");
+}
+
 #[tokio::test]
 async fn a_project_whose_folder_is_gone_leaves_the_others_their_runners() {
     let phone = Phone::on(MockClient::new()).await;

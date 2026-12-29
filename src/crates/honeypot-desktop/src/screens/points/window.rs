@@ -13,7 +13,7 @@ use super::field::{self, Field};
 use super::pick::{self, Chooser, Pick};
 use super::{quick, row};
 use crate::screens::close_task::project_of;
-use crate::screens::description::{self, Incoming};
+use crate::screens::description::Incoming;
 use crate::store::Store;
 use crate::{appearance, foreground, prefs, quiet};
 use honeypot_client::board::BoardTask;
@@ -21,7 +21,7 @@ use honeypot_client::{ServiceClient, ServiceEvent};
 use honeypot_ui::components::*;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch;
-use honeypot_view::points::{self as model, For, NoteForm, PictureWords, PointDraft};
+use honeypot_view::points::{self as model, For, NoteForm, PointDraft};
 use honeypot_view::quick_note::{
     self, ChoiceWords, Created, LostTask, Mode, ProjectRow, Spot, any_open, lost_task, offered,
 };
@@ -29,16 +29,17 @@ use honeypot_view::quick_note::{
 mod demo;
 mod kept;
 mod task;
+mod writing;
 
 pub use demo::demo;
 
-const WIDTH: f32 = 540.;
+const WIDTH: f32 = 760.;
 /// From the sides of a narrow screen.
 const MARGIN: f32 = 16.;
 /// Before the content gave its own height.
-const HEIGHT: f32 = 230.;
+const HEIGHT: f32 = 480.;
 /// How far down the screen the window opens.
-const FROM_TOP: f32 = 0.18;
+const FROM_TOP: f32 = 0.12;
 /// How long "Point 3 noted" stays.
 const SAID: Duration = Duration::from_millis(1200);
 const PUMP: Duration = Duration::from_millis(200);
@@ -226,13 +227,13 @@ impl NoteWindow {
         let placeholder = placeholder(mode);
         let text = draft.as_ref().map_or("", |draft| draft.text.as_str());
         let save: field::Act<Self> = Self::save;
-        let mut field = Field::new(text, &placeholder, (2, 10), save, window, cx);
+        let mut field = Field::page(text, &placeholder, save, window, cx);
         let touched = draft.is_some();
         let keep = draft.as_ref().map(|draft| draft.keep);
         let keep = quick_note::opening_reader(keep, prefs::note_private());
         let (task, spot, pictures) =
             draft.map_or((None, None, Vec::new()), |d| (d.task, d.spot, d.pictures));
-        field.restore(pictures);
+        field.restore(pictures, cx);
         // What was being written goes back to its task, or says that it cannot.
         let task = task.or_else(|| offered(&store.board, wanted()).map(|t| t.id.clone()));
         let waiting = store.board.is_empty();
@@ -325,9 +326,7 @@ impl NoteWindow {
         self.touched = true;
         self.field.error = None;
         self.pick = None;
-        self.field.input.update(cx, |input, cx| {
-            input.set_placeholder(placeholder(mode), window, cx);
-        });
+        self.field.set_placeholder(placeholder(mode), window, cx);
         if mode == Mode::Point && self.task.is_none() {
             self.pick = Some(pick::open(window, cx));
         } else {
@@ -374,7 +373,7 @@ impl NoteWindow {
 
     /// What was written and not sent.
     fn unsent(&self, cx: &App) -> Option<Draft> {
-        let text = self.field.input.read(cx).value().to_string();
+        let text = self.field.typed(cx);
         let pictures = self.field.added();
         let written = !text.trim().is_empty() || !pictures.is_empty();
         (self.done.is_none() && written).then(|| Draft {
@@ -525,63 +524,6 @@ impl NoteWindow {
             .child(self.close_button(close, cx))
     }
 
-    /// The field, its pictures and why the words were not taken.
-    fn words(
-        &self,
-        label: &str,
-        picture: &PictureWords,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let weak = cx.weak_entity();
-        // The pictures are pasted beside the words, as in the note of the app.
-        let editor = self.field.editor(label).on_paste(move |item, window, app| {
-            let files = description::incoming(item);
-            if files.is_empty() {
-                return false;
-            }
-            let weak = weak.clone();
-            window.defer(app, move |_, app| {
-                let _ = weak.update(app, |this: &mut Self, cx| {
-                    this.field.receive(files);
-                    cx.notify();
-                });
-            });
-            true
-        });
-        let chips = self.field.chips(
-            &Default::default(),
-            picture,
-            |this: &mut Self| Some(&mut this.field),
-            None,
-            cx,
-        );
-        // The service does not answer: said here, the words stay.
-        let silent = self.store.read_error.as_ref().map(|problem| {
-            div()
-                .text_size(theme::text_meta())
-                .text_color(c(theme::DANGER))
-                .child(problem.text.clone())
-        });
-        let unsaved = self.unsaved && !self.field.is_empty(cx);
-        let unsaved = unsaved.then(|| {
-            div()
-                .text_size(theme::text_meta())
-                .text_color(c(theme::DANGER))
-                .child(quick_note::words().unsaved)
-        });
-        let mut parts = vec![
-            (self.field.frame_now())
-                .min_h(px(70.))
-                .child(editor)
-                .into_any_element(),
-        ];
-        parts.extend(chips.map(IntoElement::into_any_element));
-        parts.extend(self.field.refusal().map(IntoElement::into_any_element));
-        parts.extend(unsaved.map(IntoElement::into_any_element));
-        parts.extend(silent.map(IntoElement::into_any_element));
-        parts
-    }
-
     /// The task the point goes to; pressed, the list of the tasks.
     fn target(
         &self,
@@ -612,7 +554,7 @@ impl NoteWindow {
         )
     }
 
-    fn point_body(&self, form: &NoteForm, cx: &mut Context<Self>) -> Div {
+    fn point_body(&self, form: &NoteForm, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let lost = lost_task(&self.store.board, self.task.as_ref());
         let choice =
             quick::keep_choice(form, self.busy, cx, |this: &mut Self, keep, window, cx| {
@@ -631,7 +573,7 @@ impl NoteWindow {
             .flex_col()
             .gap_3()
             .children(self.target(form, lost.as_ref(), cx))
-            .children(self.words(&form.placeholder, &form.picture, cx))
+            .children(self.words(&form.placeholder, window, cx))
             .children(lost.map(|lost| trouble_line(AppIcon::CircleAlert, lost.why)))
             .child(
                 div()
@@ -732,7 +674,7 @@ fn subtle_icon(mark: AppIcon) -> Div {
 }
 
 impl Render for NoteWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let form = model::note_form(&self.draft(cx), self.card());
         let words = quick_note::words();
         let card = div().flex().flex_col().gap_3().px(px(18.)).py_4();
@@ -751,8 +693,8 @@ impl Render for NoteWindow {
                 let card = card.child(self.head(&words, form.close.clone(), cx));
                 match (&self.pick, self.mode) {
                     (Some(pick), _) => card.child(pick::render(self, pick, cx)),
-                    (None, Mode::Point) => card.child(self.point_body(&form, cx)),
-                    (None, Mode::Task) => card.child(self.task_body(&words, &form, cx)),
+                    (None, Mode::Point) => card.child(self.point_body(&form, window, cx)),
+                    (None, Mode::Task) => card.child(self.task_body(&words, &form, window, cx)),
                 }
             }
         };

@@ -134,7 +134,10 @@ fn an_agent_that_asks_for_changes_is_heard_before_the_approval() {
 
     shown.verdict = None;
     let [fr, en] = shown.both(foot);
-    assert_eq!(fr.notice.as_deref(), Some("Aucun avis de revue."));
+    assert_eq!(
+        fr.notice.as_deref(),
+        Some("Aucun agent n'a relu ce travail.")
+    );
     assert_eq!(en.approve.label, "Approve");
     assert_eq!(looks(&shown).0, BtnKind::Primary);
 }

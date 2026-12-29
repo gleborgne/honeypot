@@ -67,6 +67,12 @@ pub fn running(running: &Running) -> Div {
         .gap_2()
         .child(head(title, running.since.clone().unwrap_or_default()))
         .child(running.text.clone())
+        .children(
+            running
+                .readers
+                .iter()
+                .map(|text| small().child(text.clone())),
+        )
         .children(running.fallback.clone().map(|text| small().child(text)))
 }
 

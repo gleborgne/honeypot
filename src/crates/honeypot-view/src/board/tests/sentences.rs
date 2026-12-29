@@ -95,7 +95,7 @@ fn review(kind: VerdictKind, points: &[&str]) -> One {
 }
 
 #[test]
-fn a_review_nobody_gave_an_opinion_on_says_so() {
+fn a_review_says_the_work_is_finished_and_what_is_expected() {
     let body = DecisionBody::DiffReview {
         summary: "Le menu marche au clavier".into(),
         files: 3,
@@ -107,8 +107,8 @@ fn a_review_nobody_gave_an_opinion_on_says_so() {
     assert_eq!(
         one.asks(body).says(),
         [
-            "À relire. Aucun avis de revue. Le menu marche au clavier.",
-            "To review. No review verdict. Le menu marche au clavier.",
+            "Le travail est fini. Le menu marche au clavier. Relis-le, puis valide ou demande des corrections.",
+            "The work is finished. Le menu marche au clavier. Review it, then approve it or ask for fixes.",
         ]
     );
 }

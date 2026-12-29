@@ -109,6 +109,9 @@ pub struct LaunchOptions {
     /// Another agent reviews the work once it is ready. Kept for the next launch of the project;
     /// `None`: not asked, and nothing is kept.
     pub agent_review: Option<bool>,
+    /// The first words of a conversation with one more agent. It starts from the latest work of the
+    /// task: `mode`, `repos` and `code` do not count.
+    pub chat: Option<String>,
 }
 
 /// The model and the effort of an agent; `None` is the default of its harness.

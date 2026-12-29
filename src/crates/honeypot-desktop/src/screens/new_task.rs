@@ -399,6 +399,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         framed: false,
         // What another machine needs to know takes the room.
         rows: if st.machine.is_some() { 4 } else { 8 },
+        tallest: None,
+        enlarges: true,
+        busy: false,
     };
     let text = st.text.view(view, window, cx);
     let notice = st.notice.clone().map(|text| {

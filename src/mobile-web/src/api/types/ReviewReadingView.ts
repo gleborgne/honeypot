@@ -8,4 +8,8 @@ export type ReviewReadingView = { bar: ReviewRunningView,
 /**
  * What it reads, and that the human need not wait.
  */
-text: string, fallback: string | null, };
+text: string, 
+/**
+ * Where each reviewer is, when there are several.
+ */
+readers: Array<string>, fallback: string | null, };

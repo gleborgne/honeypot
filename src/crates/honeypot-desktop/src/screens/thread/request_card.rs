@@ -62,9 +62,9 @@ pub(super) fn card(
             .children(detail.map(|text| muted(text.clone())));
         div()
             .flex()
-            .gap_2()
+            .gap_3()
             .items_start()
-            .child(muted(label.clone()).w(px(86.)).flex_none())
+            .child(first_line(muted(label.clone())).w(px(86.)))
             .child(value)
     });
     let groups = view.team.iter().map(|(name, line)| {
@@ -78,8 +78,8 @@ pub(super) fn card(
     let mut body = div()
         .flex()
         .flex_col()
-        .gap_2()
-        .p_3()
+        .gap_3()
+        .p_4()
         .bg(c(theme::SURFACE))
         .border_1()
         .border_color(c(theme::BORDER))
@@ -99,7 +99,7 @@ pub(super) fn card(
             },
         ));
         if steps_open {
-            let rows = div().children(
+            let rows = div().flex().flex_col().gap_1().children(
                 view.steps
                     .iter()
                     .map(|step| stage(shell, step, cx))
@@ -190,6 +190,19 @@ fn clickable(row: Div, id: impl Into<ElementId>, name: &str, open: bool) -> Stat
     )
 }
 
+/// Side of the mark of a step.
+const MARK: f32 = 22.;
+
+/// On the first line of what is next to it, however long that is.
+fn first_line(child: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(26.))
+        .child(child)
+}
+
 fn stage(shell: &Shell, step: &RequestStage, cx: &mut Context<Shell>) -> Div {
     let state = step
         .link
@@ -203,40 +216,59 @@ fn stage(shell: &Shell, step: &RequestStage, cx: &mut Context<Shell>) -> Div {
         _ => theme::TEXT_SUBTLE,
     };
     let marker = div()
-        .size(px(22.))
+        .size(px(MARK))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
         .rounded_full()
-        .border_1()
-        .border_color(c(ink))
+        .text_size(theme::text_meta())
         .text_color(c(ink))
-        .child(step.marker.clone())
+        .map(|circle| match step.status {
+            PlanStatus::Completed => {
+                circle
+                    .bg(c(theme::SUCCESS_BG))
+                    .child(icon_colored(AppIcon::Check, 14., ink))
+            }
+            _ if active => circle
+                .border_2()
+                .border_color(c(ink))
+                .child(div().size(px(8.)).rounded_full().bg(c(ink))),
+            _ => circle
+                .border_1()
+                .border_color(c(theme::BORDER_STRONG))
+                .child(step.marker.clone()),
+        })
         .when(step.marker == "?", |circle| {
             circle.bg(c(theme::YOUR_TURN_BG))
         });
     let row = div()
         .flex()
-        .items_center()
-        .gap_2()
-        .min_h(px(38.))
-        .py_1()
+        .items_start()
+        .gap_3()
+        .px_2()
+        .py_2()
+        .rounded(theme::radius_small())
         .when(active, |row| row.bg(c(theme::RUNNING_BG)))
-        .child(marker)
+        .child(first_line(marker))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(div().child(step.title.clone()))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(step.title.clone()),
+                )
                 .children(step.detail.as_ref().map(|text| muted(text.clone()))),
         )
         .children(
             step.duration
                 .as_ref()
-                .map(|time| muted(time.clone()).flex_none()),
+                .map(|time| first_line(muted(time.clone()))),
         );
-    let wrapper = div().border_t_1().border_color(c(theme::BORDER));
+    // The marks line up with the words of the card, the ground of a row goes past them.
+    let wrapper = div().mx(px(-8.));
     let Some(link) = &step.link else {
         return wrapper.child(row);
     };
@@ -246,7 +278,11 @@ fn stage(shell: &Shell, step: &RequestStage, cx: &mut Context<Shell>) -> Div {
     ));
     let link = link.clone();
     let button = clickable(
-        row.child(icon_colored(chevron(open), ICON_SMALL, theme::TEXT_SUBTLE)),
+        row.child(first_line(icon_colored(
+            chevron(open),
+            ICON_SMALL,
+            theme::TEXT_SUBTLE,
+        ))),
         id,
         &step.title,
         open,
@@ -257,12 +293,19 @@ fn stage(shell: &Shell, step: &RequestStage, cx: &mut Context<Shell>) -> Div {
             None => super::home_state::busy_line("request-evidence", tr("ui.project.loading")),
             Some(Ok(rows)) if rows.is_empty() => muted(tr("ui.requests.evidence_empty")),
             Some(Err(())) => muted(tr("ui.requests.evidence_failed")),
-            Some(Ok(rows)) => div().flex().flex_col().gap_2().pl(px(30.)).pb_2().children(
-                rows.iter()
-                    .cloned()
-                    .map(evidence_words)
-                    .map(|(label, text)| div().child(muted(label)).child(div().child(text))),
-            ),
+            Some(Ok(rows)) => div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .pl(px(8. + MARK + 12.))
+                .pr_2()
+                .pb_2()
+                .children(
+                    rows.iter()
+                        .cloned()
+                        .map(evidence_words)
+                        .map(|(label, text)| div().child(muted(label)).child(div().child(text))),
+                ),
         }
     }))
 }

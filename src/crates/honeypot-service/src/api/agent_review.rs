@@ -11,7 +11,9 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use honeypot_core::agent_review::{AgentReview, ReviewCost, ReviewScope};
+use honeypot_core::agent_review::{
+    AgentReview, MAX_INSTRUCTIONS, MAX_READERS, ReviewCost, ReviewScope,
+};
 use honeypot_core::event::{AgentReviewChange, AgentReviewEvent};
 use honeypot_core::projection::TaskRecord;
 use honeypot_core::roles::{RoleFallback, RoleModel, TeamRole, recommended};
@@ -33,6 +35,7 @@ mod prompt;
 mod remarks;
 mod target;
 
+pub(super) use remarks::work_in;
 use target::{Target, files_in};
 
 pub(crate) use end::settle_all;
@@ -275,11 +278,53 @@ async fn at_launch(
 
 #[derive(Debug, Default, Deserialize)]
 struct StartReview {
-    /// Absent: the one of the role.
+    /// Absent: the one of the role. From an older app, which knows one reviewer only.
     #[serde(default)]
     model: Option<RoleModel>,
+    /// Those that read together. Empty: `model`.
+    #[serde(default)]
+    readers: Vec<RoleModel>,
+    /// What to look at, in the words of the human.
+    #[serde(default)]
+    instructions: Option<String>,
     #[serde(default)]
     scope: ReviewScope,
+}
+
+impl StartReview {
+    fn wanted(self) -> ApiResult<launch::Wanted> {
+        let mut readers: Vec<RoleModel> = Vec::new();
+        for model in match self.readers.is_empty() {
+            true => self.model.into_iter().collect(),
+            false => self.readers,
+        } {
+            // The same agent twice reads the same thing twice.
+            if !readers.contains(&model) {
+                readers.push(model);
+            }
+        }
+        if readers.len() > MAX_READERS {
+            return Err(ApiError::invalid(
+                "too_many_reviewers",
+                format!("{MAX_READERS} reviewers at most"),
+            )
+            .with("max", MAX_READERS.to_string()));
+        }
+        let instructions = self.instructions.map(|text| text.trim().to_owned());
+        let instructions = instructions.filter(|text| !text.is_empty());
+        if (instructions.as_ref()).is_some_and(|t| t.chars().count() > MAX_INSTRUCTIONS) {
+            return Err(ApiError::invalid(
+                "review_instructions_too_long",
+                format!("{MAX_INSTRUCTIONS} characters at most"),
+            )
+            .with("max", MAX_INSTRUCTIONS.to_string()));
+        }
+        Ok(launch::Wanted {
+            readers,
+            scope: self.scope,
+            instructions,
+        })
+    }
 }
 
 /// The review of the task as it is now.
@@ -303,7 +348,7 @@ async fn start(
     let task = path.task;
     // To its end, even when whoever asked hangs up: nobody would know the run.
     let started = tokio::spawn(async move {
-        launch::start_now(&core, &task, body.scope, body.model).await?;
+        launch::start_now(&core, &task, body.wanted()?).await?;
         current(&core, &task)
     });
     let review = started.await.map_err(ApiError::internal)??;
@@ -340,7 +385,7 @@ async fn stop(
     let stopped = tokio::spawn(async move {
         let runtime = core.task(&task)?;
         let _gate = runtime.gate.lock().await;
-        if end::running(&core, &task).is_some() {
+        if !end::running(&core, &task).is_empty() {
             check_shown(&current(&core, &task)?, query.review.as_ref())?;
         }
         if !stop_running(&core, &task).await? {

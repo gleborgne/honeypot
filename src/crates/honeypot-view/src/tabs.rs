@@ -17,6 +17,8 @@ pub enum Tab {
     /// does not open nor close it.
     Team,
     Agent(AgentRef),
+    /// One more agent, not started yet: the first message of the human starts it.
+    NewAgent,
     /// A document of the task, by name.
     Document(String),
     /// A file of a project or of a worktree.
@@ -155,6 +157,19 @@ impl Tabs {
         let pane = &mut self.panes[self.focus];
         pane.tabs.push(tab);
         pane.on = Some(pane.tabs.len() - 1);
+    }
+
+    /// Puts `new` where `old` was, and leaves alone what is on screen. Nothing when `old` was
+    /// closed meanwhile.
+    pub fn replace(&mut self, old: &Tab, new: Tab) {
+        let Some((pane, ix)) = self.find(old) else {
+            return;
+        };
+        if self.find(&new).is_some() {
+            self.close(old);
+        } else {
+            self.panes[pane].tabs[ix] = new;
+        }
     }
 
     /// Puts the tab of the team first, or takes it away. It does not come to the front by
@@ -410,5 +425,23 @@ mod tests {
         tabs.split(0);
         tabs.step(1);
         assert_eq!(tabs.active(), &doc("b"), "alone: it stays");
+    }
+
+    #[test]
+    fn the_agent_takes_the_place_of_the_tab_that_started_it() {
+        let agent = Tab::Agent(AgentRef {
+            execution: "e".into(),
+            agent: "dev-1".into(),
+        });
+        let mut tabs = Tabs::default();
+        tabs.show(Tab::NewAgent);
+        tabs.show(Tab::Document("plan".into()));
+        tabs.replace(&Tab::NewAgent, agent.clone());
+        assert_eq!(tabs.panes()[0].tabs[0], agent);
+        // The human went to read something else: it stays on screen.
+        assert_eq!(tabs.active(), &Tab::Document("plan".into()));
+        tabs.close(&agent);
+        tabs.replace(&Tab::NewAgent, agent.clone());
+        assert!(tabs.open().all(|tab| *tab != agent));
     }
 }

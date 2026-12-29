@@ -69,6 +69,7 @@ impl Options {
             code: start.code(),
             // What the box shows: read from its project by the caller.
             agent_review: None,
+            chat: None,
         }
     }
 }

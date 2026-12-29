@@ -131,6 +131,12 @@ impl ServiceClient for MockClient {
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
         self.check_launch(task, &options)?;
         let mut s = self.lock();
+        if options.chat.is_some() {
+            s.task_mut(task)?;
+            let run = s.open_beside(task, options);
+            s.changed();
+            return Ok(run);
+        }
         let steps_total = s
             .orchestrations
             .iter()

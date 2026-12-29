@@ -26,4 +26,12 @@ scopes: Array<ReviewScopeChoice>,
 /**
  * Why no review can start, whatever the model.
  */
-problem: string | null, start: string, };
+problem: string | null, start: string, 
+/**
+ * The most agents that review together.
+ */
+most: number, 
+/**
+ * "What they should look at", over the field.
+ */
+instructions_label: string, instructions_hint: string, };

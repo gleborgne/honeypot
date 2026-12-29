@@ -3,7 +3,10 @@
 use jiff::Timestamp;
 
 use super::TaskRecord;
-use crate::agent_review::{AgentReview, AgentReviewState, HandledRemark, PastReview};
+use crate::agent_review::{
+    AgentReview, AgentReviewState, HandledRemark, PastReview, Remark, ReviewOpinion, ReviewReader,
+    ReviewedCriterion,
+};
 use crate::event::{AgentReviewChange, AgentReviewEvent, ReviewStarted};
 use crate::{ExecutionId, KanbanColumn};
 
@@ -38,6 +41,22 @@ impl TaskRecord {
             model: started.agent.model.clone(),
             tokens: None,
         });
+        let reader = ReviewReader {
+            execution: run.clone(),
+            agent: started.agent.clone(),
+            state: AgentReviewState::Running,
+            opinion: None,
+            summary: None,
+        };
+        self.updated_at = at;
+        let current = self.agent_review.as_mut();
+        if let Some(first) = &started.beside
+            && let Some(review) = current.filter(|r| r.execution == *first && r.is_running())
+        {
+            review.readers.push(reader);
+            review.fallback = review.fallback.take().or(started.fallback.clone());
+            return;
+        }
         self.agent_review = Some(AgentReview {
             execution: run.clone(),
             project: started.project.clone(),
@@ -55,8 +74,9 @@ impl TaskRecord {
             criteria: Vec::new(),
             remarks: Vec::new(),
             handled: Vec::new(),
+            readers: vec![reader],
+            instructions: started.instructions.clone(),
         });
-        self.updated_at = at;
     }
 
     fn agent_review_went_on(
@@ -66,7 +86,7 @@ impl TaskRecord {
         change: &AgentReviewChange,
     ) {
         let current = self.agent_review.as_mut();
-        let Some(review) = current.filter(|r| r.execution == *run) else {
+        let Some(review) = current.filter(|r| r.reader(run).is_some()) else {
             return;
         };
         if let AgentReviewChange::Handled { remarks } = change {
@@ -81,38 +101,104 @@ impl TaskRecord {
             return;
         }
         // The first end counts: a review the human stopped does not come back.
-        if !review.is_running() {
+        if !review.reader_ended(run, change) {
             return;
         }
-        review.ended_at = Some(at);
+        if let AgentReviewChange::Done(done) = change {
+            let mut past = self.agent_reviews.iter_mut();
+            if let Some(past) = past.rfind(|p| p.execution == *run) {
+                past.tokens = done.tokens;
+            }
+        }
+        if review.running().is_empty() {
+            review.settle(at);
+        }
+        self.updated_at = at;
+    }
+}
+
+impl AgentReview {
+    /// One reader is over. `false`: it already was.
+    fn reader_ended(&mut self, run: &ExecutionId, change: &AgentReviewChange) -> bool {
+        let shared = self.is_shared();
+        let mut readers = self.readers.iter_mut();
+        let Some(reader) = readers.find(|r| r.execution == *run && r.is_running()) else {
+            return false;
+        };
         match change {
             AgentReviewChange::Done(done) => {
-                review.state = AgentReviewState::Done;
-                review.opinion = Some(done.opinion);
-                review.summary.clone_from(&done.summary);
-                review.criteria.clone_from(&done.criteria);
-                review.remarks.clone_from(&done.remarks);
-                review.remarks.sort_by_key(|r| (r.severity, r.id));
-                let mut past = self.agent_reviews.iter_mut();
-                if let Some(past) = past.rfind(|p| p.execution == *run) {
-                    past.tokens = done.tokens;
-                }
+                reader.state = AgentReviewState::Done;
+                reader.opinion = Some(done.opinion);
+                reader.summary.clone_from(&done.summary);
+                self.add_remarks(run, &done.remarks, shared);
+                self.add_criteria(&done.criteria);
             }
             AgentReviewChange::Failed { reason } => {
-                review.state = AgentReviewState::Failed {
+                reader.state = AgentReviewState::Failed {
                     reason: reason.clone(),
                 };
             }
-            _ => review.state = AgentReviewState::Stopped,
+            _ => reader.state = AgentReviewState::Stopped,
         }
-        self.updated_at = at;
+        true
+    }
+
+    /// Each reviewer numbers its remarks from 1: those of the next ones go on after the last.
+    fn add_remarks(&mut self, run: &ExecutionId, remarks: &[Remark], shared: bool) {
+        let last = self.remarks.iter().map(|r| r.id).max().unwrap_or_default();
+        self.remarks.extend(remarks.iter().map(|remark| Remark {
+            id: last + remark.id,
+            by: shared.then(|| run.clone()),
+            ..remark.clone()
+        }));
+        self.remarks.sort_by_key(|r| (r.severity, r.id));
+    }
+
+    /// Met only when every reviewer says so; the notes of those who say no are kept.
+    fn add_criteria(&mut self, criteria: &[ReviewedCriterion]) {
+        for said in criteria {
+            let Some(known) = self.criteria.iter_mut().find(|c| c.id == said.id) else {
+                self.criteria.push(said.clone());
+                continue;
+            };
+            match (known.passed, said.passed) {
+                (_, true) => {}
+                (true, false) => *known = said.clone(),
+                (false, false) => {
+                    let notes = known.note.iter().chain(&said.note).cloned();
+                    let notes: Vec<String> = notes.collect();
+                    known.note = (!notes.is_empty()).then(|| notes.join(" "));
+                }
+            }
+        }
+    }
+
+    /// Everybody is over: one opinion is enough for a review, and one "no" for a "no".
+    fn settle(&mut self, at: Timestamp) {
+        self.ended_at = Some(at);
+        let opinions: Vec<ReviewOpinion> = self.readers.iter().filter_map(|r| r.opinion).collect();
+        if opinions.is_empty() {
+            // A failure says more than a stop.
+            let failed = |r: &&ReviewReader| matches!(r.state, AgentReviewState::Failed { .. });
+            let failed = self.readers.iter().find(failed).map(|r| r.state.clone());
+            self.state = failed.unwrap_or(AgentReviewState::Stopped);
+            return;
+        }
+        self.state = AgentReviewState::Done;
+        self.opinion = Some(match opinions.contains(&ReviewOpinion::ChangesRequested) {
+            true => ReviewOpinion::ChangesRequested,
+            false => ReviewOpinion::Approved,
+        });
+        if !self.is_shared() {
+            self.summary = self.readers[0].summary.clone();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent_review::{Remark, RemarkOutcome, RemarkSeverity, ReviewOpinion, ReviewScope};
+    use crate::agent_review::{RemarkOutcome, RemarkSeverity, ReviewFailure, ReviewScope};
     use crate::event::{DecidedRemark, ReviewDone, TaskEvent};
     use crate::projection::{Projection, TaskState, test_util::envelopes};
     use crate::roles::RoleModel;
@@ -138,6 +224,8 @@ mod tests {
             },
             fallback: None,
             automatic: false,
+            beside: None,
+            instructions: None,
         };
         change(run, AgentReviewChange::Started(Box::new(started)))
     }
@@ -151,6 +239,7 @@ mod tests {
             place: None,
             criterion: None,
             point: None,
+            by: None,
         };
         let done = ReviewDone {
             opinion: ReviewOpinion::ChangesRequested,
@@ -235,5 +324,51 @@ mod tests {
         let asked = || change("work", AgentReviewChange::Asked);
         assert_eq!(read(vec![asked()]).agent_review_asked, Some("work".into()));
         assert_eq!(read(vec![asked(), started("r1")]).agent_review_asked, None);
+    }
+    fn beside(run: &str, first: &str) -> TaskEvent {
+        let TaskEvent::AgentReview(mut event) = started(run) else {
+            unreachable!()
+        };
+        if let AgentReviewChange::Started(started) = &mut event.change {
+            started.beside = Some(first.into());
+        }
+        TaskEvent::AgentReview(event)
+    }
+
+    #[test]
+    fn several_reviewers_make_one_review_that_ends_with_the_last() {
+        let two = || vec![started("r1"), beside("r2", "r1")];
+        let mut events = two();
+        events.push(done("r2"));
+        let review = read(events.clone()).agent_review.unwrap();
+        assert!(review.is_running());
+        assert_eq!(review.running(), ["r1".into()]);
+
+        events.push(done("r1"));
+        let record = read(events);
+        let review = record.agent_review.as_ref().unwrap();
+        assert_eq!(review.state, AgentReviewState::Done);
+        assert_eq!(review.execution, "r1".into());
+        // The numbers never meet, and each remark names its reviewer.
+        let ids: Vec<u32> = review.remarks.iter().map(|r| r.id).collect();
+        assert_eq!(ids, [2, 4, 1, 3]);
+        assert_eq!(review.remark(4).unwrap().by, Some("r1".into()));
+        assert_eq!(review.remark(1).unwrap().by, Some("r2".into()));
+        assert_eq!(record.agent_reviews.len(), 2);
+        assert!(record.agent_reviews.iter().all(|p| p.tokens.is_some()));
+
+        // One opinion is enough; without any, the failure is told.
+        let failed = |run: &str| {
+            let reason = ReviewFailure::NoVerdict;
+            change(run, AgentReviewChange::Failed { reason })
+        };
+        let mut events = two();
+        events.extend([failed("r1"), done("r2")]);
+        let review = read(events).agent_review.unwrap();
+        assert_eq!(review.state, AgentReviewState::Done);
+        let mut events = two();
+        events.extend([change("r1", AgentReviewChange::Stopped), failed("r2")]);
+        let review = read(events).agent_review.unwrap();
+        assert!(matches!(review.state, AgentReviewState::Failed { .. }));
     }
 }

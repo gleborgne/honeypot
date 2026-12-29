@@ -31,6 +31,7 @@ mod gestures;
 mod included;
 mod notice;
 mod open;
+mod page;
 mod pick;
 mod places;
 mod quick;

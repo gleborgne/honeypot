@@ -1,14 +1,14 @@
 //! Asking for a review: the button, then its small window, with what it reads and costs.
 
 use honeypot_client::board::BoardTask;
-use honeypot_client::{ClientError, ReviewOffer};
-use honeypot_core::RequestId;
-use honeypot_core::agent_review::{AgentReviewState, ReviewScope};
+use honeypot_client::{ClientError, ReviewOffer, ReviewStart};
+use honeypot_core::agent_review::{AgentReviewState, MAX_READERS, ReviewCost, ReviewScope};
 use honeypot_core::roles::RoleModel;
+use honeypot_core::{HarnessKind, RequestId};
 use honeypot_i18n::{tr, trf, trn};
 
 use super::standing::worker;
-use super::{cost_words, current, is_fresh};
+use super::{cost_words, current, is_fresh, shared_cost_words};
 use crate::board::{full_stop, upper_first};
 use crate::roles::{fallback_words, model_name};
 use crate::style::AppIcon;
@@ -55,14 +55,17 @@ pub fn ask_button(
         Some((AgentReviewState::Stopped, _)) | None => None,
     };
     let offered = |model: &RoleModel| {
-        offer.models.iter().any(|choice| choice.model == *model)
-            || offer.who.reviewer.as_ref() == Some(model)
+        // The human may have named a model no agent file has: its account is what counts.
+        let harnesses = offer.models.iter().map(|choice| choice.model.harness);
+        let usual = offer.who.reviewer.as_ref().map(|usual| usual.harness);
+        harnesses.chain(usual).any(|one| one == model.harness)
     };
     let again = failed
-        .filter(|review| offered(&review.agent))
+        .filter(|review| review.agents().into_iter().all(offered))
         .map(|review| AskForm {
-            model: Some(review.agent.clone()),
+            readers: review.agents().into_iter().cloned().collect(),
             scope: review.scope,
+            instructions: review.instructions.clone().unwrap_or_default(),
         });
     let (label, icon) = match failed {
         Some(_) => ("ui.agent_review.again", AppIcon::Relaunch),
@@ -88,9 +91,23 @@ pub(super) fn refusal(code: &str) -> String {
 /// What the human chose in the window.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AskForm {
-    /// `None`: the model of the role.
-    pub model: Option<RoleModel>,
+    /// Those that read together. Empty: the model of the role.
+    pub readers: Vec<RoleModel>,
     pub scope: ReviewScope,
+    /// What to look at. May be empty.
+    pub instructions: String,
+}
+
+impl AskForm {
+    /// What the service is asked.
+    pub fn start(&self) -> ReviewStart {
+        let said = self.instructions.trim();
+        ReviewStart {
+            readers: self.readers.clone(),
+            scope: self.scope,
+            instructions: (!said.is_empty()).then(|| said.to_owned()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,11 +136,20 @@ pub struct Ask {
     pub title: String,
     /// What the reviewer reads, does not see, and does not do.
     pub lead: String,
-    /// "Agent", over the models.
+    /// "Agents that review", over the models.
     pub model_label: String,
-    /// The name of the chosen one.
-    pub model: String,
+    /// The chosen ones: at least one, unless nobody can review.
+    pub readers: Vec<RoleModel>,
+    /// What the agents already set run on, and the chosen ones.
     pub models: Vec<ModelChoice>,
+    /// The programs whose account can review now.
+    pub harnesses: Vec<HarnessKind>,
+    /// The one "Add an agent" adds. `None`: there are as many as a review takes.
+    pub next: Option<RoleModel>,
+    pub add: String,
+    /// "What they should look at", over the words of the human.
+    pub instructions_label: String,
+    pub instructions_hint: String,
     /// "What it reads".
     pub scope_label: String,
     /// One or two. With one there is nothing to choose.
@@ -143,55 +169,100 @@ pub struct Ask {
 
 pub fn ask(task: &BoardTask, offer: &ReviewOffer, form: &AskForm) -> Ask {
     let usual = offer.who.reviewer.as_ref();
-    let chosen = form.model.as_ref().or(usual);
+    let readers: Vec<RoleModel> = match form.readers.is_empty() {
+        true => usual.into_iter().cloned().collect(),
+        false => form.readers.clone(),
+    };
     let models = offer.models.iter().map(|choice| ModelChoice {
         name: model_name(&choice.model),
         note: (choice.recommended).then(|| tr("ui.agent_review.recommended")),
-        chosen: Some(&choice.model) == chosen,
+        chosen: readers.contains(&choice.model),
         model: choice.model.clone(),
     });
     let mut models: Vec<ModelChoice> = models.collect();
-    // The model of the role may be one no agent runs on.
-    if let Some(model) = chosen.filter(|_| !models.iter().any(|m| m.chosen)) {
-        let choice = ModelChoice {
-            name: model_name(model),
-            note: None,
-            chosen: true,
-            model: model.clone(),
-        };
-        models.insert(0, choice);
+    // One the human wrote, or the model of the role, may be one no agent runs on.
+    for model in readers.iter().rev() {
+        if !models.iter().any(|m| m.model == *model) {
+            let choice = ModelChoice {
+                name: model_name(model),
+                note: None,
+                chosen: true,
+                model: model.clone(),
+            };
+            models.insert(0, choice);
+        }
     }
-    let known = offer.models.iter().find(|m| Some(&m.model) == chosen);
-    let cost = match known {
-        Some(model) => model.cost,
-        None => offer.who.cost.filter(|_| chosen == usual),
+    let mut harnesses: Vec<HarnessKind> = Vec::new();
+    for model in models.iter().map(|choice| choice.model.harness) {
+        if !harnesses.contains(&model) {
+            harnesses.push(model);
+        }
+    }
+    let cost_of = |model: &RoleModel| {
+        let known = offer.models.iter().find(|m| m.model == *model);
+        match known {
+            Some(model) => model.cost,
+            None => offer.who.cost.filter(|_| usual == Some(model)),
+        }
     };
+    let alone = readers.len() < 2;
+    let cost = match alone {
+        true => cost_words(readers.first().and_then(cost_of).as_ref()),
+        false => {
+            let costs: Option<Vec<ReviewCost>> = readers.iter().map(cost_of).collect();
+            shared_cost_words(costs.as_deref())
+        }
+    };
+    let of_role = alone && readers.first() == usual;
     let fallback = offer.who.fallback.as_ref();
     let lead = match worker(task) {
-        Some(who) => trf("ui.agent_review.window.lead", &[("who", who)]),
-        None => tr("ui.agent_review.window.lead_nobody"),
+        Some(who) if alone => trf("ui.agent_review.window.lead", &[("who", who)]),
+        None if alone => tr("ui.agent_review.window.lead_nobody"),
+        _ => tr("ui.agent_review.window.lead_several"),
     };
     let scopes = scopes(offer, form.scope);
     let scope = scopes.iter().find(|one| one.chosen).map(|one| one.scope);
     Ask {
         title: tr("ui.agent_review.ask"),
         form: AskForm {
-            model: form.model.clone(),
+            readers: form.readers.clone(),
             scope: scope.unwrap_or_default(),
+            instructions: form.instructions.clone(),
         },
         lead,
         model_label: tr("ui.agent_review.window.agent"),
-        model: chosen.map(model_name).unwrap_or_default(),
+        next: (readers.len() < MAX_READERS)
+            .then(|| next_reader(&readers, &models))
+            .flatten(),
+        problem: readers.is_empty().then(|| refusal(NO_REVIEWER)),
+        readers,
         models,
+        harnesses,
+        add: tr("ui.agent_review.window.add"),
+        instructions_label: tr("ui.agent_review.window.instructions"),
+        instructions_hint: tr("ui.agent_review.window.instructions_hint"),
         scope_label: tr("ui.agent_review.window.scope"),
         scopes,
-        cost: cost_words(cost.as_ref()),
-        fallback: fallback.filter(|_| chosen == usual).map(fallback_words),
-        problem: chosen.is_none().then(|| refusal(NO_REVIEWER)),
+        cost,
+        fallback: fallback.filter(|_| of_role).map(fallback_words),
         start: tr("ui.agent_review.window.start"),
         cancel: tr("ui.agent_review.window.cancel"),
         close: tr("ui.agent_review.window.close"),
     }
+}
+
+/// The one that brings the most: another program than those chosen, else another model.
+fn next_reader(readers: &[RoleModel], models: &[ModelChoice]) -> Option<RoleModel> {
+    let free = || {
+        models
+            .iter()
+            .map(|m| &m.model)
+            .filter(|m| !readers.contains(m))
+    };
+    let other = |m: &&RoleModel| !readers.iter().any(|r| r.harness == m.harness);
+    let next = free().find(other).or_else(|| free().next()).cloned();
+    // The same again: the human changes its model or its effort.
+    next.or_else(|| readers.last().cloned())
 }
 
 fn scopes(offer: &ReviewOffer, chosen: ReviewScope) -> Vec<ScopeChoice> {

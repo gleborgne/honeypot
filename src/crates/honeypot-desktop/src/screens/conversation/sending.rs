@@ -99,6 +99,30 @@ pub fn deliver<T: Send + 'static>(
     cx: &mut Context<Shell>,
     job: impl FnOnce(&dyn ServiceClient, OutgoingMessage) -> ClientResult<T> + Send + 'static,
 ) {
+    deliver_then(
+        shell,
+        to,
+        machine,
+        message,
+        window,
+        cx,
+        job,
+        |_, _, _, _| {},
+    );
+}
+
+/// [`deliver`], then `done` with what the service answered.
+#[allow(clippy::too_many_arguments)]
+pub fn deliver_then<T: Send + 'static>(
+    shell: &mut Shell,
+    to: WriteTo,
+    machine: Option<MachineId>,
+    message: OutgoingMessage,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+    job: impl FnOnce(&dyn ServiceClient, OutgoingMessage) -> ClientResult<T> + Send + 'static,
+    done: impl FnOnce(&mut Shell, T, &mut Window, &mut Context<Shell>) + 'static,
+) {
     let Some(composer) = to.composer(shell) else {
         return;
     };
@@ -113,10 +137,11 @@ pub fn deliver<T: Send + 'static>(
         window,
         cx,
         move |client| job(client, message),
-        move |shell, _, _, _| {
+        move |shell, answer, window, cx| {
             if let Some(composer) = to.composer(shell) {
                 composer.leaving = None;
             }
+            done(shell, answer, window, cx);
         },
         move |shell, window, cx| {
             if let Some(composer) = refused.composer(shell) {

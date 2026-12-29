@@ -19,7 +19,7 @@ fn the_form_opens_with_the_place_already_in_words() {
         fr.foot,
         "Le point devient disponible. Aucun agent ne démarre."
     );
-    assert_eq!((&*fr.save, &*fr.save_key), ("Noter", "Entrée"));
+    assert_eq!((&*fr.save, &*fr.save_key), ("Noter", "Ctrl+Entrée"));
     let mine = PointDraft {
         keep: For::Me,
         ..draft

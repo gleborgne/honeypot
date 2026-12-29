@@ -8,6 +8,7 @@ use honeypot_core::{MachineId, ProjectId, TaskId};
 
 use super::{Draft, NoteWindow};
 use crate::prefs::{self, KeptSpot, NoteDraft};
+use honeypot_client::description as links;
 use honeypot_view::points::For;
 use honeypot_view::quick_note::{Mode, Spot};
 
@@ -38,7 +39,10 @@ pub(super) fn last_run() -> Option<Draft> {
 impl NoteWindow {
     /// `None`: nothing is written, or it was sent.
     fn words_to_keep(&self, cx: &App) -> Option<NoteDraft> {
-        let text = self.field.input.read(cx).value().to_string();
+        // A link to a picture that is not kept would show nothing.
+        let text = (self.field.added().iter()).fold(self.field.typed(cx), |text, (name, _)| {
+            links::remove_link_lines(&text, name)
+        });
         let written = self.done.is_none() && !text.trim().is_empty();
         written.then(|| NoteDraft {
             text,

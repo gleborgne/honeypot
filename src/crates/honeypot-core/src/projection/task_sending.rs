@@ -137,6 +137,7 @@ mod tests {
         // Sent.
         events.push(launch("b"));
         events.push(TaskEvent::ExecutionCreated {
+            chat: None,
             execution: "run".into(),
             project: "api".into(),
             orchestration: "dev".into(),

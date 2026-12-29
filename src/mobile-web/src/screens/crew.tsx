@@ -6,7 +6,7 @@ import type { CrewState } from '../api/types/CrewState';
 import type { TaskView } from '../api/types/TaskView';
 import { useWords } from '../i18n/strings';
 import { agentHref, href } from '../state/router';
-import { Empty } from '../ui/controls';
+import { ButtonLink, Empty } from '../ui/controls';
 import { GroupTitle } from '../ui/glance';
 import type { IconName } from '../ui/icons';
 import { Line, Lines, type TileTone } from '../ui/lines';
@@ -42,9 +42,11 @@ function CrewLine({ task, agent }: { task: string; agent: CrewRow }) {
 export function Crew({ task }: { task: TaskView }) {
   const { t } = useWords();
   const { team, crew } = task;
-  if (crew.length === 0 && !team) return <Empty title={t('task.no_crew')} />;
+  const none = crew.length === 0 && !team;
   return (
     <div className="gl-list">
+      {task.can_add_agent ? <ButtonLink to={href('tasks', task.id, 'agents', 'new')}>{t('new_agent.add')}</ButtonLink> : null}
+      {none ? <Empty title={t('task.no_crew')} /> : null}
       {team ? (
         <Lines>
           <Line to={href('tasks', task.id, 'team')} icon="users" tone="run" name={team.title} say={team.detail} />

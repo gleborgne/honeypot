@@ -15,22 +15,29 @@ use super::journal;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
 
-/// The run of the review that works now.
-pub(super) fn running(core: &Core, task: &TaskId) -> Option<ExecutionId> {
-    core.task(task).ok()?.read(|state| {
-        let review = state.record.as_ref()?.agent_review.as_ref()?;
-        review.is_running().then(|| review.execution.clone())
+/// The runs of the review that work now.
+pub(super) fn running(core: &Core, task: &TaskId) -> Vec<ExecutionId> {
+    let Ok(runtime) = core.task(task) else {
+        return Vec::new();
+    };
+    runtime.read(|state| {
+        let record = state.record.as_ref();
+        let review = record.and_then(|r| r.agent_review.as_ref());
+        review.map_or_else(Vec::new, |review| review.running())
     })
 }
 
-/// Stops the review that works, if any. Its opinion does not come back.
+/// Stops the review that works, if any. The opinions still to come do not come back; those already
+/// given stay.
 pub(in crate::api) async fn stop_running(core: &Core, task: &TaskId) -> ApiResult<bool> {
-    let Some(run) = running(core, task) else {
-        return Ok(false);
-    };
-    journal(core, task, &run, AgentReviewChange::Stopped)?;
-    cancel(core, &run).await;
-    Ok(true)
+    let runs = running(core, task);
+    for run in &runs {
+        journal(core, task, run, AgentReviewChange::Stopped)?;
+    }
+    for run in &runs {
+        cancel(core, run).await;
+    }
+    Ok(!runs.is_empty())
 }
 
 async fn cancel(core: &Core, run: &ExecutionId) {
@@ -48,7 +55,7 @@ pub(super) async fn look(core: &Arc<Core>, task: &TaskId, run: &ExecutionId) {
     };
     let _gate = runtime.gate.lock().await;
     // A stop of the service ends the run too: the next start says that it was cut.
-    if core.is_stopping() || running(core, task).as_ref() != Some(run) {
+    if core.is_stopping() || !running(core, task).contains(run) {
         return;
     }
     let (at, of, id) = (Arc::clone(core), task.clone(), run.clone());
@@ -163,12 +170,10 @@ fn done(record: &TaskRecord, state: &ExecutionState, verdict: VerdictRecord) -> 
 pub(crate) fn settle_all(core: &Core) {
     let tasks: Vec<TaskId> = core.board().tasks.keys().cloned().collect();
     for task in tasks {
-        let Some(run) = running(core, &task) else {
-            continue;
-        };
-        let cut = settle(core, &task, &run);
-        if let Err(e) = cut {
-            tracing::error!(%task, error = %e.message, "cannot journal the end of a cut review");
+        for run in running(core, &task) {
+            if let Err(e) = settle(core, &task, &run) {
+                tracing::error!(%task, error = %e.message, "cannot journal the end of a cut review");
+            }
         }
     }
 }

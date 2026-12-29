@@ -47,9 +47,14 @@
 
 .request-level,
 .request-person,
-.request-past,
-.request-step {
+.request-past {
   border-top: 1px solid var(--hp-border);
+}
+
+.request-step {
+  border-radius: 8px;
+  margin: 0 -8px 2px;
+  padding: 0 8px;
 }
 
 .request-person,
@@ -100,7 +105,12 @@
 }
 
 .request-step-head {
-  padding: 6px 0;
+  align-items: flex-start;
+  padding: 10px 0;
+}
+
+.request-standing summary.request-step-head::after {
+  margin-top: 6px;
 }
 
 .request-step-name {
@@ -124,7 +134,8 @@
 }
 
 .request-step--done .request-mark {
-  border-color: var(--hp-success);
+  background: color-mix(in srgb, var(--hp-success) 16%, var(--hp-surface));
+  border-color: transparent;
   color: var(--hp-success);
 }
 

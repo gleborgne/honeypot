@@ -228,6 +228,7 @@ impl HttpClient {
                 "code": options.code,
                 "agent_review": options.agent_review,
                 "revision": revision,
+                "chat": options.chat,
             })),
             start_limit(options),
         )?;

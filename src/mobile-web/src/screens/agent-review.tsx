@@ -38,7 +38,8 @@ interface Option {
   chosen: boolean;
 }
 
-function Pick({ title, options, pick, onClose }: { title: string; options: Option[]; pick: (id: string) => void; onClose: () => void }) {
+/** `several`: each one is put or taken away, and the sheet stays. */
+function Pick({ title, options, pick, several = false, onClose }: { title: string; options: Option[]; pick: (id: string) => void; several?: boolean; onClose: () => void }) {
   const { t } = useWords();
   const id = useId();
   return (
@@ -58,6 +59,11 @@ function Pick({ title, options, pick, onClose }: { title: string; options: Optio
           </button>
         ))}
       </div>
+      {several ? (
+        <Button tone="primary" onClick={onClose}>
+          {t('agent_review.agents_done')}
+        </Button>
+      ) : null}
     </Sheet>
   );
 }
@@ -90,19 +96,27 @@ function Chosen({ icon, name, detail, label, open }: { icon: IconName; name: str
 
 function AskForm({ id, form, fresh }: { id: string; form: ReviewFormView; fresh: boolean }) {
   const acting = useActing(id, fresh);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string[] | null>(null);
   const [wanted, setWanted] = useState<string | null>(null);
   const [open, setOpen] = useState<'model' | 'scope' | null>(null);
   // Stays off until the PC says the review runs: the screen then gives way to it.
   const [asked, setAsked] = useState(false);
-  const model = form.models.find((one) => one.id === picked) ?? form.models.find((one) => one.chosen) ?? form.models[0];
+  const store = draft(`review-ask:${id}`);
+  const words = useStore(store).text;
+  const field = useId();
+  const usual = form.models.filter((one) => one.chosen);
+  const kept = form.models.filter((one) => picked?.includes(one.id));
+  const models = kept.length > 0 ? kept : usual.length > 0 ? usual : form.models.slice(0, 1);
+  const full = models.length >= form.most;
   const scope = form.scopes.find((one) => one.scope === wanted) ?? form.scopes.find((one) => one.chosen) ?? form.scopes[0];
-  const problem = form.problem ?? model?.problem ?? null;
+  const problem = form.problem ?? models.find((one) => one.problem)?.problem ?? null;
 
   const start = async () => {
-    if (!model || !scope) return;
-    const body = { model: model.id, scope: scope.scope };
-    setAsked((await acting.act({ what: body, label: form.start, send: (key) => api.startReview(id, { key, ...body }) })) !== null);
+    if (models.length === 0 || !scope) return;
+    const body = { readers: models.map((one) => one.id), scope: scope.scope, instructions: words.trim() || null };
+    const sent = await acting.act({ what: body, label: form.start, send: (key) => api.startReview(id, { key, ...body }) });
+    if (sent !== null) edit(store, { text: '' });
+    setAsked(sent !== null);
   };
   return (
     <Screen
@@ -116,7 +130,7 @@ function AskForm({ id, form, fresh }: { id: string; form: ReviewFormView; fresh:
               {problem}
             </Notice>
           ) : null}
-          <Button tone="primary" disabled={acting.blocked || asked || problem !== null || !model || !scope} onClick={() => void start()}>
+          <Button tone="primary" disabled={acting.blocked || asked || problem !== null || models.length === 0 || !scope} onClick={() => void start()}>
             {form.start}
           </Button>
           <Away />
@@ -125,22 +139,32 @@ function AskForm({ id, form, fresh }: { id: string; form: ReviewFormView; fresh:
     >
       <p>{form.lead}</p>
       <ul className="card tm-rows">
-        {model ? (
-          <Chosen icon="bot" label={form.model_label} name={model.name} detail={model.note} open={form.models.length > 1 ? () => setOpen('model') : null} />
-        ) : null}
+        {models.map((model) => (
+          <Chosen key={model.id} icon="bot" label={form.model_label} name={model.name} detail={model.note} open={form.models.length > 1 ? () => setOpen('model') : null} />
+        ))}
         {scope ? (
           <Chosen icon="files" label={form.scope_label} name={scope.title} detail={scope.detail} open={form.scopes.length > 1 ? () => setOpen('scope') : null} />
         ) : null}
       </ul>
-      {model ? <p className="tm-meta">{model.cost}</p> : null}
-      {model?.fallback ? <p className="tm-meta">{model.fallback}</p> : null}
+      <div className="stack">
+        <label htmlFor={field}>{form.instructions_label}</label>
+        <textarea id={field} className="field" rows={3} value={words} placeholder={form.instructions_hint} onChange={(event) => edit(store, { text: event.target.value })} />
+      </div>
+      {models.map((model) => (
+        <p key={model.id} className="tm-meta">
+          {models.length > 1 ? `${model.name} · ${model.cost}` : model.cost}
+        </p>
+      ))}
+      {models.length === 1 && models[0]?.fallback ? <p className="tm-meta">{models[0].fallback}</p> : null}
       {open === 'model' ? (
         <Pick
           title={form.model_label}
-          options={form.models.map((one) => ({ id: one.id, name: one.name, detail: one.problem ?? one.note, chosen: one === model }))}
+          options={form.models.map((one) => ({ id: one.id, name: one.name, detail: one.problem ?? one.note, chosen: models.includes(one) }))}
+          several
           pick={(next) => {
-            setPicked(next);
-            setOpen(null);
+            const now = models.map((one) => one.id);
+            if (now.includes(next)) setPicked(now.length > 1 ? now.filter((one) => one !== next) : now);
+            else if (!full) setPicked([...now, next]);
           }}
           onClose={() => setOpen(null)}
         />
@@ -202,6 +226,7 @@ function Remark({ task, remark, on, set }: { task: string; remark: RemarkView; o
       <h2 className="tm-name">{became ? remark.title : <label htmlFor={box}>{remark.title}</label>}</h2>
       <span className={`tm-chip tm-${remark.severity}`}>{remark.severity_word}</span>
       <div className="tm-second">
+        {remark.by ? <p className="tm-meta">{remark.by}</p> : null}
         {remark.text ? <p className="tm-meta">{remark.text}</p> : null}
         {remark.place ? (
           remark.opens ? (
@@ -413,6 +438,11 @@ function Without({ view, fresh, header }: { view: AgentReviewView; fresh: boolea
         <>
           <ReviewBar task={view.task} running={running.bar} acting={acting} open={false} />
           <p>{running.text}</p>
+          {running.readers.map((line) => (
+            <p key={line} className="tm-meta">
+              {line}
+            </p>
+          ))}
           {running.fallback ? <p className="tm-meta">{running.fallback}</p> : null}
         </>
       ) : failed ? (

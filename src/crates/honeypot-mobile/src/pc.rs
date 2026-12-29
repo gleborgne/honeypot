@@ -22,15 +22,15 @@ use honeypot_client::{
     Decided, Decision, DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion,
     MessageDelivery, NewChat, OutgoingMessage, ProjectSummary, ReleasedLine, RemarkAction,
     RemarksDecided, RemoteClient, ReviewAtLaunch, ReviewCode, ReviewDecision, ReviewOffer,
-    ReviewView, TaskCard, TaskFields, TaskPlace, TeamAnswer, UploadedAttachment, WhichVersions,
+    ReviewStart, ReviewView, TaskCard, TaskFields, TaskPlace, TeamAnswer, UploadedAttachment,
+    WhichVersions,
 };
 use honeypot_core::accounts::AccountsView;
-use honeypot_core::agent_review::{AgentReview, ReviewScope};
+use honeypot_core::agent_review::AgentReview;
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
 use honeypot_core::document::AgentRef;
 use honeypot_core::projection::{PointView, ResultTarget};
 use honeypot_core::review_guide::{RequestCode, ReviewGuide};
-use honeypot_core::roles::RoleModel;
 use honeypot_core::team_view::{MarkedFile, TeamProposal, TeamView, VersionAction, VersionsView};
 use honeypot_core::{
     ChatId, ExecutionId, PointPlace, PointPromise, PrivatePoint, ProjectId, RequestId, ReviewDraft,
@@ -227,9 +227,7 @@ writes! {
     fn settle_versions_from(device: &DeviceRef, task: &TaskId, request: &RequestId, action: &VersionAction
     ) -> Option<MarkedFile>;
     fn share_private_point(task: &TaskId, id: &str, review: bool) -> PointView;
-    fn start_agent_review(
-        task: &TaskId, model: Option<&RoleModel>, scope: ReviewScope
-    ) -> AgentReview;
+    fn start_agent_review(task: &TaskId, start: &ReviewStart) -> AgentReview;
     fn start_shown(task: &TaskId, options: LaunchOptions, revision: &str) -> ExecutionId;
     fn stop_agent_review(task: &TaskId, review: &ExecutionId) -> AgentReview;
     fn stop_chat(chat: &ChatId) -> ();
@@ -445,7 +443,7 @@ mod tests {
             .err(),
             pc.settle_versions_from(&pc.device, &task, &request, &VersionAction::Left)
                 .err(),
-            pc.start_agent_review(&task, None, ReviewScope::All).err(),
+            pc.start_agent_review(&task, &ReviewStart::default()).err(),
             pc.stop_agent_review(&task, &execution).err(),
             pc.decide_remarks(&task, &execution, &[1], &RemarkAction::Fix)
                 .err(),

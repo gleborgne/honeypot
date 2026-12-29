@@ -46,8 +46,8 @@ pub struct ReviewAskView {
     pub label: String,
     /// The last one failed: it starts again at once, on this scope. `None`: the form opens.
     pub again: Option<ReviewScopeView>,
-    /// With `again`: the agent it failed on, [`ReviewModelView::id`].
-    pub model: Option<String>,
+    /// With `again`: the agents it failed on, [`ReviewModelView::id`].
+    pub readers: Vec<String>,
     /// Why it cannot be pressed.
     pub problem: Option<String>,
 }
@@ -84,6 +84,11 @@ pub struct ReviewFormView {
     /// Why no review can start, whatever the model.
     pub problem: Option<String>,
     pub start: String,
+    /// The most agents that review together.
+    pub most: usize,
+    /// "What they should look at", over the field.
+    pub instructions_label: String,
+    pub instructions_hint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -121,6 +126,8 @@ pub struct ReviewReadingView {
     pub bar: ReviewRunningView,
     /// What it reads, and that the human need not wait.
     pub text: String,
+    /// Where each reviewer is, when there are several.
+    pub readers: Vec<String>,
     pub fallback: Option<String>,
 }
 
@@ -157,6 +164,8 @@ pub struct ReviewOpinionView {
 pub struct RemarkView {
     pub id: u32,
     pub title: String,
+    /// "Claude Opus": who made it, when several agents reviewed.
+    pub by: Option<String>,
     pub text: Option<String>,
     pub severity: SeverityView,
     /// "serious", "medium", "minor".
@@ -230,11 +239,14 @@ pub struct RemarkCodeView {
 pub struct StartReviewBody {
     /// Like [`super::MessageBody::key`].
     pub key: String,
-    /// [`ReviewModelView::id`]; `None`: the model of the role, or the one
-    /// of the review that starts again. One that is no longer offered: 409
+    /// [`ReviewModelView::id`] of each agent that reviews; empty: the model of the role, or
+    /// those of the review that starts again. One that is no longer offered: 409
     /// `state_changed`.
     #[serde(default)]
-    pub model: Option<String>,
+    pub readers: Vec<String>,
+    /// What to look at first, in the words of the human.
+    #[serde(default)]
+    pub instructions: Option<String>,
     pub scope: ReviewScopeView,
 }
 

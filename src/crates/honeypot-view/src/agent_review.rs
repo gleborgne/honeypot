@@ -13,6 +13,7 @@ use honeypot_i18n::{tr, trf};
 use jiff::Timestamp;
 
 use crate::board::span_words;
+use crate::roles::{model_name, short_name};
 use crate::thread::session::thousands;
 
 mod asking;
@@ -122,4 +123,48 @@ pub(crate) fn cost_words(cost: Option<&honeypot_core::agent_review::ReviewCost>)
             ],
         ),
     }
+}
+
+/// "About 90,000 to 200,000 tokens for these 2 agents.", or "Cost: unknown" as soon as one is.
+pub(crate) fn shared_cost_words(
+    costs: Option<&[honeypot_core::agent_review::ReviewCost]>,
+) -> String {
+    let Some(costs) = costs else {
+        return cost_words(None);
+    };
+    let sum = |of: fn(&honeypot_core::agent_review::ReviewCost) -> u64| {
+        thousands(costs.iter().map(of).sum())
+    };
+    trf(
+        "ui.agent_review.cost.shared",
+        &[
+            ("n", costs.len().to_string()),
+            ("low", sum(|cost| cost.low)),
+            ("high", sum(|cost| cost.high)),
+        ],
+    )
+}
+
+/// The reviewer behind a run: "Claude Opus", with its effort when another one differs by it only.
+pub(crate) fn reader_name(review: &AgentReview, run: &ExecutionId) -> Option<String> {
+    let reader = review.reader(run)?;
+    let name = short_name(&reader.agent);
+    let alike = review
+        .readers
+        .iter()
+        .filter(|r| short_name(&r.agent) == name);
+    Some(match alike.count() {
+        0 | 1 => name,
+        _ => model_name(&reader.agent),
+    })
+}
+
+/// Every reviewer: "Claude Opus, Codex GPT-6".
+pub(crate) fn reader_names(review: &AgentReview) -> String {
+    if review.readers.is_empty() {
+        return short_name(&review.agent);
+    }
+    let names = review.readers.iter();
+    let names = names.filter_map(|r| reader_name(review, &r.execution));
+    names.collect::<Vec<_>>().join(" + ")
 }

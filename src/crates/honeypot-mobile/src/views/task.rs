@@ -5,6 +5,7 @@ use honeypot_client::{ControlAction, DiffData, DiffKind, Proof, TaskPlace, api, 
 use honeypot_core::projection::ResultTarget;
 use honeypot_core::{ExecutionId, ExecutionStatus, TaskId};
 use honeypot_i18n::{tr, trf, trn};
+use honeypot_view::row_actions::launch_blocker;
 use honeypot_view::thread::{Page, Waits};
 use honeypot_view::viewmodel::{
     can_cancel_execution, can_start as can_start_run, is_live, proof_text,
@@ -94,6 +95,7 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         description: phone_images(id, &fields.description),
         can_write: known.thread.can_write(),
         can_start: can_start(task, status),
+        can_add_agent: can_add_agent(task),
         can_pause: status.is_some_and(|status| allows(ControlKind::Pause, status)),
         can_resume: status.is_some_and(|status| allows(ControlKind::Resume, status)),
         can_cancel: status.is_some_and(|status| allows(ControlKind::Cancel, status)),
@@ -113,6 +115,11 @@ pub(crate) fn branches(pc: &Pc<'_>, id: &TaskId) -> Answer<BranchesView> {
 
 pub(super) fn can_start(task: &BoardTask, status: Option<ExecutionStatus>) -> bool {
     can_start_run(status) && task.closed_at.is_none() && task.project().is_some()
+}
+
+/// Like the "+" of the agents on the PC.
+pub(super) fn can_add_agent(task: &BoardTask) -> bool {
+    launch_blocker(task).is_none() && task.project().is_some()
 }
 
 /// A run that waits for credit is not paused: asking it to go on does nothing. It is tried again

@@ -4,7 +4,7 @@ use honeypot_client::TaskPlace;
 use honeypot_client::board::{BoardTask, RunAgents, TaskAgent, TaskThread};
 use honeypot_core::agent_review::AgentReviewState;
 use honeypot_core::projection::ThreadItem;
-use honeypot_core::{AgentRef, AgentRunStatus, ExecutionStatus, Progress, RequestId};
+use honeypot_core::{AgentRef, AgentRunStatus, ExecutionId, ExecutionStatus, Progress, RequestId};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
@@ -293,38 +293,57 @@ pub fn add_reviewer(groups: &mut Vec<AgentGroup>, task: &BoardTask, now: Timesta
     let Some(review) = agent_review::current(task) else {
         return;
     };
-    let (state, line) = match review.state {
-        AgentReviewState::Running => (AgentState::Working, tr("ui.agent_review.agent.reads")),
-        AgentReviewState::Failed { .. } => (AgentState::Failed, tr("ui.agent_review.agent.failed")),
-        _ => (AgentState::Done, String::new()),
+    let row = |execution: &ExecutionId, title: String, state: &AgentReviewState| {
+        let (state, line) = match state {
+            AgentReviewState::Running => (AgentState::Working, tr("ui.agent_review.agent.reads")),
+            AgentReviewState::Failed { .. } => {
+                (AgentState::Failed, tr("ui.agent_review.agent.failed"))
+            }
+            _ => (AgentState::Done, String::new()),
+        };
+        AgentRow {
+            agent: AgentRef {
+                execution: execution.clone(),
+                agent: "reviewer".into(),
+            },
+            title,
+            state,
+            line,
+            age: agent_review::span(review, now),
+            worktree: None,
+            last: None,
+            facts: Facts::default(),
+            circles: false,
+            reviewer: true,
+            at: Some(review.ended_at.unwrap_or(review.started_at)),
+        }
     };
-    let row = AgentRow {
-        agent: AgentRef {
-            execution: review.execution.clone(),
-            agent: "reviewer".into(),
-        },
-        title: agent_review::reviewer(),
-        state,
-        line,
-        age: agent_review::span(review, now),
-        worktree: None,
-        last: None,
-        facts: Facts::default(),
-        circles: false,
-        reviewer: true,
-        at: Some(review.ended_at.unwrap_or(review.started_at)),
+    let rows: Vec<AgentRow> = match review.is_shared() {
+        false => vec![row(
+            &review.execution,
+            agent_review::reviewer(),
+            &review.state,
+        )],
+        true => (review.readers.iter())
+            .map(|one| {
+                let name = agent_review::reader_name(review, &one.execution);
+                let words = std::iter::once(agent_review::reviewer()).chain(name);
+                let title = words.collect::<Vec<_>>().join(", ");
+                row(&one.execution, title, &one.state)
+            })
+            .collect(),
     };
     match groups.iter_mut().find(|g| g.place == Place::Shared) {
         Some(group) => {
-            group.rows.push(row);
-            group.count += 1;
+            group.count += rows.len();
+            group.rows.extend(rows);
         }
         None => groups.insert(
             0,
             AgentGroup {
                 place: Place::Shared,
-                count: 1,
-                rows: vec![row],
+                count: rows.len(),
+                rows,
             },
         ),
     }

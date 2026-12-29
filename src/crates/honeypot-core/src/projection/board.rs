@@ -147,6 +147,7 @@ mod tests {
 
     fn runs(execution: &str) -> TaskEvent {
         TaskEvent::ExecutionCreated {
+            chat: None,
             execution: execution.into(),
             project: "api".into(),
             orchestration: "default".into(),

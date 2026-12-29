@@ -17,7 +17,7 @@ import { newTaskChoices, permissionCard, task } from './samples';
 const REVIEW = '/api/tasks/t1/review';
 
 function remark(id: number, over: Partial<RemarkView> = {}): RemarkView {
-  return { id, title: `Remark ${id}`, text: 'Why', severity: 'medium', severity_word: 'medium', place: `src/a.ts, line ${id}`, opens: true, unplaced: null, ticked: true, became: null, label: `Send remark ${id}`, ...over };
+  return { id, title: `Remark ${id}`, text: 'Why', severity: 'medium', severity_word: 'medium', place: `src/a.ts, line ${id}`, opens: true, unplaced: null, ticked: true, became: null, by: null, label: `Send remark ${id}`, ...over };
 }
 
 const opinion: ReviewOpinionView = {
@@ -49,7 +49,11 @@ const form: ReviewFormView = {
   models: [
     { id: 'opus', name: 'Claude, Opus', note: 'advised', chosen: true, cost: 'Cost: 40,000 tokens', fallback: null, problem: null },
     { id: 'haiku', name: 'Claude, Haiku', note: null, chosen: false, cost: 'Cost: unknown', fallback: null, problem: null },
+    { id: 'gpt', name: 'Codex, GPT', note: null, chosen: false, cost: 'Cost: unknown', fallback: null, problem: null },
   ],
+  most: 2,
+  instructions_label: 'Instructions',
+  instructions_hint: 'What to look at first',
   scope_label: 'What to read',
   scopes: [
     { scope: 'all', title: 'The whole task', detail: '12 files', chosen: true },
@@ -58,7 +62,7 @@ const form: ReviewFormView = {
   problem: null,
   start: 'Start the review',
 };
-const running: AgentReviewView = { ...none, running: { bar: { review: 'exec-r', text: 'Review in progress', stop: 'Stop the review' }, text: 'It reads.', fallback: null } };
+const running: AgentReviewView = { ...none, running: { bar: { review: 'exec-r', text: 'Review in progress', stop: 'Stop the review' }, text: 'It reads.', fallback: null, readers: [] } };
 
 function open(hash: string, routes: Record<string, Route>) {
   const sent = gateway(routes);
@@ -133,7 +137,7 @@ describe('the remarks', () => {
 });
 
 describe('asking for one', () => {
-  it('sends the model and the files chosen, then gives way to the review', async () => {
+  it('sends the agents, the files and the instructions chosen, then gives way to the review', async () => {
     let view: AgentReviewView = { ...none, form };
     const sent = open('#/tasks/t1/review/ask', {
       [`GET ${REVIEW}`]: () => view,
@@ -144,12 +148,16 @@ describe('asking for one', () => {
     });
     fireEvent.click(await screen.findByRole('button', { name: /^Agent.*Claude, Opus/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Claude, Haiku' }));
-    screen.getByText('Cost: unknown');
+    // Two at most here: the third changes nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'Codex, GPT' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep these agents' }));
+    screen.getByText('Claude, Haiku · Cost: unknown');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Instructions' }), { target: { value: 'Look at security' } });
     fireEvent.click(await screen.findByRole('button', { name: /^What to read.*12 files/ }));
     fireEvent.click(screen.getByRole('button', { name: 'The last batch 4 files' }));
     fireEvent.click(await button('Start the review'));
     await waitFor(() => expect(location.hash).toBe('#/tasks/t1/review'));
-    expect(posts(sent)[0]?.body).toMatchObject({ model: 'haiku', scope: 'last_batch' });
+    expect(posts(sent)[0]?.body).toMatchObject({ readers: ['opus', 'haiku'], scope: 'last_batch', instructions: 'Look at security' });
   });
 
   it('refused: says why, and cannot be sent', async () => {
@@ -172,22 +180,22 @@ describe('on the page of the task', () => {
   });
 
   it('a failed one starts again as it was', async () => {
-    const sent = shows({ ...entry, failed: 'The review failed.', ask: { label: 'Start again', again: 'last_batch', model: 'claude|sonnet|', problem: null } }, { [`POST ${REVIEW}`]: { text: 'Started' } });
+    const sent = shows({ ...entry, failed: 'The review failed.', ask: { label: 'Start again', again: 'last_batch', readers: ['claude|sonnet|'], problem: null } }, { [`POST ${REVIEW}`]: { text: 'Started' } });
     fireEvent.click(await button('Start again'));
     await screen.findByText('Started');
-    expect(posts(sent).find((call) => call.path === REVIEW)?.body).toMatchObject({ model: 'claude|sonnet|', scope: 'last_batch' });
+    expect(posts(sent).find((call) => call.path === REVIEW)?.body).toMatchObject({ readers: ['claude|sonnet|'], scope: 'last_batch' });
   });
 
   it('a failed one whose agent is gone leads to the form, beside the review of the human too', async () => {
     const card = { ...permissionCard, kind: 'review' as const, quick: false };
-    const agent_review: ReviewEntryView = { ...entry, failed: 'The review failed.', ask: { label: 'Start again', again: null, model: null, problem: null } };
+    const agent_review: ReviewEntryView = { ...entry, failed: 'The review failed.', ask: { label: 'Start again', again: null, readers: [], problem: null } };
     open('#/tasks/t1', { 'GET /api/tasks/t1': { ...task, agent_review, ask: { card, title: 'Your turn', detail: '', mood: 'yours', sentence: 'Read it', options: [] } } });
     const links = await screen.findAllByRole('link', { name: 'Start again' });
     expect(links.map((link) => link.getAttribute('href'))).toEqual(['#/tasks/t1/review/ask']);
   });
 
   it('asking for one leads to its form; not possible, it says why', async () => {
-    shows({ ...entry, ask: { label: 'Ask for a review', again: null, model: null, problem: null } });
+    shows({ ...entry, ask: { label: 'Ask for a review', again: null, readers: [], problem: null } });
     expect((await screen.findByRole('link', { name: 'Ask for a review' })).getAttribute('href')).toBe('#/tasks/t1/review/ask');
   });
 });

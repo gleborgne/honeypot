@@ -22,6 +22,7 @@ import { Board } from './screens/board';
 import { Chat, Chats, NewChat } from './screens/chats';
 import { Compare } from './screens/compare';
 import { Document } from './screens/document';
+import { NewAgent } from './screens/new-agent';
 import { NewTask } from './screens/new-task';
 import { Pairing, Revoked } from './screens/pairing';
 import { Point, PrivatePoint } from './screens/point';
@@ -147,6 +148,8 @@ export function screenFor(route: Route) {
       return <PrivatePoint key={`${route.id}/${route.point}`} id={route.id} point={route.point} />;
     case 'agent-review':
       return <AgentReview key={route.id} id={route.id} />;
+    case 'new-agent':
+      return <NewAgent key={route.id} id={route.id} />;
     case 'ask-review':
       return <AskReview key={route.id} id={route.id} />;
     case 'remark-code':

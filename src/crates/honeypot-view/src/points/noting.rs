@@ -170,7 +170,10 @@ pub fn note_form(draft: &PointDraft, task: Option<&BoardTask>) -> NoteForm {
         ],
         keep: draft.keep,
         save: tr("ui.points.note.save"),
-        save_key: tr("ui.points.note.save_key"),
+        save_key: tr(match cfg!(target_os = "macos") {
+            true => "ui.points.note.save_key.mac",
+            false => "ui.points.note.save_key",
+        }),
         foot: tr(match draft.keep {
             For::Task => "ui.points.note.foot.share",
             For::Me => "ui.points.note.foot.private",

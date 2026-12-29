@@ -17,12 +17,12 @@ import { useSaid } from './points-parts';
 
 /** Starts the one that failed again, as it was. */
 export function reviewAgain(acting: Acting, task: string, ask: ReviewAskView): void {
-  const { again, model } = ask;
+  const { again, readers } = ask;
   if (!again) return;
   void acting.act({
-    what: ['review', again, model],
+    what: ['review', again, readers],
     label: ask.label,
-    send: (key) => api.startReview(task, { key, model, scope: again }),
+    send: (key) => api.startReview(task, { key, readers, scope: again, instructions: null }),
   });
 }
 

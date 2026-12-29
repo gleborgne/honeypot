@@ -2,6 +2,7 @@
 
 use gpui_kit::*;
 
+use super::new_agent;
 use super::{
     agent, agent_search, document_page, file_editor, file_page, home, open_tab, reload, tab_bar,
     team_page, terminal, terminal_screen,
@@ -63,6 +64,7 @@ pub(super) fn tab_id(tab: &Tab) -> SharedString {
     match tab {
         Tab::Home => "page-home".into(),
         Tab::Team => "page-team".into(),
+        Tab::NewAgent => "page-new-agent".into(),
         Tab::Agent(agent) => format!("page-agent-{}-{}", agent.execution, agent.agent).into(),
         Tab::Document(name) => format!("page-document-{name}").into(),
         Tab::File { place, path } => format!("page-file-{place}-{path}").into(),
@@ -123,6 +125,7 @@ fn pane_view(
         Tab::Home => home::render(shell, row, width, window, cx),
         Tab::Team => team_page::tab(shell, width, window, cx),
         Tab::Agent(agent) => agent::render(shell, row, agent, window, cx),
+        Tab::NewAgent => new_agent::render(shell, row, window, cx),
         Tab::Document(name) => document_page::document(shell, row, name, width, window, cx),
         Tab::File { place, path } => {
             file_editor::follow(shell, &tab, window, cx);

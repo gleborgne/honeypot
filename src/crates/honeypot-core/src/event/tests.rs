@@ -58,6 +58,7 @@ fn journals_with_workstreams_still_read() {
 #[test]
 fn a_run_names_the_agent_that_started_it() {
     let event = |origin| TaskEvent::ExecutionCreated {
+        chat: None,
         execution: "e2".into(),
         project: "api".into(),
         orchestration: "dev".into(),

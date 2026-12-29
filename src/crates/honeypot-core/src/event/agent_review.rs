@@ -45,6 +45,12 @@ pub struct ReviewStarted {
     pub fallback: Option<RoleFallback>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub automatic: bool,
+    /// It reads the same work as this run, and their remarks make one review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<ExecutionId>,
+    /// What the human asked to look at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -70,6 +70,16 @@ pub(crate) fn task_spec(
     }
 }
 
+/// The statement of a run that goes on: the one it started with.
+pub(crate) fn spec_of_run(task: &TaskId, record: &TaskRecord, run: &ExecutionId) -> TaskSpec {
+    let run = record.execution(run);
+    let spec = task_spec(task, record, run.and_then(|run| run.origin.as_ref()));
+    match run.and_then(|run| run.chat.as_deref()) {
+        Some(words) => spec.chat(words),
+        None => spec,
+    }
+}
+
 /// The runs the agents of `execution` had started, for when it is resumed after a restart.
 pub(crate) fn started_runs(
     core: &Core,
@@ -386,6 +396,7 @@ async fn start_for_agent(core: &Arc<Core>, request: RunRequest) -> Result<RunSta
         start_from,
         commits: Default::default(),
         origin: Some(origin),
+        chat: None,
     };
     let (execution, _, _) = start_locked(core, run).await.map_err(|e| match e {
         EngineError::UnknownRepo(_) => ToolError::from(e),

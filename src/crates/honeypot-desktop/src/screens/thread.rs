@@ -68,6 +68,7 @@ mod home_status;
 mod logbook;
 mod logbook_edit;
 mod logbook_map;
+mod new_agent;
 mod page_parts;
 mod panes;
 mod points_places;
@@ -174,7 +175,7 @@ pub fn reload(shell: &mut Shell) {
             Tab::Document(name) => document_state::read(shell, &task, &tab, name),
             Tab::File { place, path } => file_page::read(shell, &task, &tab, place, path),
             // The team is read whatever is on screen: its tab comes when it is over.
-            Tab::Team | Tab::Terminal { .. } => {}
+            Tab::Team | Tab::NewAgent | Tab::Terminal { .. } => {}
         }
     }
     if let Some(places) = shell.store.keep(client.places(&task)) {
@@ -353,6 +354,11 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
                 open_tab(shell, tab, cx);
             }
             open_tab(shell, Tab::Home, cx);
+        }
+        "thread-new-agent" => {
+            if let Some(task) = shell.thread.task.clone() {
+                new_agent::open(shell, &task, window, cx);
+            }
         }
         "thread-folded" => prefs::set_tasks_folded(true),
         "thread-files" | "thread-files-search" | "thread-file" | "thread-file-whole" => {

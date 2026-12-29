@@ -246,7 +246,7 @@ impl Guided {
         for field in self.notes.values_mut() {
             let (text, files) = (field.text(cx), field.added());
             *field = judge::note_field(&text, &placeholder, window, cx);
-            field.restore(files);
+            field.restore(files, cx);
         }
     }
 }

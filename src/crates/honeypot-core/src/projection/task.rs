@@ -161,6 +161,9 @@ pub struct ExecutionRef {
     /// The agent that started it; `None` for a run of the human.
     #[serde(default)]
     pub origin: Option<RunOrigin>,
+    /// The first words of the human, for a conversation opened with one more agent.
+    #[serde(default)]
+    pub chat: Option<String>,
 }
 
 impl TaskRecord {
@@ -445,6 +448,7 @@ impl Projection for TaskState {
                 project,
                 orchestration,
                 origin,
+                chat,
             } => {
                 if let Some(record) = self.record.as_mut() {
                     record.executions.push(ExecutionRef {
@@ -453,6 +457,7 @@ impl Projection for TaskState {
                         orchestration: orchestration.clone(),
                         created_at: ts,
                         origin: origin.clone(),
+                        chat: chat.clone(),
                     });
                     record.updated_at = ts;
                 }

@@ -2,7 +2,11 @@
 import type { RemarkBecame } from "./RemarkBecame";
 import type { SeverityView } from "./SeverityView";
 
-export type RemarkView = { id: number, title: string, text: string | null, severity: SeverityView, 
+export type RemarkView = { id: number, title: string, 
+/**
+ * "Claude Opus": who made it, when several agents reviewed.
+ */
+by: string | null, text: string | null, severity: SeverityView, 
 /**
  * "serious", "medium", "minor".
  */

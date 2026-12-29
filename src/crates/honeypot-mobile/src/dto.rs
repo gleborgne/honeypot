@@ -417,6 +417,8 @@ pub struct TaskView {
     pub description: String,
     pub can_write: bool,
     pub can_start: bool,
+    /// One more agent can join, whatever already runs.
+    pub can_add_agent: bool,
     pub can_pause: bool,
     pub can_resume: bool,
     pub can_cancel: bool,

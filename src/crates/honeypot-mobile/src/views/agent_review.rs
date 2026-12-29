@@ -3,8 +3,12 @@
 
 use axum::http::StatusCode;
 use honeypot_client::board::BoardTask;
-use honeypot_client::{ClientError, Decision, DiffData, DiffFile, RemarkAction, ReviewOffer};
-use honeypot_core::agent_review::{AgentReview, RemarkPlace, RemarkSeverity, ReviewScope};
+use honeypot_client::{
+    ClientError, Decision, DiffData, DiffFile, RemarkAction, ReviewOffer, ReviewStart,
+};
+use honeypot_core::agent_review::{
+    AgentReview, MAX_READERS, RemarkPlace, RemarkSeverity, ReviewScope,
+};
 use honeypot_core::answered::OutwardAction;
 use honeypot_core::roles::RoleModel;
 use honeypot_core::{ProjectId, RequestId, TaskId};
@@ -145,7 +149,9 @@ fn ask_view(button: model::AskButton) -> ReviewAskView {
     ReviewAskView {
         label: button.label,
         again: button.again.as_ref().map(|again| scope_view(again.scope)),
-        model: (button.again).and_then(|again| Some(model_id(&again.model?))),
+        readers: (button.again.iter())
+            .flat_map(|again| again.readers.iter().map(model_id))
+            .collect(),
         problem: button.problem,
     }
 }
@@ -199,6 +205,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<AgentReviewView> {
             view.running = Some(ReviewReadingView {
                 bar: bar(review, text),
                 text: running.text,
+                readers: running.readers,
                 fallback: running.fallback,
             });
         }
@@ -216,8 +223,8 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<AgentReviewView> {
 fn form(read: &Read, button: &model::AskButton, offer: &ReviewOffer) -> ReviewFormView {
     let asked = |model: Option<RoleModel>| -> Ask {
         let form = AskForm {
-            model,
-            scope: ReviewScope::All,
+            readers: model.into_iter().collect(),
+            ..AskForm::default()
         };
         model::ask(&read.task, offer, &form)
     };
@@ -249,6 +256,9 @@ fn form(read: &Read, button: &model::AskButton, offer: &ReviewOffer) -> ReviewFo
             .collect(),
         problem: button.problem.clone().or(first.problem),
         start: first.start,
+        most: MAX_READERS,
+        instructions_label: first.instructions_label,
+        instructions_hint: first.instructions_hint,
     }
 }
 
@@ -308,6 +318,7 @@ fn remark_view(row: RemarkRow) -> RemarkView {
     RemarkView {
         id: row.id,
         title: without_folders(&row.title),
+        by: row.by,
         text: row.text.map(|text| without_folders(&text)),
         severity: match row.severity {
             RemarkSeverity::Grave => SeverityView::Grave,
@@ -399,20 +410,28 @@ pub(crate) fn start(pc: &Pc<'_>, id: &TaskId, body: StartReviewBody) -> Answer<(
         return Err(Refusal::said(StatusCode::CONFLICT, code, problem));
     }
     let offered = model::ask(&read.task, offer, &AskForm::default());
-    let model = match &body.model {
-        Some(id) => {
-            let choice = offered.models.iter().find(|m| &model_id(&m.model) == id);
-            Some(choice.ok_or_else(changed)?.model.clone())
-        }
-        None => button.again.as_ref().and_then(|again| again.model.clone()),
+    let again = button.again.as_ref();
+    let mut start = match (body.readers.is_empty(), again) {
+        (true, Some(again)) => again.start(),
+        _ => ReviewStart::default(),
     };
+    for id in &body.readers {
+        let offered = offered.models.iter().map(|choice| &choice.model);
+        let known = again.iter().flat_map(|again| &again.readers);
+        let model = offered.chain(known).find(|model| &model_id(model) == id);
+        start.readers.push(model.ok_or_else(changed)?.clone());
+    }
+    if body.instructions.is_some() {
+        start.instructions = body.instructions;
+    }
     let scope = scope_of(body.scope);
     // One that starts again keeps its scope, even when it is no longer a choice.
     let known = offered.scopes.iter().any(|choice| choice.scope == scope);
     if !known && button.again.is_none_or(|again| again.scope != scope) {
         return Err(changed());
     }
-    match pc.start_agent_review(id, model.as_ref(), scope) {
+    start.scope = scope;
+    match pc.start_agent_review(id, &start) {
         Ok(_) => Ok(()),
         Err(error) if is_code(&error, "review_running") => {
             Err(Read::of(pc, id).map_or_else(|why| why, |now| now.already(pc)))

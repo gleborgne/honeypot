@@ -78,6 +78,7 @@ fn events_before_the_creation_are_ignored() {
 #[test]
 fn runs_started_by_agents_hang_below_the_run_of_the_human() {
     let run = |id: &str, parent: Option<&str>| TaskEvent::ExecutionCreated {
+        chat: None,
         execution: id.into(),
         project: "api".into(),
         orchestration: "dev".into(),
@@ -131,6 +132,7 @@ fn runs_started_by_agents_hang_below_the_run_of_the_human() {
 fn among_runs_side_by_side_the_one_that_needs_the_human_most_leads() {
     use ExecutionStatus as S;
     let run = |id: &str| TaskEvent::ExecutionCreated {
+        chat: None,
         execution: id.into(),
         project: "api".into(),
         orchestration: "dev".into(),
@@ -251,6 +253,7 @@ fn a_task_put_aside_wakes_up_when_the_human_acts_on_it() {
         replay(events).record.unwrap().snoozed_at.is_some()
     };
     let run = |origin| TaskEvent::ExecutionCreated {
+        chat: None,
         execution: "run".into(),
         project: "api".into(),
         orchestration: "dev".into(),

@@ -116,13 +116,14 @@ pub fn rounds(
     let place = (open.place.as_ref()).map(|place| row::place(task, key, place, cx));
     // The field has the text and its pictures: they are not there twice.
     let edits = form::edits(shell, task, key);
-    let shown = (!edits)
+    // Its own words show their pictures where they were put.
+    let shown = (open.titled && !edits)
         .then(|| row::pictures(shell, sight, "asked", key, &open.pictures, cx))
         .into_iter()
         .flatten();
     let text = (!open.titled && !edits).then(|| {
         let id = part("point-asked", key);
-        words(shell, sight, id, &open.text, cx)
+        description::reading(shell, &id, &project_of(sight.task), task, &open.text, cx)
     });
     let asked = div()
         .children(text)

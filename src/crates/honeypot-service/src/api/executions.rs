@@ -9,7 +9,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use honeypot_config::model::Effort;
-use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
+use honeypot_config::resolve::ResolvedStep;
 use honeypot_config::{Catalog, ResolveError, ResolvedOrchestration};
 use honeypot_core::projection::{
     ArtifactRecord, CheckpointRecord, ExecutionState, RewindRecord, ScheduledLaunch, StepRecord,
@@ -27,8 +27,10 @@ use honeypot_store::TaskLayout;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use super::beside;
 use super::inbox::{PendingView, pending_views};
 use super::runs::{OriginView, started_by, task_spec};
+pub(crate) use super::step_agents::{StepAgentView, step_agents};
 use super::tasks::{ExecutionSummary, TaskPath, find_task};
 use super::{ApiJson, ApiQuery, code, execution_id, preflight};
 use crate::AppState;
@@ -74,15 +76,6 @@ pub struct ExecutionView {
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
-pub struct StepAgentView {
-    name: String,
-    harness: String,
-    model: Option<String>,
-    /// `step`, `supervisor` or `sub_agent` (one the supervisor may call).
-    role: &'static str,
-}
-
-#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct QueuedView {
     step: Option<StepId>,
     /// `claude`, or `claude/work` for a named account.
@@ -91,42 +84,6 @@ pub struct QueuedView {
     reason: &'static str,
     /// The limit that holds it, for the `*_limit` reasons.
     limit: Option<usize>,
-}
-
-fn agent_view(agent: &ResolvedAgent, role: &'static str) -> StepAgentView {
-    StepAgentView {
-        name: agent.name.clone(),
-        harness: agent.harness.to_string(),
-        model: agent.model.clone(),
-        role,
-    }
-}
-
-/// The agents of every step of a frozen configuration, by journal step id.
-pub(crate) fn step_agents(config: &serde_json::Value) -> BTreeMap<String, Vec<StepAgentView>> {
-    fn walk(prefix: &str, steps: &[ResolvedStep], out: &mut BTreeMap<String, Vec<StepAgentView>>) {
-        for step in steps {
-            let id = format!("{prefix}{}", step.id());
-            match step {
-                ResolvedStep::Agent(s) => {
-                    out.insert(id, vec![agent_view(&s.agent, "step")]);
-                }
-                ResolvedStep::Supervised(s) => {
-                    let mut agents = vec![agent_view(&s.supervisor, "supervisor")];
-                    agents.extend(s.allowed_agents.iter().map(|a| agent_view(a, "sub_agent")));
-                    out.insert(id, agents);
-                }
-                ResolvedStep::Loop(s) => walk(prefix, &s.steps, out),
-                ResolvedStep::Orchestration(s) => walk(&format!("{id}."), &s.scope.steps, out),
-                ResolvedStep::HumanGate(_) | ResolvedStep::Action(_) => {}
-            }
-        }
-    }
-    let mut out = BTreeMap::new();
-    if let Ok(resolved) = <ResolvedOrchestration as serde::Deserialize>::deserialize(config) {
-        walk("", &resolved.root.steps, &mut out);
-    }
-    out
 }
 
 /// The queued agents of execution `id`, with why they wait.
@@ -237,13 +194,13 @@ pub(super) const PLAN_GONE: &str = "plan_gone";
 pub struct StartBody {
     #[serde(default)]
     points: Vec<u64>,
-    orchestration: String,
+    pub(super) orchestration: String,
     /// `worktree` (default) or `current_branch`.
     #[serde(default)]
-    mode: Option<WorkspaceMode>,
+    pub(super) mode: Option<WorkspaceMode>,
     /// Repositories (names from `project.yaml`); absent = all of them.
     #[serde(default)]
-    repos: Option<Vec<String>>,
+    pub(super) repos: Option<Vec<String>>,
     /// Another model and effort for this run, with `agent:<name>` only; absent = those of the
     /// agent.
     #[serde(default)]
@@ -263,6 +220,10 @@ pub struct StartBody {
     /// of the project; absent = no review, and what is kept stays.
     #[serde(default)]
     agent_review: Option<bool>,
+    /// The first words of a conversation with one more agent (`agent:<name>` only). It works on
+    /// from the latest work of the task: `mode`, `repos` and `code` are those of that work.
+    #[serde(default)]
+    pub(super) chat: Option<String>,
     /// Worktree mode: the work to go on from, by name of repository. Never from a client.
     #[serde(skip)]
     pub(super) work: BTreeMap<String, String>,
@@ -326,6 +287,7 @@ impl StartBody {
             revision: None,
             code,
             agent_review: Some(agent_review),
+            chat: None,
             work: BTreeMap::new(),
             team: None,
             plan: None,
@@ -420,13 +382,14 @@ pub(crate) async fn launch(
             format!("{} is no longer what was shown", body.orchestration),
         ));
     }
-    if let Some(engine) = body.engine {
+    if let Some(engine) = body.engine.take() {
         engine.apply(&mut resolved)?;
     }
     let mut plan = String::new();
     if let Some(team) = &body.team {
         team.apply(&core, (&task, record), &mut resolved, &mut plan)?;
     }
+    beside::aim(&core, record, &resolved, &mut body).await?;
     let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
     let resolved = preflight::confirmed(
         &core,
@@ -441,16 +404,23 @@ pub(crate) async fn launch(
     commits.extend(body.work);
     let mut spec = task_spec(&task, record, None);
     spec.description.push_str(&plan);
-    // What waits for an agent of an interrupted run leaves with this one instead.
-    super::points::reclaim(&core, &task)?;
+    match &body.chat {
+        // It takes nothing that waits for the work: neither the points, nor the plan.
+        Some(words) => spec = spec.open_chat(words),
+        // What waits for an agent of an interrupted run leaves with this one instead.
+        None => super::points::reclaim(&core, &task)?,
+    }
     let board = core.board();
     let record = board
         .tasks
         .get(&task)
         .ok_or_else(|| super::unknown_task(&task))?;
     let next = PointPromise::NextBatch;
-    let points = super::points::with_promised(&core, record, &body.points, next);
-    let planned = pstate.scheduled.contains_key(&task);
+    let points = match body.chat {
+        Some(_) => Vec::new(),
+        None => super::points::with_promised(&core, record, &body.points, next),
+    };
+    let planned = body.chat.is_none() && pstate.scheduled.contains_key(&task);
     // A plan too leaves once, whatever stops the service: with or without points.
     let intent = if points.is_empty() && !planned {
         None
@@ -476,6 +446,7 @@ pub(crate) async fn launch(
         start_from: Vec::new(),
         commits,
         origin: None,
+        chat: body.chat,
     };
     let started = start_locked(&core, run).await;
     // The plan first: once the intention is closed, nothing says any more that it was launched.
@@ -534,6 +505,8 @@ pub(crate) struct NewRun {
     pub commits: BTreeMap<String, String>,
     /// The agent that asked for it; `None` for the human.
     pub origin: Option<RunOrigin>,
+    /// The first words of a conversation.
+    pub chat: Option<String>,
 }
 
 /// Starts a run and journals it in its task, whose gate the caller holds.
@@ -573,6 +546,7 @@ pub(crate) async fn start_locked(
             project: run.project,
             orchestration: run.orchestration,
             origin: run.origin,
+            chat: run.chat,
         },
     );
     if let Err(e) = created {

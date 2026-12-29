@@ -346,7 +346,9 @@ impl BoardClient for MockClient {
     fn task_agents(&self, task: &TaskId) -> ClientResult<Vec<RunAgents>> {
         let s = self.lock();
         let (card, _) = s.card(task)?;
-        Ok(runs_of(&s, card))
+        let mut runs = runs_of(&s, card);
+        runs.extend(s.runs_beside(task));
+        Ok(runs)
     }
 
     fn documents(&self, task: &TaskId) -> ClientResult<Vec<DocumentSummary>> {

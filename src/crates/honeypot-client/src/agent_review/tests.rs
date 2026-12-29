@@ -62,13 +62,23 @@ fn an_unknown_price_stays_unknown() {
 fn a_review_starts_stops_and_its_remarks_are_decided() {
     let (client, server) = serve("201 Created", REVIEW);
     let scope = ReviewScope::LastBatch;
-    let review = client.start_agent_review(&task(), Some(&codex()), scope);
+    let review = client.start_agent_review(
+        &task(),
+        &ReviewStart {
+            readers: vec![codex(), codex()],
+            scope,
+            instructions: Some("Accents".into()),
+        },
+    );
     let review = review.unwrap();
     assert_eq!(review.state, AgentReviewState::Done);
     assert_eq!(review.open_remarks().count(), 0);
     let asked = server.join().unwrap();
     assert!(asked.starts_with("POST /api/v1/tasks/t%201/agent-review "));
     assert!(asked.contains(r#""scope":"last_batch""#), "{asked}");
+    assert!(asked.contains(r#""instructions":"Accents""#), "{asked}");
+    // The first one alone too, for an older service.
+    assert_eq!(asked.matches(r#""harness":"codex""#).count(), 3, "{asked}");
 
     let (client, server) = serve("200 OK", REVIEW);
     client.stop_agent_review(&task(), &"r 9".into()).unwrap();

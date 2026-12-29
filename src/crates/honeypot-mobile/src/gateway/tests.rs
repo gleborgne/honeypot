@@ -162,7 +162,7 @@ const READS: [&str; 28] = [
     "/api/tasks/t-vague/team/requests/req-diff",
     "/api/tasks/t-vague/versions/shared-0",
 ];
-const WRITES: [&str; 41] = [
+const WRITES: [&str; 42] = [
     "/api/unpair",
     "/api/requests/req-perm/answer",
     "/api/requests/req-diff/review/draft",
@@ -172,6 +172,7 @@ const WRITES: [&str; 41] = [
     "/api/tasks/t-vague/messages",
     "/api/tasks/t-vague/control",
     "/api/tasks/t-vague/start",
+    "/api/tasks/t-vague/agents",
     "/api/tasks/t-vague/opened",
     "/api/tasks/t-vague/documents/audit-performance/explain/1",
     "/api/tasks/t-vague/documents/audit-performance/read/2",

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use honeypot_core::{AgentOutOfCredit, ExecutionEvent, HumanAnswer};
+use honeypot_core::{Actor, AgentOutOfCredit, ExecutionEvent, HumanAnswer, MessageDelivery};
 use honeypot_harness::{Harness, LiveSettings, MidTurn, SessionSpec};
 
 use crate::accounts::Working;
@@ -252,6 +252,26 @@ async fn play_under(
     play_session(ctx, run, harness, bridged, opening, account, true).await
 }
 
+/// The words the human opened the conversation with: its first message, once. The agent has them
+/// in its prompt.
+fn open_words(ctx: &ExecutionCtx, run: &AgentRun) -> Result<(), EngineError> {
+    let Some(words) = &ctx.task.said else {
+        return Ok(());
+    };
+    if ctx.words_said.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    ctx.append(ExecutionEvent::HumanMessage {
+        step: run.step.clone(),
+        agent: run.id.to_string(),
+        id: crate::messages::new_message_id(),
+        text: words.clone(),
+        attachments: Vec::new(),
+        delivery: MessageDelivery::Immediate,
+        by: Actor::Human,
+    })
+}
+
 /// Starts one session and plays its turns. `handover`: it takes over from one whose
 /// conversation is lost.
 async fn play_session(
@@ -294,15 +314,18 @@ async fn play_session(
         });
         e.context.start(run.agent.harness, settings.model.clone());
     });
-    let result = match ctx.append(ExecutionEvent::AgentSessionStarted {
-        step: run.step.clone(),
-        agent: run.id.to_string(),
-        name: run.agent.name.clone(),
-        harness: run.agent.harness,
-        model: settings.model.clone(),
-        account: account.named.clone(),
-        handover,
-    }) {
+    let result = match ctx
+        .append(ExecutionEvent::AgentSessionStarted {
+            step: run.step.clone(),
+            agent: run.id.to_string(),
+            name: run.agent.name.clone(),
+            harness: run.agent.harness,
+            model: settings.model.clone(),
+            account: account.named.clone(),
+            handover,
+        })
+        .and_then(|()| open_words(ctx, run))
+    {
         Ok(()) => {
             let session = session.as_mut();
             play_turn(ctx, run, session, bridged, opening, settings, &account.key).await

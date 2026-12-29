@@ -10,6 +10,7 @@ use honeypot_core::agent_review::{
 use honeypot_core::{ExecutionId, NoteLines, NoteSide};
 use honeypot_i18n::{tr, trf, trn};
 
+use super::reader_name;
 use crate::points::{point_name, state_icon, state_word, worded};
 use crate::review_comments::line_text;
 use crate::review_places::Lost;
@@ -119,6 +120,8 @@ pub struct BecameOf {
 pub struct RemarkRow {
     pub id: u32,
     pub title: String,
+    /// "Claude Opus": who made it, when several agents reviewed.
+    pub by: Option<String>,
     pub text: Option<String>,
     pub severity: RemarkSeverity,
     /// "serious", "medium", "minor".
@@ -153,6 +156,7 @@ pub(super) fn rows(task: &BoardTask, review: &AgentReview, ticks: &Ticks) -> Vec
         ];
         RemarkRow {
             id: remark.id,
+            by: (remark.by.as_ref()).and_then(|run| reader_name(review, run)),
             label: trf("ui.agent_review.remark", &args),
             title,
             text: worded(Some(&remark.text)).map(str::to_owned),

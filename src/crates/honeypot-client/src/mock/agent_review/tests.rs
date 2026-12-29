@@ -88,10 +88,16 @@ fn the_popup_offers_two_scopes_and_a_price() {
     let cost = offer.who.cost.unwrap();
     assert_eq!((cost.low, cost.high, cost.samples), (40_000, 90_000, 6));
     assert_eq!(offer.models.iter().filter(|m| m.recommended).count(), 1);
-    let started = client.start_agent_review(&task, None, ReviewScope::LastBatch);
+    let started = client.start_agent_review(
+        &task,
+        &ReviewStart {
+            scope: ReviewScope::LastBatch,
+            ..ReviewStart::default()
+        },
+    );
     assert_eq!(started.unwrap().scope, ReviewScope::LastBatch);
     assert!(task_of(&client).agent_review.unwrap().is_running());
-    let again = client.start_agent_review(&task, None, ReviewScope::All);
+    let again = client.start_agent_review(&task, &ReviewStart::default());
     assert_eq!(code(again), "review_running");
 }
 
@@ -129,7 +135,7 @@ fn a_gesture_on_an_older_review_reaches_nothing() {
     let client = scene("agent-review-done");
     let task = TaskId::from(TASK);
     let shown = review_on(&client);
-    let next = client.start_agent_review(&task, None, ReviewScope::All);
+    let next = client.start_agent_review(&task, &ReviewStart::default());
     let next = next.unwrap().execution;
     assert_ne!(next, shown);
     assert_eq!(

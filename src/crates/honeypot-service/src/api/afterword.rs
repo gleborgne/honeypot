@@ -11,7 +11,7 @@ use honeypot_engine::{EngineError, Left};
 use honeypot_harness::UserMessage;
 
 use super::control::{check_not_review, resume_locked};
-use super::runs::{started_runs, task_spec};
+use super::runs::{spec_of_run, started_runs};
 use super::tasks::unknown_task;
 use crate::core::{Core, ExecRef};
 use crate::error::{ApiError, ApiResult};
@@ -88,8 +88,7 @@ pub(super) async fn write_to_quiet(
             Left::Alone => {}
         }
     }
-    let origin = record.execution(execution).and_then(|e| e.origin.as_ref());
-    let mut task = task_spec(&exec.task, record, origin);
+    let mut task = spec_of_run(&exec.task, record, execution);
     super::points::restore(record, execution, &mut task.description);
     task.started_runs = started_runs(core, record, execution);
     let sent = core

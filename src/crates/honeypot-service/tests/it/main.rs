@@ -11,6 +11,7 @@ mod answered;
 mod api;
 mod approval_message;
 mod asked_twice;
+mod beside;
 mod chat_tasks;
 mod close;
 mod code;

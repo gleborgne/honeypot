@@ -237,6 +237,7 @@ fn remark(
                         .child(title)
                         .child(tag(row.severity_word.clone(), kind)),
                 )
+                .children(row.by.clone().map(|name| small().child(name)))
                 .children(text)
                 .children(place)
                 .children(unplaced)
@@ -475,7 +476,7 @@ fn dismissing(
                 .font_weight(FontWeight::MEDIUM)
                 .child(words.title.clone()),
         )
-        .child(Field::frame().child(reason.field.editor(&words.title)))
+        .child(Field::frame().children(reason.field.editor(&words.title)))
         .child(div().flex().gap_2().child(save).child(cancel));
     Some(form)
 }

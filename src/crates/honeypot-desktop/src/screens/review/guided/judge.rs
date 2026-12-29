@@ -280,9 +280,9 @@ pub(super) fn cancel_note(shell: &mut Shell, window: &mut Window, cx: &mut Conte
     shell.review.focus.focus(window, cx);
 }
 
-fn receive(shell: &mut Shell, files: Vec<Incoming>, _: &mut Window, cx: &mut Context<Shell>) {
+fn receive(shell: &mut Shell, files: Vec<Incoming>, window: &mut Window, cx: &mut Context<Shell>) {
     if let Some(field) = find(shell) {
-        field.receive(files);
+        field.receive(files, window, cx);
         cx.notify();
     }
 }

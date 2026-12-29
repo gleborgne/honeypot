@@ -10,9 +10,9 @@ export type ReviewAskView = { label: string,
  */
 again: ReviewScopeView | null, 
 /**
- * With `again`: the agent it failed on, [`ReviewModelView::id`].
+ * With `again`: the agents it failed on, [`ReviewModelView::id`].
  */
-model: string | null, 
+readers: Array<string>, 
 /**
  * Why it cannot be pressed.
  */
