@@ -670,7 +670,9 @@ Problem: an audit written in the middle of a conversation is lost, and nobody ca
 - **Where it stands for a request**: the desktop Thread and the phone show the latest
   human request, its completed step results or titles, the current step and elapsed time,
   and what awaits the human. When a new request has no recorded plan, the previous plan
-  is only available in Earlier requests. While an agent is silent, Now attributes its
+  is only available in Earlier requests. A message read during a turn is the latest request
+  and keeps the plan of that turn; one that waits for the end of the turn is shown once its
+  turn starts. A finished request without a plan shows the last words of its agent. While an agent is silent, Now attributes its
   observation to the journal. Several agents have individual activity lines.
   Each step is measured from the report that starts it to the report that changes it,
   or to a recorded end. Opening a step reads its journal interval for files with confirmed

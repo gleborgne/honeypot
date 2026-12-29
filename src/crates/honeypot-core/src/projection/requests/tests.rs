@@ -17,14 +17,14 @@ fn report(agent: &str, current: u32) -> Progress {
     )
 }
 
-fn human(j: &mut Agents) {
+fn human(j: &mut Agents, delivery: MessageDelivery) {
     j.events.push(ExecutionEvent::HumanMessage {
         agent: "dev".into(),
         step: "build".into(),
         id: "request".into(),
         text: "Change the menu too".into(),
         attachments: Vec::new(),
-        delivery: MessageDelivery::Immediate,
+        delivery,
         by: Actor::Human,
     });
 }
@@ -35,7 +35,8 @@ fn the_latest_request_hides_an_old_plan_even_before_the_turn_starts() {
         j.agent("dev", None);
         j.progress("dev", report("dev", 1));
         j.write("dev", "old.rs");
-        human(j);
+        j.status("dev", AgentRunStatus::Succeeded);
+        human(j, MessageDelivery::NextTurn);
         j.events.push(ExecutionEvent::AgentPlanReset {
             agent: "dev".into(),
             step: "build".into(),
@@ -72,7 +73,7 @@ fn legacy_journals_split_delivered_requests_and_keep_known_results() {
         j.agent("dev", None);
         j.progress("dev", report("dev", 1));
         j.progress("dev", report("dev", 2));
-        human(j);
+        human(j, MessageDelivery::Immediate);
         j.progress(
             "dev",
             Progress::reported(1, Some("Test the menu".into()), None, Vec::new(), None),
@@ -149,4 +150,80 @@ fn step_evidence_stays_with_its_agent_and_between_reports() {
     assert_eq!(evidence[0].kind, EvidenceKind::Command);
     assert_eq!(evidence[1].kind, EvidenceKind::Check);
     assert_eq!(evidence[1].passed, Some(true));
+}
+
+fn shown(script: impl FnOnce(&mut Agents)) -> TaskRequests {
+    let events = agent_journal(script);
+    let execution = "run".into();
+    let run = RunRequests::of(&execution, &ExecutionState::replay(&events));
+    let thread = run_thread(&execution, &events);
+    task_requests("Initial request", events[0].ts, &thread, &[run], None).unwrap()
+}
+
+#[test]
+fn a_message_read_during_the_turn_keeps_the_plan_of_the_agent() {
+    let delivered = ExecutionEvent::HumanMessageDelivered {
+        agent: "dev".into(),
+        step: "build".into(),
+        message: "request".into(),
+    };
+    for (delivery, read) in [
+        (MessageDelivery::Immediate, None),
+        (MessageDelivery::NextTurn, Some(delivered)),
+    ] {
+        let seen = shown(|j| {
+            j.agent("dev", None);
+            j.status("dev", AgentRunStatus::Running);
+            j.progress("dev", report("dev", 2));
+            human(j, delivery);
+            j.events.extend(read);
+        });
+        assert_eq!(seen.text, "Change the menu too");
+        let main = seen.main.unwrap();
+        assert!(main.running);
+        assert_eq!(completed_results(&main.plan), ["Edit dev"]);
+        assert!(seen.earlier.is_empty(), "it is the same work");
+    }
+}
+
+#[test]
+fn a_message_that_waits_leaves_the_request_at_work_on_the_screen() {
+    let seen = shown(|j| {
+        j.agent("dev", None);
+        j.status("dev", AgentRunStatus::Running);
+        j.progress("dev", report("dev", 2));
+        human(j, MessageDelivery::NextTurn);
+    });
+    assert_eq!(seen.text, "Initial request");
+    assert_eq!(seen.main.unwrap().plan.current, Some(2));
+    assert!(seen.earlier.is_empty());
+}
+
+#[test]
+fn an_agent_that_started_before_the_message_is_still_at_work() {
+    let seen = shown(|j| {
+        j.agent("dev", None);
+        j.agent("review", Some("dev"));
+        j.status("review", AgentRunStatus::Running);
+        j.progress("review", report("review", 1));
+        human(j, MessageDelivery::NextTurn);
+        j.events.push(ExecutionEvent::AgentPlanReset {
+            agent: "dev".into(),
+            step: "build".into(),
+            message: "request".into(),
+        });
+    });
+    assert_eq!(seen.team.len(), 1);
+}
+
+#[test]
+fn a_request_without_a_plan_keeps_the_last_words_of_the_agent() {
+    let seen = shown(|j| {
+        j.agent("dev", None);
+        j.says("dev", "**All of it** is on main.\n\nNothing was pushed.");
+        j.status("dev", AgentRunStatus::Succeeded);
+    });
+    let plan = seen.main.unwrap().plan;
+    assert!(plan.finished && plan.steps.is_empty());
+    assert!(plan.said.unwrap().starts_with("All of it is on main."));
 }

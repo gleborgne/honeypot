@@ -131,36 +131,44 @@ pub fn task_requests(
     let origin = runs.iter().rev().find_map(|run| run.main.as_ref());
     let lead = latest.and_then(|(_, to, _, _)| to).or(recipient).or(origin);
     let agents: Vec<_> = runs.iter().flat_map(|run| &run.agents).collect();
-    let main =
-        if let Some((at, to, text, message)) = latest {
-            agents
-                .iter()
-                .rev()
-                .find(|work| {
-                    if let Some(message) = message {
-                        to == Some(&work.agent) && work.plan.message.as_deref() == Some(message)
-                    } else {
-                        work.plan.start.at >= at
-                            && work.plan.text.as_deref().and_then(|sent| {
-                                sent.strip_prefix("The user wrote to the task:\n\n")
-                            }) == Some(text)
-                    }
-                })
-                .map(|work| (*work).clone())
-        } else {
-            agents
-                .iter()
-                .rev()
-                .find(|work| Some(&work.agent) == lead && work.plan.message.is_none())
-                .map(|work| (*work).clone())
-        };
+    let main = if let Some((at, to, text, message)) = latest {
+        agents
+            .iter()
+            .rev()
+            .find(|work| match message {
+                Some(message) => to == Some(&work.agent) && takes(&work.plan, message),
+                None => takes_words(&work.plan, at, text),
+            })
+            .map(|work| (*work).clone())
+    } else {
+        agents
+            .iter()
+            .rev()
+            .find(|work| Some(&work.agent) == lead && work.plan.message.is_none())
+            .map(|work| (*work).clone())
+    };
     if latest.is_none() && main.is_none() {
         return None;
     }
-    let (at, text) = latest.map_or((created, description), |(at, _, text, _)| (at, text));
+    // The last message still waits for the end of the turn: the agent works on what it was
+    // asked before.
+    let before = agents
+        .iter()
+        .rev()
+        .find(|work| main.is_none() && work.running && Some(&work.agent) == lead)
+        .map(|work| (*work).clone());
+    let (at, text) = match (&before, latest) {
+        (Some(work), _) => asked(&work.plan).map_or((created, description.to_owned()), |text| {
+            (work.plan.start.at, without_heading(text).to_owned())
+        }),
+        (None, Some((at, _, text, _))) => (at, text.to_owned()),
+        (None, None) => (created, description.to_owned()),
+    };
+    let main = main.or(before);
+    // Those who still work do, whatever was written since they started.
     let mut team: Vec<_> = agents
         .iter()
-        .filter(|work| work.running && work.plan.start.at >= at)
+        .filter(|work| work.running)
         .map(|work| (*work).clone())
         .collect();
     if let Some(work) = &main {
@@ -168,34 +176,59 @@ pub fn task_requests(
     }
     let mut earlier = Vec::new();
     if latest.is_some() {
+        let shown = |work: &AgentRequest| {
+            main.as_ref().is_some_and(|current| {
+                current.agent == work.agent && current.plan.start.seq == work.plan.start.seq
+            })
+        };
         if let Some(initial) = agents.iter().rev().find(|work| {
-            work.plan.message.is_none() && Some(&work.agent) == lead && !work.plan.steps.is_empty()
+            work.plan.message.is_none()
+                && Some(&work.agent) == lead
+                && !work.plan.steps.is_empty()
+                && !shown(work)
         }) {
             earlier.push((created, past(initial, description.to_owned())));
         }
         earlier.extend(agents.iter().filter_map(|work| {
             let plan = &work.plan;
             let text = plan.text.as_ref()?;
-            (plan.start.at < at
-                && main.as_ref().is_none_or(|current| {
-                    current.agent != work.agent || current.plan.start.seq != plan.start.seq
-                }))
-            .then(|| {
-                let text = text
-                    .strip_prefix("The user wrote to the task:\n\n")
-                    .unwrap_or(text);
-                (plan.start.at, past(work, text.to_owned()))
-            })
+            (plan.start.at < at && !shown(work))
+                .then(|| (plan.start.at, past(work, without_heading(text).to_owned())))
         }));
         earlier.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
     }
     Some(TaskRequests {
-        text: text.to_owned(),
+        text,
         at,
         main,
         team,
         earlier: earlier.into_iter().map(|(_, request)| request).collect(),
     })
+}
+
+/// What the engine writes above a message to the task, for the agent that gets it.
+const TO_TASK: &str = "The user wrote to the task:\n\n";
+
+fn without_heading(text: &str) -> &str {
+    text.strip_prefix(TO_TASK).unwrap_or(text)
+}
+
+/// The message opened this request, or was added to it.
+fn takes(plan: &RequestPlan, message: &str) -> bool {
+    plan.message.as_deref() == Some(message) || plan.added.iter().any(|added| added.id == message)
+}
+
+/// The same for a message to the task, which only its words link to its agent.
+fn takes_words(plan: &RequestPlan, at: Timestamp, text: &str) -> bool {
+    let same = |sent: &str| sent.strip_prefix(TO_TASK) == Some(text);
+    plan.start.at >= at && plan.text.as_deref().is_some_and(same)
+        || plan.added.iter().any(|added| same(&added.text))
+}
+
+/// The last words of the human the agent works on.
+fn asked(plan: &RequestPlan) -> Option<&str> {
+    let added = plan.added.last().map(|added| added.text.as_str());
+    added.or(plan.text.as_deref())
 }
 
 fn past(work: &AgentRequest, text: String) -> PastRequest {

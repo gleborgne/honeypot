@@ -223,6 +223,8 @@ pub(super) fn demo(id: &str) -> Option<TaskRequests> {
         plan: RequestPlan {
             message: None,
             text: Some(request.into()),
+            added: Vec::new(),
+            said: None,
             start: mark(3, started),
             end: done.then(|| mark(40, 60)),
             finished: done,

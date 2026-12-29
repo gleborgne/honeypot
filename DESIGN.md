@@ -446,7 +446,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
     seconds; the service only hears of it after that. It comes back after 3 new failures.
 - **Where it stands** opens with four labeled lines for the latest user request:
   **Request**, **Done**, **Now**, and **Awaits**. Done uses the results of finished steps,
-  or their titles when there is no result. Now gives the step and its elapsed time.
+  or their titles when there is no result, or the last words of the agent when it gave no steps. Now gives the step and its elapsed time.
   When the agent has gone quiet, the screen names the action HoneyPot saw and how long
   the agent has been quiet. Blue marks ongoing work; honey marks what awaits the user.
   The answering cards stay above the summary.

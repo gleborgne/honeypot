@@ -99,7 +99,7 @@ pub fn request_standing(page: &Page<'_>, waits: &Waits) -> Option<RequestStandin
         .flat_map(|work| {
             work.plan.steps.iter().map(move |step| {
                 let time = step.start.and_then(|start| {
-                    let end = step.end.map(|end| end.at).or((work.running
+                    let end = step.end.map(|end| end.at).or((active > 0
                         || primary_wait && step.status == PlanStatus::InProgress)
                         .then_some(now))?;
                     Some(span(start.at, end))
@@ -109,7 +109,7 @@ pub fn request_standing(page: &Page<'_>, waits: &Waits) -> Option<RequestStandin
                     PlanStatus::InProgress if primary_wait => {
                         (Some(tr("ui.requests.answer")), "?".into())
                     }
-                    PlanStatus::InProgress if work.running => {
+                    PlanStatus::InProgress if active > 0 => {
                         (Some(tr("ui.requests.in_progress")), "•".into())
                     }
                     _ => (None, step.number.to_string()),
@@ -172,10 +172,14 @@ pub fn request_standing(page: &Page<'_>, waits: &Waits) -> Option<RequestStandin
     let results = main
         .map(|work| completed_results(&work.plan))
         .unwrap_or_default();
-    let results = if results.is_empty() {
-        tr("ui.requests.no_result")
-    } else {
-        results.join(" · ")
+    let results = match main {
+        _ if !results.is_empty() => results.join(" · "),
+        // No plan was announced for this request: its last words say how it ended.
+        Some(work) if finished => {
+            let said = work.plan.said.clone();
+            said.unwrap_or_else(|| tr("ui.requests.nothing_told"))
+        }
+        _ => tr("ui.requests.no_result"),
     };
     let team = if active > 1 {
         main.iter()

@@ -4,6 +4,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::pulse::{Activity, OpenAction, target_of};
+use super::said::plain;
 use super::tells_progress;
 use crate::{Actor, AgentRunStatus, EventEnvelope, ExecutionEvent, PlanStatus};
 
@@ -30,11 +31,24 @@ pub struct RequestStep {
     pub end: Option<Mark>,
 }
 
+/// Characters kept of the last words of an agent.
+const MOST_SAID: usize = 240;
+
+/// A message read within a turn: its id and its words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddedMessage {
+    pub id: String,
+    pub text: String,
+}
+
 /// A plan and its boundaries, without any step evidence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RequestPlan {
     pub message: Option<String>,
     pub text: Option<String>,
+    /// What the human added while the agent worked: it goes on with the same plan.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<AddedMessage>,
     pub start: Mark,
     pub end: Option<Mark>,
     pub finished: bool,
@@ -42,6 +56,9 @@ pub struct RequestPlan {
     pub current: Option<u32>,
     pub total: Option<u32>,
     pub action: Option<OpenAction>,
+    /// The last words of the agent for this request, without their Markdown marks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
 }
 
 impl RequestPlan {
@@ -49,6 +66,7 @@ impl RequestPlan {
         Self {
             message: None,
             text: None,
+            added: Vec::new(),
             start,
             end: None,
             finished: false,
@@ -56,6 +74,7 @@ impl RequestPlan {
             current: None,
             total: None,
             action: None,
+            said: None,
         }
     }
 
@@ -167,6 +186,21 @@ impl RequestHistory {
         }
         self.plans.push(plan);
     }
+
+    /// The agent reads `message` in the turn that runs.
+    fn add(&mut self, message: &str) {
+        let Some(plan) = self.plans.last_mut().filter(|plan| plan.end.is_none()) else {
+            return;
+        };
+        let known = plan.message.as_deref() == Some(message)
+            || plan.added.iter().any(|added| added.id == message);
+        if let Some((_, text)) = self.pending.get(message).filter(|_| !known) {
+            plan.added.push(AddedMessage {
+                id: message.to_owned(),
+                text: text.clone(),
+            });
+        }
+    }
 }
 
 pub(super) fn fold(
@@ -191,14 +225,21 @@ pub(super) fn fold(
             if by.is_human() || matches!(by, Actor::Concierge) {
                 let history = histories.entry(agent.clone()).or_default();
                 history.pending.insert(id.clone(), (mark.seq, text.clone()));
-                if envelope.v < 4 && *delivery == crate::MessageDelivery::Immediate {
-                    history.rotate(mark, id);
+                if *delivery == crate::MessageDelivery::Immediate {
+                    match envelope.v < 4 {
+                        true => history.rotate(mark, id),
+                        false => history.add(id),
+                    }
                 }
             }
         }
-        E::HumanMessageDelivered { agent, message, .. } if envelope.v < 4 => {
+        // Since version 4, a message that opens a request resets the plan before it is delivered.
+        E::HumanMessageDelivered { agent, message, .. } => {
             if let Some(history) = histories.get_mut(agent) {
-                history.rotate(mark, message);
+                match envelope.v < 4 {
+                    true => history.rotate(mark, message),
+                    false => history.add(message),
+                }
             }
         }
         E::AgentPlanReset { agent, message, .. } => {
@@ -234,6 +275,11 @@ pub(super) fn fold(
                     .all(|step| step.status == PlanStatus::Completed)
             {
                 plan.end(mark, true);
+            }
+        }
+        E::AgentMessage { agent, text, .. } if !text.trim().is_empty() => {
+            if let Some(plan) = current(histories, agent) {
+                plan.said = Some(plain(text).chars().take(MOST_SAID).collect());
             }
         }
         E::AgentPlanFinished { agent, .. } => {
