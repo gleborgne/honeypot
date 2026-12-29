@@ -48,6 +48,11 @@ impl Run {
         let run = Self { f, h };
         run.soon("the helper asks", || !run.h.state().pending.is_empty())
             .await;
+        // The request is journaled just before its author waits, and gives its slot back.
+        run.soon("only dev-1 holds a slot", || {
+            run.f.engine.scheduler().inspect(|s| s.running_total()) == 1
+        })
+        .await;
         run
     }
 
