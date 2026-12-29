@@ -196,7 +196,7 @@ fn list(id: &str, track: &AgentTrack, progress: &Progress, first: u32) -> Option
         true => (progress.current.saturating_sub(1).min(total), 1),
     };
     // Its last report is often older than the end of its work.
-    if track.status == AgentRunStatus::Succeeded {
+    if progress.finished {
         (done, doing) = (total, 0);
     }
     let current = match doing {

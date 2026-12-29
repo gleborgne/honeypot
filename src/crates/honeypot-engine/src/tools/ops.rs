@@ -35,6 +35,7 @@ type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Sen
 const MAX_NAME_CHARS: usize = 40;
 /// More steps than this are no longer steps.
 const MAX_STEPS: usize = 50;
+const MAX_RESULT_CHARS: usize = 240;
 /// Changes one `update_items` takes.
 const MAX_CHANGES: usize = 50;
 const ONE_SOURCE: &str = "give exactly one of `content` and `path`";
@@ -186,6 +187,7 @@ async fn run(
             step,
             total,
             steps,
+            result,
             name,
         } => {
             // One line each: they are the rows of a list.
@@ -209,24 +211,32 @@ async fn run(
                     "`current` is the number of the step you are doing: from 1 to `total`",
                 ));
             }
-            let before = ctx
-                .with_agent(&me.id, |e| e.info.progress.clone())
-                .flatten();
             let step = step.filter(|s| !s.trim().is_empty());
-            let progress = Progress::reported(current, step, total, titles, before.as_ref());
+            let result = result
+                .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+                .map(|s| s.chars().take(MAX_RESULT_CHARS).collect::<String>())
+                .filter(|s| !s.is_empty());
             // One short line: it is the title of a tab.
             let name = name
                 .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))
                 .map(|n| n.chars().take(MAX_NAME_CHARS).collect::<String>())
                 .filter(|n| !n.is_empty());
-            ctx.set_agent_progress(&me.id, progress, name)?;
-            let after = ctx
-                .with_agent(&me.id, |e| e.info.progress.clone())
-                .flatten();
-            if after != before {
-                ctx.told_news(&me.id);
-            }
-            Ok(ToolResponse::Ok)
+            let accepted = ctx.set_agent_progress(&me.id, name, |before| {
+                let mut progress = Progress::reported(current, step, total, titles, before);
+                if let Some(result) = result
+                    && !progress.record_result(before, result)
+                {
+                    return Err(ToolError::invalid(honeypot_i18n::tr(
+                        "tool.progress.result_needs_step",
+                    )));
+                }
+                Ok(progress)
+            })?;
+            Ok(if accepted {
+                ToolResponse::Ok
+            } else {
+                ToolResponse::ProgressIgnored
+            })
         }
         ToolRequest::SendMessage {
             to,

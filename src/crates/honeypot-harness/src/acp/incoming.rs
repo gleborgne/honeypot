@@ -202,6 +202,7 @@ fn plan_step(entry: &Value) -> Option<PlanStep> {
     let title = entry.get("content").and_then(Value::as_str)?;
     let status = entry.get("status").and_then(Value::as_str).unwrap_or("");
     (!title.trim().is_empty()).then(|| PlanStep {
+        result: None,
         title: title.to_owned(),
         status: PlanStatus::from_wire(status),
     })

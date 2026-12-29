@@ -85,6 +85,20 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
                     }
                 }
             }
+            ExecutionEvent::AgentPlanReset { agent, .. } => {
+                if let Some(lane) = out.iter_mut().find(|l| l.id == *agent) {
+                    lane.progress = None;
+                }
+            }
+            ExecutionEvent::AgentPlanFinished { agent, .. } => {
+                if let Some(progress) = out
+                    .iter_mut()
+                    .find(|l| l.id == *agent)
+                    .and_then(|lane| lane.progress.as_mut())
+                {
+                    progress.finish();
+                }
+            }
             _ => {}
         }
     }

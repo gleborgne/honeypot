@@ -69,6 +69,7 @@ fn of_run(script: impl FnOnce(&mut Agents)) -> TaskGlance {
 
 fn steps(list: &[(&str, PlanStatus)]) -> Progress {
     let steps = list.iter().map(|(title, status)| PlanStep {
+        result: None,
         title: (*title).into(),
         status: *status,
     });

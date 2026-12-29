@@ -176,6 +176,7 @@ impl Puppet {
         let steps = steps
             .iter()
             .map(|(title, status)| PlanStep {
+                result: None,
                 title: (*title).to_owned(),
                 status: *status,
             })

@@ -63,6 +63,7 @@ impl TaskRuntime {
             .filter(|d| d.kind == DocumentKind::Plan)
             .flat_map(|d| &d.items)
             .map(|item| PlanStep {
+                result: None,
                 title: item.title.clone(),
                 status: match item.status {
                     ItemStatus::Todo => PlanStatus::Pending,

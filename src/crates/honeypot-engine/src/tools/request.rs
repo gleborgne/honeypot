@@ -94,6 +94,8 @@ pub enum ToolRequest {
         /// The titles of all the steps, in order.
         #[serde(default)]
         steps: Vec<String>,
+        #[serde(default)]
+        result: Option<String>,
         /// What the agent calls itself.
         #[serde(default)]
         name: Option<String>,

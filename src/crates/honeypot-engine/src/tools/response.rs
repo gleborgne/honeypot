@@ -44,6 +44,7 @@ pub struct RefusedItem {
 pub enum ToolResponse {
     /// Nothing to return.
     Ok,
+    ProgressIgnored,
     HumanAnswer {
         answer: HumanAnswer,
     },

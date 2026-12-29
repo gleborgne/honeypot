@@ -198,6 +198,71 @@ impl Run {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_finished_agent_can_report_a_new_plan() {
+    let run = Run::over(
+        "
+turns:
+  - events:
+      - { type: tool_call, id: p1, name: report_progress, input: { current: 1, steps: [Read files, Check results] } }
+resumed:
+  - events:
+      - { type: tool_call, id: p2, name: report_progress, input: { current: 1, steps: [Fix the report] } }
+      - { type: message, text: Changed the plan. }
+    hang: true
+",
+        WorkspaceMode::CurrentBranch,
+    )
+    .await;
+    run.quiet().await;
+    run.write("Fix the report.").await;
+    run.said(AGENT, "Changed the plan.", 1).await;
+
+    let journal = run.f.journal(&run.id);
+    assert!(journal.iter().any(|e| matches!(
+        &e.event,
+        ExecutionEvent::AgentProgress { progress, .. }
+            if progress.step.as_deref() == Some("Fix the report")
+    )));
+    assert_eq!(
+        run.lane(AGENT).progress.unwrap().step.as_deref(),
+        Some("Fix the report")
+    );
+    run.f.engine.stop_turn(&run.id, AGENT).unwrap();
+    run.quiet().await;
+    let stopped = run.lane(AGENT).progress.unwrap();
+    assert!(!stopped.finished);
+    assert_eq!(
+        stopped.steps[0].status,
+        honeypot_core::PlanStatus::InProgress
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_follow_up_leaves_its_plan_open() {
+    let run = Run::over(
+        "
+turns:
+  - events: [{ type: message, text: First. }]
+resumed:
+  - events:
+      - { type: tool_call, id: p, name: report_progress, input: { current: 1, steps: [Fix the report] } }
+      - { type: error, message: Build broke. }
+",
+        WorkspaceMode::CurrentBranch,
+    )
+    .await;
+    run.quiet().await;
+    run.write("Fix the report.").await;
+    run.quiet().await;
+    let failed = run.lane(AGENT).progress.unwrap();
+    assert!(!failed.finished);
+    assert_eq!(
+        failed.steps[0].status,
+        honeypot_core::PlanStatus::InProgress
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_finished_agent_answers_in_the_same_conversation() {
     let run = Run::over(ANSWERS, WorkspaceMode::Worktree).await;
     let before = run.f.replay(&run.id);

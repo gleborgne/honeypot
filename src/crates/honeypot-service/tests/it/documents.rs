@@ -646,7 +646,13 @@ async fn a_report_does_not_replace_a_to_do_list_with_work_left() {
     ]);
     step("Write").await;
     let report = json!({ "current": 1, "total": 9, "step": "Guess", "name": "Menu" });
-    lead.ok("report_progress", report.clone()).await;
+    let ignored = lead.ok("report_progress", report.clone()).await;
+    assert_eq!(ignored["ok"], false, "{ignored}");
+    assert_eq!(
+        ignored["note"],
+        honeypot_i18n::tr("tool.progress.ignored"),
+        "{ignored}"
+    );
     let agent = step("Write").await;
     assert_eq!(agent["progress"]["total"], 3, "{agent}");
     assert_eq!(agent["label"], "Menu", "its name is new: {agent}");
@@ -659,7 +665,10 @@ async fn a_report_does_not_replace_a_to_do_list_with_work_left() {
     step("Test").await;
     lead.plan(&[("Read", Completed), ("Check", Completed)]);
     step("Check").await;
-    lead.ok("report_progress", report).await;
+    assert_eq!(
+        lead.ok("report_progress", report).await,
+        json!({"ok": true})
+    );
     step("Guess").await;
     s.service.shutdown();
 }

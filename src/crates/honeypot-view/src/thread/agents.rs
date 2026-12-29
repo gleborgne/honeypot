@@ -160,7 +160,11 @@ fn agent_row(
         }
         AgentRunStatus::Running => AgentState::Working,
     };
-    let steps = agent.progress.as_ref().map(progress_line);
+    let steps = agent
+        .progress
+        .as_ref()
+        .filter(|p| !p.finished)
+        .map(progress_line);
     let line = match state {
         AgentState::Asleep if agent.status == AgentRunStatus::WaitingMessage => {
             tr("ui.thread.agent.waiting_message")

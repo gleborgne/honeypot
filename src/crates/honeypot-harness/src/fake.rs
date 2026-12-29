@@ -518,6 +518,7 @@ turns:
             .unwrap();
         session.send("go".into()).await.unwrap();
         let step = |title: &str, status| PlanStep {
+            result: None,
             title: title.into(),
             status,
         };

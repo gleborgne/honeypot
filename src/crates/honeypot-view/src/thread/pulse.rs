@@ -229,6 +229,16 @@ pub fn tracking(run: &RunAgents) -> Vec<(String, String)> {
                 let reminders = trn("ui.thread.tracking.reminders", tracking.reminders);
                 text = format!("{text}, {reminders}");
             }
+            if tracking.large_turns > 0 {
+                let turns = trf(
+                    "ui.thread.tracking.large_turns",
+                    &[
+                        ("with_step", tracking.large_turns_with_step.to_string()),
+                        ("total", tracking.large_turns.to_string()),
+                    ],
+                );
+                text = format!("{text}, {turns}");
+            }
             (agent.title(), text)
         })
         .collect()
@@ -446,6 +456,9 @@ mod tests {
         assert!(rows[0].1.contains('2') && rows[0].1.contains("42"));
         run.agents[0].pulse.tracking.reminders = 3;
         assert!(tracking(&run)[0].1.contains('3'));
+        run.agents[0].pulse.tracking.large_turns = 4;
+        run.agents[0].pulse.tracking.large_turns_with_step = 1;
+        assert!(tracking(&run)[0].1.contains("1/4"));
     }
 
     #[test]

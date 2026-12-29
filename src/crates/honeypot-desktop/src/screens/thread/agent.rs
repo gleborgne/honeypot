@@ -458,7 +458,7 @@ fn steps(
 ) -> Option<Stateful<Div>> {
     let progress = agent.progress.as_ref()?;
     // "Finished" and "step 3 of 5" would contradict each other: only the list stays, if any.
-    let over = state == Some(AgentState::Done);
+    let over = progress.finished || state == Some(AgentState::Done);
     if over && progress.steps.is_empty() {
         return None;
     }

@@ -137,10 +137,9 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<ReportProgressRequest>(
             "report_progress",
-            "Say which step of your work you are starting. First call: your `name` and the titles \
-             of all your `steps`. Then once at the start of each step, with its number. The user \
-             follows your work there. Not for each action: the tools you use are already shown. \
-             It does not replace a to-do list that has work left.",
+            "Report your plan or current step. As you advance, give the previous step's `result` \
+             (e.g. 246 tests passed). Repeat the last step's number to give its result. An \
+             unfinished harness to-do list takes priority.",
         ),
         spec::<SendMessageRequest>(
             "send_message",

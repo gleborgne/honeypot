@@ -8,6 +8,8 @@ pub struct PlanStep {
     pub title: String,
     #[serde(default)]
     pub status: PlanStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

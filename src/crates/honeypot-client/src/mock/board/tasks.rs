@@ -17,6 +17,7 @@ pub(super) fn progress(state: &State, card: &TaskCard) -> Option<TaskProgress> {
                 all.total += doc.summary.counts.total;
                 all.done += doc.summary.counts.handled();
                 steps.extend(doc.items.iter().map(|item| PlanStep {
+                    result: None,
                     title: item.title.clone(),
                     status: match item.status {
                         ItemStatus::Todo => PlanStatus::Pending,

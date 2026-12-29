@@ -35,7 +35,7 @@ pub fn item_segments(counts: &ItemCounts) -> Vec<Segment> {
 /// The steps an agent announced; empty when it did not say how many, or once it has finished: its
 /// last report is then out of date. No step of a failed agent is shown as moving.
 pub fn step_segments(progress: &Progress, state: Option<AgentState>) -> Vec<Segment> {
-    if state == Some(AgentState::Done) {
+    if progress.finished || state == Some(AgentState::Done) {
         return Vec::new();
     }
     let total = progress.total.unwrap_or(0) as usize;

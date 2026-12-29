@@ -29,6 +29,7 @@ mod agent_review;
 mod background;
 mod batches;
 mod document_questions;
+mod execution_upgrade;
 mod gate;
 mod global;
 mod human;
@@ -568,6 +569,17 @@ pub enum ExecutionEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
+    /// A human message starts a new request at a turn boundary.
+    AgentPlanReset {
+        step: StepId,
+        agent: String,
+        message: String,
+    },
+    /// The agent finished its request successfully.
+    AgentPlanFinished {
+        step: StepId,
+        agent: String,
+    },
     /// The human, or the concierge for them, wrote to a running agent (text, plus images
     /// stored in the data folder).
     HumanMessage {
@@ -760,33 +772,6 @@ pub struct Attachment {
     pub size: u64,
     /// File name in the attachments folder.
     pub file: String,
-}
-
-impl EventPayload for ExecutionEvent {
-    /// Version 2: "allow always" carries its scope (`allow_always_project` /
-    /// `allow_always_agent`) instead of the bare `allow_always` of version 1.
-    /// Version 3: the code of the points (`point_marked`).
-    const SCHEMA_VERSION: u32 = 3;
-
-    fn upgrade(from: u32, mut raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
-        match from {
-            1 => {
-                // Version 1 learned "allow always" for the agent that asked (by name).
-                if raw.get("type").and_then(|t| t.as_str()) == Some("permission_answered")
-                    && let Some(decision) = raw.get_mut("decision")
-                    && decision.as_str() == Some("allow_always")
-                {
-                    *decision = serde_json::Value::from("allow_always_agent");
-                }
-                Ok(raw)
-            }
-            2..=Self::SCHEMA_VERSION => Ok(raw),
-            _ => Err(UpgradeError::Unsupported {
-                found: from,
-                current: Self::SCHEMA_VERSION,
-            }),
-        }
-    }
 }
 
 #[cfg(test)]

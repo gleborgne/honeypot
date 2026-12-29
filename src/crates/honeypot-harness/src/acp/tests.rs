@@ -441,6 +441,7 @@ async fn plan_updates_carry_the_whole_list() {
         .filter(|e| matches!(e, HarnessEvent::Plan { .. }))
         .collect();
     let step = |title: &str, status| PlanStep {
+        result: None,
         title: title.into(),
         status,
     };

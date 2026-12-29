@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod accounts;
+mod agent_progress;
 mod agent_review;
 mod agent_tasks;
 mod answered;

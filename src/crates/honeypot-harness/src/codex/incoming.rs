@@ -216,6 +216,7 @@ fn plan_step(entry: &Value) -> Option<PlanStep> {
         None => "",
     };
     (!title.trim().is_empty()).then(|| PlanStep {
+        result: None,
         title: title.to_owned(),
         status: PlanStatus::from_wire(status),
     })

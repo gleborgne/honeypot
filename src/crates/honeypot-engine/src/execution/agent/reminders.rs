@@ -99,9 +99,8 @@ impl Player<'_> {
 
     async fn remind(&mut self, due: Due) -> Result<(), EngineError> {
         let (ctx, run) = (self.ctx, self.run);
-        // One that only answers the human has no work to follow, and a new message would
-        // hide that the turn is being stopped.
-        if run.epilogue || self.stopping.is_some() || ctx.services.document_host().is_none() {
+        // A new message would hide that the turn is being stopped.
+        if self.stopping.is_some() || ctx.services.document_host().is_none() {
             return Ok(());
         }
         if ctx.advanced_since(&run.id, self.silence.last_sign()) {

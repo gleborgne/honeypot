@@ -272,9 +272,18 @@ impl ToolBackend for McpBackend {
             step: req.step,
             total: req.total,
             steps: req.steps,
+            result: req.result,
             name: req.name,
         };
-        self.call_ack(caller, request).await
+        let mut ack = Ack::ok();
+        if matches!(
+            self.call(caller, request).await?,
+            ToolResponse::ProgressIgnored
+        ) {
+            ack.ok = false;
+            ack.note = Some(honeypot_i18n::tr("tool.progress.ignored"));
+        }
+        Ok(ack)
     }
 
     async fn send_message(

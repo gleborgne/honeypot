@@ -48,6 +48,41 @@ async fn the_next_honeypot_tool_carries_the_reminder_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_follow_up_needs_as_much_work_as_a_first_turn_to_trigger_a_reminder() {
+    let env = Env::new();
+    let s = start_with(&env, "agent:lead").await;
+    let lead = s.puppets.wait("lead", 0).await;
+    lead.answers("First answer.");
+    s.service.wait_for_status(&s.run, "waiting_review").await;
+
+    let messages = format!("/executions/{}/sessions/lead-1/messages", s.run);
+    s.service
+        .post(&messages, json!({ "text": "Check the page." }))
+        .await;
+    let resumed = s.puppets.wait("lead", 1).await;
+    resumed.works("Read", 0..14);
+    actions(&s, 14).await;
+    assert_eq!(joined(&resumed).await, None);
+
+    resumed.works("Read", 14..16);
+    let reminder = wait_for("the reminder in the follow-up", || joined(&resumed)).await;
+    assert!(reminder.contains("15 actions"), "{reminder}");
+    assert_eq!(actions(&s, 16).await["reminders"], 1);
+    resumed.end_turn();
+    s.service.wait_for_status(&s.run, "waiting_review").await;
+    s.service
+        .post(&messages, json!({ "text": "Which page?" }))
+        .await;
+    let short = s.puppets.wait("lead", 2).await;
+    short.works("Read", 0..1);
+    short.answers("The home page.");
+    s.service.wait_for_status(&s.run, "waiting_review").await;
+    assert_eq!(short.prompts().len(), 1);
+    assert_eq!(actions(&s, 17).await["reminders"], 1);
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn news_given_in_time_drop_the_reminder() {
     let env = Env::new();
     let s = start_with(&env, "agent:lead").await;
