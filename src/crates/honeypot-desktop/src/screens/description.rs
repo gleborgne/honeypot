@@ -16,7 +16,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use gpui_kit::component::input::InputEvent;
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
@@ -35,7 +34,7 @@ mod uploads;
 
 pub use deletion::{close_dialog, delete_dialog};
 pub(crate) use editing::{spawn, spawn_on};
-pub use files::{chips, failures_box, file_chip, pictures};
+pub use files::{chips, failures_box, file_chip, page_pictures, pictures};
 pub use incoming::{Incoming, Receive, incoming, on_paste, pick_files, take_drop, tools, voice};
 pub use panel::{demo_write, panel, unsaved_dot};
 pub use reading::reading;
@@ -115,17 +114,7 @@ pub struct DescriptionState {
 impl DescriptionState {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
         let editor = MarkdownBox::new(tr("ui.description.placeholder"), window, cx);
-        // Typing redraws the unsaved-change marks.
-        cx.subscribe_in(
-            editor.editor(),
-            window,
-            |_: &mut Shell, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            },
-        )
-        .detach();
+        // The editor already redraws its ancestors, including the unsaved-change marks.
         Self {
             task: None,
             mode: Mode::Preview,

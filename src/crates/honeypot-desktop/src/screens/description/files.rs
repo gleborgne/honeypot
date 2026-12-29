@@ -344,6 +344,22 @@ pub(super) fn strip(
     Some(column)
 }
 
+/// Every task link contains a slash, even when the link spans several rope chunks.
+/// Avoid flattening the draft and parsing links on the common path without files.
+pub fn page_pictures(
+    shell: &Shell,
+    project: &ProjectId,
+    task: &TaskId,
+    page: &honeypot_ui::markdown_box::MarkdownBox,
+    cx: &App,
+) -> HashMap<String, Arc<Image>> {
+    let text = page.editor().read(cx).text();
+    if !text.chunks().any(|chunk| chunk.contains('/')) {
+        return HashMap::new();
+    }
+    pictures(shell, project, task, &text.to_string())
+}
+
 /// The pictures a text shows, those already there, by file name.
 pub fn pictures(
     shell: &Shell,

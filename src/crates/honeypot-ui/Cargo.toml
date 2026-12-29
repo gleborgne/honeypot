@@ -17,5 +17,9 @@ honeypot-mermaid = { path = "../honeypot-mermaid" }
 honeypot-syntax = { path = "../honeypot-syntax" }
 honeypot-view = { path = "../honeypot-view" }
 
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "=0.6.2"
+windows-sys = { version = "=0.61.2", features = ["Win32_Graphics_Gdi"] }
+
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

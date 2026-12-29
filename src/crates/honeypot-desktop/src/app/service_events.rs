@@ -1,6 +1,7 @@
 //! The shell and the service: the event pump, live reloads, calls off the UI thread.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use honeypot_core::{MachineId, RequestId, TaskId};
@@ -15,7 +16,34 @@ use crate::service_process::ServiceState;
 use crate::store::Side;
 use honeypot_client::*;
 
+/// Coalesce background refreshes while editing, without delaying a service
+/// restart, action results, autosaves or the delivery of log entries.
+#[derive(Default)]
+pub(super) struct LiveRefresh {
+    typed: Option<Instant>,
+    pending: Option<Instant>,
+}
+
+impl LiveRefresh {
+    fn due(&mut self, now: Instant, requested: bool, editing: bool) -> bool {
+        if requested {
+            self.pending.get_or_insert(now);
+        }
+        let Some(since) = self.pending else {
+            return false;
+        };
+        let typing = self
+            .typed
+            .is_some_and(|last| now.duration_since(last) < Duration::from_millis(400));
+        !editing || !typing || now.duration_since(since) >= Duration::from_secs(2)
+    }
+}
+
 impl Shell {
+    pub(crate) fn typed_in_editor(&mut self) {
+        self.live.typed = Some(Instant::now());
+    }
+
     pub(super) fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut dirty = false;
         let mut changed = false;
@@ -37,7 +65,8 @@ impl Shell {
         }
         // The service came up, went down or changed root folder.
         let service = self.service.state();
-        if service != self.service_seen {
+        let service_changed = service != self.service_seen;
+        if service_changed {
             let up = matches!(service, ServiceState::Running { .. });
             self.service_seen = service;
             if up {
@@ -67,7 +96,12 @@ impl Shell {
             && self.phones.pairing_open()
             && self.tick.is_multiple_of(4);
         // Also every 2 s: the snapshot refetches what is older than its TTL.
-        if changed || self.tick.is_multiple_of(8) {
+        let requested = changed || self.tick.is_multiple_of(8);
+        if service_changed
+            || self
+                .live
+                .due(Instant::now(), requested, self.covered_page.is_some())
+        {
             self.reload_live(window, cx);
         } else if dirty {
             cx.notify();
@@ -77,6 +111,7 @@ impl Shell {
     /// Reads again everything on screen. Through the cache this never waits on the network; text
     /// being typed is kept.
     pub fn reload_live(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.live.pending = None;
         self.store.refresh();
         let waiting = honeypot_view::board::list::badge(&self.store.scene().board(None));
         self.badge.show(waiting, window);
@@ -195,5 +230,35 @@ impl Shell {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Duration, Instant, LiveRefresh};
+
+    #[test]
+    fn pending_background_work_runs_after_a_pause_or_on_close() {
+        let now = Instant::now();
+        let mut live = LiveRefresh {
+            typed: Some(now),
+            pending: None,
+        };
+        assert!(!live.due(now, true, true));
+        assert!(!live.due(now + Duration::from_millis(250), false, true));
+        assert!(live.due(now + Duration::from_millis(400), false, true));
+        assert!(live.due(now, false, false));
+    }
+
+    #[test]
+    fn continuous_input_and_service_events_cannot_starve_refreshes() {
+        let start = Instant::now();
+        let mut live = LiveRefresh::default();
+        assert!(!live.due(start, false, true));
+        for tick in 0..=8 {
+            let now = start + Duration::from_millis(250 * tick);
+            live.typed = Some(now);
+            assert_eq!(live.due(now, true, true), tick == 8);
+        }
     }
 }

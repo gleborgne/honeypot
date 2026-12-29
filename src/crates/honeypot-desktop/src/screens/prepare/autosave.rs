@@ -23,6 +23,7 @@ pub(super) fn edited(
     if !matches!(event, InputEvent::Change) {
         return;
     }
+    shell.typed_in_editor();
     // Read the fields once the user pauses. save() already skips unchanged values.
     shell.prepare.save_timer = Some(cx.spawn_in(window, async move |this, cx| {
         cx.background_executor().timer(SAVE_AFTER).await;

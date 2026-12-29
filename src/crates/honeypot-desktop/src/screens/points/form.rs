@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::input::{InputEvent, Rope};
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
@@ -89,9 +89,23 @@ impl Form {
 
     /// Words the service does not have. An empty point is never saved.
     fn is_new(&self, cx: &App) -> bool {
-        let text = self.field.text(cx);
-        !text.trim().is_empty() && text.trim() != self.before.trim()
+        let Typed::Page(page) = &self.field.input else {
+            return false;
+        };
+        has_new_words(page.editor().read(cx).text(), &self.before)
     }
+}
+
+fn has_new_words(text: &Rope, before: &str) -> bool {
+    let Some((start, _)) = text.char_indices().find(|(_, ch)| !ch.is_whitespace()) else {
+        return false;
+    };
+    let end = text
+        .char_indices_at(text.len())
+        .reversed()
+        .find(|(_, ch)| !ch.is_whitespace())
+        .map_or(start, |(i, ch)| i + ch.len_utf8());
+    text.slice(start..end) != before.trim()
 }
 
 /// The point the form is about, as it is now.
@@ -242,6 +256,7 @@ fn leave(shell: &mut Shell, then: Then, window: &mut Window, cx: &mut Context<Sh
 
 /// Saves a moment after the last key.
 fn edited(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.typed_in_editor();
     let Some(form) = shell.points.form.as_mut() else {
         return;
     };
@@ -498,10 +513,11 @@ fn saves_itself(form: &Form, cx: &mut Context<Shell>) -> Div {
     .on_click(cx.listener(|shell, _, window, cx| {
         close(shell, window, cx);
     }));
-    let state = if form.saving || (form.is_new(cx) && form.field.error.is_none()) {
+    let changed = form.is_new(cx);
+    let state = if form.saving || (changed && form.field.error.is_none()) {
         Some("ui.points.saving")
     } else {
-        (form.saved && !form.is_new(cx)).then_some("ui.points.edit.saved")
+        (form.saved && !changed).then_some("ui.points.edit.saved")
     };
     let state = state.map(|key| super::row::meta(tr(key)));
     let line = div().flex().flex_wrap().items_center().gap_2();
@@ -559,4 +575,19 @@ pub fn render(
     );
     let line = line.child(main).child(cancel).children(clip);
     Some(view.pt_2().child(line.child(microphone)).child(foot))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Rope, has_new_words};
+
+    #[test]
+    fn autosave_compares_the_trimmed_words_across_chunks() {
+        let before = "déjà écrit 🐝".repeat(900);
+        let draft = Rope::from(format!(" \t{before}\u{2003}\n"));
+        assert!(!has_new_words(&draft, &before));
+        assert!(!has_new_words(&Rope::from(" \t\n"), &before));
+        assert!(has_new_words(&draft, &format!("{before}!")));
+        assert!(has_new_words(&Rope::from("é"), ""));
+    }
 }

@@ -79,6 +79,10 @@ pub struct PrepareState {
 }
 
 impl PrepareState {
+    pub fn dialog_open(&self) -> bool {
+        self.dialog.is_some()
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
         let title =
             cx.new(|cx| InputState::new(window, cx).placeholder(tr("ui.prepare.title_hint")));
@@ -210,7 +214,7 @@ fn text_box(shell: &Shell, task: &BoardTask, window: &mut Window, cx: &mut Conte
     let pictures = shell
         .store
         .task(&task.id)
-        .map(|card| description::pictures(shell, &card.project, &card.id, &text.value(cx)))
+        .map(|card| description::page_pictures(shell, &card.project, &card.id, text, cx))
         .unwrap_or_default();
     let view = BoxView {
         id: "prepare-text",
@@ -342,7 +346,7 @@ pub fn render(
         .children(files_block(shell, task, cx))
         .child(links_block(shell, task, cx));
     let subject = launching::subject(shell, task);
-    let checks = launch_checks::view(shell, subject.as_ref(), cx);
+    let (checks, _) = launch_checks::view(shell, subject.as_ref(), cx);
     let notice = st.notice.map(|key| note(AppIcon::CircleAlert, tr(key)));
     let review = agent_review::launch_option(
         shell,

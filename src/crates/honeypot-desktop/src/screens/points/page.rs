@@ -159,7 +159,7 @@ impl Field {
             return None;
         };
         let mut pictures = place.map_or_else(HashMap::new, |(project, task)| {
-            description::pictures(shell, project, task, &page.value(cx))
+            description::page_pictures(shell, project, task, page, cx)
         });
         pictures.extend(self.drawn.all());
         let receive = hold.receive;

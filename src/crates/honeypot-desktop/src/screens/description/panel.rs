@@ -227,20 +227,19 @@ pub fn panel(
         shell.description.mode = Mode::Preview;
     }
     let st = &shell.description;
-    let draft = st.editor.value(cx);
-    let dirty = st.editing && model::is_dirty(&st.base, &draft);
-    let saved = saved_text(shell, &task);
     let shown = if st.editing {
-        Some(draft.clone())
+        Some(st.editor.value(cx))
     } else {
-        saved
+        saved_text(shell, &task)
     };
+    let text = shown.as_deref().unwrap_or_default();
+    let dirty = st.editing && model::is_dirty(&st.base, text);
     let body: AnyElement = match (st.mode, &shown) {
         (Mode::Write, _) if st.editing => {
             let view = BoxView {
                 id: "description-box",
                 label: tr("ui.new_task.description"),
-                pictures: pictures(shell, &project, &task, &draft),
+                pictures: pictures(shell, &project, &task, text),
                 on_paste: on_paste(paste, cx),
                 tools: tools("description-attach", paste, cx),
                 voice: voice("description-dictate", &st.editor, cx),
@@ -260,7 +259,6 @@ pub fn panel(
             reading(shell, "description", &project, &task, text, cx).into_any_element()
         }
     };
-    let text = shown.as_deref().unwrap_or_default();
     let strip = strip(shell, &project, &task, text, read_only, cx);
     let toolbar = toolbar(shell, &task, read_only, dirty, heading, cx);
     let mut root = div()

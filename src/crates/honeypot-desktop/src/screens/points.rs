@@ -121,6 +121,10 @@ impl Points {
         self.note.is_some()
     }
 
+    pub fn writing(&self) -> bool {
+        self.noting() || self.form.as_ref().is_some_and(form::Form::is_editor)
+    }
+
     fn is_open(&self, task: &TaskId, key: &PointKey) -> bool {
         self.open.get(task) == Some(key)
     }

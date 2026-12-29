@@ -215,6 +215,7 @@ impl Route {
 }
 
 pub struct Shell {
+    covered_page: Option<Entity<render::CoveredPage>>,
     pub(crate) focus: FocusHandle,
     pub store: Store,
     pub route: Route,
@@ -305,6 +306,7 @@ pub struct Shell {
     visit: visit::VisitWatch,
     events: Receiver<ServiceEvent>,
     tick: u32,
+    live: service_events::LiveRefresh,
 }
 
 impl Shell {
@@ -355,6 +357,7 @@ impl Shell {
             tooltip_gallery: false,
             decisions: decisions::DecisionsState::default(),
             queue: decision_queue::DecisionQueueState::new(cx),
+            covered_page: None,
             points: crate::screens::points::Points::default(),
             agent_review: agent_review::AgentReviews::new(cx),
             roles: crate::screens::roles::RolesPage::new(cx),
@@ -384,6 +387,7 @@ impl Shell {
             visit: visit::VisitWatch::default(),
             events,
             tick: 0,
+            live: Default::default(),
             store,
         };
         // What had the keyboard is gone: a dialog, the search of a menu, a row.

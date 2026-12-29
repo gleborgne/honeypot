@@ -131,32 +131,29 @@ pub fn card_square(button: Stateful<Div>) -> Stateful<Div> {
 
 /// A turning loader, 16 px, in the color of its parent.
 pub fn spinner(id: impl Into<ElementId>) -> impl IntoElement {
-    SpinnerSlot(id.into())
+    Spinner(id.into())
 }
 
 #[derive(IntoElement)]
-struct SpinnerSlot(ElementId);
+struct Spinner(ElementId);
 
-impl RenderOnce for SpinnerSlot {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // GPUI observes the keyed state on behalf of the parent. Keep the animated
-        // entity inside that stable slot so its frame notifications stay local.
-        let slot = window.use_keyed_state(self.0, cx, |_, cx| cx.new(|_| Spinner));
-        slot.read(cx).clone()
-    }
-}
-
-struct Spinner;
-
-impl Render for Spinner {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        icon(AppIcon::Spinner, ICON).with_animation(
-            "spin",
-            Animation::new(std::time::Duration::from_millis(900))
-                .repeat_synced()
+impl RenderOnce for Spinner {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        // Let GPUI rotate the painted sprite. A view animation invalidates all its
+        // ancestors, including the cached page behind an editor.
+        svg()
+            .path(lucide(AppIcon::Spinner).path())
+            .text_color(window.text_style().color)
+            .size(px(ICON))
+            .flex_none()
+            .with_timed_transformation(
+                TimedTransformation::rotation(
+                    std::time::Duration::from_millis(900),
+                    Transformation::default(),
+                )
                 .with_max_fps(24.),
-            |icon, delta| icon.transform(Transformation::rotate(percentage(delta))),
-        )
+            )
+            .id(self.0)
     }
 }
 

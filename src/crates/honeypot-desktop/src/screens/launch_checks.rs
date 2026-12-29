@@ -97,44 +97,52 @@ impl ChecksState {
     }
 }
 
-fn preview(shell: &Shell, subject: &Subject) -> ClientResult<LaunchPreview> {
+/// Use the same preview for the explanation and the button. The service checks
+/// the launch again, so a preview that is not available yet leaves it open.
+fn check(shell: &Shell, subject: &Subject) -> (ClientResult<LaunchPreview>, Gate) {
     let side = shell.store.side(subject.machine.as_ref());
-    side.client.launch_preview(&subject.question)
-}
-
-/// Whether the launch may be asked for, and where its run ends. Not known yet counts as yes: the
-/// service checks again.
-fn gate(shell: &Shell, subject: Option<&Subject>) -> Gate {
-    let Some(subject) = subject else {
-        return Gate::Open(None);
-    };
+    let preview = side.client.launch_preview(&subject.question);
     let accepted = shell.checks.accepted.as_ref();
     let end = accepted.filter(|(for_, _)| for_ == subject).map(|(_, e)| e);
-    match preview(shell, subject) {
-        Ok(preview) => checks::gate(&preview, end),
+    let gate = match &preview {
+        Ok(preview) => checks::gate(preview, end),
         Err(_) => Gate::Open(None),
-    }
+    };
+    (preview, gate)
 }
 
-/// The line, and what is under it.
-pub fn view(shell: &Shell, subject: Option<&Subject>, cx: &mut Context<Shell>) -> Option<Div> {
-    let subject = subject?;
+/// The line, what is under it, and whether the checks allow launching.
+pub fn view(
+    shell: &Shell,
+    subject: Option<&Subject>,
+    cx: &mut Context<Shell>,
+) -> (Option<Div>, bool) {
+    let Some(subject) = subject else {
+        return (None, true);
+    };
+    let (preview, gate) = check(shell, subject);
+    let allowed = start::with_gate(shell, Some(subject), gate.clone()).is_some();
     let view = div()
         .flex()
         .flex_col()
         .gap_2()
         .text_size(theme::text_secondary());
-    let preview = match preview(shell, subject) {
+    let preview = match preview {
         Ok(preview) => preview,
         Err(ClientError::Loading) => {
-            return Some(view.child(muted(tr("ui.launch_checks.loading"))));
+            return (
+                Some(view.child(muted(tr("ui.launch_checks.loading")))),
+                allowed,
+            );
         }
         Err(error) => {
             let text = error.to_string().into();
-            return Some(view.child(line(AppIcon::CircleAlert, theme::DANGER, text)));
+            return (
+                Some(view.child(line(AppIcon::CircleAlert, theme::DANGER, text))),
+                allowed,
+            );
         }
     };
-    let gate = gate(shell, Some(subject));
     let end = match &gate {
         Gate::Open(end) => end.as_ref(),
         Gate::Closed(_) => None,
@@ -162,16 +170,21 @@ pub fn view(shell: &Shell, subject: Option<&Subject>, cx: &mut Context<Shell>) -
         Place::Prepare => Some(prepare::later),
         _ => None,
     };
-    let later = later.filter(|_| may_start(shell, Some(subject)).is_some());
+    let later = later.filter(|_| allowed);
     let levels = gauge::launch_lines(accounts, &preview, later, cx);
     let before = remote::before(shell, subject, &preview, cx);
-    Some(
-        view.children(before)
-            .children(in_place(&preview, subject.question.mode))
-            .children(
-                paused.map(|text| line(AppIcon::StateWaitingSlot, theme::TEXT_SUBTLE, text.into())),
-            )
-            .children(levels),
+    (
+        Some(
+            view.children(before)
+                .children(in_place(&preview, subject.question.mode))
+                .children(
+                    paused.map(|text| {
+                        line(AppIcon::StateWaitingSlot, theme::TEXT_SUBTLE, text.into())
+                    }),
+                )
+                .children(levels),
+        ),
+        allowed,
     )
 }
 

@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use gpui_kit::component::input::InputEvent;
 use gpui_kit::*;
 use honeypot_core::{PointPlace, TaskId};
 
@@ -52,7 +53,16 @@ pub struct Note {
 
 fn new_field(text: &str, placeholder: &str, window: &mut Window, cx: &mut Context<Shell>) -> Field {
     let save: Act = save;
-    Field::page(text, placeholder, save, window, cx)
+    let field = Field::page(text, placeholder, save, window, cx);
+    if let field::Words::Page(page) = &field.input {
+        cx.subscribe(page.editor(), |shell, _, event: &InputEvent, _| {
+            if matches!(event, InputEvent::Change) {
+                shell.typed_in_editor();
+            }
+        })
+        .detach();
+    }
+    field
 }
 
 /// Opens it with what is selected on the page on screen.
