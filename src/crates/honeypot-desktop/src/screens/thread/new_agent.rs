@@ -2,12 +2,12 @@
 //! first message starts the agent, and its conversation takes the place of this tab.
 
 use gpui_kit::*;
-use honeypot_client::beside::{first_agent, with_pictures};
+use honeypot_client::beside::with_pictures;
 use honeypot_client::{LaunchOptions, OutgoingMessage};
-use honeypot_core::{ProjectId, TaskId};
+use honeypot_core::{ExecutionId, ProjectId, TaskId};
 
+use super::open_tab;
 use super::state::message_box;
-use super::{open_tab, reload};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::conversation::{self, WriteTo};
@@ -30,6 +30,8 @@ pub(super) struct NewAgent {
     /// `agent:<name>`.
     who: Option<String>,
     engine: Option<Fields>,
+    // Keep the first message visible until the matching conversation arrives.
+    pending: Option<(ExecutionId, String)>,
 }
 
 /// Opens the tab, the keyboard in the message.
@@ -73,6 +75,44 @@ pub(super) fn render(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
+    let page = shell.thread.page(&Tab::NewAgent);
+    let sending = page.message.as_ref().is_some_and(|m| m.is_sending());
+    if sending || page.new_agent.pending.is_some() {
+        let pending = page.new_agent.pending.as_ref();
+        let status = if pending.is_some() {
+            "ui.thread.new_agent.waiting"
+        } else {
+            "ui.prepare.starting"
+        };
+        let text = pending
+            .map(|(_, text)| text.clone())
+            .or_else(|| page.message.as_ref()?.sending_text());
+        return div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(WIDTH))
+                    .mx_auto()
+                    .px_6()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .children(text.map(|text| card().p_4().line_clamp(5).child(text)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(spinner("starting-agent"))
+                            .child(muted(tr(status))),
+                    ),
+            )
+            .into_any_element();
+    }
     let projects = projects(shell, &row.task.id);
     let who = who(shell, &projects);
     launch_engine::sync(
@@ -107,36 +147,41 @@ pub(super) fn render(
         };
         conversation::write_box(message, "new-agent-message", &to, extras, cx)
     });
-    let column = || div().w_full().max_w(px(WIDTH)).mx_auto().px_6();
     div()
-        .flex()
-        .flex_col()
+        .id("new-agent-page")
         .size_full()
+        .overflow_y_scroll()
+        .track_scroll(&page.scroll)
         .child(
             div()
-                .id("new-agent-page")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&page.scroll)
+                .flex()
+                .flex_col()
+                .min_h_full()
+                .justify_center()
+                .w_full()
+                .max_w(px(WIDTH))
+                .mx_auto()
+                .p_6()
+                .gap_3()
                 .child(
-                    column()
-                        .py_6()
+                    div()
                         .flex()
-                        .flex_col()
-                        .gap_4()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
                         .child(
                             div()
                                 .text_size(theme::text_title())
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(tr("ui.thread.new_agent.title")),
                         )
-                        .child(muted(tr("ui.thread.new_agent.hint")))
-                        .child(div().flex().child(picker))
-                        .children(fields),
-                ),
+                        .child(picker),
+                )
+                .child(muted(tr("ui.thread.new_agent.hint")))
+                .children(write)
+                .children(fields),
         )
-        .child(column().flex_none().pt_2().pb_5().children(write))
         .into_any_element()
 }
 
@@ -152,9 +197,17 @@ pub(super) fn start(
         return;
     };
     let page = shell.thread.page(&Tab::NewAgent);
-    let Some(message) = page.message.as_ref().and_then(|m| m.message(cx)) else {
+    let Some(composer) = page.message.as_ref() else {
         return;
     };
+    let Some(message) = composer.message(cx) else {
+        return;
+    };
+    if page.new_agent.pending.is_some() {
+        return;
+    }
+    let input = composer.input.entity_id();
+    let preview = message.text.clone();
     let engine = page.new_agent.engine.as_ref().and_then(|e| e.choice(cx));
     let machine = shell.machine_of(task);
     let (of, open) = (task.clone(), task.clone());
@@ -175,24 +228,41 @@ pub(super) fn start(
                 chat: Some(words),
                 ..Default::default()
             };
-            let run = client.start_execution(&of, options)?;
-            Ok(first_agent(&run, || client.task_agents(&of)))
+            client.start_execution(&of, options)
         },
-        move |shell, agent, window, cx| {
-            let tab = agent.clone().map(Tab::Agent);
-            shell.thread.started(&open, agent);
-            reload(shell);
-            // They go on writing where they were.
-            let shown = tab.filter(|tab| {
-                shell.thread.task.as_ref() == Some(&open) && shell.thread.tabs().active() == tab
-            });
-            if let Some(tab) = shown {
-                message_box(shell, &tab, window, cx);
-                if let Some(message) = &shell.thread.page(&tab).message {
-                    message.input.focus_handle(cx).focus(window, cx);
-                }
+        move |shell, run, _, cx| {
+            // The tab may have been closed and another one opened during the upload.
+            if let Some(page) = shell.thread.page_of(&open, &Tab::NewAgent)
+                && page
+                    .message
+                    .as_ref()
+                    .is_some_and(|m| m.input.entity_id() == input)
+            {
+                page.new_agent.pending = Some((run, preview));
             }
             cx.notify();
         },
     );
+}
+
+/// Use the ordinary live refresh. Polling a cached list in the launch job delays
+/// the refresh itself and can close the tab before an agent appears.
+pub(super) fn arrived(state: &mut super::state::ThreadState) {
+    let Some((id, _)) = &state.page(&Tab::NewAgent).new_agent.pending else {
+        return;
+    };
+    let Some(run) = state.runs.iter().find(|r| r.execution == *id) else {
+        return;
+    };
+    if let Some(agent) = run.agents.first() {
+        let tab = Tab::Agent(honeypot_core::AgentRef {
+            execution: id.clone(),
+            agent: agent.id.clone(),
+        });
+        let focus = state.tabs().active() == &Tab::NewAgent;
+        state.change_tabs(|tabs| tabs.replace(&Tab::NewAgent, tab.clone()));
+        state.page_mut(&tab).focus_on_arrival = focus;
+    } else if !run.live {
+        state.change_tabs(|tabs| tabs.close(&Tab::NewAgent));
+    }
 }

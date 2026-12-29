@@ -60,6 +60,12 @@ pub fn render(
     let closed = row.task.closed_at.is_some();
     if agent.is_some() {
         message_box(shell, &tab, window, cx);
+        if std::mem::take(&mut shell.thread.page_mut(&tab).focus_on_arrival)
+            && shell.thread.tabs().active() == &tab
+            && let Some(message) = &shell.thread.page(&tab).message
+        {
+            message.input.focus_handle(cx).focus(window, cx);
+        }
     }
     let reading = &mut shell.thread.page_mut(&tab).reading;
     let hold = std::mem::take(&mut reading.hold);

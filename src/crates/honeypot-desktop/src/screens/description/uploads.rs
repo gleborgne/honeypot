@@ -94,7 +94,11 @@ pub fn attach(
     cx: &mut Context<Shell>,
 ) {
     let task = task.clone();
-    let Some(project) = shell.store.task(&task).map(|t| t.project.clone()) else {
+    let Some(project) = shell
+        .store
+        .board_task(&task)
+        .map(crate::screens::close_task::project_of)
+    else {
         return;
     };
     if is_closed(shell, &task) {
@@ -102,6 +106,7 @@ pub fn attach(
     }
     let listed: Vec<String> = shell
         .store
+        .at(&task)
         .client
         .task_attachments(&project, &task)
         .unwrap_or_default()

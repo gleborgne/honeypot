@@ -366,10 +366,9 @@ impl State {
     /// Why no review may start on `task` now.
     fn review_refused(&self, task: &TaskId) -> ClientResult<Option<&'static str>> {
         use ExecutionStatus as S;
-        let (card, closed) = self.card(task)?;
+        let (card, _) = self.card(task)?;
         let review = self.agent_review.of(task);
         Ok(match card.status {
-            _ if closed.is_some() => Some("task_closed"),
             _ if review.is_some_and(AgentReview::is_running) => Some("review_running"),
             Some(S::Queued | S::Running | S::WaitingAnswer) => Some("agent_working"),
             None => Some("nothing_to_review"),
@@ -619,6 +618,7 @@ impl AgentReviewClient for MockClient {
             who.reviewer = Some(model.clone());
             who.fallback = None;
         }
+        state.reopen(task);
         state.agent_review.started += 1;
         let run = format!("exec-revue-{}", state.agent_review.started);
         let now = Timestamp::now();

@@ -118,6 +118,8 @@ pub struct LaunchOptions {
 #[derive(Debug, Clone, PartialEq, Default, serde::Serialize)]
 pub struct EngineChoice {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub harness: Option<honeypot_core::HarnessKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub permissions: Option<honeypot_config::model::PermissionPolicy>,
     pub model: Option<String>,
     pub effort: Option<String>,

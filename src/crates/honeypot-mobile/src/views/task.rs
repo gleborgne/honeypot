@@ -114,7 +114,7 @@ pub(crate) fn branches(pc: &Pc<'_>, id: &TaskId) -> Answer<BranchesView> {
 }
 
 pub(super) fn can_start(task: &BoardTask, status: Option<ExecutionStatus>) -> bool {
-    can_start_run(status) && task.closed_at.is_none() && task.project().is_some()
+    can_start_run(status) && can_add_agent(task)
 }
 
 /// Like the "+" of the agents on the PC.

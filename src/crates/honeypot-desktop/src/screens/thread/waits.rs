@@ -53,7 +53,20 @@ pub(super) fn cards(
             .map(|asks| document(asks, cx).into_any_element()),
     );
     for (wait, alerts) in grouped {
-        cards.extend(match wait {
+        let close = wait.dismissible().cloned().map(|request| {
+            square_button(
+                SharedString::from(format!("hide-request-{request}")),
+                AppIcon::Close,
+                vec![tr("ui.waits.hide")],
+                SquareKind::Ghost,
+            )
+            .size(px(28.))
+            .on_click(cx.listener(move |_, _, _, cx| {
+                crate::prefs::hide_request(request.clone());
+                cx.notify();
+            }))
+        });
+        let card = match wait {
             WaitingCard::Ask { block, .. } => Some(talk::ask_view(
                 shell, row, block, on_lines, &alerts, window, cx,
             )),
@@ -63,7 +76,19 @@ pub(super) fn cards(
             WaitingCard::Circles(alert) => circles_card::circles_card(shell, &row.task, &alert, cx)
                 .map(IntoElement::into_any_element),
             WaitingCard::Alerts(alerts) => Some(alerts_card(&alerts, cx).into_any_element()),
-        });
+        };
+        if let Some(card) = card {
+            cards.push(match close {
+                Some(close) => div()
+                    .flex()
+                    .items_start()
+                    .gap_1()
+                    .child(div().flex_1().min_w_0().child(card))
+                    .child(close)
+                    .into_any_element(),
+                None => card,
+            });
+        }
     }
     cards.extend(
         later

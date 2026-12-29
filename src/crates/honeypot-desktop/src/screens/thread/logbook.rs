@@ -405,8 +405,28 @@ fn text(
             (row.lines.iter().enumerate())
                 .map(|(at, line)| row_line(&format!("note-{}-{n}-{at}", card.batch), line)),
         );
-        labelled(row.label.clone(), row.part == Part::Decide, lines)
+        let detail = row.source.clone().map(|(agent, at)| {
+            let id = SharedString::from(format!("message-{}-{n}", card.batch));
+            let button = low(button_with_icon(
+                id,
+                AppIcon::Chat,
+                tr("ui.logbook.open_message"),
+                BtnKind::Secondary,
+            ))
+            .on_click(cx.listener(move |shell, _, _, cx| {
+                let tab = Tab::Agent(agent.clone());
+                open_tab(shell, tab.clone(), cx);
+                shell.thread.page_mut(&tab).reading.quote = Some(at);
+            }));
+            div().flex().child(button)
+        });
+        labelled(
+            row.label.clone(),
+            row.part == Part::Decide,
+            lines.children(detail),
+        )
     });
+    let rows = rows.collect::<Vec<_>>();
     let why = latest
         .then(|| no_text(shell, book, cx))
         .flatten()

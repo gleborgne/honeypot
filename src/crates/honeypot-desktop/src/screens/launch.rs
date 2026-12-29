@@ -155,6 +155,7 @@ impl LaunchDialog {
             shell.machine_of(&self.task),
             &self.projects,
             Some(&self.options.orchestration),
+            self.engine.as_ref().and_then(|e| e.harness),
             self.options.mode,
             repos_kept(&self.repos, &self.without),
         )

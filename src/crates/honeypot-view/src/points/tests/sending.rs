@@ -147,7 +147,7 @@ fn no_band_without_a_point_that_can_leave() {
     // Ticked, then taken by an agent.
     assert_eq!(band(&task, &checked(&[11, 14, 15, 18]), None), None);
     task.closed_at = Some(noon());
-    assert_eq!(band(&task, &checked(&[12]), None), None);
+    assert!(band(&task, &checked(&[12]), None).is_some());
 }
 
 #[test]

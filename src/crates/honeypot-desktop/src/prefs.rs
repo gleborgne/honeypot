@@ -5,8 +5,9 @@
 //! Never an error for the user: when the file cannot be read or written the choice only lasts
 //! until the app closes. The words of a quick note are the exception: [`flush`] says it. In `--mock` mode nothing is written ([`keep_in_memory`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use honeypot_core::{AgentRef, RequestId};
 use honeypot_dictation::Choice;
 use honeypot_view::appearance::Appearance;
 use honeypot_view::board::{Filter, Group};
@@ -68,6 +69,8 @@ struct Prefs {
     last_recipe: Option<String>,
     /// The Agents column shows its inbox view, not the tree.
     agents_inbox: bool,
+    archived_agents: BTreeSet<AgentRef>,
+    hidden_requests: BTreeSet<RequestId>,
     /// The list of the tasks is folded into its rail; `None`: by the width of the window.
     tasks_folded: Option<bool>,
     /// The same for the column of the open task.
@@ -119,6 +122,8 @@ impl Default for Prefs {
             appearance: Appearance::default(),
             last_recipe: None,
             agents_inbox: false,
+            archived_agents: BTreeSet::new(),
+            hidden_requests: BTreeSet::new(),
             tasks_folded: None,
             column_folded: None,
             drawer: Some(0),
@@ -345,6 +350,36 @@ pub fn set_agents_inbox(inbox: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.agents_inbox = inbox;
+    save(st);
+}
+
+pub fn with_agent_archive<T>(read: impl FnOnce(&BTreeSet<AgentRef>) -> T) -> T {
+    let mut st = state();
+    load(&mut st);
+    read(&st.prefs.archived_agents)
+}
+
+pub fn set_agent_archived(agent: &AgentRef, archived: bool) {
+    let mut st = state();
+    load(&mut st);
+    if archived {
+        st.prefs.archived_agents.insert(agent.clone());
+    } else {
+        st.prefs.archived_agents.remove(agent);
+    }
+    save(st);
+}
+
+pub fn visible_requests(waits: honeypot_view::thread::Waits) -> honeypot_view::thread::Waits {
+    let mut st = state();
+    load(&mut st);
+    waits.without_hidden(&st.prefs.hidden_requests)
+}
+
+pub fn hide_request(request: RequestId) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.hidden_requests.insert(request);
     save(st);
 }
 
@@ -637,6 +672,25 @@ mod tests {
         assert_eq!(old.spot, None);
         set_note_draft(None);
         assert_eq!(note_draft(), None);
+    }
+
+    #[test]
+    fn archived_agents_are_kept_by_run_and_can_be_restored() {
+        keep_in_memory();
+        let agent = AgentRef {
+            execution: "run-1".into(),
+            agent: "dev".into(),
+        };
+        set_agent_archived(&agent, true);
+        let written = serde_json::to_string(&state().prefs).unwrap();
+        let read: Prefs = serde_json::from_str(&written).unwrap();
+        assert!(read.archived_agents.contains(&agent));
+        assert!(!read.archived_agents.contains(&AgentRef {
+            execution: "run-2".into(),
+            agent: "dev".into()
+        }));
+        set_agent_archived(&agent, false);
+        assert!(with_agent_archive(|archive| !archive.contains(&agent)));
     }
 
     #[test]

@@ -73,7 +73,11 @@ pub fn close_dialog(shell: &mut Shell) -> bool {
 
 /// Asks before deleting a file of the task; says so when its text shows the file.
 pub fn ask_delete(shell: &mut Shell, task: &TaskId, file: &str, cx: &mut Context<Shell>) {
-    let Some(project) = shell.store.task(task).map(|t| t.project.clone()) else {
+    let Some(project) = shell
+        .store
+        .board_task(task)
+        .map(crate::screens::close_task::project_of)
+    else {
         return;
     };
     let st = &shell.description;

@@ -88,9 +88,6 @@ pub async fn send(
     ApiJson(body): ApiJson<SendBody>,
 ) -> ApiResult<Json<PointsRoute>> {
     let sent = locked(&state, path, move |core, task, record| {
-        if record.is_closed() {
-            return Err(ApiError::conflict("task_closed", "reopen the task first"));
-        }
         let points = chosen(core, record, &body.ids)?;
         let to = match body.to {
             Some(to) => (reachable(core, record).iter())

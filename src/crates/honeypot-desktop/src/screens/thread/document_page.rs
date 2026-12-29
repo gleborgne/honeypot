@@ -50,7 +50,7 @@ pub(super) fn document(
     file_editor::follow(shell, &tab, window, cx);
     let shell = &*shell;
     let view = div().relative().flex().flex_col().size_full();
-    let view = file_editor::on_keys(view, &tab, cx).child(head(shell, row, &tab, name, cx));
+    let view = file_editor::on_keys(view, &tab, cx).child(head(shell, &tab, name, cx));
     if let Some(draft) = &shell.thread.page(&tab).draft {
         let page = view.children(file_editor::conflict(shell, &tab, draft, cx));
         return match file_editor::preview(draft, cx) {
@@ -105,7 +105,7 @@ pub(super) fn show_version(shell: &mut Shell, tab: &Tab, version: u32, cx: &mut 
 
 // ---------------------------------------------------------------- the head
 
-fn head(shell: &Shell, row: &Row, tab: &Tab, name: &str, cx: &mut Context<Shell>) -> Div {
+fn head(shell: &Shell, tab: &Tab, name: &str, cx: &mut Context<Shell>) -> Div {
     let page = shell.thread.page(tab);
     let paper = &page.paper;
     let listed = shell.thread.documents.iter().find(|d| d.name == name);
@@ -189,22 +189,18 @@ fn head(shell: &Shell, row: &Row, tab: &Tab, name: &str, cx: &mut Context<Shell>
             .children((!said.signed.is_empty()).then(|| meta(said.signed.clone())))
             .children(said.stale.clone().map(meta));
     }
-    let edit = said
-        .edit
-        .clone()
-        .filter(|_| row.task.closed_at.is_none())
-        .map(|label| {
-            let tab = tab.clone();
-            let button = icon_button_lines(
-                "document-edit",
-                AppIcon::Edit,
-                named(label.into(), cut),
-                IconBtnKind::Ghost,
-            );
-            writing_icon(button, cut, cx, move |shell, window, cx| {
-                file_editor::start(shell, &tab, window, cx);
-            })
-        });
+    let edit = said.edit.clone().map(|label| {
+        let tab = tab.clone();
+        let button = icon_button_lines(
+            "document-edit",
+            AppIcon::Edit,
+            named(label.into(), cut),
+            IconBtnKind::Ghost,
+        );
+        writing_icon(button, cut, cx, move |shell, window, cx| {
+            file_editor::start(shell, &tab, window, cx);
+        })
+    });
     view.child(heading.child(facts)).child(
         tools
             .child(other_version(shell, tab, detail, cx))

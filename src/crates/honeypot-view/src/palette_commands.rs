@@ -186,9 +186,7 @@ pub fn of_task(
     commands.extend(goes_on.into_iter().map(Command::Row));
     commands.extend(places.iter().map(|p| Command::Ide(p.path.clone())));
     commands.extend(places.iter().map(|p| Command::Terminal(p.path.clone())));
-    if task.closed_at.is_none() {
-        commands.push(Command::AddPoint);
-    }
+    commands.push(Command::AddPoint);
     commands.extend(aside.map(Command::Row));
     commands.extend(ends.into_iter().map(Command::Row));
     commands

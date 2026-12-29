@@ -130,17 +130,9 @@ fn a_note_whose_task_left_asks_for_another() {
     let board = [task("a"), closed("b")];
     let lost = |id: &str| both(|| lost_task(&board, Some(&id.into())));
     assert_eq!(lost("a"), [None, None]);
-    let [fr, en] = lost("b").map(Option::unwrap);
-    assert_eq!(fr.ask, "Choisis une tâche");
-    assert_eq!(
-        fr.why,
-        "La tâche de cette note est fermée. Choisis-en une autre."
-    );
-    assert_eq!(
-        en.why,
-        "The task of this note is closed. Choose another one."
-    );
+    assert_eq!(lost("b"), [None, None]);
     let [fr, _] = lost("c").map(Option::unwrap);
+    assert_eq!(fr.ask, "Choisis une tâche");
     assert_eq!(
         fr.why,
         "La tâche de cette note est introuvable. Choisis-en une autre."

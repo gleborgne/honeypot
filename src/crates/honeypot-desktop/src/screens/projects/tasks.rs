@@ -134,10 +134,10 @@ pub(super) fn row(
                 .into_any_element()
         });
 
-    // A closed task is only read.
-    let open = task.closed_at.is_none();
-    let edit = open.then(|| edit_button(&line.owner, row, cx));
-    let edit = div().flex_none().size(px(34.)).children(edit);
+    let edit = div()
+        .flex_none()
+        .size(px(34.))
+        .child(edit_button(&line.owner, row, cx));
 
     let band = focusable(
         div()

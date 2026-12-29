@@ -39,12 +39,14 @@ pub struct Subject {
 
 impl Subject {
     /// `None` while there is no project or nobody to do the work.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         place: Place,
         task: Option<&TaskId>,
         machine: Option<MachineId>,
         projects: &[ProjectId],
         orchestration: Option<&str>,
+        harness: Option<honeypot_core::HarnessKind>,
         mode: WorkMode,
         repos: Vec<String>,
     ) -> Option<Self> {
@@ -54,6 +56,7 @@ impl Subject {
             task: task.cloned(),
             machine,
             question: LaunchQuestion {
+                harness,
                 projects: projects.to_vec(),
                 orchestration,
                 mode,

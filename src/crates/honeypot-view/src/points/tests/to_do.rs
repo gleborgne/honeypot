@@ -47,13 +47,12 @@ fn a_point_an_agent_read_once_is_neither_changed_nor_deleted() {
 }
 
 #[test]
-fn a_closed_task_only_says_what_the_work_is_worth() {
+fn closing_a_task_preserves_all_point_actions() {
     let mut task = every_state();
+    let before: Vec<_> = (0..9).map(|ix| kinds(&task, ix)).collect();
     task.closed_at = Some(noon());
-    let all: Vec<_> = (0..9).map(|ix| kinds(&task, ix)).collect();
-    assert_eq!(all[0], (vec![G::Good, G::Redo], vec![]));
-    assert_eq!(all[8].0, [G::Restore]);
-    assert!((1..7).all(|ix| all[ix] == (vec![], vec![])));
+    let after: Vec<_> = (0..9).map(|ix| kinds(&task, ix)).collect();
+    assert_eq!(before, after);
 }
 
 #[test]

@@ -141,32 +141,25 @@ async fn closing_frees_the_resources_of_merged_work() {
         .await;
     assert_eq!(task_ids(&tasks), vec![task.as_str()]);
 
-    // A closed task does not start.
-    let (status, error) = service
-        .call(
-            Method::POST,
-            &format!("/projects/{PROJECT}/tasks/{task}/executions"),
-            Some(json!({ "orchestration": ORCHESTRATION })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{error}");
-    assert_eq!(error["error"]["code"], "task_closed");
-
     // Closing again only retries the freeing: nothing is left.
     let again = service.post(&close, json!({})).await;
     assert!(again["resources"].as_array().unwrap().is_empty(), "{again}");
 
-    // Reopened: back in the kanban, and it runs again.
-    let reopened = service
-        .post(
-            &format!("/projects/{PROJECT}/tasks/{task}/reopen"),
-            json!({}),
+    // A refused launch leaves the task closed.
+    let (status, _) = service
+        .call(
+            Method::POST,
+            &format!("/projects/{PROJECT}/tasks/{task}/executions"),
+            Some(json!({ "orchestration": "missing" })),
         )
         .await;
-    assert!(reopened["closed_at"].is_null());
+    assert!(!status.is_success());
+    assert!(service.get(&format!("/tasks/{task}")).await["closed_at"].is_string());
+    // Launch directly, without a separate reopen command.
+    service.run(&task).await;
+    assert!(service.get(&format!("/tasks/{task}")).await["closed_at"].is_null());
     let kanban = service.get(&format!("/projects/{PROJECT}/kanban")).await;
     assert!(kanban_ids(&kanban).contains(&task.as_str()));
-    service.run(&task).await;
     service.shutdown();
 }
 
@@ -341,7 +334,8 @@ async fn a_task_put_aside_comes_back_when_the_human_answers() {
     service.wait_for_status(&execution, "succeeded").await;
 
     service.post(&format!("{at}/close"), json!({})).await;
-    let (status, error) = (service.call(Method::POST, &format!("{at}/snooze"), None)).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    let snoozed = service.post(&format!("{at}/snooze"), json!({})).await;
+    assert!(snoozed["closed_at"].is_null());
+    assert!(snoozed["snoozed_at"].is_string());
     service.shutdown();
 }

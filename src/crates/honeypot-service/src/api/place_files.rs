@@ -9,7 +9,7 @@ use honeypot_workspace::place_files::{self, Content, PlaceFileError};
 use serde::{Deserialize, Serialize};
 
 use super::config::blocking;
-use super::places::{PlacePath, check_open, find_place, git_error, open_repo, task_places};
+use super::places::{PlacePath, find_place, git_error, open_repo, task_places};
 use super::{ApiJson, ApiQuery, task_id};
 use crate::AppState;
 use crate::core::Frame;
@@ -178,7 +178,6 @@ pub async fn save(
 ) -> ApiResult<Json<serde_json::Value>> {
     blocking(&state, move |core| {
         let task = task_id(at.task);
-        check_open(core, &task)?;
         let place = find_place(core, &task, &at.place)?;
         place_files::write_file(&place.dir, &query.path, &body.was, &body.text)
             .map_err(file_error)?;

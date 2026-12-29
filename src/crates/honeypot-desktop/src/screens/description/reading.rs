@@ -16,8 +16,8 @@ use honeypot_ui::markdown_box;
 use honeypot_ui::theme::{self, c};
 
 /// A small picture: a screenshot is wide.
-const WIDTH: f32 = 168.;
-const HEIGHT: f32 = 105.;
+const SCREENSHOT: (f32, f32) = (168., 105.);
+const POINT: (f32, f32) = (56., 56.);
 
 /// `id` starts the names of what is drawn: two texts of a page have two.
 pub fn reading(
@@ -26,6 +26,29 @@ pub fn reading(
     project: &ProjectId,
     task: &TaskId,
     text: &str,
+    cx: &mut Context<Shell>,
+) -> Div {
+    with_size(shell, id, project, task, text, SCREENSHOT, cx)
+}
+
+pub fn point_reading(
+    shell: &Shell,
+    id: &str,
+    project: &ProjectId,
+    task: &TaskId,
+    text: &str,
+    cx: &mut Context<Shell>,
+) -> Div {
+    with_size(shell, id, project, task, text, POINT, cx)
+}
+
+fn with_size(
+    shell: &Shell,
+    id: &str,
+    project: &ProjectId,
+    task: &TaskId,
+    text: &str,
+    size: (f32, f32),
     cx: &mut Context<Shell>,
 ) -> Div {
     let mut page = div().flex().flex_col().gap_3().min_w_0();
@@ -38,9 +61,15 @@ pub fn reading(
                 page.child(markdown_box::page(&id, &text, inside, Some(blank)))
             }
             Part::Pictures(files) => {
-                let small = files
-                    .iter()
-                    .map(|file| small_picture(shell, &id, project, task, file, cx));
+                let small = files.iter().enumerate().map(|(index, file)| {
+                    small_picture(
+                        format!("{id}-{index}").into(),
+                        trf("ui.description.open", &[("file", file.to_owned())]),
+                        image_of(shell, project, task, file),
+                        size,
+                        cx,
+                    )
+                });
                 page.child(div().flex().flex_wrap().gap_2().children(small))
             }
         };
@@ -48,23 +77,38 @@ pub fn reading(
     page
 }
 
-fn small_picture(
+pub fn point_picture(
     shell: &Shell,
-    id: &str,
+    id: SharedString,
     project: &ProjectId,
     task: &TaskId,
-    file: &str,
+    picture: &honeypot_view::points::Picture,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let label = trf("ui.description.open", &[("file", file.to_owned())]);
+    small_picture(
+        id,
+        picture.label.clone().into(),
+        image_of(shell, project, task, &picture.file),
+        POINT,
+        cx,
+    )
+}
+
+fn small_picture(
+    id: SharedString,
+    label: SharedString,
+    image: Thumb,
+    (width, height): (f32, f32),
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let frame = div()
-        .id(SharedString::from(format!("{id}-{file}")))
+        .id(id)
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .w(px(WIDTH))
-        .h(px(HEIGHT))
+        .w(px(width))
+        .h(px(height))
         .overflow_hidden()
         .rounded(theme::radius_small())
         .border_1()
@@ -72,7 +116,7 @@ fn small_picture(
         .bg(c(theme::SURFACE_MUTED))
         .role(Role::Button)
         .aria_label(label.clone());
-    match image_of(shell, project, task, file) {
+    match image {
         Thumb::Ready(image) => {
             let large = Arc::clone(&image);
             let frame = focusable(frame.cursor_pointer().on_click(cx.listener(

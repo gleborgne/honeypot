@@ -9,12 +9,28 @@ use super::*;
 fn preview(projects: &[&str], recipe: &str, repos: &[&str]) -> LaunchPreview {
     MockClient::new()
         .launch_preview(&LaunchQuestion {
+            harness: None,
             projects: projects.iter().map(|p| (*p).into()).collect(),
             orchestration: recipe.into(),
             mode: WorkMode::Worktree,
             repos: repos.iter().map(|r| r.to_string()).collect(),
         })
         .unwrap()
+}
+
+#[test]
+fn the_preview_uses_the_selected_harness_quota() {
+    let shown = MockClient::new()
+        .launch_preview(&LaunchQuestion {
+            harness: Some(honeypot_core::HarnessKind::Codex),
+            projects: vec!["honeypot".into()],
+            orchestration: "agent:dev".into(),
+            mode: WorkMode::Worktree,
+            repos: vec![],
+        })
+        .unwrap();
+    assert_eq!(shown.quotas[0].quota, "codex");
+    assert!(!shown.paused.iter().any(|q| q == "claude"));
 }
 
 #[test]

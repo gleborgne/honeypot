@@ -10,8 +10,8 @@ use super::reading::reading;
 use super::uploads::paste;
 use super::{KEY_CONTEXT, Mode, SaveDescription};
 use crate::app::Shell;
+use honeypot_client::board::BoardTask;
 use honeypot_client::description as model;
-use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown_box::BoxView;
@@ -213,13 +213,13 @@ fn empty(task: &TaskId, read_only: bool, cx: &mut Context<Shell>) -> Div {
 /// `heading`, a single pencil at its right replaces the choice between writing and reading.
 pub fn panel(
     shell: &mut Shell,
-    card: &TaskCard,
+    card: &BoardTask,
     heading: Option<AnyElement>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let task = card.id.clone();
-    let project = card.project.clone();
+    let project = crate::screens::close_task::project_of(card);
     sync(shell, &task, window, cx);
     let read_only = is_closed(shell, &task);
     if read_only && shell.description.editing {

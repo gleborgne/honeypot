@@ -31,16 +31,14 @@ pub fn hover_icons(
     cx: &mut Context<Shell>,
 ) -> (Div, usize) {
     let actions = actions_of(shell, row);
-    let count = actions.len() + usize::from(row.task.closed_at.is_none());
+    let count = actions.len() + 1;
     let mut bar = div().flex().flex_none().items_center();
-    if row.task.closed_at.is_none() {
-        bar = bar.child(
-            point(row, cx)
-                .opacity(0.)
-                .group_hover(group.clone(), |s| s.opacity(1.))
-                .focus_visible(|s| theme::focus_ring(s).opacity(1.)),
-        );
-    }
+    bar = bar.child(
+        point(row, cx)
+            .opacity(0.)
+            .group_hover(group.clone(), |s| s.opacity(1.))
+            .focus_visible(|s| theme::focus_ring(s).opacity(1.)),
+    );
     for action in actions {
         bar = bar.child(
             action_icon(row, action, cx)

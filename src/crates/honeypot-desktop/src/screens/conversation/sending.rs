@@ -28,6 +28,10 @@ impl Composer {
         self.leaving.is_some()
     }
 
+    pub fn sending_text(&self) -> Option<String> {
+        self.leaving.as_ref().map(|message| message.text.clone())
+    }
+
     fn leave(&mut self, text: String, window: &mut Window, cx: &mut Context<Shell>) {
         self.leaving = Some(Leaving {
             text,

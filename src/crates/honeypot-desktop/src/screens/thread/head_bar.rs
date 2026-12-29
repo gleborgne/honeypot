@@ -129,7 +129,7 @@ fn name(shell: &Shell, row: &Row, room: f32, muted: Color, cx: &mut Context<Shel
         .children(project)
         .children(machine_notice::badge(&shell.store, &row.task.id));
     // Never started, its own page has the name.
-    if row.task.latest_execution.is_none() || row.task.closed_at.is_some() {
+    if row.task.latest_execution.is_none() {
         return line;
     }
     let task = row.task.clone();
@@ -249,6 +249,12 @@ fn actions(
 ) -> Option<Div> {
     let mut bar = div().flex().flex_none().items_center().gap_2();
     if row.task.closed_at.is_some() {
+        bar = bar.children(agent_review::head_buttons(
+            shell,
+            &row.task,
+            room < WITH_REVIEW,
+            cx,
+        ));
         let (project, task) = (close_task::project_of(&row.task), row.task.id.clone());
         return Some(
             bar.child(

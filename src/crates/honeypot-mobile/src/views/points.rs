@@ -339,12 +339,8 @@ fn way(way: &model::Way) -> PointWayView {
     }
 }
 
-/// The line of the task page: what waits for the human, else how far the points are. `None`: a
-/// closed task without points.
+/// The line of the task page: what waits for the human, else how far the points are.
 pub(super) fn entry(task: &BoardTask) -> Option<PointsEntryView> {
-    if task.points.is_empty() && task.closed_at.is_some() {
-        return None;
-    }
     let waiting = task
         .points
         .iter()

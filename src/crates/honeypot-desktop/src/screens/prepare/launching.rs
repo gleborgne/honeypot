@@ -74,6 +74,7 @@ pub(super) fn subject(shell: &Shell, task: &BoardTask) -> Option<Subject> {
         shell.machine_of(&task.id),
         &task.projects,
         launcher(shell, task).as_deref(),
+        st.engine.as_ref().and_then(|e| e.harness),
         st.mode,
         launch::repos_kept(&repos(shell, task), &st.without),
     )

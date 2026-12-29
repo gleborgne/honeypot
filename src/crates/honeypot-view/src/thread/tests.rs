@@ -57,6 +57,49 @@ fn agents_group_by_worktree_the_finished_ones_together() {
 }
 
 #[test]
+fn archived_agents_leave_the_tree_and_inbox_but_live_agents_stay_visible() {
+    let (mock, task) = big();
+    let runs = mock.task_agents(&task).unwrap();
+    let thread = mock.thread(&task).unwrap();
+    let mut groups = agent_groups(&runs, &thread, Timestamp::now());
+    let finished = groups.iter().find(|g| g.place == Place::Finished).unwrap();
+    let first = &finished.rows[0].worktree;
+    let mut saved: std::collections::BTreeSet<_> = finished
+        .rows
+        .iter()
+        .filter(|row| row.worktree == *first)
+        .map(|row| row.agent.clone())
+        .collect();
+    let asks = agent_inbox(&groups)[0].agent.clone();
+    saved.insert(asks.clone());
+    let archive = take_archived(&mut groups, &saved).unwrap();
+    assert_eq!(archive.place, Place::Archived);
+    assert!(archive.starts_folded());
+    assert_eq!(archive.count, saved.len() - 1);
+    assert_eq!(
+        groups
+            .iter()
+            .find(|g| g.place == Place::Finished)
+            .unwrap()
+            .count,
+        3
+    );
+    assert_eq!(agent_inbox(&groups)[0].agent, asks);
+    assert!(
+        agent_inbox(&groups)
+            .iter()
+            .all(|row| row.is_live() || !saved.contains(&row.agent))
+    );
+    let mut restored = agent_groups(&runs, &thread, Timestamp::now());
+    saved.clear();
+    assert!(take_archived(&mut restored, &saved).is_none());
+    assert_eq!(
+        agent_inbox(&restored).len(),
+        agent_inbox(&groups).len() + archive.count
+    );
+}
+
+#[test]
 fn each_agent_says_what_it_does_in_the_words_of_the_preview() {
     let (mock, task) = big();
     let runs = mock.task_agents(&task).unwrap();

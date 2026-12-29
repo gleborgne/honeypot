@@ -359,7 +359,7 @@ impl PlacesClient for MockClient {
         text: &str,
     ) -> ClientResult<()> {
         let mut s = self.lock();
-        s.check_open(task)?;
+        s.card(task)?;
         s.place(task, place)?;
         let index = s
             .place_index(place)
@@ -387,7 +387,7 @@ impl PlacesClient for MockClient {
 
     fn commit_place(&self, task: &TaskId, place: &str, message: &str) -> ClientResult<()> {
         let mut s = self.lock();
-        s.check_open(task)?;
+        s.card(task)?;
         if message.trim().is_empty() {
             return Err(refused("empty_message"));
         }
@@ -411,7 +411,7 @@ impl PlacesClient for MockClient {
 
     fn push_place(&self, task: &TaskId, place: &str) -> ClientResult<()> {
         let mut s = self.lock();
-        s.check_open(task)?;
+        s.card(task)?;
         s.place(task, place)?;
         if let Some(index) = s.place_index(place) {
             let place = &mut s.places.places[index];
@@ -427,7 +427,7 @@ impl PlacesClient for MockClient {
 
     fn merge_place(&self, task: &TaskId, place: &str) -> ClientResult<MergeOutcome> {
         let mut s = self.lock();
-        s.check_open(task)?;
+        s.card(task)?;
         let from = s.place(task, place)?;
         if from.on_main() {
             return Err(refused("on_main"));

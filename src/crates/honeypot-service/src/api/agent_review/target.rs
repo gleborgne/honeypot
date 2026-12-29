@@ -79,9 +79,6 @@ pub fn files_in(patch: &str) -> usize {
 /// The task and its run, when a review may start now. The caller holds the gate of the task to
 /// start one.
 pub fn ready(core: &Core, record: &TaskRecord) -> ApiResult<Target> {
-    if record.is_closed() {
-        return Err(ApiError::conflict("task_closed", "reopen the task first"));
-    }
     if (record.agent_review.as_ref()).is_some_and(|r| r.is_running()) {
         return Err(ApiError::conflict(
             "review_running",

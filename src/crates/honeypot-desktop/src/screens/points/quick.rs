@@ -88,11 +88,7 @@ pub fn note_at(
         return;
     }
     shell.shortcuts.cancel();
-    let open = |id: &TaskId| {
-        let task = shell.store.board_task(id);
-        task.is_some_and(|task| task.closed_at.is_none())
-    };
-    let task = task.filter(open);
+    let task = task.filter(|id| shell.store.board_task(id).is_some());
     // The place is on another task than the one that will be chosen.
     let place = place.filter(|_| task.is_some());
     // On no task: the last one chosen, while work goes on there.

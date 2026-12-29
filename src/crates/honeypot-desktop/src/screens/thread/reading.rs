@@ -50,6 +50,8 @@ pub(super) struct Reading {
     colors: RefCell<HashMap<u64, Rc<CodeColors>>>,
     pictures: RefCell<Decoded>,
     pub(super) jump: Option<Jump>,
+    /// Resolve a logbook citation once the transcript has loaded.
+    pub(super) quote: Option<jiff::Timestamp>,
     /// The end is not followed at the next draw: something was unfolded above it.
     pub(super) hold: bool,
     pub(super) search: Option<Search>,
@@ -70,6 +72,7 @@ impl Reading {
 
     /// The human went to another tab or another task: what comes now is new to them.
     pub(super) fn leave(&mut self) {
+        self.quote = None;
         self.colors.get_mut().clear();
         self.pictures.get_mut().clear();
         self.here = false;
@@ -200,6 +203,20 @@ pub(super) fn read(
         reading.find();
     }
     let talk = reading.talk.clone()?;
+    // The cache can still show the transcript from before the end of the batch.
+    if let Some(at) = reading.quote
+        && page
+            .transcript
+            .as_ref()?
+            .entries
+            .last()
+            .is_some_and(|entry| entry.ts >= at)
+        && let Some(hit) = talk.quoted_message(at)
+    {
+        reading.quote = None;
+        model::open_for(&talk, hit, &mut reading.opened);
+        page.go_to(Jump::Block(hit.block));
+    }
     mark_new(page, agent, talk.last, window.is_window_active());
     Some(talk)
 }

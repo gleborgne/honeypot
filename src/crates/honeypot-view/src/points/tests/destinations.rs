@@ -27,8 +27,8 @@ fn the_finished_tasks_are_listed_only_when_asked_and_last() {
         )
     };
     assert_eq!(found(false).tasks, vec![&tasks[0]]);
-    // The closed one takes no point: it is not even counted.
-    assert_eq!(found(false).finished, 1);
+    // The closed one is listed with the finished tasks.
+    assert_eq!(found(false).finished, 2);
     // Even the last one used comes after the open ones.
-    assert_eq!(found(true).tasks, vec![&tasks[0], &tasks[1]]);
+    assert_eq!(found(true).tasks, vec![&tasks[0], &tasks[1], &tasks[2]]);
 }

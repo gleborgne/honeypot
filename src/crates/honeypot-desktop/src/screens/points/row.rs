@@ -1,8 +1,6 @@
 //! One point on its line: its sign or its box, its number, what is said of it, where it was
 //! written, and what can be done with it.
 
-use std::sync::Arc;
-
 use gpui_kit::*;
 use honeypot_core::TaskId;
 use honeypot_core::projection::PointState as S;
@@ -13,7 +11,6 @@ use super::{menu_of, open, places};
 use crate::app::Shell;
 use crate::screens::close_task::project_of;
 use crate::screens::{cut_notice, description, pickers};
-use honeypot_client::description as links;
 
 use honeypot_ui::components::*;
 use honeypot_ui::theme::{self, c};
@@ -320,6 +317,7 @@ fn signs(shell: &Shell, sight: &Sight<'_>, row: &PointRow, cx: &mut Context<Shel
             .flex_wrap()
             .items_center()
             .gap_x_3()
+            .gap_y_1()
             .children(place)
             .children(pictures),
     )
@@ -368,7 +366,7 @@ pub fn place(
         .into_any_element()
 }
 
-/// The pictures by their name: a click shows one large.
+/// Square thumbnails: a click shows one large.
 pub fn pictures(
     shell: &Shell,
     sight: &Sight<'_>,
@@ -377,32 +375,11 @@ pub fn pictures(
     pictures: &[Picture],
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
-    let links: Vec<String> = pictures
-        .iter()
-        .map(|picture| links::image_link(&picture.file))
-        .collect();
     let task = sight.task;
-    let ready = description::pictures(shell, &project_of(task), &task.id, &links.join("\n"));
+    let project = project_of(task);
     let one = |(n, picture): (usize, &Picture)| {
-        let shown = small(AppIcon::Pictures, picture.label.clone());
-        let Some(image) = ready.get(&picture.file).map(Arc::clone) else {
-            return shown.into_any_element();
-        };
-        focusable(
-            shown
-                .id(part(&format!("{of}-picture-{n}"), key))
-                .cursor_pointer()
-                .rounded(theme::radius_tiny())
-                .role(Role::Button)
-                .aria_label(picture.label.clone())
-                .hover(|s| s.text_color(c(theme::TEXT))),
-        )
-        .on_click(cx.listener(move |shell, _, _, cx| {
-            cx.stop_propagation();
-            shell.lightbox = Some(Arc::clone(&image));
-            cx.notify();
-        }))
-        .into_any_element()
+        let id = part(&format!("{of}-picture-{n}"), key);
+        description::point_picture(shell, id, &project, &task.id, picture, cx).into_any_element()
     };
     pictures.iter().enumerate().map(one).collect()
 }

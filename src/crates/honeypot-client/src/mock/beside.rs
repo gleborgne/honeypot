@@ -29,7 +29,7 @@ impl State {
         let name = honeypot_config::single_agent(&options.orchestration)
             .unwrap_or(&options.orchestration)
             .to_owned();
-        let EngineChoice { model, .. } = options.engine.unwrap_or_default();
+        let EngineChoice { harness, model, .. } = options.engine.unwrap_or_default();
         let agent = TaskAgent {
             id: format!("{name}{MARK}{number}"),
             label: Some(name.clone()),
@@ -42,8 +42,9 @@ impl State {
             worktree: None,
             progress: None,
             harness: Some(format!(
-                "claude · {}",
-                model.unwrap_or_else(|| "sonnet".into())
+                "{} · {}",
+                harness.unwrap_or(honeypot_core::HarnessKind::Claude),
+                model.unwrap_or_default()
             )),
             last_activity_at: None,
             pulse: AgentPulse::default(),

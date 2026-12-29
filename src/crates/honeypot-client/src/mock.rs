@@ -359,9 +359,17 @@ impl State {
             .retain(|tx| tx.send(ServiceEvent::Changed).is_ok());
     }
 
+    fn reopen(&mut self, id: &TaskId) {
+        if let Some(at) = self.closed.iter().position(|(card, _)| &card.id == id) {
+            let (card, _) = self.closed.remove(at);
+            self.tasks.push(card);
+        }
+    }
+
     fn task_mut(&mut self, id: &TaskId) -> ClientResult<&mut TaskCard> {
         self.tasks
             .iter_mut()
+            .chain(self.closed.iter_mut().map(|(card, _)| card))
             .find(|t| &t.id == id)
             .ok_or_else(|| ClientError::NotFound(id.to_string()))
     }

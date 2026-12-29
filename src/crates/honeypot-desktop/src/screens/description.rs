@@ -9,7 +9,6 @@
 //!   the user goes elsewhere (another tab, task or screen), the tab shows a dot, and coming back
 //!   reopens the draft. Nothing is saved behind the user's back: the agents read the
 //!   description at launch, a half-written one must not reach them.
-//! - A **closed** task shows its description read-only.
 //!
 //! The pure logic (names, links, references) lives in `honeypot_client::description`.
 
@@ -37,7 +36,7 @@ pub(crate) use editing::{spawn, spawn_on};
 pub use files::{chips, failures_box, file_chip, page_pictures, pictures};
 pub use incoming::{Incoming, Receive, incoming, on_paste, pick_files, take_drop, tools, voice};
 pub use panel::{demo_write, panel, unsaved_dot};
-pub use reading::reading;
+pub use reading::{point_picture, point_reading, reading};
 pub use uploads::{LinkIn, attach, fail, upload};
 
 actions!(description, [SaveDescription]);

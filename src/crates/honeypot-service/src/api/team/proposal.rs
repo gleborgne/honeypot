@@ -81,9 +81,6 @@ pub(in crate::api) fn offered(core: &Core, task: &TaskId, record: &TaskRecord) -
 }
 
 fn offer(core: &Core, task: &TaskId, record: &TaskRecord) -> Option<Offer> {
-    if record.is_closed() {
-        return None;
-    }
     let (document, plan) = core.task(task).ok()?.read(|state| {
         let plans = state.documents.iter();
         let (name, plan) = plans

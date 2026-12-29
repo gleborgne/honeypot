@@ -27,6 +27,21 @@ pub enum WaitingCard {
 }
 
 impl WaitingCard {
+    /// Only a decision that can wait may leave the task page without an answer.
+    pub fn dismissible(&self) -> Option<&RequestId> {
+        match self {
+            Self::Ask {
+                block: Block::Ask { request, .. },
+                held: false,
+            } => Some(request),
+            Self::Request {
+                decision,
+                held: false,
+            } => Some(&decision.id),
+            _ => None,
+        }
+    }
+
     /// What holds the work, then what goes wrong, then what can wait.
     fn rank(&self) -> u8 {
         match self {
@@ -280,6 +295,14 @@ impl Waits {
         }
     }
 
+    pub fn without_hidden(mut self, hidden: &std::collections::BTreeSet<RequestId>) -> Self {
+        self.list.retain(|wait| match wait {
+            Wait::Card(card) => card.dismissible().is_none_or(|id| !hidden.contains(id)),
+            Wait::Question(_) => true,
+        });
+        Self::of(self.list)
+    }
+
     /// Without the work to review: the page already shows it, beside what the reviewer says.
     pub fn beside_the_review(self, inbox: &[Decision]) -> Self {
         let review = |decision: &Decision| matches!(decision.body, DecisionBody::DiffReview { .. });
@@ -331,6 +354,28 @@ mod tests {
         question.id = RequestId::from("asked");
         question.task = "t-azure".into();
         (task.unwrap(), question, alerts)
+    }
+
+    #[test]
+    fn hiding_one_decision_keeps_the_others_and_never_hides_a_blocker() {
+        let (_, decision, _) = circling();
+        let hidden = std::collections::BTreeSet::from([decision.id.clone()]);
+        let mut other = decision.clone();
+        other.id = "different".into();
+        let waiting = Wait::Card(WaitingCard::Request {
+            decision: other,
+            held: false,
+        });
+        let question = |held| {
+            Wait::Card(WaitingCard::Ask {
+                block: ask(&decision),
+                held,
+            })
+        };
+        let visible = Waits::of(vec![question(false), waiting.clone()]).without_hidden(&hidden);
+        assert_eq!(visible, Waits::of(vec![waiting]));
+        let held = Waits::of(vec![question(true)]);
+        assert_eq!(held.clone().without_hidden(&hidden), held);
     }
 
     fn names(cards: &[WaitingCard]) -> Vec<&'static str> {

@@ -239,6 +239,8 @@ pub struct StartBody {
 #[derive(Deserialize)]
 struct EngineBody {
     #[serde(default)]
+    harness: Option<honeypot_core::HarnessKind>,
+    #[serde(default)]
     permissions: Option<honeypot_config::model::PermissionPolicy>,
     #[serde(default)]
     model: Option<String>,
@@ -256,8 +258,14 @@ impl EngineBody {
                 format!("{model:?} is not the name of a model"),
             ));
         }
-        if resolved.set_single_agent_engine(self.model, self.effort, self.permissions) {
+        if resolved.set_single_agent_engine(self.harness, self.model, self.effort, self.permissions)
+        {
             Ok(())
+        } else if honeypot_config::single_agent(&resolved.root.name).is_some() {
+            Err(ApiError::invalid(
+                "invalid_harness",
+                "this harness needs a configured agent",
+            ))
         } else {
             Err(ApiError::invalid(
                 "engine_of_recipe",
@@ -302,6 +310,7 @@ impl StartBody {
                 return None;
             };
             Some(EngineBody {
+                harness: Some(step.agent.harness),
                 permissions: None,
                 model: step.agent.model.clone(),
                 effort: step.agent.effort.clone(),
@@ -355,12 +364,6 @@ pub(crate) async fn launch(
             point.is_some_and(|p| super::points::can_leave(&core, p))
         };
         body.points.retain(waits);
-    }
-    if record.is_closed() {
-        return Err(ApiError::conflict(
-            "task_closed",
-            "the task is closed: reopen it first",
-        ));
     }
     if pstate.is_blocked(&task, |e| core.exec_status(e)) {
         return Err(ApiError::conflict(
@@ -462,6 +465,9 @@ pub(crate) async fn launch(
         EngineError::UnknownRepo(_) => ApiError::from(e),
         other => ApiError::invalid("start_failed", other.to_string()),
     })?;
+    if record.is_closed() {
+        core.append_task(&task, TaskEvent::TaskReopened)?;
+    }
     if body.agent_review == Some(true) {
         super::agent_review::ask(&core, &task, &started.0);
     }

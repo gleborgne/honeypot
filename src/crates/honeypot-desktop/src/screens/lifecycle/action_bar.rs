@@ -312,7 +312,7 @@ pub fn action_bar(
     }
     // Opening, as icons: edit, IDE, terminal, folder; "Close" last.
     let mut tools = div().flex().items_center().gap_0p5();
-    if viewmodel::can_edit_task(Some(status)) {
+    {
         let task = task.clone();
         tools = tools.child(
             icon_button(

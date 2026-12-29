@@ -23,18 +23,10 @@ fn no_point() -> ClientError {
 /// One task of the demo while a call changes its points.
 struct Task<'a> {
     card: TaskCard,
-    closed: bool,
     points: &'a mut Points,
 }
 
 impl Task<'_> {
-    fn open(&self) -> ClientResult<()> {
-        match self.closed {
-            true => Err(refused("task_closed")),
-            false => Ok(()),
-        }
-    }
-
     fn view(&self, id: u64) -> ClientResult<PointView> {
         let point = self.points.record().point(id).ok_or_else(no_point)?;
         Ok(PointView::new(point, |run| live(&self.card, run)))
@@ -110,14 +102,9 @@ impl MockClient {
         f: impl FnOnce(Task<'_>) -> ClientResult<T>,
     ) -> ClientResult<T> {
         let mut s = self.lock();
-        let (card, closed) = s.card(task)?;
-        let (card, closed) = (card.clone(), closed.is_some());
+        let card = s.card(task)?.0.clone();
         let points = s.points.entry(task.clone()).or_default();
-        let done = f(Task {
-            card,
-            closed,
-            points,
-        })?;
+        let done = f(Task { card, points })?;
         s.changed();
         Ok(done)
     }
@@ -137,7 +124,6 @@ impl MockClient {
             return Ok(DraftSaved::Changed(kept));
         }
         self.on_points(task, |t| {
-            t.open()?;
             t.points.draft = ReviewDraft {
                 revision: draft.revision + 1,
                 at: Some(Timestamp::now()),
@@ -151,7 +137,6 @@ impl MockClient {
 impl PointsClient for MockClient {
     fn new_point(&self, task: &TaskId, point: &NewPoint) -> ClientResult<PointView> {
         self.on_points(task, |t| {
-            t.open()?;
             worded(&point.text)?;
             let place = placed(point.place.clone())?;
             let id = (t.points).add(Timestamp::now(), &point.text, point.review, place);
@@ -161,7 +146,6 @@ impl PointsClient for MockClient {
 
     fn edit_point(&self, task: &TaskId, id: u64, edit: &PointEdit) -> ClientResult<PointView> {
         self.on_points(task, |t| {
-            t.open()?;
             worded(&edit.text)?;
             let point = t.unread(id)?;
             let edited = TaskEvent::PointAdded {
@@ -273,11 +257,8 @@ impl PointsClient for MockClient {
     ) -> ClientResult<()> {
         self.on_points(task, |t| {
             let ids = t.known(ids)?;
-            if to.is_some() {
-                t.open()?;
-                if !ids.iter().all(|id| t.can_leave(*id)) {
-                    return Err(refused("stale_points"));
-                }
+            if to.is_some() && !ids.iter().all(|id| t.can_leave(*id)) {
+                return Err(refused("stale_points"));
             }
             t.points.promise(Timestamp::now(), ids, to);
             Ok(())
@@ -298,7 +279,6 @@ impl PointsClient for MockClient {
     ) -> ClientResult<PointsRoute> {
         let route = self.points_route(task)?;
         self.on_points(task, |t| {
-            t.open()?;
             let ids = t.known(ids)?;
             if !ids.iter().all(|id| t.can_leave(*id)) {
                 return Err(refused("stale_points"));
@@ -386,7 +366,6 @@ impl PointsClient for MockClient {
         place: Option<&PointPlace>,
     ) -> ClientResult<PrivatePoint> {
         self.on_points(task, |t| {
-            t.open()?;
             worded(text)?;
             // The journal counts for the ids: it never goes back.
             t.points.seq += 1;
@@ -409,7 +388,6 @@ impl PointsClient for MockClient {
         place: Option<&PointPlace>,
     ) -> ClientResult<PrivatePoint> {
         self.on_points(task, |t| {
-            t.open()?;
             worded(text)?;
             let place = placed(place.cloned())?;
             let point = t.points.private.iter_mut().find(|p| p.id == id);
@@ -424,7 +402,6 @@ impl PointsClient for MockClient {
 
     fn delete_private_point(&self, task: &TaskId, id: &str) -> ClientResult<()> {
         self.on_points(task, |t| {
-            t.open()?;
             let at = t.points.private.iter().position(|p| p.id == id);
             t.points.private.remove(at.ok_or_else(no_point)?);
             Ok(())
@@ -438,7 +415,6 @@ impl PointsClient for MockClient {
         review: bool,
     ) -> ClientResult<PointView> {
         self.on_points(task, |t| {
-            t.open()?;
             let at = t.points.private.iter().position(|p| p.id == id);
             let point = t.points.private.remove(at.ok_or_else(no_point)?);
             let place = point.place.map(|place| *place);

@@ -126,8 +126,8 @@ fn only_what_can_leave_has_a_box() {
     };
     assert_eq!(ticks(&task), [12, 13, 16, 17]);
     task.closed_at = Some(noon());
-    assert_eq!(ticks(&task), [0; 0]);
-    assert_eq!(point_list(&sight(&task)).add, None);
+    assert_eq!(ticks(&task), [12, 13, 16, 17]);
+    assert!(point_list(&sight(&task)).add.is_some());
 }
 
 #[test]

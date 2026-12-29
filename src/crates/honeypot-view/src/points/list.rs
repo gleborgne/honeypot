@@ -132,7 +132,7 @@ pub struct PointList {
     pub title: String,
     /// "5 handled out of 11"; `None` when the task has no point of its own.
     pub count: Option<String>,
-    /// "Add a point"; `None` on a closed task.
+    /// "Add a point"; `None` when unavailable.
     pub add: Option<String>,
     pub groups: Vec<PointGroup>,
     pub closed: Option<ClosedPoints>,
@@ -163,7 +163,7 @@ pub fn point_list(sight: &Sight<'_>) -> PointList {
     PointList {
         title: tr("ui.points.tab"),
         count: (!points.is_empty()).then(|| handled_words(handled(sight.task))),
-        add: sight.task.closed_at.is_none().then(|| tr("ui.points.add")),
+        add: Some(tr("ui.points.add")),
         groups,
         closed: closed(sight),
         empty: nothing.then(|| EmptyPoints {
@@ -290,7 +290,7 @@ fn who_will_read(sight: &Sight<'_>, points: &[&PointView]) -> String {
 /// One point as a row, for any list.
 pub fn point_row(sight: &Sight<'_>, point: &PointView) -> PointRow {
     let key = PointKey::Shared(point.id);
-    let ticks = point.state.can_leave() && sight.task.closed_at.is_none();
+    let ticks = point.state.can_leave();
     let found = sight.relocated(&key);
     PointRow {
         number: Some(point.number),
@@ -320,7 +320,7 @@ pub fn private_row(sight: &Sight<'_>, point: &PrivatePoint) -> PointRow {
         side: None,
         leaves: None,
         tick: None,
-        gestures: private_gestures(sight.task),
+        gestures: private_gestures(),
         key,
     }
 }

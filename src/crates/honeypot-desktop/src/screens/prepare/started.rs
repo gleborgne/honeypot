@@ -117,7 +117,7 @@ pub(super) fn end_listing(shell: &mut Shell, event: &InputEvent, cx: &mut Contex
     }
 }
 
-/// The success criteria: a list, or the box to change them. `None`: closed, and without any.
+/// The success criteria: a list, or the box to change them. `None`: when unavailable.
 /// `head`: in the place of the title, what folds them.
 pub fn criteria_section(
     shell: &mut Shell,
@@ -126,18 +126,10 @@ pub fn criteria_section(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
-    let open = task.closed_at.is_none();
-    let rows = if open {
-        sync(shell, task, window, cx);
-        lines(&shell.prepare.criteria.read(cx).value())
-    } else {
-        task.success_criteria.clone()
-    };
-    if !open && rows.is_empty() {
-        return None;
-    }
-    let listing = open && shell.prepare.listing;
-    let edit = (open && !listing && !rows.is_empty()).then(|| {
+    sync(shell, task, window, cx);
+    let rows = lines(&shell.prepare.criteria.read(cx).value());
+    let listing = shell.prepare.listing;
+    let edit = (!listing && !rows.is_empty()).then(|| {
         icon_button(
             "criteria-edit",
             AppIcon::Edit,
@@ -196,7 +188,7 @@ pub fn criteria_section(
             )
             .child(div().flex_1().min_w_0().child(row))
     });
-    let add = open.then(|| {
+    let add = {
         let label = tr("ui.thread.request.add_criterion");
         div().flex().child(
             focusable(
@@ -219,6 +211,6 @@ pub fn criteria_section(
             .child(icon(AppIcon::Plus, ICON_SMALL))
             .child(label),
         )
-    });
-    Some(section.children(rows).children(add))
+    };
+    Some(section.children(rows).child(add))
 }

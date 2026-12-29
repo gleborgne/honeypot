@@ -77,9 +77,6 @@ pub async fn post(
 fn answer(core: &Core, task: &TaskId, name: &str, id: &str, body: AnswerBody) -> ApiResult<()> {
     look(core, task, &[])?;
     let state = with_documents(core, task, |_, state| Ok(state.clone()))?;
-    if state.record.as_ref().is_some_and(TaskRecord::is_closed) {
-        return Err(ApiError::conflict("task_closed", "reopen the task first"));
-    }
     let asked = question(document(&state, name)?, id)?;
     let seen = mark_of(&asked.question);
     if body.mark.as_ref().is_some_and(|mark| *mark != seen) {

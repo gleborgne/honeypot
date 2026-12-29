@@ -12,13 +12,8 @@ use honeypot_client::*;
 use honeypot_ui::i18n::tr;
 
 pub(super) fn is_closed(shell: &Shell, task: &TaskId) -> bool {
+    // A previous service may have explicitly refused this edit.
     shell.description.closed.contains(task)
-        || shell
-            .store
-            .at(task)
-            .client
-            .closed_tasks()
-            .is_ok_and(|closed| closed.iter().any(|t| &t.id == task))
 }
 
 /// The saved description of the selected task; `None` while it loads.
@@ -36,6 +31,7 @@ pub(super) fn saved_text(shell: &Shell, task: &TaskId) -> Option<String> {
         return Some(text.clone());
     }
     info.map(|i| i.description.clone())
+        .or_else(|| shell.store.board_task(task).map(|t| t.description.clone()))
 }
 
 /// Points the panel at `task`: the draft of the previous task is kept if it has changes, the
@@ -149,7 +145,11 @@ pub(super) fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     if !st.editing || st.saving {
         return;
     }
-    let Some(project) = shell.store.task(&task).map(|t| t.project.clone()) else {
+    let Some(project) = shell
+        .store
+        .board_task(&task)
+        .map(crate::screens::close_task::project_of)
+    else {
         return;
     };
     let text = st.editor.value(cx);

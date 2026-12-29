@@ -127,7 +127,7 @@ pub fn open_private(sight: &Sight<'_>, point: &PrivatePoint) -> OpenPoint {
         ended: None,
         moved_to: None,
         leaves: None,
-        gestures: private_gestures(task),
+        gestures: private_gestures(),
         key,
     }
 }

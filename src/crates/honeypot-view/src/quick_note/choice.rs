@@ -59,12 +59,11 @@ pub struct LostTask {
     pub why: String,
 }
 
-/// `None`: the task is open, or the tasks are not read yet.
+/// `None`: the task is known, or the tasks are not read yet.
 pub fn lost_task(tasks: &[BoardTask], task: Option<&TaskId>) -> Option<LostTask> {
     let task = task.filter(|_| !tasks.is_empty())?;
     let why = match tasks.iter().find(|one| one.id == *task) {
-        Some(one) if one.closed_at.is_none() => return None,
-        Some(_) => "ui.quick_note.lost.closed",
+        Some(_) => return None,
         None => "ui.quick_note.lost.missing",
     };
     Some(LostTask {

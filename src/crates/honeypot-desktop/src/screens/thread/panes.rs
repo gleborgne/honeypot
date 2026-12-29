@@ -129,8 +129,7 @@ fn pane_view(
         Tab::Document(name) => document_page::document(shell, row, name, width, window, cx),
         Tab::File { place, path } => {
             file_editor::follow(shell, &tab, window, cx);
-            let closed = row.task.closed_at.is_some();
-            file_page::render(shell, &tab, place, path, closed, cx)
+            file_page::render(shell, &tab, place, path, cx)
         }
         Tab::Terminal { .. } => terminal::render(shell, &tab, cx).into_any_element(),
     };

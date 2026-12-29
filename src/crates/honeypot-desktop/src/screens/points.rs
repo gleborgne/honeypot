@@ -258,7 +258,7 @@ pub fn label(n: usize) -> SharedString {
 pub fn entry(task: &BoardTask, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
     let id = task.id.clone();
     let none = task.points.is_empty();
-    (task.closed_at.is_none()).then(|| {
+    Some({
         button(
             "task-points",
             label(model::pending(task)),
