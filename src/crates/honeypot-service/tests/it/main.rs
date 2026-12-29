@@ -45,6 +45,7 @@ mod private_drafts;
 mod project_memory;
 mod proposals;
 mod publish;
+mod pulls;
 mod results;
 mod review;
 mod review_decision;

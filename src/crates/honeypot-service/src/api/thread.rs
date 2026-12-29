@@ -344,7 +344,7 @@ fn belongs(record: &TaskRecord, task: &TaskId, agent: &AgentRef) -> ApiResult<()
 }
 
 /// The oldest question `agent` waits on, among those asked before `written` if given.
-fn open_question(
+pub(super) fn open_question(
     core: &Core,
     agent: &AgentRef,
     written: Option<jiff::Timestamp>,

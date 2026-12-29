@@ -7,6 +7,7 @@ use std::process::Stdio;
 
 use async_trait::async_trait;
 use honeypot_core::ExecutionId;
+use honeypot_core::pull_request::PullRequest;
 use honeypot_i18n::{tr, trf};
 use serde::{Deserialize, Serialize};
 
@@ -169,6 +170,15 @@ pub trait GitHost: Send + Sync {
     /// `None` when the run changed nothing in this repository. A pull request already open for
     /// the branch is given back, never doubled.
     async fn create_pr(&self, request: &PrRequest) -> Result<Option<PrInfo>, String>;
+    /// The open pull requests of these branches of a repository, with their tests and their
+    /// remarks.
+    async fn open_pulls(
+        &self,
+        _repo: &Path,
+        _branches: &[String],
+    ) -> Result<Vec<PullRequest>, String> {
+        Ok(Vec::new())
+    }
     /// Why this action is certain to fail in `repo`, known before any agent starts.
     /// `own_branch`: the run will work on a branch of its own.
     fn lacks(&self, _action: RemoteAction, _repo: &Path, _own_branch: bool) -> Option<Lack> {
@@ -203,6 +213,7 @@ pub enum GitHostCall {
 pub struct FakeGitHost {
     calls: std::sync::Mutex<Vec<GitHostCall>>,
     fail_push: std::sync::Mutex<u32>,
+    pulls: std::sync::Mutex<Vec<PullRequest>>,
 }
 
 impl FakeGitHost {
@@ -213,6 +224,11 @@ impl FakeGitHost {
     /// The next `n` pushes fail.
     pub fn fail_next_pushes(&self, n: u32) {
         *lock(&self.fail_push) = n;
+    }
+
+    /// What the site says of the open pull requests from now on.
+    pub fn set_pulls(&self, pulls: Vec<PullRequest>) {
+        *lock(&self.pulls) = pulls;
     }
 
     pub fn calls(&self) -> Vec<GitHostCall> {
@@ -247,6 +263,16 @@ impl GitHost for FakeGitHost {
         Ok(Some(PrInfo {
             url: format!("https://example.invalid/pr/{}", calls.len()),
         }))
+    }
+
+    async fn open_pulls(
+        &self,
+        _repo: &Path,
+        branches: &[String],
+    ) -> Result<Vec<PullRequest>, String> {
+        let mut pulls = lock(&self.pulls).clone();
+        pulls.retain(|p| branches.contains(&p.branch));
+        Ok(pulls)
     }
 }
 

@@ -204,3 +204,70 @@ fn what_is_missing_is_known_before_the_run() {
         assert_eq!(lacks(Some(url), &none, push), None);
     }
 }
+
+#[tokio::test]
+async fn github_is_asked_about_the_branches_in_one_call() {
+    let (place, gh) = (place(GITHUB), Tool::gh());
+    let pull = |number: u32, fork: bool| {
+        format!(
+            r#"{{"number":{number},"title":"T","url":"u{number}","isCrossRepository":{fork},
+            "headRefName":"{BRANCH}","headRefOid":"abc","baseRefName":"main"}}"#
+        )
+    };
+    let nodes = format!("{},{}", pull(1, true), pull(2, false));
+    gh.write(
+        "graphql.json",
+        &format!(
+            r#"{{"data":{{"repository":{{"b0":{{"nodes":[{nodes}]}},"b1":{{"nodes":[]}}}}}}}}"#
+        ),
+    );
+    let branches = [BRANCH.to_owned(), "hp/other".to_owned()];
+    let host = gh.host();
+    let pulls = host.open_pulls(&place.repo, &branches).await.unwrap();
+    assert_eq!(pulls.len(), 1, "the one of the fork is not ours");
+    assert_eq!((pulls[0].number, pulls[0].target.as_str()), (2, "main"));
+    let calls = gh.calls("graphql");
+    assert_eq!(calls.len(), 1);
+    for part in ["owner=acme", "name=shop", "b0=hp/task/run-1", "b1=hp/other"] {
+        assert!(calls[0].contains(part), "{part}: {}", calls[0]);
+    }
+}
+
+#[tokio::test]
+async fn azure_devops_is_asked_about_the_tests_and_the_remarks() {
+    let (place, az) = (place(AZURE), Tool::az());
+    az.write(
+        "open.json",
+        &format!(
+            r#"[{{"pullRequestId":12,"title":"T","sourceRefName":"refs/heads/{BRANCH}",
+            "targetRefName":"refs/heads/main","lastMergeSourceCommit":{{"commitId":"abc"}}}},
+            {{"pullRequestId":13,"sourceRefName":"refs/heads/other"}}]"#
+        ),
+    );
+    az.write(
+        "policies.json",
+        r#"[{"status":"approved","configuration":{"type":{"displayName":"Build"}}}]"#,
+    );
+    az.write(
+        "threads.json",
+        r#"{"value":[{"id":3,"status":"active","comments":[{"content":"Why?"}]}]}"#,
+    );
+    let host = az.host();
+    let pulls = host
+        .open_pulls(&place.repo, &[BRANCH.to_owned()])
+        .await
+        .unwrap();
+    assert_eq!(pulls.len(), 1);
+    let pull = &pulls[0];
+    assert_eq!((pull.head.as_str(), pull.remarks.len()), ("abc", 1));
+    let url = "https://dev.azure.com/acme/Big%20Shop/_git/web/pullrequest/12";
+    assert_eq!(pull.url, url);
+    let threads = az.calls("--resource=pullRequestThreads").remove(0);
+    for part in [
+        "\"project=Big Shop\"",
+        "\"repositoryId=web\"",
+        "\"pullRequestId=12\"",
+    ] {
+        assert!(threads.contains(part), "{part}: {threads}");
+    }
+}

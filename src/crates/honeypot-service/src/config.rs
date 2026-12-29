@@ -118,6 +118,8 @@ pub struct ServiceConfig {
     pub mobile: MobileSetup,
     /// How often the harnesses are asked what is left of their accounts.
     pub limits_every: Duration,
+    /// How often the sites are asked about the open pull requests.
+    pub pulls_every: Duration,
 }
 
 /// A source of the current time. The system clock, except in tests that need time to
@@ -185,6 +187,7 @@ impl ServiceConfig {
             sign_in: SignInSetup::default(),
             mobile: MobileSetup::default(),
             limits_every: Duration::from_secs(10 * 60),
+            pulls_every: Duration::from_secs(3 * 60),
         }
     }
 }

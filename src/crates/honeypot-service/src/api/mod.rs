@@ -36,6 +36,8 @@ mod private_drafts;
 mod private_notes;
 mod project_memory;
 mod projects;
+mod pulls;
+pub(crate) use pulls::write_about_pull;
 mod result;
 mod review;
 mod roles;
@@ -156,6 +158,7 @@ pub fn routes() -> Router<AppState> {
         .merge(documents::reading_routes())
         .merge(private_notes::routes())
         .merge(project_memory::routes())
+        .merge(pulls::routes())
         .merge(private_drafts::routes())
         .merge(points::routes())
         .merge(team::routes())

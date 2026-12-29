@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use honeypot_core::pull_request::PullRequest;
 use honeypot_git::Repo;
 use honeypot_i18n::{trf, trn};
 use honeypot_process::{SpawnSpec, SupervisedChild, find_program};
@@ -82,7 +83,12 @@ impl CliGitHost {
     }
 
     /// Runs a tool and gives what it wrote.
-    async fn run(&self, program: &Path, args: Vec<String>, dir: &Path) -> Result<String, String> {
+    pub(crate) async fn run(
+        &self,
+        program: &Path,
+        args: Vec<String>,
+        dir: &Path,
+    ) -> Result<String, String> {
         let mut spec = SpawnSpec::new(program)
             .args(args)
             .cwd(dir)
@@ -258,6 +264,38 @@ impl GitHost for CliGitHost {
         Ok(Some(PrInfo { url }))
     }
 
+    async fn open_pulls(
+        &self,
+        repo: &Path,
+        branches: &[String],
+    ) -> Result<Vec<PullRequest>, String> {
+        let (host, dir) = (self.clone(), repo.to_owned());
+        let branch = branches.first().cloned();
+        let (site, program) = blocking(move || {
+            let repo = open(&dir)?;
+            host.site(&repo, branch.as_deref()).map_err(|l| l.text())
+        })
+        .await?;
+        match &site {
+            RemoteSite::GitHub {
+                host,
+                owner,
+                repo: name,
+            } => {
+                let place = (host.as_str(), owner.as_str(), name.as_str());
+                self.github_pulls(&program, place, branches, repo).await
+            }
+            RemoteSite::AzureDevOps {
+                organization,
+                project,
+                repo: name,
+            } => {
+                let place = (organization.as_str(), project.as_str(), name.as_str());
+                self.azure_pulls(&program, place, branches, repo).await
+            }
+        }
+    }
+
     fn lacks(&self, action: RemoteAction, repo: &Path, own_branch: bool) -> Option<Lack> {
         let Ok(repo) = Repo::open(repo) else {
             return Some(Lack::NoRemote);
@@ -324,7 +362,7 @@ async fn read(source: Option<impl tokio::io::AsyncRead + Unpin>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-fn owned(args: &[&str]) -> Vec<String> {
+pub(crate) fn owned(args: &[&str]) -> Vec<String> {
     args.iter().map(|a| (*a).to_owned()).collect()
 }
 
@@ -356,11 +394,11 @@ fn text_file(text: &str) -> Result<NamedTempFile, String> {
     write().map_err(|e: std::io::Error| e.to_string())
 }
 
-fn json(text: &str) -> Result<Value, String> {
+pub(crate) fn json(text: &str) -> Result<Value, String> {
     serde_json::from_str(text.trim()).map_err(|_| unreadable(text))
 }
 
-fn array(value: &Value) -> &[Value] {
+pub(crate) fn array(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 

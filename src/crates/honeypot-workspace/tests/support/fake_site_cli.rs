@@ -19,6 +19,18 @@ fn main() {
         eprintln!("{why}");
         std::process::exit(1);
     }
+    // Readings of the open pull requests.
+    for (word, file) in [
+        ("graphql", "graphql.json"),
+        ("policy", "policies.json"),
+        ("--resource=pullRequestThreads", "threads.json"),
+    ] {
+        if args.iter().any(|a| a == word) {
+            let said = std::fs::read_to_string(home.join(file)).expect("an answer");
+            println!("{said}");
+            return;
+        }
+    }
     let is_az = exe.file_stem().is_some_and(|name| name == "az");
     let open = home.join("open.json");
     if args.iter().any(|a| a == "list") {

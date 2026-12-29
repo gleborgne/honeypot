@@ -22,6 +22,7 @@ mod online;
 mod orphans;
 pub mod platform;
 mod private_data;
+mod pulls;
 mod roles;
 pub mod sign_in;
 pub mod task_concierge;
@@ -157,6 +158,7 @@ impl Service {
             sign_in,
             mobile,
             limits_every,
+            pulls_every,
         } = config;
         // First of all: with its port taken, another service runs, perhaps on this data folder. Its
         // token and its phones stay as they are.
@@ -227,6 +229,7 @@ impl Service {
         tokio::spawn(batches::close_forgotten(Arc::clone(&core)));
         tokio::spawn(concierge::run_schedule(Arc::clone(&core)));
         tokio::spawn(accounts::keep_fresh(Arc::clone(&core), limits_every));
+        tokio::spawn(pulls::follow(Arc::clone(&core), pulls_every));
         let sign_in = SignInDesk::new(Arc::clone(&core), sign_in);
         tokio::spawn(Arc::clone(&sign_in).watch());
         tokio::spawn(api::resume_signed_out_chats(Arc::clone(&core)));
