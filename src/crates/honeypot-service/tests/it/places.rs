@@ -301,7 +301,7 @@ async fn the_files_of_a_place_and_nothing_else() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_closed_task_is_read_only_and_a_broken_place_says_so() {
+async fn a_closed_task_allows_edits_and_a_broken_place_says_so() {
     let env = Env::new();
     with_identity(&env.repo);
     let service = env.start();
@@ -313,18 +313,15 @@ async fn a_closed_task_is_read_only_and_a_broken_place_says_so() {
         .post(&format!("/tasks/{task}/close"), json!({}))
         .await;
     std::fs::write(env.repo.join("new.txt"), "x").unwrap();
-    for (what, body) in [
-        ("commit", json!({ "message": "x" })),
-        ("push", json!({})),
-        ("merge", json!({})),
-    ] {
-        let got = refused(&service, Method::POST, &format!("{at}/{what}"), body).await;
-        assert_eq!(got, (StatusCode::CONFLICT, "task_closed".into()));
-    }
     let save = json!({ "was": "x", "text": "y" });
     let url = format!("{at}/file?path=new.txt");
-    let got = refused(&service, Method::PUT, &url, save).await;
-    assert_eq!(got, (StatusCode::CONFLICT, "task_closed".into()));
+    let (status, body) = service.call(Method::PUT, &url, Some(save)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        std::fs::read_to_string(env.repo.join("new.txt")).unwrap(),
+        "y"
+    );
+    assert!(service.get(&format!("/tasks/{task}")).await["closed_at"].is_string());
     let places = service.get(&list).await;
     assert_eq!(places["places"][0]["git"]["files"][0]["path"], "new.txt");
 

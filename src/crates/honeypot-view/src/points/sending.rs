@@ -94,7 +94,7 @@ pub struct Band {
 /// `route`: who would get the points now, `None` when nobody works.
 pub fn band(task: &BoardTask, checked: &HashSet<u64>, route: Option<&PointsRoute>) -> Option<Band> {
     let points: Vec<_> = ready(task).filter(|p| checked.contains(&p.id)).collect();
-    if points.is_empty() || task.closed_at.is_some() {
+    if points.is_empty() {
         return None;
     }
     let count = points.len();

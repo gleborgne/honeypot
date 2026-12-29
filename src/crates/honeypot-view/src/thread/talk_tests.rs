@@ -84,6 +84,19 @@ fn roots() -> Vec<String> {
 }
 
 #[test]
+fn logbook_quotes_reveal_the_original_message_in_older_and_folded_turns() {
+    let entries = two_turns();
+    let talk = talk(&entries, &roots(), true);
+    assert_eq!(talk.quoted_message(entries[0].ts), None);
+    assert_eq!(talk.quoted_message(entries[4].ts).unwrap().block, 5);
+    let hit = talk.quoted_message(entries[1].ts).unwrap();
+    let mut opened = HashSet::new();
+    open_for(&talk, hit, &mut opened);
+    assert!(opened.contains(&Fold::Turn(1)));
+    assert!(opened.contains(&Fold::Text(2)));
+}
+
+#[test]
 fn a_turn_which_is_over_keeps_its_answer_and_folds_the_rest() {
     let talk = talk(&two_turns(), &roots(), true);
     assert_eq!(talk.turns.len(), 2);

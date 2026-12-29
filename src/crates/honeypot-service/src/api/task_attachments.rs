@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::tasks::TaskPath;
 use crate::AppState;
-use crate::core::{Core, TaskRuntime, lock};
+use crate::core::{TaskRuntime, lock};
 use crate::error::{ApiError, ApiResult};
 
 /// Largest attachment of a task, in bytes.
@@ -71,13 +71,6 @@ pub struct FileName {
 #[derive(Deserialize)]
 pub struct UploadQuery {
     name: Option<String>,
-}
-
-/// Checks the task, returns the description and the closed flag.
-fn task_state(core: &Core, path: &TaskPath) -> ApiResult<(String, bool)> {
-    let state = path.board(core)?;
-    let record = path.find(&state)?;
-    Ok((record.description.clone(), record.is_closed()))
 }
 
 fn view(file: &str, media_type: &str, size: u64, referenced: Option<bool>) -> AttachmentView {
@@ -204,17 +197,6 @@ fn default_name(dir: &FsPath, ext: &str) -> String {
         .unwrap_or_default()
 }
 
-fn ensure_open(core: &Core, path: &TaskPath) -> ApiResult<()> {
-    let (_, closed) = task_state(core, path)?;
-    if closed {
-        return Err(ApiError::conflict(
-            "task_closed",
-            "the task is closed: reopen it first",
-        ));
-    }
-    Ok(())
-}
-
 /// `POST /tasks/{t}/attachments[?name=...]`: the body is the file. An image content type
 /// may come without a name; any other file needs one.
 pub async fn upload(
@@ -225,7 +207,7 @@ pub async fn upload(
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<AttachmentView>)> {
     let core = &state.core;
-    ensure_open(core, &path)?;
+    path.find(&*path.board(core)?)?;
     let content_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -358,7 +340,7 @@ pub async fn get(
     Path(FileName { file }): Path<FileName>,
 ) -> ApiResult<Response> {
     let core = &state.core;
-    task_state(core, &path)?;
+    path.find(&*path.board(core)?)?;
     let stored = stored_path(&core.task(&path.task)?.folder.files(), &file)?;
     let bytes = std::fs::read(stored).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => unknown(&file),
@@ -398,7 +380,7 @@ pub async fn remove(
             "a point, an opinion or a draft shows this file",
         ));
     }
-    ensure_open(core, &path)?;
+    path.find(&*path.board(core)?)?;
     let stored = stored_path(&core.task(&path.task)?.folder.files(), &file)?;
     std::fs::remove_file(stored).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => unknown(&file),

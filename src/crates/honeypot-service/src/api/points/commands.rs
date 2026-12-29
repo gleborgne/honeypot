@@ -95,9 +95,6 @@ pub(super) fn edit(
     review: Option<bool>,
     place: Option<PointPlace>,
 ) -> ApiResult<u64> {
-    if record.is_closed() {
-        return Err(ApiError::conflict("task_closed", "reopen the task first"));
-    }
     if text.trim().is_empty() {
         return Err(ApiError::invalid(
             "empty_point",
@@ -432,9 +429,6 @@ pub async fn promise_all(
     let done = locked(&state, path, move |core, task, record| {
         let ids = known(record, &body.ids)?;
         if body.to.is_some() {
-            if record.is_closed() {
-                return Err(ApiError::conflict("task_closed", "reopen the task first"));
-            }
             let mut points = ids.iter().filter_map(|id| record.point(*id));
             if !points.all(|p| can_leave(core, p)) {
                 return Err(stale());

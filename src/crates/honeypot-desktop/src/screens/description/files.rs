@@ -209,8 +209,12 @@ pub fn file_chip(id: impl Into<ElementId>, name: &str, image: Option<Arc<Image>>
 }
 
 /// The files of a task as chips, those on their way included; a click shows an image in large.
-pub fn chips(shell: &Shell, card: &TaskCard, cx: &mut Context<Shell>) -> Vec<AnyElement> {
-    let (project, task) = (&card.project, &card.id);
+pub fn chips(
+    shell: &Shell,
+    card: &honeypot_client::board::BoardTask,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
+    let (project, task) = (&crate::screens::close_task::project_of(card), &card.id);
     let listed = given(shell, project, task);
     let mut out = Vec::new();
     for attachment in &listed {
@@ -275,6 +279,7 @@ pub fn chips(shell: &Shell, card: &TaskCard, cx: &mut Context<Shell>) -> Vec<Any
 fn given(shell: &Shell, project: &ProjectId, task: &TaskId) -> Vec<TaskAttachment> {
     let mut files = shell
         .store
+        .at(task)
         .client
         .task_attachments(project, task)
         .unwrap_or_default();
@@ -342,6 +347,22 @@ pub(super) fn strip(
             .child(tiles);
     }
     Some(column)
+}
+
+/// Every task link contains a slash, even when the link spans several rope chunks.
+/// Avoid flattening the draft and parsing links on the common path without files.
+pub fn page_pictures(
+    shell: &Shell,
+    project: &ProjectId,
+    task: &TaskId,
+    page: &honeypot_ui::markdown_box::MarkdownBox,
+    cx: &App,
+) -> HashMap<String, Arc<Image>> {
+    let text = page.editor().read(cx).text();
+    if !text.chunks().any(|chunk| chunk.contains('/')) {
+        return HashMap::new();
+    }
+    pictures(shell, project, task, &text.to_string())
 }
 
 /// The pictures a text shows, those already there, by file name.

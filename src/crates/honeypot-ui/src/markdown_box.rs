@@ -10,6 +10,8 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[cfg(windows)]
+use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::input::{Editor, EditorState, Enter, Spacer, SpacerProvider};
 use gpui_kit::*;
 use honeypot_client::description::{ATTACHMENTS_DIR, line_insertion};
@@ -178,6 +180,16 @@ impl MarkdownBox {
             shared: Rc::clone(&shared),
         });
         editor.update(cx, |e, cx| e.set_spacer_provider(Some(room), cx));
+        #[cfg(windows)]
+        window
+            .subscribe(&editor, cx, |editor, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::Change)
+                    && editor.read(cx).focus_handle(cx).is_focused(window)
+                {
+                    request_paint(window);
+                }
+            })
+            .detach();
         Self { editor, shared }
     }
 
@@ -379,11 +391,9 @@ impl MarkdownBox {
         cx: &mut App,
     ) -> AnyElement {
         let drawn = self.measure(&pictures, window, cx);
-        let least = how.rows as f32 * ROW + PADDING;
-        let wanted = self.shared.rows.get().max(how.rows) as f32 * ROW + PADDING;
         let window_height = f32::from(window.viewport_size().height);
         let most = how.tallest.unwrap_or(window_height * TALLEST_EDITOR);
-        let height = wanted.min(most.max(least));
+        let height = editor_height(self.shared.rows.get(), how.rows, most);
         let editor = Editor::new(&self.editor)
             .appearance(false)
             .disabled(how.busy)
@@ -403,7 +413,7 @@ impl MarkdownBox {
                 }
             })
             .child(editor)
-            .child(self.layer(drawn, how.enlarges))
+            .child(self.layer(drawn, how.enlarges, how.rows, most))
             .into_any_element()
     }
 
@@ -466,7 +476,13 @@ impl MarkdownBox {
     }
 
     /// Paints the pictures over the blank rows of the editor, painted just before.
-    fn layer(&self, drawn: Vec<(usize, Drawn)>, enlarges: bool) -> impl IntoElement {
+    fn layer(
+        &self,
+        drawn: Vec<(usize, Drawn)>,
+        enlarges: bool,
+        least: usize,
+        most: f32,
+    ) -> impl IntoElement {
         let shared = Rc::clone(&self.shared);
         let editor = self.editor.clone();
         canvas(
@@ -503,8 +519,10 @@ impl MarkdownBox {
                 }
                 let placed = paint(&editor, drawn, window, cx);
                 let rows = editor.read(cx).display_map().display_row_count();
-                if rows != shared.rows.get() || *shared.placed.borrow() != placed {
-                    shared.rows.set(rows);
+                let old = shared.rows.replace(rows);
+                if editor_height(rows, least, most) != editor_height(old, least, most)
+                    || *shared.placed.borrow() != placed
+                {
                     shared.placed.replace(placed);
                     let editor = editor.downgrade();
                     window.defer(cx, move |_, cx| {
@@ -517,6 +535,29 @@ impl MarkdownBox {
         .inset_0()
         .size_full()
     }
+}
+
+/// GPUI 0.3.15 on Windows normally waits for the next display tick to invalidate
+/// the window. Queue the same WM_PAINT on input. Windows coalesces pending paints
+/// and GPUI still decides whether to draw, including its power-saving limits.
+#[cfg(windows)]
+fn request_paint(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    if let RawWindowHandle::Win32(win) = handle.as_raw() {
+        // SAFETY: the live window owns this HWND. A null rect marks its client
+        // area dirty without erasing it or synchronously entering the renderer.
+        unsafe { InvalidateRect(win.hwnd.get() as _, std::ptr::null(), 0) };
+    }
+}
+
+fn editor_height(rows: usize, least: usize, most: f32) -> f32 {
+    let minimum = least as f32 * ROW + PADDING;
+    (rows as f32 * ROW + PADDING).min(most).max(minimum)
 }
 
 /// How the text being written is shown.
@@ -640,6 +681,16 @@ mod tests {
     // Not `super::*`: it would bring GPUI's own `test` macro over `#[test]`.
     use super::{rows_for, shown_size};
     use gpui_kit::TestAppContext;
+
+    #[test]
+    fn wrapping_only_needs_another_frame_when_the_editor_grows() {
+        let height = |rows| super::editor_height(rows, 4, 240.);
+        assert_eq!(height(1), height(4));
+        assert!(height(5) > height(4));
+        assert_eq!(height(450), height(451));
+        assert_eq!(height(450), 240.);
+        assert_eq!(super::editor_height(1, 4, 20.), height(4));
+    }
 
     #[gpui_kit::test]
     fn typing_never_uses_the_kits_synchronous_markdown_parser(cx: &mut TestAppContext) {

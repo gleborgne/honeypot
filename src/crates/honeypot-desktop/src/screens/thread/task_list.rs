@@ -82,7 +82,6 @@ pub(super) fn in_rail<'a>(shell: &Shell, board: &'a Board) -> Vec<&'a Row> {
         .flat_map(|group| board.rows(group))
         .collect();
     if let Some(pin) = prefs::point_pin().and_then(|id| board.find(&TaskId::from(id)))
-        && pin.task.closed_at.is_none()
         && !rows.iter().any(|r| r.task.id == pin.task.id)
     {
         rows.insert(0, pin);
@@ -296,7 +295,6 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
         .children(
             prefs::point_pin()
                 .and_then(|id| shell.store.board_task(&TaskId::from(id)))
-                .filter(|t| t.closed_at.is_none())
                 .map(|t| {
                     let id = t.id.clone();
                     let n = honeypot_view::points::pending(t);

@@ -4031,6 +4031,8 @@ dependencies = [
  "honeypot-mermaid",
  "honeypot-syntax",
  "honeypot-view",
+ "raw-window-handle",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

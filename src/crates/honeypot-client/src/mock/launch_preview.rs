@@ -56,10 +56,16 @@ impl LaunchPreviewClient for MockClient {
         let end = problems
             .first()
             .and_then(|first| end_before(&steps, &first.step));
-        let paused = self.quotas()?.into_iter().filter(|q| q.paused);
-        // Every agent of the demo recipes works with Claude Code.
+        let account = question
+            .harness
+            .unwrap_or(honeypot_core::HarnessKind::Claude)
+            .to_string();
+        let paused = self
+            .quotas()?
+            .into_iter()
+            .filter(|q| q.paused && q.quota == account);
         let mut quota = LaunchQuota {
-            quota: "claude".into(),
+            quota: account.clone(),
             agents: Vec::new(),
         };
         for step in &steps {
@@ -85,6 +91,7 @@ impl MockClient {
     /// Like the service: a run that cannot finish starts only with the end the human accepted.
     pub(super) fn check_launch(&self, task: &TaskId, options: &LaunchOptions) -> ClientResult<()> {
         let question = LaunchQuestion {
+            harness: options.engine.as_ref().and_then(|engine| engine.harness),
             projects: self
                 .board_task(task)
                 .map(|t| t.projects)

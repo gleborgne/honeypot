@@ -38,18 +38,18 @@ Results and documents add: 404 `unknown_execution`, `unknown_document_version`, 
 `unknown_note`, `unknown_orphan`; 409 `answer_delivered` (the author already has the answer),
 `question_changed` (the question is not the one whose `mark` came with the answer),
 `answer_message` (a waiting message that carries an answer: change the answer, not the message),
-`task_closed`, `nobody_to_write_to`, `message_delivered`, `stale_points`, `too_many_notes` (500 in a task);
+`nobody_to_write_to`, `message_delivered`, `stale_points`, `too_many_notes` (500 in a task);
 422 `invalid_answer`, `invalid_reaction`.
 
 The review by an agent and the roles add: 404 `no_review`; 409 `agent_working`, `review_running`,
 `no_review_running`, `nothing_to_review`, `no_last_batch`, `no_reviewer`, `reviewer_tools`, `review_gone`,
 `review_changed` (the review the user had before them is not the last one any more), `review_over` (a review
 that was cut is never resumed: ask another one),
-`remarks_handled`, `task_closed`, `open_points`; 422 `invalid_remarks`, `invalid_role_model`.
+`remarks_handled`, `open_points`; 422 `invalid_remarks`, `invalid_role_model`.
 
 Points and private drafts add: 404 `unknown_point`, `unknown_private_point`; 409 `point_received` (an agent
 already read it: drop it, or write another one), `stale_points` (it is not where the caller thinks any
-more), `nobody_at_work`, `nothing_open`, `nothing_to_restore`, `nothing_to_judge`, `task_closed`, `review_stops`,
+more), `nobody_at_work`, `nothing_open`, `nothing_to_restore`, `nothing_to_judge`, `review_stops`,
 `draft_changed` (with the draft as it is now in `error.draft`), `too_many_points` (500 private points in
 a task); 422 `empty_point`, `invalid_points` (none, one named twice, or an unknown one), `invalid_place`,
 `draft_too_long` (20,000 characters a text, 500 comments).
@@ -60,7 +60,7 @@ its folders stay), `recipe_changed` (the `revision` sent is not the recipe any m
 (the steps left out are not those confirmed), `diff_gone`, `not_interrupted`, `workspace_gone`,
 `document_refused`, `partly_sent` (the images of a message left, not its text), `points_message`
 (the waiting message carries points: change them there); 422 `cannot_finish` (a step is certain to
-fail: `error.step`, `missing`, `repo?`), `engine_of_recipe`, `invalid_model`, `invalid_agent`,
+fail: `error.step`, `missing`, `repo?`), `engine_of_recipe`, `invalid_harness`, `invalid_model`, `invalid_agent`,
 `invalid_body`, `invalid_document`, `resume_failed`.
 
 The concierge adds: 404 `concierge_missing`; 409 `concierge_disabled`, `concierge_busy`,
@@ -175,7 +175,7 @@ the project of the path, else of the main project: without any (an empty group t
 | GET / PATCH | `/tasks/{t}` | as `/projects/{p}/tasks/{t}` |
 | PUT | `/tasks/{t}/projects` | `{projects: [id], groups?: [id]}` replaces the linked projects, main one first, and the linked groups -> task view |
 | | `/tasks/{t}/points…`, `/private-points…`, `/review-draft` | see "Human points" and "Private drafts" |
-| POST | `/tasks/{t}/snooze`, `/tasks/{t}/unsnooze` | puts the task aside, or takes it back -> task view, with `snoozed_at`. Nothing stops in it. It comes back by itself when the user acts on it: an answer, a message, points sent, a new run, a resume. 409 `task_closed` for a closed task |
+| POST | `/tasks/{t}/snooze`, `/tasks/{t}/unsnooze` | puts the task aside, or takes it back -> task view, with `snoozed_at`. Nothing stops in it. It comes back by itself when the user acts on it: an answer, a message, points sent, a new run, a resume. Snoozing a closed task reopens it. |
 | GET | `/tasks/{t}/deletion` | what deleting the task would destroy: `{token, needs_confirmation, running, at_risk: [{execution, repo, kind: uncommitted_files\|unmerged_commits\|unreadable, target, count}], pull_requests, files}` |
 | DELETE | `/tasks/{t}?confirm=<token>` | stops its runs, then removes its worktrees, branches, hidden references and folder -> 200 `{resources, leftover}` (`leftover`: what could not be removed). Without the token of the current preview, when `needs_confirmation`: 409 `deletion_unconfirmed`, with the preview in `error.preview`. A deletion cut by a crash resumes at start-up |
 | GET | `/tasks/{t}/documents` | documents of the task, last changed first: `[{name, kind: audit\|plan\|report\|other, title, summary, version, author, updated_by, created_at, updated_at, counts: {total, todo, doing, done, verified, dropped}, open_questions, read_version}]` (`open_questions`: how many wait for an answer; `read_version`: the last version the user read, or `null`). An actor (`author`…) is `{by: human, live: false}` or `{by: agent, execution, agent, name?, label?, live}` |
@@ -193,10 +193,10 @@ the project of the path, else of the main project: without any (an empty group t
 | GET | `/projects/{p}/tasks/{t}` | task view with `executions` |
 | PATCH | `/projects/{p}/tasks/{t}` | `{title?, description?, success_criteria?}` |
 | DELETE | `/projects/{p}/tasks/{t}` | as `DELETE /tasks/{t}`: the whole task goes, not only its link to `p` |
-| POST | `/projects/{p}/tasks/{t}/attachments?name=` | a file attached to the task (pasted image, spec, `.pdf`, `.docx`...): body = raw bytes, max 20 MiB (413 `attachment_too_large`), empty body -> 400 `empty_attachment`. `name` is cleaned: base name, anything outside `[A-Za-z0-9._-]` becomes `-`; leading or final dot, `..`, over 200 characters or a Windows device name (`con`, `nul.txt`, `com1`...) -> 400 `invalid_attachment_name`. With `Content-Type` `image/png`, `image/jpeg`, `image/gif` or `image/webp`: the extension must match the type (same 400); `name` optional, default `capture-<n>.<ext>`, smallest free `n`. With any other `Content-Type` or none: `name` required, no extension needed, image extensions (`png, jpg, jpeg, gif, webp`) refused (same 400); `media_type` comes from the extension: `text/markdown` (md), `text/plain` (txt), `text/csv` (csv), `application/json` (json), `application/pdf` (pdf), else `application/octet-stream`. Existing name -> 409 `attachment_exists`; closed task -> 409 `task_closed`. 201 `{id, file, media_type, size, path}` where `path` is `attachments/<file>`, the link to put in the Markdown |
+| POST | `/projects/{p}/tasks/{t}/attachments?name=` | a file attached to the task (pasted image, spec, `.pdf`, `.docx`...): body = raw bytes, max 20 MiB (413 `attachment_too_large`), empty body -> 400 `empty_attachment`. `name` is cleaned: base name, anything outside `[A-Za-z0-9._-]` becomes `-`; leading or final dot, `..`, over 200 characters or a Windows device name (`con`, `nul.txt`, `com1`...) -> 400 `invalid_attachment_name`. With `Content-Type` `image/png`, `image/jpeg`, `image/gif` or `image/webp`: the extension must match the type (same 400); `name` optional, default `capture-<n>.<ext>`, smallest free `n`. With any other `Content-Type` or none: `name` required, no extension needed, image extensions (`png, jpg, jpeg, gif, webp`) refused (same 400); `media_type` comes from the extension: `text/markdown` (md), `text/plain` (txt), `text/csv` (csv), `application/json` (json), `application/pdf` (pdf), else `application/octet-stream`. Existing name -> 409 `attachment_exists`. 201 `{id, file, media_type, size, path}` where `path` is `attachments/<file>`, the link to put in the Markdown |
 | GET | `/projects/{p}/tasks/{t}/attachments` | `{attachments: [{id, file, media_type, size, path, referenced}]}`, by file name; `referenced`: the description shows it, or something that keeps it from being deleted. Every regular file of the folder whose name does not start with a dot |
 | GET | `/projects/{p}/tasks/{t}/attachments/{file}` | the file, with its media type; anything but an image also gets `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment`; 404 `unknown_attachment` (also for a name with a path separator, `..` or a leading dot) |
-| DELETE | `/projects/{p}/tasks/{t}/attachments/{file}` | 204; 404 `unknown_attachment`; 409 `task_closed`, `attachment_in_point`: a text of the user still shows it (a point, also one taken back; a note on an answer; a private point; the review draft; a private note) |
+| DELETE | `/projects/{p}/tasks/{t}/attachments/{file}` | 204; 404 `unknown_attachment`; 409 `attachment_in_point`: a text of the user still shows it (a point, also one taken back; a note on an answer; a private point; the review draft; a private note) |
 | POST | `/tasks/{t}/approve-and-close` | `{request}`: approves the review that ends the run (`last_step: true` in the inbox), waits for the end of the run, then answers as `close`. 409 `steps_left` (nothing approved), `execution_active`, or `still_finishing` (approved, not closed yet: send it again). With points still open: "Guided review" |
 | PUT / DELETE | `/projects/{p}/tasks/{t}/dependencies/{d}` | "t waits for d"; cycles refused |
 | GET | `/projects/{p}/kanban` | `{project, columns: [{column, tasks}]}`, the 9 columns in order: `todo, in_progress, waiting_answer, to_review, done, failed, cancelled, paused_quota, interrupted` |
@@ -212,6 +212,10 @@ publication); `updated_at`: the last change of the task, or the end of the run t
 later; `ended_at`: that end alone, `null` while the run goes on; `branches`: every branch its
 runs worked on, also once it is closed (what the app searches a task by). In each column, tasks with a `todo_rank` come first (in that order), then the others by
 creation date. A paused execution (`status: paused`) stays in `in_progress`.
+
+Closing a task changes its place on the board. Its points, attachments, documents and available files
+remain editable. A successful launch, including a new conversation, a scheduled launch or a review
+requested by the user, reopens it automatically. Failed validation leaves it closed.
 
 Thread entries: `{id, ts, kind, ...}` with `kind` one of `task_created`, `task_closed`,
 `task_reopened`, `run_started {execution, orchestration, origin}`, `run_ended {execution, status,
@@ -463,7 +467,7 @@ place are 422 `invalid_path`.
 | POST | `/tasks/{t}/places/{place}/push` | the current branch, under its name, followed from then on; never forced, never asks for a password. 409 `detached_head`, `no_remote`, `push_rejected`, `push_failed`, `git_timeout` (2 min) |
 | POST | `/tasks/{t}/places/{place}/merge` | the branch into `main`, in the directory where `main` is checked out, else without touching any directory -> `{kind: up_to_date}`, `{kind: merged, commit}` or `{kind: conflict, files}` (nothing changed then). 409 `on_main`, `no_main`, `detached_head`, `uncommitted_changes`, `target_dirty` (`error.path`), `no_git_identity` |
 
-The three actions and the `PUT` answer 409 `task_closed` on a closed task and send a `places_changed`
+The three actions and the `PUT` also work on available folders of closed tasks and send a `places_changed`
 frame. The actions answer 409 `not_a_repository` in a folder without git, and `git_failed` when git
 fails otherwise.
 
@@ -507,10 +511,10 @@ from it. The repositories left out start from what their copy is on. 422 `code_n
 ### Executions
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/launch-preview` | `{projects: [ids], orchestration, mode?, repos?}` (the task may not exist yet): what that launch would do, nothing starts -> `{steps, repos: [{name, branch, commit}], problems, end, paused, quotas: [{quota, agents}]}`. `problems`: the steps certain to fail (empty: it can start); `end`: then, the last human review the run can end at instead |
+| POST | `/launch-preview` | `{projects: [ids], orchestration, harness?, mode?, repos?}` (the task may not exist yet): what that launch would do, nothing starts -> `{steps, repos: [{name, branch, commit}], problems, end, paused, quotas: [{quota, agents}]}`. `problems`: the steps certain to fail (empty: it can start); `end`: then, the last human review the run can end at instead |
 | GET | `/projects/{p}/launch-effects` | for each recipe and each `agent:<name>` of the project: `{revision, actions, description, ...}`, what a start does outside the PC before it asks the user. `revision` goes back with the launch |
 | GET | `/tasks/{t}/launch-effects` | the same, for a start of this task (its linked projects included); also under `/projects/{p}/tasks/{t}` |
-| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by the user review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names], code?: [{repo, branch, commit}], points?: [ids], engine?: {model?, effort?}, end?: {at, omitted}, revision?, agent_review?}`; `engine`: with `agent:<name>` only; `end`: as given by `/launch-preview`; `revision`: of `launch-effects`, 409 `recipe_changed` when it is no longer that one; `agent_review`: an agent reviews the result once it is ready ("A review by an agent"); `code`: the commit of an online branch to start from, see below; freezes the configuration; starts beside the runs already at work; 201 execution view |
+| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by the user review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names], code?: [{repo, branch, commit}], points?: [ids], engine?: {harness?, model?, effort?, permissions?}, end?: {at, omitted}, revision?, agent_review?}`; `engine`: with `agent:<name>` only, for this run. Switching to ACP requires a profile with its command. Omit the harness to keep the configured one; `end`: as given by `/launch-preview`; `revision`: of `launch-effects`, 409 `recipe_changed` when it is no longer that one; `agent_review`: an agent reviews the result once it is ready ("A review by an agent"); `code`: the commit of an online branch to start from, see below; freezes the configuration; starts beside the runs already at work; 201 execution view |
 | GET | `/projects/{p}/tasks/{t}/executions` | executions of the task |
 | GET | `/executions/{e}` | execution view: `status, reason, live, steps, pending, artifacts, checkpoints, ...` (rebuilt from its journal when not live) |
 | POST | `/executions/{e}/cancel` | cancels the run and those its agents started; 409 `not_running` when it already ended |

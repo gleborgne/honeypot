@@ -18,13 +18,13 @@ use honeypot_view::thread::{excerpt, points_count};
 /// How far the text of a point is from the left of its line.
 const INDENT: f32 = 26.;
 
-/// `None` for a closed task without points. Without points, only the button to add one.
+/// `None` when unavailable. Without points, only the button to add one.
 pub(super) fn section(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<Div> {
     if task.points.is_empty() {
         return points::entry(task, cx).map(|button| div().flex().flex_col().child(button));
     }
     let id = task.id.clone();
-    let add = (task.closed_at.is_none()).then(|| {
+    let add = Some({
         icon_button(
             "add-point",
             AppIcon::Plus,

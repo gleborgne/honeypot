@@ -54,7 +54,7 @@ pub(super) fn render(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     // Never started: the page to prepare it, with "Launch".
-    if row.task.latest_execution.is_none() && row.task.closed_at.is_none() {
+    if row.task.latest_execution.is_none() {
         return prepare::render(shell, &row.task, window, cx);
     }
     if let Some(fills) = team_page::fills(shell, row) {
@@ -337,8 +337,6 @@ fn talk_column(
                 .cockpit
                 .exec
                 .clone()
-                // Closed, the task cannot be resumed: nothing to explain.
-                .filter(|_| row.task.closed_at.is_none())
                 // Said above, with what can be done.
                 .filter(|_| account_choice::of_task(shell, cx).is_none())
                 .and_then(|exec| lifecycle::reason_panel(shell, &exec, cx)),

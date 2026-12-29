@@ -1,7 +1,6 @@
 //! The demo's task images: the running task `t-azure` has a description with two screenshots
 //! inline and a third one no longer linked; `t-trans` has no description yet. Uploads, deletes
-//! and description saves behave like the service (`409 attachment_exists`, `413`, `415`,
-//! `409 task_closed`).
+//! and description saves behave like the service.
 
 use honeypot_core::{ProjectId, TaskId};
 
@@ -138,19 +137,6 @@ impl State {
             .filter(move |(t, _)| t == task)
             .map(|(_, f)| f)
     }
-
-    pub(super) fn check_open(&self, task: &TaskId) -> ClientResult<()> {
-        if self.closed.iter().any(|(card, _)| &card.id == task) {
-            return Err(ClientError::Api {
-                code: "task_closed".into(),
-                message: "the task is closed".into(),
-            });
-        }
-        if !self.tasks.iter().any(|t| &t.id == task) {
-            return Err(ClientError::NotFound(task.to_string()));
-        }
-        Ok(())
-    }
 }
 
 impl MockClient {
@@ -194,7 +180,7 @@ impl TaskAttachmentClient for MockClient {
         // A demo upload takes a moment, as a real one does.
         std::thread::sleep(std::time::Duration::from_millis(400));
         let mut s = self.lock();
-        s.check_open(task)?;
+        s.card(task)?;
         let wanted = crate::facts::image_media_type(name);
         if (media_type.starts_with("image/") || wanted.is_some()) && wanted != Some(media_type) {
             return Err(ClientError::Api {
@@ -240,7 +226,7 @@ impl TaskAttachmentClient for MockClient {
         file: &str,
     ) -> ClientResult<()> {
         let mut s = self.lock();
-        s.check_open(task)?;
+        s.card(task)?;
         let before = s.task_files.len();
         s.task_files.retain(|(t, f)| !(t == task && f.file == file));
         if s.task_files.len() == before {
@@ -257,7 +243,7 @@ impl TaskAttachmentClient for MockClient {
         description: &str,
     ) -> ClientResult<()> {
         let mut s = self.lock();
-        s.check_open(task)?;
+        s.card(task)?;
         let criteria = s
             .details
             .get(task)

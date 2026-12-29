@@ -5,7 +5,7 @@ use honeypot_client::facts::relative_to;
 use honeypot_client::places::TaskPlace;
 use honeypot_core::batch::{BatchId, BatchOutcome};
 use honeypot_core::projection::{BatchEntry, ThreadItem};
-use honeypot_core::{Actor, ExecutionStatus};
+use honeypot_core::{Actor, AgentRef, ExecutionStatus};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
@@ -88,6 +88,8 @@ pub enum Part {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardRow {
     pub part: Part,
+    /// Where to read the full message behind a quotation.
+    pub source: Option<(AgentRef, Timestamp)>,
     /// "Done", "Left", "To decide", "Dev says".
     pub label: String,
     pub lines: Vec<RowLine>,
@@ -380,6 +382,7 @@ pub(crate) fn row(part: Part, key: &str, lines: Vec<RowLine>) -> Option<CardRow>
     let lines: Vec<RowLine> = lines.into_iter().filter(|l| !l.text.is_empty()).collect();
     (!lines.is_empty()).then(|| CardRow {
         part,
+        source: None,
         label: tr(key),
         lines,
     })
@@ -417,6 +420,13 @@ fn rows(page: &Page<'_>, entry: &BatchEntry, asked: &[Asked], latest: bool) -> V
                 let text = trf("ui.glance.quote", &[("text", said.text.trim().to_owned())]);
                 CardRow {
                     part: Part::Said,
+                    source: Some((
+                        AgentRef {
+                            execution: said.execution.clone(),
+                            agent: said.agent.clone(),
+                        },
+                        said.at,
+                    )),
                     label: trf("ui.logbook.part.said", &[("who", who)]),
                     lines: vec![RowLine::plain(&text)],
                 }

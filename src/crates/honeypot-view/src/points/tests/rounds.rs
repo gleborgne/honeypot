@@ -184,3 +184,22 @@ fn a_round_of_an_agent_that_took_it_alone_names_no_sending() {
         Some("Dev l'a reçu, pas encore commencé")
     );
 }
+
+#[test]
+fn the_request_keeps_each_picture_once_in_order() {
+    let point = TaskPoint::new(
+        1,
+        noon(),
+        "Menu\n![before](attachments/a.png)\n![after](attachments/b.png)\n![again](attachments/a.png)",
+        false,
+    );
+    let [fr, en] = opened(&point);
+    for request in [fr, en] {
+        let files = request
+            .pictures
+            .iter()
+            .map(|p| p.file.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(files, ["a.png", "b.png"]);
+    }
+}

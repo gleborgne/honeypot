@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use gpui_kit::*;
-use honeypot_core::{AgentRef, TaskId};
+use honeypot_core::TaskId;
 
 use super::agent_waiting::Editing;
 use super::document_links::Opening;
@@ -58,6 +58,7 @@ pub struct Page {
     pub(super) open_item: Option<String>,
     /// Created the first time the page shows its message box.
     pub(super) message: Option<Composer>,
+    pub(super) focus_on_arrival: bool,
     /// Agent tab: the waiting message being changed.
     pub(super) editing: Option<Editing>,
     pub(super) scroll: ScrollHandle,
@@ -330,21 +331,6 @@ impl ThreadState {
             Some(&mut self.work)
         } else {
             self.kept.get_mut(task)
-        }
-    }
-
-    /// The agent of the "new agent" tab of a task runs: its conversation takes the place of the
-    /// tab. `None`: it waits for its turn, the list of agents shows it when it comes.
-    pub(super) fn started(&mut self, task: &TaskId, agent: Option<AgentRef>) {
-        let change = |tabs: &mut Tabs| match agent {
-            Some(agent) => tabs.replace(&Tab::NewAgent, Tab::Agent(agent)),
-            None => tabs.close(&Tab::NewAgent),
-        };
-        if self.task.as_ref() == Some(task) {
-            self.change_tabs(change);
-        } else if let Some(work) = self.kept.get_mut(task) {
-            change(&mut work.tabs);
-            work.pages.remove(&Tab::NewAgent);
         }
     }
 

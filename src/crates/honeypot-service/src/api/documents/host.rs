@@ -381,7 +381,6 @@ fn take_unsent(
     let point = state
         .record
         .as_ref()
-        .filter(|record| !record.is_closed())
         .and_then(|record| record.points.iter().find(|p| p.item.is(&key.item)))
         .filter(|p| state_of(core, p) == PointState::Available)
         .ok_or_else(|| refused(format!("`{key}` is no longer available to take")))?;

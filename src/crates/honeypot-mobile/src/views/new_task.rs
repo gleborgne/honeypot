@@ -263,6 +263,7 @@ pub(super) fn launch(
         _ => vec![project.clone()],
     };
     let preview = pc.launch_preview(&LaunchQuestion {
+        harness: None,
         projects,
         orchestration: runner.id.clone(),
         mode: WorkMode::default(),

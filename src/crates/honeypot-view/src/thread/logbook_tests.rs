@@ -114,7 +114,8 @@ fn a_correction_of_the_human_is_not_erased_without_a_word() {
 #[test]
 fn without_a_concierge_the_facts_and_the_words_of_the_agent_remain() {
     let mut entry = batch(1, "Do it", 60, 40);
-    entry.last_words = Some(said("It works.\nAll of it.", 40));
+    let message = said("It works.\nAll of it.", 40);
+    entry.last_words = Some(message.clone());
     entry.facts.files = Some(files(4, true));
     let mut open = succeeded().batches([entry]);
     open.logbook.note_unavailable = Some("off".into());
@@ -124,6 +125,10 @@ fn without_a_concierge_the_facts_and_the_words_of_the_agent_remain() {
     let (fr, en) = (&fr.cards[0], &en.cards[0]);
     assert_eq!(rows(fr), ["Dev dit: « It works.\nAll of it. »"]);
     assert_eq!(rows(en), ["Dev says: “It works.\nAll of it.”"]);
+    let (author, at) = fr.rows[0].source.as_ref().unwrap();
+    assert_eq!(author.execution, message.execution);
+    assert_eq!(author.agent, message.agent);
+    assert_eq!(*at, message.at);
     assert_eq!(fr.author, "Observé par HoneyPot");
     assert_eq!(facts(fr), ["4 fichiers dans ce lot"]);
     assert_eq!(fr.tools.redo, None);

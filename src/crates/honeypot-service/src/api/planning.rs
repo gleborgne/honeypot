@@ -19,7 +19,7 @@ use super::tasks::{TaskPath, TaskView, find_task, unknown_task, view_of};
 use super::{ApiJson, code, preflight, project_id};
 use crate::AppState;
 use crate::core::Core;
-use crate::error::{ApiError, ApiResult};
+use crate::error::ApiResult;
 
 /// How often the service looks for planned launches that are due.
 const DUE_CHECK: Duration = Duration::from_secs(2);
@@ -139,16 +139,12 @@ pub async fn schedule(
     ApiJson(body): ApiJson<ScheduleBody>,
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
+    let runtime = core.task(&path.task)?;
+    let _gate = runtime.gate.lock().await;
     let pstate = path.board(core)?;
     let record = path.find(&pstate)?;
     let project = path.run_project(record)?;
     let task = path.task;
-    if record.is_closed() {
-        return Err(ApiError::conflict(
-            "task_closed",
-            "the task is closed: reopen it first",
-        ));
-    }
     let points = if body.points.is_empty() {
         Vec::new()
     } else {
@@ -187,6 +183,9 @@ pub async fn schedule(
             agent_review: body.agent_review == Some(true),
         },
     )?;
+    if record.is_closed() {
+        core.append_task(&task, TaskEvent::TaskReopened)?;
+    }
     if let Some(on) = body.agent_review {
         super::settings::remember_review(core, &project, on)?;
     }

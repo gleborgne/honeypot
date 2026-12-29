@@ -166,10 +166,7 @@ pub(super) fn add_one(
     remark: Option<RemarkRef>,
 ) -> ApiResult<u64> {
     let board = core.board();
-    let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
-    if record.is_closed() {
-        return Err(ApiError::conflict("task_closed", "reopen the task first"));
-    }
+    board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
     if text.trim().is_empty() {
         return Err(ApiError::invalid(
             "empty_point",

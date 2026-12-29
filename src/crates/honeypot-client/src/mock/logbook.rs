@@ -632,6 +632,15 @@ mod tests {
     use crate::service::ServiceClient;
 
     #[test]
+    fn a_logbook_quote_opens_the_corresponding_demo_transcript() {
+        let client = MockClient::new();
+        let book = client.logbook(&TaskId::from("t-mails")).unwrap();
+        let said = book.entries[0].last_words.as_ref().unwrap();
+        let transcript = client.transcript(&said.execution, &said.agent).unwrap();
+        assert_eq!(transcript.entries[0].ts, said.at);
+    }
+
+    #[test]
     fn the_demo_shows_every_state_of_a_logbook() {
         let client = MockClient::new();
         let of = |task: &str| client.logbook(&TaskId::from(task)).unwrap();

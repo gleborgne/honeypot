@@ -175,6 +175,7 @@ impl BoardClient for MockClient {
         let at = api::parse_local_time(at, Timestamp::now())?;
         self.check_launch(task, &options)?;
         let mut s = self.lock();
+        s.reopen(task);
         let card = s.task_mut(task)?;
         card.badges.retain(|b| !matches!(b, Badge::Scheduled(_)));
         card.badges.push(Badge::Scheduled(at));
@@ -302,11 +303,7 @@ impl BoardClient for MockClient {
             });
         };
         s.snoozed.remove(task);
-        // A message reopens a closed task.
-        if let Some(at) = s.closed.iter().position(|(card, _)| &card.id == task) {
-            let (card, _) = s.closed.remove(at);
-            s.tasks.push(card);
-        }
+        s.reopen(task);
         let attachments = message
             .images
             .iter()

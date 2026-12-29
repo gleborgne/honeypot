@@ -35,7 +35,7 @@ pub fn ask_button(
     offer: Option<&ReviewOffer>,
     gate: Option<&RequestId>,
 ) -> Option<AskButton> {
-    let offer = offer.filter(|_| task.closed_at.is_none())?;
+    let offer = offer?;
     let problem = match offer.refused.as_deref() {
         None => None,
         Some(NO_REVIEWER) => Some(refusal(NO_REVIEWER)),

@@ -91,8 +91,11 @@ impl NewTaskState {
             text.editor(),
             window,
             |shell: &mut Shell, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) && shell.new_task.notice.take().is_some() {
-                    cx.notify();
+                if matches!(event, InputEvent::Change) {
+                    shell.typed_in_editor();
+                    if shell.new_task.notice.take().is_some() {
+                        cx.notify();
+                    }
                 }
             },
         )
@@ -350,9 +353,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let shell: &Shell = shell;
     let st = &shell.new_task;
     let subject = options::subject(shell, &scope, launcher.as_deref());
-    let checks = launch_checks::view(shell, subject.as_ref(), cx);
+    let (checks, open) = launch_checks::view(shell, subject.as_ref(), cx);
     let blocked = place::blocked(shell);
-    let open = launch_checks::may_start(shell, subject.as_ref()).is_some();
     let trouble = place::trouble(shell);
     let how = options::section(shell, &scope, cx);
     let review = options::review(shell, &scope, cx);

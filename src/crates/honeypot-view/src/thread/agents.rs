@@ -66,6 +66,8 @@ pub enum Place {
     Finished,
     /// Agents of the runs that ended before the last one.
     Earlier,
+    /// Finished agents hidden locally by the human.
+    Archived,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -83,13 +85,55 @@ impl AgentGroup {
             Place::Worktree(name) => name.clone(),
             Place::Finished => tr("ui.thread.agents.finished"),
             Place::Earlier => tr("ui.thread.agents.earlier"),
+            Place::Archived => tr("ui.thread.agents.archived"),
         }
     }
 
     /// Folded until the human opens it.
     pub fn starts_folded(&self) -> bool {
-        matches!(self.place, Place::Finished | Place::Earlier)
+        matches!(
+            self.place,
+            Place::Finished | Place::Earlier | Place::Archived
+        )
     }
+}
+
+/// Separate the archive before drawing either the tree or the inbox. An agent
+/// that resumes always returns to the list while it works or waits for input.
+pub fn take_archived(
+    groups: &mut Vec<AgentGroup>,
+    archived: &std::collections::BTreeSet<AgentRef>,
+) -> Option<AgentGroup> {
+    if archived.is_empty() {
+        return None;
+    }
+    let mut rows = Vec::new();
+    groups.retain_mut(|group| {
+        let before = group.rows.len();
+        rows.extend(
+            group
+                .rows
+                .extract_if(.., |row| !row.is_live() && archived.contains(&row.agent)),
+        );
+        if group.rows.len() != before {
+            group.count = if group.place == Place::Finished {
+                group
+                    .rows
+                    .iter()
+                    .map(|row| &row.worktree)
+                    .collect::<std::collections::HashSet<_>>()
+                    .len()
+            } else {
+                group.rows.len()
+            };
+        }
+        !group.rows.is_empty()
+    });
+    (!rows.is_empty()).then_some(AgentGroup {
+        place: Place::Archived,
+        count: rows.len(),
+        rows,
+    })
 }
 
 /// The agents a request of the human waits on. Not those the concierge still answers for.

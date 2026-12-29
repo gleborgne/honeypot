@@ -24,7 +24,7 @@ const SIGN: f32 = 28.;
 /// The body of the "Agents" section.
 pub(super) fn agents(
     shell: &Shell,
-    groups: &[AgentGroup],
+    groups: &mut Vec<AgentGroup>,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let st = &shell.thread;
@@ -42,22 +42,25 @@ pub(super) fn agents(
     if groups.is_empty() {
         list = list.child(muted(tr("ui.thread.agents.none")).px(px(8.)).py_1());
     }
+    let archive = prefs::with_agent_archive(|saved| model::take_archived(groups, saved));
     if inbox {
         for row in model::agent_inbox(groups) {
-            list = list.child(agent_item(shell, &row, true, cx));
+            list = list.child(agent_item(shell, &row, true, false, cx));
         }
-    } else {
-        // Nothing in a worktree: a heading over the only group says nothing.
-        let bare = groups.len() == 1 && groups[0].place == Place::Shared;
-        for group in groups {
-            let open = bare || group.starts_folded() == st.toggled.contains(&group.place);
-            if !bare {
-                list = list.child(agent_heading(group, open, cx));
-            }
-            if open {
-                for row in &group.rows {
-                    list = list.child(agent_item(shell, row, group.place == Place::Finished, cx));
-                }
+    }
+    // Both views keep the archive at the bottom, folded by default.
+    let tree = groups.iter().filter(|_| !inbox);
+    for group in tree.chain(archive.iter()) {
+        let archived = group.place == Place::Archived;
+        let bare = groups.len() == 1 && group.place == Place::Shared;
+        let open = bare || group.starts_folded() == st.toggled.contains(&group.place);
+        if !bare {
+            list = list.child(agent_heading(group, open, cx));
+        }
+        if open {
+            let place = archived || group.place == Place::Finished;
+            for row in &group.rows {
+                list = list.child(agent_item(shell, row, place, archived, cx));
             }
         }
     }
@@ -186,6 +189,7 @@ fn agent_item(
     shell: &Shell,
     row: &AgentRow,
     place: bool,
+    archived: bool,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let selected = *shell.thread.tabs().active() == Tab::Agent(row.agent.clone());
@@ -270,6 +274,24 @@ fn agent_item(
             }))
             .children(worktree.map(|name| mono_label(name).text_color(c(muted)))),
     );
+    if !row.is_live() {
+        let agent = row.agent.clone();
+        let (icon, label) = if archived {
+            (AppIcon::Reopen, "ui.thread.agents.restore")
+        } else {
+            (AppIcon::Archive, "ui.thread.agents.archive")
+        };
+        let id = SharedString::from(format!("archive-{}-{}", agent.execution, agent.agent));
+        item = item.child(
+            square_button(id, icon, vec![tr(label)], SquareKind::Ghost)
+                .size(px(SIGN))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.stop_propagation();
+                    prefs::set_agent_archived(&agent, !archived);
+                    cx.notify();
+                })),
+        );
+    }
     if reviewer {
         item = with_tooltip(item, tr("ui.agent_review.agent.open"));
     }

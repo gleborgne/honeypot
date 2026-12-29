@@ -98,16 +98,10 @@ fn set_links(shell: &mut Shell, links: Links, window: &mut Window, cx: &mut Cont
     }
 }
 
-/// The groups and projects of the task: remove one, add one. A closed task only names them.
+/// The groups and projects of the task: remove one, add one.
 pub(super) fn projects(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     let linked = row.task.links();
     let block = section(tr("ui.thread.projects"));
-    if row.task.closed_at.is_some() {
-        let projects = linked.projects.iter();
-        let mut names = row.task.group_names.clone();
-        names.extend(projects.map(|p| shell.store.at(&row.task.id).project_name(p)));
-        return block.child(names.join(", "));
-    }
     block
         .child(link_picker::chips(
             shell,

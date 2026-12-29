@@ -225,7 +225,7 @@ pub(super) fn told(shell: &Shell, row: &Row) -> Told {
             Vec::new()
         };
         let mut talk = model::home_talk(blocks, &shell.store.inbox, &row.task.id);
-        let waits = model::waits(page, &talk);
+        let waits = crate::prefs::visible_requests(model::waits(page, &talk));
         if !ready {
             return Told {
                 logbook: LogbookView::default(),

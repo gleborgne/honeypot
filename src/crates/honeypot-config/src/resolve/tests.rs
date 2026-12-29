@@ -274,8 +274,16 @@ fn a_launch_can_choose_the_engine_of_a_single_agent() {
     let high = || Some(Effort::new("high").unwrap());
     let mut alone = resolve(&c, "p", "agent:a").unwrap();
     let before = alone.hash.clone();
-    assert!(alone.set_single_agent_engine(Some("opus".into()), high(), None));
+    assert!(!alone.set_single_agent_engine(Some(HarnessKind::Acp), None, None, None));
+    assert_eq!(alone.hash, before);
+    assert!(alone.set_single_agent_engine(
+        Some(HarnessKind::Codex),
+        Some("opus".into()),
+        high(),
+        None
+    ));
     let agent = &agent_step(&alone.root.steps, "work").agent;
+    assert_eq!(agent.harness, HarnessKind::Codex);
     assert_eq!(agent.model.as_deref(), Some("opus"));
     assert_eq!(agent.effort, high());
     assert_ne!(alone.hash, before);
@@ -286,7 +294,7 @@ fn a_launch_can_choose_the_engine_of_a_single_agent() {
         )),
         ..Default::default()
     };
-    assert!(alone.set_single_agent_engine(None, None, Some(policy.clone())));
+    assert!(alone.set_single_agent_engine(None, None, None, Some(policy.clone())));
     assert_eq!(
         agent_step(&alone.root.steps, "work").agent.permissions,
         policy
@@ -296,7 +304,7 @@ fn a_launch_can_choose_the_engine_of_a_single_agent() {
     // The agents of a recipe keep their own.
     let mut recipe = resolve(&c, "p", "parent").unwrap();
     let before = recipe.clone();
-    assert!(!recipe.set_single_agent_engine(Some("opus".into()), high(), None));
+    assert!(!recipe.set_single_agent_engine(None, Some("opus".into()), high(), None));
     assert_eq!(recipe, before);
 }
 

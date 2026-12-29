@@ -62,11 +62,6 @@ pub fn can_start(status: Option<ExecutionStatus>) -> bool {
     status.is_none_or(|s| !can_cancel_execution(s))
 }
 
-/// The edit form makes sense: before the start, or when a new run would read the task again.
-pub fn can_edit_task(status: Option<ExecutionStatus>) -> bool {
-    status.is_none_or(|s| !is_live(s))
-}
-
 /// The explanation panel under the header: `(title key, help key)`.
 pub fn reason_keys(status: ExecutionStatus) -> Option<(&'static str, Option<&'static str>)> {
     Some(match status {

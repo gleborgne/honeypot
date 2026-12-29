@@ -121,6 +121,10 @@ impl Points {
         self.note.is_some()
     }
 
+    pub fn writing(&self) -> bool {
+        self.noting() || self.form.as_ref().is_some_and(form::Form::is_editor)
+    }
+
     fn is_open(&self, task: &TaskId, key: &PointKey) -> bool {
         self.open.get(task) == Some(key)
     }
@@ -254,7 +258,7 @@ pub fn label(n: usize) -> SharedString {
 pub fn entry(task: &BoardTask, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
     let id = task.id.clone();
     let none = task.points.is_empty();
-    (task.closed_at.is_none()).then(|| {
+    Some({
         button(
             "task-points",
             label(model::pending(task)),

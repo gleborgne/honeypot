@@ -14,6 +14,7 @@ use super::{ClientError, ClientResult, WorkMode};
 /// The choices of a launch.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LaunchQuestion {
+    pub harness: Option<honeypot_core::HarnessKind>,
     /// The projects of the task, the main one first.
     pub projects: Vec<ProjectId>,
     pub orchestration: String,
@@ -102,6 +103,7 @@ impl LaunchPreviewClient for HttpClient {
             &json!({
                 "projects": question.projects,
                 "orchestration": question.orchestration,
+                "harness": question.harness,
                 "mode": mode_name(question.mode),
                 "repos": repos,
             }),

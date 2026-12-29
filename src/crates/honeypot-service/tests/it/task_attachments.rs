@@ -360,7 +360,7 @@ async fn a_file_that_something_shows_stays() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_closed_task_refuses_uploads_and_deletes() {
+async fn a_closed_task_accepts_uploads_and_deletes() {
     let env = Env::new();
     let service = env.start();
     let task = service.new_task("Closed").await;
@@ -374,8 +374,7 @@ async fn a_closed_task_refuses_uploads_and_deletes() {
         .await;
 
     let (status, error) = upload(&service, &task, "", "image/png", PNG.to_vec()).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{error}");
-    assert_eq!(error["error"]["code"], "task_closed");
+    assert_eq!(status, StatusCode::CREATED, "{error}");
     let (status, error) = service
         .call(
             reqwest::Method::DELETE,
@@ -383,8 +382,7 @@ async fn a_closed_task_refuses_uploads_and_deletes() {
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{error}");
-    assert_eq!(error["error"]["code"], "task_closed");
+    assert_eq!(status, StatusCode::NO_CONTENT, "{error}");
     // Reading still works.
     assert_eq!(
         service.get(&base(&task)).await["attachments"]

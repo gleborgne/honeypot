@@ -8,7 +8,6 @@ use super::home_state::Part;
 use super::home_status::column_title;
 use super::side_rows;
 use crate::app::Shell;
-use crate::screens::close_task::project_of;
 use crate::screens::{description, prepare};
 use honeypot_ui::i18n::tr;
 use honeypot_view::board::Row;
@@ -23,24 +22,7 @@ pub(super) fn request(
     cx: &mut Context<Shell>,
 ) -> Div {
     let title = column_title(tr("ui.thread.request")).into_any_element();
-    let text = match shell.store.task(&row.task.id).cloned() {
-        Some(card) => description::panel(shell, &card, Some(title), window, cx),
-        // A closed task: nothing to write any more.
-        None => div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(title)
-            .child(description::reading(
-                shell,
-                "closed-description",
-                &project_of(&row.task),
-                &row.task.id,
-                &row.task.description,
-                cx,
-            ))
-            .into_any_element(),
-    };
+    let text = description::panel(shell, &row.task, Some(title), window, cx);
     div()
         .flex()
         .flex_col()

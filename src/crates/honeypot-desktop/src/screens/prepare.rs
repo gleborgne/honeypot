@@ -79,6 +79,10 @@ pub struct PrepareState {
 }
 
 impl PrepareState {
+    pub fn dialog_open(&self) -> bool {
+        self.dialog.is_some()
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
         let title =
             cx.new(|cx| InputState::new(window, cx).placeholder(tr("ui.prepare.title_hint")));
@@ -207,11 +211,13 @@ fn criteria(shell: &Shell, cx: &mut Context<Shell>) -> Div {
 /// What to do; a pasted picture or file joins the files of the task.
 fn text_box(shell: &Shell, task: &BoardTask, window: &mut Window, cx: &mut Context<Shell>) -> Div {
     let text = &shell.prepare.text;
-    let pictures = shell
-        .store
-        .task(&task.id)
-        .map(|card| description::pictures(shell, &card.project, &card.id, &text.value(cx)))
-        .unwrap_or_default();
+    let pictures = description::page_pictures(
+        shell,
+        &crate::screens::close_task::project_of(task),
+        &task.id,
+        text,
+        cx,
+    );
     let view = BoxView {
         id: "prepare-text",
         label: tr("ui.prepare.what"),
@@ -257,11 +263,7 @@ fn points_block(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div
 
 /// The files of the task; nothing when it has none.
 fn files_block(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<Div> {
-    let chips = shell
-        .store
-        .task(&task.id)
-        .map(|card| description::chips(shell, card, cx))
-        .unwrap_or_default();
+    let chips = description::chips(shell, task, cx);
     let failures = description::failures_box(shell, &task.id, cx);
     (!chips.is_empty() || failures.is_some()).then(|| {
         let row = div().flex().flex_wrap().items_center().gap_2();
@@ -342,7 +344,7 @@ pub fn render(
         .children(files_block(shell, task, cx))
         .child(links_block(shell, task, cx));
     let subject = launching::subject(shell, task);
-    let checks = launch_checks::view(shell, subject.as_ref(), cx);
+    let (checks, _) = launch_checks::view(shell, subject.as_ref(), cx);
     let notice = st.notice.map(|key| note(AppIcon::CircleAlert, tr(key)));
     let review = agent_review::launch_option(
         shell,

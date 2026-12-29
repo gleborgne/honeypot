@@ -131,6 +131,7 @@ impl ServiceClient for MockClient {
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
         self.check_launch(task, &options)?;
         let mut s = self.lock();
+        s.reopen(task);
         if options.chat.is_some() {
             s.task_mut(task)?;
             let run = s.open_beside(task, options);
@@ -185,6 +186,7 @@ impl ServiceClient for MockClient {
         }
         s.tasks.retain(|t| &t.id != task);
         s.snoozed.remove(task);
+        s.closed.retain(|(card, _)| &card.id != task);
         s.closed.insert(0, (card, Timestamp::now()));
         s.changed();
         let exec = exec_id(task.as_str());
@@ -220,13 +222,8 @@ impl ServiceClient for MockClient {
 
     fn reopen_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<()> {
         let mut s = self.lock();
-        let at = s
-            .closed
-            .iter()
-            .position(|(card, _)| &card.id == task)
-            .ok_or_else(|| ClientError::NotFound(task.to_string()))?;
-        let (card, _) = s.closed.remove(at);
-        s.tasks.push(card);
+        s.card(task)?;
+        s.reopen(task);
         s.changed();
         Ok(())
     }
@@ -236,6 +233,7 @@ impl ServiceClient for MockClient {
         s.card(task)?;
         s.snoozed.remove(task);
         if on {
+            s.reopen(task);
             s.snoozed.insert(task.clone(), Timestamp::now());
         }
         s.changed();

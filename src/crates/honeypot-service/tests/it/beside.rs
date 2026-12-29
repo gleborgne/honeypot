@@ -9,6 +9,27 @@ use serde_json::{Value, json};
 
 const WORDS: &str = "Explain the cache to me.";
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn adding_an_agent_to_a_closed_task_reopens_it_only_on_success() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let task = s.service.new_task("Start from closed").await;
+    let path = format!("/projects/{PROJECT}/tasks/{task}");
+    s.service.post(&format!("{path}/close"), json!({})).await;
+    add(&s.service, &task, "Keep this point", None).await;
+    let url = format!("{path}/executions");
+    for text in ["  ", WORDS] {
+        assert!(s.service.get(&path).await["closed_at"].is_string());
+        let body = json!({"orchestration":"agent:fake-analyst","chat":text});
+        let (status, reply) = s.service.call(Method::POST, &url, Some(body)).await;
+        assert_eq!(status.is_success(), text == WORDS, "{reply}");
+    }
+    assert!(s.service.get(&path).await["closed_at"].is_null());
+    let agent = s.puppets.wait("fake-analyst", 0).await;
+    assert!(agent.prompts()[0].contains(WORDS));
+    s.service.shutdown();
+}
+
 async fn open(s: &Setup, body: Value) -> (StatusCode, Value) {
     let path = format!("/projects/{PROJECT}/tasks/{}/executions", s.task);
     s.service.call(Method::POST, &path, Some(body)).await

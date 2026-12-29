@@ -86,7 +86,7 @@ pub(super) fn tabs_panel(
         );
     }
     let content = match current {
-        Tab::Description => match shell.store.task(&exec.task).cloned() {
+        Tab::Description => match shell.store.board_task(&exec.task).cloned() {
             Some(card) => div()
                 .px_5()
                 .py_4()

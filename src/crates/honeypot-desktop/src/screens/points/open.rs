@@ -55,7 +55,7 @@ fn line(label: String, last: bool, narrow: bool, words: Div) -> Div {
         .child(words.flex_1())
 }
 
-/// The words without their pictures: those are named under them.
+/// The words without their pictures: those are shown under them.
 fn words(
     shell: &Shell,
     sight: &Sight<'_>,
@@ -67,7 +67,7 @@ fn words(
         links::remove_link_lines(&text, &picture.file)
     });
     let task = sight.task;
-    description::reading(shell, &id, &project_of(task), &task.id, text.trim(), cx)
+    description::point_reading(shell, &id, &project_of(task), &task.id, text.trim(), cx)
 }
 
 fn signs(children: Vec<AnyElement>) -> Option<Div> {
@@ -123,7 +123,7 @@ pub fn rounds(
         .flatten();
     let text = (!open.titled && !edits).then(|| {
         let id = part("point-asked", key);
-        description::reading(shell, &id, &project_of(sight.task), task, &open.text, cx)
+        description::point_reading(shell, &id, &project_of(sight.task), task, &open.text, cx)
     });
     let asked = div()
         .children(text)

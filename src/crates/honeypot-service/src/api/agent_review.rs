@@ -151,7 +151,7 @@ pub struct Offer {
 fn offer_of(core: &Core, task: &TaskId, record: &TaskRecord) -> Offer {
     let mut refused = target::ready(core, record).err().map(|e| e.code);
     // While a reviewer reads too: the screen says how many files.
-    let target = Target::of(core, record).filter(|_| !record.is_closed());
+    let target = Target::of(core, record);
     let mut files = Files::default();
     if let Some(target) = &target {
         let count = |scope| {

@@ -22,6 +22,7 @@ use crate::error::{ApiError, ApiResult};
 /// The choices of a launch. The task may not exist yet: its projects say it all.
 #[derive(Deserialize)]
 pub struct PreviewBody {
+    harness: Option<honeypot_core::HarnessKind>,
     /// The projects of the task, the main one first.
     projects: Vec<String>,
     orchestration: String,
@@ -83,6 +84,14 @@ pub async fn preview(
     let catalog = core.catalog();
     let mut resolved = resolve(&catalog, project, &body.orchestration)?;
     add_linked_repos(&catalog, project, &projects, &mut resolved);
+    if let Some(kind) = body.harness
+        && !resolved.set_single_agent_engine(Some(kind), None, None, None)
+    {
+        return Err(ApiError::invalid(
+            "invalid_harness",
+            "invalid harness for this launch",
+        ));
+    }
     let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
     let kept = body.repos.as_deref();
     let problems = preflight::problems(core, &resolved, mode, kept).await?;

@@ -137,7 +137,7 @@ pub(super) fn column(
     mut points: Option<AnyElement>,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let groups = agent_groups(shell, row);
+    let mut groups = agent_groups(shell, row);
     let mut column = div()
         .flex()
         .flex_col()
@@ -152,7 +152,7 @@ pub(super) fn column(
         let (note, body, tools) = match drawer {
             Drawer::Agents => (
                 agents_note(&groups),
-                open.then(|| agent_list::agents(shell, &groups, cx).into_any_element()),
+                open.then(|| agent_list::agents(shell, &mut groups, cx).into_any_element()),
                 open.then(|| {
                     div()
                         .flex()
@@ -174,8 +174,7 @@ pub(super) fn column(
             Drawer::Points => (
                 points_note(row),
                 points.take(),
-                (open && row.task.closed_at.is_none())
-                    .then(|| div().flex_none().child(add_point(row, cx))),
+                open.then(|| div().flex_none().child(add_point(row, cx))),
             ),
         };
         let section = div()
@@ -301,12 +300,11 @@ fn add_point(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
 fn add_button(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     let blocker = launch_blocker(&row.task);
     let mut lines = vec![tr("ui.thread.agents.add")];
-    lines.extend(blocker.map(|blocker| {
-        tr(match blocker {
-            LaunchBlocker::Closed => "ui.thread.agents.add_closed",
-            LaunchBlocker::Dependency => "ui.thread.agents.add_blocked",
-        })
-    }));
+    if blocker == Some(LaunchBlocker::Dependency) {
+        lines.push(tr("ui.thread.agents.add_blocked"));
+    } else if row.task.closed_at.is_some() {
+        lines.push(tr("ui.thread.agents.add_closed"));
+    }
     let add = square_button("agents-add", AppIcon::Plus, lines, SquareKind::Ghost).size(px(36.));
     if blocker.is_some() {
         return disabled(add);

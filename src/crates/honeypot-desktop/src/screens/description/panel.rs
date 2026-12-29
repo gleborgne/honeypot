@@ -10,8 +10,8 @@ use super::reading::reading;
 use super::uploads::paste;
 use super::{KEY_CONTEXT, Mode, SaveDescription};
 use crate::app::Shell;
+use honeypot_client::board::BoardTask;
 use honeypot_client::description as model;
-use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown_box::BoxView;
@@ -213,13 +213,13 @@ fn empty(task: &TaskId, read_only: bool, cx: &mut Context<Shell>) -> Div {
 /// `heading`, a single pencil at its right replaces the choice between writing and reading.
 pub fn panel(
     shell: &mut Shell,
-    card: &TaskCard,
+    card: &BoardTask,
     heading: Option<AnyElement>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let task = card.id.clone();
-    let project = card.project.clone();
+    let project = crate::screens::close_task::project_of(card);
     sync(shell, &task, window, cx);
     let read_only = is_closed(shell, &task);
     if read_only && shell.description.editing {
@@ -227,20 +227,19 @@ pub fn panel(
         shell.description.mode = Mode::Preview;
     }
     let st = &shell.description;
-    let draft = st.editor.value(cx);
-    let dirty = st.editing && model::is_dirty(&st.base, &draft);
-    let saved = saved_text(shell, &task);
     let shown = if st.editing {
-        Some(draft.clone())
+        Some(st.editor.value(cx))
     } else {
-        saved
+        saved_text(shell, &task)
     };
+    let text = shown.as_deref().unwrap_or_default();
+    let dirty = st.editing && model::is_dirty(&st.base, text);
     let body: AnyElement = match (st.mode, &shown) {
         (Mode::Write, _) if st.editing => {
             let view = BoxView {
                 id: "description-box",
                 label: tr("ui.new_task.description"),
-                pictures: pictures(shell, &project, &task, &draft),
+                pictures: pictures(shell, &project, &task, text),
                 on_paste: on_paste(paste, cx),
                 tools: tools("description-attach", paste, cx),
                 voice: voice("description-dictate", &st.editor, cx),
@@ -260,7 +259,6 @@ pub fn panel(
             reading(shell, "description", &project, &task, text, cx).into_any_element()
         }
     };
-    let text = shown.as_deref().unwrap_or_default();
     let strip = strip(shell, &project, &task, text, read_only, cx);
     let toolbar = toolbar(shell, &task, read_only, dirty, heading, cx);
     let mut root = div()

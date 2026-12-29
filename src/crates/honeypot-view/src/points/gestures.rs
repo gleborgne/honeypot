@@ -97,21 +97,20 @@ fn plain(kind: PointGesture) -> Gesture {
     }
 }
 
-/// What can be done with a point now. On a closed task: only say what the work is worth.
+/// What can be done with a point now.
 pub fn gestures(task: &BoardTask, point: &PointView) -> Gestures {
     use PointGesture as G;
-    let open = task.closed_at.is_none();
     let unread = !point.was_received();
     let mut main = Vec::new();
     let mut menu = Vec::new();
     match point.state {
         PointState::ToCheck => main.extend([G::Good, G::Redo]),
-        PointState::ToResume if open && point.opinion().is_some() => main.push(G::Complete),
-        PointState::Sent if open => {
+        PointState::ToResume if point.opinion().is_some() => main.push(G::Complete),
+        PointState::Sent => {
             main.push(G::TakeBack);
             main.extend(unread.then_some(G::Edit));
         }
-        PointState::Available if open && unread => main.push(G::Edit),
+        PointState::Available if unread => main.push(G::Edit),
         PointState::Good => {
             main.push(G::Redo);
             menu.extend((!point.undo.is_empty()).then_some(G::Recheck));
@@ -119,10 +118,10 @@ pub fn gestures(task: &BoardTask, point: &PointView) -> Gestures {
         PointState::Dropped if point.moved_to.is_none() => main.push(G::Restore),
         _ => {}
     }
-    if open && point.state.can_leave() && point.promised.is_some() {
+    if point.state.can_leave() && point.promised.is_some() {
         main.push(G::CancelPromise);
     }
-    if open && !point.state.is_closed() {
+    if !point.state.is_closed() {
         let ends = [(true, G::Up), (false, G::Down)];
         let can = ends
             .into_iter()
@@ -146,11 +145,10 @@ pub fn gestures(task: &BoardTask, point: &PointView) -> Gestures {
     }
 }
 
-pub(super) fn private_gestures(task: &BoardTask) -> Gestures {
-    let open = task.closed_at.is_none();
+pub(super) fn private_gestures() -> Gestures {
     let main = [PointGesture::Share, PointGesture::Edit];
     Gestures {
-        main: main.into_iter().filter(|_| open).map(plain).collect(),
+        main: main.into_iter().map(plain).collect(),
         menu: vec![plain(PointGesture::Delete)],
     }
 }

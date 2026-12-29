@@ -132,14 +132,13 @@ pub(super) fn render(
     tab: &Tab,
     place: &str,
     path: &str,
-    closed: bool,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let kept = shell.thread.page(tab);
     let source = &kept.source;
     let shown = source.shown();
     let page = div().flex().flex_col().size_full();
-    let page = file_editor::on_keys(page, tab, cx).child(head(shell, tab, place, path, closed, cx));
+    let page = file_editor::on_keys(page, tab, cx).child(head(shell, tab, place, path, cx));
     if let Some(draft) = &kept.draft {
         let page = page.children(file_editor::conflict(shell, tab, draft, cx));
         return match file_editor::preview(draft, cx) {
@@ -208,14 +207,7 @@ fn read_page(shell: &Shell, tab: &Tab, place: &str, path: &str, text: String) ->
         )
 }
 
-fn head(
-    shell: &Shell,
-    tab: &Tab,
-    place: &str,
-    path: &str,
-    closed: bool,
-    cx: &mut Context<Shell>,
-) -> Div {
+fn head(shell: &Shell, tab: &Tab, place: &str, path: &str, cx: &mut Context<Shell>) -> Div {
     let kept = shell.thread.page(tab);
     let source = &kept.source;
     let place = shell.thread.places.iter().find(|p| p.id == place);
@@ -267,7 +259,7 @@ fn head(
     });
     let edits = tab.clone();
     let writable = source.text().is_some_and(|t| model::is_writable(path, t));
-    let edit = (writable && !closed).then(|| {
+    let edit = writable.then(|| {
         button_with_icon(
             "file-edit",
             AppIcon::Edit,

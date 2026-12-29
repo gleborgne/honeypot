@@ -33,7 +33,7 @@ pub fn offers(harness: &str, model: &str, effort: Option<&str>) -> bool {
 }
 
 /// The name of an effort level; the word of the harness when we have no name for it.
-fn effort_label(effort: Option<&str>) -> SharedString {
+pub(super) fn effort_label(effort: Option<&str>) -> SharedString {
     match effort {
         None => tr("ui.catalog.effort.default"),
         Some(level) => match engine_choice::effort_key(level) {

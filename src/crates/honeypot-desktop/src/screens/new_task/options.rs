@@ -92,6 +92,7 @@ pub(super) fn subject(
         machine,
         scope,
         launcher,
+        st.engine.as_ref().and_then(|e| e.harness),
         st.mode,
         repos,
     )

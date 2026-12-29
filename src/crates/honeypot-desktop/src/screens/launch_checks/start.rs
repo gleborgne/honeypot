@@ -102,7 +102,12 @@ impl Start {
 /// `None`: a step cannot succeed, or the human has something to choose first. What is under the
 /// form says it.
 pub fn may_start(shell: &Shell, subject: Option<&Subject>) -> Option<Start> {
-    let Gate::Open(end) = gate(shell, subject) else {
+    let gate = subject.map_or(Gate::Open(None), |subject| check(shell, subject).1);
+    with_gate(shell, subject, gate)
+}
+
+pub(super) fn with_gate(shell: &Shell, subject: Option<&Subject>, gate: Gate) -> Option<Start> {
+    let Gate::Open(end) = gate else {
         return None;
     };
     let departure = match subject.and_then(|subject| seen(shell, subject)) {

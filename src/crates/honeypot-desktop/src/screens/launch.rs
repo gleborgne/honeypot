@@ -155,6 +155,7 @@ impl LaunchDialog {
             shell.machine_of(&self.task),
             &self.projects,
             Some(&self.options.orchestration),
+            self.engine.as_ref().and_then(|e| e.harness),
             self.options.mode,
             repos_kept(&self.repos, &self.without),
         )
@@ -322,10 +323,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let known = shell.store.board_task(&dialog.task);
     let notes = known.map_or_else(Vec::new, |task| launch_checks::start_notes(shell, task));
     let subject = dialog.subject(shell);
-    let checks = launch_checks::view(shell, subject.as_ref(), cx);
-    let ready = dialog.ready()
-        && !known.is_some_and(|task| task.blocked)
-        && launch_checks::may_start(shell, subject.as_ref()).is_some();
+    let (checks, open) = launch_checks::view(shell, subject.as_ref(), cx);
+    let ready = dialog.ready() && !known.is_some_and(|task| task.blocked) && open;
     let chosen = Some(dialog.options.orchestration.as_str()).filter(|id| !id.is_empty());
     let picker = div().flex().child(pickers::launcher_picker(
         shell,

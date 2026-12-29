@@ -94,6 +94,11 @@ scripts\drive-hidden.ps1 -Exe src\crates\honeypot-desktop\target\debug\honeypot-
 
 ## Architecture rules
 
+- Task status is for display and organization. Never gate user actions on a task being open,
+  finished or closed, in the UI or in the service. Reopen a closed task automatically when
+  work starts or is scheduled successfully. Keep edits possible without moving the task.
+  Check actual prerequisites such as dependencies, available files and live processes.
+
 - `honeypot-core` depends on no other HoneyPot crate, no UI, no tokio.
 - The UI (GPUI) is a thin layer over the core crates. No business logic in the UI.
 - GPUI: use the crates.io `gpui-kit` / `gpui-pre` snapshots with **exact** versions (`=x.y.z`),

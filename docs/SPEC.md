@@ -620,7 +620,7 @@ Compare known changed paths in active worktrees of the same repository across ta
 - The user can run a template now, change it, pause it or delete it. Deleting it keeps the tasks it created. After 3 launches refused in a row it pauses itself and says why.
 
 ### Several runs at the same time **[V1]**
-The user can launch an agent or a recipe in a task at any time, also while others work there, and plan a launch too. Only a closed task or a dependency that is not done refuses it.
+The user can launch an agent or a recipe in a task at any time, also while others work there, and plan a launch too. An unfinished dependency still prevents a launch. A successful launch or schedule reopens a closed task automatically.
 
 - Each run has its own agents, journal and requests, and its own worktree in worktree mode. In current branch mode the runs share the directory.
 - The task shows the run that needs the user most: one that waits for them, else one that works, else one that is paused or queued, else the latest. So it is only done when no run works any more.
@@ -752,7 +752,7 @@ Both start from a message the user picks in the conversation of an agent, or in 
 - **"Approve and close"**, next to "Review" on a task whose last review waits: approves without opening the review, waits for the end of the run, then closes. **One dialog at most**: it reads the review first, then shows together what was changed by hand and what can become of the open points. When something moves meanwhile, the same dialog shows it, and nothing is approved. When steps are left after the review (push, PR…), the button is **"Approve"**: the run goes on and the task stays open.
   Both stay available when no agent reviewed the work, with the words "No review verdict."; they give way to "See blocker" when the reviewer agent asks for changes.
   The Board, the task list, the Thread and the command palette share this one rule. An approval of the reviewer agent no longer counts when the code changed since; a request for changes stays until a new verdict. Any new place that approves must use it too.
-- A closed task **leaves the kanban** and moves to a folded **"Closed"** group, last on the Board and in the task list. There it is reopened, or deleted for good. Its history, artifacts and journals are kept.
+- A closed task **leaves the kanban** and moves to a folded **"Closed"** group, last on the Board and in the task list. The user can still work on it there, including adding an agent. Edits to points, documents and available files leave it in place. Its history, artifacts and journals are kept.
 - **"Snooze"** puts aside a task that waits for the user or is finished (`TaskSnoozed`, `TaskUnsnoozed` in the journal). It moves to the **"Snoozed"** group. It comes back with "Cancel the snooze", when the user acts on it, when its run ends, or when an agent asks something new. A review asked again after a restart is not new.
 - Its changes can no longer be compared, since the checkpoints are gone: the service answers `diff_gone` and the Diff tab says so.
 - Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed. When the worktree had disappeared, the snapshot of the last review is kept too if nothing else holds its work.

@@ -118,8 +118,36 @@ impl MockClient {
         let session = self
             .sessions(execution)?
             .into_iter()
-            .find(|s| s.agent == agent)
-            .ok_or_else(|| ClientError::NotFound(agent.to_owned()))?;
+            .find(|s| s.agent == agent);
+        let Some(session) = session else {
+            // Some demo tasks have only a logbook. Its quotations are their transcript.
+            let state = self.lock();
+            let entries: Vec<_> = state
+                .logbooks
+                .get(&task_of_exec(execution))
+                .into_iter()
+                .flat_map(|book| &book.entries)
+                .filter_map(|entry| entry.last_words.as_ref())
+                .filter(|said| said.execution == *execution && said.agent == agent)
+                .enumerate()
+                .map(|(index, said)| TranscriptEntry {
+                    seq: index as u64 + 1,
+                    ts: said.at,
+                    item: TranscriptItem::AgentMessage {
+                        text: said.text.clone(),
+                    },
+                })
+                .collect();
+            if entries.is_empty() {
+                return Err(ClientError::NotFound(agent.to_owned()));
+            }
+            return Ok(AgentTranscript {
+                agent: agent.to_owned(),
+                live: None,
+                conversation: Default::default(),
+                entries,
+            });
+        };
         let entries = self
             .lock()
             .agent_chats

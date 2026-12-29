@@ -53,7 +53,7 @@ pub struct Destinations<'a> {
     pub finished: usize,
 }
 
-/// The open tasks a new point can go to, the last one used first, then the pinned one. The
+/// The tasks a new point can go to, the last one used first, then the pinned one. The
 /// finished ones come after them, and only when they are asked for.
 pub fn destinations<'a>(
     tasks: &'a [BoardTask],
@@ -66,7 +66,6 @@ pub fn destinations<'a>(
     let q = query.to_lowercase();
     let mut matches: Vec<_> = tasks
         .iter()
-        .filter(|t| t.closed_at.is_none())
         .filter(|t| {
             if q.trim().is_empty() {
                 return true;
@@ -86,13 +85,14 @@ pub fn destinations<'a>(
             q.split_whitespace().all(|word| names.contains(word))
         })
         .collect();
-    let finished = matches.iter().filter(|t| is_finished(t)).count();
+    let over = |t: &BoardTask| t.closed_at.is_some() || is_finished(t);
+    let finished = matches.iter().filter(|t| over(t)).count();
     if !with_finished {
-        matches.retain(|t| !is_finished(t));
+        matches.retain(|t| !over(t));
     }
     matches.sort_by_key(|t| {
         (
-            is_finished(t),
+            over(t),
             Some(&t.id) != last,
             Some(t.id.as_str()) != pin,
             std::cmp::Reverse(t.updated_at),

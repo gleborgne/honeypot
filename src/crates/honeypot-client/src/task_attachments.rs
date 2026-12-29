@@ -57,8 +57,7 @@ pub trait TaskAttachmentClient {
         Err(ClientError::NotFound("attachments".into()))
     }
     /// Stores an image under `name`. The service refuses a name already taken
-    /// (`attachment_exists`), an image over 20 MiB, another type than PNG / JPEG / GIF / WebP,
-    /// and a closed task (`task_closed`).
+    /// (`attachment_exists`), an image over 20 MiB, or a type other than PNG / JPEG / GIF / WebP.
     fn upload_task_attachment(
         &self,
         project: &ProjectId,

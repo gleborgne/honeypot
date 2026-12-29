@@ -43,7 +43,12 @@ pub fn actions_of_row(row: &Row) -> Vec<RowAction> {
 /// which says what would stop.
 pub fn row_actions(task: &BoardTask) -> Vec<RowAction> {
     if task.closed_at.is_some() {
-        return vec![RowAction::Reopen, RowAction::Delete];
+        let start = if task.latest_execution.is_some() {
+            RowAction::Relaunch
+        } else {
+            RowAction::Launch
+        };
+        return vec![start, RowAction::Reopen, RowAction::Delete];
     }
     let Some(status) = task.status.filter(|_| task.latest_execution.is_some()) else {
         return vec![RowAction::Launch, RowAction::Delete];
@@ -68,16 +73,13 @@ pub fn row_actions(task: &BoardTask) -> Vec<RowAction> {
 /// Why no agent can be launched in a task now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LaunchBlocker {
-    Closed,
     /// A task it depends on is not done.
     Dependency,
 }
 
 /// `None`: an agent can be launched, also beside those already at work. The service checks the same rules, in the same order.
 pub fn launch_blocker(task: &BoardTask) -> Option<LaunchBlocker> {
-    if task.closed_at.is_some() {
-        Some(LaunchBlocker::Closed)
-    } else if task.blocked {
+    if task.blocked {
         Some(LaunchBlocker::Dependency)
     } else {
         None
@@ -113,7 +115,9 @@ mod tests {
         task.blocked = true;
         assert_eq!(launch_blocker(&task), Some(LaunchBlocker::Dependency));
         task.closed_at = Some(task.updated_at);
-        assert_eq!(launch_blocker(&task), Some(LaunchBlocker::Closed));
+        assert_eq!(launch_blocker(&task), Some(LaunchBlocker::Dependency));
+        task.blocked = false;
+        assert_eq!(launch_blocker(&task), None);
     }
 
     fn started(status: ExecutionStatus) -> BoardTask {
@@ -176,10 +180,15 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_task_is_reopened_or_deleted() {
+    fn a_closed_task_can_launch_directly() {
         let mut task = started(ExecutionStatus::Succeeded);
         task.closed_at = Some(task.updated_at);
-        assert_eq!(row_actions(&task), [RowAction::Reopen, RowAction::Delete]);
+        assert_eq!(
+            row_actions(&task),
+            [RowAction::Relaunch, RowAction::Reopen, RowAction::Delete]
+        );
+        task.latest_execution = None;
+        assert_eq!(row_actions(&task)[0], RowAction::Launch);
     }
 
     #[test]

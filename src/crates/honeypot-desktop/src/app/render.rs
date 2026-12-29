@@ -13,6 +13,18 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::layers::{self, Shade};
 use honeypot_ui::theme::{self, c};
 
+/// Keep editor invalidations out of the page behind the dialog. Observe the shell
+/// in one direction only: window.use_state would also notify the shell on changes.
+pub(super) struct CoveredPage(WeakEntity<Shell>);
+
+impl Render for CoveredPage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.0
+            .update(cx, |shell, cx| shell.page(window, cx))
+            .unwrap_or_else(|_| div().into_any_element())
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::frames::start();
@@ -58,7 +70,32 @@ impl Render for Shell {
         root = add_folder::target(root, cx);
         // The service came back while another root folder was being chosen.
         self.startup.choosing = false;
-        let body = match self.route.clone() {
+        let body =
+            if (self.new_task.is_open() || self.points.writing() || self.prepare.dialog_open())
+                && matches!(self.route, Route::Board | Route::Thread | Route::Projects)
+            {
+                self.covered_page
+                    .get_or_insert_with(|| {
+                        let shell = cx.entity();
+                        cx.new(|cx| {
+                            cx.observe(&shell, |_, _, cx| cx.notify()).detach();
+                            CoveredPage(shell.downgrade())
+                        })
+                    })
+                    .clone()
+                    .cached(StyleRefinement::default().size_full())
+                    .into_any_element()
+            } else {
+                self.covered_page = None;
+                self.page(window, cx)
+            };
+        self.overlays(root, body, window, cx)
+    }
+}
+
+impl Shell {
+    fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        match self.route.clone() {
             Route::Board => board::render(self, window, cx),
             Route::Decisions => decision_queue::render(self, window, cx),
             Route::Thread => thread::render(self, window, cx),
@@ -115,7 +152,16 @@ impl Render for Shell {
                 config::render(self, page, window, cx)
             }
             Route::Chats => chats::render(self, window, cx),
-        };
+        }
+    }
+
+    fn overlays(
+        &mut self,
+        mut root: Stateful<Div>,
+        body: AnyElement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         root = root.child(self.header(window.viewport_size().width, cx));
         root = root.children(super::banner::render(&self.store, cx));
         // The Board has it under its title.

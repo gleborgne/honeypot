@@ -361,6 +361,19 @@ fn short(text: &str) -> String {
 }
 
 impl Talk {
+    /// The logbook records the time of the original journal entry, even for a shortened quote.
+    pub fn quoted_message(&self, time: Timestamp) -> Option<Hit> {
+        self.blocks()
+            .filter_map(|work| match work {
+                Work::Said { seq, at, .. } if *at == time => Some(Hit {
+                    block: *seq,
+                    line: None,
+                }),
+                _ => None,
+            })
+            .last()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.turns.is_empty() && self.waiting.is_empty()
     }

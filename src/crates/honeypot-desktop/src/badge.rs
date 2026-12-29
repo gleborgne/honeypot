@@ -2,6 +2,8 @@
 //! (`honeypot_view::board::list::badge`), and nothing else. No mark at zero, none on the other
 //! systems, none in quiet mode.
 
+use std::time::{Duration, Instant};
+
 use gpui_kit::Window;
 
 use crate::quiet;
@@ -10,8 +12,7 @@ use crate::quiet;
 #[derive(Default)]
 pub struct Badge {
     said: Option<Say>,
-    /// How many times it was already right.
-    kept: u32,
+    shown_at: Option<Instant>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -22,7 +23,7 @@ struct Say {
 
 /// Windows forgets the mark when it makes a new button (Explorer that starts again, a window that
 /// was hidden) and tells it to the message loop, which belongs to GPUI: put it again now and then.
-const AGAIN: u32 = 15;
+const AGAIN: Duration = Duration::from_secs(30);
 
 impl Badge {
     /// `waiting`: `None`, no mark. Called at each reading of the data.
@@ -36,19 +37,23 @@ impl Badge {
                 (honeypot_view::board::list::badge_text(waiting), words)
             }),
         };
-        if self.is_right(&say) {
+        let now = Instant::now();
+        if self.is_right(&say, now) {
             return;
         }
         let mark = say.mark.as_ref();
         let mark = mark.map(|(text, words)| (text.as_str(), words.as_str()));
         // Refused: tried again at the next reading.
         self.said = put(window, mark).then_some(say);
-        self.kept = 0;
+        self.shown_at = Some(now);
     }
 
-    fn is_right(&mut self, say: &Say) -> bool {
-        self.kept += 1;
-        self.said.as_ref() == Some(say) && (say.mark.is_none() || self.kept < AGAIN)
+    fn is_right(&self, say: &Say, now: Instant) -> bool {
+        self.said.as_ref() == Some(say)
+            && (say.mark.is_none()
+                || self
+                    .shown_at
+                    .is_some_and(|at| now.duration_since(at) < AGAIN))
     }
 }
 
@@ -242,20 +247,22 @@ mod tests {
         let say = |text: &str| Say {
             mark: Some((text.to_owned(), String::new())),
         };
-        let mut badge = Badge::default();
-        assert!(!badge.is_right(&say("3")));
-        badge = Badge {
+        let now = Instant::now();
+        assert!(!Badge::default().is_right(&say("3"), now));
+        let badge = Badge {
             said: Some(say("3")),
-            kept: 0,
+            shown_at: Some(now),
         };
-        assert!(badge.is_right(&say("3")));
-        assert!(!badge.is_right(&say("4")), "the number changed");
-        let puts = (0..AGAIN).filter(|_| !badge.is_right(&say("3"))).count();
-        assert!(puts > 0, "Windows may have forgotten it");
-        let mut none = Badge {
+        assert!((0..120).all(|i| badge.is_right(&say("3"), now + Duration::from_millis(i * 250))));
+        assert!(!badge.is_right(&say("4"), now), "the number changed");
+        assert!(
+            !badge.is_right(&say("3"), now + AGAIN),
+            "Windows may have forgotten it"
+        );
+        let none = Badge {
             said: Some(Say { mark: None }),
-            kept: 0,
+            shown_at: Some(now),
         };
-        assert!((0..AGAIN * 2).all(|_| none.is_right(&Say { mark: None })));
+        assert!(none.is_right(&Say { mark: None }, now + AGAIN * 2));
     }
 }

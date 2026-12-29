@@ -59,7 +59,7 @@ pub fn is_offered_beside(task: &BoardTask, proposal: Option<&TeamProposal>) -> b
                 | ExecutionStatus::Interrupted
         )
     );
-    proposal.is_some() && idle && task.closed_at.is_none()
+    proposal.is_some() && idle
 }
 
 /// What has the dark button of the page of a task: there is only one.

@@ -33,8 +33,8 @@ pub fn render(
 ) -> Option<AnyElement> {
     let id = shell.prepare.dialog.clone()?;
     let task = shell.store.board_task(&id).cloned();
-    let Some(task) = task.filter(|task| task.closed_at.is_none()) else {
-        // Closed or deleted elsewhere meanwhile.
+    let Some(task) = task else {
+        // Deleted elsewhere meanwhile.
         shell.prepare.dialog = None;
         return None;
     };

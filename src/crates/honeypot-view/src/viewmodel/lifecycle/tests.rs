@@ -22,9 +22,6 @@ fn the_action_bar_puts_the_likely_next_action_first() {
     assert!(!can_cancel_execution(Failed));
     assert!(can_cancel_step(Running));
     assert!(!can_cancel_step(Paused));
-    assert!(can_edit_task(None));
-    assert!(can_edit_task(Some(Failed)));
-    assert!(!can_edit_task(Some(Running)));
 }
 
 #[test]

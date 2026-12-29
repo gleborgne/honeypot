@@ -85,7 +85,11 @@ pub(super) async fn start_now(core: &Arc<Core>, task: &TaskId, wanted: Wanted) -
     let runtime = core.task(task)?;
     let _gate = runtime.gate.lock().await;
     ready.check(core, task)?;
-    start(core, task, ready, reviewers).await
+    start(core, task, ready, reviewers).await?;
+    if runtime.read(|state| state.record.as_ref().is_some_and(|r| r.is_closed())) {
+        core.append_task(task, honeypot_core::TaskEvent::TaskReopened)?;
+    }
+    Ok(())
 }
 
 /// The one the human asked for when they launched `run`. Nothing to read yet: it still waits.
@@ -123,6 +127,7 @@ pub(super) async fn start_asked(
     let asked = board
         .tasks
         .get(task)
+        .filter(|r| !r.is_closed())
         .and_then(|r| r.agent_review_asked.as_ref());
     // What moved the work or started the review meanwhile brings its own look.
     if core.is_stopping() || asked != Some(&ready.target.run) || ready.check(core, task).is_err() {

@@ -139,6 +139,7 @@ pub fn reload(shell: &mut Shell) {
     }
     if let Some(runs) = shell.store.keep(client.task_agents(&task)) {
         st.runs = runs;
+        new_agent::arrived(st);
     }
     if let Some(documents) = shell.store.keep(client.documents(&task)) {
         st.documents = documents;

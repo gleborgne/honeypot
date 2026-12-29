@@ -89,6 +89,12 @@ async fn a_launch_chooses_the_model_and_the_effort_of_its_agent() {
         assert!(status.is_client_error(), "{error}");
         assert_eq!(error["error"]["code"], code);
     }
+    let mut invalid = body("agent:fake-analyst", "opus");
+    invalid["engine"]["harness"] = json!("acp");
+    let (status, error) = service.call(Method::POST, &path, Some(invalid)).await;
+    assert!(status.is_client_error(), "{error}");
+    assert_eq!(error["error"]["code"], "invalid_harness");
+
     let run = service
         .post(&path, body("agent:fake-analyst", "opus"))
         .await;
@@ -305,7 +311,8 @@ async fn todo_order_and_planned_launches() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // A plan can be made and cancelled.
+    // A plan reopens the task and can be cancelled.
+    service.post(&format!("/tasks/{a}/close"), json!({})).await;
     let schedule = |task: &str| format!("/projects/{PROJECT}/tasks/{task}/schedule");
     let (status, view) = service
         .call(
@@ -315,6 +322,7 @@ async fn todo_order_and_planned_launches() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{view}");
+    assert!(view["closed_at"].is_null());
     assert_eq!(view["scheduled"]["at"], "2099-01-01T08:00:00Z");
     assert_eq!(view["scheduled"]["mode"], "worktree");
     let (status, view) = service.call(Method::DELETE, &schedule(&a), None).await;

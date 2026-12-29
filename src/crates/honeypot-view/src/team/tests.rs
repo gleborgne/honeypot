@@ -268,7 +268,7 @@ fn a_plan_is_offered_on_the_page_of_an_idle_task() {
     assert!(offered(&held).is_some() && !is_offered_beside(&held, plan.as_ref()));
     let mut closed = client.board_task(&story()).unwrap();
     closed.closed_at = Some(view("team").now);
-    assert!(!is_offered_beside(&closed, plan.as_ref()));
+    assert!(is_offered_beside(&closed, plan.as_ref()));
 }
 
 #[test]
