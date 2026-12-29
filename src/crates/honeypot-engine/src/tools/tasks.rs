@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::execution::ctx::ExecutionCtx;
-use crate::tasks::TaskDraft;
+use crate::tasks::{MemoryCaller, TaskDraft};
 
 use super::{AgentInfo, ToolError, ToolRequest, ToolResponse};
 
@@ -49,6 +49,15 @@ pub(super) fn run(
             let task = host.note(&by, task.trim(), topic.unwrap_or(DEFAULT_TOPIC), &text)?;
             Ok(facts(json!({ "task": task })))
         }
+        ToolRequest::ProposeMemory { fact } => {
+            let by = MemoryCaller {
+                project: ctx.project.clone(),
+                author: me.label.clone().unwrap_or_else(|| me.name.clone()),
+                task: Some(ctx.task.id.clone()),
+            };
+            host.propose_memory(&by, &fact).map(facts)
+        }
+        ToolRequest::SearchMemory { query } => host.search_memory(&ctx.project, &query).map(facts),
         ToolRequest::ReadSettings => {
             let mut settings = host.settings(&by)?;
             settings["you"] = json!({

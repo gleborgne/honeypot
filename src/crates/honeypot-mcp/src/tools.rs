@@ -34,10 +34,14 @@ const CHAT_TOOLS: &[&str] = &[
     "create_task",
     "list_tasks",
     "read_task",
+    PROPOSE_MEMORY,
+    SEARCH_MEMORY,
     ADD_POINT,
 ];
 /// Only for the chats: an agent of a task does not give work to itself in the name of the user.
 const ADD_POINT: &str = "add_point";
+const PROPOSE_MEMORY: &str = "propose_memory";
+const SEARCH_MEMORY: &str = "search_memory";
 
 /// Role gating: the concierge sees only its own tools (plus the permission prompt, which
 /// the engine always denies for it); no other role sees them.
@@ -278,6 +282,17 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Leave a note in a task, for the user and its next agents. The agents already at \
              work are not told: use `send_message`.",
         ),
+        spec::<ProposeMemoryRequest>(
+            PROPOSE_MEMORY,
+            "Propose a fact to remember in the project, for every agent to come: a rule, a trap, a \
+             decision that the code does not say. The user keeps it or not. Look first at what \
+             the memory already holds. Not for the progress of a task: use `write_note`.",
+        ),
+        spec::<SearchMemoryRequest>(
+            SEARCH_MEMORY,
+            "Read the facts the user keeps about the project: those that hold every word of \
+             `query`, or all of them.",
+        ),
         spec::<ReadSettingsRequest>(
             "read_settings",
             "Read the settings of HoneyPot, those of the projects of your task (repositories, \
@@ -448,6 +463,18 @@ pub async fn dispatch(
         "list_tasks" => run(args, |r| backend.task_call(caller, TaskCall::List(r))).await,
         "read_task" => run(args, |r| backend.task_call(caller, TaskCall::Read(r))).await,
         "add_task_note" => run(args, |r| backend.task_call(caller, TaskCall::Note(r))).await,
+        PROPOSE_MEMORY => {
+            run(args, |r| {
+                backend.task_call(caller, TaskCall::ProposeMemory(r))
+            })
+            .await
+        }
+        SEARCH_MEMORY => {
+            run(args, |r| {
+                backend.task_call(caller, TaskCall::SearchMemory(r))
+            })
+            .await
+        }
         "read_settings" => run(args, |r| backend.task_call(caller, TaskCall::Settings(r))).await,
         _ => Err(DispatchError::UnknownTool),
     }

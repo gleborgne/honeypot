@@ -704,6 +704,8 @@ impl ExecutionCtx {
                 .filter(|r| place.workspace.repo(&r.name).is_err())
                 .map(|r| r.workdir.clone()),
         );
+        // What the user shares with every agent of the project.
+        read.push(self.services.layout.project_files(&self.project));
         // What the runs it started produced.
         read.extend(team.runs().iter().map(|run| self.folder.run_artifacts(run)));
         Some((write, read))

@@ -28,6 +28,16 @@ pub struct ChatCaller {
     pub project: ProjectId,
 }
 
+/// Who proposes a fact to remember.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryCaller {
+    pub project: ProjectId,
+    /// Name of the agent, as the user reads it.
+    pub author: String,
+    /// `None`: a conversation.
+    pub task: Option<TaskId>,
+}
+
 /// What a free chat does with the tasks of its project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatTaskCall {
@@ -42,6 +52,12 @@ pub enum ChatTaskCall {
     AddPoint {
         task: String,
         text: String,
+    },
+    ProposeMemory {
+        fact: String,
+    },
+    SearchMemory {
+        query: String,
     },
 }
 
@@ -72,6 +88,15 @@ pub trait TaskHost: Send + Sync {
     /// The call of a free chat. It may wait for the task to be free: never call it on a thread
     /// that runs async code.
     fn for_chat(&self, by: &ChatCaller, call: ChatTaskCall) -> Result<Value, ToolError>;
+
+    /// Proposes a fact to remember: the user keeps it or not (spec §11).
+    fn propose_memory(&self, by: &MemoryCaller, fact: &str) -> Result<Value, ToolError>;
+
+    /// The facts the user keeps that hold every word of `query`.
+    fn search_memory(&self, project: &ProjectId, query: &str) -> Result<Value, ToolError>;
+
+    /// What a new agent reads of the memory of the project. Empty: nothing.
+    fn memory_index(&self, project: &ProjectId) -> String;
 
     /// Whether the agents of the task `from` may write to those of the task `to`.
     fn reaches(&self, from: &TaskId, to: &TaskId) -> bool;

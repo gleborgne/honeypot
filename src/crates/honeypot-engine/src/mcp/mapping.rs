@@ -127,6 +127,8 @@ pub(super) fn task_request(call: TaskCall) -> ToolRequest {
             topic: r.topic,
         },
         TaskCall::Settings(_) => ToolRequest::ReadSettings,
+        TaskCall::ProposeMemory(r) => ToolRequest::ProposeMemory { fact: r.fact },
+        TaskCall::SearchMemory(r) => ToolRequest::SearchMemory { query: r.query },
     }
 }
 

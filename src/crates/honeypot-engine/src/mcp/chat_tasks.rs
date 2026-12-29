@@ -26,6 +26,8 @@ pub(super) fn chat_request(call: TaskCall) -> ToolResult<ChatTaskCall> {
                     .to_owned(),
             )),
         },
+        TaskCall::ProposeMemory(r) => Ok(ChatTaskCall::ProposeMemory { fact: r.fact }),
+        TaskCall::SearchMemory(r) => Ok(ChatTaskCall::SearchMemory { query: r.query }),
         TaskCall::Note(_) | TaskCall::Settings(_) => {
             Err(ToolError::Forbidden("not for a chat".to_owned()))
         }

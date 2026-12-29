@@ -34,6 +34,7 @@ mod points;
 mod preflight;
 mod private_drafts;
 mod private_notes;
+mod project_memory;
 mod projects;
 mod result;
 mod review;
@@ -154,6 +155,7 @@ pub fn routes() -> Router<AppState> {
         .merge(logbook::routes())
         .merge(documents::reading_routes())
         .merge(private_notes::routes())
+        .merge(project_memory::routes())
         .merge(private_drafts::routes())
         .merge(points::routes())
         .merge(team::routes())

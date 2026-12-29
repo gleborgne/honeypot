@@ -208,6 +208,28 @@ async fn hand_over(
     })
 }
 
+/// The repositories, and the files the user shares with every agent of the project.
+fn folders(services: &Services, spec: &ChatSpec) -> Vec<std::path::PathBuf> {
+    let mut out = spec.repos.clone();
+    let shared = services.layout.project_files(&spec.project);
+    if shared.is_dir() {
+        out.push(shared);
+    }
+    out
+}
+
+/// The instructions of the agent, then the memory of the project.
+fn instructions(services: &Services, spec: &ChatSpec) -> Option<String> {
+    let memory = services
+        .task_host()
+        .map(|host| host.memory_index(&spec.project))
+        .filter(|memory| !memory.is_empty());
+    match (spec.agent.instructions.clone(), memory) {
+        (Some(own), Some(memory)) => Some(format!("{own}\n\n{memory}")),
+        (own, memory) => own.or(memory),
+    }
+}
+
 async fn open_session(
     services: &Services,
     ctx: &ChatCtx,
@@ -267,11 +289,11 @@ async fn open_session(
     let applied = wanted(&lock(&ctx.state).settings, &ctx.defaults);
     let session_spec = SessionSpec {
         workdir: spec.home.clone(),
-        additional_dirs: spec.repos.clone(),
+        additional_dirs: folders(services, spec),
         command: agent.command.clone(),
         model: applied.model.clone(),
         effort: applied.effort.clone(),
-        system_prompt: agent.instructions.clone(),
+        system_prompt: instructions(services, spec),
         mcp_config,
         other_account: account.switched && resume.is_some(),
         resume,

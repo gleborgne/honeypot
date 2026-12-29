@@ -85,6 +85,11 @@ impl DataLayout {
         self.project_dir(project).join("notes")
     }
 
+    /// Files the user shares with every agent of a project.
+    pub fn project_files(&self, project: &ProjectId) -> PathBuf {
+        self.project_dir(project).join("files")
+    }
+
     pub fn project_events(&self, project: &ProjectId) -> PathBuf {
         self.project_dir(project).join(EVENTS_FILE)
     }

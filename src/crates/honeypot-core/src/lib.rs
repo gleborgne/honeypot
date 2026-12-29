@@ -34,6 +34,7 @@ pub mod plan;
 pub mod point_place;
 pub mod private_draft;
 pub mod private_note;
+pub mod project_memory;
 pub mod projection;
 pub mod review_guide;
 pub mod roles;

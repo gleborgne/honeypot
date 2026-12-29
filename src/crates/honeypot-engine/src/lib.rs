@@ -61,7 +61,7 @@ pub use mcp::McpBackend;
 pub use registry::HarnessRegistry;
 pub use runs::{RunHost, RunRequest, RunStarted};
 pub use sign_in::SignedOut;
-pub use tasks::{ChatCaller, ChatTaskCall, TaskDraft, TaskHost};
+pub use tasks::{ChatCaller, ChatTaskCall, MemoryCaller, TaskDraft, TaskHost};
 pub use tools::{Caller, EngineTools, ToolError, ToolRequest, ToolResponse};
 pub use turns::is_model_name;
 pub use workspace::WorkspaceMode;

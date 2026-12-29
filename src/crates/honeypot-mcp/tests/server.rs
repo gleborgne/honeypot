@@ -372,8 +372,8 @@ async fn initialize_and_role_filtering() {
 
     let agent_tools = tool_names(&h.rpc(agent.expose(), "tools/list", json!({})).await);
     let sup_tools = tool_names(&h.rpc(sup.expose(), "tools/list", json!({})).await);
-    assert_eq!(sup_tools.len(), 32);
-    assert_eq!(agent_tools.len(), 30);
+    assert_eq!(sup_tools.len(), 34);
+    assert_eq!(agent_tools.len(), 32);
     // Every agent may create agents.
     for t in [
         "spawn_agent",
@@ -421,7 +421,7 @@ async fn a_tool_left_out_of_the_list_still_answers() {
     caller.hidden = vec!["read_notes".to_owned()];
     let t = h.registry.register(caller);
     let tools = tool_names(&h.rpc(t.expose(), "tools/list", json!({})).await);
-    assert_eq!(tools.len(), 29);
+    assert_eq!(tools.len(), 31);
     assert!(!tools.contains(&"read_notes".to_owned()));
     let r = h.call(t.expose(), "read_notes", json!({})).await;
     assert_eq!(r["result"]["isError"], false);
@@ -434,6 +434,8 @@ async fn a_tool_left_out_of_the_list_still_answers() {
         "list_tasks",
         "read_task",
         "add_point",
+        "propose_memory",
+        "search_memory",
     ];
     assert_eq!(tools, of_a_chat);
 }

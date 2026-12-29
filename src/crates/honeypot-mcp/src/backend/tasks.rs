@@ -1,4 +1,4 @@
-//! The tasks themselves, and the settings.
+//! The tasks themselves, the memory of the project and the settings.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -54,6 +54,20 @@ pub struct AddPointRequest {
     pub text: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ProposeMemoryRequest {
+    /// The fact: one idea in one or two sentences, in the language of the user, that will still be
+    /// true in a month. No secret.
+    pub fact: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct SearchMemoryRequest {
+    /// Words the fact must hold. Absent: every fact.
+    #[serde(default)]
+    pub query: String,
+}
+
 /// A call on the tasks: they all answer with a JSON object.
 #[derive(Debug, Clone)]
 pub enum TaskCall {
@@ -62,4 +76,6 @@ pub enum TaskCall {
     Read(ReadTaskRequest),
     Note(AddTaskNoteRequest),
     Settings(ReadSettingsRequest),
+    ProposeMemory(ProposeMemoryRequest),
+    SearchMemory(SearchMemoryRequest),
 }

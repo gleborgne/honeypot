@@ -84,6 +84,10 @@ pub enum Frame {
     PlacesChanged {
         task: TaskId,
     },
+    /// What the sheet of a project shows changed without an event: read it again.
+    ProjectSheetChanged {
+        project: ProjectId,
+    },
     /// What the human has seen changed: read `GET /visit` again.
     VisitChanged {
         mark: Timestamp,

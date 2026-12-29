@@ -133,7 +133,7 @@ fn invalid_name(why: &str) -> ApiError {
 
 /// A name from the client: its base name, with anything outside `[A-Za-z0-9._-]` turned
 /// into `-`.
-fn clean_name(raw: &str) -> ApiResult<String> {
+pub(super) fn clean_name(raw: &str) -> ApiResult<String> {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
     let name: String = base
         .chars()

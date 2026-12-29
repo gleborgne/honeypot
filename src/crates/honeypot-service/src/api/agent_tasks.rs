@@ -9,13 +9,15 @@ use std::sync::{Arc, Weak};
 use honeypot_core::projection::{TaskBoard, TaskRecord};
 use honeypot_core::{ProjectId, TaskId};
 use honeypot_engine::tools::{ToolError, ToolErrorCode};
-use honeypot_engine::{ChatCaller, ChatTaskCall, DocumentCaller, TaskDraft, TaskHost, notes};
+use honeypot_engine::{
+    ChatCaller, ChatTaskCall, DocumentCaller, MemoryCaller, TaskDraft, TaskHost, notes,
+};
 use honeypot_store::MachineSettings;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
-use super::chat_tasks;
 use super::runs::api_to_tool;
+use super::{chat_tasks, project_memory};
 use crate::core::{Core, NewTask, lock};
 
 /// Most tasks one list gives, the last changed first.
@@ -355,7 +357,32 @@ impl TaskHost for Host {
             }
             ChatTaskCall::Read { task } => chat_tasks::read(&core, by, &task),
             ChatTaskCall::AddPoint { task, text } => chat_tasks::add_point(&core, by, &task, text),
+            ChatTaskCall::ProposeMemory { fact } => {
+                let by = MemoryCaller {
+                    project: by.project.clone(),
+                    author: "chat".to_owned(),
+                    task: None,
+                };
+                project_memory::propose(&core, &by, &fact)
+            }
+            ChatTaskCall::SearchMemory { query } => {
+                project_memory::search(&core, &by.project, &query)
+            }
         }
+    }
+
+    fn propose_memory(&self, by: &MemoryCaller, fact: &str) -> Result<Value, ToolError> {
+        project_memory::propose(&*self.core()?, by, fact)
+    }
+
+    fn search_memory(&self, project: &ProjectId, query: &str) -> Result<Value, ToolError> {
+        project_memory::search(&*self.core()?, project, query)
+    }
+
+    fn memory_index(&self, project: &ProjectId) -> String {
+        self.core
+            .upgrade()
+            .map_or(String::new(), |core| project_memory::index(&core, project))
     }
 
     fn reaches(&self, from: &TaskId, to: &TaskId) -> bool {

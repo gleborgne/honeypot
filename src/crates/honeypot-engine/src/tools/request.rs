@@ -259,6 +259,14 @@ pub enum ToolRequest {
         topic: Option<String>,
     },
     ReadSettings,
+    /// Proposes a fact to remember in the project: the human decides.
+    ProposeMemory {
+        fact: String,
+    },
+    SearchMemory {
+        #[serde(default)]
+        query: String,
+    },
     /// Starts a whole recipe inside the task, in its own worktree (see [`crate::runs`]).
     /// Returns at once. Supervisors only.
     StartRun {
@@ -326,6 +334,8 @@ pub const TOOL_NAMES: &[&str] = &[
     "read_task",
     "add_task_note",
     "read_settings",
+    "propose_memory",
+    "search_memory",
     "start_run",
 ];
 

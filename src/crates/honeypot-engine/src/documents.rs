@@ -281,6 +281,9 @@ the way that is the most efficient: points that overlap are done together.
 - `write_note` for facts useful to the other agents. For the few things the person would want to \
 know before the end, add the audience `human` with a kind: `milestone`, `warning` or `finding`. \
 It is never required.
+- `propose_memory` when you learn something that every future agent of the project must know and \
+that the code does not say: a rule of the user, a trap that cost you time. The user keeps it or \
+not. Rarely: one or two facts in a whole task, often none.
 ";
 
 /// For an agent whose harness may not give a to-do list.
@@ -348,6 +351,9 @@ impl ExecutionCtx {
                 out.push('\n');
             }
             out.push('\n');
+        }
+        if let Some(host) = self.services.task_host() {
+            out.push_str(&host.memory_index(&self.project));
         }
         let topics = crate::notes::topics(&self.folder.notes());
         if !topics.is_empty() {
