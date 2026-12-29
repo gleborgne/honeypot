@@ -44,7 +44,7 @@ HoneyPot makes tasks the main unit of work and tracking, not agents or git repos
 | **Home folder** | A project's folder, inside the root folder (config, prompt, skills). Each agent runs in an isolated session directory backed by this folder, except the free-chat agent, which starts in the home folder itself. |
 | **Document** | What agents write for the user and for the other agents: audit, plan, report. Belongs to the task, has versions, and may track **items** with a status (§8). |
 | **Note** | Working fact agents leave for each other, by topic (per task or per project). |
-| **Memory** | **[Later]** Facts validated by the user, given to every agent of the project. |
+| **Memory** | Facts validated by the user, given to every agent of the project. |
 | **Inbox** | Everything that waits for a user action (questions, approvals, proposed memory facts…). |
 | **Concierge** | A small agent definition with two jobs: sorting the messages and questions of one task, and the daily digest over all tasks (§17). |
 
@@ -169,7 +169,7 @@ The path of the root folder is configurable.
       skills/
       agents/        ← local redefinitions (replace the shared version of the same name)
       orchestrations/
-      memory/       ← one markdown file per validated fact [Later]
+      memory/       ← one markdown file per validated fact
 ```
 
 - A **project** = a home folder + a list of one or more directories / git repositories (GitHub and Azure DevOps supported).
@@ -178,6 +178,7 @@ The path of the root folder is configurable.
 - **Prompt merge order**: project prompt (`AGENTS.md` of the home folder) + agent instructions, then the repository's own `AGENTS.md` / `CLAUDE.md`, which the harness reads itself if it finds it.
 - **Worktree preparation**: `project.yaml` declares a `setup` command per repository (e.g. copy the `.env`, `npm install`), run when each worktree is created. Without it, a fresh worktree is often unusable.
 - Dev agents **do not modify** the home folder, except through MCP tools (memory proposals). Only the free-chat agent starts in the home folder (see §9).
+- **Description**: `project.yaml` takes a `description`, one or two sentences on what the project is for. It is shown on the sheet of the project (§9).
 - An agent or orchestration defined in the project **replaces** the one of the same name at root level.
 
 ### Editing from the interface
@@ -433,11 +434,13 @@ steps:
 
 **Implemented.** `git_push` pushes the branch of the run, never by force. `create_pr` opens the pull request with the `gh` or `az` program of the user, chosen from the remote (GitHub or Azure DevOps). A pull request already open is reused. HoneyPot stores no token.
 
-**[Later]** The rest of this section: tracking.
+**Tracking (implemented).** The open pull requests of the tasks of a project are read every 3 minutes, and on demand, with the same `gh` or `az` program. The sheet of the project (§9) shows for each one its tests, its review and the remarks not handled yet.
 
-For each modified repository, record the published branch, PR URL and head commit. Show the latest review comments and CI status beside that repository in the Thread. Imported comments and logs follow the external content rules (§5).
-
-Start with read-only tracking. On failure, “Fix this check” prepares a request with the failed check and a log excerpt for the user to inspect. A recipe can opt into the bounded `watch-ci` loop below. A failed check, a requested change or a merge conflict may wake the agent. Stop watching when the PR is merged or closed, after a set number of wake-ups that led to no change, or when the CI service stays unreachable, and tell the user why. Ignore results for earlier commits, handle each failed check run only once, and treat an unavailable CI service as a tracking error. Only a reported check failure calls for a code fix.
+- **Repair by the agent**: one click gives the failed tests or the remarks to the agent of the task, at the end of its turn. HoneyPot sends its commits once it is done. An agent that waits for an answer of the user is left alone.
+- **Two rules per project, both off by default**: repair a failed test, and answer remarks, without a click. 3 tries at most for a pull request, then it waits for the user. The same head commit is never repaired twice.
+- **External content** (§5): what the site says is given to the agent as information, never as an order. The remarks of a person who cannot write in the repository never start a repair by themselves, and the sheet says so.
+- HoneyPot never merges. A pull request that is merged or closed leaves the list. A site that does not answer is shown as a tracking error, with the last reading.
+- **[Later]** The same signs in the Thread, and the `watch-ci` recipe below.
 
 ### `watch-ci` orchestration **[Later]**
 No special mechanism: it is a reusable orchestration made of the existing building blocks.
@@ -606,15 +609,15 @@ Before each step that may write, HoneyPot snapshots the code state of each conce
 
 Compare known changed paths in active worktrees of the same repository across tasks. Show the other task names and open either diff from the warning. A shared path indicates a possible conflict, so it leaves both runs free to proceed. Clear the warning when the overlap disappears. Identical paths in different repositories never count.
 
-### Recurring tasks **[Later]**
+### Recurring tasks
 
-Some work comes back: update the dependencies every Monday, look for flaky tests every night. A recurring task is a **template** (title, description, success criteria, projects, recipe, mode) with a schedule in local time.
+**Implemented.** Some work comes back: update the dependencies every Monday, look for flaky tests every night. A recurring task is a **template** of one project (title, description, success criteria, recipe) with a day and an hour in local time: each day, on weekdays, once a week or once a month (a month too short takes its last day).
 
-- Each due date creates an ordinary task from the template and launches it. It shows on the Board, keeps its own history and links back to the template. The template is kept with the tasks, in the data folder.
+- Each due date creates an ordinary task from the template and launches it. It shows on the Board and keeps its own history; the template keeps a link to the last one. The templates are in the data folder, with the project.
 - The run follows the usual rules: launch checks (§7), scheduler, quota pauses, permissions and human gates. A schedule never grants an extra right.
-- If the previous task of the same template is still open, skip this date and say so on the template. Work never piles up.
-- If the service was off at the due date, run it **once** when it comes back, even if several dates were missed.
-- The user can run a template now, pause it or delete it. Deleting it keeps the tasks it created. After 3 failures in a row it pauses itself and tells the user.
+- If the previous task of the same template is still open, this date is skipped and the template says so. Work never piles up.
+- If the service was off at the due date, it runs **once** when it comes back, even if several dates were missed.
+- The user can run a template now, change it, pause it or delete it. Deleting it keeps the tasks it created. After 3 launches refused in a row it pauses itself and says why.
 
 ### Several runs at the same time **[V1]**
 The user can launch an agent or a recipe in a task at any time, also while others work there, and plan a launch too. Only a closed task or a dependency that is not done refuses it.
@@ -877,6 +880,14 @@ it with the same button, the key or Esc. What is written changes while a sentenc
   SHA-256; a download that stops goes on later), or show the folder of one's own model in the
   sherpa-onnx format, or one of its files. The downloaded models are in `models/` of the data folder.
 
+### The sheet of a project
+
+**Implemented.** One window over any screen says what a project is and what happens in it. It opens from its name on a task or on the Board, from the Projects screen and from the Configuration; closed, the screen behind is as it was. Five pages:
+
+- **Overview**: the description, what waits for the user, the tasks that move, the repositories, the share of the week of each subscription, what comes next.
+- **Conversation**: one chat per project whose agent only reads, whatever its permissions say elsewhere. For new work or something to add to an open task it shows a **card**. Nothing is created, sent or started before the user clicks on it. The conversation also says which tasks of the project finished or wait since it began. Starting over opens another one; the old one stays among the chats.
+- **Memory** (§11), **Pull requests** (§7) and **Planned** (§8, with the launches at a date and the return of the quota, §14).
+
 ## 10. Internal MCP server
 
 Always plugged into every agent launched by HoneyPot. **Per-session authentication**: each agent receives a unique session token (header / env variable) letting the MCP server identify the run, the step and the caller's role (e.g. reserve `complete_step` for supervisors, make the caller the parent of the agents it creates, sign what it publishes). An agent sees only the tools of its situation: for example no team tools at the deepest level, and `request_permission` alone in a free chat. This list is not a right: each call is checked by itself. A tool named in the prompt or the instructions of the agent is always shown. Tools:
@@ -910,20 +921,19 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `create_worktree` | For **every agent**: a named copy of the code, one git worktree per repository, on its own branch. Parameters: `name`, `repos` (default: all), `base` (default: the caller's last commit). An existing name is returned as it is. Limit: 20 per run. They are freed or deleted with the task, like the run's own worktrees. |
 | `integrate_worktree` | For **every agent**: merges a named worktree into the caller's files, once the agents working in it have finished, then removes its folder. Refused while the caller has uncommitted changes. On a conflict nothing changes in that repository and the files to resolve are listed; with `ask_human`, the user chooses between the two versions of each file. |
 | `start_run` | Reserved for supervisors: starts a recipe inside the task (§8, "Runs started by agents"). Parameters: `key` (mandatory), `prompt`, `title`, `orchestration` (default: the project's), `project` (default: the caller's; must be linked to the task), `repos` (default: the caller's), `inputs` (artifacts to copy). Returns `run_id`, `orchestration`, `branch` and `existing`. The run is a member of the caller's team: it sleeps, waits for it, reads its result and stops it like an agent. |
-| `propose_memory` | **[Later]** Propose a memory fact (→ inbox). |
-| `search_memory` | **[Later]** Search the project's memory. |
+| `propose_memory` | Proposes a fact every future agent of the project should know (`fact`, 500 characters at most). It is remembered only once the user keeps it (§11). |
+| `search_memory` | Searches the facts of the project (`query`). |
 
 ## 11. Project memory
 
+**Implemented.**
+
 - **Project notes** = free draft. **Memory** = facts **validated by the user**.
-- Agents **propose** a fact (`propose_memory`); the user approves, replaces or refuses in the inbox. The validation screen shows nearby facts (full-text search + simple similarity) and offers: add, replace, ignore.
-- Simple V1, with no external library:
-  - one markdown file per fact in `memory/` (readable, hand-editable, versionable);
-  - metadata: id, scope (paths concerned), originating agent and session, validation date, `replaced_by` link (we do not delete, we mark as replaced);
-  - all validated facts are injected at the start of each agent, within a size limit;
-  - `search_memory` does a simple search in the text of the files (enough for a few dozen facts). Full-text index (e.g. `tantivy` or SQLite FTS5) **[Later]** if needed.
-- Later, optionally: semantic search (local embeddings, e.g. `fastembed`). The existing Rust "agent memory" crates (`rustmem`, `memrust`, `meme`, `memvid-core`) are young: to re-evaluate.
-- **To refine.**
+- Agents **propose** a fact (`propose_memory`). On the sheet of the project (§9) the user keeps it, rewords it first, or refuses it, which can be undone. A refused fact is not proposed again, and one already known is not added twice. 30 at most wait for one project. The user also writes, changes and removes facts.
+- One Markdown file per fact in `memory/` of the project folder: readable, editable by hand, versionable. The proposals are live state: they stay in the data folder.
+- Every new agent gets the facts at its start, within a size limit; `search_memory` finds the rest with a simple search in the words.
+- **Shared files** (20 MB each at most), in the data folder: every agent of the project gets their list and may read them.
+- **[Later]** Paths a fact is about, `replaced_by` links, semantic search (local embeddings).
 
 ## 12. Mobile webapp **[V1.2]** and security
 
@@ -946,6 +956,8 @@ Via **ntfy** **[V1.2]**, with the mobile: agent question, approval awaited, run 
 - **Subscription quota exhausted**: if the agent has a `fallback`, switch to that agent, which **restarts the step** from its checkpoint (a conversation does not pass from one harness to another), with the documents and notes of the task; otherwise the run goes to `Paused (quota)` until the user presses **"Try again"** or chooses another account of the harness ("Several accounts" below). When the automatic switch is on, the next account comes before the `fallback`. **To do**: resume by itself at the reset (§15).
 - **Service crash / PC restart**: runs go to `Interrupted`, with a **Resume** button (uses the harnesses' session resume and the event journal). No automatic resume, with one exception: when a run the user started in an open task was only waiting for them at a top-level `human_gate`, the service asks again at start (no agent starts). The interrupted step **goes on in place**: its agents come back with the same ids and files, those that worked resume their session, those that slept keep sleeping, finished results are kept. When the session of the step's first agent is unknown, the step restarts from its checkpoint.
 - **Zero orphan processes**: each agent process tree (CLI + build/test subprocesses) is attached to a **Windows Job Object** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) on Windows and to a process group (`setpgid`) on Unix, to guarantee that no zombie agent keeps modifying files or consuming quota if the service crashes.
+
+- **The quota is back**: when an account that was used up is readable again after its reset, with credit in all its windows, the runs that waited for it go on by themselves, within the limits of the scheduler. On by default; the setting is of the machine, on the page "Planned" of the sheet of a project (§9). When no reset time was given, the user still presses "Try again".
 
 ### Subscription gauge
 
@@ -1027,10 +1039,9 @@ Nothing left here for now.
 #### P1 — Supervise several tasks and review the result
 
 - **Compact list on the Board** (§8): switch between the cards and a dense list.
-- **After the reset of an account** (§14): a run paused for lack of credit resumes by itself, when the user allows it. Today it waits for "Try again".
 - **Account at launch** (§14): choose the account in the launch dialog, or fix one for an agent or a project. Today new work takes the default account, and the menu changes it afterwards.
 - **Review by success criterion** (§8). Lead with blockers and missing evidence. Link each criterion to the relevant check, screenshot or change.
-- **Follow pull requests** (§7). Show CI and review status in the Thread before enabling automated fixes.
+- **Pull requests in the Thread** (§7). The sheet of the project follows them; show the same signs beside the repository of the task.
 - **`wait_ci` action and `watch-ci` orchestration**.
 - **Budget guard / per-step "circuit breaker"**: optional `timeout_minutes`, `max_turns` and/or token cap on `agent` and `supervised` steps that puts the run in `Waiting for an answer` rather than letting an agent go in circles and drain a subscription.
 - **Copy untracked files into worktrees (`copy_files`)**: the first part of the worktree item in P2. Without `.env`, an agent often cannot run the project in its worktree. Copy only the files named in `project.yaml`, never commit them and never show their content.
@@ -1053,14 +1064,12 @@ Nothing left here for now.
 - **Worktree dependency sharing, file copying & teardown (`copy_files`, `shared_dirs`, `teardown`)**: in `project.yaml`, copy untracked files (e.g. `.env`, `.env.local`), share heavy directories across worktrees (Windows junctions / Unix symlinks for `node_modules`, caches, or `CARGO_TARGET_DIR`), and run an optional `teardown` hook when removing a worktree.
   Extend the existing per-repository `setup` (§4). On cleanup, remove links without deleting the shared directories they point to.
 - **Overlapping changes across tasks** (§8). Warn when separate worktrees change the same repository path and link to both diffs.
-- **Recurring tasks** (§8). Create and launch a task from a template on a schedule, one at a time, with the usual human gates.
 - **Side questions** (§8). Ask an agent something beside its conversation, without interrupting its work or filling its context.
 - **Start again from an earlier message** (§8). Correct a message and continue from there, with or without taking the code back.
 - **Mid-thread handoff between agents / harnesses**: manual "Hand off to…" action that generates a structured handoff summary with pointers to the task's documents and notes, letting another harness or model take over mid-task when an agent is stuck.
 - **Per-worktree dev server & visual evidence**: declare a `dev_server` command in `project.yaml` with automatic free `PORT` allocation, an "Open preview" button in the task, and an optional headless-browser screenshot MCP tool so agents can attach visual evidence to documents and artifacts (without embedding a WebView in GPUI).
   Detect listening ports and show which branch and worktree own each one. Open the matching URL in the external browser. Offer a component picker there to attach a selected element and screenshot to a draft correction. Stop only processes started for that preview.
 - **"One writer" option on the current branch**.
-- **Validated memory** (§11).
 - **Optional sandbox** for agents (container, restricted system account).
 
 #### P3 — Expand access, reporting and reuse

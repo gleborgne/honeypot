@@ -325,6 +325,25 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   chips, filter), such a project says it: "master / apis". The same name twice in one group is refused
   when a folder is dropped.
 
+## Sheet of a project
+
+- A window (1120 x 800 at most) over the screen, never a page: the work in progress stays behind it. Esc or the cross
+  brings back the same screen. Something typed and not saved asks first, in a line at the top of the page.
+- **It opens from** the name of the project on a card of the Board and in the title bar of the Thread (its icon alone
+  when narrow), the button of its line in Projects, and the button of its line and of its page in the Configuration.
+- Head: the group in small, the name, "New task" already linked to it, open the folder, edit, close.
+- Five pages in a menu at the left: Overview, Conversation, Memory, Pull requests, Planned. Under 860px the menu keeps
+  only its icons. A `honey` count says how many things wait for the user on a page.
+- **Honey only for what waits for the user**: a decision, a fact to keep, a pull request to look at. The rest is in
+  white boxes.
+- **Conversation**: the ideas of the agent are cards with their button; under the box, "Nothing starts without your
+  click". A card done says so and links to its task.
+- **Pull requests**: a remark of someone who cannot write in the repository carries a red warning. The two rules that
+  let agents repair alone are boxes at the bottom, unticked at first.
+- **Planned**: launch now, pause, change and delete are icons on the line; "Resume" is written, because its sign would
+  be the one of "launch now". Deleting asks in place of the line.
+- An error shows inside the window: the banner is behind it.
+
 ## Thread
 
 - Left to right: the task list, the agents of the open task, the main area.
@@ -757,6 +776,7 @@ reviews, the other decisions, and a service too old to give the guide keep the s
 | First-launch guide | Welcome, agents, folder, projects, tastes, first task | none |
 | Board | Every task, decisions first | none (`Kanban.dc.html` is superseded) |
 | Projects | Tree of the groups, projects and tasks | none |
+| Sheet of a project | Window over any screen: overview, conversation, memory, pull requests, planned | canvas of the task (2026-12-29) |
 | Thread | Conversation, agents, description and documents of one task | none |
 | New task | One box, launch now or keep for later | `NouvelleTache.dc.html` (older form) |
 | Prepare | A task never launched | none |

@@ -373,7 +373,7 @@ mod tests {
         let first = s.propose(new("One"), now).unwrap();
         let second = s.propose(new("Two"), now).unwrap();
         assert!(s.refuse(&first.id, true).unwrap());
-        assert_eq!(s.read().unwrap().proposals, [second.clone()]);
+        assert_eq!(s.read().unwrap().proposals, std::slice::from_ref(&second));
         assert!(s.refuse(&first.id, false).unwrap());
         assert_eq!(s.read().unwrap().proposals.len(), 2);
         let fact = s

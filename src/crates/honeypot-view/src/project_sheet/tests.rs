@@ -31,7 +31,7 @@ fn human(second: i64) -> TranscriptEntry {
     entry(
         second,
         TranscriptItem::HumanMessage {
-            id: second.to_string().into(),
+            id: second.to_string(),
             text: "Go".into(),
             attachments: Vec::new(),
             delivery: MessageDelivery::Immediate,

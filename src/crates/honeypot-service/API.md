@@ -81,6 +81,34 @@ The concierge adds: 404 `concierge_missing`; 409 `concierge_disabled`, `concierg
 | POST | `/projects` | `{"id": "<folder under projects/>"}`; 201 when added, 200 if already; 404 if not in the root folder. With `{"id"?, "config": {..project.yaml..}}`: creates the project in the root folder, then adds it |
 | DELETE | `/projects/{project}?files=true` | removes from the active list (data kept); 409 if executions are running. `files=true` also deletes `projects/<p>/` (never the repositories) |
 
+### Sheet of a project (§9)
+Everything is under `/projects/{p}`. A change made here is followed by the frame `project_sheet_changed`. A change answers 204 unless said otherwise.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/overview` | `description`, `repos` (`name, path, host, branch`), `week` (the share of the project in each harness, 7 days), `next` |
+| GET | `/memory` | `facts`, `proposals`, `files` |
+| POST | `/memory/facts` | `{text}`: a fact of the user -> 201, the fact |
+| PUT / DELETE | `/memory/facts/{fact}` | `{text}` / removes it |
+| POST | `/memory/proposals/{id}/keep` | `{text?}`: with other words when given |
+| POST | `/memory/proposals/{id}/refuse`, `/restore` | refuses it, and undoes that |
+| POST | `/memory/files?name=` | the bytes of the file, 20 MB at most -> 201, the file |
+| DELETE | `/memory/files/{file}` | |
+| GET | `/pulls` | `rules`, `pulls`, `read_at`, `error` (the last reading of the site failed) |
+| POST | `/pulls/refresh` | asks the site now -> as `GET` |
+| PUT | `/pulls/rules` | `{fix_tests, fix_remarks}`: what the agents repair without a click |
+| POST | `/pulls/repair` | `{url}`: gives what is wrong to the agent of the task |
+| GET | `/repeats` | `repeats` (the tasks that come back), `resume_on_reset` |
+| POST | `/repeats` | `{title, description, success_criteria, orchestration, time}` -> 201 `{id}` |
+| PUT / DELETE | `/repeats/{id}` | the same body / removes it, the tasks it made stay |
+| POST | `/repeats/{id}/pause`, `/resume`, `/start` | `start` makes the task now -> `{task}` |
+| GET | `/conversation` | `chat` (read with `/chats/{c}`), `started_at`, `cards`, `news` |
+| POST / DELETE | `/conversation` | starts it / starts over: the next message opens another one, the old one stays among the chats |
+| POST | `/conversation/cards/{card}/accept` | `{launch?: "<recipe or agent>"}`: does what the card says |
+| POST | `/conversation/cards/{card}/dismiss` | |
+
+`PUT /settings/resume-on-reset` `{on}`: whether paused work goes on when the quota is back, for the whole machine.
+
 ### Catalog (root folder)
 | Method | Path | Notes |
 |---|---|---|
@@ -813,7 +841,7 @@ Text frames, tagged by `type`:
   `visit_changed` (`mark`: the mark or an opened task changed, read `/visit` again; not sent for a
   presence), `private_notes_changed` (`task`: read `/tasks/{t}/private-notes` again; the text is not
   in the frame), `private_drafts_changed` (`task`: its private points or its review draft changed, read
-  them again; no text either), `task_glance_changed` (`task`: its files were counted again, read the task again).
+  them again; no text either), `project_sheet_changed` (`project`: read what its sheet shows again), `task_glance_changed` (`task`: its files were counted again, read the task again).
 
 ## Journals
 
