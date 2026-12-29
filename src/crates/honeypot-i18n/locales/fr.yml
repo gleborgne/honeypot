@@ -143,6 +143,8 @@ api:
     empty_attachment: "le fichier est vide"
     attachment_exists: "la tâche a déjà une pièce jointe de ce nom"
     shared_file_exists: "le projet a déjà un fichier de ce nom"
+    unknown_card: "cette carte n'est plus là"
+    card_answered: "tu as déjà répondu à cette carte"
     unknown_repeat: "cette tâche qui revient n'existe plus"
     invalid_repeat_time: "ce jour ou cette heure n'existe pas"
     repeat_still_open: "la tâche d'avant est encore ouverte : termine-la d'abord"

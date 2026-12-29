@@ -64,6 +64,8 @@ pub struct ChatSpec {
     pub repos: Vec<PathBuf>,
     /// The chat agent, with the harness and model fixed at the chat creation.
     pub agent: ResolvedAgent,
+    /// It reads the project and never changes it.
+    pub read_only: bool,
 }
 
 /// The chat agent when the root folder defines none: no instructions, default policy.

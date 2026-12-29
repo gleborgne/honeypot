@@ -74,8 +74,8 @@ pub fn put_on(agent: &mut ResolvedAgent, choice: &RunsOn) {
     }
 }
 
-/// The frozen configuration of a review of a run of `project`.
-pub fn review_run(project: ResolvedProject, mut agent: ResolvedAgent) -> ResolvedOrchestration {
+/// Takes from an agent all it could change something with. What it runs is still asked.
+pub fn only_reads(agent: &mut ResolvedAgent) {
     let rule = |mode| Some(PermissionRule::Mode(mode));
     agent.permissions = PermissionPolicy {
         edit_files: rule(PermissionMode::Deny),
@@ -94,6 +94,11 @@ pub fn review_run(project: ResolvedProject, mut agent: ResolvedAgent) -> Resolve
             denied.push(tool.to_owned());
         }
     }
+}
+
+/// The frozen configuration of a review of a run of `project`.
+pub fn review_run(project: ResolvedProject, mut agent: ResolvedAgent) -> ResolvedOrchestration {
+    only_reads(&mut agent);
     let step = ResolvedAgentStep {
         id: REVIEW_RUN.to_owned(),
         agent,

@@ -64,7 +64,7 @@ impl Accounts {
         }
     }
 
-    fn harnesses(&self) -> &HarnessRegistry {
+    pub(crate) fn harnesses(&self) -> &HarnessRegistry {
         &self.harnesses
     }
 

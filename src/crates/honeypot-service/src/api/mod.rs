@@ -34,7 +34,9 @@ mod points;
 mod preflight;
 mod private_drafts;
 mod private_notes;
+mod project_conversation;
 mod project_memory;
+mod project_overview;
 mod projects;
 mod pulls;
 pub(crate) use pulls::write_about_pull;
@@ -162,6 +164,8 @@ pub fn routes() -> Router<AppState> {
         .merge(project_memory::routes())
         .merge(pulls::routes())
         .merge(repeats::routes())
+        .merge(project_conversation::routes())
+        .merge(project_overview::routes())
         .merge(private_drafts::routes())
         .merge(points::routes())
         .merge(team::routes())

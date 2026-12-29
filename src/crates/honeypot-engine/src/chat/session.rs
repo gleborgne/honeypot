@@ -308,7 +308,7 @@ async fn open_session(
         skills: skill_sources(agent),
         mcp_servers: agent.mcp_servers.clone(),
         tools: agent.tools.clone(),
-        read_only: false,
+        read_only: spec.read_only,
         codex_full_access: None,
         suggests: true,
     };

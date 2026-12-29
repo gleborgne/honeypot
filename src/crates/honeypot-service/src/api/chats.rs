@@ -24,7 +24,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::sessions::{Conversation, MessageBody, Recorded, attachment_response};
-use super::{ApiJson, answered, project_id};
+use super::{ApiJson, answered, project_conversation, project_id};
 use crate::AppState;
 use crate::core::{Core, lock};
 use crate::error::{ApiError, ApiResult};
@@ -191,9 +191,12 @@ pub async fn list(
         let core = &state.core;
         let project = project_id(project);
         let pstate = core.project_state(&project)?;
+        let talk = project_conversation::chat_of(core, &project);
         let mut chats: Vec<ChatView> = pstate
             .chats
             .iter()
+            // It has its own place, in the sheet of the project.
+            .filter(|(id, _)| talk.as_ref() != Some(*id))
             .map(|(id, record)| {
                 chat_view(core, &project, id, record, &chat_digest(core, &project, id))
             })
@@ -208,7 +211,7 @@ pub async fn list(
 pub struct CreateBody {
     /// Default: the harness of the chat agent.
     #[serde(default)]
-    harness: Option<HarnessKind>,
+    pub(super) harness: Option<HarnessKind>,
     #[serde(default)]
     model: Option<String>,
     /// Agent definition; default `chat`.
@@ -223,11 +226,21 @@ pub async fn create(
     Path(project): Path<String>,
     ApiJson(body): ApiJson<CreateBody>,
 ) -> ApiResult<(StatusCode, Json<ChatView>)> {
-    let core = &state.core;
-    let project = project_id(project);
-    core.project(&project)?;
+    let (core, project) = (&state.core, project_id(project));
+    let (id, record) = open(core, &project, body)?;
+    let view = chat_view(core, &project, &id, &record, &ChatDigest::default());
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+/// Opens a chat: nothing starts before its first message.
+pub(super) fn open(
+    core: &Core,
+    project: &ProjectId,
+    body: CreateBody,
+) -> ApiResult<(ChatId, ChatRecord)> {
+    core.project(project)?;
     let name = body.agent.clone().unwrap_or_else(|| CHAT_AGENT.to_owned());
-    let agent = chat_agent(core, &project, &name)?;
+    let agent = chat_agent(core, project, &name)?;
     if agent.is_none() && body.agent.is_some() {
         return Err(ApiError::not_found(
             "unknown_agent",
@@ -250,7 +263,7 @@ pub async fn create(
     let id = ChatId::new();
     let title = body.title.filter(|t| !t.trim().is_empty());
     let envelope = core.append_project(
-        &project,
+        project,
         ProjectEvent::ChatCreated {
             chat: id.clone(),
             harness,
@@ -266,16 +279,7 @@ pub async fn create(
         agent: Some(name),
         title,
     };
-    Ok((
-        StatusCode::CREATED,
-        Json(chat_view(
-            core,
-            &project,
-            &id,
-            &record,
-            &ChatDigest::default(),
-        )),
-    ))
+    Ok((id, record))
 }
 
 pub async fn get(
@@ -324,7 +328,12 @@ pub(super) fn chat_spec(core: &Core, id: &ChatId) -> ApiResult<ChatSpec> {
     }
     agent.harness = record.harness;
     agent.model = record.model.clone();
+    let read_only = project_conversation::chat_of(core, &project).as_ref() == Some(id);
+    if read_only {
+        project_conversation::prepare(&mut agent);
+    }
     Ok(ChatSpec {
+        read_only,
         project,
         chat: id.clone(),
         home: entry.home_dir.clone(),

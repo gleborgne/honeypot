@@ -248,6 +248,9 @@ pub struct AgentOverride {
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
     pub name: String,
+    /// What the project is for, in one or two sentences.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default)]
     pub repos: Vec<RepoConfig>,
     /// Maximum number of agents active at the same time for this project.

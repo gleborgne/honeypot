@@ -42,6 +42,7 @@ mod points_commands;
 mod points_sending;
 mod points_to_task;
 mod private_drafts;
+mod project_conversation;
 mod project_memory;
 mod proposals;
 mod publish;

@@ -61,6 +61,7 @@ async fn a_chat_lists_its_commands_before_its_first_message() {
     let f = Fixture::new(&[("dev", "")], &[], None);
     f.router.script(CHAT_AGENT, SCRIPT);
     let spec = ChatSpec {
+        read_only: false,
         project: f.project(),
         chat: ChatId::new(),
         home: f.config_root.join("projects").join(PROJECT),

@@ -17,7 +17,7 @@ use jiff::Timestamp;
 use serde_json::{Value, json};
 
 use super::runs::api_to_tool;
-use super::{chat_tasks, project_memory};
+use super::{chat_tasks, project_conversation, project_memory};
 use crate::core::{Core, NewTask, lock};
 
 /// Most tasks one list gives, the last changed first.
@@ -348,6 +348,12 @@ impl TaskHost for Host {
     fn for_chat(&self, by: &ChatCaller, call: ChatTaskCall) -> Result<Value, ToolError> {
         let core = self.core()?;
         match call {
+            ChatTaskCall::Create(draft) if project_conversation::is_talk(&core, by) => {
+                project_conversation::suggest_task(&core, by, draft)
+            }
+            ChatTaskCall::AddPoint { task, text } if project_conversation::is_talk(&core, by) => {
+                project_conversation::suggest_message(&core, by, &task, text)
+            }
             ChatTaskCall::Create(draft) => {
                 let _guard = lock(&self.creating);
                 chat_tasks::create(&core, by, draft)

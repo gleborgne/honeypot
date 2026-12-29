@@ -35,6 +35,7 @@ impl Chat {
 
     fn spec(&self) -> ChatSpec {
         ChatSpec {
+            read_only: false,
             project: self.f.project(),
             chat: self.id.clone(),
             home: self.f.config_root.join("projects").join(PROJECT),

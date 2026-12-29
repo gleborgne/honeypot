@@ -13,6 +13,7 @@ use tokio::sync::broadcast;
 
 fn spec(f: &Fixture, chat: &ChatId) -> ChatSpec {
     ChatSpec {
+        read_only: false,
         project: f.project(),
         chat: chat.clone(),
         home: f.config_root.join("projects").join(PROJECT),

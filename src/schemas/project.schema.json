@@ -291,6 +291,13 @@
       },
       "type": "array"
     },
+    "description": {
+      "description": "What the project is for, in one or two sentences.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "learned_permissions": {
       "$ref": "#/$defs/PermissionPolicy",
       "description": "Rules learned as \"always in this project\" (§5). Added to the policies, never replacing them."
