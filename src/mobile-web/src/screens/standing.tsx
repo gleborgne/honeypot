@@ -14,6 +14,7 @@ import { AskReviewButton, ReviewBand } from './agent-review-entry';
 import { Circles } from './circles';
 import { AtWork } from './crew';
 import { Report, Told } from './logbook';
+import { RequestStanding } from './request-standing';
 import { answersHere, QuickAnswers, SeeRequest, useShiftGuard } from './quick-answer';
 import { Questions } from './questions';
 import { ResumeButton } from './stopped';
@@ -112,8 +113,11 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
       ) : null}
       {urgent ? null : ask}
       <Questions task={task.id} questions={later} fresh={fresh} />
-      <AtWork task={task.id} agents={task.agents} />
-      {task.standing ? <Told standing={task.standing} measure={beyond} task={task.id} /> : <Stands stands={task.stands} measure={beyond} />}
+      {task.request_standing ? <RequestStanding key={task.id} task={task.id} view={task.request_standing} /> : <AtWork task={task.id} agents={task.agents} />}
+      {task.standing ? (
+        <Told standing={task.standing} measure={beyond} task={task.id}
+          factsOnly={task.standing.title === task.request_standing?.title} />
+      ) : <Stands stands={task.request_standing ? { ...task.stands, sentence: null } : task.stands} measure={beyond} />}
       {task.result ? <Report report={task.result} task={task.id} changes={href('tasks', task.id, 'diff')} /> : null}
       <Questions task={task.id} questions={task.questions.filter((question) => question.answered)} fresh={fresh} />
     </div>

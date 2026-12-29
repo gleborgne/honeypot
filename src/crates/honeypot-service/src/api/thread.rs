@@ -8,6 +8,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use honeypot_core::answered::DeviceRef;
+use honeypot_core::projection::requests::{RunRequests, TaskRequests, task_requests};
 use honeypot_core::projection::{
     PendingKind, TaskRecord, ThreadEntry, ThreadItem, run_thread, task_thread,
 };
@@ -70,7 +71,7 @@ fn thread_page(
     task: &TaskId,
     record: &TaskRecord,
     limit: Option<usize>,
-) -> ApiResult<(Vec<ThreadEntry>, usize)> {
+) -> ApiResult<(Vec<ThreadEntry>, usize, Option<ThreadEntry>)> {
     let runtime = core.task(task)?;
     let path = runtime.folder.events();
     let slot = lock(&core.threads).slot(&path);
@@ -94,6 +95,11 @@ fn thread_page(
     let mut entries: Vec<_> = journals.iter().flat_map(|journal| journal.iter()).collect();
     entries.sort_by_key(|e| e.ts);
     let total = entries.len();
+    let latest_request = entries
+        .iter()
+        .rev()
+        .find(|entry| matches!(&entry.item, ThreadItem::Message { from, .. } if from.is_human()))
+        .map(|entry| (*entry).clone());
     let old = total.saturating_sub(limit.unwrap_or(total));
     let page = entries
         .into_iter()
@@ -101,7 +107,7 @@ fn thread_page(
         .filter(|(index, entry)| *index >= old || waits(&entry.item))
         .map(|(_, entry)| entry.clone())
         .collect();
-    Ok((page, total))
+    Ok((page, total, latest_request))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -115,6 +121,7 @@ pub struct ThreadQuery {
 pub struct ThreadView {
     /// Oldest first.
     entries: Vec<ThreadEntry>,
+    requests: Option<TaskRequests>,
     /// How many there are without `limit`.
     total: usize,
     /// The agent that gets a message written to the task: one at work, or else the last one
@@ -153,11 +160,29 @@ pub(super) async fn journal_read<T: Send + 'static>(
 fn read_view(core: &Core, task: TaskId, limit: Option<usize>) -> ApiResult<Json<ThreadView>> {
     let board = core.board();
     let record = board.tasks.get(&task).ok_or_else(|| unknown_task(&task))?;
-    let (entries, total) = thread_page(core, &task, record, limit)?;
+    let (entries, total, latest_request) = thread_page(core, &task, record, limit)?;
+    let recipient = recipient(core, record).or_else(|| last_in_charge(core, record));
+    let runs: Vec<_> = record
+        .executions
+        .iter()
+        .filter_map(|run| {
+            core.read_exec(&run.execution, |state| {
+                RunRequests::of(&run.execution, state)
+            })
+        })
+        .collect();
+    let requests = task_requests(
+        &record.description,
+        record.created_at,
+        latest_request.as_slice(),
+        &runs,
+        recipient.as_ref(),
+    );
     Ok(Json(ThreadView {
         entries,
+        requests,
         total,
-        recipient: recipient(core, record).or_else(|| last_in_charge(core, record)),
+        recipient,
         concierge: task_concierge::attends(core, record),
         held: task_concierge::held(core, &task),
     }))

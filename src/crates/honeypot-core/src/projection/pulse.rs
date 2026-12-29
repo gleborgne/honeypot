@@ -38,7 +38,7 @@ pub enum Activity {
 
 impl Activity {
     /// From the name of a tool, as the harness adapters write it.
-    fn of_tool(tool: &str) -> Self {
+    pub(super) fn of_tool(tool: &str) -> Self {
         let lower = bare(tool).to_ascii_lowercase();
         match lower.as_str() {
             "read" | "glob" | "grep" | "ls" | "read_file" | "read_artifact" | "notebookread"
@@ -408,7 +408,7 @@ impl AgentPulse {
 }
 
 /// What a call acts on, from the usual names of its arguments: its first line.
-fn target_of(input: &Value) -> Option<&str> {
+pub(super) fn target_of(input: &Value) -> Option<&str> {
     let text = [
         "file_path",
         "notebook_path",

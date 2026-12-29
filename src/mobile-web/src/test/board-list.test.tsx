@@ -67,7 +67,7 @@ describe('the compact list', () => {
     open('#/only/circles');
     await screen.findByRole('heading', { level: 1, name: '1 task goes in circles' });
     expect(within(await chips()).queryByRole('link', { current: true })).toBeNull();
-    screen.getByText('Translate the docs');
+    await screen.findByText('Translate the docs');
   });
 
   it('allows from the line, with the command in sight', async () => {
@@ -117,7 +117,7 @@ describe('the compact list', () => {
     open('#/');
     fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'docs' } });
-    screen.getByText('Translate the docs');
+    await screen.findByText('Translate the docs');
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing like it' } });
     screen.getByText('No task matches.');
   });

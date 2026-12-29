@@ -64,6 +64,8 @@ import type { SeenView } from './types/SeenView';
 import type { Session } from './types/Session';
 import type { StartBody } from './types/StartBody';
 import type { StoryView } from './types/StoryView';
+import type { RequestStepLink } from './types/RequestStepLink';
+import type { RequestStepView } from './types/RequestStepView';
 import type { TaskView } from './types/TaskView';
 import type { ThreadView } from './types/ThreadView';
 import type { UndoSeenBody } from './types/UndoSeenBody';
@@ -106,6 +108,8 @@ export const api = {
   reviewCorrections: (id: string, body: GuidedCorrectionsBody) => post<GuidedAnswer>(`${reviewPath(id)}/corrections`, body),
   answer: (id: string, body: AnswerBody) => post(`/api/requests/${enc(id)}/answer`, body),
   task: (id: string) => get<TaskView>(`/api/tasks/${enc(id)}`),
+  requestStep: (id: string, step: RequestStepLink) =>
+    get<RequestStepView>(`/api/tasks/${enc(id)}/request-steps/${enc(step.execution)}/${enc(step.agent)}/${enc(step.seq)}`),
   taskOpened: (id: string) => tell(`/api/tasks/${enc(id)}/opened`),
   branches: (id: string) => get<BranchesView>(`/api/tasks/${enc(id)}/branches`),
   thread: (id: string) => get<ThreadView>(`/api/tasks/${enc(id)}/thread`),

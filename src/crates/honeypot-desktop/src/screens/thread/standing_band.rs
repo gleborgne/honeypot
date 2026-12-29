@@ -54,7 +54,11 @@ pub(super) fn band(
 /// The line that folds: the title, the words cut at the width, when they were said.
 fn line(shell: &Shell, told: &Told, open: bool, cx: &mut Context<Shell>) -> Div {
     let standing = told.standing.as_ref();
-    let title = standing.map_or(tr("ui.thread.status"), |s| s.title.clone().into());
+    let title = if told.request.is_some() {
+        tr("ui.thread.details")
+    } else {
+        standing.map_or(tr("ui.thread.status"), |s| s.title.clone().into())
+    };
     let text = standing.map(|standing| match &standing.text {
         StandingText::Plain(text) | StandingText::Quote(text) => text.clone(),
         StandingText::Document { name, .. } => {
@@ -110,7 +114,7 @@ fn line(shell: &Shell, told: &Told, open: bool, cx: &mut Context<Shell>) -> Div 
                     s.font_weight(FontWeight::SEMIBOLD)
                         .text_color(c(theme::DANGER))
                 })
-                .children(text.filter(|_| !open)),
+                .children(text.filter(|_| !open && told.request.is_none())),
         )
         .children(machine_notice::seen_at(shell).map(|seen| seen.flex_none()))
         .children(standing.and_then(|s| s.when.clone()).map(|when| {
@@ -135,10 +139,13 @@ fn content(
     cx: &mut Context<Shell>,
 ) -> [Div; 2] {
     let column = || div().flex().flex_col().flex_1().min_w_0().gap(px(22.));
-    let words = told
-        .standing
-        .as_ref()
-        .map(|standing| home_status::words(shell, standing, cx));
+    let words = if told.request.is_some() {
+        home_status::supplement(shell, told, cx)
+    } else {
+        told.standing
+            .as_ref()
+            .map(|standing| home_status::words(shell, standing, cx))
+    };
     let mut parts = |places: &[Place]| -> Vec<Div> {
         let parts = places.iter();
         parts

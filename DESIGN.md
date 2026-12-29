@@ -444,17 +444,22 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
     each try with its time, what failed and what had changed. Three icons: open the agent, write to it
     (the keyboard goes to its message box), hide. A hidden alert leaves one line with **Undo** for 6
     seconds; the service only hears of it after that. It comes back after 3 new failures.
-- **Where it stands**: one or two sentences and their time, the tests and the files, then the agents at
-  work, the steps by name (the ones done are folded), the documents, the points (the
-  handled ones are folded), your private notes and the notes between agents (folded). An empty part
-  is not drawn. In one column it is a band under the head: one line, which unfolds to 60 % of the height
-  at most, on two columns when there is room, and scrolls on its own.
-  - **Forgotten files**: under the documents, one card lists the texts an agent wrote and did not publish:
-    "Publish in the task?", with **Publish** and a cross to ignore each one.
-- **Once the task is over** (finished, failed, cancelled or closed, nobody at work), "Where it
-  stands" starts with **What was done**: when it ended, how many agents, how many items were handled,
-  then the text of the `summary` document, with an icon that opens it. Without a summary: the last
-  words of an agent. Without them, say so. The documents and the forgotten files follow.
+- **Where it stands** opens with four labeled lines for the latest user request:
+  **Request**, **Done**, **Now**, and **Awaits**. Done uses the results of finished steps,
+  or their titles when there is no result. Now gives the step and its elapsed time.
+  When the agent has gone quiet, the screen names the action HoneyPot saw and how long
+  the agent has been quiet. Blue marks ongoing work; honey marks what awaits the user.
+  The answering cards stay above the summary.
+  - **The steps** lists results and durations, with one line per agent when several work.
+    It opens by default in a desktop side column and starts folded on the phone and
+    in the desktop band. **Earlier requests** starts folded and shows the step counts,
+    end times and recorded results. A step opens its recorded files, commands, checks,
+    and agent messages. The screen reads those details on opening the step.
+  - Tests and files, documents, points, and notes keep their own places. Forgotten
+    files stay below the documents with **Publish** and an action to ignore each file.
+  - When the task is over (finished, failed, cancelled or closed, nobody at work),
+    **What was done** stays below the latest request. It can open the summary document.
+    Without a summary it gives the last words of an agent, when known.
 - **An agent at work** has two layers. What it announced itself (its step) comes
   first. Under it, smaller, what its events show: up to 5 running actions with
   their time, then the number of others; what it waits for; files changed; its last check, red

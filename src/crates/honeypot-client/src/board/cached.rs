@@ -95,6 +95,15 @@ impl BoardClient for CachedClient {
         cached!(self, Key::Thread(task.clone()), Thread).map(|t| *t)
     }
 
+    fn request_step(
+        &self,
+        task: &TaskId,
+        agent: &AgentRef,
+        seq: u64,
+    ) -> ClientResult<Vec<honeypot_core::projection::requests::Evidence>> {
+        self.inner().request_step(task, agent, seq)
+    }
+
     fn write_to_task(
         &self,
         task: &TaskId,

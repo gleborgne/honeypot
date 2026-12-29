@@ -117,7 +117,7 @@ fn titles(run: &RunAgents, ids: &[String]) -> String {
     ids.iter().map(title).collect::<Vec<_>>().join(", ")
 }
 
-fn action_text(action: &OpenAction) -> String {
+pub(super) fn action_text(action: &OpenAction) -> String {
     let lower = action.tool.to_ascii_lowercase();
     let target = action.target.as_deref();
     let verb = match action.activity {

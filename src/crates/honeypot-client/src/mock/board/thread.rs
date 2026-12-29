@@ -228,6 +228,7 @@ pub(super) fn thread(state: &State, card: &TaskCard) -> TaskThread {
         agent: a.id,
     });
     TaskThread {
+        requests: super::request_stands::demo(card.id.as_str()),
         total: entries.len(),
         entries,
         concierge: at_work,

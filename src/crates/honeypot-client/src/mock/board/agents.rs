@@ -344,7 +344,7 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
             ExecutionStatus::Interrupted | ExecutionStatus::Queued
         );
     let is_reviewed = card.id.as_str() == crate::mock::agent_review::TASK;
-    let agents = match card.id.as_str() {
+    let mut agents = match card.id.as_str() {
         BIG_TASK => big_agents(),
         crate::mock::LIVE_TASK => lane_agents(status),
         _ if state.team_agents(card).is_some() => state.team_agents(card).unwrap_or_default(),
@@ -370,8 +370,9 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
             harness: Some("claude · sonnet".into()),
             last_activity_at: card.activity.last_event_at,
             pulse: honeypot_core::projection::AgentPulse {
-                suggestion: (status == ExecutionStatus::Succeeded)
-                    .then(|| "pousse main en ligne".to_owned()),
+                suggestion: (status == ExecutionStatus::Succeeded
+                    && !card.id.as_str().starts_with("stands-"))
+                .then(|| "pousse main en ligne".to_owned()),
                 ..Default::default()
             },
             wait: None,
@@ -379,6 +380,23 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
             shared_files: Vec::new(),
         }],
     };
+    if card.id.as_str() == "stands-team"
+        && let (Some(lead), Some(request)) = (
+            agents.first_mut(),
+            super::request_stands::demo(card.id.as_str()),
+        )
+    {
+        lead.status = AgentRunStatus::Asleep;
+        let leader = lead.clone();
+        agents.extend(request.team.into_iter().map(|work| TaskAgent {
+            id: work.agent.agent,
+            label: work.label,
+            parent: Some(leader.id.clone()),
+            role: honeypot_core::AgentRole::SubAgent,
+            status: AgentRunStatus::Running,
+            ..leader.clone()
+        }));
+    }
     let agents = agents
         .into_iter()
         .map(|mut agent| {

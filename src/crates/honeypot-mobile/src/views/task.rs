@@ -47,7 +47,17 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         true => logbook::report_view(pc, &result_of(id, None))?,
         false => None,
     };
-    let steps = super::steps::of(task, run.as_ref());
+    let request_standing = honeypot_view::thread::request_standing::request_standing(page, waits);
+    let agent_steps = task
+        .glance
+        .plans
+        .iter()
+        .any(|plan| plan.kind == honeypot_core::projection::PlanKind::Agent);
+    let steps = if request_standing.is_some() && agent_steps {
+        Vec::new()
+    } else {
+        super::steps::of(task, run.as_ref())
+    };
     let asked_too = |ask: &AskView| {
         let twin = |text: &str| same_question::in_conversation(&known.thread, text);
         let mut requests = logbook::questions(waits).filter_map(|card| twin(&card.text));
@@ -63,6 +73,7 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         questions: (logbook::questions(waits).map(logbook::question_view)).collect(),
         circles: glance::circles_view(row, scene),
         stands: glance::stands_view(pc, row, scene),
+        request_standing: request_standing.map(Into::into),
         standing,
         result,
         agent_review: super::agent_review::entry(pc, task, scene.inbox)?,

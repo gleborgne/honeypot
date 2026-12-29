@@ -16,6 +16,7 @@ mod pieces;
 mod progress;
 mod pulse;
 mod recap;
+pub mod request_standing;
 mod result;
 pub mod session;
 mod side;

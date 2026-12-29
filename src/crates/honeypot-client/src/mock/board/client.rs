@@ -265,6 +265,18 @@ impl BoardClient for MockClient {
         Ok(thread(&s, card))
     }
 
+    fn request_step(
+        &self,
+        task: &TaskId,
+        agent: &AgentRef,
+        seq: u64,
+    ) -> ClientResult<Vec<honeypot_core::projection::requests::Evidence>> {
+        (agent.execution == exec_id(task.as_str()) && agent.agent == "dev-1")
+            .then(|| super::request_stands::step(task.as_str(), seq))
+            .flatten()
+            .ok_or_else(|| ClientError::NotFound(task.to_string()))
+    }
+
     fn write_to_task(
         &self,
         task: &TaskId,

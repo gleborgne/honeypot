@@ -61,7 +61,9 @@ async fn main() -> anyhow::Result<()> {
     let url = door.url().to_owned();
     let mut client = MockClient::new();
     if let Some(name) = std::env::args().nth(1) {
-        client = if let Some(case) = MockGuide::of_screen(&name) {
+        client = if name == "stands" {
+            client.with_request_stands()
+        } else if let Some(case) = MockGuide::of_screen(&name) {
             client.with_guide(case)
         } else if let Some(case) = MockAgentReview::of_screen(&name) {
             client.with_agent_review(case)

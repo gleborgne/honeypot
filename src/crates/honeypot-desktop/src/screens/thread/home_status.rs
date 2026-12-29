@@ -83,14 +83,50 @@ pub(super) fn part(
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
     match place {
+        Place::Standing if let Some(request) = &told.request => Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(super::request_card::card(shell, request, true, cx))
+                .children(supplement(shell, told, cx)),
+        ),
         Place::Standing => Some(standing(shell, told.standing.as_ref(), cx)),
+        Place::Work if told.request.is_some() => None,
         Place::Work => working(shell, row, cx),
+        Place::Steps
+            if told.request.is_some()
+                && row
+                    .task
+                    .glance
+                    .plans
+                    .iter()
+                    .any(|plan| plan.kind == honeypot_core::projection::PlanKind::Agent) =>
+        {
+            None
+        }
         Place::Steps => steps(shell, row, cx),
         Place::Documents => home_documents::section(shell, cx),
         Place::Points => home_points::section(shell, &row.task, cx),
         Place::Notes => home_documents::private_notes(shell, cx),
         Place::AgentNotes => notes(shell, cx),
     }
+}
+
+pub(super) fn supplement(shell: &Shell, told: &Told, cx: &mut Context<Shell>) -> Option<Div> {
+    let current = told.standing.as_ref()?;
+    if current.title == tr("ui.thread.recap") {
+        return Some(standing(shell, Some(current), cx));
+    }
+    (!current.facts.is_empty() || current.passed.is_some()).then(|| {
+        let mut current = current.clone();
+        if current.passed.is_none() {
+            current.text = StandingText::Plain(String::new());
+            current.author = None;
+        }
+        current.before = None;
+        words(shell, &current, cx)
+    })
 }
 
 /// The title, when it was said, the words, then the facts.

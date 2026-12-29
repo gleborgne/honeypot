@@ -8,6 +8,7 @@ import type { LogbookPage } from "./LogbookPage";
 import type { PointsEntryView } from "./PointsEntryView";
 import type { QuestionView } from "./QuestionView";
 import type { ReportView } from "./ReportView";
+import type { RequestStandingView } from "./RequestStandingView";
 import type { ReviewEntryView } from "./ReviewEntryView";
 import type { StandingView } from "./StandingView";
 import type { StandsView } from "./StandsView";
@@ -30,7 +31,7 @@ execution: string | null, ask: AskView | null,
 /**
  * Asked in its documents. One also asked in the conversation is here, and not in `ask`.
  */
-questions: Array<QuestionView>, circles: CirclesView | null, stands: StandsView, 
+questions: Array<QuestionView>, circles: CirclesView | null, stands: StandsView, request_standing?: RequestStandingView, 
 /**
  * Its text and its facts take the place of those of `stands`. `None`: nothing is known.
  */

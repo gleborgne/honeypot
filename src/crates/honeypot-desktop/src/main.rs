@@ -451,6 +451,15 @@ fn main() {
             },
             _ => mock,
         };
+        let mock = if args
+            .task
+            .as_ref()
+            .is_some_and(|id| id.starts_with("stands-"))
+        {
+            mock.with_request_stands()
+        } else {
+            mock
+        };
         let mock = machines::demo::home(mock, args.screen.as_deref());
         (Arc::new(mock), Supervisor::fixed(state, machine), ready)
     } else {
