@@ -119,6 +119,7 @@ async fn an_interrupted_turn_is_stopped_and_the_session_goes_on() {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .filter(|v: &Value| v["type"] == "control_request")
+        .filter(|v| v["request"]["subtype"] != "get_context_usage")
         .collect();
     assert_eq!(asked.len(), 1, "asked once");
     assert_eq!(asked[0]["request"]["subtype"], "interrupt");
@@ -296,6 +297,49 @@ async fn context_use_and_compaction_are_reported() {
         ],
         "the answer of a sub-agent of Claude is another context"
     );
+}
+
+/// The person made Claude sum up the conversation long before the end of the window of the model.
+#[tokio::test]
+async fn the_window_is_the_one_claude_works_with() {
+    let turn = |model: &str, input: u64| {
+        let answer = json!({"type": "assistant", "parent_tool_use_id": null, "message": {
+            "model": model, "content": [{"type": "text", "text": "hi"}],
+            "usage": {"input_tokens": input, "output_tokens": 5}}});
+        let result = json!({"type": "result", "subtype": "success", "is_error": false,
+            "modelUsage": {model: {"contextWindow": 1_000_000}}});
+        format!("{answer}\n{result}")
+    };
+    let script = format!("{INIT}\n{}\n---\n{}", turn("opus", 10), turn("sonnet", 20));
+    let env = Env::new(&script).with("FAKE_CLAUDE_WINDOW", "400000");
+    let mut session = env.start().await;
+    session.send("work".into()).await.unwrap();
+    let mut events = drain(session.as_mut()).await;
+    session.send("again".into()).await.unwrap();
+    events.extend(drain(session.as_mut()).await);
+    let asked = |env: &Env| env.read("stdin").matches("get_context_usage").count();
+    assert_eq!(asked(&env), 1, "once for a model");
+    let seen: Vec<ContextUse> = (events.iter())
+        .filter_map(|event| match event {
+            HarnessEvent::ContextUse { context } => Some(*context),
+            _ => None,
+        })
+        .collect();
+    let context = |tokens| ContextUse {
+        tokens,
+        window: Some(400_000),
+    };
+    // This Claude answers only after its first turn: the window of the model counts until then,
+    // and never again.
+    assert_eq!(seen[2..], [Some(15), Some(25)].map(context));
+
+    let model = LiveSettings {
+        model: Some("haiku".into()),
+        effort: None,
+    };
+    session.configure(model).await.unwrap();
+    session.stop().await.unwrap();
+    assert_eq!(asked(&env), 2, "another model has another window");
 }
 
 #[tokio::test]

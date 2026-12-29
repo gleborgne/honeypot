@@ -48,6 +48,8 @@ pub(super) struct ClaudeSession {
     /// What the human may answer to the last turn.
     suggestion: Option<String>,
     suggests: bool,
+    /// The window of the context was asked for, for the model in use.
+    window_asked: bool,
     session_id: Option<String>,
     /// Waiting for a `send`: no turn in flight.
     idle: bool,
@@ -176,6 +178,7 @@ impl ClaudeSession {
             early: VecDeque::new(),
             suggestion: None,
             suggests: spec.suggests,
+            window_asked: false,
             session_id: None,
             idle: true,
             exited: false,
@@ -219,6 +222,7 @@ impl ClaudeSession {
     async fn on_control_response(&mut self, response: &Value) {
         match self.control.answer(response) {
             Answer::Noted => self.finish_interrupt(),
+            Answer::Window(window) => self.pending.extend(self.parser.set_limit(Some(window))),
             Answer::SettingsRefused(message) => self
                 .pending
                 .push_back(HarnessEvent::SettingsRefused { message }),
@@ -349,7 +353,11 @@ impl HarnessSession for ClaudeSession {
         });
         let mut line = message.to_string();
         line.push('\n');
+        if !self.window_asked {
+            line.push_str(&self.control.ask_window());
+        }
         self.write(&line).await?;
+        self.window_asked = true;
         self.sent += 1;
         // It answered the turn before this message.
         self.suggestion = None;
@@ -516,7 +524,13 @@ impl HarnessSession for ClaudeSession {
     }
 
     async fn configure(&mut self, settings: LiveSettings) -> Result<(), HarnessError> {
-        let lines = self.control.configure(&settings)?;
+        let mut lines = self.control.configure(&settings)?;
+        if settings.model.is_some() {
+            // Each model has its own window.
+            self.parser.set_limit(None);
+            lines.push_str(&self.control.ask_window());
+            self.window_asked = true;
+        }
         self.write(&lines).await
     }
 

@@ -10,6 +10,7 @@ use honeypot_core::{RequestId, asks_question};
 use super::page::Page;
 use super::{Block, HomeLayout, HomeTalk, home_layout};
 use crate::board::{Mood, at_work, holds, is_circles};
+use crate::decision_queue::told_elsewhere;
 use crate::documents::{QuestionCard, question_card, standing_answer};
 use crate::team::versions_path;
 use crate::viewmodel::decisions_by_card;
@@ -169,7 +170,11 @@ impl Wait {
 pub fn waits(page: &Page<'_>, talk: &HomeTalk) -> Waits {
     let task = &page.row.task;
     let inbox = page.scene.inbox;
+    let told = told_elsewhere(inbox.iter().filter(|d| d.task == task.id));
     let mut asks = talk.asks.clone();
+    asks.retain(|block| !matches!(block, Block::Ask { request, .. } if told.contains(request)));
+    let mut elsewhere = talk.elsewhere.clone();
+    elsewhere.retain(|decision| !told.contains(&decision.id));
     let mut list = Vec::new();
     for question in page.questions {
         let asked = &question.asked;
@@ -210,7 +215,7 @@ pub fn waits(page: &Page<'_>, talk: &HomeTalk) -> Waits {
         }
         list.push(Wait::Question(card));
     }
-    let cards = waiting_cards(task, asks, talk.elsewhere.clone(), inbox);
+    let cards = waiting_cards(task, asks, elsewhere, inbox);
     list.extend(cards.into_iter().map(Wait::Card));
     list.sort_by_key(Wait::rank);
     Waits::of(list)

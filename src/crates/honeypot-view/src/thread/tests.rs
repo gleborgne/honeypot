@@ -40,8 +40,9 @@ fn agents_group_by_worktree_the_finished_ones_together() {
         places,
         [
             &Place::Shared,
-            &Place::Worktree("perf-2/lot-5-demarrage".into()),
+            // The last one launched comes first.
             &Place::Worktree("perf-2/lot-6-cache-sessions".into()),
+            &Place::Worktree("perf-2/lot-5-demarrage".into()),
             &Place::Finished,
         ]
     );
@@ -54,6 +55,30 @@ fn agents_group_by_worktree_the_finished_ones_together() {
     assert_eq!(inbox[0].agent.agent, "lot-6");
     assert_eq!(inbox[0].state, AgentState::Asks);
     assert!(inbox.windows(2).skip(1).all(|w| w[0].at >= w[1].at));
+}
+
+#[test]
+fn in_each_group_the_latest_agent_comes_first() {
+    let (mock, task) = big();
+    let mut runs = mock.task_agents(&task).unwrap();
+    runs[0].agents.truncate(4);
+    let now = Timestamp::now();
+    let states = [
+        (AgentRunStatus::Succeeded, 180),
+        (AgentRunStatus::Running, 5),
+        (AgentRunStatus::Succeeded, 1),
+        (AgentRunStatus::Running, 9),
+    ];
+    for (ix, (agent, (status, minutes))) in runs[0].agents.iter_mut().zip(states).enumerate() {
+        agent.id = format!("a{ix}");
+        agent.worktree = None;
+        agent.status = status;
+        agent.last_activity_at = Some(now - jiff::SignedDuration::from_mins(minutes));
+    }
+    let groups = agent_groups(&runs, &TaskThread::default(), now);
+    let rows: Vec<_> = groups[0].rows.iter().map(|r| &r.agent.agent[..]).collect();
+    // Those at work keep the order of their launch, whatever they do.
+    assert_eq!(rows, ["a3", "a1", "a2", "a0"]);
 }
 
 #[test]
@@ -114,7 +139,8 @@ fn each_agent_says_what_it_does_in_the_words_of_the_preview() {
         asks: false,
         circles,
     };
-    let done = groups[0].rows[0].clone();
+    let done = groups[0].rows.iter().find(|row| !row.is_live());
+    let done = done.unwrap().clone();
     let told = [
         words(&done.agent.agent, Some("Fini"), None, true),
         words(&first.id, Some("Attend Dev"), Some("4 min"), false),

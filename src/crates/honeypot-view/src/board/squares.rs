@@ -2,11 +2,16 @@
 //! head of the task is yellow, blue or quiet.
 
 use honeypot_client::board::BoardTask;
-use honeypot_core::projection::PlanKind;
+use honeypot_client::description::without_images;
+use honeypot_core::projection::{PlanKind, PointState, PointView};
 use honeypot_core::{ExecutionStatus, PlanStatus};
 use honeypot_i18n::{tr, trf};
 
 use super::{Group, Measure, Row, Segment, at_work};
+use crate::thread::excerpt;
+
+/// Most characters of a text in the card of a step.
+const TOLD: usize = 280;
 
 /// Who the task waits for, as the colour behind its title says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +49,19 @@ pub struct StepSquare {
     pub state: StepState,
     /// "Step 3 of 7, in progress", then the title of the step and what is being done, when known.
     pub tip: Vec<String>,
+    /// What the card of the step tells under its title.
+    pub detail: StepDetail,
+}
+
+/// More than the title of a step, as far as it is known.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StepDetail {
+    /// What the human asked for, when the title does not say it all.
+    pub asked: Option<String>,
+    /// What an agent does about it now.
+    pub now: Option<String>,
+    /// What came out of it: the result of the step, the last thing said about the point.
+    pub result: Option<String>,
 }
 
 /// One for each step of `measure`, in order. The titles are known only when the task lists the
@@ -91,10 +109,17 @@ pub fn squares(row: &Row, measure: &Measure) -> Vec<StepSquare> {
         true => "ui.glance.square.point",
         false => "ui.glance.square.step",
     };
+    let points = listed.is_none().then(|| points_in_order(task, total));
+    let points = points.flatten();
     let square = |(ix, state): (usize, StepState)| {
         if ix >= total {
             let tip = vec![tr("ui.glance.square.fix")];
-            return StepSquare { state, tip };
+            let detail = StepDetail::default();
+            return StepSquare { state, tip, detail };
+        }
+        if let Some(points) = &points {
+            let now = doing.clone().filter(|_| state == StepState::Doing);
+            return of_point(points[ix], state, state_word(state, idle), now);
         }
         let head = trf(
             key,
@@ -106,15 +131,78 @@ pub fn squares(row: &Row, measure: &Measure) -> Vec<StepSquare> {
         );
         let title = listed.map(|steps| steps[ix].title.trim().to_owned());
         let now = doing.clone().filter(|_| state == StepState::Doing);
-        let more = title.clone().into_iter();
-        let more = more.chain(now.filter(|now| title.as_ref() != Some(now)));
+        let now = now.filter(|now| title.as_ref() != Some(now));
+        let result = listed.and_then(|steps| told(steps[ix].result.as_deref()?));
+        let detail = StepDetail {
+            asked: None,
+            now: now.clone(),
+            result,
+        };
+        let more = title.into_iter().chain(now);
         let tip = std::iter::once(head).chain(more.filter(|line| !line.is_empty()));
         StepSquare {
             state,
             tip: tip.collect(),
+            detail,
         }
     };
     states.into_iter().enumerate().map(square).collect()
+}
+
+/// The points of the human in the order of the squares: done, in progress, then the others.
+/// `None` when the squares count something else.
+fn points_in_order(task: &BoardTask, total: usize) -> Option<Vec<&PointView>> {
+    let planned = task.glance.plans.iter().any(|plan| plan.total > 0);
+    if planned || task.points.len() != total {
+        return None;
+    }
+    let mut points: Vec<&PointView> = task.points.iter().collect();
+    points.sort_by_key(|point| {
+        let place = match point.state {
+            state if state.is_closed() => 0,
+            PointState::Doing => 1,
+            _ => 2,
+        };
+        (place, point.number)
+    });
+    Some(points)
+}
+
+fn of_point(point: &PointView, state: StepState, word: String, now: Option<String>) -> StepSquare {
+    let word = match state {
+        StepState::Asks | StepState::Failed => word,
+        // "To check" and "dropped" say more than "to do" and "done".
+        _ => crate::points::state_word(point.state),
+    };
+    let number = point.number.to_string();
+    let head = trf(
+        "ui.glance.square.named",
+        &[("n", number), ("state", word.to_lowercase())],
+    );
+    let title = excerpt(&point.item.title);
+    let asked = told(&without_images(&point.text)).filter(|asked| *asked != title);
+    let last = point.item.log.iter().rev();
+    let result = last.filter_map(|entry| entry.text.as_deref()).next();
+    let tip = [head, title];
+    StepSquare {
+        state,
+        tip: tip.into_iter().filter(|line| !line.is_empty()).collect(),
+        detail: StepDetail {
+            asked,
+            now,
+            result: result.and_then(told),
+        },
+    }
+}
+
+/// The start of a text, short enough for a card. `None`: it says nothing.
+fn told(text: &str) -> Option<String> {
+    let text = excerpt(text);
+    let short: String = text.chars().take(TOLD).collect();
+    match short.len() < text.len() {
+        true => Some(format!("{}…", short.trim_end())),
+        false => Some(text).filter(|text| !text.is_empty()),
+    }
 }
 
 fn of(segment: Segment) -> StepState {

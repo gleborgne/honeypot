@@ -15,6 +15,8 @@ use honeypot_i18n::{tr, trf, trn};
 
 /// Most commands, steps or answers listed.
 const ITEMS: usize = 6;
+/// Most projects and groups named: each project opens from there.
+const LINKS: usize = 12;
 /// Most lines and characters of one text.
 const TEXT_LINES: usize = 8;
 const TEXT_CHARS: usize = 420;
@@ -54,6 +56,23 @@ pub enum Ending {
     Nothing,
 }
 
+/// A project or a group of the task, by name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub name: String,
+    /// The project a click opens. `None`: a group, or words only.
+    pub project: Option<ProjectId>,
+}
+
+impl Link {
+    fn words(name: String) -> Self {
+        Self {
+            name,
+            project: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskPreview {
     /// `None`: the task asks for nothing precise.
@@ -62,7 +81,7 @@ pub struct TaskPreview {
     /// The time of the row: since when it waits or runs, or when it finished.
     pub when: String,
     /// The projects and groups linked to the task; never empty, it may say "no project".
-    pub links: Vec<String>,
+    pub links: Vec<Link>,
     /// The whole title: the list cuts it.
     pub title: String,
     /// `None` when it says nothing more than the title.
@@ -126,17 +145,24 @@ pub fn ending_of(task: &BoardTask) -> Ending {
 }
 
 /// What the human linked, by name: the projects, then the groups.
-fn links(task: &BoardTask, project_name: impl Fn(&ProjectId) -> String) -> Vec<String> {
-    let names: Vec<String> = task
+fn links(task: &BoardTask, project_name: impl Fn(&ProjectId) -> String) -> Vec<Link> {
+    let mut links: Vec<Link> = task
         .own_projects
         .iter()
-        .map(project_name)
-        .chain(task.group_names.iter().cloned())
+        .map(|id| Link {
+            name: cut(&project_name(id), ITEM_LINES, ITEM_CHARS),
+            project: Some(id.clone()),
+        })
+        .chain(task.group_names.iter().cloned().map(Link::words))
         .collect();
-    if names.is_empty() {
-        return vec![tr("ui.board.no_project")];
+    if links.is_empty() {
+        return vec![Link::words(tr("ui.board.no_project"))];
     }
-    items(names.iter().map(String::as_str))
+    if links.len() > LINKS {
+        links.truncate(LINKS);
+        links.push(Link::words("…".into()));
+    }
+    links
 }
 
 fn description(row: &Row) -> Option<String> {
@@ -363,7 +389,24 @@ mod tests {
             row.group = group;
             let shown = preview(&row);
             assert_eq!(shown.heading, tr(group.title_key()));
-            assert_eq!(shown.links, ["<api>", "<front>", "Sites"]);
+            let links: Vec<_> = (shown.links.iter())
+                .map(|link| {
+                    (
+                        link.name.as_str(),
+                        link.project.as_ref().map(ProjectId::as_str),
+                    )
+                })
+                .collect();
+            // A click opens a project; a group has no sheet.
+            let project = |name, id| (name, Some(id));
+            assert_eq!(
+                links,
+                [
+                    project("<api>", "api"),
+                    project("<front>", "front"),
+                    ("Sites", None)
+                ]
+            );
             assert_eq!(shown.title, row.task.title);
             assert_eq!(shown.description.as_deref(), Some("Why"));
         }
@@ -371,7 +414,7 @@ mod tests {
         row.task.group_names.clear();
         row.task.description = row.task.title.clone();
         let shown = preview(&row);
-        assert_eq!(shown.links, [tr("ui.board.no_project")]);
+        assert_eq!(shown.links, [Link::words(tr("ui.board.no_project"))]);
         assert_eq!(shown.description, None);
     }
 

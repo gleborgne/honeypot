@@ -103,6 +103,10 @@ impl Points {
         })
     }
 
+    pub fn shows_handled(&self, task: &TaskId) -> bool {
+        self.handled.contains(task)
+    }
+
     /// Closes the note, or what is asked before a new task. `false` when nothing was open.
     pub fn close(&mut self) -> bool {
         if self.busy && (self.note.is_some() || self.to_task.is_some()) {
@@ -211,6 +215,13 @@ pub fn show(
 ) {
     if shell.thread.task.as_ref() != Some(task) || shell.route != Route::Thread {
         shell.open_task(task, window, cx);
+    }
+    if point.is_none() {
+        // The section may be open already: the click still has to show something.
+        let points = shell.store.board_task(task).map(|task| &task.points);
+        if points.is_some_and(|points| points.iter().all(|p| p.state.is_closed())) {
+            shell.points.handled.insert(task.clone());
+        }
     }
     if let Some(key) = point {
         let closed = shell.store.board_task(task).is_some_and(|task| {

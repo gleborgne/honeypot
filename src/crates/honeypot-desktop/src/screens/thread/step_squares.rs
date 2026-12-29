@@ -1,18 +1,23 @@
-//! The steps of the open task in its head: one small square each, and a tooltip that says which
-//! step it is.
+//! The steps of the open task in its head: one small square each, and a card that tells the step
+//! when the pointer rests on it.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::screens::board::measure as pieces;
 use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, Color, c};
-use honeypot_view::board::{HeadTone, Measure, Mood, Row, StepSquare, StepState, squares};
+use honeypot_view::board::{
+    HeadTone, Measure, Mood, Row, StepDetail, StepSquare, StepState, squares,
+};
 
 /// The most on one line. With more, they are smaller, on two lines.
 const LINE: usize = 16;
 /// With more, a square would be too small to point at: one bar for all.
 const MOST: usize = 80;
+/// The width of the card of a step.
+const CARD: f32 = 340.;
 /// The width of that bar.
 const BAR: f32 = 220.;
 
@@ -124,5 +129,89 @@ fn square(ix: usize, one: &StepSquare, side: f32, paint: &Paint) -> Stateful<Div
         StepState::Todo => shape.border_1().border_color(c(paint.todo)),
         StepState::Added => shape.border_1().border_dashed().border_color(c(paint.todo)),
     };
-    with_tooltip_lines(shape, one.tip.iter().cloned().map(Into::into).collect())
+    let step = one.clone();
+    shape.tooltip(move |_, cx| {
+        let step = step.clone();
+        cx.new(|_| StepCard { step }).into()
+    })
+}
+
+/// What a step is, what is done about it and what came out of it, as far as it is known.
+struct StepCard {
+    step: StepSquare,
+}
+
+fn sign(state: StepState) -> (AppIcon, Color) {
+    match state {
+        StepState::Done => (AppIcon::CircleCheck, theme::SUCCESS),
+        StepState::Doing => (AppIcon::Play, theme::RUNNING),
+        StepState::Asks => (AppIcon::Asking, theme::TEXT),
+        StepState::Failed => (AppIcon::CircleX, theme::DANGER),
+        StepState::Todo | StepState::Added => (AppIcon::Clock, theme::TEXT_SUBTLE),
+    }
+}
+
+impl Render for StepCard {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let StepSquare { state, tip, detail } = &self.step;
+        let (name, color) = sign(*state);
+        let head = div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .text_size(theme::text_meta())
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(icon_colored(name, ICON_SMALL, color))
+            .children(tip.first().cloned());
+        let title = tip.get(1).cloned().map(|title| {
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .line_clamp(3)
+                .text_ellipsis()
+                .child(title)
+        });
+        let asked = (detail.asked.clone())
+            .map(|asked| div().text_color(c(theme::TEXT_STRONG_MUTED)).child(asked));
+        let part = |label: &str, text: &Option<String>| {
+            text.clone().map(|text| {
+                let label = div()
+                    .text_size(theme::text_meta())
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .child(tr(label));
+                div()
+                    .flex()
+                    .flex_col()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(c(theme::BORDER))
+                    .child(label)
+                    .child(text)
+            })
+        };
+        // One line alone is as wide as its words.
+        let alone = tip.len() < 2 && *detail == StepDetail::default();
+        let card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .map(|card| match alone {
+                true => card.whitespace_nowrap().px_3().py_2(),
+                false => card.w(px(CARD)).p_3(),
+            })
+            .rounded(theme::radius())
+            .bg(c(theme::SURFACE))
+            .border_1()
+            .border_color(c(theme::BORDER_STRONG))
+            .shadow(theme::shadow_floating())
+            .font_family(theme::sans())
+            .text_size(theme::text_secondary())
+            .text_color(c(theme::TEXT))
+            .child(head)
+            .children(title)
+            .children(asked)
+            .children(part("ui.glance.square.now", &detail.now))
+            .children(part("ui.glance.square.result", &detail.result));
+        // Beside the pointer, which would cover its first words.
+        div().pl(px(10.)).pt(px(16.)).child(card)
+    }
 }

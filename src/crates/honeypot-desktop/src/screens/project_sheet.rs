@@ -34,7 +34,7 @@ mod repeat_form;
 mod talk;
 
 pub use demos::demo;
-pub use opener::{project_icon, project_label, sheet_button};
+pub use opener::{one_of_projects, project_icon, project_label, sheet_button};
 pub use talk::{reader, send};
 
 const LAYER: &str = "project-sheet-scrim";

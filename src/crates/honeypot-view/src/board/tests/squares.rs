@@ -1,11 +1,12 @@
 //! The squares of the steps, and the colour of the head of a task.
 
 use honeypot_client::board::Doing as DoingNow;
-use honeypot_core::projection::{PlanKind, WaitReason};
-use honeypot_core::{ExecutionStatus, PlanStatus, PlanStep};
+use honeypot_core::projection::{PlanKind, PointView, WaitReason};
+use honeypot_core::{Actor, ExecutionStatus, ItemEntry, ItemStatus, PlanStatus, PlanStep};
 
 use super::sample::*;
 use super::*;
+use honeypot_core::projection::TaskPoint;
 
 fn shown(one: &One) -> [Vec<StepSquare>; 2] {
     one.both(|row, _| squares(row, &measure(row).expect("a measure")))
@@ -91,4 +92,50 @@ fn the_head_is_yellow_blue_or_quiet() {
         tone(&One::running().idle(ExecutionStatus::Succeeded)),
         HeadTone::Quiet
     );
+}
+
+#[test]
+fn a_step_tells_its_result_and_a_point_what_was_asked_and_answered() {
+    let mut one = One::running();
+    one.glance().plans = vec![plan(PlanKind::Plan, 1, 1)];
+    one.task.progress = Some(TaskProgress {
+        done: 1,
+        total: 1,
+        current: None,
+        steps: vec![PlanStep {
+            title: "Tester".into(),
+            status: PlanStatus::Completed,
+            result: Some("246 tests passés".into()),
+        }],
+    });
+    let result = shown(&one)[0][0].detail.result.clone();
+    assert_eq!(result.as_deref(), Some("246 tests passés"));
+
+    // Without a plan, the squares are the points: the closed ones first.
+    let mut one = One::running();
+    let mut open = TaskPoint::new(1, ago(60), "Le bouton\n\nIl ne fait rien du tout.", false);
+    open.number = 1;
+    open.item.title = "Le bouton".into();
+    let mut good = TaskPoint::new(2, ago(60), "Le tri", false);
+    good.number = 2;
+    good.item.title = "Le tri".into();
+    good.item.status = ItemStatus::Dropped;
+    good.item.log.push(ItemEntry {
+        at: noon(),
+        by: Actor::Human,
+        status: None,
+        text: Some("Déjà fait ailleurs.".into()),
+    });
+    one.task.points = ([open, good].iter())
+        .map(|point| PointView::new(point, |_| false))
+        .collect();
+    one.glance().points.todo = 1;
+    one.glance().points.closed = 1;
+    let [fr, _] = shown(&one);
+    assert!(fr[0].tip[0].starts_with("Point 2, "), "{:?}", fr[0].tip);
+    let said = fr[0].detail.result.as_deref();
+    assert_eq!(said, Some("Déjà fait ailleurs."));
+    assert_eq!(fr[1].tip[1], "Le bouton");
+    let asked = fr[1].detail.asked.as_deref();
+    assert_eq!(asked, Some("Le bouton Il ne fait rien du tout."));
 }

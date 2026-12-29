@@ -33,6 +33,8 @@ pub(super) struct Control {
     interrupt: Option<Interrupt>,
     /// Setting changes Claude has not answered.
     settings: Vec<String>,
+    /// The last question about the window of the context.
+    window: Option<String>,
 }
 
 #[derive(Debug)]
@@ -51,6 +53,8 @@ pub(super) enum Answer {
     /// Claude does not want to be interrupted this way.
     InterruptRefused,
     SettingsRefused(String),
+    /// The size at which Claude sums up the conversation, in tokens.
+    Window(u64),
 }
 
 impl Control {
@@ -77,6 +81,14 @@ impl Control {
     pub(super) fn stop_task(&mut self, id: &str) -> String {
         self.request(&json!({"subtype": "stop_task", "task_id": id}))
             .1
+    }
+
+    /// The line that asks for the window of the context: the one of the model, or the lower one
+    /// the person set (`autoCompactWindow`). The end of a turn only tells the one of the model.
+    pub(super) fn ask_window(&mut self) -> String {
+        let (id, line) = self.request(&json!({"subtype": "get_context_usage"}));
+        self.window = Some(id);
+        line
     }
 
     /// The lines that change `settings`.
@@ -140,6 +152,14 @@ impl Control {
                 Answer::InterruptRefused
             } else {
                 Answer::Noted
+            };
+        }
+        if self.window.take_if(|asked| asked == id).is_some() {
+            // An older Claude refuses: the end of the turn tells the window of the model.
+            let window = response.pointer("/response/maxTokens");
+            return match window.and_then(Value::as_u64).filter(|w| *w > 0) {
+                Some(window) => Answer::Window(window),
+                None => Answer::Noted,
             };
         }
         let before = self.settings.len();

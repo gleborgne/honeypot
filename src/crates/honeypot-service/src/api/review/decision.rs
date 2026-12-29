@@ -167,7 +167,7 @@ pub(in crate::api) fn check_plain(
     Ok(())
 }
 
-fn still_open(left: Vec<u64>) -> ApiError {
+pub(in crate::api) fn still_open(left: Vec<u64>) -> ApiError {
     let text = "some points are still open: say what becomes of them";
     ApiError::conflict("open_points", text).with("open_points", left)
 }
@@ -383,7 +383,7 @@ pub(in crate::api) fn apply(
 
 /// The points an approval of the review that waits in `run` would leave behind. None when the
 /// approval ends nothing: a review in the middle of a run, or of a run another one started.
-pub(super) fn left_behind(
+pub(in crate::api) fn left_behind(
     core: &Core,
     record: &TaskRecord,
     run: &ExecutionId,

@@ -6,8 +6,10 @@ use honeypot_core::projection::PointView;
 use honeypot_core::{AgentRef, ItemStatus};
 use jiff::Timestamp;
 
+use super::drawers::Drawer;
 use super::side_rows::{self, Said};
 use crate::app::Shell;
+use crate::prefs;
 use crate::screens::points;
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
@@ -42,6 +44,8 @@ pub(super) fn section(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) 
     });
     let left: Vec<_> = left.map(|point| row(shell, task, point, cx)).collect();
     let id = task.id.clone();
+    let on_screen = prefs::column_folded() == Some(false) && Drawer::Points.is_open();
+    let on_screen = on_screen && (!left.is_empty() || shell.points.shows_handled(&task.id));
     let all = low(button(
         "open-points",
         tr("ui.home.points.all"),
@@ -58,7 +62,8 @@ pub(super) fn section(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) 
     Some(
         side_rows::section(heading)
             .children(left)
-            .child(div().flex().pt_1().child(all)),
+            // Nothing to open when they are beside.
+            .children((!on_screen).then(|| div().flex().pt_1().child(all))),
     )
 }
 

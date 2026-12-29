@@ -283,8 +283,18 @@ fn progress_line(progress: &Progress) -> String {
     }
 }
 
+/// Those that are not over, in the order they have, then the last that ended first. What an agent
+/// at work does never moves its row.
+fn latest_first(rows: &mut [AgentRow]) {
+    rows.sort_by_key(|row| match row.is_live() {
+        true => (false, None),
+        false => (true, Some(std::cmp::Reverse(row.at))),
+    });
+}
+
 /// The agents as a tree: those without a worktree, then each worktree where someone works or
-/// failed, then the finished ones together.
+/// failed, then the finished ones together. In each group, the latest first; the last worktree
+/// comes first too.
 pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> Vec<AgentGroup> {
     let asks = asking(thread, now);
     // With nothing alive, the last run is the one to read.
@@ -310,13 +320,17 @@ pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> 
     let (busy, over): (Vec<_>, Vec<_>) = worktrees
         .into_iter()
         .partition(|(_, rows)| rows.iter().any(|row| row.state != AgentState::Done));
-    let group = |place, count, rows: Vec<AgentRow>| {
+    let group = |place, count, mut rows: Vec<AgentRow>| {
+        // The last launched first.
+        rows.reverse();
+        latest_first(&mut rows);
         (!rows.is_empty()).then_some(AgentGroup { place, count, rows })
     };
     let finished = over.len();
     std::iter::once(group(Place::Shared, shared.len(), shared))
         .chain(
             busy.into_iter()
+                .rev()
                 .map(|(name, rows)| group(Place::Worktree(name), rows.len(), rows)),
         )
         .chain([
@@ -331,7 +345,7 @@ pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> 
         .collect()
 }
 
-/// Puts the agent that reviews the work after those that did it. The service keeps its run apart:
+/// Puts the agent that reviews the work among those that did it, the latest first. The service keeps its run apart:
 /// the task alone says that it reads.
 pub fn add_reviewer(groups: &mut Vec<AgentGroup>, task: &BoardTask, now: Timestamp) {
     let Some(review) = agent_review::current(task) else {
@@ -380,7 +394,9 @@ pub fn add_reviewer(groups: &mut Vec<AgentGroup>, task: &BoardTask, now: Timesta
     match groups.iter_mut().find(|g| g.place == Place::Shared) {
         Some(group) => {
             group.count += rows.len();
-            group.rows.extend(rows);
+            // It started after the work it reads.
+            group.rows.splice(0..0, rows);
+            latest_first(&mut group.rows);
         }
         None => groups.insert(
             0,

@@ -98,6 +98,10 @@ fn control(request: &Value) {
     } else if request["request"]["subtype"] == "get_usage" {
         json!({"rate_limits_available": true, "rate_limits": {
             "five_hour": {"utilization": 73, "resets_at": "2060-01-01T00:00:00Z"}}})
+    } else if request["request"]["subtype"] == "get_context_usage"
+        && let Some(window) = var("FAKE_CLAUDE_WINDOW").and_then(|w| w.parse::<u64>().ok())
+    {
+        json!({"totalTokens": 12, "maxTokens": window, "rawMaxTokens": window})
     } else {
         json!({})
     };

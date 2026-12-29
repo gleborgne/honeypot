@@ -26,6 +26,8 @@ pub struct Parser {
     /// Model of the last message of the main agent.
     model: Option<String>,
     context: ContextUse,
+    /// The window Claude works with, when it told: see [`Self::set_limit`].
+    limit: Option<u64>,
     background: Background,
 }
 
@@ -38,6 +40,17 @@ impl Parser {
     pub fn external_auth(mut self, external: bool) -> Self {
         self.external_auth = external;
         self
+    }
+
+    /// The window Claude measures its context against, which the person may have set lower than
+    /// the one of the model. `None`: not known, the one of the model counts.
+    pub fn set_limit(&mut self, limit: Option<u64>) -> Option<HarnessEvent> {
+        self.limit = limit;
+        let window = limit.filter(|limit| self.context.window != Some(*limit))?;
+        self.context.window = Some(window);
+        Some(HarnessEvent::ContextUse {
+            context: self.context,
+        })
     }
 
     /// Ids of the background commands that run now.
@@ -106,7 +119,7 @@ impl Parser {
             return;
         };
         if self.model.as_deref() != Some(model) {
-            self.context.window = None;
+            self.context.window = self.limit;
             self.model = Some(model.to_owned());
         }
     }
@@ -137,7 +150,11 @@ impl Parser {
             None => return None,
         };
         let window = entry.get("contextWindow").and_then(Value::as_u64)?;
-        if window == 0 || self.context.window == Some(window) {
+        if window == 0 {
+            return None;
+        }
+        let window = self.limit.map_or(window, |limit| limit.min(window));
+        if self.context.window == Some(window) {
             return None;
         }
         self.context.window = Some(window);

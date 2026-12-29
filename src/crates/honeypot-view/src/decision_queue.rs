@@ -5,13 +5,15 @@
 //! Nothing here answers a request: the screen sends the answers, and says what the service did.
 
 use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
-use honeypot_client::Decision;
 use honeypot_client::board::BoardTask;
+use honeypot_client::{Decision, DecisionBody};
 use honeypot_core::{ExecutionId, RequestId, TaskId};
 use jiff::Timestamp;
 
 use crate::board::{Board, needs_you};
+use crate::viewmodel::quick_review_of;
 
 /// What a visit goes through, told apart from every other for as long as it lasts.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -114,7 +116,41 @@ pub(crate) fn ordered_requests<'a>(
 ) -> Vec<&'a Decision> {
     let mut yours: Vec<_> = asked.filter(|d| needs_you(d, now)).collect();
     yours.sort_by_key(|d| (!d.overdue, Reverse(d.minutes_ago)));
+    let told = told_elsewhere(yours.iter().copied());
+    yours.retain(|d| !told.contains(&d.id));
     yours
+}
+
+/// The last reviews of a task that another card already tells. Several agents of one task may
+/// each wait for the same thing: the human looks at the work of the task, then closes it, once.
+/// The latest review speaks for them all. One that a reviewer blocks keeps its own card.
+pub fn told_elsewhere<'a>(asked: impl Iterator<Item = &'a Decision>) -> BTreeSet<RequestId> {
+    let mut latest: BTreeMap<&TaskId, &Decision> = BTreeMap::new();
+    let mut told = BTreeSet::new();
+    for one in asked.filter(|d| ends_quietly(d)) {
+        let Some(other) = latest.insert(&one.task, one) else {
+            continue;
+        };
+        let (kept, left) = match one.minutes_ago <= other.minutes_ago {
+            true => (one, other),
+            false => (other, one),
+        };
+        latest.insert(&one.task, kept);
+        told.insert(left.id.clone());
+    }
+    told
+}
+
+/// A review that ends its run, and that nobody blocks.
+fn ends_quietly(decision: &Decision) -> bool {
+    let ends = matches!(
+        decision.body,
+        DecisionBody::DiffReview {
+            last_step: true,
+            ..
+        }
+    );
+    ends && quick_review_of(&decision.body).is_some_and(|rule| !rule.is_blocked())
 }
 
 /// What the tasks of "Your turn" ask, in the order of `board`: each request, or the task itself

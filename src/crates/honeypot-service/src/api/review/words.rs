@@ -80,6 +80,15 @@ impl Words {
         }
     }
 
+    /// What becomes of the points still open, when the human said it.
+    pub(in crate::api) fn open(&self) -> Option<OpenChoice> {
+        self.open
+    }
+
+    pub(in crate::api) fn with_open(self, open: Option<OpenChoice>) -> Self {
+        Self { open, ..self }
+    }
+
     /// For something else than a review.
     pub(in crate::api) fn plain(self) -> ReviewWords {
         self.into_review(Vec::new(), None)

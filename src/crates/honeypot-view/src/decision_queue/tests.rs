@@ -1,4 +1,5 @@
 use super::*;
+use crate::board::tests::sample::{One, noon};
 use honeypot_client::board::BoardClient;
 use honeypot_client::mock::MockClient;
 use honeypot_client::{Links, ServiceClient};
@@ -292,4 +293,41 @@ fn the_words_typed_on_the_board_limit_the_queue() {
     assert_eq!((counts.elsewhere, counts.new), (0, 0));
     let none = crate::task_filter::narrow(all, "no such task");
     assert!(pending(&none, &inbox, now).is_empty());
+}
+
+/// Two agents of one task wait for the same thing: the human closes the task once.
+#[test]
+fn the_last_reviews_of_a_task_are_one_request() {
+    let review = |last_step, verdict| DecisionBody::DiffReview {
+        summary: String::new(),
+        files: 1,
+        last_step,
+        unchanged: false,
+        verdict,
+    };
+    let blocked = honeypot_client::VerdictView {
+        kind: honeypot_client::VerdictKind::ChangesRequested,
+        agent: "Reviewer".into(),
+        points: vec!["The menu".into()],
+        criteria: Vec::new(),
+    };
+    let mut one = One::running()
+        .asks(review(true, None))
+        .asks(review(true, None))
+        .asks(review(false, None))
+        .asks(review(true, Some(blocked)));
+    for (ix, asked) in one.inbox.iter_mut().enumerate() {
+        asked.id = format!("r{ix}").into();
+        asked.minutes_ago = 40 - 10 * u32::try_from(ix).unwrap();
+    }
+    let ids = |one: &One| -> Vec<String> {
+        let asked = requests_of(&one.task.id, &one.inbox, noon());
+        asked.iter().map(|d| d.id.to_string()).collect()
+    };
+    // The latest of the two; the one with steps left and the blocked one stay apart.
+    assert_eq!(ids(&one), ["r1", "r2", "r3"]);
+    // The review of another task is not the same work.
+    one.inbox[0].task = "another".into();
+    assert_eq!(ids(&one), ["r1", "r2", "r3"]);
+    assert!(told_elsewhere(one.inbox.iter()).is_empty());
 }

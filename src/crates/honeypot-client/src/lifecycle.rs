@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::cache::{CachedClient, Key, Value};
 use super::http::{HttpClient, segment};
-use super::{ClientResult, ExecutionView, api};
+use super::{ClientError, ClientResult, ExecutionView, api};
 
 /// Who an agent of a step is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +107,19 @@ pub trait LifecycleClient {
     fn quotas(&self) -> ClientResult<Vec<QuotaState>>;
     /// Cancels the whole execution: its agents stop, it ends `cancelled`.
     fn cancel_execution(&self, execution: &ExecutionId) -> ClientResult<()>;
+    /// Cancels several runs of one task. One that is over meanwhile is not an error; the others
+    /// are cancelled even when one refuses, and the first refusal is told.
+    fn cancel_executions(&self, executions: &[ExecutionId]) -> ClientResult<()> {
+        let mut told = Ok(());
+        for execution in executions {
+            match self.cancel_execution(execution) {
+                Err(ClientError::Api { code, .. }) if code == "not_running" => {}
+                Err(error) if told.is_ok() => told = Err(error),
+                _ => {}
+            }
+        }
+        told
+    }
     /// Goes back before a step (the id of a checkpoint). Without `force`, the service refuses
     /// with `rollback_blocked` while other executions work on the same branch.
     fn rewind(&self, execution: &ExecutionId, step: &str, force: bool) -> ClientResult<()>;

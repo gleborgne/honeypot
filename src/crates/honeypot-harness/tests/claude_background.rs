@@ -210,6 +210,7 @@ async fn stopping_during_the_wait_stops_the_command_too() {
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|line| line["type"] == "control_request")
         .map(|line| line["request"].clone())
+        .filter(|request| request["subtype"] != "get_context_usage")
         .collect();
     assert_eq!(requests[0]["subtype"], "stop_task", "{requests:?}");
     assert_eq!(requests[0]["task_id"], "b1");

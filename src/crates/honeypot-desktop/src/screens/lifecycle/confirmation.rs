@@ -68,7 +68,22 @@ fn confirmed(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             move |client| client.control(&exec, ControlAction::CancelStep),
             show_error,
         ),
-        Confirm::CancelExecution | Confirm::StopTeam { .. } => run(
+        // The whole task stops: a run left behind would still wait for the human.
+        Confirm::CancelExecution => {
+            let live = shell.thread.runs.iter().filter(|run| run.live);
+            let beside = live.map(|run| run.execution.clone());
+            let beside = beside.filter(|run| *run != exec);
+            let runs: Vec<_> = std::iter::once(exec.clone()).chain(beside).collect();
+            run(
+                shell,
+                "cancel-execution",
+                window,
+                cx,
+                move |client| client.cancel_executions(&runs),
+                show_error,
+            )
+        }
+        Confirm::StopTeam { .. } => run(
             shell,
             "cancel-execution",
             window,

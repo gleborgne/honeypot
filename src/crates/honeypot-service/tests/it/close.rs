@@ -278,6 +278,35 @@ async fn the_last_review_is_approved_and_the_task_closed_in_one_call() {
     service.shutdown();
 }
 
+/// Several runs of a task wait for their last review: closing the task once answers them all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn approving_one_review_closes_a_task_where_several_wait() {
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("Two agents").await;
+    let first = service.run(&task).await;
+    let second = service.run(&task).await;
+    let asked = wait_for("both reviews", || async {
+        let inbox = service.get("/inbox").await;
+        let items = inbox["items"].as_array()?.clone();
+        (items.len() == 2).then_some(items)
+    })
+    .await;
+    assert!(asked.iter().all(|item| item["last_step"] == true));
+
+    let body = json!({ "request": asked[0]["request"] });
+    let at = format!("/tasks/{task}/approve-and-close");
+    let report = service.post(&at, body).await;
+    assert!(report["task"]["closed_at"].is_string(), "{report}");
+    for execution in [first, second] {
+        let run = service.get(&format!("/executions/{execution}")).await;
+        assert_eq!(run["status"], "succeeded", "{run}");
+    }
+    let inbox = service.get("/inbox").await;
+    assert_eq!(inbox["items"].as_array().map(Vec::len), Some(0), "{inbox}");
+    service.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_review_with_steps_left_after_it_does_not_close_the_task() {
     let env = Env::new();

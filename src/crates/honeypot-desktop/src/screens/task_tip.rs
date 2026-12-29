@@ -12,6 +12,7 @@ use honeypot_core::TaskId;
 use crate::app::Shell;
 use crate::screens::board::card_actions;
 use crate::screens::decisions::{kind_colors, kind_icon};
+use crate::screens::project_sheet;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown::markdown;
@@ -193,7 +194,8 @@ fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
             .children(point)
     });
     let ending = (preview.ending.as_ref()).map(|ending| finished(shell, &id, &preview, ending, cx));
-    let card = body(&preview, ending)
+    let links = links(shell, row, &preview, cx);
+    let card = body(&preview, links, ending)
         .id(SharedString::from(format!("task-tip-{id}")))
         .occlude()
         .font_family(theme::sans())
@@ -212,6 +214,29 @@ fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
         .child(deferred(
             anchored().snap_to_window_with_margin(px(GAP)).child(card),
         ))
+}
+
+/// The projects and the groups of the task. A click on a project opens its sheet.
+fn links(shell: &Shell, row: &Row, preview: &TaskPreview, cx: &mut Context<Shell>) -> Div {
+    let mut line = div()
+        .flex()
+        .flex_wrap()
+        .gap_x_2()
+        .font_family(theme::mono())
+        .text_size(theme::text_meta())
+        .text_color(c(theme::TEXT_SUBTLE))
+        // The sheet takes the place of the card.
+        .capture_any_mouse_up(cx.listener(|this, _, _, cx| hide(this, cx)));
+    for (ix, link) in preview.links.iter().enumerate() {
+        let words = div().child(link.name.clone());
+        let words = match &link.project {
+            Some(id) => project_sheet::one_of_projects(shell, &row.task, id, "tip", words, cx),
+            None => words.into_any_element(),
+        };
+        let dot = (ix > 0).then(|| div().child("·"));
+        line = line.child(div().flex().gap_2().children(dot).child(words));
+    }
+    line
 }
 
 /// The two texts of a finished task, one at a time: what was done, then what was asked.
@@ -280,7 +305,7 @@ fn finished(
 }
 
 /// `ending`: the texts of a finished task, in place of its description.
-fn body(preview: &TaskPreview, ending: Option<Div>) -> Div {
+fn body(preview: &TaskPreview, links: Div, ending: Option<Div>) -> Div {
     let badge = preview.kind.map(|kind| {
         let (bg, fg) = kind_colors(kind);
         div()
@@ -326,13 +351,7 @@ fn body(preview: &TaskPreview, ending: Option<Div>) -> Div {
         .text_size(theme::text_secondary())
         .text_color(c(theme::TEXT))
         .child(head)
-        .child(
-            div()
-                .font_family(theme::mono())
-                .text_size(theme::text_meta())
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(preview.links.join(" · ")),
-        )
+        .child(links)
         .child(
             div()
                 .text_size(theme::text_body())

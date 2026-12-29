@@ -13,12 +13,12 @@ use honeypot_ui::theme;
 /// The project of a task that has a sheet here. The ones of another machine are settled there.
 fn project_of(shell: &Shell, task: &BoardTask) -> Option<ProjectId> {
     let project = task.own_projects.first().or(task.projects.first())?;
-    let known = shell
-        .store
-        .projects
-        .iter()
-        .any(|known| known.id == *project);
-    (known && shell.store.is_here(&task.id)).then(|| project.clone())
+    has_sheet(shell, task, project).then(|| project.clone())
+}
+
+fn has_sheet(shell: &Shell, task: &BoardTask, project: &ProjectId) -> bool {
+    let mut known = shell.store.projects.iter();
+    known.any(|known| known.id == *project) && shell.store.is_here(&task.id)
 }
 
 fn tip(shell: &Shell, project: &ProjectId) -> SharedString {
@@ -35,12 +35,29 @@ pub fn project_label(
     words: Div,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let Some(project) = project_of(shell, task) else {
+    match project_of(shell, task) {
+        Some(project) => one_of_projects(shell, task, &project, place, words, cx),
+        None => words.into_any_element(),
+    }
+}
+
+/// The same for one project among those of `task`.
+pub fn one_of_projects(
+    shell: &Shell,
+    task: &BoardTask,
+    project: &ProjectId,
+    place: &str,
+    words: Div,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    if !has_sheet(shell, task, project) {
         return words.into_any_element();
-    };
+    }
+    let project = project.clone();
     let label = tip(shell, &project);
+    let id = format!("{place}-sheet-{}-{project}", task.id);
     let link = words
-        .id(SharedString::from(format!("{place}-sheet-{}", task.id)))
+        .id(SharedString::from(id))
         .rounded(theme::radius_tiny())
         .cursor_pointer()
         .role(Role::Link)

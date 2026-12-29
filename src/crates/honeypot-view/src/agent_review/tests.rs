@@ -196,9 +196,9 @@ fn the_head_says_who_is_done() {
     assert_eq!(failed.pane(None), Some(ReviewPane::Failed));
 }
 
-/// The rows of the agents: the reviewer comes after those that worked.
+/// The rows of the agents: the reviewer started last, it comes before those that worked.
 #[test]
-fn the_reviewer_is_the_last_of_the_agents() {
+fn the_reviewer_is_the_first_of_the_agents() {
     let row = |screen: &str| {
         let shown = Shown::new(screen);
         let runs = shown.client.task_agents(&shown.task.id).unwrap();
@@ -209,9 +209,9 @@ fn the_reviewer_is_the_last_of_the_agents() {
             let rows: Vec<_> = groups.iter().flat_map(|g| &g.rows).collect();
             assert_eq!(rows.len(), 2);
             assert_eq!(groups[0].count, 2);
-            assert!(rows[1].reviewer && !rows[0].reviewer);
-            assert_eq!(rows[0].state, AgentState::Done);
-            let row = rows[1];
+            assert!(rows[0].reviewer && !rows[1].reviewer);
+            assert_eq!(rows[1].state, AgentState::Done);
+            let row = rows[0];
             (
                 row.title.clone(),
                 row.state,
