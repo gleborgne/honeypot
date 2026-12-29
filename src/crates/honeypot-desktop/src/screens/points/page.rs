@@ -55,6 +55,10 @@ impl Drawn {
         }
     }
 
+    fn has(&self, name: &str) -> bool {
+        self.0.borrow().contains_key(name)
+    }
+
     fn all(&self) -> Pictures {
         self.0.borrow().clone()
     }
@@ -159,7 +163,10 @@ impl Field {
             return None;
         };
         let mut pictures = place.map_or_else(HashMap::new, |(project, task)| {
-            description::page_pictures(shell, project, task, page, cx)
+            // The service does not have those added here until the text is saved: asked too
+            // early, it says that they do not exist.
+            let here = |file: &str| self.drawn.has(file) || self.adds(file);
+            description::page_pictures_but(shell, project, task, page, here, cx)
         });
         pictures.extend(self.drawn.all());
         let receive = hold.receive;

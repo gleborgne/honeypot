@@ -576,6 +576,7 @@ impl Projection for ExecutionState {
                     }
                 }
             }
+            ExecutionEvent::AgentRenamed { agent, label, .. } => self.renamed(agent, label),
             ExecutionEvent::AgentPlanReset { agent, .. } => {
                 if let Some(track) = self.agents.get_mut(agent) {
                     track.progress = None;

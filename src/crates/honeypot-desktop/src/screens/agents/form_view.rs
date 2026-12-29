@@ -12,7 +12,8 @@ use crate::app::Shell;
 use crate::dictation;
 use crate::harness_models;
 use crate::screens::catalog_kit::*;
-use crate::screens::engine_fields::{ModelPlace, effort_field, model_field};
+use crate::screens::engine_fields::ModelPlace;
+use crate::screens::engine_picker::{self, Engine, Look, Pick};
 use crate::screens::pickers::Menu;
 use honeypot_client::config::PERMISSION_CATEGORIES;
 use honeypot_ui::components::*;
@@ -21,59 +22,46 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::catalog_draft::{self as draft, PermissionChoice};
 
 pub(super) fn form_view(
+    shell: &Shell,
     form: &AgentForm,
     name: &str,
     agents: &[String],
     errors: &[(&'static str, SharedString)],
-    open: Option<Menu>,
     cx: &mut Context<Shell>,
 ) -> Div {
-    // Harness, model, effort.
-    let mut harnesses = div().flex().flex_wrap().gap_1p5();
     let mut offered: Vec<HarnessKind> = draft::HARNESSES.to_vec();
     if !offered.contains(&form.harness) {
         offered.push(form.harness);
     }
-    for harness in offered {
-        harnesses = harnesses.child(
-            pick(
-                SharedString::from(format!("agent-harness-{harness}")),
-                harness_label(&harness.to_string()),
-                form.harness == harness,
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(f) = this.agents.doc.as_mut().and_then(|d| d.form.as_mut()) {
-                    f.set_harness(harness, window, cx);
+    let engine = Engine {
+        id: "agent-engine",
+        menu: Menu::Models(ModelPlace::Agent),
+        look: Look::Field,
+        harnesses: offered.iter().map(HarnessKind::to_string).collect(),
+        harness: form.harness.to_string(),
+        model: form.model.read(cx).value().to_string(),
+        effort: form.effort.as_ref().map(|e| e.as_str().to_owned()),
+        models: true,
+        efforts: true,
+        defaults: true,
+        busy: false,
+    };
+    let engine = engine_picker::picker(
+        shell,
+        engine,
+        |this, pick, window, cx| {
+            let Some(f) = this.agents.doc.as_mut().and_then(|d| d.form.as_mut()) else {
+                return;
+            };
+            match pick {
+                Pick::Effort(effort) => f.effort = effort.and_then(|e| Effort::new(&e).ok()),
+                Pick::Model { harness, model } => {
+                    if let Some(kind) = harness_models::kind(&harness) {
+                        f.set_harness(kind, window, cx);
+                    }
+                    f.set_model(model, window, cx);
                 }
-                cx.notify();
-            })),
-        );
-    }
-    let harness = form.harness.to_string();
-    let model = model_field(
-        ModelPlace::Agent,
-        &harness,
-        &form.model,
-        open,
-        |this, model, window, cx| {
-            if let Some(f) = this.agents.doc.as_mut().and_then(|d| d.form.as_mut()) {
-                f.set_model(model, window, cx);
             }
-        },
-        cx,
-    );
-    let typed = form.model.read(cx).value();
-    let efforts = effort_field(
-        "agent-effort",
-        &harness,
-        &typed,
-        form.effort.as_ref().map(Effort::as_str),
-        false,
-        |this, effort, _, cx| {
-            if let Some(f) = this.agents.doc.as_mut().and_then(|d| d.form.as_mut()) {
-                f.effort = effort.and_then(|e| Effort::new(&e).ok());
-            }
-            cx.notify();
         },
         cx,
     );
@@ -92,34 +80,18 @@ pub(super) fn form_view(
             control,
         )
     });
-    let model_hint = if harness_models::has_list(&harness) {
-        "ui.catalog.agent.model_hint"
-    } else {
-        "ui.catalog.agent.model_hint_typed"
-    };
     let engine = form_section(
         tr("ui.catalog.agent.section_engine"),
         div()
             .flex()
             .flex_col()
             .gap_4()
-            .child(field(tr("ui.agents.harness"), None, harnesses))
-            .children(command)
-            .child(
-                div()
-                    .flex()
-                    .gap_4()
-                    .child(div().flex_1().min_w_0().child(field(
-                        tr("ui.agents.model"),
-                        Some(tr(model_hint)),
-                        model,
-                    )))
-                    .child(div().flex_1().min_w_0().child(field(
-                        tr("ui.agents.effort"),
-                        Some(tr("ui.catalog.agent.effort_hint")),
-                        efforts,
-                    ))),
-            ),
+            .child(field(
+                tr("ui.talk.model"),
+                Some(tr("ui.catalog.agent.model_hint")),
+                div().max_w(px(420.)).child(engine),
+            ))
+            .children(command),
     );
 
     let instructions = form_section(

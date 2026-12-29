@@ -358,11 +358,24 @@ pub fn page_pictures(
     page: &honeypot_ui::markdown_box::MarkdownBox,
     cx: &App,
 ) -> HashMap<String, Arc<Image>> {
+    page_pictures_but(shell, project, task, page, |_| false, cx)
+}
+
+/// The same, without asking the service for the files `skip` names.
+pub fn page_pictures_but(
+    shell: &Shell,
+    project: &ProjectId,
+    task: &TaskId,
+    page: &honeypot_ui::markdown_box::MarkdownBox,
+    skip: impl Fn(&str) -> bool,
+    cx: &App,
+) -> HashMap<String, Arc<Image>> {
     let text = page.editor().read(cx).text();
     if !text.chunks().any(|chunk| chunk.contains('/')) {
         return HashMap::new();
     }
-    pictures(shell, project, task, &text.to_string())
+    let files = model::referenced_files(&text.to_string()).into_iter();
+    ready(shell, project, task, files.filter(|file| !skip(file)))
 }
 
 /// The pictures a text shows, those already there, by file name.
@@ -372,7 +385,16 @@ pub fn pictures(
     task: &TaskId,
     text: &str,
 ) -> HashMap<String, Arc<Image>> {
-    model::referenced_files(text)
+    ready(shell, project, task, model::referenced_files(text))
+}
+
+fn ready(
+    shell: &Shell,
+    project: &ProjectId,
+    task: &TaskId,
+    files: impl IntoIterator<Item = String>,
+) -> HashMap<String, Arc<Image>> {
+    files
         .into_iter()
         .filter_map(|file| match image_of(shell, project, task, &file) {
             Thumb::Ready(image) => Some((file, image)),

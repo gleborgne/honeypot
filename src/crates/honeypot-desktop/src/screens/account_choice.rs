@@ -69,7 +69,7 @@ pub fn picker(
         )
         .into_any_element();
     let tip = trf("ui.accounts.choose.tip", &[("name", current.name.clone())]);
-    let button = menu_button("account-menu", menu, tip, label, |_| {}, cx);
+    let button = menu_button("account-menu", menu, tip, label, cx);
     let list = (shell.open_menu == Some(menu)).then(|| {
         let rows = choices
             .into_iter()

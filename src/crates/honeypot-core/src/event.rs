@@ -573,6 +573,12 @@ pub enum ExecutionEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
+    /// The human gave an agent another name. The agent keeps it.
+    AgentRenamed {
+        step: StepId,
+        agent: String,
+        label: String,
+    },
     /// A human message starts a new request at a turn boundary.
     AgentPlanReset {
         step: StepId,

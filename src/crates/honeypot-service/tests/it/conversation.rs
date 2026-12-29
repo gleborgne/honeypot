@@ -84,6 +84,32 @@ async fn refused(
     );
 }
 
+/// The human names the agent, while it works.
+async fn renamed(service: &Running, task: &str, base: &str) {
+    let path = format!("{base}/name");
+    let name = |name: &str| Some(json!({ "name": name }));
+    let (status, kept) = service
+        .call(Method::PUT, &path, name(" Front  door "))
+        .await;
+    assert_eq!(
+        (status, &kept),
+        (StatusCode::OK, &json!({ "name": "Front door" }))
+    );
+    let runs = service.get(&format!("/tasks/{task}/agents")).await;
+    assert!(
+        runs.to_string().contains("\"label\":\"Front door\""),
+        "{runs}"
+    );
+    refused(
+        service,
+        Method::PUT,
+        &path,
+        name("  "),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid_setting"),
+    )
+    .await;
+}
+
 /// The whole journey, the same for an agent and for a chat whose first turn runs. `read` is
 /// where the conversation is read, `base` where its commands go.
 async fn control(service: &Running, read: &str, base: &str) {
@@ -214,6 +240,7 @@ async fn an_agent_is_controlled() {
     })
     .await;
     let base = format!("{sessions}/{agent}");
+    renamed(&service, &task, &base).await;
     control(&service, &format!("{base}/transcript"), &base).await;
     offers_commands(&service, &base).await;
     refused(

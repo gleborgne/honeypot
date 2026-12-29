@@ -1,16 +1,14 @@
-//! The model and the effort of an agent, as every form asks for them: a name to type or to
-//! choose among the models of the harness, and the effort levels of that model.
+//! What the forms share about the model and the effort of an agent. The button that chooses them
+//! is in `engine_picker.rs`; the first-launch guide keeps a plain list of models.
 
-use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::*;
 
 use super::pickers::{self, Menu, below, menu_box, menu_row, menu_title};
 use crate::app::Shell;
 use crate::harness_models::{self, Failure};
 use crate::screens::catalog_kit::harness_label;
-use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
-use honeypot_view::engine_choice::{self, EffortNote};
+use honeypot_view::engine_choice;
 
 /// The form a model field stands in: two fields on screen never open together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +17,6 @@ pub enum ModelPlace {
     NewTask,
     Prepare,
     Launch,
-    NewAgent,
     ConciergeNew,
     Concierge,
     Chat,
@@ -43,47 +40,7 @@ pub(super) fn effort_label(effort: Option<&str>) -> SharedString {
     }
 }
 
-/// The text field of the model with the button of its list, when the harness has one. `pick` gets the model chosen in
-/// the list, empty for the default of the harness.
-pub fn model_field(
-    place: ModelPlace,
-    harness: &str,
-    input: &Entity<InputState>,
-    open: Option<Menu>,
-    pick: impl Fn(&mut Shell, String, &mut Window, &mut Context<Shell>) + Copy + 'static,
-    cx: &mut Context<Shell>,
-) -> Div {
-    if !harness_models::has_list(harness) {
-        return div().child(Input::new(input));
-    }
-    harness_models::ensure(harness, cx);
-    let menu = Menu::Models(place);
-    let asked = harness.to_owned();
-    let button = square_button(
-        SharedString::from(format!("models-{place:?}")),
-        AppIcon::ChevronDown,
-        vec![tr("ui.catalog.models.choose")],
-        SquareKind::Outline,
-    )
-    .on_click(cx.listener(move |this, _, _, cx| {
-        harness_models::refresh(&asked, cx);
-        pickers::toggle(this, menu, cx);
-    }));
-    let list = (open == Some(menu)).then(|| {
-        let current = input.read(cx).value().trim().to_owned();
-        below(model_menu(harness, &current, pick, cx), true)
-    });
-    div()
-        .relative()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(div().flex_1().min_w_0().child(Input::new(input)))
-        .child(button)
-        .children(list)
-}
-
-/// The same choice without the text field: only the models of the list, or the default one.
+/// The model alone in a simple field: one of the list, or the default one.
 pub fn model_select(
     place: ModelPlace,
     harness: &str,
@@ -160,46 +117,4 @@ fn model_menu(
         None => None,
     };
     view.children(state.map(|key| menu_title(named(key))))
-}
-
-/// The effort chips of `model`, "harness default" first, and a line when something is off.
-pub fn effort_field(
-    prefix: &'static str,
-    harness: &str,
-    model: &str,
-    current: Option<&str>,
-    busy: bool,
-    pick: impl Fn(&mut Shell, Option<String>, &mut Window, &mut Context<Shell>) + Copy + 'static,
-    cx: &mut Context<Shell>,
-) -> Div {
-    let list = harness_models::list(harness);
-    let choices = engine_choice::effort_choices(list.as_deref(), model, current);
-    let mut chips = div().flex().flex_wrap().gap_1p5();
-    for level in std::iter::once(None).chain(choices.levels.into_iter().map(Some)) {
-        let selected = current == level.as_deref();
-        let mut chip = choice(
-            SharedString::from(format!(
-                "{prefix}-{}",
-                level.as_deref().unwrap_or("default")
-            )),
-            effort_label(level.as_deref()),
-            selected,
-        );
-        if !busy && !selected {
-            chip = chip.on_click(
-                cx.listener(move |shell, _, window, cx| pick(shell, level.clone(), window, cx)),
-            );
-        }
-        chips = chips.child(chip);
-    }
-    let note = choices.note.map(|note| match note {
-        EffortNote::NoSetting => tr("ui.catalog.effort.no_setting"),
-        EffortNote::NotOffered => tr("ui.catalog.effort.not_offered"),
-    });
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(chips)
-        .children(note.map(muted))
 }

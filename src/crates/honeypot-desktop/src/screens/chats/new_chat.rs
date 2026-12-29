@@ -4,9 +4,11 @@ use gpui_kit::*;
 
 use super::ChatsState;
 use crate::app::Shell;
-use crate::screens::engine_fields::{ModelPlace, model_field};
+use crate::harness_check::normalize;
+use crate::harness_models;
+use crate::screens::engine_fields::ModelPlace;
+use crate::screens::engine_picker::{self, Engine, Look, Pick};
 use crate::screens::pickers::Menu;
-use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_view::viewmodel;
@@ -14,24 +16,25 @@ use honeypot_view::viewmodel;
 impl ChatsState {
     /// The harness the new chat will run on, as the agent file spells it.
     fn form_engine(&self) -> String {
-        let agent = self.form_agent.as_deref().unwrap_or(viewmodel::CHAT_AGENT);
-        let of_agent = || self.agent_settings.iter().find(|a| a.name == agent);
-        let harness = self.form_harness.as_deref();
+        let harness = self.form_harness.as_deref().map(normalize);
         harness
-            .or_else(|| of_agent().map(|a| a.harness.as_str()))
-            .map(crate::harness_check::normalize)
+            .or_else(|| self.agent_engine().map(|(harness, _)| harness))
             .unwrap_or_default()
+    }
+
+    /// The harness and the model of the agent chosen, as its file says.
+    fn agent_engine(&self) -> Option<(String, Option<String>)> {
+        let name = self.form_agent.as_deref().unwrap_or(viewmodel::CHAT_AGENT);
+        let agent = self.agent_settings.iter().find(|a| a.name == name)?;
+        let model = Some(agent.model.clone()).filter(|m| !m.trim().is_empty());
+        Some((normalize(&agent.harness), model))
     }
 }
 
 /// The panel of a new chat: agent, harness and model (§9: fixed at creation).
-pub(super) fn form(
-    st: &ChatsState,
-    usage: &[HarnessUsage],
-    open: Option<Menu>,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
-    let harnesses = viewmodel::chat_harnesses(usage);
+pub(super) fn form(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
+    let st = &shell.chats;
+    let harnesses = viewmodel::chat_harnesses(&shell.store.counters.harnesses);
     let has_chat_agent = st.has_chat_agent();
 
     let mut agents = div().flex().flex_wrap().gap_1p5().child(
@@ -59,34 +62,45 @@ pub(super) fn form(
         );
     }
 
-    let mut harness = div().flex().flex_wrap().gap_1p5();
-    // Without a `chat` agent there is no harness to take from the agent by default.
-    if has_chat_agent || st.form_agent.is_some() {
-        harness = harness.child(
-            choice(
-                "nc-harness-agent",
-                tr("ui.chats.new_harness_agent"),
-                st.form_harness.is_none(),
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                change_engine(this, |st| st.form_harness = None, window, cx);
-            })),
-        );
+    // Without a `chat` agent the first harness is taken: that is what the service would do.
+    let own = st.agent_engine();
+    let harness = st.form_engine();
+    let mut harnesses: Vec<String> = harnesses.iter().map(|h| normalize(h)).collect();
+    if !harness.is_empty() && !harnesses.contains(&harness) {
+        harnesses.insert(0, harness.clone());
     }
-    for name in &harnesses {
-        let pick = name.clone();
-        harness = harness.child(
-            choice(
-                format!("nc-harness-{name}"),
-                name.clone(),
-                st.form_harness.as_deref() == Some(name.as_str()),
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                let pick = Some(pick.clone());
-                change_engine(this, |st| st.form_harness = pick, window, cx);
-            })),
-        );
-    }
+    let of_agent = own.as_ref().filter(|(own, _)| *own == harness);
+    let typed = st.form_model.read(cx).value().trim().to_owned();
+    let engine = Engine {
+        id: "nc-engine",
+        menu: Menu::Models(ModelPlace::Chat),
+        look: Look::Field,
+        harnesses,
+        // Left empty, the model is the one of the agent.
+        model: match of_agent {
+            Some((_, Some(model))) if typed.is_empty() => model.clone(),
+            _ => typed,
+        },
+        harness,
+        effort: None,
+        models: true,
+        efforts: false,
+        defaults: true,
+        busy: false,
+    };
+    let own = own.map(|(harness, _)| harness);
+    let pick = move |shell: &mut Shell, pick, window: &mut Window, cx: &mut Context<Shell>| {
+        if let Pick::Model { harness, model } = pick {
+            // An empty model is the one of the agent: the default of the harness says its name.
+            let list = harness_models::list(&harness).filter(|_| model.is_empty());
+            let default = list.and_then(|list| Some(list.default.as_ref()?.id.clone()));
+            let model = default.unwrap_or(model);
+            // The harness of the agent stays the one of its file.
+            shell.chats.form_harness = (own.as_ref() != Some(&harness)).then_some(harness);
+            set_form_model(shell, model, window, cx);
+        }
+    };
+    let engine = engine_picker::picker(shell, engine, pick, cx);
 
     let field = |label: SharedString, content: AnyElement| {
         div()
@@ -102,22 +116,7 @@ pub(super) fn form(
     }
     panel
         .child(field(tr("ui.chats.new_agent"), agents.into_any_element()))
-        .child(field(
-            tr("ui.chats.new_harness"),
-            harness.into_any_element(),
-        ))
-        .child(field(
-            tr("ui.chats.new_model"),
-            model_field(
-                ModelPlace::Chat,
-                &st.form_engine(),
-                &st.form_model,
-                open,
-                set_form_model,
-                cx,
-            )
-            .into_any_element(),
-        ))
+        .child(field(tr("ui.chats.new_model"), engine.into_any_element()))
         .child(
             div()
                 .flex()

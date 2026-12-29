@@ -4,7 +4,7 @@
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use honeypot_core::{AgentRef, ChatId, ExecutionId, SessionSettings, SettingsChange, SlashCommand};
 use honeypot_engine::EngineError;
@@ -31,6 +31,7 @@ pub fn routes() -> Router<AppState> {
                 .route("/messages/{message}/now", post(send_message_now))
                 .route("/turn/stop", post(stop_turn))
                 .route("/settings", patch(change_settings))
+                .route("/name", put(rename_agent))
                 .route("/commands", get(commands)),
         )
         .nest(
@@ -149,6 +150,34 @@ async fn change_settings(
     .map_err(ApiError::internal)??;
     core.forget_settled(&id);
     Ok(Json(settings))
+}
+
+#[derive(Deserialize)]
+pub struct NameBody {
+    name: String,
+}
+
+/// Answers the name kept: one short line.
+async fn rename_agent(
+    State(state): State<AppState>,
+    Path((execution, agent)): Path<(String, String)>,
+    ApiJson(body): ApiJson<NameBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let core = &state.core;
+    let id = known_execution(core, execution)?;
+    let exec = core
+        .exec_ref(&id)
+        .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
+    let runtime = core.task(&exec.task)?;
+    let _gate = runtime.gate.lock().await;
+    let (engine, run) = (core.engine.clone(), id.clone());
+    let name = tokio::task::spawn_blocking(move || {
+        engine.rename_agent(&run, &exec.folder, &agent, &body.name)
+    })
+    .await
+    .map_err(ApiError::internal)??;
+    core.forget_settled(&id);
+    Ok(Json(serde_json::json!({ "name": name })))
 }
 
 #[derive(Deserialize)]

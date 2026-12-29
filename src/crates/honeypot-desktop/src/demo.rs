@@ -504,7 +504,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 }
                 let _ = shell.store.client.add_point(
                     &task,
-                    "Garder le tri choisi en revenant sur la page.",
+                    "Garder le tri choisi.\n\n![capture 3](attachments/capture-3.png)",
                     false,
                     None,
                 );

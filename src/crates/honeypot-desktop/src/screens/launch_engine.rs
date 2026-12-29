@@ -1,9 +1,11 @@
 //! Per-run harness, model, effort and permissions for single-agent launches.
-use super::catalog_kit::harness_label;
-use super::engine_fields::{ModelPlace, effort_label, model_field, offers};
+use super::engine_fields::{ModelPlace, offers};
+use super::engine_picker::{self, Engine, Look, Pick};
 use super::pickers::{self, Menu, Place};
 use super::project_form::text_input;
+use super::thread::agent_controls;
 use crate::app::Shell;
+use crate::harness_models;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_client::EngineChoice;
@@ -12,12 +14,10 @@ use honeypot_core::HarnessKind;
 use honeypot_core::ProjectId;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::theme::{self, c};
+use honeypot_view::catalog_draft::HARNESSES;
 use honeypot_view::safety_mode::{SAFETY_MODES, SafetyMode};
 use honeypot_view::thread::{harness_title, session};
-use honeypot_view::{
-    catalog_draft::HARNESSES,
-    engine_choice::{self, EffortNote},
-};
 
 pub struct Fields {
     agent: Agent,
@@ -131,6 +131,30 @@ impl Fields {
             .update(cx, |input, cx| input.set_value(model, window, cx));
     }
 
+    /// Those the agent can run on for this launch, its own first.
+    fn harnesses(&self) -> Vec<String> {
+        let own = self.agent.harness.clone();
+        let others = HARNESSES.into_iter().filter(|h| *h != HarnessKind::Acp);
+        let others = others.map(|h| h.to_string()).filter(|h| *h != own);
+        std::iter::once(own.clone()).chain(others).collect()
+    }
+
+    fn pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Shell>) {
+        match pick {
+            Pick::Effort(effort) => self.effort = effort,
+            Pick::Model { harness, model } => {
+                let other = harness != self.agent.harness;
+                let kind = other.then(|| harness_models::kind(&harness)).flatten();
+                self.set_harness(kind, window, cx);
+                if !offers(&harness, &model, self.effort.as_deref()) {
+                    self.effort = None;
+                }
+                self.model
+                    .update(cx, |input, cx| input.set_value(model, window, cx));
+            }
+        }
+    }
+
     pub fn choice(&self, cx: &App) -> Option<EngineChoice> {
         let model = self.model.read(cx).value();
         let changed = engine_of_launch(
@@ -167,51 +191,109 @@ fn safety_label(mode: Option<SafetyMode>) -> &'static str {
     mode.map_or("ui.launch.inherit", SafetyMode::title_key)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn dropdown<T: Clone + PartialEq + 'static>(
-    shell: &Shell,
-    menu: Menu,
-    title: &'static str,
-    current: T,
-    options: impl IntoIterator<Item = T>,
-    label: impl Fn(&T) -> SharedString,
-    change: impl Fn(&mut Shell, T, &mut Window, &mut Context<Shell>) + Copy + 'static,
-    cx: &mut Context<Shell>,
-) -> Div {
-    let open = shell.open_menu == Some(menu);
-    let button = pickers::select(title, tr(title), label(&current), open)
-        .on_click(cx.listener(move |shell, _, _, cx| pickers::toggle(shell, menu, cx)));
-    let list = open.then(|| {
-        let mut list = pickers::menu_box("launch-settings");
-        for (i, item) in options.into_iter().enumerate() {
-            let row = pickers::menu_row(
-                format!("{title}-{i}"),
-                label(&item).to_string(),
-                String::new(),
-                item == current,
-            );
-            list = list.child(row.on_click(cx.listener(move |shell, _, window, cx| {
-                shell.open_menu = None;
-                change(shell, item.clone(), window, cx);
-                cx.notify();
-            })));
-        }
-        pickers::below(list, false)
-    });
-    field(title, div().relative().child(button).children(list))
-}
-
 fn field(title: &str, content: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_col()
         .flex_1()
-        .min_w(px(174.))
+        .min_w(px(240.))
         .gap_1()
         .child(section_label(tr(title)))
         .child(content)
 }
 
+/// What the agent runs on, in one button.
+pub fn engine(
+    shell: &Shell,
+    st: &Fields,
+    menu: Menu,
+    look: Look,
+    access: Access,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let engine = Engine {
+        id: "launch-engine",
+        menu,
+        look,
+        harnesses: st.harnesses(),
+        harness: st.harness(),
+        model: st.model.read(cx).value().to_string(),
+        effort: st.effort.clone(),
+        models: true,
+        efforts: true,
+        defaults: true,
+        busy: false,
+    };
+    let pick = move |shell: &mut Shell, pick, window: &mut Window, cx: &mut Context<Shell>| {
+        if let Some(st) = access(shell).and_then(Option::as_mut) {
+            st.pick(pick, window, cx);
+        }
+    };
+    engine_picker::picker(shell, engine, pick, cx)
+}
+
+/// What the agent may do alone.
+pub fn safety(
+    shell: &Shell,
+    st: &Fields,
+    menu: Menu,
+    look: Look,
+    access: Access,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let title = tr("ui.launch.safety");
+    let name = tr(safety_label(st.safety));
+    let open = shell.open_menu == Some(menu);
+    let button = match look {
+        Look::Field => pickers::select("launch-safety", title.clone(), name, open)
+            .w_full()
+            .on_click(cx.listener(move |shell, _, _, cx| pickers::toggle(shell, menu, cx))),
+        Look::Flat => {
+            let color = match st.safety {
+                Some(SafetyMode::FullAccess) => theme::DANGER,
+                _ => theme::TEXT,
+            };
+            let label = div()
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap_1p5()
+                .text_color(c(color))
+                .child(icon_colored(AppIcon::Shield, ICON, color))
+                .child(div().min_w_0().truncate().child(name));
+            let label = label.into_any_element();
+            agent_controls::menu_button("launch-safety", menu, title.clone(), label, cx)
+        }
+    };
+    let list = open.then(|| {
+        let mut list = pickers::menu_box("launch-settings")
+            .w(px(360.))
+            .child(pickers::menu_title(title));
+        for mode in std::iter::once(None).chain(SAFETY_MODES.map(Some)) {
+            let row = agent_controls::choice(
+                format!("launch-safety-{mode:?}"),
+                tr(safety_label(mode)).to_string(),
+                mode.map(|mode| tr(mode.hint_key()).to_string()),
+                mode == st.safety,
+                theme::TEXT,
+            );
+            list = list.child(row.on_click(cx.listener(move |shell, _, _, cx| {
+                shell.open_menu = None;
+                if let Some(st) = access(shell).and_then(Option::as_mut) {
+                    st.safety = mode;
+                }
+                cx.notify();
+            })));
+        }
+        match look {
+            Look::Field => pickers::below(list, false),
+            Look::Flat => agent_controls::above(list, false),
+        }
+    });
+    div().relative().min_w_0().child(button).children(list)
+}
+
+/// The two fields of a form, one beside the other.
 pub fn render(
     shell: &Shell,
     fields: Option<&Fields>,
@@ -222,91 +304,15 @@ pub fn render(
     let Some(st) = fields else {
         return muted(tr("ui.new.options.recipe"));
     };
-    let selected = st.harness();
-    let harness = selected.as_str();
-    let own = &st.agent.harness;
-    let harnesses = dropdown(
+    let engine = engine(shell, st, Menu::Models(place), Look::Field, access, cx);
+    let safety = safety(
         shell,
-        Menu::LaunchHarness(place),
-        "ui.agents.harness",
-        st.harness,
-        std::iter::once(None).chain(
-            HARNESSES
-                .into_iter()
-                .filter(|h| *h != HarnessKind::Acp && h.to_string() != *own)
-                .map(Some),
-        ),
-        |kind| {
-            kind.map_or_else(
-                || harness_label(own),
-                |kind| harness_label(&kind.to_string()),
-            )
-        },
-        move |shell, kind, window, cx| {
-            if let Some(st) = access(shell).and_then(Option::as_mut) {
-                st.set_harness(kind, window, cx);
-            }
-        },
-        cx,
-    );
-    let models = model_field(
-        place,
-        harness,
-        &st.model,
-        shell.open_menu,
-        move |shell, model, window, cx| {
-            let Some(st) = access(shell).and_then(Option::as_mut) else {
-                return;
-            };
-            if !offers(&st.harness(), &model, st.effort.as_deref()) {
-                st.effort = None;
-            }
-            st.model
-                .update(cx, |input, cx| input.set_value(model, window, cx));
-        },
-        cx,
-    );
-    let model = st.model.read(cx).value();
-    let choices = engine_choice::effort_choices(
-        crate::harness_models::list(harness).as_deref(),
-        model.trim(),
-        st.effort.as_deref(),
-    );
-    let efforts = dropdown(
-        shell,
-        Menu::LaunchEffort(place),
-        "ui.agents.effort",
-        st.effort.clone(),
-        std::iter::once(None).chain(choices.levels.into_iter().map(Some)),
-        |level| effort_label(level.as_deref()),
-        move |shell, level, _, _| {
-            if let Some(st) = access(shell).and_then(Option::as_mut) {
-                st.effort = level;
-            }
-        },
-        cx,
-    );
-    let safety = dropdown(
-        shell,
+        st,
         Menu::LaunchSafety(place),
-        "ui.launch.safety",
-        st.safety,
-        std::iter::once(None).chain(SAFETY_MODES.map(Some)),
-        |mode| tr(safety_label(*mode)),
-        move |shell, mode, _, _| {
-            if let Some(st) = access(shell).and_then(Option::as_mut) {
-                st.safety = mode;
-            }
-        },
+        Look::Field,
+        access,
         cx,
     );
-    let note = choices.note.map(|note| {
-        muted(tr(match note {
-            EffortNote::NoSetting => "ui.catalog.effort.no_setting",
-            EffortNote::NotOffered => "ui.catalog.effort.not_offered",
-        }))
-    });
-    let pair = || div().flex().flex_1().min_w(px(310.)).flex_wrap().gap_2();
     div()
         .flex()
         .flex_col()
@@ -315,19 +321,10 @@ pub fn render(
             div()
                 .flex()
                 .flex_wrap()
-                .gap_2()
-                .child(
-                    pair()
-                        .child(harnesses.min_w(px(132.)))
-                        .child(field("ui.agents.model", models).min_w(px(194.))),
-                )
-                .child(
-                    pair()
-                        .child(efforts.min_w(px(142.)))
-                        .child(safety.min_w(px(182.))),
-                ),
+                .gap_3()
+                .child(field("ui.talk.model", engine))
+                .child(field("ui.launch.safety", safety)),
         )
-        .children(note)
         .children(st.safety.map(|mode| muted(tr(mode.hint_key()))))
 }
 

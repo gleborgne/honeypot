@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use honeypot_core::{AgentRef, AgentRunStatus, Progress};
 
+use super::agent_name::{self, Spot};
 use super::agent_talk::{self, Reader};
 use super::page_parts::{
     PAGE_SIDE, agent_ink, agent_squares, agent_state, column, follow, older, segment_line,
@@ -393,6 +394,11 @@ fn head(
         cx.notify();
     }));
     let has_steps = steps.is_some();
+    let naming = agent_name::field(reader.shell, reader.agent, Spot::Page, cx);
+    let pencil = (agent.is_some() && naming.is_none()).then(|| {
+        agent_name::pencil(reader.agent, Spot::Page, 36., cx)
+            .when_some(ink, |b, ink| b.text_color(c(ink.text)))
+    });
     let line = div()
         .flex()
         .items_center()
@@ -411,6 +417,10 @@ fn head(
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(words),
         )
+        .children(naming.map(|field| {
+            let field = field.flex_none().w(px(300.)).rounded(theme::radius_small());
+            field.bg(c(theme::SURFACE)).text_color(c(theme::TEXT))
+        }))
         .children(steps);
     let line = match search {
         Some(search) => line.child(
@@ -427,6 +437,7 @@ fn head(
                     .flex_none()
                     .items_center()
                     .gap(px(10.))
+                    .children(pencil)
                     .child(pictures)
                     .child(agent_width::button(reader, ink.map(|i| i.text), cx))
                     .child(

@@ -85,6 +85,11 @@ pub trait ConversationClient {
         let _ = (conversation, change);
         Err(ClientError::NotFound("settings".into()))
     }
+    /// Gives an agent of an execution another name, whether it works or not.
+    fn rename_agent(&self, agent: &AgentRef, name: &str) -> ClientResult<()> {
+        let _ = name;
+        Err(ClientError::NotFound(agent.agent.clone()))
+    }
     /// What its harness offers after a `/`. Takes a few seconds: the harness is started for it.
     fn commands(&self, conversation: &ConversationRef) -> ClientResult<Vec<SlashCommand>> {
         let _ = conversation;
@@ -176,6 +181,16 @@ impl ConversationClient for HttpClient {
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
     }
 
+    fn rename_agent(&self, agent: &AgentRef, name: &str) -> ClientResult<()> {
+        self.converse(
+            Method::PUT,
+            &ConversationRef::Agent(agent.clone()),
+            "name",
+            Some(&json!({ "name": name })),
+        )?;
+        Ok(())
+    }
+
     fn commands(&self, conversation: &ConversationRef) -> ClientResult<Vec<SlashCommand>> {
         let text = self.converse(Method::GET, conversation, "commands", None)?;
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
@@ -225,6 +240,10 @@ impl ConversationClient for CachedClient {
         change: &SettingsChange,
     ) -> ClientResult<SessionSettings> {
         self.commanded(self.inner().change_settings(conversation, change))
+    }
+
+    fn rename_agent(&self, agent: &AgentRef, name: &str) -> ClientResult<()> {
+        self.wrote(self.inner().rename_agent(agent, name))
     }
 
     fn commands(&self, conversation: &ConversationRef) -> ClientResult<Vec<SlashCommand>> {

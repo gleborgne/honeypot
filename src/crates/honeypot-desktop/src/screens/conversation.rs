@@ -14,7 +14,6 @@ mod write_box;
 pub use fold::settle;
 pub use pictures::{DRAWN, SENT, stored_image, stored_images};
 pub use sending::{deliver, deliver_then};
-pub use slash_menu::value_choices;
 pub use write_box::{Extras, write_box};
 
 use std::path::Path;

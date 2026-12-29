@@ -86,6 +86,7 @@ pub(super) fn sample_files() -> Vec<(TaskId, MockFile)> {
         png("capture-2.png", [22, 163, 74], 1),
         png("capture-3.png", [37, 99, 235], 3),
         of_task("t-mails", "capture-3.png", [37, 99, 235], 3),
+        of_task("t-sort", "capture-3.png", [37, 99, 235], 3),
     ]
 }
 

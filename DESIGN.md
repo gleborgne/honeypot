@@ -946,6 +946,12 @@ The values of HoneyPot's own themes; an imported one may change them.
   a circle-alert from the threshold, `danger` only when nothing is left, a clock for an old
   reading. Hover gives the name and the windows; a click opens the
   details above the bar, Escape closes them and gives the keyboard back.
+- **Model picker** (`engine_picker.rs`). One button: the logo of the harness, the model, its effort.
+  A 40px field in a form, flat at the right of a message box. It opens a search over all the models, the
+  harnesses at the left (a click only shows their models), and the effort as stops on a line at the
+  bottom, which leaves the box open. No separate fields for the harness, the model and the effort.
+- **Name of an agent.** A pencil on its row, under the pointer, and at the top of its page. Enter keeps
+  the name, Escape drops it.
 - **Message bar.** "To <agent>" label + input + primary "Send": talk to an agent without stopping it
   (technical details; the Thread has its own write box).
 

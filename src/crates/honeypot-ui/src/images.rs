@@ -15,10 +15,13 @@ use honeypot_client::{AttachmentSource, ServiceClient};
 enum Slot {
     Loading(Arc<()>),
     Ready(Arc<Image>),
-    Failed,
+    /// Since when.
+    Failed(Instant),
 }
 
 type Key = (AttachmentSource, String);
+/// A refused image is asked for again after this: the file may have arrived since.
+const RETRY_AFTER: Duration = Duration::from_secs(5);
 const MAX_IMAGES: usize = 96;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 
@@ -109,8 +112,8 @@ impl Thumbs {
         match slots.get(&key) {
             Some(Slot::Ready(image)) => return Thumb::Ready(Arc::clone(image)),
             Some(Slot::Loading(_)) => return Thumb::Loading,
-            Some(Slot::Failed) => return Thumb::Failed,
-            None => {}
+            Some(Slot::Failed(at)) if at.elapsed() < RETRY_AFTER => return Thumb::Failed,
+            Some(Slot::Failed(_)) | None => {}
         }
         if slots
             .entries
@@ -133,7 +136,7 @@ impl Thumbs {
         std::thread::spawn(move || {
             let slot = match client.attachment(&key.0, &key.1) {
                 Ok(bytes) => Slot::Ready(Arc::new(Image::from_bytes(format, bytes))),
-                Err(_) => Slot::Failed,
+                Err(_) => Slot::Failed(Instant::now()),
             };
             let mut slots = slots.lock().unwrap_or_else(|p| p.into_inner());
             if matches!(slots.entries.get(&key), Some((_,Slot::Loading(current))) if Arc::ptr_eq(current,&ticket))
@@ -191,7 +194,7 @@ mod tests {
         let weak = Arc::downgrade(&image);
         slots.put(key(1), super::Slot::Ready(image));
         for n in 2..=super::MAX_IMAGES {
-            slots.put(key(n), super::Slot::Failed);
+            slots.put(key(n), super::Slot::Failed(Instant::now()));
         }
         assert!(weak.upgrade().is_some());
         slots.entries.get_mut(&key(1)).unwrap().0 -= Duration::from_secs(3);
@@ -199,6 +202,19 @@ mod tests {
         assert!(weak.upgrade().is_none());
         assert!(matches!(slots.get(&key(0)), Some(super::Slot::Loading(_))));
         assert_eq!(slots.entries.len(), super::MAX_IMAGES);
+    }
+
+    #[test]
+    fn a_refused_image_is_asked_for_again_later() {
+        let thumbs = Thumbs::new(Arc::new(MockClient::new()));
+        let source = AttachmentSource::Chat(ChatId::from("chat-quotas"));
+        let key = (source.clone(), "a.png".to_owned());
+        let refused = |at| thumbs.slots().put(key.clone(), super::Slot::Failed(at));
+        refused(Instant::now());
+        let get = || thumbs.get(&source, "a.png", "image/png");
+        assert!(matches!(get(), Thumb::Failed));
+        refused(Instant::now().checked_sub(super::RETRY_AFTER).unwrap());
+        assert!(matches!(get(), Thumb::Loading));
     }
 
     #[test]

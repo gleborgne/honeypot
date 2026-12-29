@@ -12,10 +12,10 @@ use crate::app::Shell;
 use crate::prefs;
 use crate::screens::conversation::{self, WriteTo};
 use crate::screens::cut_notice;
-use crate::screens::engine_fields::ModelPlace;
+use crate::screens::engine_picker::Look;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::launch_engine::{self, Fields};
-use crate::screens::pickers::{self, Place};
+use crate::screens::pickers::{self, Menu, Place};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme;
@@ -135,16 +135,22 @@ pub(super) fn render(
     );
     let page = shell.thread.page(&Tab::NewAgent);
     let nobody = who.is_none();
-    let fields =
-        page.new_agent.engine.as_ref().map(|fields| {
-            launch_engine::render(shell, Some(fields), ModelPlace::NewAgent, access, cx)
-        });
     let write = to.zip(page.message.as_ref()).map(|(to, message)| {
-        let kept = cut_notice::kept(shell).or_else(|| nobody.then(|| tr("ui.pick.empty")));
-        let extras = conversation::Extras {
-            kept,
+        let mut extras = conversation::Extras {
+            kept: cut_notice::kept(shell).or_else(|| nobody.then(|| tr("ui.pick.empty"))),
             ..Default::default()
         };
+        // At the same places as in the conversation of an agent. A folded box keeps the first.
+        if let Some(fields) = &page.new_agent.engine {
+            let field = message.input.entity_id();
+            let (rights, model) = (Menu::Rights(field), Menu::Model(field));
+            let safety = launch_engine::safety(shell, fields, rights, Look::Flat, access, cx);
+            extras.left.push(safety.into_any_element());
+            if !message.folded() {
+                let engine = launch_engine::engine(shell, fields, model, Look::Flat, access, cx);
+                extras.right.push(engine.into_any_element());
+            }
+        }
         conversation::write_box(message, "new-agent-message", &to, extras, cx)
     });
     div()
@@ -179,8 +185,7 @@ pub(super) fn render(
                         .child(picker),
                 )
                 .child(muted(tr("ui.thread.new_agent.hint")))
-                .children(write)
-                .children(fields),
+                .children(write),
         )
         .into_any_element()
 }

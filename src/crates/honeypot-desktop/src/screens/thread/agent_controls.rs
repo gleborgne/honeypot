@@ -8,16 +8,15 @@ use honeypot_core::{AccessMode, AgentRef, SettingsChange};
 use super::agent_talk::Reader;
 use super::state;
 use crate::app::Shell;
-use crate::harness_models;
 use crate::screens::account_choice::{self, Work};
-use crate::screens::conversation::{Composer, Extras, value_choices};
+use crate::screens::conversation::{Composer, Extras};
+use crate::screens::engine_picker::{self, Engine, Look, Pick};
 use crate::screens::pickers::{Menu, menu_box, menu_title, toggle};
 use honeypot_client::{ConversationRef, ConversationState};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::accounts;
-use honeypot_view::own_commands::OwnCommand;
 use honeypot_view::thread::session;
 
 /// Height of the buttons of the message box.
@@ -57,18 +56,22 @@ pub(super) fn extras(reader: &Reader, message: &Composer, cx: &mut Context<Shell
 /// Asks for new settings; the page shows them when the service has them.
 fn change(
     shell: &mut Shell,
-    agent: &AgentRef,
+    conversation: &ConversationRef,
     change: SettingsChange,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    shell.open_menu = None;
-    let agent = ConversationRef::Agent(agent.clone());
+    let conversation = conversation.clone();
+    // A free chat runs on this machine.
+    let machine = match conversation {
+        ConversationRef::Agent(_) => shell.open_machine(),
+        ConversationRef::Chat(_) => None,
+    };
     shell.call_to(
-        shell.open_machine(),
+        machine,
         window,
         cx,
-        move |client| client.change_settings(&agent, &change),
+        move |client| client.change_settings(&conversation, &change),
         |_, _, _, _| {},
     );
     cx.notify();
@@ -95,13 +98,29 @@ fn stop(agent: AgentRef, side: Pixels, cx: &mut Context<Shell>) -> AnyElement {
     .into_any_element()
 }
 
-/// The button of a menu, flat in the message box. `asks`: reads what the menu needs.
+/// The button of a menu, flat in the message box.
 pub(in crate::screens) fn menu_button(
     id: &'static str,
     menu: Menu,
     tip: SharedString,
     label: AnyElement,
-    asks: impl Fn(&mut App) + 'static,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    menu_button_with(
+        id,
+        tip,
+        label,
+        move |shell, _, cx| toggle(shell, menu, cx),
+        cx,
+    )
+}
+
+/// The same button, whose menu needs more than to be opened.
+pub(in crate::screens) fn menu_button_with(
+    id: &'static str,
+    tip: SharedString,
+    label: AnyElement,
+    press: impl Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let button = div()
@@ -118,10 +137,7 @@ pub(in crate::screens) fn menu_button(
         .role(Role::Button)
         .aria_label(tip.clone())
         .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-        .on_click(cx.listener(move |shell, _, _, cx| {
-            asks(cx);
-            toggle(shell, menu, cx);
-        }))
+        .on_click(cx.listener(move |shell, _, window, cx| press(shell, window, cx)))
         .child(label)
         .child(icon(AppIcon::ChevronDown, ICON_SMALL));
     with_tooltip(focusable(button), tip)
@@ -217,13 +233,13 @@ fn rights(
         .child(icon_colored(AppIcon::Shield, ICON, color))
         .child(div().min_w_0().truncate().child(session::mode_name(mode)))
         .into_any_element();
-    let button = menu_button("agent-rights", menu, tr("ui.talk.mode"), label, |_| {}, cx);
+    let button = menu_button("agent-rights", menu, tr("ui.talk.mode"), label, cx);
     let list = (reader.shell.open_menu == Some(menu)).then(|| {
         let mut view = menu_box("rights-menu")
             .w(px(360.))
             .child(menu_title(tr("ui.talk.mode")));
         for choose in session::modes(state) {
-            let agent = reader.agent.clone();
+            let agent = ConversationRef::Agent(reader.agent.clone());
             view = view.child(
                 choice(
                     format!("mode-{choose:?}"),
@@ -237,6 +253,7 @@ fn rights(
                         mode: Some(choose),
                         ..SettingsChange::default()
                     };
+                    shell.open_menu = None;
                     change(shell, &agent, new, window, cx);
                 })),
             );
@@ -257,71 +274,56 @@ fn model(
     composer: EntityId,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let menu = Menu::Model(composer);
-    let name = match &state.model {
-        Some(model) => session::model_name(model),
-        None => tr("ui.talk.model.default").to_string(),
-    };
-    let label = div()
-        .flex()
-        .min_w_0()
-        .items_center()
-        .gap_1p5()
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(name),
-        )
-        .children(state.effort.as_deref().map(|effort| {
-            div()
-                .flex_none()
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(session::effort_line(effort))
-        }))
-        .into_any_element();
     // The same lists as `/model` and `/effort`: those of the harness of this agent.
     let task = reader.shell.thread.task.as_ref();
-    let reach = task.map_or_else(Default::default, |task| {
-        state::reach(reader.shell, task, reader.tab)
+    let harness = task.map_or_else(String::new, |task| {
+        state::reach(reader.shell, task, reader.tab).harness
     });
-    let harness = reach.harness.clone();
-    let asks = move |cx: &mut App| harness_models::refresh(&harness, cx);
-    let button = menu_button("agent-model", menu, tr("ui.talk.model"), label, asks, cx);
-    let list = (reader.shell.open_menu == Some(menu)).then(|| {
-        let mut view = menu_box("model-menu").max_h(px(460.));
-        for (command, offered, title) in [
-            (
-                OwnCommand::Model,
-                state.controls.model,
-                "ui.talk.model.title",
-            ),
-            (
-                OwnCommand::Effort,
-                state.controls.effort,
-                "ui.talk.effort.title",
-            ),
-        ] {
-            if !offered {
-                continue;
-            }
-            let (values, note) = value_choices(command, &reach, "");
-            view = view.child(menu_title(tr(title)));
-            for value in values {
-                let id = format!("{}-{}", command.name(), value.id);
-                view = view.child(setting(reader, id, value.name, value.on, value.change, cx));
-            }
-            view = view.children(note.map(menu_title));
+    let to = ConversationRef::Agent(reader.agent.clone());
+    live_engine(
+        reader.shell,
+        "agent-model",
+        composer,
+        harness,
+        state,
+        to,
+        cx,
+    )
+    .into_any_element()
+}
+
+/// The model and the effort of a conversation that has started: its harness stays.
+pub(in crate::screens) fn live_engine(
+    shell: &Shell,
+    id: &'static str,
+    composer: EntityId,
+    harness: String,
+    state: &ConversationState,
+    to: ConversationRef,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let engine = Engine {
+        id,
+        menu: Menu::Model(composer),
+        look: Look::Flat,
+        harnesses: vec![harness.clone()],
+        harness,
+        model: state.model.clone().unwrap_or_default(),
+        effort: state.effort.clone(),
+        models: state.controls.model,
+        efforts: state.controls.effort,
+        defaults: false,
+        busy: false,
+    };
+    let pick = move |shell: &mut Shell, pick, window: &mut Window, cx: &mut Context<Shell>| {
+        let mut new = SettingsChange::default();
+        match pick {
+            Pick::Model { model, .. } => new.model = Some(model),
+            Pick::Effort(effort) => new.effort = effort,
         }
-        above(view, true)
-    });
-    div()
-        .relative()
-        .min_w_0()
-        .child(button)
-        .children(list)
-        .into_any_element()
+        change(shell, &to, new, window, cx);
+    };
+    engine_picker::picker(shell, engine, pick, cx)
 }
 
 /// Nothing with a single account.
@@ -333,20 +335,6 @@ fn account(reader: &Reader, composer: EntityId, cx: &mut Context<Shell>) -> Opti
     let work = Work::Run(run.execution.clone());
     let button = account_choice::picker(shell, Menu::Account(composer), &quota, work, cx)?;
     Some(button.into_any_element())
-}
-
-fn setting(
-    reader: &Reader,
-    id: String,
-    name: String,
-    on: bool,
-    new: SettingsChange,
-    cx: &mut Context<Shell>,
-) -> Stateful<Div> {
-    let agent = reader.agent.clone();
-    choice(id, name, None, on, theme::TEXT).on_click(
-        cx.listener(move |shell, _, window, cx| change(shell, &agent, new.clone(), window, cx)),
-    )
 }
 
 /// How full the memory of the agent is: a ring and its number.

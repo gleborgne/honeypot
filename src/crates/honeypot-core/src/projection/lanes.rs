@@ -85,6 +85,11 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
                     }
                 }
             }
+            ExecutionEvent::AgentRenamed { agent, label, .. } => {
+                if let Some(lane) = out.iter_mut().find(|l| l.id == *agent) {
+                    lane.label = Some(label.clone());
+                }
+            }
             ExecutionEvent::AgentPlanReset { agent, .. } => {
                 if let Some(lane) = out.iter_mut().find(|l| l.id == *agent) {
                     lane.progress = None;
@@ -162,6 +167,24 @@ mod tests {
         let lanes = lanes(&events);
         assert_eq!(lanes.len(), 1);
         assert_eq!(lanes[0].status, AgentRunStatus::Queued);
+    }
+
+    #[test]
+    fn the_name_the_human_gives_replaces_the_one_of_the_agent() {
+        let named = |label: &str| ExecutionEvent::AgentRenamed {
+            step: StepId::from("build"),
+            agent: "dev-1".into(),
+            label: label.into(),
+        };
+        let events = envelopes(vec![
+            registered("dev-1", AgentRole::StepAgent, None),
+            named("Front door"),
+            named("Unique addresses"),
+        ]);
+        assert_eq!(lanes(&events)[0].label.as_deref(), Some("Unique addresses"));
+        let state: crate::projection::ExecutionState = crate::Projection::replay(&events);
+        let label = state.agents["dev-1"].label.as_deref();
+        assert_eq!(label, Some("Unique addresses"));
     }
 
     #[test]

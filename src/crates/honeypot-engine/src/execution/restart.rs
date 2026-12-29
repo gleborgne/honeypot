@@ -216,6 +216,9 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     s.label.clone_from(label);
                 }
             }),
+            ExecutionEvent::AgentRenamed { agent, label, .. } => {
+                find(&mut out, agent, &mut |s| s.label = Some(label.clone()));
+            }
             ExecutionEvent::AgentPlanReset { agent, message, .. } => {
                 find(&mut out, agent, &mut |s| {
                     s.progress = None;

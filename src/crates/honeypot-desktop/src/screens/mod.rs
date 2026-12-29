@@ -25,6 +25,7 @@ pub mod description;
 pub mod dictation;
 pub mod diff_split;
 pub mod engine_fields;
+pub mod engine_picker;
 pub mod gauge;
 pub mod global_settings;
 pub mod group_actions;

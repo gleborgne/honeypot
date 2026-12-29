@@ -9,6 +9,7 @@ use honeypot_core::{ChatId, ProjectId, RequestId};
 use crate::app::Shell;
 use crate::screens::account_choice;
 use crate::screens::conversation::{self, Composer, WriteTo};
+use crate::screens::thread::agent_controls::live_engine;
 use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -297,7 +298,18 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .into_any_element()
     };
     let hint = viewmodel::message_hint(detail.live.as_ref(), true, !st.composer.images.is_empty());
-    let message = conversation::render(&st.composer, "chat", &WriteTo::Chat, hint, cx);
+    let reach = reach(shell);
+    let controls = reach.state.controls;
+    let mut extras = conversation::Extras::default();
+    if !st.composer.folded() && (controls.model || controls.effort) {
+        let field = st.composer.input.entity_id();
+        let to = ConversationRef::Chat(detail.summary.id.clone());
+        let (harness, state) = (reach.harness, &reach.state);
+        let engine = live_engine(shell, "chat-model", field, harness, state, to, cx);
+        extras.right.push(engine.into_any_element());
+    }
+    let hint = hint.filter(|_| !st.composer.folded());
+    let message = conversation::write_box(&st.composer, "chat", &WriteTo::Chat, extras, cx);
     let composer = div()
         .w_full()
         .max_w(px(860.))
@@ -310,7 +322,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             }
         })
         .children(account_choice::of_chat(shell, detail, cx))
-        .child(st.composer.boxed(message, cx));
+        .children(hint.map(|key| muted(tr(key)).pb_2()))
+        .child(message);
 
     let header = heading::heading(shell, detail, layout, layout.conversation(window_width), cx);
     let center = div()

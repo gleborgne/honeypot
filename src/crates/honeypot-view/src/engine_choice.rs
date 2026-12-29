@@ -99,9 +99,154 @@ pub fn offers(list: Option<&HarnessModels>, model: &str, effort: Option<&str>) -
     }
 }
 
+/// A model offered in the picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelLine {
+    pub harness: String,
+    pub id: String,
+    pub name: String,
+    /// In use now.
+    pub on: bool,
+}
+
+/// What runs now, or what a form has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Current<'a> {
+    pub harness: &'a str,
+    /// Empty: the default of the harness.
+    pub model: &'a str,
+}
+
+/// The models of the picker: those of the harness `shown`, or with a search those of every harness
+/// that fit it, best first. A model in use that its harness does not list comes first.
+pub fn model_lines(
+    lists: &[(&str, Option<&HarnessModels>)],
+    shown: &str,
+    current: Current<'_>,
+    query: &str,
+) -> Vec<ModelLine> {
+    let query = query.trim().to_lowercase();
+    let mut found: Vec<(u8, ModelLine)> = Vec::new();
+    for (harness, list) in lists {
+        if query.is_empty() && *harness != shown {
+            continue;
+        }
+        let line = |id: &str, name: &str, on: bool| ModelLine {
+            harness: (*harness).to_owned(),
+            id: id.to_owned(),
+            name: name.to_owned(),
+            on,
+        };
+        let here = *harness == current.harness && !current.model.is_empty();
+        let known = list.and_then(|list| list.find(current.model));
+        let other = (here && known.is_none()).then(|| line(current.model, current.model, true));
+        let models = list.iter().flat_map(|list| &list.models);
+        let listed =
+            models.map(|m| line(&m.id, &m.name, here && known.is_some_and(|k| k.id == m.id)));
+        let ranked = other
+            .into_iter()
+            .chain(listed)
+            .filter_map(|line| Some((rank_of(&line, &query)?, line)));
+        found.extend(ranked);
+    }
+    found.sort_by_key(|(rank, _)| *rank);
+    found.into_iter().map(|(_, line)| line).collect()
+}
+
+fn rank_of(line: &ModelLine, query: &str) -> Option<u8> {
+    let words = [line.id.to_lowercase(), line.name.to_lowercase()];
+    let any = |fits: &dyn Fn(&str) -> bool| words.iter().any(|word| fits(word));
+    if query.is_empty() || any(&|word| word == query) {
+        Some(0)
+    } else if any(&|word| word.starts_with(query)) {
+        Some(1)
+    } else {
+        any(&|word| word.contains(query)).then_some(2)
+    }
+}
+
+/// The search as the name of a model that no list has: a harness takes names it does not list.
+pub fn typed_model(lines: &[ModelLine], query: &str) -> Option<String> {
+    let query = query.trim();
+    let listed = |line: &ModelLine| line.id == query || line.name.eq_ignore_ascii_case(query);
+    let one_name = !query.is_empty() && !query.contains(char::is_whitespace);
+    (one_name && !lines.iter().any(listed)).then(|| query.to_owned())
+}
+
+/// The name of a model as its harness writes it, else the one we were given.
+pub fn model_title(list: Option<&HarnessModels>, model: &str) -> String {
+    let known = list.and_then(|list| list.find(model));
+    known.map_or_else(
+        || crate::thread::session::model_name(model),
+        |model| model.name.clone(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn lines(shown: &str, model: &str, query: &str) -> Vec<(String, String, bool)> {
+        let other = HarnessModels {
+            default: None,
+            models: vec![model_of("bigger")],
+        };
+        let own = list();
+        let lists = [("a", Some(&own)), ("b", Some(&other)), ("c", None)];
+        let current = Current {
+            harness: "a",
+            model,
+        };
+        let lines = model_lines(&lists, shown, current, query);
+        lines.into_iter().map(|l| (l.harness, l.id, l.on)).collect()
+    }
+
+    fn model_of(id: &str) -> ModelInfo {
+        model(id, None)
+    }
+
+    fn line(harness: &str, id: &str, on: bool) -> (String, String, bool) {
+        (harness.into(), id.into(), on)
+    }
+
+    #[test]
+    fn the_picker_shows_one_harness_then_searches_them_all() {
+        let shown = lines("a", "full-mid", "");
+        assert_eq!(shown.len(), 4);
+        assert_eq!(shown[1], line("a", "mid", true));
+        assert_eq!(lines("b", "mid", ""), [line("b", "bigger", false)]);
+        assert_eq!(
+            lines("b", "mid", " BIG "),
+            [line("a", "big", false), line("b", "bigger", false)]
+        );
+        assert!(lines("c", "mid", "").is_empty());
+    }
+
+    #[test]
+    fn a_model_no_list_has_can_be_used_and_stays_visible() {
+        assert_eq!(lines("a", "mine", "")[0], line("a", "mine", true));
+        assert_eq!(lines("c", "", "").len(), 0);
+        let own = list();
+        let current = Current {
+            harness: "a",
+            model: "",
+        };
+        let typed = |query: &str| {
+            let lines = model_lines(&[("a", Some(&own))], "a", current, query);
+            typed_model(&lines, query)
+        };
+        assert_eq!(typed(" new-one ").as_deref(), Some("new-one"));
+        assert_eq!(typed("bi").as_deref(), Some("bi"));
+        assert_eq!(typed("big"), None);
+        assert_eq!(typed("two words"), None);
+        assert_eq!(typed(""), None);
+    }
+
+    #[test]
+    fn a_model_is_named_as_its_harness_does() {
+        assert_eq!(model_title(Some(&list()), "full-big"), "BIG");
+        assert_eq!(model_title(None, "claude-opus-5-6"), "Claude Opus 5.6");
+    }
     use honeypot_core::models::ModelInfo;
 
     fn model(id: &str, efforts: Option<&[&str]>) -> ModelInfo {

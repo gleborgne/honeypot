@@ -177,7 +177,7 @@ fn shown(composer: &Composer, cx: &App) -> Option<Shown> {
 
 /// The values of `/model` or `/effort`, with what is missing or why there is none. The model button
 /// of an agent lists them too.
-pub fn value_choices(
+fn value_choices(
     command: OwnCommand,
     reach: &Reach,
     query: &str,

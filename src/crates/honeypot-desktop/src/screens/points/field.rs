@@ -157,6 +157,11 @@ impl Field {
         }
     }
 
+    /// A picture added here, that the service may not have yet.
+    pub(super) fn adds(&self, file: &str) -> bool {
+        self.files.iter().any(|added| added.name == file)
+    }
+
     pub fn is_sending(&self) -> bool {
         self.sending
     }

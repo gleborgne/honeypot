@@ -84,6 +84,10 @@ async fn the_settings_of_a_finished_agent_are_known_and_changed() {
         Err(EngineError::InvalidSetting(_))
     ));
     change("large").unwrap();
+    let folder = run.f.folder_of(&run.id);
+    let name = |name| run.f.engine.rename_agent(&run.id, &folder, AGENT, name);
+    assert_eq!(name(" Front  door ").unwrap(), "Front door");
+    assert!(matches!(name(" "), Err(EngineError::InvalidSetting(_))));
     let after = rest();
     assert_eq!(after.model.as_deref(), Some("large"));
     assert_eq!(after.effort.as_deref(), Some("low"));
@@ -98,6 +102,14 @@ async fn the_settings_of_a_finished_agent_are_known_and_changed() {
     run.quiet().await;
     let sessions = run.f.router.sessions_of("dev");
     assert_eq!(sessions[1].spec.model.as_deref(), Some("large"));
+    let lanes = honeypot_core::projection::lanes(&run.f.journal(&run.id));
+    let label = lanes.iter().find(|lane| lane.id == AGENT);
+    let label = label.and_then(|lane| lane.label.as_deref());
+    assert_eq!(
+        label,
+        Some("Front door"),
+        "it keeps its name when it goes on"
+    );
 }
 
 /// Resumed, it works until it is stopped.

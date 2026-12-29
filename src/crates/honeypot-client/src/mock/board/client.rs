@@ -345,6 +345,7 @@ impl BoardClient for MockClient {
         let (card, _) = s.card(task)?;
         let mut runs = runs_of(&s, card);
         runs.extend(s.runs_beside(task));
+        s.conversations.name(&mut runs);
         Ok(runs)
     }
 

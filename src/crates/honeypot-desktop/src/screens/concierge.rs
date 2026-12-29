@@ -31,7 +31,6 @@ pub struct ConciergeState {
     conflict: bool,
     /// The inputs hold what the service sent (once per load, so typing is never overwritten).
     synced: bool,
-    model: Entity<InputState>,
     time: Entity<InputState>,
     time_error: bool,
     /// The agent to create: harness, model and effort.
@@ -50,10 +49,6 @@ impl ConciergeState {
             status: None,
             conflict: false,
             synced: false,
-            model: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(tr("ui.concierge.settings.model_placeholder"))
-            }),
             time: cx.new(|cx| InputState::new(window, cx).placeholder("09:00")),
             time_error: false,
             draft_harness: None,
@@ -66,14 +61,7 @@ impl ConciergeState {
     }
 
     /// Fills the inputs from the service's answer.
-    fn sync(&mut self, view: &ConciergeView, window: &mut Window, cx: &mut Context<Shell>) {
-        let model = view
-            .agent
-            .as_ref()
-            .and_then(|a| a.model.clone())
-            .unwrap_or_default();
-        self.model
-            .update(cx, |input, cx| input.set_value(model, window, cx));
+    fn sync(&mut self, window: &mut Window, cx: &mut Context<Shell>) {
         if let Some(settings) = &self.settings {
             let time = settings.digest_time.clone();
             self.time

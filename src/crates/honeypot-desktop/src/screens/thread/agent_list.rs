@@ -3,6 +3,7 @@
 use gpui_kit::*;
 use jiff::Timestamp;
 
+use super::agent_name::{self, Spot};
 use super::{drawers, open_tab, show_review};
 use crate::app::Shell;
 use crate::prefs;
@@ -209,12 +210,29 @@ fn agent_item(
         _ => row.line.clone(),
     };
     let reviewer = row.reviewer;
+    let naming = agent_name::field(shell, &agent, Spot::List, cx);
+    // The review of the work is not a conversation: its row keeps its title. The pencil shows
+    // under the pointer, over the end of the row, so that it takes no room from the names.
+    let group = SharedString::from(format!("agent-row-{}-{}", agent.execution, agent.agent));
+    let pencil = (!reviewer && naming.is_none()).then(|| {
+        agent_name::pencil(&agent, Spot::List, SIGN, cx)
+            .absolute()
+            .right_1()
+            .bottom_1()
+            .bg(c(theme::SURFACE))
+            .text_color(c(theme::TEXT))
+            .opacity(0.)
+            .group_hover(group.clone(), |s| s.opacity(1.))
+            .focus_visible(|s| theme::focus_ring(s).opacity(1.))
+    });
     let mut item = focusable(
         div()
             .id(SharedString::from(format!(
                 "agent-{}-{}",
                 agent.execution, agent.agent
             )))
+            .group(group)
+            .relative()
             .flex()
             .flex_none()
             .items_start()
@@ -244,12 +262,17 @@ fn agent_item(
                     .flex()
                     .items_baseline()
                     .gap_2()
-                    .child({
-                        let title = div().flex_1().min_w_0().truncate().child(row.title.clone());
-                        if row.is_live() {
-                            title.font_weight(FontWeight::SEMIBOLD)
-                        } else {
-                            title
+                    .child(match naming {
+                        Some(field) => field.into_any_element(),
+                        None => {
+                            let title =
+                                div().flex_1().min_w_0().truncate().child(row.title.clone());
+                            let title = if row.is_live() {
+                                title.font_weight(FontWeight::SEMIBOLD)
+                            } else {
+                                title
+                            };
+                            title.into_any_element()
                         }
                     })
                     .child(
@@ -274,6 +297,7 @@ fn agent_item(
             }))
             .children(worktree.map(|name| mono_label(name).text_color(c(muted)))),
     );
+    item = item.children(pencil);
     if !row.is_live() {
         let agent = row.agent.clone();
         let (icon, label) = if archived {

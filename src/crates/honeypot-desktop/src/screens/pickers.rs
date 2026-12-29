@@ -60,8 +60,6 @@ pub enum Menu {
     Terminal(usize),
     /// The models of a harness.
     Models(ModelPlace),
-    LaunchHarness(ModelPlace),
-    LaunchEffort(ModelPlace),
     LaunchSafety(ModelPlace),
     /// The model of the nth agent of a team not started yet.
     TeamModel(usize),

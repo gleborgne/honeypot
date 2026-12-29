@@ -254,6 +254,8 @@ pub struct Shell {
     pub picker_search: Entity<InputState>,
     /// The groups unfolded in the menu that shows the tree: none when it opens.
     pub picker_unfolded: HashSet<GroupId>,
+    /// The harness whose models the picker shows, before one is chosen: `None`, the one in use.
+    pub engine_shown: Option<String>,
     pub sign_in: sign_in::SignInBar,
     /// The dialog of the Accounts page.
     pub accounts: Option<crate::screens::accounts::Dialog>,
@@ -350,6 +352,7 @@ impl Shell {
             open_menu: None,
             picker_search: link_picker::search_box(window, cx),
             picker_unfolded: HashSet::new(),
+            engine_shown: None,
             sign_in: sign_in::SignInBar::default(),
             accounts: None,
             sheets: crate::screens::project_sheet::ProjectSheets::new(window, cx),

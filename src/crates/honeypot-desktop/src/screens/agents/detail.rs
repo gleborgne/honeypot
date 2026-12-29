@@ -18,7 +18,6 @@ use honeypot_view::catalog_draft as draft;
 
 pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement {
     let health = shell.agents.health.clone();
-    let open = shell.open_menu;
     // Once saved, nothing holds the person here: the question has no object left.
     if !dirty {
         shell.agents.pending = None;
@@ -184,11 +183,11 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
             if let Some(form) = &d.form {
                 page = page.children(form_notes(d, &doc.base_text));
                 page = page.child(form_view(
+                    shell,
                     form,
                     &doc.name,
                     &fallbacks,
                     &form_errors,
-                    open,
                     cx,
                 ));
             }

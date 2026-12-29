@@ -40,8 +40,8 @@ pub fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                             .find(|h| !harness_check::is_missing(h));
                         shell.concierge_page.draft_harness = first;
                     }
-                    if let Some(view) = view {
-                        shell.concierge_page.sync(&view, window, cx);
+                    if view.is_some() {
+                        shell.concierge_page.sync(window, cx);
                     }
                 }
                 Err(e) => shell.concierge_page.status = Some(Err(e.to_string())),
@@ -78,8 +78,8 @@ fn finish(
         Ok((ConciergeWrite::Saved, view)) => {
             shell.concierge_page.conflict = false;
             shell.store.concierge = view.clone();
-            if let Some(view) = view {
-                shell.concierge_page.sync(&view, window, cx);
+            if view.is_some() {
+                shell.concierge_page.sync(window, cx);
             }
             Ok(())
         }

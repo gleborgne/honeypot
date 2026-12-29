@@ -8,17 +8,34 @@ use honeypot_core::{
 
 use super::sample::{converse, say};
 use super::{MockClient, State};
+use crate::board::RunAgents;
 use crate::*;
 
 /// What the human did with the conversations of the demo.
 #[derive(Default)]
 pub(super) struct Demo {
+    names: HashMap<AgentRef, String>,
     settings: HashMap<String, SessionSettings>,
     /// Agents whose turn the human stopped.
     stopped: Vec<String>,
 }
 
 impl Demo {
+    /// Puts the names the human gave.
+    pub(super) fn name(&self, runs: &mut [RunAgents]) {
+        for run in runs {
+            for agent in &mut run.agents {
+                let of = AgentRef {
+                    execution: run.execution.clone(),
+                    agent: agent.id.clone(),
+                };
+                if let Some(name) = self.names.get(&of) {
+                    agent.label = Some(name.clone());
+                }
+            }
+        }
+    }
+
     pub(super) fn is_stopped(&self, agent: &str) -> bool {
         self.stopped.iter().any(|a| a == agent)
     }
@@ -229,6 +246,13 @@ impl ConversationClient for MockClient {
                 Some("<version>"),
             ),
         ])
+    }
+
+    fn rename_agent(&self, agent: &AgentRef, name: &str) -> ClientResult<()> {
+        let mut s = self.lock();
+        s.conversations.names.insert(agent.clone(), name.to_owned());
+        s.changed();
+        Ok(())
     }
 
     fn stop_turn(&self, conversation: &ConversationRef) -> ClientResult<()> {

@@ -30,6 +30,7 @@ mod agent;
 pub(in crate::screens) mod agent_controls;
 mod agent_list;
 mod agent_map;
+mod agent_name;
 mod agent_search;
 mod agent_talk;
 mod agent_tools;

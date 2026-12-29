@@ -14,6 +14,7 @@ use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, 
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Question, Scope};
 use crate::execution::mail::{Delivered, NewMail, beside};
+use crate::execution::naming::short_name;
 use crate::execution::planned::{self, Asker};
 use crate::execution::team::{Crew, Needs, SpawnSpec, Team, Until, rouse, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
@@ -31,8 +32,6 @@ use super::{
 
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
-/// Longest name an agent takes.
-const MAX_NAME_CHARS: usize = 40;
 /// More steps than this are no longer steps.
 const MAX_STEPS: usize = 50;
 const MAX_RESULT_CHARS: usize = 240;
@@ -217,10 +216,7 @@ async fn run(
                 .map(|s| s.chars().take(MAX_RESULT_CHARS).collect::<String>())
                 .filter(|s| !s.is_empty());
             // One short line: it is the title of a tab.
-            let name = name
-                .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))
-                .map(|n| n.chars().take(MAX_NAME_CHARS).collect::<String>())
-                .filter(|n| !n.is_empty());
+            let name = name.as_deref().and_then(short_name);
             let accepted = ctx.set_agent_progress(&me.id, name, |before| {
                 let mut progress = Progress::reported(current, step, total, titles, before);
                 if let Some(result) = result

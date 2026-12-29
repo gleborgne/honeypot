@@ -5,8 +5,10 @@ use gpui_kit::*;
 use super::requests::{create_agent, open_agent_file, save_agent};
 use crate::app::Shell;
 use crate::harness_check;
-use crate::screens::engine_fields::{ModelPlace, effort_field, model_field, offers};
+use crate::screens::engine_fields::{ModelPlace, offers};
+use crate::screens::engine_picker::{self, Engine, Look, Pick};
 use crate::screens::global_settings::{harness_label, mono, page_card};
+use crate::screens::pickers::Menu;
 use honeypot_client::concierge::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -16,45 +18,31 @@ use honeypot_view::viewmodel;
 
 // ------------------------------------------------------------------ the settings page
 
-/// Harness chips; `current` is chosen. A harness known to be missing says so below.
-fn harness_chips(
-    prefix: &'static str,
-    harnesses: &[String],
-    current: Option<&str>,
-    busy: bool,
-    pick: impl Fn(&mut Shell, String, &mut Window, &mut Context<Shell>) + Clone + 'static,
+/// The model button with, below, that the harness is known to be missing.
+fn engine_field(
+    shell: &Shell,
+    engine: Engine,
+    pick: impl Fn(&mut Shell, Pick, &mut Window, &mut Context<Shell>) + Clone + 'static,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let mut chips = div().flex().flex_wrap().gap_1p5();
-    for name in harnesses {
-        let selected = current == Some(name.as_str());
-        let mut chip = choice(
-            SharedString::from(format!("{prefix}-{name}")),
-            harness_label(name),
-            selected,
-        );
-        if !busy && !selected {
-            let (name, pick) = (name.clone(), pick.clone());
-            chip = chip.on_click(
-                cx.listener(move |shell, _, window, cx| pick(shell, name.clone(), window, cx)),
-            );
-        }
-        chips = chips.child(chip);
-    }
-    let mut column = div().flex().flex_col().gap_1().child(chips);
-    if current.is_some_and(harness_check::is_missing) {
-        column = column.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .text_size(theme::text_meta())
-                .text_color(c(theme::DANGER))
-                .child(icon(AppIcon::CircleAlert, ICON_SMALL))
-                .child(tr("ui.concierge.settings.harness_missing")),
-        );
-    }
-    column
+    let missing = harness_check::is_missing(&engine.harness).then(|| {
+        div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .text_size(theme::text_meta())
+            .text_color(c(theme::DANGER))
+            .child(icon(AppIcon::CircleAlert, ICON_SMALL))
+            .child(tr("ui.concierge.settings.harness_missing"))
+    });
+    let button = engine_picker::picker(shell, engine, pick, cx);
+    let column = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(div().max_w(px(420.)).child(button))
+        .children(missing);
+    field("ui.talk.model", column, None)
 }
 
 /// A label above its control, with an optional help line below.
@@ -125,9 +113,20 @@ fn save_engine(
 /// No agent file yet: explain, choose, create.
 pub(super) fn create_card(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let st = &shell.concierge_page;
-    let harnesses = harness_names(shell);
     let busy = st.creating;
-    let harness = st.draft_harness.as_deref().unwrap_or_default();
+    let engine = Engine {
+        id: "concierge-new-engine",
+        menu: Menu::Models(ModelPlace::ConciergeNew),
+        look: Look::Field,
+        harnesses: harness_names(shell),
+        harness: st.draft_harness.clone().unwrap_or_default(),
+        model: st.draft_model.read(cx).value().to_string(),
+        effort: st.draft_effort.clone(),
+        models: true,
+        efforts: st.draft_harness.is_some(),
+        defaults: true,
+        busy,
+    };
     let ready = st.draft_harness.is_some() && !busy;
     let mut enable = button(
         "concierge-enable",
@@ -145,49 +144,17 @@ pub(super) fn create_card(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     };
     page_card("ui.concierge.settings.agent")
         .child(muted(tr("ui.concierge.settings.intro")))
-        .child(field(
-            "ui.concierge.settings.harness",
-            harness_chips(
-                "concierge-new-harness",
-                &harnesses,
-                st.draft_harness.as_deref(),
-                busy,
-                |shell, name, window, cx| {
-                    shell.concierge_page.draft_harness = Some(name);
-                    // The models of the other harness mean nothing to this one.
-                    draft_model(shell, String::new(), window, cx);
-                },
-                cx,
-            ),
-            None,
-        ))
-        .child(field(
-            "ui.concierge.settings.model",
-            model_field(
-                ModelPlace::ConciergeNew,
-                harness,
-                &st.draft_model,
-                shell.open_menu,
-                draft_model,
-                cx,
-            ),
-            None,
-        ))
-        .child(field(
-            "ui.concierge.settings.effort",
-            effort_field(
-                "concierge-new-effort",
-                harness,
-                &st.draft_model.read(cx).value(),
-                st.draft_effort.as_deref(),
-                busy,
-                |shell, effort, _, cx| {
-                    shell.concierge_page.draft_effort = effort;
-                    cx.notify();
-                },
-                cx,
-            ),
-            None,
+        .child(engine_field(
+            shell,
+            engine,
+            |shell, pick, window, cx| match pick {
+                Pick::Effort(effort) => shell.concierge_page.draft_effort = effort,
+                Pick::Model { harness, model } => {
+                    shell.concierge_page.draft_harness = Some(harness);
+                    draft_model(shell, model, window, cx);
+                }
+            },
+            cx,
         ))
         .child(
             div().flex().items_center().gap_3().child(enable).child(
@@ -281,30 +248,30 @@ pub(super) fn agent_card(
         fallback = fallback.child(chip);
     }
 
-    let model_row = div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(div().flex_1().min_w_0().child(model_field(
-            ModelPlace::Concierge,
-            &agent.harness,
-            &st.model,
-            shell.open_menu,
-            |shell, model, window, cx| save_engine(shell, None, &model, window, cx),
-            cx,
-        )))
-        .child(
-            icon_button(
-                "concierge-model-save",
-                AppIcon::Save,
-                tr("ui.concierge.settings.model_save"),
-                IconBtnKind::Ghost,
-            )
-            .on_click(cx.listener(|shell, _, window, cx| {
-                let model = shell.concierge_page.model.read(cx).value().to_string();
-                save_engine(shell, None, &model, window, cx);
-            })),
-        );
+    let engine = Engine {
+        id: "concierge-engine",
+        menu: Menu::Models(ModelPlace::Concierge),
+        look: Look::Field,
+        harnesses,
+        harness: agent.harness.clone(),
+        model: agent.model.clone().unwrap_or_default(),
+        effort: agent.effort.clone(),
+        models: true,
+        efforts: true,
+        defaults: true,
+        busy,
+    };
+    let own = agent.harness.clone();
+    let pick =
+        move |shell: &mut Shell, pick, window: &mut Window, cx: &mut Context<Shell>| match pick {
+            Pick::Effort(effort) => {
+                save_agent(shell, AgentPatch::effort(effort.as_deref()), window, cx);
+            }
+            Pick::Model { harness, model } => {
+                let other = (harness != own).then_some(harness);
+                save_engine(shell, other, &model, window, cx);
+            }
+        };
 
     let title = div()
         .flex()
@@ -321,34 +288,7 @@ pub(super) fn agent_card(
         .p_4()
         .gap_3()
         .child(title)
-        .child(field(
-            "ui.concierge.settings.harness",
-            harness_chips(
-                "concierge-harness",
-                &harnesses,
-                Some(&agent.harness),
-                busy,
-                |shell, name, window, cx| save_engine(shell, Some(name), "", window, cx),
-                cx,
-            ),
-            None,
-        ))
-        .child(field("ui.concierge.settings.model", model_row, None))
-        .child(field(
-            "ui.concierge.settings.effort",
-            effort_field(
-                "concierge-effort",
-                &agent.harness,
-                agent.model.as_deref().unwrap_or_default(),
-                agent.effort.as_deref(),
-                busy,
-                |shell, effort, window, cx| {
-                    save_agent(shell, AgentPatch::effort(effort.as_deref()), window, cx)
-                },
-                cx,
-            ),
-            None,
-        ))
+        .child(engine_field(shell, engine, pick, cx))
         .child(field(
             "ui.concierge.settings.fallback",
             fallback,

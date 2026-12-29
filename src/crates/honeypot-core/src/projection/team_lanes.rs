@@ -85,6 +85,7 @@ fn may_change_a_lane(event: &ExecutionEvent) -> bool {
         ExecutionEvent::AgentMessage { .. }
             | ExecutionEvent::AgentContext { .. }
             | ExecutionEvent::AgentProgress { .. }
+            | ExecutionEvent::AgentRenamed { .. }
             | ExecutionEvent::AgentImages { .. }
     )
 }

@@ -64,12 +64,7 @@ pub(super) fn list(shell: &Shell, filter: Div, cx: &mut Context<Shell>) -> AnyEl
         })),
     );
     if st.form_open {
-        list = list.child(new_chat::form(
-            st,
-            &shell.store.counters.harnesses,
-            shell.open_menu,
-            cx,
-        ));
+        list = list.child(new_chat::form(shell, cx));
     }
     for chat in &st.list {
         let id = chat.id.clone();

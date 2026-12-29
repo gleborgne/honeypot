@@ -12,6 +12,7 @@ mod inbox;
 mod launch;
 mod live;
 pub(crate) mod mail;
+pub(crate) mod naming;
 pub(crate) mod planned;
 mod restart;
 mod review;

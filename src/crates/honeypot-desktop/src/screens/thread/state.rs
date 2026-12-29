@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
+use super::agent_name::Naming;
 use super::agent_waiting::Editing;
 use super::document_links::Opening;
 use super::document_notes::MyNotes;
@@ -126,6 +127,8 @@ pub struct ThreadState {
     pub(super) my_notes: Option<MyNotes>,
     /// Asked before leaving the app while a command runs in a terminal.
     pub quitting: Option<Leave>,
+    /// The agent whose name is being changed.
+    pub(super) naming: Option<Naming>,
     /// The tab the keyboard was given to.
     pub(super) shown: Option<Tab>,
     pub focus: FocusHandle,
@@ -160,6 +163,7 @@ impl ThreadState {
             opening: None,
             my_notes: None,
             quitting: None,
+            naming: None,
             shown: None,
             focus: cx.focus_handle(),
         }
@@ -201,6 +205,7 @@ impl ThreadState {
         self.leaving = None;
         self.opening = None;
         self.my_notes = None;
+        self.naming = None;
         self.shown = None;
     }
 
