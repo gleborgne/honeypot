@@ -3,6 +3,7 @@
 use gpui_kit::*;
 
 use super::{NavTarget, Route, Shell};
+use crate::identity::IS_DEV;
 use crate::screens::{app_update, new_task, onboarding};
 use crate::service_process::ServiceState;
 use crate::window_bar::{HEADER, bar, still};
@@ -45,6 +46,8 @@ const TIGHT: Pixels = px(660.);
 const CHIP_WORDS: Pixels = px(1000.);
 /// What that icon takes from the rest of the header.
 const CHIP: Pixels = px(60.);
+/// What the "DEV" tag of a development build takes from it.
+const DEV_TAG: Pixels = px(56.);
 
 impl Shell {
     /// The "Board / Thread / Projects" switch.
@@ -171,6 +174,9 @@ impl Shell {
         } else {
             width
         };
+        // In a narrow window, the blue logo alone says it.
+        let dev_tag = IS_DEV && width >= TIGHT + DEV_TAG;
+        let width = if dev_tag { width - DEV_TAG } else { width };
         let in_chats = self.route == Route::Chats;
         let mut chats = square_button(
             "nav-chats",
@@ -260,7 +266,8 @@ impl Shell {
                             .text_size(theme::text_heading())
                             .font_weight(FontWeight::BOLD)
                             .child("HoneyPot")
-                    })),
+                    }))
+                    .children(dev_tag.then(onboarding::dev_tag).flatten()),
             )
             .child(still(self.nav(width, cx)))
             .child(div().flex_1())

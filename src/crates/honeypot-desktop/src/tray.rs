@@ -54,7 +54,11 @@ pub fn start(show: impl Fn(&mut App) + 'static, quit: impl Fn(&mut App) + 'stati
         .expect("tray menu");
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip(tr("ui.tray.tooltip"))
+        .with_tooltip(if crate::identity::IS_DEV {
+            tr("ui.tray.tooltip_dev")
+        } else {
+            tr("ui.tray.tooltip")
+        })
         .with_icon(image())
         .build()
         .expect("tray icon");
