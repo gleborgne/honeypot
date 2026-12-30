@@ -136,7 +136,7 @@ fn ending(row: &Row) -> Option<Ending> {
 }
 
 /// The text of the summary itself is not in the board.
-pub fn ending_of(task: &BoardTask) -> Ending {
+fn ending_of(task: &BoardTask) -> Ending {
     match (report_name(task), &task.glance.said) {
         (Some(name), _) => Ending::Document(name.to_owned()),
         (None, Some(said)) => Ending::Words(said.text.clone()),
@@ -462,6 +462,10 @@ mod tests {
         let shown = preview(&row);
         assert_eq!(shown.ending, Some(Ending::Document("summary".into())));
         assert_eq!(shown.parts, []);
+        // Merged but not closed: finished for the list, still to review for the service.
+        row.task.column = KanbanColumn::ToReview;
+        row.task.latest_execution = Some("e1".into());
+        assert_eq!(preview(&row).ending, shown.ending);
         row.task.document_names.clear();
         row.task.glance.said = None;
         assert_eq!(preview(&row).ending, Some(Ending::Nothing));

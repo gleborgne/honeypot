@@ -16,10 +16,11 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch::segmented_with;
-use honeypot_view::board::{Row, is_finished};
+use honeypot_view::board::Row;
 use honeypot_view::hover_card::{HoverCard, Spot, Timer};
-use honeypot_view::task_preview::{Ending, Part, TaskPreview, ending_of, task_preview};
+use honeypot_view::task_preview::{Ending, Part, TaskPreview, task_preview};
 use honeypot_view::thread::without_title;
+use honeypot_view::tip_summary::TipSummary;
 
 const WIDTH: f32 = 400.;
 /// The text of a finished task; what is longer scrolls.
@@ -41,12 +42,8 @@ pub struct TaskTip {
     timer: Option<Task<()>>,
     /// What the card of a finished task shows.
     tab: Reading,
-    /// The summary of this task; `None` while it is read.
-    summary: Option<(TaskId, Option<Read>)>,
+    summary: TipSummary,
 }
-
-/// `Err`: it could not be read.
-type Read = Result<SharedString, ()>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Reading {
@@ -104,9 +101,9 @@ fn moved(
             let tip = &mut shell.thread.tip;
             match open {
                 Some(task) => {
-                    tip.card.open(task.clone());
+                    tip.card.open(task);
                     tip.tab = Reading::default();
-                    read_summary(shell, task, cx);
+                    tip.summary.opened();
                 }
                 None => {
                     tip.card.hide();
@@ -117,35 +114,23 @@ fn moved(
     }));
 }
 
-/// Loads the summary of a finished task, once its card opens.
-fn read_summary(shell: &mut Shell, task: TaskId, cx: &mut Context<Shell>) {
-    let Some(card) = shell.store.board_task(&task) else {
-        return;
-    };
-    let Ending::Document(name) = ending_of(card) else {
-        return;
-    };
-    if !is_finished(card) && card.closed_at.is_none() {
+/// Reads the document that the open card shows, unless it was asked for already.
+fn read_summary(shell: &mut Shell, task: TaskId, name: String, cx: &mut Context<Shell>) {
+    if !shell.thread.tip.summary.is_missing(&task, &name) {
         return;
     }
-    // The text read before shows until the new one comes.
-    if !matches!(&shell.thread.tip.summary, Some((of, Some(Ok(_)))) if *of == task) {
-        shell.thread.tip.summary = Some((task.clone(), None));
-    }
+    shell.thread.tip.summary.ask(task.clone(), name.clone());
     let client = Arc::clone(&shell.store.at(&task).client);
-    let of = task.clone();
+    let (of, document) = (task.clone(), name.clone());
     let reading = cx
         .background_executor()
-        .spawn(async move { client.document(&of, &name) });
+        .spawn(async move { client.document(&of, &document) });
     cx.spawn(async move |this, cx| {
         let read = reading.await;
+        let read = read.map(|read| without_title(&read.text).into());
         let _ = this.update(cx, |shell, cx| {
-            // Another card may be open by now.
-            if let Some((of, text)) = &mut shell.thread.tip.summary
-                && *of == task
-            {
-                let read = read.map(|read| without_title(&read.text).to_owned().into());
-                *text = Some(read.map_err(|_| ()));
+            let summary = &mut shell.thread.tip.summary;
+            if summary.came(&task, &name, read.map_err(|_| ())) {
                 cx.notify();
             }
         });
@@ -185,6 +170,15 @@ fn watched(element: Stateful<Div>, row: &Row, cx: &mut Context<Shell>) -> Statef
 fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let id = row.task.id.clone();
     let preview = task_preview(row, |id| shell.store.at(&row.task.id).project_name(id));
+    if let Some(Ending::Document(name)) = &preview.ending
+        && shell.thread.tip.summary.is_missing(&id, name)
+    {
+        // Not while the screen is drawn.
+        let (this, task, name) = (cx.weak_entity(), id.clone(), name.clone());
+        cx.defer(move |cx| {
+            let _ = this.update(cx, |shell, cx| read_summary(shell, task, name, cx));
+        });
+    }
     let ending = (preview.ending.as_ref()).map(|ending| finished(shell, &id, &preview, ending, cx));
     let links = links(shell, row, &preview, cx);
     let head = task_tools::head(shell, row, None, None, cx);
@@ -269,16 +263,15 @@ fn finished(
             cx.notify();
         },
     );
-    let read = tip.summary.as_ref().filter(|(of, _)| of == task);
     let shown: Result<SharedString, SharedString> = match (tip.tab, ending) {
         (Reading::Request, _) => (preview.description.clone())
             .map(Into::into)
             .ok_or_else(|| tr("ui.preview.title_only")),
         (_, Ending::Words(words)) => Ok(words.clone().into()),
         (_, Ending::Nothing) => Err(tr("ui.preview.no_summary")),
-        (_, Ending::Document(_)) => match read.and_then(|(_, text)| text.clone()) {
+        (_, Ending::Document(_)) => match tip.summary.text(task) {
             Some(Ok(text)) if text.is_empty() => Err(tr("ui.preview.no_summary")),
-            Some(Ok(text)) => Ok(text),
+            Some(Ok(text)) => Ok(Arc::clone(text).into()),
             Some(Err(())) => Err(tr("ui.preview.unread")),
             None => Err(tr("ui.project.loading")),
         },
