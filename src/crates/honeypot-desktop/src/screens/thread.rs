@@ -319,6 +319,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
         }
         // What the human wants of an agent at work, and Claude signed out.
         "thread-agent-waiting"
+        | "thread-agent-sending"
         | "thread-agent-rights"
         | "thread-agent-model"
         | "thread-agent-sign-in" => {
@@ -523,6 +524,12 @@ fn control_demo(
                     hold: true,
                 };
                 let _ = client.write_to_task(&task, message, Some(agent.clone()));
+            }
+        }
+        "thread-agent-sending" => {
+            state::message_box(shell, tab, window, cx);
+            if let Some(composer) = shell.thread.composer(&task, tab) {
+                composer.show_sending("Ajoute aussi un test pour les intervenants.", window, cx);
             }
         }
         "thread-agent-sign-in" => {

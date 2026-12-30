@@ -114,7 +114,15 @@ impl BoardClient for CachedClient {
         message: OutgoingMessage,
         to: Option<AgentRef>,
     ) -> ClientResult<Written> {
-        self.wrote(self.inner().write_to_task(task, message, to))
+        let sent = self.inner().write_to_task(task, message, to);
+        self.wrote_message(sent, |written| {
+            let talk = (written.to.as_ref())
+                .map(|to| Key::Transcript(to.execution.clone(), to.agent.clone()));
+            [Key::Thread(task.clone()), Key::TaskAgents(task.clone())]
+                .into_iter()
+                .chain(talk)
+                .collect()
+        })
     }
 
     fn task_agents(&self, task: &TaskId) -> ClientResult<Vec<RunAgents>> {

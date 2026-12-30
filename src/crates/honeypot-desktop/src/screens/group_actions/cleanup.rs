@@ -90,24 +90,24 @@ pub fn button_in_bar(shell: &Shell, cx: &mut Context<Shell>) -> Option<Stateful<
     }
     let label = tr("ui.group_actions.cleanup");
     let busy = shell.cleanup.as_ref().is_some_and(Cleanup::measuring);
-    Some(focusable(
+    let button = focusable(
         div()
             .id("cleanup")
             .flex()
             .flex_none()
             .items_center()
-            .gap_1()
-            .px_2()
-            .h(px(24.))
+            .justify_center()
+            .size(px(24.))
+            .rounded(theme::radius_small())
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(label.clone())
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
             .children(busy.then(|| spinner("cleanup-progress")))
-            .children((!busy).then(|| icon_colored(AppIcon::Trash, 13., theme::TEXT_SUBTLE)))
-            .child(label)
+            .children((!busy).then(|| icon_colored(AppIcon::CleanUp, 15., theme::TEXT_SUBTLE)))
             .on_click(cx.listener(|this, _, window, cx| open(this, window, cx))),
-    ))
+    );
+    Some(with_tooltip(button, label))
 }
 
 fn section(panel: &Cleanup, group: Group, cx: &mut Context<Shell>) -> Div {

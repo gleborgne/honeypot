@@ -310,6 +310,7 @@ impl BoardClient for MockClient {
         };
         s.snoozed.remove(task);
         s.reopen(task);
+        s.reads_at_once(&ConversationRef::Agent(to.clone()), &message);
         let attachments = message
             .images
             .iter()

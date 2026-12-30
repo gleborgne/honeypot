@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
@@ -437,20 +436,7 @@ impl Shell {
             global_settings::load(&mut shell, window, cx);
         }
         // Event pump: the service pushes change notices (and journal lines with the mock).
-        cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(250))
-                    .await;
-                if this
-                    .update_in(cx, |shell, window, cx| shell.pump(window, cx))
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        })
-        .detach();
+        shell.follow_service(window, cx);
         shell
     }
 

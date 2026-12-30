@@ -101,6 +101,7 @@ app_icons! {
     PullRequest,
     Plus,
     Trash,
+    CleanUp,
     ChevronDown,
     ChevronRight,
     // Things.

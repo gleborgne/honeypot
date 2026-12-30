@@ -102,6 +102,7 @@ app_icons! {
     PullRequest => GitPullRequest,
     Plus => Plus,
     Trash => Trash,
+    CleanUp => BrushCleaning,
     ChevronDown => ChevronDown,
     ChevronRight => ChevronRight,
     // Things.

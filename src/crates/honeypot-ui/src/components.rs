@@ -157,6 +157,20 @@ impl RenderOnce for Spinner {
     }
 }
 
+/// The ground of a dark [`square_button`] whose action runs: the caller puts a [`spinner`] in it.
+pub fn square_ground(id: impl Into<ElementId>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(TALL))
+        .rounded(theme::radius_small())
+        .text_color(c(theme::SURFACE))
+        .role(Role::Button)
+}
+
 /// A thin bar filled up to `done` (0 to 1).
 pub fn progress_bar(done: f32, color: theme::Color) -> Div {
     div()

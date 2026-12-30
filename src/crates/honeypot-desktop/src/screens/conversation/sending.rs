@@ -1,99 +1,119 @@
-//! A message on its way: it leaves the field at once and shows above it until the service has it.
-//! When it is refused, its words and its pictures come back in the field.
-
-use std::sync::Arc;
+//! A message on its way: its words stay in the field, greyed, and the send button turns until the
+//! service has it. The field is emptied when the conversation shows the message. When it is
+//! refused, the words and the pictures are still there.
 
 use gpui_kit::*;
 
 use super::{Composer, WriteTo};
 use crate::app::Shell;
-use honeypot_client::{ClientResult, ImageAttachment, OutgoingMessage, ServiceClient};
+use crate::dictation;
+use honeypot_client::{ClientResult, OutgoingMessage, ServiceClient};
 use honeypot_core::MachineId;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
-use honeypot_ui::theme::{self, c};
+use honeypot_view::message_box::after_sending;
 
-/// Lines shown of the message that leaves.
-const LINES: usize = 3;
-
-pub(super) struct Leaving {
-    text: String,
-    images: Vec<ImageAttachment>,
-    previews: Vec<Arc<Image>>,
+pub(super) struct Sending {
+    /// The field as it was.
+    text: SharedString,
+    images: usize,
+    /// The human was writing in the field: they go on there.
+    keyboard: bool,
 }
 
 impl Composer {
-    /// A message is on its way: the next one waits, so that they arrive in order.
+    /// A message is on its way: nothing is added to it, and the next one waits.
     pub fn is_sending(&self) -> bool {
-        self.leaving.is_some()
+        self.sending.is_some()
     }
 
     pub fn sending_text(&self) -> Option<String> {
-        self.leaving.as_ref().map(|message| message.text.clone())
+        let sending = self.sending.as_ref()?;
+        Some(sending.text.trim().to_owned())
     }
 
-    fn leave(&mut self, text: String, window: &mut Window, cx: &mut Context<Shell>) {
-        self.leaving = Some(Leaving {
-            text,
-            images: std::mem::take(&mut self.images),
-            previews: std::mem::take(&mut self.previews),
-        });
-        self.clear(window, cx);
+    /// A button of the box: off while a message is on its way.
+    pub(super) fn while_free(
+        &self,
+        button: Stateful<Div>,
+        cx: &mut Context<Shell>,
+        to: &WriteTo,
+        act: impl Fn(&WriteTo, &mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    ) -> Stateful<Div> {
+        if self.is_sending() {
+            return disabled(button);
+        }
+        let to = to.clone();
+        button.on_click(cx.listener(move |shell, _, window, cx| act(&to, shell, window, cx)))
     }
 
-    /// Puts back what was refused, before what was written since.
-    fn come_back(&mut self, window: &mut Window, cx: &mut Context<Shell>) {
-        let Some(mut back) = self.leaving.take() else {
-            return;
-        };
-        back.images.append(&mut self.images);
-        back.previews.append(&mut self.previews);
-        (self.images, self.previews) = (back.images, back.previews);
-        let since = self.input.read(cx).value().trim().to_owned();
-        let parts = [back.text, since];
-        let parts: Vec<&str> = (parts.iter().map(String::as_str))
-            .filter(|part| !part.is_empty())
-            .collect();
-        let text = parts.join("\n\n");
+    /// `side`: that of a large button, else a small one.
+    pub(super) fn microphone(
+        &self,
+        id: &'static str,
+        side: Option<Pixels>,
+        cx: &mut Context<Shell>,
+    ) -> Stateful<Div> {
+        let id = SharedString::from(format!("{id}-dictate"));
+        let (field, start) = (self.input.clone(), tr("ui.dictation.start"));
+        match side {
+            Some(side) if self.is_sending() => {
+                disabled(square_button(id, AppIcon::Mic, vec![start], SquareKind::Ghost).size(side))
+            }
+            None if self.is_sending() => {
+                disabled(icon_button(id, AppIcon::Mic, start, IconBtnKind::Ghost))
+            }
+            Some(side) => dictation::large_button(id, field, side, cx),
+            None => dictation::button(id, field, cx),
+        }
+    }
+
+    /// The box of a message on its way, for a demo screen.
+    pub fn show_sending(&mut self, text: &str, window: &mut Window, cx: &mut Context<Shell>) {
+        let text = text.to_owned();
         self.input
             .update(cx, |input, cx| input.set_value(text, window, cx));
+        self.leaves(window, cx);
     }
 
-    /// The message on its way, drawn like one of yours but pale.
-    pub(super) fn leaving_view(&self, id: &'static str) -> Option<Div> {
-        let leaving = self.leaving.as_ref()?;
-        let text = (!leaving.text.is_empty()).then(|| {
-            div()
-                .max_w(relative(0.8))
-                .px_3()
-                .py_2()
-                .rounded(theme::radius())
-                .bg(c(theme::SURFACE_SOFT))
-                .text_color(c(theme::TEXT_SUBTLE))
-                .line_clamp(LINES)
-                .child(leaving.text.clone())
+    fn leaves(&mut self, window: &Window, cx: &mut Context<Shell>) {
+        self.commands.close();
+        self.sending = Some(Sending {
+            text: self.input.read(cx).value(),
+            images: self.images.len(),
+            keyboard: self.input.focus_handle(cx).is_focused(window),
         });
-        let state = div()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .text_size(theme::text_meta())
-            .text_color(c(theme::TEXT_SUBTLE))
-            .child(spinner(SharedString::from(format!("{id}-leaving"))))
-            .child(tr("ui.thread.sending"));
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .items_end()
-                .gap_1()
-                .children(text)
-                .child(state),
-        )
+    }
+
+    /// The service answered. `taken`: it has the message, which leaves the field.
+    fn answered(&mut self, taken: bool, window: &mut Window, cx: &mut Context<Shell>) {
+        let Some(sent) = self.sending.take() else {
+            return;
+        };
+        if taken {
+            // A page may have written in the field meanwhile: only what was sent goes.
+            let now = self.input.read(cx).value();
+            let left = after_sending(&now, &sent.text).to_owned();
+            self.images.drain(..sent.images.min(self.images.len()));
+            self.previews.drain(..sent.images.min(self.previews.len()));
+            self.input
+                .update(cx, |input, cx| input.set_value(left, window, cx));
+        }
+        let nobody = window.focused(cx).is_none();
+        if sent.keyboard && (nobody || self.input.focus_handle(cx).is_focused(window)) {
+            self.input.update(cx, |input, cx| input.focus(window, cx));
+        }
     }
 }
 
-/// Sends what a box holds: `message` was read from it. The field is free at once.
+/// The send button of a message on its way.
+pub(super) fn turning(button: Stateful<Div>, id: &'static str) -> Stateful<Div> {
+    disabled_primary(button)
+        .aria_label(tr("ui.thread.sending"))
+        .child(spinner(SharedString::from(format!("{id}-sending"))))
+}
+
+/// Sends what a box holds: `message` was read from it. The field is greyed until the service answers.
 pub fn deliver<T: Send + 'static>(
     shell: &mut Shell,
     to: WriteTo,
@@ -133,7 +153,8 @@ pub fn deliver_then<T: Send + 'static>(
     if composer.is_sending() {
         return;
     }
-    composer.leave(message.text.clone(), window, cx);
+    composer.leaves(window, cx);
+    shell.watch_closely();
     cx.notify();
     let refused = to.clone();
     shell.call_or(
@@ -143,13 +164,14 @@ pub fn deliver_then<T: Send + 'static>(
         move |client| job(client, message),
         move |shell, answer, window, cx| {
             if let Some(composer) = to.composer(shell) {
-                composer.leaving = None;
+                composer.answered(true, window, cx);
             }
+            shell.watch_closely();
             done(shell, answer, window, cx);
         },
         move |shell, window, cx| {
             if let Some(composer) = refused.composer(shell) {
-                composer.come_back(window, cx);
+                composer.answered(false, window, cx);
             }
         },
     );
