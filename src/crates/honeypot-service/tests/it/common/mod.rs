@@ -105,6 +105,9 @@ impl Env {
         let repo = tmp.path().join("repo");
         std::fs::create_dir_all(&repo).unwrap();
         git(&repo, &["init", "-q", "-b", "main"]);
+        // The agents and the service commit there as the human: a new machine has no identity.
+        git(&repo, &["config", "user.name", "HoneyPot Test"]);
+        git(&repo, &["config", "user.email", "test@example.com"]);
         std::fs::write(repo.join("README.md"), "demo\n").unwrap();
         git(&repo, &["add", "-A"]);
         git(&repo, &["commit", "-q", "-m", "initial"]);

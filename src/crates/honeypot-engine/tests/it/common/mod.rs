@@ -287,6 +287,9 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 pub fn init_repo(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q", "-b", "main"]);
+    // The engine commits there with the identity of the human: a new machine has none.
+    git(dir, &["config", "user.name", "HoneyPot Test"]);
+    git(dir, &["config", "user.email", "test@example.com"]);
     std::fs::write(dir.join("README.md"), "demo\n").unwrap();
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", "initial"]);

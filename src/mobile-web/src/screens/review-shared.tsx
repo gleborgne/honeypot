@@ -1,7 +1,7 @@
 // What the screens of a guided review share: the reading of it, the icon of a state, a criterion,
 // and what was just typed or done.
 
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { api } from '../api/client';
 import { ApiError } from '../api/http';
 import type { GuidedCriterion } from '../api/types/GuidedCriterion';
@@ -37,7 +37,8 @@ export function useReview(id: string): Resource<GuidedView> & { changed: boolean
   const review = useResource(`review:${id}`, () => api.review(id));
   const changed = review.data ? reviewChanged(id, review.data.seen, review.data.documents, review.fresh) : false;
   const draft = review.data?.draft;
-  useEffect(() => {
+  // Before the screen shows: a quick tap would find the message not read yet.
+  useLayoutEffect(() => {
     if (draft) adopt(id, draft);
   }, [id, draft]);
   return { ...review, changed };
