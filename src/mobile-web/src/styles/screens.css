@@ -478,14 +478,31 @@ ul.plan {
   text-align: center;
   cursor: pointer;
 }
-label:focus-within {
-  outline: 3px solid var(--hp-focus-ring);
+/* One ring only: on what is chosen, or on the whole line of a control that is not drawn alone. */
+label:has(:focus-visible) {
+  outline: 2px solid var(--hp-focus-ring);
   outline-offset: 2px;
 }
-.labelled:focus-within,
-.options label:focus-within:not(:has(:focus-visible)),
-.select-row:focus-within:not(:has(:focus-visible)) {
+label.labelled:has(:focus-visible),
+.select-row:has(:focus-visible),
+.select-row select:focus-visible {
   outline: none;
+}
+.field:focus-visible {
+  outline-width: 2px;
+  outline-offset: -1px;
+}
+/* A phone also says "focus visible" after a list was closed with the finger: its words get brighter,
+   and only a computer draws the ring. */
+.select-row:has(:focus-visible) > * {
+  color: var(--hp-text);
+}
+@media (hover: hover) {
+  .select-row:has(:focus-visible) {
+    outline: 2px solid var(--hp-focus-ring);
+    outline-offset: 2px;
+    border-radius: 0.5rem;
+  }
 }
 
 /* New task and new chat */

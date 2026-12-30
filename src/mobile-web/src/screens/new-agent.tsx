@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import type { NewAgentBody } from '../api/types/NewAgentBody';
 import { useWords } from '../i18n/strings';
 import { aim, draft, edit, submit } from '../state/draft';
+import { lastChoice, lastOr, lastRunner, rememberRunner } from '../state/last-choice';
 import { refresh, useResource } from '../state/resource';
 import { agentHref, go, href } from '../state/router';
 import { useStore } from '../state/store';
@@ -27,12 +28,13 @@ export function NewAgent({ id }: { id: string }) {
   const runners = useResource(`runners:${id}`, () => api.taskRunners(id));
   const store = draft(`new-agent:${id}`);
   const current = useStore(store);
+  const last = useStore(lastChoice);
   const { sheet, ask } = useConfirm(!online);
 
   // A conversation is with one agent: the recipes are started from the menu of the task.
   const agents = (runners.data ?? []).filter((runner) => runner.id.startsWith('agent:'));
   const { runner } = current.target;
-  const who = runner === null ? agents[0] : agents.find((other) => other.id === runner);
+  const who = runner === null ? lastOr(agents, lastRunner(last, 'agent', task.data?.project_id)) : agents.find((other) => other.id === runner);
   const said = current.text.trim() !== '' || current.images.length > 0;
   const joins = task.data?.can_add_agent !== false;
   const ready = online && joins && !current.sending && current.pending === 0 && said;
@@ -96,7 +98,10 @@ export function NewAgent({ id }: { id: string }) {
                 <select
                   value={lost?.runner ?? who?.id ?? ''}
                   disabled={current.sending || lost !== null}
-                  onChange={(event) => edit(store, { target: { project: null, runner: event.target.value } })}
+                  onChange={(event) => {
+                    if (task.data?.project_id) rememberRunner('agent', task.data.project_id, event.target.value);
+                    edit(store, { target: { project: null, runner: event.target.value } });
+                  }}
                 >
                   {who ? null : <option value="">—</option>}
                   {agents.map((other) => (

@@ -203,6 +203,8 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
     It also previews, notes a point, pins, snoozes and reopens (`TaskView.shelf` says what is possible).
   - What was done is said at the bottom of the screen for 8 s, with "Undo" (`state/told.ts`).
   - The funnel keeps one project (`hp.project` in the storage of the page). Its name stays over the tasks.
+  - A new task, chat or agent starts from the project and the agent chosen last on this phone (`hp.last-choice`,
+    `state/last-choice.ts`). A project chosen with the funnel counts too: the latest choice wins.
   - "Close all" on the finished tasks names them first. Those the PC refuses stay in the sheet with the reason.
 - "Add" in the bar at the bottom: a point on a task (the last one read is proposed), a new task, a chat.
 - `#/settings`: the theme (as the phone, light, dark: `hp.theme`) and the language. `public/look.js` puts the theme before

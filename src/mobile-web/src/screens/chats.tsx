@@ -8,6 +8,7 @@ import type { ChatRow } from '../api/types/ChatRow';
 import type { Choice } from '../api/types/Choice';
 import { useWords } from '../i18n/strings';
 import { aim, draft, edit, keep, submit } from '../state/draft';
+import { lastChoice, lastOr, rememberProject } from '../state/last-choice';
 import { refresh, useResource } from '../state/resource';
 import { go, href } from '../state/router';
 import { useStore } from '../state/store';
@@ -216,10 +217,11 @@ export function NewChat() {
   const online = useOnline();
   const choices = useResource('new-task', api.newTaskChoices);
   const store = draft('new-chat');
+  const last = useStore(lastChoice);
   const current = useStore(store);
   const projects = choices.data?.projects ?? [];
   // A chat whose answer never came is asked again for the same project.
-  const chosen = current.uncertain || (current.target.project ?? projects[0]?.id ?? '');
+  const chosen = current.uncertain || (current.target.project ?? lastOr(projects, last.project)?.id ?? '');
   const offered = projects.some((other) => other.id === chosen);
   const ready = online && !current.sending && current.pending === 0 && offered && current.text.trim() !== '';
 
@@ -284,7 +286,10 @@ export function NewChat() {
               <select
                 value={offered ? chosen : ''}
                 disabled={current.sending || current.uncertain !== null}
-                onChange={(event) => edit(store, { target: { project: event.target.value, runner: null } })}
+                onChange={(event) => {
+                  rememberProject(event.target.value);
+                  edit(store, { target: { project: event.target.value, runner: null } });
+                }}
               >
                 {offered ? null : <option value="">—</option>}
                 {projects.map((other) => (

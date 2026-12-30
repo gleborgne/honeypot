@@ -3,6 +3,7 @@ import { afterEach, vi } from 'vitest';
 import { patience } from '../api/http';
 import { forgetDrafts } from '../state/draft';
 import { connection, pairing } from '../state/connection';
+import { lastChoice } from '../state/last-choice';
 import { forgetPass } from '../state/pass';
 import { forgetRequests } from '../state/request-memory';
 import { forgetData } from '../state/resource';
@@ -27,6 +28,7 @@ afterEach(() => {
   forgetDrafts();
   forgetRequests();
   forgetPass();
+  lastChoice.set({ project: null, runners: {} });
   connection.set({ online: true, lastSeen: null });
   pairing.set('unknown');
   localStorage.clear();

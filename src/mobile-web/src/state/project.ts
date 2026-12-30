@@ -2,6 +2,7 @@
 
 import { api } from '../api/client';
 import type { BoardView } from '../api/types/BoardView';
+import { rememberProject } from './last-choice';
 import { useResource, type Resource } from './resource';
 import { Store, useStore } from './store';
 
@@ -13,6 +14,7 @@ export function chooseProject(id: string | null): void {
   if (id === null) localStorage.removeItem(PROJECT);
   else localStorage.setItem(PROJECT, id);
   project.set(id);
+  if (id !== null) rememberProject(id);
 }
 
 /** The Board of the chosen project. */

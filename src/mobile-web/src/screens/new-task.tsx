@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import type { NewTaskBody } from '../api/types/NewTaskBody';
 import { useWords } from '../i18n/strings';
 import { aim, draft, edit, submit } from '../state/draft';
+import { lastChoice, lastOr, lastRunner, rememberProject, rememberRunner } from '../state/last-choice';
 import { refresh, useResource } from '../state/resource';
 import { go, href } from '../state/router';
 import { useStore } from '../state/store';
@@ -28,6 +29,7 @@ export function NewTask() {
   const choices = useResource('new-task', api.newTaskChoices);
   const store = draft('new-task');
   const current = useStore(store);
+  const last = useStore(lastChoice);
   /** The box of the review, as the human left it for this project. */
   const [reviewed, setReviewed] = useState<{ project: string; on: boolean } | null>(null);
   const [started, setStarted] = useState<{ id: string; warning: string } | null>(null);
@@ -36,9 +38,9 @@ export function NewTask() {
   const projects = choices.data?.projects ?? [];
   // A choice that is no longer offered is made again by the person, never replaced for them.
   const { project, runner } = current.target;
-  const chosen = project === null ? projects[0] : projects.find((other) => other.id === project);
+  const chosen = project === null ? lastOr(projects, last.project) : projects.find((other) => other.id === project);
   const runners = chosen?.runners ?? [];
-  const who = runner === null ? runners[0] : runners.find((other) => other.id === runner);
+  const who = runner === null ? lastOr(runners, lastRunner(last, 'task', chosen?.id)) : runners.find((other) => other.id === runner);
   const placed = project === null || chosen !== undefined;
   const ready = online && !current.sending && current.pending === 0 && placed && current.text.trim() !== '';
   // A creation whose answer never came: it is asked again as it was, not as something else.
@@ -163,7 +165,10 @@ export function NewTask() {
                 <select
                   value={lost ? (lost.project ?? '') : (chosen?.id ?? '')}
                   disabled={current.sending || lost !== null}
-                  onChange={(event) => edit(store, { target: { project: event.target.value, runner: null } })}
+                  onChange={(event) => {
+                    rememberProject(event.target.value);
+                    edit(store, { target: { project: event.target.value, runner: null } });
+                  }}
                 >
                   {placed ? null : <option value="">—</option>}
                   {projects.map((other) => (
@@ -180,7 +185,10 @@ export function NewTask() {
                   <select
                     value={lost?.start ?? who?.id ?? ''}
                     disabled={current.sending || lost !== null}
-                    onChange={(event) => edit(store, { target: { project: chosen?.id ?? null, runner: event.target.value } })}
+                    onChange={(event) => {
+                      if (chosen) rememberRunner('task', chosen.id, event.target.value);
+                      edit(store, { target: { project: chosen?.id ?? null, runner: event.target.value } });
+                    }}
                   >
                     {who ? null : <option value="">—</option>}
                     {runners.map((other) => (
