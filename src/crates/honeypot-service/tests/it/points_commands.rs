@@ -214,13 +214,13 @@ async fn an_old_journal_says_where_each_point_is() {
     std::fs::write(&journal, old).unwrap();
 
     let service = env.start();
-    let now = points(&service, &task).await;
-    let states: Vec<&str> = now.iter().map(|p| p["state"].as_str().unwrap()).collect();
-    assert_eq!(
-        states,
-        ["available", "to_resume", "to_check", "good"],
-        "{now:?}"
-    );
+    // The run first goes on from where it was, up to its review.
+    let now = wait_for("each point in its place", || async {
+        let now = points(&service, &task).await;
+        let states: Vec<&str> = now.iter().map(|p| p["state"].as_str().unwrap()).collect();
+        (states == ["available", "to_resume", "to_check", "good"]).then_some(now)
+    })
+    .await;
     let numbers: Vec<u64> = now.iter().map(|p| p["number"].as_u64().unwrap()).collect();
     assert_eq!(numbers, [1, 2, 3, 4]);
     // They are commanded like the others.

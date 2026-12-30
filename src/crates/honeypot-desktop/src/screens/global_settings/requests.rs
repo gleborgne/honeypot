@@ -38,6 +38,7 @@ pub fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     }
     shell.global.loading = true;
+    super::tickets_card::load(shell, window, cx);
     run(
         shell,
         window,

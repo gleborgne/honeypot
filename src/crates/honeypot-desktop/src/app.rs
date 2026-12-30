@@ -481,7 +481,7 @@ impl Shell {
         if self.points.close() {
             return true;
         }
-        if new_task::close(self) {
+        if new_task::back(self) || new_task::close(self) {
             return true;
         }
         if self.cockpit.life.confirm.is_some() {

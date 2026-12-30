@@ -175,6 +175,7 @@ fn new_task(client: &HttpClient, project: &ProjectId, title: &str, description: 
             title: title.into(),
             description: description.into(),
             links: vec![project.clone()].into(),
+            ticket_url: None,
         })
         .unwrap()
 }

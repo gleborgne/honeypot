@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use honeypot_core::ProjectId;
 use honeypot_core::mobile::MobileChange;
 use honeypot_core::roles::{RoleModel, TeamRole};
+use honeypot_core::{ProjectId, TicketAccount};
 use honeypot_engine::scheduler::QuotaKey;
 use honeypot_harness::doctor::{self, HarnessHealth};
 use honeypot_store::{MachineSettings, SettingsError, parse_quota_key};
@@ -122,6 +122,18 @@ pub fn change_role(core: &Core, role: TeamRole, model: Option<RoleModel>) -> Api
     settings.save(&core.layout).map_err(settings_error)
 }
 
+/// The accounts the tickets are read with: only the routes of `/tickets/accounts` change them.
+pub fn change_ticket_accounts<T>(
+    core: &Core,
+    change: impl FnOnce(&mut Vec<TicketAccount>) -> ApiResult<T>,
+) -> ApiResult<T> {
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = MachineSettings::load(&core.layout).map_err(settings_error)?;
+    let done = change(&mut settings.ticket_accounts)?;
+    settings.save(&core.layout).map_err(settings_error)?;
+    Ok(done)
+}
+
 /// Whether the launches of `project` ask for a review: the last answer of the human.
 pub fn remember_review(core: &Core, project: &ProjectId, on: bool) -> ApiResult<()> {
     let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
@@ -155,7 +167,7 @@ pub async fn resume_on_reset(
 }
 
 /// Replaces the settings, but `mobile`: an app that shows older ones must not open a door the
-/// human closed. The roles and the reviews at launch stay too: they have their own routes, and
+/// human closed. The roles, the reviews at launch and the ticket accounts stay too: they have their own routes, and
 /// an older app does not know them. The root folder must be an existing folder.
 pub async fn put(
     State(state): State<AppState>,
@@ -178,6 +190,7 @@ pub async fn put(
         settings.roles = kept.roles;
         settings.agent_review = kept.agent_review;
         settings.resume_on_reset = kept.resume_on_reset;
+        settings.ticket_accounts = kept.ticket_accounts;
         settings.save(&state.core.layout).map_err(settings_error)?;
     }
     apply_limits(&state.core, &settings);

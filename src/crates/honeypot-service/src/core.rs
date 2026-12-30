@@ -59,6 +59,7 @@ pub struct Core {
     pub engine: Engine,
     /// The one of the engine: asked before a run starts what it could never do.
     pub(crate) git_host: Arc<dyn GitHost>,
+    pub(crate) tickets: Arc<dyn honeypot_workspace::tickets::TicketReader>,
     policy: SnapshotPolicy,
     catalog: RwLock<Arc<Catalog>>,
     global: Mutex<Journal<GlobalState>>,

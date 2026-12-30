@@ -127,7 +127,7 @@ impl BoardClient for MockClient {
         let id = TaskId::from(format!("t-new-{}", s.next_id));
         s.next_id += 1;
         let project = main_project(&s, &new.links);
-        let card = crate::mock::task(
+        let mut card = crate::mock::task(
             id.as_str(),
             &project,
             &new.title,
@@ -137,6 +137,7 @@ impl BoardClient for MockClient {
             None,
             vec![],
         );
+        card.ticket = new.ticket_url;
         s.details.insert(id.clone(), (new.description, Vec::new()));
         s.board.links.insert(id.clone(), new.links);
         s.tasks.push(card);

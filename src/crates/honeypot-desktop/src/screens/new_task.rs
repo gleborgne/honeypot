@@ -32,12 +32,15 @@ mod created;
 mod creation;
 mod options;
 mod place;
+mod ticket;
 
 pub use created::render as said;
 pub(crate) use creation::create;
 pub use creation::create_from_guide;
 use creation::submit;
 pub use place::{demo as demo_machine, demo_code};
+pub(crate) use ticket::label as ticket_account_label;
+pub use ticket::{back, demo as demo_ticket};
 
 /// Most of the window's height the launch options may take.
 const OPTIONS_SHARE: f32 = 0.6;
@@ -63,6 +66,7 @@ pub struct NewTaskState {
     options: options::Options,
     /// Files given before the task exists, uploaded right after its creation.
     pending: Vec<Pending>,
+    ticket: ticket::TicketState,
     /// What is missing or went wrong, under the box.
     notice: Option<SharedString>,
     /// The creation is on its way.
@@ -110,6 +114,7 @@ impl NewTaskState {
             launcher: None,
             options: options::Options::new(),
             pending: Vec::new(),
+            ticket: ticket::TicketState::default(),
             notice: None,
             busy: false,
         }
@@ -173,6 +178,7 @@ impl NewTaskState {
         } else {
             format!("{}\n\n{}", draft.title, draft.description)
         };
+        self.ticket.forget();
         self.text.set_value(text, window, cx);
     }
 
@@ -212,6 +218,7 @@ pub fn close(shell: &mut Shell) -> bool {
     let st = &mut shell.new_task;
     let was_open = st.open;
     st.open = was_open && st.busy;
+    st.ticket.stop_picking();
     was_open
 }
 
@@ -345,6 +352,9 @@ fn files(shell: &Shell, cx: &mut Context<Shell>) -> Div {
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    if let Some(picking) = ticket::render(shell, cx) {
+        return picking;
+    }
     let side = shell.new_task.side(&shell.store);
     let scope = shell.new_task.links.scope(&side.tree);
     let picked = shell.new_task.launcher.as_deref();
@@ -485,6 +495,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             description::take_drop(this, paths, receive, window, cx)
         }))
         .child(dialog_title(tr("ui.new.title"), close).flex_none())
+        .child(ticket::row(shell, cx))
         .child(writing)
         .child(div().h(px(1.)).flex_none().bg(c(theme::BORDER)))
         .children(who)

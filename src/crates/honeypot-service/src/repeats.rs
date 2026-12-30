@@ -213,6 +213,7 @@ pub(crate) async fn start(core: &Arc<Core>, project: &ProjectId, id: &str) -> Ap
                 description: repeat.draft.description.clone(),
                 success_criteria: repeat.draft.success_criteria.clone(),
                 ticket_url: None,
+                external_content: false,
             })?;
             change_one(core, project, id, |one| {
                 one.last_task = Some(task.clone());

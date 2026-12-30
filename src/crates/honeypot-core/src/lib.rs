@@ -48,6 +48,7 @@ pub mod stall;
 pub mod status;
 pub mod team_plan;
 pub mod team_view;
+pub mod ticket;
 pub mod tokens;
 pub mod visit;
 
@@ -104,5 +105,6 @@ pub use stall::{
     CirclesCause, StallAlert, StallAttempt, StallDetails, StallRule, StallThresholds, stall_alerts,
 };
 pub use status::{AgentRole, AgentRunStatus, ExecutionStatus, KanbanColumn, StepState};
+pub use ticket::{Ticket, TicketAccount, TicketAccountDraft, TicketLine, TicketSite};
 pub use tokens::TokenUsage;
 pub use visit::Visit;

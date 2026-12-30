@@ -96,6 +96,8 @@ impl BoardClient for HttpClient {
             "description": new.description,
             "projects": new.links.projects,
             "groups": new.links.groups,
+            "external_content": new.ticket_url.is_some(),
+            "ticket_url": new.ticket_url,
         });
         let text = self.send(Method::POST, "/tasks", Some(&body))?;
         Ok(parse::<Created>(&text)?.id)

@@ -43,6 +43,7 @@ pub mod settings;
 pub mod sign_in;
 pub mod task_attachments;
 pub mod team;
+pub mod tickets;
 pub mod visit;
 pub mod ws;
 
@@ -133,4 +134,5 @@ pub use results::{
 pub use roles::{RoleView, RolesClient, RolesView};
 pub use sign_in::{ExternalAuth, SignInClient, SignInFlow, SignInState, SignInStatus};
 pub use task_attachments::{TaskAttachment, TaskAttachmentClient, UploadedAttachment};
+pub use tickets::TicketsClient;
 pub use visit::VisitClient;
