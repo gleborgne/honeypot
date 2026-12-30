@@ -274,16 +274,20 @@ async fn a_free_chat_runs_in_the_project_home_folder() {
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
-    let detail = wait_for("the chat turn end", || async {
+    // The last lines of the turn may be written between two reads: wait until both tell the same.
+    let (detail, listed) = wait_for("the chat turn end", || async {
         let detail = service.get(&format!("/chats/{id}")).await;
-        (detail["live"]["busy"] == false).then_some(detail)
+        let listed = service.get(&chats).await[0].clone();
+        let settled = detail["live"]["busy"] == false
+            && detail["last_activity"] == listed["last_activity"]
+            && detail["messages"] == listed["messages"];
+        settled.then_some((detail, listed))
     })
     .await;
     assert_eq!(detail["title"], "Ideas");
     // The list follows what was written since it was last read.
-    let listed = &service.get(&chats).await[0];
     assert_ne!(listed["messages"], 0);
-    for field in ["messages", "last_activity", "settings", "context", "quota"] {
+    for field in ["settings", "context", "quota"] {
         assert_eq!(listed[field], detail[field], "{field}");
     }
     assert_eq!(detail["harness"], "fake");
