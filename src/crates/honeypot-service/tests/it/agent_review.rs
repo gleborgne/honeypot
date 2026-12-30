@@ -375,7 +375,12 @@ async fn a_review_cut_by_a_stop_of_the_service_says_so() {
     let state = &task["agent_review"]["state"];
     assert_eq!(state["kind"], "failed", "{task}");
     assert_eq!(state["reason"]["kind"], "interrupted");
-    assert_eq!(task["column"], "to_review");
+    // The run asks for its review again behind the start of the service.
+    wait_for("the task to wait for the human again", || async {
+        let task = service.get(&format!("/tasks/{}", s.task)).await;
+        (task["column"] == "to_review").then_some(())
+    })
+    .await;
     service.shutdown();
 }
 
