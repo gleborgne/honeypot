@@ -246,6 +246,8 @@ pub struct Shell {
     pub pull_request: Option<crate::screens::pull_request::PullRequestDialog>,
     /// The number on the icon of the task bar.
     badge: crate::badge::Badge,
+    /// On-demand task folder sizes for the board selection.
+    pub cleanup: Option<crate::screens::group_actions::cleanup::Cleanup>,
     /// "Close all" or "Delete all" on a group of tasks: the question, then how it goes.
     pub group_batch: Option<honeypot_view::group_actions::Batch>,
     /// The menu open in a form (who does the work, projects to add).
@@ -348,6 +350,7 @@ impl Shell {
             delete_task: None,
             pull_request: None,
             badge: Default::default(),
+            cleanup: None,
             group_batch: None,
             open_menu: None,
             picker_search: link_picker::search_box(window, cx),
@@ -501,10 +504,10 @@ impl Shell {
         if self.pull_request.take().is_some() {
             return true;
         }
-        if let Some(dialog) = &self.delete_task {
-            if !dialog.busy {
-                self.delete_task = None;
-            }
+        if crate::screens::group_actions::cleanup::close(self) {
+            return true;
+        }
+        if delete_task::close(self) {
             return true;
         }
         if crate::screens::group_actions::close(self) {

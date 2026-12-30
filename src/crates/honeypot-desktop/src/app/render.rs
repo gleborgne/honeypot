@@ -225,6 +225,7 @@ impl Shell {
         }
         root = root.children(crate::screens::pull_request::render(self, window, cx));
         root = root.children(crate::screens::group_actions::render(self, cx));
+        root = root.children(crate::screens::group_actions::cleanup::render(self, cx));
         if let Some(dialog) = crate::screens::description::delete_dialog(self, cx) {
             root = root.child(dialog);
         }

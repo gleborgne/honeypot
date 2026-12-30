@@ -216,6 +216,11 @@ impl BoardClient for MockClient {
         Ok(())
     }
 
+    fn task_bytes(&self, task: &TaskId) -> ClientResult<u64> {
+        self.lock().card(task)?;
+        Ok(12_000_000)
+    }
+
     fn deletion_preview(&self, task: &TaskId) -> ClientResult<DeletionPreview> {
         let s = self.lock();
         let (card, _) = s.card(task)?;

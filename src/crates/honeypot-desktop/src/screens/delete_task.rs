@@ -28,7 +28,8 @@ pub struct DeleteTaskDialog {
     preview: Option<DeletionPreview>,
     /// The list changed since the human read it.
     changed: bool,
-    pub busy: bool,
+    busy: bool,
+    minimized: bool,
     error: Option<String>,
     /// Deleted, but this folder could not be removed.
     leftover: Option<String>,
@@ -42,12 +43,17 @@ pub fn ask(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
+    if let Some(dialog) = &mut shell.delete_task {
+        dialog.minimized = false;
+        return cx.notify();
+    }
     shell.delete_task = Some(DeleteTaskDialog {
         task: task.clone(),
         title: title.to_owned(),
         preview: None,
         changed: false,
         busy: false,
+        minimized: false,
         error: None,
         leftover: None,
     });
@@ -108,6 +114,7 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     };
     dialog.busy = true;
+    dialog.minimized = true;
     dialog.error = None;
     let task = dialog.task.clone();
     let sent = task.clone();
@@ -274,20 +281,60 @@ fn body(dialog: &DeleteTaskDialog) -> Div {
     column
 }
 
+pub fn close(shell: &mut Shell) -> bool {
+    let Some(dialog) = shell.delete_task.as_mut().filter(|d| !d.minimized) else {
+        return false;
+    };
+    if dialog.busy {
+        dialog.minimized = true;
+    } else {
+        shell.delete_task = None;
+    }
+    true
+}
+
+pub fn status(shell: &Shell, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
+    let dialog = shell.delete_task.as_ref().filter(|d| d.minimized)?;
+    let label = tr(if dialog.busy {
+        "ui.group_actions.deleting"
+    } else {
+        "ui.group_actions.review"
+    });
+    Some(focusable(
+        div()
+            .id("delete-status")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .h(px(24.))
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+            .children(dialog.busy.then(|| spinner("delete-running")))
+            .child(label)
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(dialog) = &mut this.delete_task {
+                    dialog.minimized = false;
+                }
+                cx.notify();
+            })),
+    ))
+}
+
 pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
-    let Some(dialog) = shell.delete_task.as_ref() else {
+    let Some(dialog) = shell.delete_task.as_ref().filter(|d| !d.minimized) else {
         return div().into_any_element();
     };
     let done = dialog.leftover.is_some();
-    let close = dialog_close("delete-task-x", !dialog.busy);
-    let close = if dialog.busy {
-        close
-    } else {
-        close.on_click(cx.listener(|this, _, _, cx| {
-            this.delete_task = None;
-            cx.notify();
-        }))
+    let hide = |this: &mut Shell, _: &ClickEvent, _: &mut Window, cx: &mut Context<Shell>| {
+        close(this);
+        cx.notify();
     };
+    let close = dialog_close("delete-task-x", true).on_click(cx.listener(hide));
     let key = if done {
         "ui.delete_task.done"
     } else {
@@ -300,6 +347,15 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         ))
         .child(body(dialog))
         .children(
+            (!done
+                && !dialog.busy
+                && dialog
+                    .preview
+                    .as_ref()
+                    .is_some_and(|p| p.needs_confirmation))
+            .then(|| super::group_actions::investigate(&dialog.task, dialog.preview.as_ref(), cx)),
+        )
+        .children(
             (!done && thread::runs_in(shell, &dialog.task, cx))
                 .then(|| div().child(tr("ui.terminal.with_task"))),
         )
@@ -311,21 +367,16 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         }));
     let cancel = button(
         "delete-task-cancel",
-        if done {
+        if dialog.busy {
+            tr("ui.group_actions.hide")
+        } else if done {
             tr("ui.common.close")
         } else {
             tr("ui.common.cancel")
         },
         BtnKind::Secondary,
     );
-    let cancel = if dialog.busy {
-        disabled(cancel)
-    } else {
-        cancel.on_click(cx.listener(|this, _, _, cx| {
-            this.delete_task = None;
-            cx.notify();
-        }))
-    };
+    let cancel = cancel.on_click(cx.listener(hide));
     let mut buttons = div().flex().justify_end().gap_2().child(cancel);
     if !done {
         let go = button_with_icon(
