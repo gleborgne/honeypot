@@ -5,7 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::home_state::Told;
-use super::home_status::{self, Place, summary};
+use super::home_status::{self, Place};
 use super::page_parts::PAGE_SIDE;
 use super::{home_request, side_rows};
 use crate::app::Shell;
@@ -15,7 +15,7 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{StandingText, excerpt};
+use honeypot_view::thread::StandingText;
 
 pub(super) fn band(
     shell: &mut Shell,
@@ -61,9 +61,8 @@ fn line(shell: &Shell, told: &Told, open: bool, cx: &mut Context<Shell>) -> Div 
     };
     let text = standing.map(|standing| match &standing.text {
         StandingText::Plain(text) | StandingText::Quote(text) => text.clone(),
-        StandingText::Document { name, .. } => {
-            summary(shell, name).map_or_else(String::new, |text| excerpt(&text))
-        }
+        // The line of the report, above, says it.
+        StandingText::Document { .. } => String::new(),
     });
     let failed = standing.is_some_and(|standing| standing.passed == Some(false));
     let label = if open {
@@ -126,7 +125,6 @@ fn line(shell: &Shell, told: &Told, open: bool, cx: &mut Context<Shell>) -> Div 
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(when)
         }))
-        .children(standing.and_then(|s| home_status::open_summary(s, cx)))
         .child(fold)
 }
 
@@ -144,7 +142,7 @@ fn content(
     } else {
         told.standing
             .as_ref()
-            .map(|standing| home_status::words(shell, standing, cx))
+            .map(|standing| home_status::words(standing, cx))
     };
     let mut parts = |places: &[Place]| -> Vec<Div> {
         let parts = places.iter();

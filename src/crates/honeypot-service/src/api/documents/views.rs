@@ -89,6 +89,8 @@ pub struct DocumentView {
     open_questions: usize,
     /// The version the human read last. `null`: none.
     read_version: Option<u32>,
+    /// The report to read first: one at most, said in the list only.
+    pub(super) latest_report: bool,
 }
 
 impl DocumentView {
@@ -111,6 +113,7 @@ impl DocumentView {
             created_at: d.created_at,
             updated_at: d.updated_at,
             counts: d.counts(),
+            latest_report: false,
         }
     }
 }

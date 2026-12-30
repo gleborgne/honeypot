@@ -2,15 +2,13 @@
 
 use honeypot_client::api;
 use honeypot_client::board::{BoardTask, DocumentSummary, RunAgents, TaskThread};
+use honeypot_core::is_summary;
 use honeypot_core::projection::ThreadItem;
 use honeypot_i18n::{trf, trn};
 use jiff::Timestamp;
 
 use super::{handled_text, stamp};
 use crate::board::Row;
-
-/// The document made from the `summary.md` of a run.
-const SUMMARY: &str = "summary";
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Recap {
@@ -22,27 +20,35 @@ pub struct Recap {
     pub words: Option<String>,
 }
 
-/// The latest summary: the one of the task before the one of a part of it (`review-summary`).
+/// The last report, as the service says it. An older service does not: then the summary by its
+/// name, the one of the task before the one of a part of it (`review-summary`).
 pub fn summary_document(documents: &[DocumentSummary]) -> Option<&DocumentSummary> {
-    let documents = documents.iter();
-    documents
-        .filter_map(|d| Some((is_summary(&d.name)?, d)))
-        .max_by_key(|(whole, d)| (*whole, d.updated_at))
-        .map(|(_, d)| d)
+    let said = documents.iter().find(|d| d.latest_report);
+    said.or_else(|| {
+        (documents.iter())
+            .filter_map(|d| Some((is_summary(&d.name)?, d)))
+            .max_by_key(|(whole, d)| (*whole, d.updated_at))
+            .map(|(_, d)| d)
+    })
 }
 
-/// The document to read once the work is over: the summary, else the last one published.
+/// The same document, from what the board knows of the task.
+pub fn report_name(task: &BoardTask) -> Option<&str> {
+    let documents = &task.document_names;
+    let said = documents.iter().find(|d| d.latest_report);
+    let said = said.or_else(|| {
+        let named = documents.iter().filter(|d| is_summary(&d.name).is_some());
+        named.max_by_key(|d| (is_summary(&d.name), d.published_at))
+    });
+    said.map(|d| d.name.as_str())
+}
+
+/// The document to read once the work is over: the last report, else the last one published.
 pub fn result_document(task: &BoardTask) -> Option<&str> {
-    let documents = task.document_names.iter();
-    documents
-        .max_by_key(|d| (is_summary(&d.name), d.published_at))
-        .map(|d| d.name.as_str())
-}
-
-/// Does this document sum up the task (`true`) or a part of it (`false`)? `None`: neither.
-pub fn is_summary(name: &str) -> Option<bool> {
-    let start = name.strip_suffix(SUMMARY)?;
-    (start.is_empty() || start.ends_with('-')).then_some(start.is_empty())
+    report_name(task).or_else(|| {
+        let last = task.document_names.iter().max_by_key(|d| d.published_at)?;
+        Some(last.name.as_str())
+    })
 }
 
 /// `None` while the task is not over.
@@ -101,7 +107,25 @@ pub fn without_title(text: &str) -> &str {
 /// even when it follows pages of implementation notes.
 pub fn attention_preview(text: &str) -> String {
     use honeypot_core::projection::plain;
-    const LIMIT: usize = 320;
+    match striking(text) {
+        Some((_, line)) => cut(line),
+        None => plain(text).chars().take(LIMIT).collect(),
+    }
+}
+
+/// The paragraph of a report that asks something of the human, or warns them. `None` without one.
+pub fn asked_attention(text: &str) -> Option<String> {
+    let (rank, line) = striking(text)?;
+    (rank == ASKS).then(|| cut(line))
+}
+
+const LIMIT: usize = 320;
+/// The rank of a paragraph that calls for attention.
+const ASKS: u8 = 2;
+
+/// The first paragraph of the highest rank, and that rank.
+fn striking(text: &str) -> Option<(u8, String)> {
+    use honeypot_core::projection::plain;
     let mut priority = 0;
     let mut best = None;
     let mut code = false;
@@ -144,7 +168,7 @@ pub fn attention_preview(text: &str) -> String {
                 "warning",
             ];
             let rank = if important.iter().any(|prefix| key.starts_with(prefix)) {
-                2
+                ASKS
             } else if key.starts_with("la suite") || key.starts_with("next steps") {
                 1
             } else {
@@ -165,13 +189,14 @@ pub fn attention_preview(text: &str) -> String {
         if best.as_ref().is_none_or(|(score, _)| priority > *score) {
             best = Some((priority, plain(&paragraph.join(" "))));
         }
-        if priority == 2 {
+        if priority == ASKS {
             break;
         }
     }
-    let Some((_, line)) = best else {
-        return plain(text).chars().take(LIMIT).collect();
-    };
+    best
+}
+
+fn cut(line: String) -> String {
     let Some((end, _)) = line.char_indices().nth(LIMIT - 1) else {
         return line;
     };

@@ -14,17 +14,24 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{document_line, note_place};
+use honeypot_view::thread::{document_line, note_place, summary_document};
 
 /// `None` without a document nor a file left out.
 pub(super) fn section(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
-    let documents = &shell.thread.documents;
+    // The last report has its own card.
+    let report = summary_document(&shell.thread.documents).map(|d| &d.name);
+    let documents = shell.thread.documents.iter();
+    let documents: Vec<_> = documents.filter(|d| Some(&d.name) != report).collect();
     let left = orphans(shell, cx);
     if documents.is_empty() && left.is_none() {
         return None;
     }
-    let lines: Vec<_> = documents.iter().map(|d| line(d, cx)).collect();
-    let heading = side_rows::heading(tr("ui.thread.documents"), "", Vec::new());
+    let title = match report {
+        Some(_) => "ui.report.others",
+        None => "ui.thread.documents",
+    };
+    let lines: Vec<_> = documents.into_iter().map(|d| line(d, cx)).collect();
+    let heading = side_rows::heading(tr(title), "", Vec::new());
     Some(side_rows::section(heading).children(lines).children(left))
 }
 

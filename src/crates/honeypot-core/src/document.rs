@@ -31,6 +31,13 @@ pub enum DocumentKind {
     Other,
 }
 
+/// Does a document of this name sum up the task (`true`: `summary`) or a part of it (`false`:
+/// `review-summary`)? `None`: neither.
+pub fn is_summary(name: &str) -> Option<bool> {
+    let start = name.strip_suffix("summary")?;
+    (start.is_empty() || start.ends_with('-')).then_some(start.is_empty())
+}
+
 /// Where a tracked item stands: `todo → doing → done → verified`, or `dropped`.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,

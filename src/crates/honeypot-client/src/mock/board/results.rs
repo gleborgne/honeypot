@@ -12,8 +12,8 @@
 //! | failure | `t-perf`, `t-sync` |
 //! | no document yet, only what an agent said | `t-azure`… |
 
-use honeypot_core::PrivateNote;
 use honeypot_core::event::DocumentQuestion;
+use honeypot_core::{DocumentKind, PrivateNote};
 use serde_json::{Value, json};
 
 use super::*;
@@ -315,6 +315,11 @@ pub(super) fn known(state: &State, card: &TaskCard) -> Vec<DocumentDetail> {
         document.summary.read_version = state.visit.read_version(&card.id, name);
         let open = document.questions.iter().filter(|q| q.answer.is_none());
         document.summary.open_questions = open.count();
+    }
+    let reports = found.iter_mut().map(|document| &mut document.summary);
+    let reports = reports.filter(|d| d.kind == DocumentKind::Report);
+    if let Some(last) = reports.max_by_key(|d| d.updated_at) {
+        last.latest_report = true;
     }
     found
 }

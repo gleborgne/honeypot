@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use honeypot_core::DocumentRecord;
-use honeypot_core::projection::TaskRecord;
+use honeypot_core::projection::{TaskRecord, TaskState, latest_report};
 use jiff::Timestamp;
 use serde::Serialize;
 
@@ -16,6 +16,8 @@ pub struct DocumentName {
     pub title: String,
     /// When it was last published: its cards show it as new after the visit mark.
     pub published_at: Timestamp,
+    /// The report to read first: one at most in a task.
+    pub latest_report: bool,
 }
 
 /// The branches the runs of the task worked on, also those of a closed task, whose worktrees are
@@ -35,11 +37,26 @@ pub fn branches(core: &Core, record: &TaskRecord) -> Vec<String> {
     names.into_iter().collect()
 }
 
-pub fn document_names(task: &TaskRuntime) -> Vec<DocumentName> {
-    let one = |(name, document): (&String, &DocumentRecord)| DocumentName {
-        name: name.clone(),
-        title: document.title.clone(),
-        published_at: document.updated_at,
-    };
-    task.read(|state| state.documents.iter().map(one).collect())
+pub fn document_names(core: &Core, task: &TaskRuntime) -> Vec<DocumentName> {
+    task.read(|state| {
+        let report = report_of(core, state);
+        let one = |(name, document): (&String, &DocumentRecord)| DocumentName {
+            name: name.clone(),
+            title: document.title.clone(),
+            published_at: document.updated_at,
+            latest_report: report == Some(name),
+        };
+        state.documents.iter().map(one).collect()
+    })
+}
+
+/// The name of the report to read first.
+pub fn report_of<'a>(core: &Core, state: &'a TaskState) -> Option<&'a str> {
+    latest_report(state, |author| {
+        let parent = core.read_exec(&author.execution, |run| {
+            let agent = run.agents.get(&author.agent);
+            agent.is_some_and(|agent| agent.parent.is_some())
+        });
+        parent.unwrap_or_default()
+    })
 }

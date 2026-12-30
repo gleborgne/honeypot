@@ -174,6 +174,7 @@ pub fn document(name: &str, title: &str, version: u32) -> DocumentSummary {
         counts: Default::default(),
         open_questions: 0,
         read_version: None,
+        latest_report: false,
     }
 }
 

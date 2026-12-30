@@ -164,6 +164,9 @@ pub struct DocumentName {
     /// When its last version was published (older services: nothing).
     #[serde(default)]
     pub published_at: Option<Timestamp>,
+    /// The report to read first (older services: never said).
+    #[serde(default)]
+    pub latest_report: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -387,6 +390,9 @@ pub struct DocumentSummary {
     /// The last version the human read.
     #[serde(default)]
     pub read_version: Option<u32>,
+    /// The report to read first, in the list of a task (older services: never said).
+    #[serde(default)]
+    pub latest_report: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

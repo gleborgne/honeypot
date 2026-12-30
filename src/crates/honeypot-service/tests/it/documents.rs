@@ -105,6 +105,7 @@ async fn items_go_from_the_audit_to_the_verification() {
     let name = &task["document_names"][0];
     assert_eq!(name["name"], "audit");
     assert_eq!(name["title"], "Audit of the site");
+    assert_eq!(name["latest_report"], false);
     // Publishing the same thing again changes nothing.
     assert_eq!(lead.ok("publish_document", audit()).await["version"], 1);
 

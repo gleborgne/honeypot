@@ -1,7 +1,7 @@
 //! Which document is the result of which run, and the files the agents forgot to publish.
 
 use crate::common::*;
-use crate::documents::{Setup, start};
+use crate::documents::{Setup, audit, start};
 use honeypot_core::ExecutionId;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -23,6 +23,29 @@ async fn another_run(s: &Setup) -> String {
     let body = json!({ "orchestration": "team", "mode": "worktree" });
     let run = s.service.post(&path, body).await;
     run["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_last_report_of_the_agent_in_charge_is_the_one_to_read() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    lead.ok("publish_document", report("bilan", "Done.")).await;
+    lead.ok("publish_document", audit()).await;
+    let spawn = json!({ "profile": "fake-analyst", "task": "Fix it." });
+    lead.ok("spawn_agent", spawn).await;
+    let helper = s.puppets.wait("fake-analyst", 0).await;
+    helper
+        .ok("publish_document", report("part", "A part."))
+        .await;
+    let read = |all: &Value| -> Vec<Value> {
+        let all = all.as_array().unwrap().iter();
+        let all = all.filter(|d| d["latest_report"] == true);
+        all.map(|d| d["name"].clone()).collect()
+    };
+    assert_eq!(read(&s.service.get(&s.documents).await), ["bilan"]);
+    let task = s.service.get(&format!("/tasks/{}", s.task)).await;
+    assert_eq!(read(&task["document_names"]), ["bilan"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

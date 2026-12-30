@@ -67,6 +67,7 @@ fn a_document_has_its_title_and_the_others_a_plain_word() {
         name: "audit".into(),
         title: "Audit du site".into(),
         published_at: None,
+        latest_report: false,
     }];
     if let PointPlace::Document { section, .. } = &mut place {
         *section = None;

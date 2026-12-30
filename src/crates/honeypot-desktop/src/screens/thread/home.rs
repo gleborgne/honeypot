@@ -13,8 +13,8 @@ use super::page_parts::{PAGE_SIDE, SIDE, column, older};
 use super::points_places::message_place;
 use super::state::message_box;
 use super::{
-    document_state, home_request, logbook, logbook_map, review_page, standing_band, talk,
-    team_offer, team_page, waits,
+    document_state, home_request, logbook, logbook_map, report_card, review_page, standing_band,
+    talk, team_offer, team_page, waits,
 };
 use crate::app::Shell;
 use crate::screens::account_choice;
@@ -109,6 +109,7 @@ pub(super) fn render(
                     .min_w_0()
                     .h_full()
                     .children(waiting)
+                    .children(report_card::line(shell, cx))
                     .children(request)
                     .children(band)
                     .child(talk),

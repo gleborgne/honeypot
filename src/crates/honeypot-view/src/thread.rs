@@ -16,6 +16,7 @@ mod pieces;
 mod progress;
 mod pulse;
 mod recap;
+mod report_card;
 pub mod request_standing;
 mod result;
 pub mod session;
@@ -55,8 +56,10 @@ pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments};
 pub use pulse::{Doing, Facts, at_work, tracking};
 pub use recap::{
-    Recap, attention_preview, is_summary, recap, result_document, summary_document, without_title,
+    Recap, asked_attention, attention_preview, recap, report_name, result_document,
+    summary_document, without_title,
 };
+pub use report_card::{ReportCard, report_card};
 pub use result::{Depth, Failed, Report, report};
 pub use session::Note;
 pub use side::{Side, fit, fit_files};

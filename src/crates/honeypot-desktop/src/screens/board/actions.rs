@@ -6,13 +6,15 @@ use gpui_kit::*;
 use crate::app::{Route, Shell};
 use crate::screens::cut_notice::{writing, writing_main};
 use crate::screens::decisions::sending;
-use crate::screens::{cut_notice, decision_queue, decisions, lifecycle, machine_notice};
+use crate::screens::{cut_notice, decision_queue, decisions, lifecycle, machine_notice, thread};
 use honeypot_client::{Decision, DecisionBody, TaskCard};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_view::board::{Row, changed_nothing};
 use honeypot_view::request_summary::irreversible;
+use honeypot_view::tabs::Tab;
 use honeypot_view::team::team_sentence;
+use honeypot_view::thread::report_name;
 use honeypot_view::viewmodel::{Choice, TaskState, decision_choices};
 
 /// The longest option of a question that still fits a button of a card.
@@ -110,10 +112,29 @@ pub(super) fn of(shell: &Shell, row: &Row, look: Look, cx: &mut Context<Shell>) 
     if let Some(line) = sending::failed_line(shell, sent) {
         answers.insert(0, line.w_full().into_any_element());
     }
+    // An answer may open it already; a request in the middle of the work comes before it.
+    let reads = !changed_nothing(&row.task)
+        && TaskState::of_status(row.task.status, false) == TaskState::Review;
+    if reads && let Some(name) = report_name(&row.task) {
+        answers.push(read_report(row, name, look, cx));
+    }
     Actions {
         answers,
         open: (!opens).then(|| open_task(row, cx)),
     }
+}
+
+/// The report of the work the human is asked to review: reading it may be all they need.
+fn read_report(row: &Row, name: &str, look: Look, cx: &mut Context<Shell>) -> AnyElement {
+    let (task, name) = (row.task.id.clone(), name.to_owned());
+    let button = button(format!("report-{task}"), tr("ui.report.read"), look.other);
+    card_button(button)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            this.open_task(&task, window, cx);
+            thread::open_tab(this, Tab::Document(name.clone()), cx);
+        }))
+        .into_any_element()
 }
 
 /// On the line of the list: "Allow" and "Deny" when `asked`, or what became of the answer given

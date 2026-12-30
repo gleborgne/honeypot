@@ -75,6 +75,7 @@ mod page_parts;
 mod panes;
 mod points_places;
 mod reading;
+mod report_card;
 mod request_card;
 mod review_page;
 mod search_bar;

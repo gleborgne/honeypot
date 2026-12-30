@@ -5,7 +5,7 @@
 use crate::agent_review;
 use crate::board::{Group, Row, Tone, is_finished};
 use crate::task_mark::has_progress;
-use crate::thread::is_summary;
+use crate::thread::report_name;
 use crate::viewmodel::{self, DecisionKind};
 use honeypot_client::board::BoardTask;
 use honeypot_client::description::without_images;
@@ -133,12 +133,8 @@ fn ending(row: &Row) -> Option<Ending> {
 
 /// The text of the summary itself is not in the board.
 pub fn ending_of(task: &BoardTask) -> Ending {
-    let summaries = task.document_names.iter();
-    let summary = summaries
-        .filter_map(|d| Some((is_summary(&d.name)?, d.published_at, &d.name)))
-        .max();
-    match (summary, &task.glance.said) {
-        (Some((_, _, name)), _) => Ending::Document(name.clone()),
+    match (report_name(task), &task.glance.said) {
+        (Some(name), _) => Ending::Document(name.to_owned()),
         (None, Some(said)) => Ending::Words(said.text.clone()),
         (None, None) => Ending::Nothing,
     }
@@ -452,6 +448,7 @@ mod tests {
             name: name.into(),
             title: name.into(),
             published_at: None,
+            latest_report: false,
         };
         row.task.document_names = ["audit", "z-summary", "summary"].map(document).into();
         let shown = preview(&row);

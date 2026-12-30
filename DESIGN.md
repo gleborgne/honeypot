@@ -477,7 +477,12 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   - Tests and files, documents, points, and notes keep their own places. Forgotten
     files stay below the documents with **Publish** and an action to ignore each file.
   - When the task is over (finished, failed, cancelled or closed, nobody at work),
-    **What was done** stays below the latest request. It can open the summary document.
+    **What was done** stays below the latest request, with its tests and files.
+  - **Latest report** is a card of its own: its title, its conclusion, what it asks of the user, and
+    **Read the report**, dark until the last version is read. It comes before everything else of the column,
+    except while an agent works: then it goes under what happens now. In one column it is one line above the
+    conversation. The documents under it are the "Other documents". On the Board, a task to review has
+    **Read the report** beside **Review**.
     Without a summary it gives the last words of an agent, when known.
 - **An agent at work** has two layers. What it announced itself (its step) comes
   first. Under it, smaller, what its events show: up to 5 running actions with

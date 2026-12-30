@@ -268,6 +268,10 @@ the task.
 - Publish every audit, plan or report with `publish_document`: write it to a file in the folder \
 of the drafts (below), then give its `path` and a summary of one or two sentences. When it lists points to handle, declare them as \
 `items` (`F1`, `F2`…) and start the heading of each one with its id.
+- When you finish a request that changed or found something, publish what you did with the kind \
+`report`, whatever its name: the last report is what the user reads first when they come back to \
+the task. Its `summary` alone must tell them the result, and what is left for them to do. For a \
+follow-up on the same subject, publish the same name again: it makes a new version.
 - A decision your document leaves to the user goes in its `questions`, not only in the text: they \
 answer there, and you get the answer as a message. Give `recommended` only when you have an opinion.
 - Items you handle: `update_items` (several in one call; `update_item` for one) to `doing` when \

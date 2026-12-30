@@ -10,17 +10,15 @@ use super::documents::notes;
 use super::home_state::{Part, Told};
 use super::page_parts::step_rows;
 use super::side_rows::{self, Said};
-use super::{drawers, home_documents, home_points, logbook, open_tab, show_review};
+use super::{drawers, home_documents, home_points, logbook, open_tab, report_card, show_review};
 use crate::app::Shell;
 use crate::screens::{cut_notice, machine_notice};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{Row, is_held_by_you};
+use honeypot_view::board::{Row, at_work, is_held_by_you};
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{
-    self as model, AgentRow, AgentState, BatchFact, Standing, StandingText, steps_count,
-};
+use honeypot_view::thread::{AgentRow, AgentState, BatchFact, Standing, StandingText, steps_count};
 
 /// Over this many steps to do, they take one line.
 const SHORT: usize = 3;
@@ -83,15 +81,7 @@ pub(super) fn part(
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
     match place {
-        Place::Standing if let Some(request) = &told.request => Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(super::request_card::card(shell, request, true, cx))
-                .children(supplement(shell, told, cx)),
-        ),
-        Place::Standing => Some(standing(shell, told.standing.as_ref(), cx)),
+        Place::Standing => Some(first(shell, row, told, cx)),
         Place::Work if told.request.is_some() => None,
         Place::Work => working(shell, row, cx),
         Place::Steps
@@ -113,6 +103,26 @@ pub(super) fn part(
     }
 }
 
+/// The last report and where the task stands. The report comes first, except while an agent works:
+/// then what goes on now does.
+fn first(shell: &Shell, row: &Row, told: &Told, cx: &mut Context<Shell>) -> Div {
+    let report = report_card::card(shell, cx);
+    let stands = match &told.request {
+        Some(request) => div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(super::request_card::card(shell, request, true, cx))
+            .children(supplement(shell, told, cx)),
+        None => standing(shell, told.standing.as_ref(), cx),
+    };
+    let column = div().flex().flex_col().gap(px(22.)).min_w_0();
+    match at_work(&row.task) > 0 {
+        true => column.child(stands).children(report),
+        false => column.children(report).child(stands),
+    }
+}
+
 pub(super) fn supplement(shell: &Shell, told: &Told, cx: &mut Context<Shell>) -> Option<Div> {
     let current = told.standing.as_ref()?;
     if current.title == tr("ui.thread.recap") {
@@ -125,7 +135,7 @@ pub(super) fn supplement(shell: &Shell, told: &Told, cx: &mut Context<Shell>) ->
             current.author = None;
         }
         current.before = None;
-        words(shell, &current, cx)
+        words(&current, cx)
     })
 }
 
@@ -157,38 +167,13 @@ fn standing(shell: &Shell, standing: Option<&Standing>, cx: &mut Context<Shell>)
         .gap_x_2()
         .child(column_title(title).flex_1())
         .children(seen)
-        .children(when)
-        .children(standing.and_then(|s| open_summary(s, cx)));
+        .children(when);
     let column = div().flex().flex_col().gap_2().min_w_0().child(head);
     match standing {
-        Some(standing) => column.child(words(shell, standing, cx)),
+        Some(standing) => column.child(words(standing, cx)),
         None if !shell.thread.ready => column.child(muted(tr("ui.project.loading"))),
         None => column,
     }
-}
-
-pub(super) fn open_summary(standing: &Standing, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
-    let StandingText::Document { name, open } = &standing.text else {
-        return None;
-    };
-    let name = name.clone();
-    Some(
-        icon_button(
-            "recap-open",
-            AppIcon::FileRead,
-            open.clone(),
-            IconBtnKind::Ghost,
-        )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            open_tab(this, Tab::Document(name.clone()), cx);
-        })),
-    )
-}
-
-/// The text of the summary, once it is read.
-pub(super) fn summary(shell: &Shell, name: &str) -> Option<String> {
-    let read = shell.thread.page(&Tab::Home).document.as_ref()?;
-    (read.summary.name == name).then(|| model::attention_preview(&read.text))
 }
 
 /// What the tests say, on green or on red.
@@ -213,16 +198,14 @@ fn result(words: Div, passed: bool) -> Div {
 }
 
 /// The words, who said them when it matters, and the facts.
-pub(super) fn words(shell: &Shell, standing: &Standing, cx: &mut Context<Shell>) -> Div {
+pub(super) fn words(standing: &Standing, cx: &mut Context<Shell>) -> Div {
     let text = match &standing.text {
-        StandingText::Plain(text) => selectable("standing-text", text.clone()).into_any_element(),
-        StandingText::Quote(text) => selectable("standing-text", text.clone())
-            .text_color(c(theme::TEXT))
-            .into_any_element(),
-        StandingText::Document { name, .. } => match summary(shell, name) {
-            Some(text) => selectable("home-recap", text).into_any_element(),
-            None => muted(tr("ui.project.loading")).into_any_element(),
-        },
+        StandingText::Plain(text) => Some(selectable("standing-text", text.clone())),
+        StandingText::Quote(text) => {
+            Some(selectable("standing-text", text.clone()).text_color(c(theme::TEXT)))
+        }
+        // The card of the report says it.
+        StandingText::Document { .. } => None,
     };
     let quoted = matches!(standing.text, StandingText::Quote(_));
     let author = standing.author.clone().filter(|_| quoted).map(|author| {
@@ -246,8 +229,8 @@ pub(super) fn words(shell: &Shell, standing: &Standing, cx: &mut Context<Shell>)
         .into_iter()
         .filter_map(|fact| Some(result(div().child(fact.text), fact.passed?)));
     let text = match standing.passed {
-        Some(passed) => result(div().child(text), passed),
-        None => div().min_w_0().child(text),
+        Some(passed) => Some(result(div().children(text), passed)),
+        None => text.map(|text| div().min_w_0().child(text)),
     };
     let facts = logbook::facts("standing", &facts, cx);
     div()
@@ -255,7 +238,7 @@ pub(super) fn words(shell: &Shell, standing: &Standing, cx: &mut Context<Shell>)
         .flex_col()
         .gap_2()
         .min_w_0()
-        .child(text)
+        .children(text)
         .children(author)
         .children(tests)
         .children(

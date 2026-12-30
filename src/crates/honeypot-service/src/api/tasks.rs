@@ -245,7 +245,7 @@ fn task_view_in(
         documents: DocumentsBrief { count, items },
         document_names: core
             .task(id)
-            .map(|t| document_names(&t))
+            .map(|t| document_names(core, &t))
             .unwrap_or_default(),
         branches: branches(core, record),
         progress: progress(core, record, status, plan),

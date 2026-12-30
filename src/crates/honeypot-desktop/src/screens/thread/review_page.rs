@@ -7,6 +7,7 @@ use gpui_kit::*;
 use super::home_state::Told;
 use super::home_status;
 use super::logbook::{facts, labelled, row_line};
+use super::report_card;
 use crate::app::Shell;
 use crate::screens::agent_review;
 use honeypot_client::board::BoardTask;
@@ -38,7 +39,12 @@ pub(super) fn page(
             Some(agent_review::opinion_card(shell, task, opinion, main, cx))
         }
     };
-    let report = report(shell, task, told, cx);
+    let report = div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .children(report_card::card(shell, cx))
+        .child(report(shell, task, told, cx));
     div()
         .id("review-page")
         .flex_1()
@@ -69,7 +75,7 @@ fn report(shell: &Shell, task: &BoardTask, told: &Told, cx: &mut Context<Shell>)
                 standing.title.clone(),
                 standing.when.clone().unwrap_or_default(),
             ))
-            .child(home_status::words(shell, standing, cx)),
+            .child(home_status::words(standing, cx)),
         (None, None) => card.child(agent_review::head(tr("ui.thread.status"), "")),
     };
     let id = task.id.clone();
