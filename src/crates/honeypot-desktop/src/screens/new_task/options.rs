@@ -1,5 +1,5 @@
 //! How "Create and launch" starts the task: the model and the effort of the agent, where it works,
-//! in which repos. Folded, the line still says what is chosen.
+//! in which repos.
 
 use std::collections::HashSet;
 
@@ -16,11 +16,10 @@ use crate::screens::pickers::Place;
 use crate::screens::repo_choice;
 use honeypot_client::*;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::{tr, trn};
+use honeypot_ui::i18n::tr;
 use honeypot_ui::theme;
 
 pub(super) struct Options {
-    open: bool,
     engine: Option<launch_engine::Fields>,
     mode: WorkMode,
     /// Repos left out of the run.
@@ -35,7 +34,6 @@ fn access(shell: &mut Shell) -> Option<&mut Option<launch_engine::Fields>> {
 impl Options {
     pub(super) fn new() -> Self {
         Self {
-            open: false,
             engine: None,
             mode: WorkMode::default(),
             without: HashSet::new(),
@@ -122,20 +120,6 @@ fn mode_key(mode: WorkMode) -> &'static str {
     }
 }
 
-/// "Claude Code · Claude Opus 5.6 · high effort · Separate worktree · 1 repo".
-fn summary(st: &Options, repos: &[String], cx: &App) -> String {
-    let mut said = Vec::new();
-    if let Some(e) = &st.engine {
-        said.extend(e.summary(cx));
-    }
-    said.push(tr(mode_key(st.mode)).to_string());
-    if repos.len() > 1 {
-        let kept = repos.len() - st.without.len();
-        said.push(trn("ui.new.options.repos", kept).to_string());
-    }
-    said.join(" · ")
-}
-
 fn field(title: &str, content: impl IntoElement) -> Div {
     div()
         .flex()
@@ -184,51 +168,16 @@ pub(super) fn review(shell: &Shell, scope: &[ProjectId], cx: &mut Context<Shell>
     )
 }
 
-/// The line that says how the task starts, and the choices under it once unfolded.
+/// Launch settings are always visible in the scrollable section.
 pub(super) fn section(shell: &Shell, scope: &[ProjectId], cx: &mut Context<Shell>) -> Div {
     let st = &shell.new_task.options;
     let repos = launch::repos_of(Place::NewTask.side(shell), scope);
-    let sign = if st.open {
-        AppIcon::ChevronDown
-    } else {
-        AppIcon::ChevronRight
-    };
-    let head = focusable(
+    let view = div().flex().flex_col().gap_3().child(
         div()
-            .id("new-options")
-            .flex()
-            .items_center()
-            .gap_2()
-            .py_1()
-            .cursor_pointer()
-            .rounded(theme::radius_small())
-            .role(Role::Button)
-            .aria_label(tr("ui.new.options"))
-            .aria_expanded(st.open),
-    )
-    .on_click(cx.listener(|this, _, _, cx| {
-        this.new_task.options.open = !this.new_task.options.open;
-        cx.notify();
-    }))
-    .child(icon(sign, ICON_SMALL))
-    .child(
-        div()
-            .flex_none()
             .text_size(theme::text_secondary())
             .font_weight(FontWeight::SEMIBOLD)
             .child(tr("ui.new.options")),
-    )
-    .child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .truncate()
-            .child(muted(summary(st, &repos, cx))),
     );
-    let view = div().flex().flex_col().gap_3().child(head);
-    if !st.open {
-        return view;
-    }
     let engine = launch_engine::render(shell, st.engine.as_ref(), ModelPlace::NewTask, access, cx);
     fn without(shell: &mut Shell) -> Option<&mut HashSet<String>> {
         Some(&mut shell.new_task.options.without)

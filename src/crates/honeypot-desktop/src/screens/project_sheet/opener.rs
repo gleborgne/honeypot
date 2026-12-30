@@ -8,7 +8,91 @@ use super::open;
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::trf;
-use honeypot_ui::theme;
+use honeypot_ui::theme::{self, c};
+
+struct ProjectList {
+    shell: WeakEntity<Shell>,
+    projects: Vec<(ProjectId, String, bool)>,
+}
+
+impl Render for ProjectList {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut list = div()
+            .id("project-links")
+            .occlude()
+            .w(px(260.))
+            .max_h(px(320.))
+            .overflow_y_scroll()
+            .p_1()
+            .rounded(theme::radius_small())
+            .shadow_md()
+            .bg(c(theme::SURFACE))
+            .text_color(c(theme::TEXT))
+            .text_size(theme::text_body());
+        for (project, name, available) in &self.projects {
+            let row = div().px_2().py_1().child(name.clone());
+            if !available {
+                list = list.child(row.text_color(c(theme::TEXT_SUBTLE)));
+                continue;
+            }
+            let shell = self.shell.clone();
+            let project = project.clone();
+            list = list.child(focusable(
+                row.id(SharedString::from(format!("sheet-{project}")))
+                    .role(Role::Link)
+                    .aria_label(name.clone())
+                    .cursor_pointer()
+                    .rounded(theme::radius_tiny())
+                    .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        let _ =
+                            shell.update(cx, |shell, cx| open(shell, project.clone(), window, cx));
+                    }),
+            ));
+        }
+        list
+    }
+}
+
+fn project_tip(
+    link: Stateful<Div>,
+    label: SharedString,
+    shell: &Shell,
+    task: &BoardTask,
+    cx: &Context<Shell>,
+) -> Stateful<Div> {
+    // Drop the hover target when the sheet covers the task.
+    if shell.sheets.is_open() {
+        return link;
+    }
+    if task.projects.len() < 2 {
+        return with_tooltip(link, label);
+    }
+    let owner = cx.weak_entity();
+    let projects = task.projects.clone();
+    link.hoverable_tooltip(move |_, cx| {
+        let rows = owner
+            .read_with(cx, |shell, _| {
+                projects
+                    .iter()
+                    .map(|id| {
+                        (
+                            id.clone(),
+                            shell.store.project_name(id),
+                            shell.store.projects.iter().any(|p| p.id == *id),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        cx.new(|_| ProjectList {
+            shell: owner.clone(),
+            projects: rows,
+        })
+        .into()
+    })
+}
 
 /// The project of a task that has a sheet here. The ones of another machine are settled there.
 fn project_of(shell: &Shell, task: &BoardTask) -> Option<ProjectId> {
@@ -36,7 +120,11 @@ pub fn project_label(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     match project_of(shell, task) {
-        Some(project) => one_of_projects(shell, task, &project, place, words, cx),
+        Some(project) => {
+            let label = tip(shell, &project);
+            let link = project_link(task, &project, place, words, label.clone(), cx);
+            project_tip(link, label, shell, task, cx).into_any_element()
+        }
         None => words.into_any_element(),
     }
 }
@@ -53,21 +141,33 @@ pub fn one_of_projects(
     if !has_sheet(shell, task, project) {
         return words.into_any_element();
     }
+    let label = tip(shell, project);
+    let link = project_link(task, project, place, words, label.clone(), cx);
+    with_tooltip(link, label).into_any_element()
+}
+
+fn project_link(
+    task: &BoardTask,
+    project: &ProjectId,
+    place: &str,
+    words: Div,
+    label: SharedString,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let project = project.clone();
-    let label = tip(shell, &project);
     let id = format!("{place}-sheet-{}-{project}", task.id);
     let link = words
         .id(SharedString::from(id))
         .rounded(theme::radius_tiny())
         .cursor_pointer()
         .role(Role::Link)
-        .aria_label(label.clone())
+        .aria_label(label)
         .hover(|s| s.underline())
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             open(this, project.clone(), window, cx);
         }));
-    with_tooltip(focusable(link), label).into_any_element()
+    focusable(link)
 }
 
 /// The same as an icon, where there is no room for the name.
@@ -77,8 +177,10 @@ pub fn project_icon(
     cx: &mut Context<Shell>,
 ) -> Option<Stateful<Div>> {
     let project = project_of(shell, task)?;
-    let label = vec![tip(shell, &project)];
-    let button = square_button("thread-sheet", AppIcon::Project, label, SquareKind::Head);
+    let label = tip(shell, &project);
+    let button = square_button("thread-sheet", AppIcon::Project, vec![], SquareKind::Head)
+        .aria_label(label.clone());
+    let button = project_tip(button, label, shell, task, cx);
     let button = button.size(px(32.)).bg(transparent_black());
     Some(button.on_click(cx.listener(move |this, _, window, cx| {
         open(this, project.clone(), window, cx);

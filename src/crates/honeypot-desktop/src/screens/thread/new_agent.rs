@@ -12,7 +12,7 @@ use crate::app::Shell;
 use crate::prefs;
 use crate::screens::conversation::{self, WriteTo};
 use crate::screens::cut_notice;
-use crate::screens::engine_picker::Look;
+use crate::screens::engine_picker::{Look, Pick};
 use crate::screens::launch::LaunchDialog;
 use crate::screens::launch_engine::{self, Fields};
 use crate::screens::pickers::{self, Menu, Place};
@@ -30,6 +30,8 @@ pub(super) struct NewAgent {
     /// `agent:<name>`.
     who: Option<String>,
     engine: Option<Fields>,
+    /// Applied once the agent profile has been loaded.
+    initial_model: Option<Pick>,
     // Keep the first message visible until the matching conversation arrives.
     pending: Option<(ExecutionId, String)>,
 }
@@ -100,6 +102,24 @@ fn access(shell: &mut Shell) -> Option<&mut Option<Fields>> {
     Some(&mut choice(shell).engine)
 }
 
+/// A different harness needs its own session. Keep the original conversation and its draft.
+pub(super) fn with_model(
+    shell: &mut Shell,
+    pick: Pick,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let Some(task) = shell.thread.task.clone() else {
+        return;
+    };
+    open(shell, &task, window, cx);
+    if let Some(dialog) = &mut shell.launch {
+        dialog.initial_model = Some(pick);
+    } else {
+        choice(shell).initial_model = Some(pick);
+    }
+}
+
 pub(super) fn render(
     shell: &mut Shell,
     row: &Row,
@@ -155,6 +175,12 @@ pub(super) fn render(
         window,
         cx,
     );
+    let agent = choice(shell);
+    if let Some(fields) = &mut agent.engine
+        && let Some(pick) = agent.initial_model.take()
+    {
+        fields.pick(pick, window, cx);
+    }
     let to = message_box(shell, &Tab::NewAgent, window, cx);
     let picker = pickers::launcher_picker(
         shell,

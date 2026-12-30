@@ -264,7 +264,8 @@ fn panel(
             },
         )));
     };
-    if engine.defaults && !searches {
+    let other_session = !engine.defaults && shown != engine.harness;
+    if (engine.defaults || other_session) && !searches {
         let list = lists
             .iter()
             .find(|(h, _)| *h == shown)
@@ -281,7 +282,9 @@ fn panel(
     }
     for line in lines {
         let name = line.name.clone().into();
-        add(line, name, None, searches && many);
+        let hint = (!engine.defaults && line.harness != engine.harness)
+            .then(|| tr("ui.thread.new_agent.tab").to_string());
+        add(line, name, hint, searches && many);
     }
     if let Some(typed) = typed {
         let line = ModelLine {
@@ -343,7 +346,11 @@ fn panel(
         .children(note.map(|note| muted(note).px_2().py_2()));
     view.child(search)
         .child(div().flex().h(px(LIST)).children(rail).child(list))
-        .children(effort(cx))
+        .children(if other_session {
+            Some(muted(tr("ui.engine.new_agent")).px_3().py_2())
+        } else {
+            effort(cx)
+        })
 }
 
 /// A model is the last thing one picks: the box closes.
