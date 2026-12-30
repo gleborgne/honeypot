@@ -46,16 +46,11 @@ pub(super) fn action_button(
 ) -> Stateful<Div> {
     let busy = shell.cockpit.life.busy;
     if busy == Some(id) {
-        return button_with_icon(id, name, tr("ui.lifecycle.action.working"), kind)
-            .opacity(0.6)
-            .cursor_default();
+        let working = button_with_icon(id, name, tr("ui.lifecycle.action.working"), kind);
+        return disabled(working);
     }
     let b = button_with_icon(id, name, label, kind);
-    if busy.is_some() {
-        b.opacity(0.4).cursor_default()
-    } else {
-        b
-    }
+    if busy.is_some() { disabled(b) } else { b }
 }
 
 /// A secondary action: with its label on the technical page, an icon alone on the thread.

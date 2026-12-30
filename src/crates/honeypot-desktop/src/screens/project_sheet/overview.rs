@@ -72,17 +72,18 @@ fn wait_line(n: usize, wait: &Waits, cx: &mut Context<Shell>) -> Div {
             title,
             text,
             review,
+            sign,
         } => {
-            let (sign, label) = if *review {
-                (AppIcon::InReview, "ui.sheet.waits.review")
+            let label = if *review {
+                "ui.sheet.waits.review"
             } else {
-                (AppIcon::Asking, "ui.sheet.waits.task")
+                "ui.sheet.waits.task"
             };
             let task = task.clone();
             let go = act(label, BtnKind::Primary).on_click(
                 cx.listener(move |this, _, window, cx| show_task(this, &task, window, cx)),
             );
-            (sign, parts::words(title.clone(), text.clone()), go)
+            (*sign, parts::words(title.clone(), text.clone()), go)
         }
         Waits::Pull { title, text } => {
             let go = act("ui.sheet.waits.pull", BtnKind::Secondary)

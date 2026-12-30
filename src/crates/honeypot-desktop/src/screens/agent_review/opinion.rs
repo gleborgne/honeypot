@@ -477,7 +477,7 @@ fn dismissing(
                 .child(words.title.clone()),
         )
         .child(Field::frame().children(reason.field.editor(&words.title)))
-        .child(div().flex().gap_2().child(save).child(cancel));
+        .child(div().flex().justify_end().gap_2().child(cancel).child(save));
     Some(form)
 }
 

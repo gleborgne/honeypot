@@ -165,7 +165,7 @@ pub(super) fn render_create(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         id_errors,
     );
     let mut form = card()
-        .p_5()
+        .p_4()
         .gap_4()
         .child(project_form::render_fields(
             &st.form,

@@ -7,7 +7,8 @@ use honeypot_core::{ProjectId, TaskId};
 use honeypot_i18n::{tr, trf, trn};
 
 use super::{Sheet, pulls};
-use crate::board::{Board, Measure, Row, Scene, measure, sentence};
+use crate::board::{Board, Measure, Row, Scene, kind_icon, measure, sentence};
+use crate::style::AppIcon;
 use crate::thread::harness_title;
 use honeypot_core::KanbanColumn;
 
@@ -23,6 +24,8 @@ pub enum Waits {
         text: String,
         /// Its work is to read again: the button says so.
         review: bool,
+        /// The same sign as on its card of the board.
+        sign: AppIcon,
     },
     Pull {
         title: String,
@@ -63,6 +66,7 @@ pub fn overview(scene: &Scene<'_>, project: &ProjectId, sheet: &Sheet) -> Overvi
             title: row.task.title.clone(),
             text: say(row),
             review: row.task.column == KanbanColumn::ToReview,
+            sign: kind_icon(row),
         })
         .collect();
     if let Some(all) = &sheet.pulls {

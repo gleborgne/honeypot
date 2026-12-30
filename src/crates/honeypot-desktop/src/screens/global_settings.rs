@@ -7,10 +7,11 @@
 use gpui_kit::*;
 
 use crate::app::Shell;
+use crate::screens::catalog_kit::saved_note;
+use crate::screens::config_page;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
-use honeypot_ui::theme::{self, c};
 
 mod cards;
 mod controls;
@@ -22,9 +23,7 @@ mod tickets_card;
 mod update_card;
 
 use cards::{language_card, notifications_card, service_card};
-pub(crate) use controls::{
-    harness_label, mono, page_card, stepper, stepper_row, switch_row, toggle,
-};
+pub(crate) use controls::{can_step, harness_label, mono, page_card, setting_row, stepper, toggle};
 use harnesses_card::harnesses_card;
 use requests::check_harnesses;
 pub use requests::load;
@@ -68,37 +67,22 @@ pub(crate) fn save_status(shell: &Shell) -> Option<Div> {
     if st.saving {
         return Some(muted(tr("ui.global.saving")));
     }
-    let (color, text) = match st.status.as_ref()? {
-        Ok(()) => (theme::SUCCESS_TEXT, tr("ui.global.saved")),
-        Err(e) => (theme::DANGER, e.clone().into()),
-    };
-    Some(
-        div()
-            .text_size(theme::text_secondary())
-            .text_color(c(color))
-            .child(text),
-    )
+    Some(match st.status.as_ref()? {
+        Ok(()) => saved_note(),
+        Err(e) => config_page::failed(e.clone()),
+    })
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     if shell.global.health.is_none() && !shell.global.checking {
         check_harnesses(shell, window, cx);
     }
-    let title = div()
-        .flex()
-        .items_baseline()
-        .gap_3()
-        .child(page_title(tr("ui.global.title")))
-        .children(save_status(shell));
-    let mut page = div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .w_full()
-        .max_w(px(crate::screens::settings::PAGE_WIDTH))
-        .p_6()
-        .child(title)
-        .child(muted(tr("ui.global.subtitle")));
+    let mut page = config_page::page().child(config_page::head(
+        tr("ui.global.title"),
+        Some(tr("ui.global.subtitle")),
+        save_status(shell),
+        None,
+    ));
 
     match shell.global.view.clone() {
         None if shell.global.loading => page = page.child(empty_state(tr("ui.global.loading"))),
@@ -127,15 +111,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .child(harnesses_card(shell, &view, busy, cx));
         }
     }
-    div()
-        .id("global-settings")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(page.flex_none())
-        .into_any_element()
+    config_page::scroller("global-settings", page)
 }
 
 #[cfg(test)]

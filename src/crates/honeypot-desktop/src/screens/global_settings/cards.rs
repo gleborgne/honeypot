@@ -2,7 +2,7 @@
 
 use gpui_kit::*;
 
-use super::controls::{mono, page_card, row, toggle};
+use super::controls::{mono, page_card, row, setting_row, toggle};
 use super::requests::{change_root, save, set_language};
 use crate::app::Shell;
 use crate::screens::onboarding;
@@ -49,7 +49,7 @@ pub(super) fn service_card(
         BtnKind::Secondary,
     );
     if overridden || busy {
-        change = change.opacity(0.5);
+        change = disabled(change);
     } else {
         change = change.on_click(cx.listener(|_, _, window, cx| change_root(window, cx)));
     }
@@ -101,7 +101,7 @@ pub(super) fn service_card(
             BtnKind::Primary,
         );
         restart = if restarting {
-            restart.opacity(0.5)
+            disabled_primary(restart)
         } else {
             restart.on_click(cx.listener(|shell, _, _, cx| {
                 shell.service.restart();
@@ -144,7 +144,13 @@ pub(super) fn service_card(
                     .child(mono(view.data_dir.display().to_string())),
             )
             .children((!attached).then(|| {
-                button("global-data-open", tr("ui.global.open"), BtnKind::Secondary).on_click(
+                icon_button(
+                    "global-data-open",
+                    AppIcon::FolderOpen,
+                    tr("ui.calm.open_folder"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(
                     cx.listener(move |_, _, _, cx| crate::opener::open_with_system(&data_dir, cx)),
                 )
             })),
@@ -202,7 +208,7 @@ pub(super) fn notifications_card(
 ) -> Div {
     let n = view.settings.notifications;
     type Flip = fn(&mut NotificationSettings);
-    let switches: [(&str, &str, &str, bool, Flip); 5] = [
+    let switches: [(&str, &'static str, &'static str, bool, Flip); 5] = [
         (
             "approval",
             "ui.global.notify.approval",
@@ -241,27 +247,18 @@ pub(super) fn notifications_card(
     ];
     let mut card = page_card("ui.global.notifications");
     for (id, label, help, on, flip) in switches {
-        let mut switch = toggle(SharedString::from(format!("notify-{id}")), on, !busy);
+        let mut switch = toggle(
+            SharedString::from(format!("notify-{id}")),
+            tr(label),
+            on,
+            !busy,
+        );
         if !busy {
             switch = switch.on_click(cx.listener(move |shell, _, window, cx| {
                 save(shell, window, cx, |s| flip(&mut s.notifications));
             }));
         }
-        card = card.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .child(div().font_weight(FontWeight::MEDIUM).child(tr(label)))
-                        .child(muted(tr(help))),
-                )
-                .child(switch),
-        );
+        card = card.child(setting_row(label, help, switch));
     }
     card
 }

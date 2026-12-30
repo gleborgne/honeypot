@@ -64,7 +64,10 @@ pub fn task_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
                 ticket.clone()
             });
         if link {
-            row = row
+            row = focusable(row)
+                .role(Role::Link)
+                .aria_label(tr("ui.lifecycle.task.ticket"))
+                .rounded(theme::radius_tiny())
                 .cursor_pointer()
                 .hover(|s| s.text_color(c(theme::LINK_HOVER)))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -105,8 +108,11 @@ pub fn history_section(shell: &Shell, current: &ExecutionId, cx: &mut Context<Sh
             title = format!("{title} · {}", tr("ui.lifecycle.history.latest"));
         }
         let id = run.id.clone();
-        let mut row = div()
-            .id(SharedString::from(format!("run-{}", run.id)))
+        let mut row = focusable(div().id(SharedString::from(format!("run-{}", run.id))))
+            .role(Role::Button)
+            .aria_label(title.clone())
+            .border_1()
+            .border_color(transparent_black())
             .flex()
             .gap_2()
             .px_2()
@@ -148,10 +154,7 @@ pub fn history_section(shell: &Shell, current: &ExecutionId, cx: &mut Context<Sh
                     ),
             );
         if selected {
-            row = row
-                .bg(c(theme::SURFACE))
-                .border_1()
-                .border_color(c(theme::BORDER));
+            row = row.bg(c(theme::SURFACE)).border_color(c(theme::BORDER));
         }
         section = section.child(row);
     }

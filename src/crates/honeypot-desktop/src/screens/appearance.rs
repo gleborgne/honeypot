@@ -6,6 +6,7 @@ use gpui_kit::*;
 
 use crate::app::Shell;
 use crate::appearance;
+use crate::screens::config_page;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c, raw};
@@ -272,14 +273,7 @@ fn themes_card(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let mut panel = card()
         .p_4()
         .gap_3()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(section_label(tr("ui.appearance.themes")))
-                .child(import),
-        )
+        .child(config_page::card_head(tr("ui.appearance.themes"), import))
         .child(choices);
     if let Some(said) = &st.said {
         let (color, text) = match said {
@@ -304,25 +298,15 @@ fn themes_card(shell: &Shell, cx: &mut Context<Shell>) -> Div {
 }
 
 pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
-    let page = div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .w_full()
-        .max_w(px(crate::screens::settings::PAGE_WIDTH))
-        .p_6()
-        .child(page_title(tr("ui.appearance.title")))
-        .child(muted(tr("ui.appearance.subtitle")))
+    let page = config_page::page()
+        .child(config_page::head(
+            tr("ui.appearance.title"),
+            Some(tr("ui.appearance.subtitle")),
+            None,
+            None,
+        ))
         .child(themes_card(shell, cx));
-    div()
-        .id("appearance")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(page.flex_none())
-        .into_any_element()
+    config_page::scroller("appearance", page)
 }
 
 /// "Delete this theme?", over the whole window.

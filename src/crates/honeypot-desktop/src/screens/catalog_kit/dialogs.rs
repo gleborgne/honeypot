@@ -7,6 +7,7 @@ use honeypot_core::ProjectId;
 use super::labels::{location_label, used_by_name};
 use crate::app::Shell;
 use honeypot_client::config::UsedBy;
+use honeypot_ui::checkbox::checkbox;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
@@ -198,32 +199,7 @@ pub fn delete_body(
     )
     .child(users)
     .child(
-        div()
-            .id("catalog-delete-ack")
-            .flex()
-            .items_center()
-            .gap_2()
-            .cursor_pointer()
-            .role(Role::CheckBox)
-            .on_click(cx.listener(move |this, _, window, cx| on_ack(this, window, cx)))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(16.))
-                    .flex_none()
-                    .rounded(theme::radius_tiny())
-                    .border_1()
-                    .border_color(c(if ack {
-                        theme::DANGER
-                    } else {
-                        theme::BORDER_STRONG
-                    }))
-                    .bg(c(if ack { theme::DANGER } else { theme::SURFACE }))
-                    .text_color(c(theme::SURFACE))
-                    .children(ack.then(|| icon(AppIcon::CircleCheck, 12.))),
-            )
-            .child(tr("ui.catalog.delete.ack")),
+        checkbox("catalog-delete-ack", tr("ui.catalog.delete.ack"), ack)
+            .on_click(cx.listener(move |this, _, window, cx| on_ack(this, window, cx))),
     )
 }

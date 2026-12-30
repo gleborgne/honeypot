@@ -99,7 +99,9 @@ pub fn problem_list(
         if let Some(line) = p.line {
             let column = p.column.unwrap_or(1);
             let on_line = on_line.clone();
-            row = row
+            row = focusable(row)
+                .role(Role::Button)
+                .aria_label(p.message.clone())
                 .cursor_pointer()
                 .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
                 .on_click(

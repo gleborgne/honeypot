@@ -131,12 +131,13 @@ fn moves(item: &Item, cx: &mut Context<Shell>) -> Div {
     )
     .on_click(cx.listener(move |this, _, window, cx| this.open_task(&task, window, cx)));
     let pass_button = with_tooltip(
-        button_with_icon(
+        // As high as the square buttons beside it.
+        tall(button_with_icon(
             "queue-pass",
             AppIcon::Waiting,
             tr("ui.queue.pass"),
             BtnKind::Secondary,
-        ),
+        )),
         tr("ui.queue.pass_tip"),
     );
     let pass_button = if item.state == State::Sending {

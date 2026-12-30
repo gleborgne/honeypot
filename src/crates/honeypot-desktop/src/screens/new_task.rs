@@ -328,7 +328,9 @@ fn files(shell: &Shell, cx: &mut Context<Shell>) -> Div {
             pending.preview.clone(),
         );
         if let Some(large) = large {
-            chip = chip
+            chip = focusable(chip)
+                .role(Role::Button)
+                .aria_label(tr("ui.document.open.image"))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.lightbox = Some(large.clone());

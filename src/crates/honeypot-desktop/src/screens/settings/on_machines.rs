@@ -28,6 +28,7 @@ pub(super) fn table(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     ];
     let head = cells(names.map(|key| div().child(tr(key))))
         .py(px(11.))
+        .rounded_t(theme::radius())
         .bg(c(theme::SURFACE_SOFT))
         .text_size(theme::text_meta())
         .font_weight(FontWeight::SEMIBOLD)

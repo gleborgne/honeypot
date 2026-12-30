@@ -155,8 +155,8 @@ fn command_block(
             (AppIcon::ChevronRight, trn("ui.permission.reads", hidden))
         };
         block = block.child(
-            div()
-                .id(SharedString::from(format!("command-fold-{key}")))
+            focusable(div().id(SharedString::from(format!("command-fold-{key}"))))
+                .rounded(theme::radius_tiny())
                 .role(Role::Button)
                 .aria_label(label.clone())
                 .flex()

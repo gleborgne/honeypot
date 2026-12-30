@@ -11,7 +11,7 @@ use crate::app::Shell;
 use crate::screens::new_task::ticket_account_label;
 use honeypot_client::*;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::tr;
+use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 
 #[derive(Default)]
@@ -22,6 +22,8 @@ pub(super) struct TicketAccounts {
     unknown: bool,
     form: Option<Form>,
     busy: bool,
+    /// The account the person asked to remove: the row asks before it does.
+    removing: Option<String>,
     failed: Option<String>,
     /// The last test: the account and what came of it (`None`: on its way).
     test: Option<(String, Option<Result<(), String>>)>,
@@ -128,6 +130,7 @@ fn remove(shell: &mut Shell, id: String, window: &mut Window, cx: &mut Context<S
         return;
     }
     st.busy = true;
+    st.removing = None;
     st.failed = None;
     run(
         shell,
@@ -202,6 +205,9 @@ pub(super) fn tickets_card(shell: &Shell, cx: &mut Context<Shell>) -> Div {
 
 fn row(st: &TicketAccounts, account: &TicketAccount, cx: &mut Context<Shell>) -> Div {
     let name = ticket_account_label(account);
+    if st.removing.as_ref() == Some(&account.id) {
+        return confirm(name, account.id.clone(), st.busy, cx);
+    }
     let action = |what: &str, icon, label: &'static str, kind| {
         icon_button(
             SharedString::from(format!("tickets-{what}-{}", account.id)),
@@ -232,7 +238,10 @@ fn row(st: &TicketAccounts, account: &TicketAccount, cx: &mut Context<Shell>) ->
         "ui.tickets.accounts.remove",
         IconBtnKind::Danger,
     )
-    .on_click(cx.listener(move |shell, _, window, cx| remove(shell, removed.clone(), window, cx)));
+    .on_click(cx.listener(move |shell, _, _, cx| {
+        shell.global.tickets.removing = Some(removed.clone());
+        cx.notify();
+    }));
     let said = st.test.as_ref().filter(|(id, _)| *id == account.id);
     let said = said.map(|(_, said)| match said {
         None => muted(tr("ui.tickets.accounts.checking")).into_any_element(),
@@ -259,6 +268,42 @@ fn row(st: &TicketAccounts, account: &TicketAccount, cx: &mut Context<Shell>) ->
         .child(remove)
 }
 
+/// "Remove this account?", in the place of its row.
+fn confirm(name: impl std::fmt::Display, id: String, busy: bool, cx: &mut Context<Shell>) -> Div {
+    let keep = button(
+        "tickets-keep",
+        tr("ui.tickets.accounts.keep"),
+        BtnKind::Secondary,
+    )
+    .on_click(cx.listener(|shell, _, _, cx| {
+        shell.global.tickets.removing = None;
+        cx.notify();
+    }));
+    let remove_it = button(
+        "tickets-remove-confirm",
+        tr("ui.tickets.accounts.remove_confirm"),
+        BtnKind::Danger,
+    );
+    let remove_it = if busy {
+        disabled(remove_it)
+    } else {
+        remove_it.on_click(
+            cx.listener(move |shell, _, window, cx| remove(shell, id.clone(), window, cx)),
+        )
+    };
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(div().flex_1().min_w(px(200.)).child(trf(
+            "ui.tickets.accounts.remove_ask",
+            &[("name", name.to_string())],
+        )))
+        .child(keep)
+        .child(remove_it)
+}
+
 fn fields(form: &Form, busy: bool, cx: &mut Context<Shell>) -> Div {
     let field = |label: &'static str, input: &Entity<InputState>| {
         div()
@@ -268,13 +313,14 @@ fn fields(form: &Form, busy: bool, cx: &mut Context<Shell>) -> Div {
             .child(section_label(tr(label)))
             .child(Input::new(input).aria_label(tr(label)))
     };
-    let save = button(
+    let save = button_with_icon(
         "tickets-save",
+        AppIcon::Save,
         tr("ui.tickets.accounts.save"),
         BtnKind::Primary,
     );
     let save = if busy {
-        disabled(save)
+        disabled_primary(save)
     } else {
         save.on_click(cx.listener(|shell, _, window, cx| submit(shell, window, cx)))
     };
@@ -294,5 +340,5 @@ fn fields(form: &Form, busy: bool, cx: &mut Context<Shell>) -> Div {
         .gap_3()
         .child(field("ui.tickets.accounts.address", &form.address))
         .child(field("ui.tickets.accounts.login", &form.login))
-        .child(div().flex().gap_2().child(save).child(cancel))
+        .child(div().flex().justify_end().gap_2().child(cancel).child(save))
 }

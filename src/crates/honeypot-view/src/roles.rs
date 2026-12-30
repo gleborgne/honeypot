@@ -102,7 +102,7 @@ pub fn roles_page(view: &RolesView) -> RolesPage {
         heading: tr("ui.roles.heading"),
         rows: view.roles.iter().map(|role| row(role, view)).collect(),
         foot: tr("ui.roles.foot"),
-        saved: tr("ui.roles.saved"),
+        saved: tr("ui.catalog.saved"),
     }
 }
 

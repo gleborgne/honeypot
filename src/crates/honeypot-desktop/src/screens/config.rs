@@ -75,7 +75,7 @@ const PAGES: [(&str, &str, AppIcon, ConfigPage); 12] = [
     (
         "config-shortcuts",
         "ui.keys.title",
-        AppIcon::FormView,
+        AppIcon::Shortcuts,
         ConfigPage::Shortcuts,
     ),
     (

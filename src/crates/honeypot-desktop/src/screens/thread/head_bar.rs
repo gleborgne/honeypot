@@ -44,6 +44,10 @@ const WITH_REVIEW: f32 = 1000.;
 const WITH_WORDS: f32 = 800.;
 /// Under this width, the squares leave their room to the buttons: the page says where it stands.
 const WITH_SQUARES: f32 = 720.;
+/// Under this width, the icon of the project leaves its room to the name.
+const WITH_SIGN: f32 = 900.;
+/// What the buttons of a finished task take more than those of a run: start again, close, delete.
+const OVER_MORE: f32 = 180.;
 /// The button of the own window, with the gap before it.
 const OWN_WINDOW: f32 = 44.;
 /// The least room of the project beside the name.
@@ -54,6 +58,8 @@ pub(super) fn head_bar(shell: &Shell, row: &Row, room: f32, cx: &mut Context<She
     // The rest of the head shares what this button leaves.
     let own_window = own_window(shell, row, cx);
     let room = room - own_window.as_ref().map_or(0., |_| OWN_WINDOW);
+    let over = close_task::can_close(row.task.status);
+    let room = room - if over { OVER_MORE } else { 0. };
     let started = row.task.latest_execution.is_some();
     let closed = row.task.closed_at.is_some();
     let fills = team_page::fills(shell, row);
@@ -169,8 +175,9 @@ fn name(shell: &Shell, row: &Row, room: f32, muted: Color, cx: &mut Context<Shel
                 .child(label)
         });
     // Without the room for its name, its icon opens the same sheet. The buttons come before it.
-    let sign =
-        (room < WITH_PROJECT && !narrow).then(|| project_sheet::project_icon(shell, &row.task, cx));
+    let sign = (WITH_SIGN..WITH_PROJECT)
+        .contains(&room)
+        .then(|| project_sheet::project_icon(shell, &row.task, cx));
     let line = line
         .child(with_tooltip(shown, title))
         .children(project)

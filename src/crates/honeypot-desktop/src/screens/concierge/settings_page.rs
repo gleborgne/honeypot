@@ -8,7 +8,8 @@ use super::ConciergeState;
 use super::agent_card::{agent_card, create_card, error_card};
 use super::requests::{load, save_settings};
 use crate::app::Shell;
-use crate::screens::global_settings::{page_card, stepper, stepper_row, switch_row, toggle};
+use crate::screens::global_settings::{can_step, page_card, setting_row, stepper, toggle};
+use crate::screens::{catalog_kit::saved_note, config_page};
 use honeypot_client::concierge::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -25,7 +26,12 @@ fn schedule_card(
 ) -> Div {
     let busy = st.saving;
     let live = !busy && settings.enabled;
-    let mut enabled = toggle("concierge-enabled", settings.enabled, !busy);
+    let mut enabled = toggle(
+        "concierge-enabled",
+        tr("ui.concierge.settings.switch"),
+        settings.enabled,
+        !busy,
+    );
     if !busy {
         enabled = enabled.on_click(cx.listener(|shell, _, window, cx| {
             save_settings(shell, window, cx, |s| s.enabled = !s.enabled)
@@ -59,104 +65,87 @@ fn schedule_card(
                 cx.notify();
             })),
         );
-    let time_help = if st.time_error {
-        div()
-            .text_size(theme::text_secondary())
-            .text_color(c(theme::DANGER))
-            .child(tr("ui.concierge.settings.digest_time_invalid"))
-    } else {
-        muted(tr("ui.concierge.settings.digest_time_help"))
-    };
+    let time_error = st
+        .time_error
+        .then(|| config_page::failed(tr("ui.concierge.settings.digest_time_invalid")));
 
     let wakeups = settings.max_wakeups_per_day;
     let minutes = settings.max_wake_minutes;
     let task_wakeups = settings.max_task_wakeups_per_day;
     page_card("ui.concierge.settings.schedule")
-        .child(switch_row(
+        .child(setting_row(
             "ui.concierge.settings.switch",
             "ui.concierge.settings.switch_help",
             enabled,
         ))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .flex_1()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(tr("ui.concierge.settings.digest_time")),
-                        )
-                        .child(time_row),
-                )
-                .child(time_help),
-        )
-        .child(stepper_row(
+        .child(setting_row(
+            "ui.concierge.settings.digest_time",
+            "ui.concierge.settings.digest_time_help",
+            time_row,
+        ))
+        .children(time_error)
+        .child(setting_row(
             "ui.concierge.settings.max_wakeups",
             "ui.concierge.settings.max_wakeups_help",
             stepper(
                 "concierge-wakeups",
+                tr("ui.concierge.settings.max_wakeups"),
                 trn("ui.concierge.settings.max_wakeups_value", wakeups),
-                live,
-                move |shell, window, cx| {
+                can_step(live, wakeups, (1, MAX_WAKEUPS_PER_DAY)),
+                move |shell, up, window, cx| {
+                    let to = if up {
+                        wakeups + 1
+                    } else {
+                        wakeups.saturating_sub(1)
+                    };
                     save_settings(shell, window, cx, move |s| {
-                        s.max_wakeups_per_day = wakeups.saturating_sub(1).max(1)
-                    })
-                },
-                move |shell, window, cx| {
-                    save_settings(shell, window, cx, move |s| {
-                        s.max_wakeups_per_day = (wakeups + 1).min(MAX_WAKEUPS_PER_DAY)
+                        s.max_wakeups_per_day = to.clamp(1, MAX_WAKEUPS_PER_DAY)
                     })
                 },
                 cx,
             ),
         ))
-        .child(stepper_row(
+        .child(setting_row(
             "ui.concierge.settings.max_task_wakeups",
             "ui.concierge.settings.max_task_wakeups_help",
             stepper(
                 "concierge-task-wakeups",
+                tr("ui.concierge.settings.max_task_wakeups"),
                 if task_wakeups == 0 {
                     tr("ui.concierge.settings.max_task_wakeups_none")
                 } else {
                     trn("ui.concierge.settings.max_wakeups_value", task_wakeups)
                 },
-                live,
-                move |shell, window, cx| {
+                can_step(live, task_wakeups, (0, MAX_TASK_WAKEUPS_PER_DAY)),
+                move |shell, up, window, cx| {
+                    let to = if up {
+                        task_wakeups + TASK_WAKEUPS_STEP
+                    } else {
+                        task_wakeups.saturating_sub(TASK_WAKEUPS_STEP)
+                    };
                     save_settings(shell, window, cx, move |s| {
-                        s.max_task_wakeups_per_day = task_wakeups.saturating_sub(TASK_WAKEUPS_STEP)
-                    })
-                },
-                move |shell, window, cx| {
-                    save_settings(shell, window, cx, move |s| {
-                        s.max_task_wakeups_per_day =
-                            (task_wakeups + TASK_WAKEUPS_STEP).min(MAX_TASK_WAKEUPS_PER_DAY)
+                        s.max_task_wakeups_per_day = to.clamp(0, MAX_TASK_WAKEUPS_PER_DAY)
                     })
                 },
                 cx,
             ),
         ))
-        .child(stepper_row(
+        .child(setting_row(
             "ui.concierge.settings.max_minutes",
             "ui.concierge.settings.max_minutes_help",
             stepper(
                 "concierge-minutes",
+                tr("ui.concierge.settings.max_minutes"),
                 trn("ui.concierge.settings.max_minutes_value", minutes),
-                live,
-                move |shell, window, cx| {
+                can_step(live, minutes, (1, MAX_WAKE_MINUTES)),
+                move |shell, up, window, cx| {
+                    let to = if up {
+                        minutes + 1
+                    } else {
+                        minutes.saturating_sub(1)
+                    };
                     save_settings(shell, window, cx, move |s| {
-                        s.max_wake_minutes = minutes.saturating_sub(1).max(1)
-                    })
-                },
-                move |shell, window, cx| {
-                    save_settings(shell, window, cx, move |s| {
-                        s.max_wake_minutes = (minutes + 1).min(MAX_WAKE_MINUTES)
+                        s.max_wake_minutes = to.clamp(1, MAX_WAKE_MINUTES)
                     })
                 },
                 cx,
@@ -240,39 +229,17 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         Some(muted(tr("ui.concierge.settings.saving")))
     } else {
         match &st.status {
-            Some(Ok(())) => Some(
-                div()
-                    .text_size(theme::text_secondary())
-                    .text_color(c(theme::SUCCESS_TEXT))
-                    .child(tr("ui.concierge.settings.saved")),
-            ),
-            Some(Err(e)) => Some(
-                div()
-                    .min_w_0()
-                    .text_size(theme::text_secondary())
-                    .text_color(c(theme::DANGER))
-                    .child(e.clone()),
-            ),
+            Some(Ok(())) => Some(saved_note()),
+            Some(Err(e)) => Some(config_page::failed(e.clone())),
             None => None,
         }
     };
-    let mut title = div()
-        .flex()
-        .items_baseline()
-        .gap_3()
-        .child(page_title(tr("ui.concierge.settings.title")));
-    if let Some(status) = status {
-        title = title.child(status);
-    }
-    let mut page = div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .w_full()
-        .max_w(px(crate::screens::settings::PAGE_WIDTH))
-        .p_6()
-        .child(title)
-        .child(muted(tr("ui.concierge.settings.subtitle")));
+    let mut page = config_page::page().child(config_page::head(
+        tr("ui.concierge.settings.title"),
+        Some(tr("ui.concierge.settings.subtitle")),
+        status,
+        None,
+    ));
 
     match shell.store.concierge.clone() {
         None if shell.concierge_page.loading => {
@@ -318,13 +285,5 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             page = page.child(state_card(&view));
         }
     }
-    div()
-        .id("concierge-settings")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(page.flex_none())
-        .into_any_element()
+    config_page::scroller("concierge-settings", page)
 }

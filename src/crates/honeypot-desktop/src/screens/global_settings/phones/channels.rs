@@ -48,15 +48,10 @@ fn channel_card(
     let (on, enabled) = (state.on, !shell.phones.switching(channel));
     let mut switch = toggle(
         SharedString::from(format!("phones-switch-{key}")),
+        trf("phones.switch.tip", &[("channel", channel_name(channel))]),
         on,
         enabled,
-    )
-    .role(Role::CheckBox)
-    .aria_toggled(if on { Toggled::True } else { Toggled::False })
-    .aria_label(trf(
-        "phones.switch.tip",
-        &[("channel", channel_name(channel))],
-    ));
+    );
     if enabled {
         switch = switch.on_click(cx.listener(move |shell, _, window, cx| {
             // Opening Tailscale publishes a name: asked first.

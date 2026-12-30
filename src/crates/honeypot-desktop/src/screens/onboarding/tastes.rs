@@ -184,10 +184,7 @@ fn calls(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     ];
     let mut rows = card().flex_1().min_w(px(300.));
     for (place, (id, label, on, flip)) in switches.into_iter().enumerate() {
-        let switch = toggle(id, on, known)
-            .role(Role::Switch)
-            .aria_label(tr(label))
-            .aria_toggled(if on { Toggled::True } else { Toggled::False });
+        let switch = toggle(id, tr(label), on, known);
         let switch = if known {
             switch.on_click(cx.listener(move |shell, _, window, cx| {
                 save(shell, window, cx, |s| flip(&mut s.notifications, !on));

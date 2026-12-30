@@ -168,7 +168,12 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
         ));
     }
 
-    page = page.child(view_switch("orch-view", doc.view, cx, switch_view));
+    page = page.child(
+        // Not stretched by the column of the page.
+        div()
+            .flex()
+            .child(view_switch("orch-view", doc.view, cx, switch_view)),
+    );
 
     // The flow: the editor's steps, or the YAML text's when it reads.
     let steps = match (&doc.view, &d.form) {

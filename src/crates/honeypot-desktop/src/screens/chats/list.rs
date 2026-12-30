@@ -70,8 +70,13 @@ pub(super) fn list(shell: &Shell, filter: Div, cx: &mut Context<Shell>) -> AnyEl
             .opacity(0.)
             .group_hover(hover.clone(), |s| s.opacity(1.))
             .focus_visible(|s| theme::focus_ring(s).opacity(1.));
-        let mut row = div()
-            .id(format!("chat-{}", chat.id))
+        let selected = Some(&chat.id) == st.selected.as_ref();
+        let mut row = focusable(div().id(format!("chat-{}", chat.id)))
+            .role(Role::Button)
+            .aria_label(title(chat).to_string())
+            // Always there, so that the words do not move when the row is chosen.
+            .border_1()
+            .border_color(transparent_black())
             .group(hover)
             .relative()
             .flex()
@@ -107,11 +112,8 @@ pub(super) fn list(shell: &Shell, filter: Div, cx: &mut Context<Shell>) -> AnyEl
                         viewmodel::format_age(chat.minutes_ago)
                     )),
             );
-        if Some(&chat.id) == st.selected.as_ref() {
-            row = row
-                .bg(c(theme::SURFACE))
-                .border_1()
-                .border_color(c(theme::BORDER));
+        if selected {
+            row = row.bg(c(theme::SURFACE)).border_color(c(theme::BORDER));
         }
         list = list.child(row.child(bin));
     }

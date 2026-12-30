@@ -7,6 +7,7 @@ use super::saving::{cancel_edits, cancel_prompt, reload, save, save_prompt, swit
 use super::{Detail, SAVED_FOR, mono_meta};
 use crate::app::{Route, Shell};
 use crate::dictation;
+use crate::screens::catalog_kit::saved_note;
 use crate::screens::project_form::{self, FormTarget, field_error};
 use honeypot_client::Scope;
 use honeypot_ui::components::*;
@@ -21,16 +22,7 @@ fn save_bar(d: &Detail, cx: &mut Context<Shell>) -> Div {
     if d.saving {
         bar = bar.child(muted(tr("ui.project.saving")));
     } else if d.saved_at.is_some_and(|t| t.elapsed() < SAVED_FOR) && !dirty {
-        bar = bar.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .text_size(theme::text_secondary())
-                .text_color(c(theme::SUCCESS_TEXT))
-                .child(icon(AppIcon::CircleCheck, 14.))
-                .child(tr("ui.project.saved")),
-        );
+        bar = bar.child(saved_note());
     } else if dirty {
         bar = bar.child(muted(tr("ui.project.unsaved")));
     }
@@ -137,7 +129,7 @@ pub(super) fn config_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
             switch_view,
         ));
     card()
-        .p_5()
+        .p_4()
         .gap_4()
         .child(head)
         .child(config_fields(d, cx))
@@ -200,7 +192,7 @@ pub(super) fn config_fields(d: &Detail, cx: &mut Context<Shell>) -> Div {
 
 pub(super) fn prompt_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
     let dirty = d.prompt_dirty(cx);
-    let mut panel = card().p_5().gap_3().child(
+    let mut panel = card().p_4().gap_3().child(
         div()
             .flex()
             .items_center()
@@ -244,16 +236,7 @@ pub(super) fn prompt_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
     if d.prompt_saving {
         bar = bar.child(muted(tr("ui.project.saving")));
     } else if d.prompt_saved_at.is_some_and(|t| t.elapsed() < SAVED_FOR) && !dirty {
-        bar = bar.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .text_size(theme::text_secondary())
-                .text_color(c(theme::SUCCESS_TEXT))
-                .child(icon(AppIcon::CircleCheck, 14.))
-                .child(tr("ui.project.saved")),
-        );
+        bar = bar.child(saved_note());
     } else if dirty {
         bar = bar.child(muted(tr("ui.project.unsaved")));
     }
@@ -289,7 +272,7 @@ pub(super) fn project_agents_card(d: &Detail, cx: &mut Context<Shell>) -> Option
     if own.is_empty() {
         return None;
     }
-    let mut panel = card().p_5().gap_2().child(
+    let mut panel = card().p_4().gap_2().child(
         div()
             .flex()
             .items_center()

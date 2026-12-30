@@ -3,9 +3,12 @@
 use gpui_kit::*;
 
 use super::cards::LONG_WAIT_STEP;
-use super::controls::{harness_label, less, limit_text, mono, more, row, stepper};
+use super::controls::{
+    MAX_LIMIT, can_step_limit, harness_label, less, limit_text, mono, more, setting_row, stepper,
+};
 use super::requests::{check_harnesses, save};
 use crate::app::Shell;
+use crate::screens::config_page;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -60,38 +63,32 @@ pub(super) fn harnesses_card(
     cx: &mut Context<Shell>,
 ) -> Div {
     let checking = shell.global.checking;
-    let mut check = button(
+    let words = if checking {
+        "ui.global.health.checking"
+    } else {
+        "ui.global.health.check"
+    };
+    let check = icon_button(
         "global-check",
-        if checking {
-            tr("ui.global.health.checking")
-        } else {
-            tr("ui.global.health.check")
-        },
-        BtnKind::Ghost,
+        AppIcon::Refresh,
+        tr(words),
+        IconBtnKind::Ghost,
     );
-    check = if checking {
-        check.opacity(0.6)
+    let check = if checking {
+        disabled(check)
     } else {
         check.on_click(cx.listener(|shell, _, window, cx| check_harnesses(shell, window, cx)))
     };
-    let mut card = card().p_4().gap_3().child(
-        div()
-            .flex()
-            .items_center()
-            .child(
-                div()
-                    .flex_1()
-                    .child(section_label(tr("ui.global.harnesses"))),
-            )
-            .child(check),
-    );
+    let mut card = card()
+        .p_4()
+        .gap_3()
+        .child(config_page::card_head(tr("ui.global.harnesses"), check));
     match &shell.global.health {
         None => card = card.child(muted(tr("ui.global.health.checking"))),
         Some(list) => {
             for h in list {
                 let key = h.harness.clone();
                 let limit = view.settings.harness_limits.per_harness.get(&key).copied();
-                let (k1, k2) = (key.clone(), key.clone());
                 card = card.child(
                     div()
                         .flex()
@@ -100,15 +97,13 @@ pub(super) fn harnesses_card(
                         .child(health_row(h).flex_1())
                         .child(stepper(
                             &format!("limit-{key}"),
+                            harness_label(&key),
                             limit_text(limit),
-                            !busy,
-                            move |shell, window, cx| {
-                                let k = k1.clone();
-                                save(shell, window, cx, move |s| set_limit(s, &k, less(limit)))
-                            },
-                            move |shell, window, cx| {
-                                let k = k2.clone();
-                                save(shell, window, cx, move |s| set_limit(s, &k, more(limit)))
+                            can_step_limit(!busy, limit, MAX_LIMIT),
+                            move |shell, up, window, cx| {
+                                let k = key.clone();
+                                let to = if up { more(limit) } else { less(limit) };
+                                save(shell, window, cx, move |s| set_limit(s, &k, to))
                             },
                             cx,
                         )),
@@ -119,54 +114,45 @@ pub(super) fn harnesses_card(
     let total = view.settings.harness_limits.total;
     let wait = view.settings.long_wait_minutes;
     card.child(div().h(px(1.)).bg(c(theme::BORDER)))
-        .child(
-            row(tr("ui.global.limit.total"))
-                .child(div().flex_1())
-                .child(stepper(
-                    "limit-total",
-                    limit_text(total),
-                    !busy,
-                    move |shell, window, cx| {
-                        save(shell, window, cx, move |s| {
-                            s.harness_limits.total = less(total)
-                        })
-                    },
-                    move |shell, window, cx| {
-                        save(shell, window, cx, move |s| {
-                            s.harness_limits.total = more(total)
-                        })
-                    },
-                    cx,
-                )),
-        )
-        .child(muted(tr("ui.global.limit.help")))
-        .child(
-            row(tr("ui.global.long_wait"))
-                .child(div().flex_1())
-                .child(stepper(
-                    "long-wait",
-                    match wait {
-                        Some(m) => trn("ui.global.long_wait.minutes", m),
-                        None => tr("ui.global.long_wait.off"),
-                    },
-                    !busy,
-                    move |shell, window, cx| {
-                        save(shell, window, cx, move |s| {
-                            s.long_wait_minutes =
-                                wait.and_then(|m| (m > LONG_WAIT_STEP).then(|| m - LONG_WAIT_STEP))
-                        })
-                    },
-                    move |shell, window, cx| {
-                        save(shell, window, cx, move |s| {
-                            s.long_wait_minutes = Some(wait.map_or(LONG_WAIT_STEP, |m| {
-                                (m + LONG_WAIT_STEP).min(honeypot_store::MAX_LONG_WAIT_MINUTES)
-                            }))
-                        })
-                    },
-                    cx,
-                )),
-        )
-        .child(muted(tr("ui.global.long_wait.help")))
+        .child(setting_row(
+            "ui.global.limit.total",
+            "ui.global.limit.help",
+            stepper(
+                "limit-total",
+                tr("ui.global.limit.total"),
+                limit_text(total),
+                can_step_limit(!busy, total, MAX_LIMIT),
+                move |shell, up, window, cx| {
+                    let to = if up { more(total) } else { less(total) };
+                    save(shell, window, cx, move |s| s.harness_limits.total = to)
+                },
+                cx,
+            ),
+        ))
+        .child(setting_row(
+            "ui.global.long_wait",
+            "ui.global.long_wait.help",
+            stepper(
+                "long-wait",
+                tr("ui.global.long_wait"),
+                match wait {
+                    Some(m) => trn("ui.global.long_wait.minutes", m),
+                    None => tr("ui.global.long_wait.off"),
+                },
+                can_step_limit(!busy, wait, honeypot_store::MAX_LONG_WAIT_MINUTES),
+                move |shell, up, window, cx| {
+                    let to = if up {
+                        Some(wait.map_or(LONG_WAIT_STEP, |m| {
+                            (m + LONG_WAIT_STEP).min(honeypot_store::MAX_LONG_WAIT_MINUTES)
+                        }))
+                    } else {
+                        wait.and_then(|m| (m > LONG_WAIT_STEP).then(|| m - LONG_WAIT_STEP))
+                    };
+                    save(shell, window, cx, move |s| s.long_wait_minutes = to)
+                },
+                cx,
+            ),
+        ))
 }
 
 pub(super) fn set_limit(settings: &mut MachineSettings, harness: &str, limit: Option<u32>) {

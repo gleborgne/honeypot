@@ -1,5 +1,5 @@
 //! Configurable shell and quick capture commands. Local editor bindings stay with their views.
-use super::{board, command_palette, onboarding, points};
+use super::{board, command_palette, config_page, onboarding, points};
 use crate::{
     app::{NavTarget, Shell},
     dictation, prefs,
@@ -8,14 +8,12 @@ use gpui_kit::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layers;
-use honeypot_ui::theme;
 use honeypot_view::quick_note::Refusal;
 use std::collections::BTreeMap;
 
 mod global;
 
 /// Narrow on purpose: the eye goes from the name of a shortcut to its keys.
-const PAGE_WIDTH: f32 = 720.;
 
 #[cfg(target_os = "macos")]
 const PRIMARY: &str = "Cmd";
@@ -331,26 +329,16 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
             },
         )),
     ));
-    let page = div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .w_full()
-        .max_w(px(PAGE_WIDTH))
-        .p_6()
-        .child(page_title(tr("ui.keys.title")))
-        .child(muted(tr("ui.keys.help")))
+    let page = config_page::page()
+        .child(config_page::head(
+            tr("ui.keys.title"),
+            Some(tr("ui.keys.help")),
+            None,
+            None,
+        ))
         .child(inside)
         .children(global::render(shell, cx));
-    div()
-        .id("shortcuts")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(page.flex_none())
-        .into_any_element()
+    config_page::scroller("shortcuts", page)
 }
 
 /// The shortcuts that work in the same place: where, then one line each.
@@ -359,13 +347,8 @@ fn group(title: SharedString, help: SharedString) -> Div {
         div()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .font_family(theme::display())
-                    .text_size(theme::text_title())
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
-            )
+            .gap_1()
+            .child(section_label(title))
             .child(muted(help)),
     )
 }

@@ -5,20 +5,20 @@ use honeypot_dictation::Model;
 use honeypot_view::viewmodel::TagKind;
 
 pub(super) fn section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let mut rows = card();
+    let title = section_label(tr("ui.dictation.models"));
+    let mut rows = card().child(title.px_4().pt_4().pb_3());
     for (at, model) in KNOWN.iter().enumerate() {
-        rows = rows.child(apart(row(shell, at, model, cx), at));
+        rows = rows.child(apart(row(shell, at, model, cx)));
     }
     if let Some(folder) = prefs::dictation().folder {
-        rows = rows.child(apart(own_row(shell, folder, cx), KNOWN.len()));
+        rows = rows.child(apart(own_row(shell, folder, cx)));
     }
     let st = &shell.dictation_page;
-    div()
+    let own = div()
         .flex()
         .flex_col()
-        .gap_2()
-        .child(section_label(tr("ui.dictation.models")))
-        .child(rows)
+        .gap_3()
+        .p_4()
         .child(muted(tr("ui.dictation.own.about")))
         .child(
             div()
@@ -49,7 +49,8 @@ pub(super) fn section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
                 "ui.dictation.own.refused",
                 &[("path", path.display().to_string())],
             ))
-        }))
+        }));
+    rows.child(apart(own))
 }
 
 /// The catalogs add the unit.
@@ -57,12 +58,8 @@ fn megabytes(bytes: u64) -> String {
     bytes.div_ceil(1_000_000).to_string()
 }
 
-fn apart(row: Div, at: usize) -> Div {
-    if at > 0 {
-        row.border_t_1().border_color(c(theme::BORDER))
-    } else {
-        row
-    }
+fn apart(row: Div) -> Div {
+    row.border_t_1().border_color(c(theme::BORDER))
 }
 
 fn row(shell: &Shell, at: usize, model: &'static Model, cx: &mut Context<Shell>) -> Div {

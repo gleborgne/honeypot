@@ -65,7 +65,7 @@ pub(super) fn card_of(shell: &Shell, status: &MobileStatus, cx: &mut Context<She
         BtnKind::Primary,
     );
     show = if busy {
-        show.opacity(0.6)
+        disabled_primary(show)
     } else {
         show.on_click(cx.listener(move |shell, _, window, cx| {
             start_pairing(shell, window, cx, chosen);
@@ -75,10 +75,7 @@ pub(super) fn card_of(shell: &Shell, status: &MobileStatus, cx: &mut Context<She
 }
 
 fn heading() -> Div {
-    div()
-        .text_size(theme::text_heading())
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(tr("phones.pair.title"))
+    section_label(tr("phones.pair.title"))
 }
 
 fn said(name: AppIcon, color: theme::Color, text: SharedString) -> Div {

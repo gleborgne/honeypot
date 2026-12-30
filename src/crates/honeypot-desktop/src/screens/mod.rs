@@ -17,6 +17,7 @@ pub mod code_changed;
 pub mod command_palette;
 pub mod concierge;
 pub mod config;
+pub mod config_page;
 pub mod conversation;
 pub mod cut_notice;
 pub mod decision_queue;

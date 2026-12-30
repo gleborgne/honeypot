@@ -8,13 +8,13 @@ use honeypot_core::roles::RoleModel;
 use crate::app::Shell;
 use crate::screens::menu_keys::MenuFocus;
 use crate::screens::pickers::{self, Menu};
+use crate::screens::{catalog_kit, config_page};
 use honeypot_client::{ClientError, RolesView};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::roles::{Picked, RoleQueue, RoleRow, RolesPage as Words, roles_page};
 
-const PAGE_WIDTH: f32 = 960.;
 /// The name of the role, then its model; what is said of the choice takes the rest.
 const NAME: f32 = 230.;
 const FIELD: f32 = 220.;
@@ -134,26 +134,12 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
     let state = &shell.roles;
     let shown = state.view.as_ref().map(|view| state.queue.shown(view));
     let words = shown.as_ref().map(roles_page);
-    let mut head = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_3()
-        .child(page_title(tr("ui.roles.title")));
-    if state.saved {
-        head = head.child(
-            div()
-                .id("roles-saved")
-                .role(Role::Status)
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .text_size(theme::text_secondary())
-                .text_color(c(theme::SUCCESS))
-                .child(icon(AppIcon::CircleCheck, ICON_SMALL))
-                .child(tr("ui.roles.saved")),
-        );
-    }
+    let head = config_page::head(
+        tr("ui.roles.title"),
+        Some(tr("ui.roles.lead")),
+        state.saved.then(catalog_kit::saved_note),
+        None,
+    );
     let failed = state.failed.clone().map(|why| {
         div()
             .id("roles-failed")
@@ -166,33 +152,11 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         None if state.unknown => Some(muted(tr("ui.roles.unknown"))),
         None => (state.queue.is_running()).then(|| muted(tr("ui.project.loading"))),
     };
-    let page = div()
-        .flex()
-        .flex_none()
-        .flex_col()
-        .gap_5()
-        .w_full()
-        .max_w(px(PAGE_WIDTH + 48.))
-        .p_6()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(head)
-                .child(muted(tr("ui.roles.lead"))),
-        )
+    let page = config_page::page()
+        .child(head)
         .children(failed)
         .children(body);
-    div()
-        .id("roles")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(page)
-        .into_any_element()
+    config_page::scroller("roles", page)
 }
 
 fn table(shell: &Shell, words: &Words, cx: &mut Context<Shell>) -> Div {
@@ -206,7 +170,7 @@ fn table(shell: &Shell, words: &Words, cx: &mut Context<Shell>) -> Div {
                 .w_full()
                 .child(
                     div()
-                        .px_5()
+                        .px_4()
                         .pt_4()
                         .pb_3()
                         .child(section_label(words.heading.clone())),
@@ -242,7 +206,7 @@ fn row(shell: &Shell, one: &RoleRow, cx: &mut Context<Shell>) -> Div {
         .items_center()
         .gap_4()
         .min_h(px(ROW))
-        .px_5()
+        .px_4()
         .py(px(10.))
         .border_t_1()
         .border_color(c(theme::BORDER))

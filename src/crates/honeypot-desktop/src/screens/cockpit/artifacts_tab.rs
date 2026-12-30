@@ -37,8 +37,7 @@ pub(super) fn artifacts_tab(
         let name = artifact.name.clone();
         let exec_id = exec.id.clone();
         let is_selected = selected.as_deref() == Some(artifact.name.as_str());
-        let mut row = div()
-            .id(format!("artifact-{}", artifact.name))
+        let mut row = focusable(div().id(format!("artifact-{}", artifact.name)))
             .role(Role::Button)
             .aria_label(artifact.name.clone())
             .flex()

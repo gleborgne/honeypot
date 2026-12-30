@@ -947,7 +947,8 @@ The values of HoneyPot's own themes; an imported one may change them.
   `src/mobile-web/src/styles/fonts/`.
 - **Mono:** IBM Plex Mono 400/500. Code-like names (13px), log (12.5px), quotas (12px).
 - Sizes: page title 26px/600 (letter-spacing −0.02em); section title 18/16/15px/600;
-  body 14px; secondary 13px; meta 12px; group heading 12px/600 uppercase, letter-spacing 0.06em.
+  body 14px; secondary 13px; meta 12px; group heading 12px/600 in sentence case, `text-subtle` (`section_label`). No text is
+  written in capitals.
 
 ## Shape and spacing
 
@@ -1059,6 +1060,15 @@ The values of HoneyPot's own themes; an imported one may change them.
 - **Icon button.** Ghost square of 28px, radius 8px, `text-subtle` icon; hover `surface-muted`
   and `text`, or `danger-bg` and `danger` for a destructive one; disabled `border-strong`.
   Every icon button has a tooltip and an accessible name, both from the i18n catalogs.
+- **Page of the configuration.** One shell for all of them (`screens/config_page.rs`): 960px wide,
+  1200px for a table of several machines; title, one line under it, "Saved" beside the title, the
+  action of the page at the right. Then cards with a padding of 16px, whose title is a group heading
+  inside the card. A setting is one row (`setting_row`): name and help at the left, control at the right.
+- **Switch and stepper.** `toggle` asks for a name, for screen readers. `stepper` has two square buttons,
+  minus and plus, with a tooltip; the one that cannot go further is disabled.
+- **Disabled.** Always `disabled` (or `disabled_primary` for a dark button): never an opacity of its own.
+- **Forms.** Cancel then the main action, at the right. Neighbours on a line have the same height.
+- **A chosen row does not move.** Its border is always there, transparent when it is not chosen.
 - **Icon or text.** A view keeps text on its main action (an icon may lead the label: Send,
   Approve, Launch). Secondary and repeated row actions are icon buttons on the right of their
   row. Destructive actions keep their confirmation dialog.

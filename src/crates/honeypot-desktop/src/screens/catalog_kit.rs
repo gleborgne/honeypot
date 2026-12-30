@@ -24,7 +24,7 @@ pub use dialogs::{
 pub use doc::{Doc, DocSource, call_soft};
 pub use editor_layout::{
     doc_meta, editor_frame, editor_head, list_column, list_row, page_scroller, save_button,
-    save_status,
+    save_status, saved_note,
 };
 pub use form_controls::{field, field_error, form_section, pick, text_input};
 pub use labels::{harness_health_tag, harness_label, location_label, used_by_row};

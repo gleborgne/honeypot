@@ -363,8 +363,13 @@ pub(in crate::screens) fn source_choice(
     dialog_of: fn(&mut Shell) -> Option<&mut NewDialog>,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let base = div()
-        .id(id)
+    let base = focusable(div().id(id))
+        .aria_label(title.clone())
+        .aria_toggled(if selected {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
         .flex()
         .flex_col()
         .gap_0p5()
@@ -389,7 +394,8 @@ pub(in crate::screens) fn source_choice(
             cx.notify();
         }));
     if selected {
-        base.bg(theme::accent_soft()).border_color(c(theme::ACCENT))
+        base.bg(c(theme::SURFACE_MUTED))
+            .border_color(c(theme::TEXT))
     } else {
         base.border_color(c(theme::BORDER_STRONG))
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))

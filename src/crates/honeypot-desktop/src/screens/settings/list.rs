@@ -6,7 +6,7 @@ use honeypot_core::ExecutionStatus;
 use super::create::open_create;
 use super::{mono_meta, on_machines, page};
 use crate::app::Shell;
-use crate::screens::project_sheet;
+use crate::screens::{config_page, project_sheet};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
@@ -70,45 +70,41 @@ fn no_project(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     card.child(actions)
 }
 
-/// The table of several machines needs more room than the forms.
-pub(super) const WIDE: f32 = 1200.;
-
 /// The list of the projects shows those of several machines.
-pub(super) fn wide(shell: &Shell) -> bool {
+fn wide(shell: &Shell) -> bool {
     let list = shell.settings.create.is_none() && shell.project.is_none();
     list && !shell.store.away.is_empty()
 }
 
 pub(super) fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let several = wide(shell);
-    let lead = several.then(|| muted(tr("ui.machines.projects.lead")));
-    let mut page = page().child(
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .child(
-                div()
-                    .flex_1()
-                    .child(page_title(tr("ui.project.list_title")))
-                    .children(lead),
-            )
-            .child(
-                button_with_icon(
-                    "project-new",
-                    AppIcon::Plus,
-                    tr("ui.project.new"),
-                    BtnKind::Primary,
-                )
-                .on_click(cx.listener(|this, _, window, cx| open_create(this, window, cx))),
-            ),
-    );
+    let lead = tr(if several {
+        "ui.machines.projects.lead"
+    } else {
+        "ui.project.list_lead"
+    });
+    let new = button_with_icon(
+        "project-new",
+        AppIcon::Plus,
+        tr("ui.project.new"),
+        BtnKind::Primary,
+    )
+    .on_click(cx.listener(|this, _, window, cx| open_create(this, window, cx)));
+    let mut page = page().child(config_page::head(
+        tr("ui.project.list_title"),
+        Some(lead),
+        None,
+        Some(new.into_any_element()),
+    ));
     if several {
-        page = page.max_w(px(WIDE)).child(on_machines::table(shell, cx));
+        page = page
+            .max_w(px(config_page::WIDE))
+            .child(on_machines::table(shell, cx));
     } else if shell.store.projects.is_empty() {
         page = page.child(no_project(shell, cx));
     } else {
-        let mut list = card().p_1();
+        let mut list = card();
+        let last = shell.store.projects.len() - 1;
         for (ix, project) in shell.store.projects.clone().into_iter().enumerate() {
             let id = project.id.clone();
             let name = shell.store.project_name(&id);
@@ -118,33 +114,37 @@ pub(super) fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .iter()
                 .filter(|t| t.project == id && t.status == Some(ExecutionStatus::Running))
                 .count();
-            let mut row = div()
-                .id(SharedString::from(format!("project-row-{id}")))
-                .flex()
-                .items_center()
-                .gap_4()
-                .px_4()
-                .py_3()
-                .rounded(theme::radius_small())
-                .cursor_pointer()
-                .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .child(name),
-                        )
-                        .child(mono_meta(format!("{id} · {}", project.repos.join(", ")))),
-                )
-                .child(muted(trn("ui.header.active_tasks", project.active_tasks)));
+            let mut row =
+                focusable_inset(div().id(SharedString::from(format!("project-row-{id}"))))
+                    .role(Role::Button)
+                    .aria_label(name.clone())
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .px_4()
+                    .py_3()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(name),
+                            )
+                            .child(mono_meta(format!("{id} · {}", project.repos.join(", ")))),
+                    )
+                    .children(
+                        (project.active_tasks > 0)
+                            .then(|| muted(trn("ui.header.active_tasks", project.active_tasks))),
+                    );
             if running > 0 {
                 row = row.child(tag(
                     trn("ui.project.running", running),
@@ -154,6 +154,11 @@ pub(super) fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
             row = row.child(project_sheet::sheet_button(shell, &id, "settings", cx));
             if ix > 0 {
                 row = row.border_t_1().border_color(c(theme::BORDER));
+            } else {
+                row = row.rounded_t(theme::radius());
+            }
+            if ix == last {
+                row = row.rounded_b(theme::radius());
             }
             let target = id.clone();
             list = list.child(row.on_click(cx.listener(move |this, _, window, cx| {

@@ -162,7 +162,8 @@ impl Shell {
                 }
             }))
             .child(icon(sign, ICON_SMALL))
-            .child(div().min_w_0().truncate().child(label.clone()))
+            // In a wide place the arrow stays at the end.
+            .child(div().flex_auto().min_w_0().truncate().child(label.clone()))
             .child(icon(AppIcon::ChevronDown, ICON_SMALL));
         div()
             .relative()

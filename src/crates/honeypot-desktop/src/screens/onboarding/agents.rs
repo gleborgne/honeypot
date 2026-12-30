@@ -397,15 +397,13 @@ fn no_concierge() -> Div {
 
 fn concierge_card(shell: &Shell, engine: &Engine, cx: &mut Context<Shell>) -> Div {
     let on = !shell.startup.agents.concierge_off;
-    let switch = toggle("guide-concierge", on, true)
-        .role(Role::Switch)
-        .aria_label(tr("ui.guide.agents.concierge"))
-        .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .on_click(cx.listener(|shell, _, _, cx| {
+    let switch = toggle("guide-concierge", tr("ui.guide.agents.concierge"), on, true).on_click(
+        cx.listener(|shell, _, _, cx| {
             let choices = &mut shell.startup.agents;
             choices.concierge_off = !choices.concierge_off;
             cx.notify();
-        }));
+        }),
+    );
     let card = role_card(
         AppIcon::Concierge,
         tr("ui.guide.agents.concierge"),

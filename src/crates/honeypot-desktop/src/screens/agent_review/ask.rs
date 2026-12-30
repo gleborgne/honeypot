@@ -340,7 +340,7 @@ fn window(
         .child(scopes)
         .child(cost)
         .children(refused)
-        .child(div().flex().gap_2().child(go).child(cancel))
+        .child(div().flex().justify_end().gap_2().child(cancel).child(go))
         .focus_trap("ask-review-window", &shell.agent_review.focus)
         .into_any_element()
 }

@@ -211,6 +211,14 @@ pub fn focusable(element: Stateful<Div>) -> Stateful<Div> {
     element.tab_index(0).focus_visible(theme::focus_ring)
 }
 
+/// [`focusable`] for a row that fills its container edge to edge: what clips the rows would hide
+/// a ring around it, so its ground says it.
+pub fn focusable_inset(element: Stateful<Div>) -> Stateful<Div> {
+    element
+        .tab_index(0)
+        .focus_visible(|s| s.bg(c(theme::SURFACE_MUTED)))
+}
+
 fn button_base(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
     let base = div()
         .id(id)
@@ -248,7 +256,7 @@ fn button_base(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
         BtnKind::Ghost => base
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .border_1()
-            .border_color(c(theme::SURFACE)),
+            .border_color(transparent_black()),
         BtnKind::HoneyMain => base
             .bg(c(theme::ON_ACCENT))
             .text_color(c(theme::HONEY_LOGO))

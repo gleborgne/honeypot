@@ -48,12 +48,13 @@ pub fn banner(
 pub fn quiet_line(text: impl Into<SharedString>) -> Div {
     div()
         .flex()
-        .items_center()
+        .items_start()
         .gap_1p5()
         .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
-        .child(icon(AppIcon::Info, ICON_SMALL))
-        .child(text.into())
+        // On the middle of the first line when the text takes several.
+        .child(icon(AppIcon::Info, ICON_SMALL).flex_none().mt(px(2.)))
+        .child(div().flex_1().min_w_0().child(text.into()))
 }
 
 /// The list of chips the screen shows a long text as, the conflict banner of both editors.

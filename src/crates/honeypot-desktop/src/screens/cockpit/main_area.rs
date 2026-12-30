@@ -135,7 +135,7 @@ pub(super) fn main_area(
         .children(older.then(|| lifecycle::older_banner(cx)))
         .children(lifecycle::error_line(shell, cx))
         .children(match account_choice::of_run(shell, &exec.id, cx) {
-            Some(out) => Some(div().mx_5().mt_3().child(out)),
+            Some(out) => Some(div().mx_5().my_3().child(out)),
             None => lifecycle::reason_panel(shell, &exec, cx),
         })
         .child(work)

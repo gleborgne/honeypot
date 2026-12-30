@@ -15,6 +15,7 @@ use gpui_kit::*;
 use honeypot_core::{GroupId, ProjectId};
 
 use crate::app::{Route, Shell};
+use crate::screens::config_page::page;
 use crate::screens::project_form::{FormTarget, ProjectForm};
 use crate::screens::project_learned;
 use honeypot_client::config::{ConfigDiagnostic, ProjectConfigFile, RepoStatus};
@@ -140,19 +141,6 @@ pub fn form_mut(shell: &mut Shell, target: FormTarget) -> Option<&mut ProjectFor
 
 // ---------------------------------------------------------------- render
 
-/// Reading width of the settings pages.
-pub const PAGE_WIDTH: f32 = 960.;
-
-fn page() -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .w_full()
-        .max_w(px(PAGE_WIDTH))
-        .p_6()
-}
-
 fn scroll(id: &'static str, handle: &ScrollHandle, page: Div) -> Stateful<Div> {
     div()
         .id(id)
@@ -184,18 +172,6 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     } else {
         render_list(shell, cx)
     };
-    let width = if list::wide(shell) {
-        list::WIDE
-    } else {
-        PAGE_WIDTH
-    };
-    // The Configuration sub-navigation (`screens/config.rs`) goes to "This machine".
-    let page = div()
-        .w_full()
-        .max_w(px(width))
-        .flex()
-        .flex_col()
-        .child(page.pt_6());
     div()
         .relative()
         .size_full()

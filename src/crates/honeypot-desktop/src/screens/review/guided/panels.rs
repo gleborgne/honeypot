@@ -136,7 +136,7 @@ fn corrections(
         .child(head(&panel.title, tr("ui.guided.open.back"), cx))
         .child(message)
         .children(room)
-        .child(div().flex().gap_2().child(send).child(cancel))
+        .child(div().flex().justify_end().gap_2().child(cancel).child(send))
         .children(panel.stays.clone().map(small_words))
 }
 

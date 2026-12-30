@@ -54,7 +54,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
             cx.notify();
         }))
     } else {
-        value.opacity(0.5).cursor_default()
+        disabled(value)
     };
     // Where the other rows have it, so the keys line up.
     let disable = icon_button(

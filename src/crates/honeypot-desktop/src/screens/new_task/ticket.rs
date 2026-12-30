@@ -264,12 +264,12 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElemen
         cx.notify();
     }));
     let accounts = pick.accounts.as_deref().unwrap_or_default();
-    let go = tall(button_with_icon(
+    let go = button_with_icon(
         "ticket-go",
         AppIcon::Search,
         tr("ui.tickets.pick.go"),
         BtnKind::Secondary,
-    ));
+    );
     let go = if pick.busy {
         disabled(go)
     } else {

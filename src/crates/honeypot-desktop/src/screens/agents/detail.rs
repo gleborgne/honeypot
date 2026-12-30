@@ -176,7 +176,12 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
         ));
     }
 
-    page = page.child(view_switch("agent-view", doc.view, cx, switch_view));
+    page = page.child(
+        // Not stretched by the column of the page.
+        div()
+            .flex()
+            .child(view_switch("agent-view", doc.view, cx, switch_view)),
+    );
 
     match doc.view {
         ViewMode::Form => {

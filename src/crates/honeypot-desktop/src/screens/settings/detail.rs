@@ -112,7 +112,7 @@ pub(super) fn render_detail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         );
     let header = div()
         .flex()
-        .items_start()
+        .items_center()
         .gap_2()
         .child(back_button("project-back", cx))
         .child(

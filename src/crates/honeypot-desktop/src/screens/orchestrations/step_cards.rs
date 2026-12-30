@@ -96,6 +96,10 @@ pub(super) fn form_view(
             .border_color(c(theme::BORDER_STRONG))
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(tr("ui.catalog.step.add"))
+            .tab_index(0)
+            .focus_visible(theme::focus_ring)
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
             .child(icon(AppIcon::Plus, ICON_SMALL))
             .child(tr("ui.catalog.step.add"))
@@ -185,6 +189,16 @@ fn step_card(
     let head =
         div()
             .id(SharedString::from(format!("orch-step-head-{ix}")))
+            .role(Role::Button)
+            .aria_label(if id.is_empty() {
+                tr("ui.catalog.step.unnamed")
+            } else {
+                id.clone().into()
+            })
+            .aria_expanded(open)
+            .tab_index(0)
+            .focus_visible(theme::focus_ring)
+            .rounded(theme::radius_small())
             .flex()
             .items_center()
             .gap_2()
@@ -242,7 +256,7 @@ fn step_card(
         .border_color(c(if error.is_some() {
             theme::DANGER_BORDER
         } else if open {
-            theme::ACCENT
+            theme::TEXT
         } else {
             theme::BORDER
         }))

@@ -189,8 +189,10 @@ pub(super) fn side_panel(
             .child(summary),
     );
     permissions = permissions.child(
-        div()
-            .id("chat-perm-settings")
+        focusable(div().id("chat-perm-settings"))
+            .role(Role::Link)
+            .aria_label(tr("ui.chats.perm_change"))
+            .rounded(theme::radius_tiny())
             .text_size(theme::text_secondary())
             .text_color(c(theme::LINK))
             .cursor_pointer()

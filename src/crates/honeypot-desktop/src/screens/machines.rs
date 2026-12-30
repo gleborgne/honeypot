@@ -10,6 +10,7 @@ use honeypot_client::link::LinkView;
 use honeypot_core::MachineId;
 
 use crate::app::Shell;
+use crate::screens::config_page;
 use crate::store::{Away, Side};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -18,8 +19,6 @@ use honeypot_view::machines::{self, Look};
 
 pub use dialogs::{close_dialog, render_dialog};
 
-/// The table needs more room than the forms of the other pages.
-const PAGE_WIDTH: f32 = 1200.;
 /// The share of each column of the table.
 const COLUMNS: [f32; 5] = [0.27, 0.22, 0.16, 0.22, 0.13];
 
@@ -31,53 +30,30 @@ pub struct MachinesPage {
 }
 
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
-    let add = tall(button_with_icon(
+    let add = button_with_icon(
         "machine-add",
         AppIcon::Plus,
         tr("ui.machines.add.open"),
         BtnKind::Primary,
-    ))
+    )
     .on_click(cx.listener(|shell, _, window, cx| add::open(shell, window, cx)));
-    let title = div()
-        .flex()
-        .items_start()
-        .gap_3()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(page_title(tr("ui.machines.page.title")))
-                .child(muted(tr("ui.machines.page.lead"))),
-        )
-        .child(add);
+    let title = config_page::head(
+        tr("ui.machines.page.title"),
+        Some(tr("ui.machines.page.lead")),
+        None,
+        Some(add.into_any_element()),
+    );
     let store = &shell.store;
     let chosen = shell.machines.chosen.as_ref();
     let chosen = chosen
         .and_then(|id| store.machine(id))
         .or(store.away.first());
-    let page = div()
-        .flex()
-        .flex_none()
-        .flex_col()
-        .gap_5()
-        .w_full()
-        .max_w(px(PAGE_WIDTH))
-        .p_6()
+    let page = config_page::page()
+        .max_w(px(config_page::WIDE))
         .child(title)
         .child(table(shell, chosen.map(Away::id), cx))
         .children(chosen.map(|away| detail(away, cx)));
-    div()
-        .id("machines")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(page)
-        .into_any_element()
+    config_page::scroller("machines", page)
 }
 
 // ---------------------------------------------------------------- the table
@@ -93,6 +69,7 @@ fn table(shell: &Shell, chosen: Option<&MachineId>, cx: &mut Context<Shell>) -> 
     ];
     let head = cells(names.map(|key| div().child(tr(key))))
         .py(px(11.))
+        .rounded_t(theme::radius())
         .bg(c(theme::SURFACE_SOFT))
         .text_size(theme::text_meta())
         .font_weight(FontWeight::SEMIBOLD)
@@ -238,10 +215,11 @@ fn detail(away: &Away, cx: &mut Context<Shell>) -> Div {
             dialogs::rename(shell, id.clone(), name.clone(), window, cx)
         })
     });
-    let remove = button(
+    let remove = icon_button(
         "machine-remove",
+        AppIcon::Trash,
         tr("ui.machines.page.remove"),
-        BtnKind::Danger,
+        IconBtnKind::Danger,
     )
     .on_click({
         let name = name.clone();
@@ -267,9 +245,9 @@ fn detail(away: &Away, cx: &mut Context<Shell>) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap_5()
-        .p_5()
-        .rounded(theme::radius_section())
+        .gap_4()
+        .p_4()
+        .rounded(theme::radius())
         .border_1()
         .border_color(c(theme::BORDER))
         .bg(c(theme::SURFACE))

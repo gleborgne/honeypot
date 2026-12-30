@@ -10,6 +10,7 @@ use honeypot_core::ProjectId;
 
 use crate::app::Shell;
 use honeypot_client::*;
+use honeypot_ui::checkbox::tick_mark;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
@@ -112,27 +113,14 @@ fn tick(
     help: SharedString,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let mut boxed = div()
-        .flex_none()
-        .mt(px(2.))
-        .size(px(16.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::radius_tiny())
-        .border_1();
-    boxed = if checked {
-        boxed
-            .bg(c(theme::DANGER))
-            .border_color(c(theme::DANGER))
-            .child(icon(AppIcon::Check, 12.).text_color(c(theme::SURFACE)))
-    } else {
-        boxed
-            .bg(c(theme::SURFACE))
-            .border_color(c(theme::BORDER_STRONG))
-    };
-    div()
-        .id("remove-project-files")
+    focusable(div().id("remove-project-files"))
+        .role(Role::CheckBox)
+        .aria_label(label.clone())
+        .aria_toggled(if checked {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
         .flex()
         .items_start()
         .gap_2()
@@ -146,7 +134,7 @@ fn tick(
         }))
         .cursor_pointer()
         .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-        .child(boxed)
+        .child(tick_mark(checked).mt(px(3.)))
         .child(
             div()
                 .flex()

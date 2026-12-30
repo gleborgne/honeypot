@@ -3,7 +3,7 @@
 use gpui_kit::*;
 use jiff::Timestamp;
 
-use super::controls::{page_card, switch_row, toggle};
+use super::controls::{page_card, setting_row, toggle};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::app_update::begin;
@@ -63,30 +63,40 @@ pub(super) fn update_card(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div>
         button("update-settings-go", tr(label), BtnKind::Primary)
             .on_click(cx.listener(|this, _, _, cx| begin(this, cx)))
     }));
-    let auto = toggle("update-auto", prefs::update_download(), true).on_click(cx.listener(
-        |_, _, _, cx| {
-            let on = !prefs::update_download();
-            prefs::set_update_download(on);
-            if on {
-                cx.global::<Updater>().check();
-            }
-            cx.notify();
-        },
-    ));
+    let auto = toggle(
+        "update-auto",
+        tr("ui.update.settings.auto"),
+        prefs::update_download(),
+        true,
+    )
+    .on_click(cx.listener(|_, _, _, cx| {
+        let on = !prefs::update_download();
+        prefs::set_update_download(on);
+        if on {
+            cx.global::<Updater>().check();
+        }
+        cx.notify();
+    }));
     let resume = view.resume;
-    let again = toggle("update-resume", resume, true).on_click(cx.listener(move |_, _, _, cx| {
+    let again = toggle(
+        "update-resume",
+        tr("ui.update.settings.resume"),
+        resume,
+        true,
+    )
+    .on_click(cx.listener(move |_, _, _, cx| {
         cx.global::<Updater>().set_resume(!resume);
         cx.notify();
     }));
     Some(
         card.child(line)
             .children(command.map(|command| command_block(command, cx)))
-            .child(switch_row(
+            .child(setting_row(
                 "ui.update.settings.auto",
                 "ui.update.settings.auto_help",
                 auto,
             ))
-            .child(switch_row(
+            .child(setting_row(
                 "ui.update.settings.resume",
                 "ui.update.settings.resume_help",
                 again,

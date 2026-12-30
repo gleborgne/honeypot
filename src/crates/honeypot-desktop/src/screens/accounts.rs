@@ -11,9 +11,9 @@ use honeypot_core::accounts::{AccountView, AccountsView, HarnessAccounts};
 use crate::app::{Shell, status_bar};
 use crate::screens::gauge as drawn;
 use crate::screens::global_settings::{
-    page_card, save, save_status, stepper, stepper_row, switch_row, toggle,
+    can_step, page_card, save, save_status, setting_row, stepper, toggle,
 };
-use crate::screens::sign_in;
+use crate::screens::{config_page, sign_in};
 use honeypot_ui::components::*;
 use honeypot_ui::harness_logo::harness_logo;
 use honeypot_ui::i18n::{tr, trn};
@@ -29,23 +29,13 @@ const STEP: u8 = 5;
 
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let view = shell.store.accounts.clone();
-    let title = div()
-        .flex()
-        .items_center()
-        .gap_3()
-        .child(page_title(tr("ui.accounts.title")))
-        .children(save_status(shell))
-        .child(div().flex_1())
-        .child(status_bar::refresh_button(shell, "accounts-refresh", cx));
-    let mut page = div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .w_full()
-        .max_w(px(crate::screens::settings::PAGE_WIDTH))
-        .p_6()
-        .child(title)
-        .child(muted(tr("ui.accounts.subtitle")));
+    let refresh = status_bar::refresh_button(shell, "accounts-refresh", cx);
+    let mut page = config_page::page().child(config_page::head(
+        tr("ui.accounts.title"),
+        Some(tr("ui.accounts.subtitle")),
+        save_status(shell),
+        Some(refresh.into_any_element()),
+    ));
     if view.harnesses.is_empty() {
         page = page.child(empty_state_icon(AppIcon::Accounts, tr("ui.accounts.empty")));
     }
@@ -53,15 +43,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .map(|h| harness_card(shell, h, view.warn_from, cx))
         .collect();
     page = page.children(cards).children(warning_card(shell, cx));
-    div()
-        .id("accounts")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(page.flex_none())
-        .into_any_element()
+    config_page::scroller("accounts", page)
 }
 
 fn harness_card(
@@ -108,13 +90,13 @@ fn harness_card(
 fn auto_switch(harness: &HarnessAccounts, cx: &mut Context<Shell>) -> Div {
     let (kind, on) = (harness.harness, harness.auto_switch);
     let id = SharedString::from(format!("account-auto-{kind}"));
-    let switch = toggle(id, on, true)
-        .aria_label(tr("ui.accounts.auto"))
-        .on_click(cx.listener(move |shell, _, window, cx| {
+    let switch = toggle(id, tr("ui.accounts.auto"), on, true).on_click(cx.listener(
+        move |shell, _, window, cx| {
             change(shell, window, cx, move |client| {
                 client.set_auto_switch(kind, !on)
             });
-        }));
+        },
+    ));
     div()
         .flex()
         .flex_col()
@@ -122,7 +104,7 @@ fn auto_switch(harness: &HarnessAccounts, cx: &mut Context<Shell>) -> Div {
         .pt_3()
         .border_t_1()
         .border_color(c(theme::BORDER))
-        .child(switch_row(
+        .child(setting_row(
             "ui.accounts.auto",
             "ui.accounts.auto_help",
             switch,
@@ -201,21 +183,22 @@ fn actions(shell: &Shell, row: &AccountRow, several: bool, cx: &mut Context<Shel
     }
     if several && !row.is_default && row.signed_in != Some(false) {
         let quota = row.quota.clone();
-        let button = button(
-            id("default"),
+        let words = vec![
             tr("ui.accounts.make_default"),
-            BtnKind::Ghost,
+            tr("ui.accounts.make_default_tip"),
+        ];
+        let button = icon_button_lines(
+            id("default"),
+            AppIcon::MakeDefault,
+            words,
+            IconBtnKind::Ghost,
         );
-        line = line.child(
-            with_tooltip(button, tr("ui.accounts.make_default_tip")).on_click(cx.listener(
-                move |shell, _, window, cx| {
-                    let quota = quota.clone();
-                    change(shell, window, cx, move |client| {
-                        client.set_default_account(&quota)
-                    });
-                },
-            )),
-        );
+        line = line.child(button.on_click(cx.listener(move |shell, _, window, cx| {
+            let quota = quota.clone();
+            change(shell, window, cx, move |client| {
+                client.set_default_account(&quota)
+            });
+        })));
     }
     if several {
         for (what, glyph, label, can, up) in [
@@ -286,34 +269,33 @@ fn asks(
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let row = row.clone();
-    icon_button(id, glyph, tr(label), IconBtnKind::Ghost)
+    // Red under the pointer, like every other bin.
+    let kind = match glyph {
+        AppIcon::Trash => IconBtnKind::Danger,
+        _ => IconBtnKind::Ghost,
+    };
+    icon_button(id, glyph, tr(label), kind)
         .on_click(cx.listener(move |shell, _, window, cx| open(shell, row.clone(), window, cx)))
 }
 
 /// `None` until the settings of the machine are read.
 fn warning_card(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
     let from = shell.global.view.as_ref()?.settings.limits_warn_from;
-    let set = move |to: u8| {
-        move |shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
-            save(shell, window, cx, move |s| s.limits_warn_from = to)
-        }
-    };
     let less = from.saturating_sub(STEP).max(STEP);
     let more = from.saturating_add(STEP).min(100);
-    Some(
-        page_card("ui.accounts.warning")
-            .text_size(theme::text_body())
-            .child(stepper_row(
-                "ui.accounts.warn_from",
-                "ui.accounts.warn_from_help",
-                stepper(
-                    "limits-warn-from",
-                    trn("ui.gauge.percent", from),
-                    !shell.global.saving(),
-                    set(less),
-                    set(more),
-                    cx,
-                ),
-            )),
-    )
+    Some(page_card("ui.accounts.warning").child(setting_row(
+        "ui.accounts.warn_from",
+        "ui.accounts.warn_from_help",
+        stepper(
+            "limits-warn-from",
+            tr("ui.accounts.warn_from"),
+            trn("ui.gauge.percent", from),
+            can_step(!shell.global.saving(), from.into(), (STEP.into(), 100)),
+            move |shell, up, window, cx| {
+                let to = if up { more } else { less };
+                save(shell, window, cx, move |s| s.limits_warn_from = to)
+            },
+            cx,
+        ),
+    )))
 }

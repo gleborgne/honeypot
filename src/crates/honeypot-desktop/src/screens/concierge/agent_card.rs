@@ -141,7 +141,7 @@ pub(super) fn create_card(shell: &Shell, automatic: bool, cx: &mut Context<Shell
     enable = if ready {
         enable.on_click(cx.listener(|shell, _, window, cx| create_agent(shell, window, cx)))
     } else {
-        enable.opacity(0.5)
+        disabled(enable)
     };
     page_card("ui.concierge.settings.agent")
         .child(muted(tr("ui.concierge.settings.intro")))

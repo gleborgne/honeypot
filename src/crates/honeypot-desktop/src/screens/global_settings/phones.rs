@@ -8,9 +8,9 @@ use honeypot_core::mobile::{MobileChannel, MobileDevice, MobileStatus};
 use jiff::Timestamp;
 
 use crate::app::Shell;
+use crate::screens::config_page;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
-use honeypot_ui::theme::{self, c};
 use honeypot_view::phones::{known_phones, new_phone};
 
 mod changes;
@@ -103,22 +103,14 @@ impl PhonesState {
 
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let st = &shell.phones;
-    let mut page = div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .w_full()
-        .max_w(px(crate::screens::settings::PAGE_WIDTH))
-        .p_6()
-        .child(page_title(tr("phones.title")))
-        .child(muted(tr("phones.subtitle")));
+    let mut page = config_page::page().child(config_page::head(
+        tr("phones.title"),
+        Some(tr("phones.subtitle")),
+        None,
+        None,
+    ));
     if let Some(error) = &st.error {
-        page = page.child(
-            div()
-                .text_size(theme::text_secondary())
-                .text_color(c(theme::DANGER))
-                .child(error.clone()),
-        );
+        page = page.child(config_page::failed(error.clone()));
     }
     match st.status.clone() {
         None if st.load_error.is_none() => page = page.child(empty_state(tr("phones.loading"))),
@@ -137,15 +129,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                 .child(devices::rights());
         }
     }
-    div()
-        .id("phones-page")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(page.flex_none())
-        .into_any_element()
+    config_page::scroller("phones-page", page)
 }
 
 /// The status cannot be read: why, and another try.

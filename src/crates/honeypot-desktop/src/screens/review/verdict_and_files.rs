@@ -48,14 +48,19 @@ pub(super) fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
         .child(
             div()
                 .flex()
-                .items_center()
+                .items_start()
                 .gap_2()
                 .font_family(theme::display())
                 .text_size(theme::text_heading())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(c(fg))
-                .child(icon(mark, ICON))
-                .child(trf(key, &[("agent", verdict.agent.clone())])),
+                .child(icon(mark, ICON).flex_none().mt(px(3.)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(trf(key, &[("agent", verdict.agent.clone())])),
+                ),
         )
         .child(super::heading(tr("ui.review.verdict.points")))
         .child(points)
@@ -100,8 +105,9 @@ pub(super) fn file_list(
                 .child(count.to_string())
         });
         list = list.child(with_tooltip(
-            div()
-                .id(("review-file", ix))
+            focusable_inset(div().id(("review-file", ix)))
+                .role(Role::Button)
+                .aria_label(path.clone())
                 .flex()
                 .items_center()
                 .gap_2()

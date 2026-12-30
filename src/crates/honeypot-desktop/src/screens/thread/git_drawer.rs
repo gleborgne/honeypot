@@ -198,7 +198,7 @@ fn branch_head(
     .child(
         div()
             .flex_none()
-            .pt(px(3.))
+            .pt(px(5.))
             .child(icon_colored(sign, ICON_SMALL, theme::TEXT_SUBTLE)),
     )
     .child(
@@ -421,7 +421,7 @@ fn form_view(branch: &Branch, form: &Form, cx: &mut Context<Shell>) -> Div {
                 .text_color(c(theme::DANGER))
                 .child(error)
         }))
-        .child(div().flex().gap_2().child(go).child(cancel))
+        .child(div().flex().justify_end().gap_2().child(cancel).child(go))
 }
 
 /// The name first, then its folder: the names are what the eye looks for.

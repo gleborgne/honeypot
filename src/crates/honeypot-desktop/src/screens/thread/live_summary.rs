@@ -211,7 +211,8 @@ pub(super) fn request(
         .gap_2()
         .px_4()
         .py_2()
-        .child(icon(arrow, ICON_SMALL))
+        // On the middle of the first line.
+        .child(icon(arrow, ICON_SMALL).flex_none().mt(px(4.)))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.thread.page_mut(&Tab::Home).show_request = !expanded;
             cx.notify();

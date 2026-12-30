@@ -81,6 +81,16 @@ pub fn harness_health_tag(harness: &str, health: &[honeypot_client::HarnessHealt
     Some(tag(text, kind))
 }
 
+/// The task with its project, when it has one.
+fn used_by_task(task: &TaskUse) -> String {
+    if task.project.as_str() == honeypot_client::api::NO_PROJECT {
+        return task.title.clone();
+    }
+    let project = task.project.to_string();
+    let words = [("title", task.title.clone()), ("project", project)];
+    trf("ui.catalog.used_by.task", &words).to_string()
+}
+
 /// "Used by": one chip per file. `label` is the catalogue key of the label (its gender
 /// follows the kind of file in French).
 pub fn used_by_row(label: &str, used_by: &[UsedBy], tasks: &[TaskUse]) -> Div {
@@ -110,14 +120,7 @@ pub fn used_by_row(label: &str, used_by: &[UsedBy], tasks: &[TaskUse]) -> Div {
     const SHOWN: usize = 3;
     for t in tasks.iter().take(SHOWN) {
         row = row.child(chip(
-            trf(
-                "ui.catalog.used_by.task",
-                &[
-                    ("title", t.title.clone()),
-                    ("project", t.project.to_string()),
-                ],
-            )
-            .to_string(),
+            used_by_task(t),
             theme::SURFACE_MUTED,
             theme::TEXT_STRONG_MUTED,
             None,

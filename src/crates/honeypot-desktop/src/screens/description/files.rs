@@ -228,7 +228,9 @@ pub fn chips(
         let large = image.clone();
         let mut chip = file_chip(SharedString::from(format!("file-{file}")), &file, image);
         if let Some(large) = large {
-            chip = chip
+            chip = focusable(chip)
+                .role(Role::Button)
+                .aria_label(tr("ui.document.open.image"))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.lightbox = Some(large.clone());

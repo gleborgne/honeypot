@@ -251,7 +251,7 @@ pub(super) fn render(form: &Form, cx: &mut Context<Shell>) -> AnyElement {
                 .flex()
                 .justify_end()
                 .gap_2()
-                .child(tall(cancel_button(cx)))
+                .child(cancel_button(cx))
                 .child(main_button(form, cx)),
         );
     modal("machine-dialog", panel)
@@ -263,11 +263,11 @@ fn main_button(form: &Form, cx: &mut Context<Shell>) -> Stateful<Div> {
         Look::Looking(_) => ("ui.machines.add.looking", false),
         Look::Found(found) => ("ui.machines.add.do", found.in_the_way.is_none()),
     };
-    let button = tall(button("machine-dialog-go", tr(label), BtnKind::Primary));
+    let button = button("machine-dialog-go", tr(label), BtnKind::Primary);
     if open {
         button.on_click(cx.listener(|shell, _, window, cx| go(shell, window, cx)))
     } else {
-        disabled(button)
+        disabled_primary(button)
     }
 }
 

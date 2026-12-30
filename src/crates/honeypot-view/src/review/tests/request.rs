@@ -46,7 +46,7 @@ fn a_request_shows_what_was_asked_the_answer_and_its_proof() {
     assert_eq!(fr.sent_back, None);
     assert_eq!(fr.opinion, None);
     assert_eq!(labels(&fr.main), ["C'est bon", "À refaire"]);
-    assert_eq!(labels(&en.main), ["It is good", "Do again"]);
+    assert_eq!(labels(&en.main), ["It is good", "Do it again"]);
     assert_eq!(fr.main[0].look, BtnKind::Primary);
     assert!(fr.menu.is_empty());
 }

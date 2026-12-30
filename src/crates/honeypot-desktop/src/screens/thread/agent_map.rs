@@ -180,8 +180,9 @@ fn card(reader: &Reader, marks: &[Mark], at: usize, cx: &mut Context<Shell>) -> 
     let range = model::neighbours(marks.len(), at);
     let rows = range.map(|ix| {
         let mark = &marks[ix];
-        let row = div()
-            .id(("mark", mark.seq))
+        let row = focusable(div().id(("mark", mark.seq)))
+            .role(Role::Button)
+            .aria_label(title_of(mark))
             .flex()
             .flex_none()
             .flex_col()

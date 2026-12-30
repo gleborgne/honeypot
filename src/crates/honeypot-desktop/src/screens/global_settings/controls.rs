@@ -32,10 +32,18 @@ pub(crate) fn mono(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// An on/off switch. Disabled while a save is on its way.
-pub(crate) fn toggle(id: impl Into<ElementId>, on: bool, enabled: bool) -> Stateful<Div> {
+/// An on/off switch, `name` for a screen reader. Disabled while a save is on its way.
+pub(crate) fn toggle(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    on: bool,
+    enabled: bool,
+) -> Stateful<Div> {
     let track = div()
         .id(id)
+        .role(Role::Switch)
+        .aria_label(name)
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
         .flex()
         .flex_none()
         .items_center()
@@ -60,50 +68,64 @@ pub(crate) fn toggle(id: impl Into<ElementId>, on: bool, enabled: bool) -> State
     if enabled {
         focusable(track).cursor_pointer().hover(|s| s.opacity(0.85))
     } else {
-        track.opacity(0.5)
+        disabled(track)
     }
 }
 
-/// `−  value  +`. The caller adds the clicks on `{id}-minus` and `{id}-plus`.
+/// Which sides of a stepper still move `value`: neither while a save is on its way.
+pub(crate) fn can_step(live: bool, value: u32, range: (u32, u32)) -> (bool, bool) {
+    (live && value > range.0, live && value < range.1)
+}
+
+/// The same for a limit that starts at "no limit".
+pub(super) fn can_step_limit(live: bool, limit: Option<u32>, max: u32) -> (bool, bool) {
+    can_step(live, limit.unwrap_or(0), (0, max))
+}
+
+/// `−  value  +` for the setting `name`. `change` gets `true` for more, `false` for less; the
+/// buttons are `{id}-minus` and `{id}-plus`.
 pub(crate) fn stepper(
     id: &str,
+    name: SharedString,
     value: SharedString,
-    enabled: bool,
-    minus: impl Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
-    plus: impl Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    can: (bool, bool),
+    change: impl Fn(&mut Shell, bool, &mut Window, &mut Context<Shell>) + 'static,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let side = |suffix: &str, label: &'static str| {
-        let b = button(
+    let change = std::rc::Rc::new(change);
+    let side = |suffix: &str, glyph: AppIcon, label: &'static str, up: bool, live: bool| {
+        let label = tr(label);
+        let side = square_button(
             SharedString::from(format!("{id}-{suffix}")),
-            label,
-            BtnKind::Secondary,
+            glyph,
+            vec![label.clone()],
+            SquareKind::Outline,
         )
-        .w(px(32.))
-        .px_0();
-        if enabled { b } else { b.opacity(0.5) }
+        .size(px(32.))
+        .aria_label(SharedString::from(format!("{label} · {name}")));
+        if !live {
+            return disabled(side);
+        }
+        let change = change.clone();
+        side.on_click(cx.listener(move |shell, _, window, cx| change(shell, up, window, cx)))
     };
-    let mut minus_btn = side("minus", "−");
-    let mut plus_btn = side("plus", "+");
-    if enabled {
-        minus_btn =
-            minus_btn.on_click(cx.listener(move |shell, _, window, cx| minus(shell, window, cx)));
-        plus_btn =
-            plus_btn.on_click(cx.listener(move |shell, _, window, cx| plus(shell, window, cx)));
-    }
+    let less = side("minus", AppIcon::Less, "ui.stepper.less", false, can.0);
+    let more = side("plus", AppIcon::Plus, "ui.stepper.more", true, can.1);
     div()
         .flex()
+        .flex_none()
         .items_center()
         .gap_2()
-        .child(minus_btn)
+        .child(less)
         .child(
             div()
-                .min_w(px(96.))
+                // Room for the longest value: the buttons of a card line up.
+                .min_w(px(116.))
                 .text_center()
                 .font_weight(FontWeight::MEDIUM)
                 .child(value),
         )
-        .child(plus_btn)
+        .child(more)
 }
 
 pub(super) fn limit_text(limit: Option<u32>) -> SharedString {
@@ -132,12 +154,17 @@ pub(crate) fn harness_label(harness: &str) -> SharedString {
     }
 }
 
-/// A labelled switch row with its help line.
-pub(crate) fn switch_row(label: &'static str, help: &'static str, switch: Stateful<Div>) -> Div {
+/// A setting: its name and its help at the left, what changes it at the right.
+pub(crate) fn setting_row(
+    label: &'static str,
+    help: &'static str,
+    control: impl IntoElement,
+) -> Div {
     div()
         .flex()
         .items_center()
         .gap_3()
+        .min_h(px(32.))
         .child(
             div()
                 .flex()
@@ -147,27 +174,5 @@ pub(crate) fn switch_row(label: &'static str, help: &'static str, switch: Statef
                 .child(div().font_weight(FontWeight::MEDIUM).child(tr(label)))
                 .child(muted(tr(help))),
         )
-        .child(switch)
-}
-
-/// A labelled stepper row with its help line.
-pub(crate) fn stepper_row(label: &'static str, help: &'static str, stepper: Div) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(tr(label)),
-                )
-                .child(stepper),
-        )
-        .child(muted(tr(help)))
+        .child(control)
 }

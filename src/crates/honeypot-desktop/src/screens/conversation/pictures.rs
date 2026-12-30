@@ -6,6 +6,8 @@ use gpui_kit::*;
 
 use crate::app::Shell;
 use honeypot_client::AttachmentSource;
+use honeypot_ui::components::focusable;
+use honeypot_ui::i18n::tr;
 use honeypot_ui::images::{Thumb, Thumbs};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::viewmodel::ImageRef;
@@ -23,8 +25,9 @@ pub(super) fn thumbnail(
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let large = Arc::clone(&image);
-    div()
-        .id(id)
+    focusable(div().id(id))
+        .role(Role::Button)
+        .aria_label(tr("ui.document.open.image"))
         .flex_none()
         .size(px(size))
         .overflow_hidden()

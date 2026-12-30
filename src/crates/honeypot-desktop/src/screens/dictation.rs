@@ -10,6 +10,8 @@ use honeypot_dictation::{Device, InUse, KNOWN, Listener, Problem, folder_of, mod
 use crate::app::Shell;
 use crate::dictation::{self, problem_key};
 use crate::prefs;
+use crate::screens::config_page;
+use crate::screens::global_settings::page_card;
 use crate::screens::shortcuts;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -71,27 +73,17 @@ pub fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 }
 
 pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
-    let page = div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .w_full()
-        .max_w(px(crate::screens::settings::PAGE_WIDTH))
-        .p_6()
-        .child(page_title(tr("ui.dictation.title")))
-        .child(muted(tr("ui.dictation.subtitle")))
+    let page = config_page::page()
+        .child(config_page::head(
+            tr("ui.dictation.title"),
+            Some(tr("ui.dictation.subtitle")),
+            None,
+            None,
+        ))
         .child(models::section(shell, cx))
         .child(microphone(shell, cx))
         .children(trial(shell, cx));
-    div()
-        .id("dictation-page")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(page.flex_none())
-        .into_any_element()
+    config_page::scroller("dictation-page", page)
 }
 
 fn microphone(shell: &Shell, cx: &mut Context<Shell>) -> Div {
@@ -129,11 +121,7 @@ fn microphone(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         }
         None => None,
     };
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(section_label(tr("ui.dictation.microphone.title")))
+    page_card("ui.dictation.microphone.title")
         .child(choices)
         .children(note.map(|key| danger(tr(key))))
 }
@@ -156,11 +144,7 @@ fn trial(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
         None => tr("ui.dictation.try.hint"),
     };
     Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(section_label(tr("ui.dictation.try.title")))
+        page_card("ui.dictation.try.title")
             .child(muted(hint))
             .child(
                 div()
@@ -179,10 +163,7 @@ fn trial(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
 }
 
 fn danger(text: SharedString) -> Div {
-    div()
-        .text_size(theme::text_secondary())
-        .text_color(c(theme::DANGER))
-        .child(text)
+    config_page::failed(text)
 }
 
 /// The states of the page for the pictures: `--screen dictation-…` with `--mock`.
