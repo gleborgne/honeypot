@@ -49,7 +49,7 @@ async fn quota_exhausted_switches_to_the_fallback_agent() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn quota_exhausted_without_fallback_pauses_until_restored() {
-    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("solo", SOLO)], None);
     f.router.script("dev", QUOTA).script("dev", DEV_SUMMARY);
     let mut rx = f.engine.subscribe();
     let handle = f.start("solo", WorkspaceMode::CurrentBranch);

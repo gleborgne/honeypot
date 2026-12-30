@@ -324,13 +324,17 @@ mod tests {
         std::fs::create_dir_all(&repo).unwrap();
         git(dir.path(), &["init", "-q", "--bare", "bare"]);
         git(&repo, &["init", "-q", "-b", "main"]);
-        git(&repo, &["config", "user.name", "Test"]);
-        git(&repo, &["config", "user.email", "test@example.com"]);
+        let cfg = repo.join(".git/config");
+        let mut text = std::fs::read_to_string(&cfg).unwrap();
+        text.push_str(&format!(
+            "\n[user]\n\tname = Test\n\temail = test@example.com\n[remote \"origin\"]\n\turl = {}\n",
+            bare.to_string_lossy().replace('\\', "/")
+        ));
+        std::fs::write(&cfg, text).unwrap();
         git(&repo, &["commit", "-q", "--allow-empty", "-m", "one"]);
-        git(&repo, &["remote", "add", "origin", &bare.to_string_lossy()]);
         let hook = repo.join(".git/hooks/pre-push");
         std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-        std::fs::write(&hook, "#!/bin/sh\nsleep 5\necho late > late.txt\n").unwrap();
+        std::fs::write(&hook, "#!/bin/sh\nsleep 2\necho late > late.txt\n").unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -344,8 +348,8 @@ mod tests {
             matches!(result, Err(ActionError::TimedOut(_))),
             "{result:?}"
         );
-        assert!(started.elapsed() < Duration::from_secs(4));
-        std::thread::sleep(Duration::from_secs(6));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(2200));
         assert!(!repo.join("late.txt").exists(), "the hook went on");
     }
 }

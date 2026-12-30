@@ -13,7 +13,7 @@ use crate::error::EngineError;
 use crate::handover;
 use crate::mailbox::Mailbox;
 use crate::messages::LiveSession;
-use crate::scheduler::{AgentRequest, Permit};
+use crate::scheduler::{AgentRequest, Permit, WaitReason};
 use crate::sync::lock;
 use crate::tools::AgentStatus;
 use crate::turns::Outgoing;
@@ -95,6 +95,29 @@ async fn opening_of(
                     last_message,
                 }),
             }
+        }
+        Next::Asked {
+            session,
+            note,
+            questions,
+        } => {
+            hold_messages(ctx, run);
+            ctx.set_agent_status(&run.id, AgentStatus::Running);
+            let waiting = questions
+                .into_iter()
+                .map(|asked| ctx.reopen_question(&run.step, &run.id, asked))
+                .collect();
+            let answers = run
+                .slot
+                .wait(WaitReason::Human, ctx.then_held(answers_of(waiting)))
+                .await
+                .map_err(Attempt::Failed)?;
+            Ok(Opening {
+                resume: Some(session),
+                outgoing: Outgoing::text(format!("{note}\n{}", resume_prompt(&answers)))
+                    .with(inbox.take_next()),
+                last_message: None,
+            })
         }
         Next::Wait {
             session,
@@ -190,7 +213,7 @@ async fn slot_for(
             permit = services.scheduler.acquire(request) => permit,
             () = ctx.account_left(&account.key) => continue,
         };
-        if !ctx.control.is_paused() {
+        if !ctx.is_held() {
             return Ok((account, permit));
         }
     }

@@ -11,7 +11,9 @@ Run `HoneyPot-<version>-windows-x64-setup.exe`. The installer works without admi
 rights. Select the option to add HoneyPot to `PATH` to run the commands below from a new terminal.
 
 The installer is unsigned, so Windows may show “Windows protected your PC”.
-Run the new installer to update. Uninstalling keeps your data in `%LOCALAPPDATA%\HoneyPot`
+HoneyPot tells you when a new version is ready and installs it when you ask: your agents first end
+what they are doing, then go on after the restart. You can also run the new installer yourself, once
+HoneyPot is closed. Uninstalling keeps your data in `%LOCALAPPDATA%\HoneyPot`
 and leaves your configuration folder in place.
 
 ## Start with your session

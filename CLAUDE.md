@@ -25,6 +25,8 @@ The Rust code lives in `src/` (Cargo workspace). Run every Cargo command from `s
 | `honeypot-service` | Local service: HTTP API on 127.0.0.1 with a Bearer token. |
 | `honeypot-mobile` | The door of the phones: their own listeners, a closed list of routes, pairing. A client of the local API. |
 | `honeypot-cli` | `honeypot` command line (validate, schema, paths…). |
+| `honeypot-download` | Big files from the network: resumed after a cut, checked by their SHA-256. |
+| `honeypot-update` | A new version of the app: which release to offer, its download, its installation once the app is closed. |
 | `honeypot-client` | What the app knows of the service: DTOs, HTTP client, cache, mock data. |
 | `honeypot-view` | What the screens show, worked out without drawing (no GPUI). |
 | `honeypot-ui` | Visual toolbox: theme, icons, buttons, fonts (GPUI). |

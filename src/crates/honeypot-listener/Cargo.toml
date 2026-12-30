@@ -15,9 +15,8 @@ honeypot-dictation = { path = "../honeypot-dictation" }
 # The microphone.
 cpal = "=0.18.2"
 serde_json = "=1.0.154"
-sha2 = "=0.10.9"
-# The download of a model: one file after the other, no async needed.
-ureq = { version = "=3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
+# The download of a model.
+honeypot-download = { path = "../honeypot-download" }
 
 # The speech models. Linux and macOS: inside the program. Windows: two DLLs next to it, because the
 # static library is built for another C runtime than ours.

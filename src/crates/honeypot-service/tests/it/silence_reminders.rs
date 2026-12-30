@@ -24,7 +24,7 @@ async fn joined(agent: &Puppet) -> Option<String> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_next_honeypot_tool_carries_the_reminder_once() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.works("Read", 0..15);
@@ -49,7 +49,7 @@ async fn the_next_honeypot_tool_carries_the_reminder_once() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_follow_up_needs_as_much_work_as_a_first_turn_to_trigger_a_reminder() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.answers("First answer.");
@@ -84,7 +84,7 @@ async fn a_follow_up_needs_as_much_work_as_a_first_turn_to_trigger_a_reminder() 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn news_given_in_time_drop_the_reminder() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", audit()).await;
@@ -105,7 +105,7 @@ async fn news_given_in_time_drop_the_reminder() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_whose_work_advances_is_not_reminded() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "team").await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", audit()).await;

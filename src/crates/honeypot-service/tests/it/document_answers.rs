@@ -96,7 +96,7 @@ pub fn heard(agent: &Puppet, words: &str) -> usize {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answer_changes_until_the_author_reads_it() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     let mut wrong = questions();
@@ -171,7 +171,7 @@ async fn an_answer_changes_until_the_author_reads_it() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_that_answers_is_not_rewritten_but_taken_back() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", asking(questions())).await;
@@ -200,7 +200,7 @@ async fn a_message_that_answers_is_not_rewritten_but_taken_back() {
 /// The service dies after the message was left and before the task knows it: the run says so.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_never_sends_an_answer_twice() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let mut s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", asking(questions())).await;
@@ -241,7 +241,7 @@ async fn a_stop_never_sends_an_answer_twice() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_never_loses_an_answer_that_changes_hands() {
     for given in [false, true] {
-        let env = Env::new();
+        let env = Env::no_repo();
         let mut s = start(&env).await;
         let lead = s.puppets.wait("lead", 0).await;
         lead.ok("publish_document", asking(questions())).await;
@@ -294,7 +294,7 @@ async fn a_stop_never_loses_an_answer_that_changes_hands() {
 /// An answer goes to the question the human read, or nowhere.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answer_never_goes_to_a_question_that_changed() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", asking(questions())).await;
@@ -321,7 +321,7 @@ async fn an_answer_never_goes_to_a_question_that_changed() {
 /// Published while the answer arrives: what was accepted is there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answer_that_was_accepted_is_kept_whatever_is_published() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     for turn in 0..30 {
@@ -350,7 +350,7 @@ async fn an_answer_that_was_accepted_is_kept_whatever_is_published() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answer_nobody_can_take_waits_for_the_next_agent() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", asking(questions())).await;
@@ -378,7 +378,7 @@ async fn an_answer_nobody_can_take_waits_for_the_next_agent() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_in_the_conversation_ends_the_question_until_the_author_asks_again() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", asking(questions())).await;

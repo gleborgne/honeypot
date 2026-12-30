@@ -39,7 +39,7 @@ resumed:
 
 fn fixture(lead: &str, helper: &str) -> Fixture {
     let agents = [("dev", ""), ("helper", ""), ("busy", "")];
-    let f = Fixture::new(&agents, &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&agents, &[("solo", SOLO)], None);
     f.router.script("dev", lead);
     f.router.script("helper", helper);
     f

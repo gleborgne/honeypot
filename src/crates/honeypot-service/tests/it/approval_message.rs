@@ -25,7 +25,7 @@ fn messages(env: &Env, run: &str) -> Vec<(String, usize)> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_final_approval_is_a_single_message_even_after_a_retry_and_restart() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Approve and write to the agent").await;
     let run = service.run(&task).await;
@@ -54,7 +54,7 @@ async fn the_final_approval_is_a_single_message_even_after_a_retry_and_restart()
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_blank_comment_leaves_the_conversation_alone() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Plain approval").await;
     let run = service.run(&task).await;
@@ -73,7 +73,7 @@ async fn a_blank_comment_leaves_the_conversation_alone() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn approving_and_closing_reports_the_unsent_message_and_leaves_the_task_closed() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Approve and close").await;
     let run = service.run(&task).await;
@@ -122,7 +122,7 @@ async fn launch(env: &Env, name: &str, recipe: &str) -> (Running, String, String
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_intermediate_approval_passes_the_feedback_to_the_next_step() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (service, _, run, item) = launch(&env, "two-reviews", TWO_REVIEWS).await;
     let request = item["request"].as_str().unwrap();
     service
@@ -148,7 +148,7 @@ async fn an_intermediate_approval_passes_the_feedback_to_the_next_step() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn when_no_agent_can_receive_the_message_the_approval_holds() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let recipe = "name: review-only\nsteps:\n  - { id: last, type: human_gate, kind: review }\n";
     let (service, _, run, item) = launch(&env, "review-only", recipe).await;
     let request = item["request"].as_str().unwrap();

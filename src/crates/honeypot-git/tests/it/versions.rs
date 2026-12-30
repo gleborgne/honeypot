@@ -4,9 +4,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 use honeypot_git::{Keep, Merge, Repo, has_marks};
 use tempfile::TempDir;
+
+use crate::common::copy_dir;
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -30,26 +33,36 @@ fn commit(dir: &Path, files: &[(&str, Option<&str>)]) {
     git(dir, &["commit", "-q", "-m", "x"]);
 }
 
+fn versions_template() -> &'static Path {
+    static TEMPLATE: OnceLock<TempDir> = OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            let dir = tmp.path();
+            git(dir, &["init", "-q", "-b", "main"]);
+            let cfg = dir.join(".git/config");
+            let mut text = fs::read_to_string(&cfg).expect("read config");
+            text.push_str(
+                "\n[user]\n\tname = T\n\temail = t@example.com\n[commit]\n\tgpgsign = false\n[core]\n\tautocrlf = false\n",
+            );
+            fs::write(&cfg, text).expect("write config");
+            let first = [("a.txt", Some("1\n2\n3\n")), ("gone.txt", Some("x\n"))];
+            commit(dir, &first);
+            git(dir, &["checkout", "-q", "-b", "side"]);
+            commit(dir, &[("a.txt", Some("1\nside\n3\n")), ("gone.txt", None)]);
+            git(dir, &["checkout", "-q", "main"]);
+            let main = [("a.txt", Some("1\nmain\n3\n")), ("gone.txt", Some("y\n"))];
+            commit(dir, &main);
+            tmp
+        })
+        .path()
+}
+
 /// `main` and `side` both changed `a.txt`; `side` deleted `gone.txt`, which `main` changed.
 fn lab() -> (TempDir, PathBuf, Repo) {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().to_path_buf();
-    git(&dir, &["init", "-q", "-b", "main"]);
-    for (key, value) in [
-        ("user.name", "T"),
-        ("user.email", "t@example.com"),
-        ("commit.gpgsign", "false"),
-        ("core.autocrlf", "false"),
-    ] {
-        git(&dir, &["config", key, value]);
-    }
-    let first = [("a.txt", Some("1\n2\n3\n")), ("gone.txt", Some("x\n"))];
-    commit(&dir, &first);
-    git(&dir, &["checkout", "-q", "-b", "side"]);
-    commit(&dir, &[("a.txt", Some("1\nside\n3\n")), ("gone.txt", None)]);
-    git(&dir, &["checkout", "-q", "main"]);
-    let main = [("a.txt", Some("1\nmain\n3\n")), ("gone.txt", Some("y\n"))];
-    commit(&dir, &main);
+    copy_dir(versions_template(), &dir);
     let repo = Repo::open(&dir).expect("open");
     (tmp, dir, repo)
 }

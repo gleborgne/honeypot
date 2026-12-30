@@ -2,11 +2,14 @@
 
 use crate::core::{Core, Frame, lock};
 use honeypot_core::HarnessKind;
-use honeypot_core::concierge::{ConciergeEvent, ScheduleState, next_digest_at, wakeups_on_day};
+use honeypot_core::concierge::{
+    ConciergeEvent, ScheduleState, covers_since, next_digest_at, wakeups_on_day,
+};
 use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::automatic::worth_a_digest;
 use super::{AgentFile, Fingerprint, agent_file, enabled, resolved, usable};
 
 /// What `GET /concierge` shows of a digest.
@@ -58,7 +61,12 @@ fn status(core: &Core, file: &AgentFile) -> Status {
     let next = on
         .then(|| settings.digest_time())
         .flatten()
-        .map(|time| next_digest_at(now, &runtime.tz, time, ScheduleState::from_events(&events)));
+        .and_then(|time| {
+            let state = ScheduleState::from_events(&events);
+            let next = next_digest_at(now, &runtime.tz, time, state);
+            let since = covers_since(state.last_digest, now);
+            (!file.automatic || worth_a_digest(core, since, next)).then_some(next)
+        });
     let (status, reason) = if !on {
         ("disabled", None)
     } else if runtime.live().is_some() {
@@ -111,6 +119,7 @@ pub fn view(core: &Core, locale: &str) -> Value {
     json!({
         "enabled": enabled(core, &file),
         "agent_exists": file.exists,
+        "automatic": file.automatic,
         "agent_path": file.path,
         "agent": agent,
         "agent_error": agent_error,

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn several_items_are_updated_at_once_and_each_refusal_is_said() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", audit()).await;

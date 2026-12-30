@@ -106,6 +106,9 @@ The script writes the version, commits, tags `v0.2.0` and pushes. GitHub then bu
 publishes the release ([`release.yml`](../.github/workflows/release.yml)). To try the build without
 publishing, start the **Release** workflow by hand from the Actions tab.
 
+Write what is new in `docs/releases/<version>.md` first: the app shows the first four items of its list
+to who updates. Without this file, the release only has the notes that GitHub generates.
+
 `scripts\build-installer.ps1` builds the same installer on your machine, in `dist/`. Install Node 24 and
 [Inno Setup 6](https://jrsoftware.org/isinfo.php) with `winget install JRSoftware.InnoSetup`.
 On Linux, use `scripts/build-linux-package.sh` with the dependencies in

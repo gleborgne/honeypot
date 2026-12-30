@@ -5,10 +5,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use honeypot_git::{ActionError, Branch, LocalCopy, Online, Repo};
 use tempfile::TempDir;
+
+use crate::common::{copy_dir, relocate_file};
 
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -25,6 +28,32 @@ fn commit(dir: &Path, title: &str) -> String {
     git(dir, &["rev-parse", "HEAD"])
 }
 
+fn online_template() -> &'static Path {
+    static TEMPLATE: OnceLock<TempDir> = OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let root = dir.path();
+            git(root, &["init", "-q", "--bare", "-b", "main", "online"]);
+            let copy = |name: &str| {
+                git(root, &["clone", "-q", "online", name]);
+                let copy = root.join(name);
+                let cfg = copy.join(".git/config");
+                let mut text = fs::read_to_string(&cfg).expect("read config");
+                text.push_str("\n[user]\n\tname = Test\n\temail = test@example.com\n");
+                fs::write(&cfg, text).expect("write config");
+                copy
+            };
+            let here = copy("here");
+            git(&here, &["checkout", "-q", "-B", "main"]);
+            commit(&here, "one");
+            git(&here, &["push", "-q", "-u", "origin", "main"]);
+            let _there = copy("there");
+            dir
+        })
+        .path()
+}
+
 /// An online repository with one commit on `main`, and its copies `here` and `there`.
 struct Lab {
     dir: TempDir,
@@ -34,22 +63,13 @@ struct Lab {
 
 impl Lab {
     fn new() -> Self {
+        let tpl = online_template();
         let dir = tempfile::tempdir().expect("tempdir");
-        let root = dir.path();
-        git(root, &["init", "-q", "--bare", "-b", "main", "online"]);
-        let copy = |name: &str| {
-            git(root, &["clone", "-q", "online", name]);
-            let copy = root.join(name);
-            for (key, value) in [("user.name", "Test"), ("user.email", "test@example.com")] {
-                git(&copy, &["config", key, value]);
-            }
-            copy
-        };
-        let here = copy("here");
-        git(&here, &["checkout", "-q", "-B", "main"]);
-        commit(&here, "one");
-        git(&here, &["push", "-q", "-u", "origin", "main"]);
-        let there = copy("there");
+        copy_dir(tpl, dir.path());
+        let here = dir.path().join("here");
+        let there = dir.path().join("there");
+        relocate_file(&here.join(".git/config"), tpl, dir.path());
+        relocate_file(&there.join(".git/config"), tpl, dir.path());
         Self { dir, here, there }
     }
 }

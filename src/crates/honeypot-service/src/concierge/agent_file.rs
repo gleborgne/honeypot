@@ -1,5 +1,6 @@
 //! The agent file of the concierge, and the agent that runs it.
 
+use super::automatic;
 use crate::core::Core;
 use honeypot_config::model::AgentDef;
 use honeypot_config::resolve::ResolvedAgent;
@@ -17,6 +18,8 @@ pub struct AgentFile {
     pub def: Option<AgentDef>,
     /// Its validation errors.
     pub errors: Vec<honeypot_config::Diagnostic>,
+    /// There is no file: `def` is the one HoneyPot chose by itself, if any.
+    pub automatic: bool,
 }
 
 impl AgentFile {
@@ -26,7 +29,8 @@ impl AgentFile {
 }
 
 /// Where the concierge agent file is: the root-level agent named `concierge`, else
-/// `agents/concierge.yaml`.
+/// `agents/concierge.yaml`. Without a file, HoneyPot chooses the definition ([`automatic`]). A
+/// file with an error is not replaced: the human wrote it.
 pub fn agent_file(core: &Core) -> AgentFile {
     let catalog = core.catalog();
     let (path, def) = match catalog.agents.get(CONCIERGE_AGENT) {
@@ -45,11 +49,18 @@ pub fn agent_file(core: &Core) -> AgentFile {
         .filter(|d| d.severity == Severity::Error && d.path == path)
         .cloned()
         .collect();
+    let exists = path.is_file();
+    let automatic = def.is_none() && !exists && !path.with_extension("yml").is_file();
+    let def = match automatic {
+        true => automatic::definition(core, &catalog),
+        false => def,
+    };
     AgentFile {
-        exists: path.is_file(),
+        exists,
         path,
         def,
         errors,
+        automatic,
     }
 }
 
@@ -88,7 +99,7 @@ pub(super) fn resolved(catalog: &Catalog, def: &AgentDef) -> ResolvedAgent {
     concierge_agent(def, fallback)
 }
 
-/// Is the concierge on: a valid agent file and the settings allow it.
+/// Is the concierge on: a valid definition and the settings allow it.
 pub(super) fn enabled(core: &Core, file: &AgentFile) -> bool {
     file.valid() && core.concierge.settings().enabled
 }

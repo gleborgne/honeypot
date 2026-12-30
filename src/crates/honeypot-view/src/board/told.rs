@@ -77,7 +77,11 @@ pub fn told(asked: &Asked, scene: &Scene<'_>) -> Option<Told> {
             ..of(happened, *at)
         },
         Asked::Told(happened, at) => of(happened, *at),
-        Asked::Refused(ClientError::ConciergeUnavailable(why)) if why == "off" => return None,
+        Asked::Refused(ClientError::ConciergeUnavailable(why))
+            if ["off", "no_agent"].contains(&why.as_str()) =>
+        {
+            return None;
+        }
         Asked::Refused(error) => Told {
             again: again(),
             ..empty(

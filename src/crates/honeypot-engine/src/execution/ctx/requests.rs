@@ -15,6 +15,8 @@ use crate::slot::AgentSlot;
 use crate::sync::lock;
 use crate::tools::AgentId;
 
+use crate::execution::restart::Asked;
+
 use super::gates::GateHold;
 use super::{ExecutionCtx, Pending, PendingTx, ReviewWords};
 
@@ -111,10 +113,38 @@ impl ExecutionCtx {
             return Err(e);
         }
         let answer = match slot {
-            Some(slot) => slot.wait(WaitReason::Human, rx).await,
+            Some(slot) => slot.wait(WaitReason::Human, self.then_held(rx)).await,
             None => rx.await,
         };
         answer.map_err(|_| EngineError::Invalid(format!("request {request} was dropped")))
+    }
+
+    /// Waits again for the answer of a question the journal still has open, on behalf of
+    /// `agent`, whose process is gone.
+    pub fn reopen_question(&self, step: &StepId, agent: &AgentId, asked: Asked) -> ParkedRequest {
+        let (tx, answer) = oneshot::channel();
+        match asked.answer {
+            Some(known) => {
+                let _ = tx.send(known);
+            }
+            None => {
+                lock(&self.pending).insert(
+                    asked.request.clone(),
+                    Pending {
+                        tx: PendingTx::Human(tx),
+                        step: step.clone(),
+                        agent: Some(agent.clone()),
+                        prompt: asked.prompt.clone(),
+                        permission: None,
+                    },
+                );
+            }
+        }
+        ParkedRequest {
+            request: asked.request,
+            prompt: asked.prompt,
+            answer,
+        }
     }
 
     /// When `request` is that of a `human_gate`: what the answer needs to know about the code.

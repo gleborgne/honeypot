@@ -110,8 +110,8 @@ fn save_engine(
     save_agent(shell, patch, window, cx);
 }
 
-/// No agent file yet: explain, choose, create.
-pub(super) fn create_card(shell: &Shell, cx: &mut Context<Shell>) -> Div {
+/// No agent file: what HoneyPot chose by itself (`automatic`), and another choice to keep.
+pub(super) fn create_card(shell: &Shell, automatic: bool, cx: &mut Context<Shell>) -> Div {
     let st = &shell.concierge_page;
     let busy = st.creating;
     let engine = Engine {
@@ -136,7 +136,7 @@ pub(super) fn create_card(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         } else {
             "ui.concierge.settings.enable"
         }),
-        BtnKind::Primary,
+        BtnKind::Secondary,
     );
     enable = if ready {
         enable.on_click(cx.listener(|shell, _, window, cx| create_agent(shell, window, cx)))
@@ -145,6 +145,11 @@ pub(super) fn create_card(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     };
     page_card("ui.concierge.settings.agent")
         .child(muted(tr("ui.concierge.settings.intro")))
+        .child(muted(tr(if automatic {
+            "ui.concierge.settings.automatic"
+        } else {
+            "ui.concierge.settings.automatic_none"
+        })))
         .child(engine_field(
             shell,
             engine,

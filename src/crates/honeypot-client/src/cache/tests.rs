@@ -318,6 +318,7 @@ impl ConversationClient for MockDown {}
 impl SignInClient for MockDown {}
 impl crate::board::BoardClient for MockDown {}
 impl GroupsClient for MockDown {}
+impl crate::UpdateClient for MockDown {}
 impl VisitClient for MockDown {}
 impl ResultsClient for MockDown {}
 impl crate::PointsClient for MockDown {}

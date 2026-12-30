@@ -273,6 +273,7 @@ fn again(ctx: &ExecutionCtx, run: &mut AgentRun, reason: &str, facts: String) {
         heard: true,
         unanswered: None,
         messages: Vec::new(),
+        questions: Vec::new(),
         down: None,
         again: Some(asked_to_go_on(reason)),
     });

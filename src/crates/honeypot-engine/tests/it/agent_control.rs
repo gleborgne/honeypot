@@ -45,7 +45,7 @@ impl Run {
 
     fn of(agent: &str, script: &str) -> Self {
         let agents = [("dev", agent), ("spare", "harness: codex")];
-        let f = Fixture::new(&agents, &[("solo", SOLO)], None);
+        let f = Fixture::no_repos(&agents, &[("solo", SOLO)], None);
         f.router.script("dev", script);
         f.router.script(
             "spare",

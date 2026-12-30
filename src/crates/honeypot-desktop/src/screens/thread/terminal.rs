@@ -44,6 +44,8 @@ pub(super) fn is_demo() -> bool {
 pub enum Leave {
     Window,
     App,
+    /// HoneyPot closes for its update.
+    Update,
 }
 
 fn place_of<'a>(shell: &'a Shell, id: &str) -> Option<&'a TaskPlace> {
@@ -506,6 +508,7 @@ pub fn quit_dialog(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement>
     let (body, go) = match leave {
         Leave::Window => ("ui.terminal.quit.window", "ui.terminal.quit.stop"),
         Leave::App => ("ui.terminal.quit.app", "ui.terminal.quit.stop_app"),
+        Leave::Update => ("ui.terminal.quit.update", "ui.terminal.quit.go_on"),
     };
     let panel = modal_panel(520.)
         .child(dialog_title(
@@ -529,6 +532,7 @@ pub fn quit_dialog(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement>
                                     this.service.shutdown_managed();
                                     cx.quit();
                                 }
+                                Leave::Update => crate::screens::app_update::go(this, cx),
                             }
                         },
                     )),

@@ -11,7 +11,7 @@ use honeypot_harness::{
 use serde_json::{Value, json};
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake_claude");
-const SIMPLE_TURN: &str = include_str!("fixtures/claude_simple_turn.jsonl");
+const SIMPLE_TURN: &str = include_str!("../fixtures/claude_simple_turn.jsonl");
 
 struct Env {
     dir: tempfile::TempDir,

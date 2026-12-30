@@ -60,7 +60,7 @@ async fn tasks(service: &Running) -> usize {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_task_comes_back_once_the_one_before_is_over() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let mut config = env.config();
     let clock = ahead(&mut config);
     let service = started(config).await;
@@ -128,7 +128,7 @@ async fn a_task_comes_back_once_the_one_before_is_over() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_can_never_start_is_refused_then_paused() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let mut config = env.config();
     let clock = ahead(&mut config);
     let service = started(config).await;
@@ -192,7 +192,7 @@ async fn sessions(service: &Running, execution: &str) -> usize {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_work_goes_on_by_itself_when_the_quota_is_back() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let mut config = env.config_with_script(&empty_script());
     let clock = ahead(&mut config);
     let service = Running::start(config);

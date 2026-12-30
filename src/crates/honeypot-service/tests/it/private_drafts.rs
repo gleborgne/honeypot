@@ -20,7 +20,7 @@ fn review(revision: u64, message: &str) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_private_point_has_no_number_until_it_is_shared() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Points").await;
     let path = format!("/tasks/{task}/private-points");
@@ -82,7 +82,7 @@ async fn a_private_point_has_no_number_until_it_is_shared() {
 /// Changed on one device while another one shares it: the change is shared, or refused.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_change_is_never_lost_in_a_share() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Points").await;
     let path = format!("/tasks/{task}/private-points");
@@ -107,7 +107,7 @@ async fn a_change_is_never_lost_in_a_share() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_review_draft_is_not_written_over_by_another_device() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Points").await;
     let path = format!("/tasks/{task}/review-draft");
@@ -155,7 +155,7 @@ async fn a_review_draft_is_not_written_over_by_another_device() {
 /// Neither an agent, whatever it asks, nor the concierge, nor a prompt.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_private_draft_never_reaches_an_agent() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let concierge =
         "name: concierge\nharness: fake\ntools:\n  allow: []\ninstructions: Write the digest.\n";
     std::fs::write(env.root.join("agents/concierge.yaml"), concierge).unwrap();

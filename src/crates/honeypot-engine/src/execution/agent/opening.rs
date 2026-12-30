@@ -6,7 +6,7 @@ use crate::mailbox::Mailbox;
 use crate::mcp::answer_text;
 use crate::turns::Outgoing;
 
-use crate::execution::restart::Restart;
+use crate::execution::restart::{Asked, Restart};
 
 use super::AgentRun;
 
@@ -29,6 +29,13 @@ pub(super) enum Next {
         /// To tell it when it wakes up.
         note: Option<String>,
         last_message: Option<String>,
+    },
+    /// It asked the human something before the service stopped: it waits without a process for
+    /// the answers.
+    Asked {
+        session: String,
+        note: String,
+        questions: Vec<Asked>,
     },
     /// The human stopped it: it waits without a process for their next message.
     Wait {
@@ -102,6 +109,17 @@ pub(super) fn after_restart(run: &AgentRun, restart: Restart, inbox: &Mailbox) -
             outgoing: Outgoing::text(note.trim_end()).with(inbox.take_call()),
             last_message: None,
         });
+    }
+    if !restart.questions.is_empty() {
+        return Next::Asked {
+            session,
+            note: format!(
+                "{RESTARTED} Your conversation goes on where it stopped, and the files are as \
+                 they were. Claim again the files you were working on, if any.\n{}",
+                restart.facts
+            ),
+            questions: restart.questions,
+        };
     }
     let note = format!(
         "{RESTARTED} Your conversation goes on where \

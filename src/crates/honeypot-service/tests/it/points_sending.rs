@@ -55,7 +55,7 @@ async fn finish(s: &Setup, lead: &Puppet) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_point_sent_is_received_once_in_its_last_words() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, lead, first, second) = queued(&env).await;
     let (_, route) = at(&s, Method::GET, "/route", None).await;
     assert_eq!(route["when"], "end_of_turn", "{route}");
@@ -119,7 +119,7 @@ async fn a_point_sent_is_received_once_in_its_last_words() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_that_carries_points_follows_them() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, lead, first, second) = queued(&env).await;
     send(&s, &[first, second]).await;
     let (status, error) = at(&s, Method::POST, &format!("/{first}/take-back"), None).await;
@@ -151,7 +151,7 @@ async fn a_message_that_carries_points_follows_them() {
 /// message, so the point is not given back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_journal_that_cannot_be_read_never_frees_a_point() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, lead, first, second) = queued(&env).await;
     send(&s, &[first]).await;
     let journal = env.folder_of(&s.run).run_events(&s.run.as_str().into());
@@ -178,7 +178,7 @@ async fn a_journal_that_cannot_be_read_never_frees_a_point() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_sendings_at_once_give_the_point_once() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, lead, first, second) = queued(&env).await;
     let (one, two, turned) = ([first], [first, second], [second, first]);
     let answers = tokio::join!(
@@ -204,7 +204,7 @@ async fn two_sendings_at_once_give_the_point_once() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_that_ends_at_the_same_moment_loses_no_point() {
     for wait in [0, 2, 10, 40] {
-        let env = Env::new();
+        let env = Env::no_repo();
         let (s, lead, first, _) = queued(&env).await;
         lead.ok("complete_step", json!({ "summary": "All good." }))
             .await;
@@ -239,7 +239,7 @@ async fn an_agent_that_ends_at_the_same_moment_loses_no_point() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_an_agent_never_read_leaves_with_the_next_launch() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, lead, first, second) = queued(&env).await;
     send(&s, &[first]).await;
     let path = format!("/executions/{}/cancel", s.run);
@@ -272,7 +272,7 @@ async fn what_an_agent_never_read_leaves_with_the_next_launch() {
 /// The service dies after the message was left and before the task knows it: the run says so.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_during_the_sending_never_sends_twice() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (mut s, _, first, _) = queued(&env).await;
     send(&s, &[first]).await;
     s.service.crash();
@@ -312,7 +312,7 @@ async fn a_stop_during_the_sending_never_sends_twice() {
 /// Nothing changed in between: the agent that comes back finds its message.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_that_comes_back_reads_the_point_that_waited() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (mut s, _, first, _) = queued(&env).await;
     send(&s, &[first]).await;
     s.service.crash();
@@ -332,7 +332,7 @@ async fn an_agent_that_comes_back_reads_the_point_that_waited() {
 /// The service dies between its intention and the message.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_before_the_message_gives_the_point_back() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (mut s, _, first, _) = queued(&env).await;
     send(&s, &[first]).await;
     s.service.crash();
@@ -358,7 +358,7 @@ async fn a_stop_before_the_message_gives_the_point_back() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_promised_point_leaves_with_the_next_message() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, lead, first, second) = queued(&env).await;
     let promise = |ids: Vec<u64>, to: Value| json!({ "ids": ids, "to": to });
     let body = promise(vec![first, second], json!("next_batch"));
@@ -398,7 +398,7 @@ async fn a_promised_point_leaves_with_the_next_message() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_can_take_an_unsent_point_at_the_users_request() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     let path = format!("/tasks/{}/points", s.task);

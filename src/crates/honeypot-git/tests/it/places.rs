@@ -3,9 +3,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 use honeypot_git::{ActionError, Change, Merge, Repo};
 use tempfile::TempDir;
+
+use crate::common::{copy_dir, relocate_file};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -34,6 +37,52 @@ fn commit(dir: &Path, rel: &str, content: &str, title: &str) {
     git(dir, &["commit", "-q", "-m", title]);
 }
 
+fn without_remote_template() -> &'static Path {
+    static TEMPLATE: OnceLock<TempDir> = OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let main = dir.path().join("main");
+            let topic = dir.path().join("topic");
+            fs::create_dir_all(&main).expect("mkdir");
+            git(&main, &["init", "-q", "-b", "main"]);
+            let cfg = main.join(".git/config");
+            let mut text = fs::read_to_string(&cfg).expect("read config");
+            text.push_str(
+                "\n[user]\n\tname = Test\n\temail = test@example.com\n[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n",
+            );
+            fs::write(&cfg, text).expect("write config");
+            write(&main, ".gitignore", "*.log\ntarget/\n");
+            write(&main, "src/old.txt", "a\nb\nc\nd\ne\nf\n");
+            commit(&main, "a.txt", "one\ntwo\n", "initial");
+            let path = topic.to_string_lossy().into_owned();
+            git(&main, &["worktree", "add", "-q", "-b", "hp/topic", &path]);
+            dir
+        })
+        .path()
+}
+
+fn with_remote_template() -> &'static Path {
+    static TEMPLATE: OnceLock<TempDir> = OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| {
+            let base = without_remote_template();
+            let dir = tempfile::tempdir().expect("tempdir");
+            copy_dir(base, dir.path());
+            let main = dir.path().join("main");
+            let topic = dir.path().join("topic");
+            relocate_file(&topic.join(".git"), base, dir.path());
+            relocate_file(&main.join(".git/worktrees/topic/gitdir"), base, dir.path());
+            let bare = dir.path().join("remote");
+            git(dir.path(), &["init", "-q", "--bare", "remote"]);
+            let url = bare.to_string_lossy().into_owned();
+            git(&main, &["remote", "add", "origin", &url]);
+            git(&main, &["push", "-q", "origin", "main"]);
+            dir
+        })
+        .path()
+}
+
 /// A bare remote, its clone on `main` with one pushed commit, and a worktree on `topic`.
 struct Lab {
     dir: TempDir,
@@ -43,34 +92,25 @@ struct Lab {
 
 impl Lab {
     fn new() -> Self {
-        let lab = Self::without_remote();
-        let bare = lab.dir.path().join("remote");
-        git(lab.dir.path(), &["init", "-q", "--bare", "remote"]);
-        let url = bare.to_string_lossy().into_owned();
-        git(&lab.main, &["remote", "add", "origin", &url]);
-        git(&lab.main, &["push", "-q", "origin", "main"]);
-        lab
+        let tpl = with_remote_template();
+        let dir = tempfile::tempdir().expect("tempdir");
+        copy_dir(tpl, dir.path());
+        let main = dir.path().join("main");
+        let topic = dir.path().join("topic");
+        relocate_file(&topic.join(".git"), tpl, dir.path());
+        relocate_file(&main.join(".git/worktrees/topic/gitdir"), tpl, dir.path());
+        relocate_file(&main.join(".git/config"), tpl, dir.path());
+        Self { dir, main, topic }
     }
 
     fn without_remote() -> Self {
+        let tpl = without_remote_template();
         let dir = tempfile::tempdir().expect("tempdir");
+        copy_dir(tpl, dir.path());
         let main = dir.path().join("main");
         let topic = dir.path().join("topic");
-        fs::create_dir_all(&main).expect("mkdir");
-        git(&main, &["init", "-q", "-b", "main"]);
-        for (key, value) in [
-            ("user.name", "Test"),
-            ("user.email", "test@example.com"),
-            ("core.autocrlf", "false"),
-            ("commit.gpgsign", "false"),
-        ] {
-            git(&main, &["config", key, value]);
-        }
-        write(&main, ".gitignore", "*.log\ntarget/\n");
-        write(&main, "src/old.txt", "a\nb\nc\nd\ne\nf\n");
-        commit(&main, "a.txt", "one\ntwo\n", "initial");
-        let path = topic.to_string_lossy().into_owned();
-        git(&main, &["worktree", "add", "-q", "-b", "hp/topic", &path]);
+        relocate_file(&topic.join(".git"), tpl, dir.path());
+        relocate_file(&main.join(".git/worktrees/topic/gitdir"), tpl, dir.path());
         Self { dir, main, topic }
     }
 

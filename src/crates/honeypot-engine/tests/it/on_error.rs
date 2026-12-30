@@ -19,7 +19,7 @@ steps:
     type: action
     action: notify
 "#;
-    let f = Fixture::new(&[("dev", "")], &[("flaky", orchestration)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("flaky", orchestration)], None);
     f.router.script(
         "dev",
         r#"
@@ -65,7 +65,7 @@ steps:
     type: agent
     agent: dev
 "#;
-    let f = Fixture::new(&[("dev", "")], &[("fixable", orchestration)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("fixable", orchestration)], None);
     f.router
         .script(
             "dev",
@@ -120,7 +120,7 @@ steps:
     action: run_command
     command: exit 3
 "#;
-    let f = Fixture::new(&[("dev", "")], &[("checked", orchestration)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("checked", orchestration)], None);
     f.router.script("dev", DEV_OK);
     let mut rx = f.engine.subscribe();
     let handle = f.start("checked", WorkspaceMode::CurrentBranch);
@@ -178,7 +178,7 @@ steps:
     type: action
     action: notify
 "#;
-    let f = Fixture::new(&[], &[("jump", orchestration)], None);
+    let f = Fixture::no_repos(&[], &[("jump", orchestration)], None);
     let handle = f.start("jump", WorkspaceMode::CurrentBranch);
     let state = finish(handle).await;
     assert_finished(&state, ExecutionStatus::Succeeded);

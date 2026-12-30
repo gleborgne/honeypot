@@ -32,19 +32,8 @@ path = "src/bin/fake_pi.rs"
 required-features = ["test-support"]
 
 [[test]]
-name = "claude_process"
-required-features = ["test-support"]
-
-[[test]]
-name = "antigravity_process"
-required-features = ["test-support"]
-
-[[test]]
-name = "codex_process"
-required-features = ["test-support"]
-
-[[test]]
-name = "pi_process"
+name = "it"
+path = "tests/it/main.rs"
 required-features = ["test-support"]
 
 [dependencies]

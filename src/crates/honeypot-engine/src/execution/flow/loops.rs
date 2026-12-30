@@ -24,6 +24,7 @@ pub(super) async fn loop_step(
     step: &ResolvedLoopStep,
     id: &StepId,
 ) -> StepResult {
+    let _nested = ctx.control.nested();
     let exit = LoopExit {
         step: id.clone(),
         mark: ctx.verdict_mark(),

@@ -8,7 +8,7 @@ use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn settings_round_trip_and_apply_limits() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
 
     let view = service.get("/settings").await;
@@ -44,7 +44,7 @@ async fn settings_round_trip_and_apply_limits() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn invalid_settings_are_rejected_with_a_code() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let base = service.get("/settings").await["settings"].clone();
 
@@ -76,7 +76,7 @@ async fn invalid_settings_are_rejected_with_a_code() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_new_root_asks_for_a_restart_and_limits_load_at_startup() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let saved = MachineSettings {
         root: Some(env.root.clone()),
         harness_limits: honeypot_store::HarnessLimits {
@@ -107,7 +107,7 @@ async fn a_new_root_asks_for_a_restart_and_limits_load_at_startup() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn shutdown_stops_the_api() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let (status, _) = service
         .call(Method::POST, "/shutdown", Some(json!({})))
@@ -128,7 +128,7 @@ async fn shutdown_stops_the_api() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_file_that_cannot_be_read_is_not_replaced() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let settings = service.get("/settings").await["settings"].clone();
     // A comma too many: the doors of the phones are still in there.
@@ -143,7 +143,7 @@ async fn a_file_that_cannot_be_read_is_not_replaced() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn harness_health_on_demand() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let harnesses = service.get("/harnesses?check=true").await;
     let health = harnesses["health"].as_array().unwrap();

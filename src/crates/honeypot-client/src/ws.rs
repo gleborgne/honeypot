@@ -312,20 +312,21 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_silent_connection_is_given_up_and_a_quiet_one_is_kept() {
         let heartbeat = Heartbeat {
-            every: Duration::from_millis(100),
-            silence: Duration::from_millis(1500),
+            every: Duration::from_millis(30),
+            silence: Duration::from_millis(180),
         };
-        for answers in [false, true] {
+        let check = |answers: bool| async move {
             let (tx, rx) = std::sync::mpsc::channel();
             let url = quiet_server(answers).await;
             let following =
                 tokio::spawn(follow(url, String::new, tx, Backoff::default(), heartbeat));
-            tokio::time::sleep(Duration::from_millis(3000)).await;
+            tokio::time::sleep(Duration::from_millis(450)).await;
             let lost = rx
                 .try_iter()
                 .any(|e| matches!(e, ServiceEvent::Disconnected(_)));
             assert_eq!(lost, !answers, "answers to pings: {answers}");
             following.abort();
-        }
+        };
+        tokio::join!(check(false), check(true));
     }
 }

@@ -210,7 +210,7 @@ fn closed(env: &Env, task: &str) -> usize {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_agent_that_changed_a_file_makes_an_entry() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, false).await;
     s.lead.writes("src/cache.rs");
     s.still(0).await;
@@ -225,7 +225,7 @@ async fn one_agent_that_changed_a_file_makes_an_entry() {
     assert!(entry["facts"]["files"]["count"].is_number(), "{entry}");
     // Without the concierge: the facts and the last words, and why there is no note.
     let logbook = s.logbook().await;
-    assert_eq!(logbook["note_unavailable"], "off", "{logbook}");
+    assert_eq!(logbook["note_unavailable"], "no_agent", "{logbook}");
     assert_eq!(logbook["entries"][0]["note"], Value::Null);
     assert_eq!(logbook["writing"], json!([]));
     assert_eq!(s.puppets.count(JOB), 0);
@@ -234,7 +234,7 @@ async fn one_agent_that_changed_a_file_makes_an_entry() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn three_agents_make_one_entry_when_the_last_one_ends() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, false).await;
     let first = s.analyst(0).await;
     let second = s.analyst(1).await;
@@ -260,7 +260,7 @@ async fn three_agents_make_one_entry_when_the_last_one_ends() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_during_the_work_stays_in_the_batch_and_the_next_one_opens_another() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, false).await;
     s.lead.writes("src/cache.rs");
     s.write("And the images.").await;
@@ -304,7 +304,7 @@ async fn answering(s: &Setup, text: &str) -> Puppet {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_answer_to_a_question_goes_on_with_the_same_batch() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, false).await;
     s.lead.writes("src/cache.rs");
     let lead = s.lead.clone();
@@ -328,7 +328,7 @@ async fn the_answer_to_a_question_goes_on_with_the_same_batch() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_run_stopped_by_hand_is_interrupted() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, false).await;
     s.lead.writes("src/cache.rs");
     s.still(0).await;
@@ -341,7 +341,7 @@ async fn a_run_stopped_by_hand_is_interrupted() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_variants_have_their_own_batches() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, false).await;
     let other = launch(&s.service, &s.task).await;
     let second = s.puppets.wait("lead", 1).await;
@@ -367,7 +367,7 @@ async fn two_variants_have_their_own_batches() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_batch_cut_by_a_crash_is_closed_once_at_the_next_start() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let mut s = start(&env, false).await;
     s.lead.writes("src/cache.rs");
     s.still(0).await;
@@ -400,7 +400,7 @@ async fn a_batch_cut_by_a_crash_is_closed_once_at_the_next_start() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_batch_that_ended_just_before_a_crash_is_found_again() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let slow = |config: &mut ServiceConfig| {
         config.concierge_timings.group = Duration::from_secs(600);
     };
@@ -425,7 +425,7 @@ async fn a_batch_that_ended_just_before_a_crash_is_found_again() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_note_of_a_lone_agent_keeps_only_what_the_agent_said() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, true).await;
     s.lead.writes("src/cache.rs");
     ends(&s.lead, "I changed 14 pages. The images are left.").await;
@@ -461,7 +461,7 @@ async fn the_note_of_a_lone_agent_keeps_only_what_the_agent_said() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answer_that_is_not_the_json_makes_no_note() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, true).await;
     let batch = s.first_batch().await;
     s.puppets.wait(JOB, 0).await.answers("All is well!");
@@ -490,7 +490,7 @@ async fn an_answer_that_is_not_the_json_makes_no_note() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_human_corrects_a_note_and_nothing_writes_over_it() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, true).await;
     let batch = s.first_batch().await;
     let job = s.puppets.wait(JOB, 0).await;
@@ -534,7 +534,7 @@ async fn the_human_corrects_a_note_and_nothing_writes_over_it() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_spent_budget_is_said_and_the_entry_is_there() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, true).await;
     s.no_budget().await;
     let batch = s.first_batch().await;
@@ -572,7 +572,7 @@ fn make_external(folder: &std::path::Path) -> usize {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_text_from_outside_never_goes_to_a_small_job() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let mut s = start(&env, true).await;
     s.lead.writes("src/cache.rs");
     s.still(0).await;
@@ -604,7 +604,7 @@ async fn a_text_from_outside_never_goes_to_a_small_job() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_happened_is_told_once_for_the_same_facts() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, true).await;
     s.first_batch().await;
     let job = s.puppets.wait(JOB, 0).await;
@@ -629,7 +629,7 @@ async fn what_happened_is_told_once_for_the_same_facts() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_versions_are_explained_and_kept() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, true).await;
     let publish = |content: &str, based_on: u32| {
         json!({
@@ -668,7 +668,7 @@ async fn two_versions_are_explained_and_kept() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_text_is_cut_into_points_without_creating_them() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, true).await;
     let path = s.path("points/split");
     let answer = json!({ "points": ["Fix the logo", "Slow search"] }).to_string();
@@ -688,7 +688,7 @@ async fn a_text_is_cut_into_points_without_creating_them() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_pull_request_is_written_from_the_logbook() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, true).await;
     let path = s.path("pull-request-text");
     let (status, error) = s.service.call(Method::POST, &path, Some(json!({}))).await;
@@ -711,7 +711,7 @@ async fn a_pull_request_is_written_from_the_logbook() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_pull_request_is_kept_by_language_and_written_again_when_asked() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env, true).await;
     let path = s.path("pull-request-text");
     s.first_batch().await;

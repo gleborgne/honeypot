@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn points_leave_for_a_new_task_that_says_where_they_come_from() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let mut s = start(&env).await;
     s.puppets.queue_messages();
     let lead = s.puppets.wait("lead", 0).await;
@@ -87,7 +87,7 @@ async fn points_leave_for_a_new_task_that_says_where_they_come_from() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_move_cut_by_a_stop_loses_no_point() {
     for promised in [false, true] {
-        let env = Env::new();
+        let env = Env::no_repo();
         let mut s = start(&env).await;
         s.puppets.wait("lead", 0).await;
         for text in ["Blue button", "Bigger logo"] {
@@ -138,7 +138,7 @@ async fn a_move_cut_by_a_stop_loses_no_point() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answered_point_ends_its_move_after_a_stop() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let mut s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     add(&s.service, &s.task, "Blue button", None).await;
@@ -170,7 +170,7 @@ async fn an_answered_point_ends_its_move_after_a_stop() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_pictures_of_a_note_go_with_its_point() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     add(&s.service, &s.task, "Blue button", None).await;
@@ -201,7 +201,7 @@ async fn the_pictures_of_a_note_go_with_its_point() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_point_at_work_leaves_its_agent() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     add(

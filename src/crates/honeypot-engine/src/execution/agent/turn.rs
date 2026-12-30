@@ -748,7 +748,15 @@ impl Player<'_> {
             }
         };
         match next_turn(ctx, run, &self.inbox, news, &mut self.last_message).await {
-            Some(next) => self.next(next).await,
+            Some(next) => {
+                if ctx.is_held() {
+                    // Told again after a restart: the journal has it, or says where it stands.
+                    run.slot
+                        .wait(WaitReason::SubAgents, ctx.wait_resumed())
+                        .await;
+                }
+                self.next(next).await
+            }
             None => Ok(Some(Turn::End(Attempt::Completed(
                 self.last_message.take(),
             )))),

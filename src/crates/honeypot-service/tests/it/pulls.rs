@@ -53,7 +53,7 @@ async fn setup(env: &Env) -> Setup {
     config.harnesses = HarnessSetup::Custom(registry);
     config.git_host = site.clone();
     // The test reads the site itself; the repairs are looked at every second.
-    config.pulls_every = Duration::from_secs(1);
+    config.pulls_every = Duration::from_millis(150);
     let service = Running::start(config);
     let task = service.new_task("Shortcuts").await;
     let runs = format!("/projects/{PROJECT}/tasks/{task}/executions");
@@ -152,7 +152,7 @@ async fn a_failing_test_goes_to_the_agent_and_its_repair_is_sent() {
         Value::Null,
         "nothing without the user"
     );
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    tokio::time::sleep(Duration::from_millis(350)).await;
     assert_eq!(s.puppets.count("lead"), 1);
 
     let rules = json!({ "fix_tests": true, "fix_remarks": false });
@@ -175,7 +175,7 @@ async fn a_failing_test_goes_to_the_agent_and_its_repair_is_sent() {
         (status, &error["error"]["code"]),
         (StatusCode::CONFLICT, &json!("already_repairing"))
     );
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    tokio::time::sleep(Duration::from_millis(350)).await;
     assert_eq!(s.pushes(), 0, "the agent is still at work");
 
     commit(&s.worktree, "repair.txt");
@@ -207,7 +207,7 @@ async fn a_click_gives_the_remarks_and_an_agent_that_does_nothing_is_said() {
         .call(Method::PUT, &format!("{PULLS}/rules"), Some(rules))
         .await;
     s.service.post(&format!("{PULLS}/refresh"), json!({})).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    tokio::time::sleep(Duration::from_millis(350)).await;
     assert_eq!(s.puppets.count("lead"), 1, "a stranger wrote it");
 
     let ask = Some(json!({ "url": URL }));
@@ -239,7 +239,7 @@ async fn the_pull_request_of_a_closed_task_is_repaired_and_reopens_it() {
         s.pull(failing(), vec![]);
         s.service.post(&format!("{PULLS}/refresh"), json!({})).await;
         s.close().await;
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        tokio::time::sleep(Duration::from_millis(350)).await;
         assert!(s.is_closed().await, "nothing without the user");
 
         let (method, path, body) = if by_itself {

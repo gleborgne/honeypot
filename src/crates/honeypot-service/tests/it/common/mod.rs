@@ -99,28 +99,61 @@ pub struct Env {
     pub layout: DataLayout,
 }
 
+pub fn copy_template_repo(repo: &Path) {
+    static TEMPLATE: std::sync::OnceLock<TempDir> = std::sync::OnceLock::new();
+    let tpl = TEMPLATE
+        .get_or_init(|| {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join("repo");
+            std::fs::create_dir_all(&dir).unwrap();
+            git(&dir, &["init", "-q", "-b", "main"]);
+            // The agents and the service commit there as the human: a new machine has no identity.
+            let cfg = dir.join(".git/config");
+            let mut text = std::fs::read_to_string(&cfg).unwrap();
+            text.push_str("\n[user]\n\tname = HoneyPot Test\n\temail = test@example.com\n");
+            std::fs::write(&cfg, text).unwrap();
+            std::fs::write(dir.join("README.md"), "demo\n").unwrap();
+            git(&dir, &["add", "-A"]);
+            git(&dir, &["commit", "-q", "-m", "initial"]);
+            tmp
+        })
+        .path()
+        .join("repo");
+    copy_dir(&tpl, repo);
+}
+
 impl Env {
     pub fn new() -> Self {
+        Self::build(true)
+    }
+
+    /// Like [`Env::new`], with no repository declared on the demo project: runs skip
+    /// git worktrees and checkpoints (for tests that do not exercise git).
+    pub fn no_repo() -> Self {
+        Self::build(false)
+    }
+
+    fn build(with_repo: bool) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().join("repo");
-        std::fs::create_dir_all(&repo).unwrap();
-        git(&repo, &["init", "-q", "-b", "main"]);
-        // The agents and the service commit there as the human: a new machine has no identity.
-        git(&repo, &["config", "user.name", "HoneyPot Test"]);
-        git(&repo, &["config", "user.email", "test@example.com"]);
-        std::fs::write(repo.join("README.md"), "demo\n").unwrap();
-        git(&repo, &["add", "-A"]);
-        git(&repo, &["commit", "-q", "-m", "initial"]);
+        if with_repo {
+            copy_template_repo(&repo);
+        }
 
         let root = tmp.path().join("root");
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/root");
         copy_dir(&example, &root);
         std::fs::write(root.join("agents/fake-analyst.yaml"), FAKE_AGENT).unwrap();
         std::fs::write(root.join("orchestrations/fake-flow.yaml"), FAKE_FLOW).unwrap();
-        let repo_path = repo.display().to_string().replace('\\', "/");
+        let project_yaml = if with_repo {
+            let repo_path = repo.display().to_string().replace('\\', "/");
+            format!("name: Demo\nrepos:\n  - name: app\n    path: '{repo_path}'\n")
+        } else {
+            "name: Demo\nrepos: []\n".to_owned()
+        };
         std::fs::write(
             root.join("projects").join(PROJECT).join("project.yaml"),
-            format!("name: Demo\nrepos:\n  - name: app\n    path: '{repo_path}'\n"),
+            project_yaml,
         )
         .unwrap();
 
@@ -206,7 +239,11 @@ impl Running {
         let (ready_tx, ready_rx) = mpsc::channel();
         let (stop_tx, mut stop_rx) = unbounded_channel();
         let thread = std::thread::spawn(move || {
-            let rt = tokio::runtime::Runtime::new().unwrap();
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(4)
+                .enable_all()
+                .build()
+                .unwrap();
             let service = rt.block_on(Service::start(config)).unwrap();
             ready_tx
                 .send((service.addr, service.token.clone()))
@@ -346,7 +383,7 @@ impl Running {
                 let events = self.get(&format!("/executions/{execution}/events")).await;
                 panic!("timed out waiting for {status}: {view:#}\n{events:#}");
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
 }
@@ -376,6 +413,6 @@ where
             tokio::time::Instant::now() < deadline,
             "timed out waiting for {what}"
         );
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }

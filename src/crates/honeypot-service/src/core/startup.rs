@@ -131,6 +131,7 @@ impl Core {
             kept: Default::default(),
             online: Default::default(),
             issued: Default::default(),
+            update: Default::default(),
         };
 
         let added: Vec<ProjectId> = lock(&core.global)

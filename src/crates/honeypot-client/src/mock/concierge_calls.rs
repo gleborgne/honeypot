@@ -3,6 +3,7 @@
 use super::*;
 use jiff::Timestamp;
 use std::sync::Arc;
+#[cfg(not(test))]
 use std::time::Duration;
 
 impl MockClient {
@@ -29,6 +30,7 @@ impl MockClient {
         // The "model" answers a few seconds later.
         let state = Arc::clone(&self.state);
         std::thread::spawn(move || {
+            #[cfg(not(test))]
             std::thread::sleep(Duration::from_secs(4));
             let mut s = state.lock().expect("mock state");
             let view = &mut s.concierge.view;
@@ -58,6 +60,7 @@ impl MockClient {
                 message: "exists".into(),
             });
         }
+        view.enabled = true;
         view.agent_exists = true;
         view.agent_path = Some(MOCK_AGENT_PATH.into());
         view.agent = Some(ConciergeAgent {

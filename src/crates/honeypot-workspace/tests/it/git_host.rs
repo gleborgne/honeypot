@@ -1,13 +1,14 @@
 //! Push and pull request, against a bare repository and stand-ins for `gh` and `az`.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use honeypot_core::ExecutionId;
 use honeypot_workspace::actions::{GitHost, Lack, PrRequest, PushRequest, RemoteAction};
 use honeypot_workspace::git_host::CliGitHost;
 use tempfile::TempDir;
 
-use crate::fake_site::{Tool, git, publish_to};
+use crate::fake_site::{Tool, git};
 
 const GITHUB: &str = "https://github.com/acme/shop.git";
 const AZURE: &str = "https://acme@dev.azure.com/acme/Big%20Shop/_git/web";
@@ -21,22 +22,82 @@ struct Place {
     repo: PathBuf,
 }
 
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+fn main_template() -> PathBuf {
+    static TPL: OnceLock<TempDir> = OnceLock::new();
+    TPL.get_or_init(|| {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        commit(&repo, "README.md");
+        tmp
+    })
+    .path()
+    .join("repo")
+}
+
+fn branch_template() -> PathBuf {
+    static TPL: OnceLock<TempDir> = OnceLock::new();
+    TPL.get_or_init(|| {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        copy_dir(&main_template(), &repo);
+        git(&repo, &["switch", "-q", "-c", BRANCH]);
+        commit(&repo, "feature.txt");
+        tmp
+    })
+    .path()
+    .join("repo")
+}
+
+fn bare_template() -> PathBuf {
+    static TPL: OnceLock<TempDir> = OnceLock::new();
+    TPL.get_or_init(|| {
+        let tmp = tempfile::tempdir().unwrap();
+        let bare = tmp.path().join("remote.git");
+        std::fs::create_dir_all(&bare).unwrap();
+        git(&bare, &["init", "-q", "--bare", "-b", "main"]);
+        tmp
+    })
+    .path()
+    .join("remote.git")
+}
+
 /// A repository on the branch of a run, with one commit to publish.
 fn place(url: &str) -> Place {
-    let place = bare_place();
-    publish_to(&place.repo, url, &place.tmp.path().join("remote.git"));
-    git(&place.repo, &["switch", "-q", "-c", BRANCH]);
-    commit(&place.repo, "feature.txt");
-    place
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    let bare = tmp.path().join("remote.git");
+    copy_dir(&branch_template(), &repo);
+    copy_dir(&bare_template(), &bare);
+    let cfg = repo.join(".git/config");
+    let mut text = std::fs::read_to_string(&cfg).unwrap();
+    let bare_url = bare.display().to_string().replace('\\', "/");
+    text.push_str(&format!(
+        "\n[remote \"origin\"]\n\turl = {url}\n\tpushurl = {bare_url}\n"
+    ));
+    std::fs::write(&cfg, text).unwrap();
+    Place { tmp, repo }
 }
 
 /// A repository with its first commit, without a remote.
 fn bare_place() -> Place {
     let tmp = tempfile::tempdir().unwrap();
     let repo = tmp.path().join("repo");
-    std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q", "-b", "main"]);
-    commit(&repo, "README.md");
+    copy_dir(&main_template(), &repo);
     Place { tmp, repo }
 }
 

@@ -52,7 +52,7 @@ resumed:
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_settings_of_a_finished_agent_are_known_and_changed() {
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[("dev", "model: small\neffort: low")],
         &[("solo", SOLO)],
         None,
@@ -140,7 +140,11 @@ struct Run {
 impl Run {
     /// `solo`, over, with `dev` playing `script`.
     async fn over(script: &str, mode: WorkspaceMode) -> Self {
-        let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
+        let f = if mode == WorkspaceMode::Worktree {
+            Fixture::new(&[("dev", "")], &[("solo", SOLO)], None)
+        } else {
+            Fixture::no_repos(&[("dev", "")], &[("solo", SOLO)], None)
+        };
         f.router.script("dev", script);
         let handle = f.start("solo", mode);
         let id = handle.id().clone();
@@ -358,7 +362,7 @@ lost_sessions: true
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_answers_while_a_later_step_waits() {
-    let f = Fixture::new(&[("dev", "")], &[("gated", GATED)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("gated", GATED)], None);
     f.router.script("dev", HANGS_AFTER);
     let mut rx = f.engine.subscribe();
     let handle = f.start("gated", WorkspaceMode::Worktree);
@@ -404,7 +408,7 @@ async fn an_agent_answers_while_a_later_step_waits() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_sub_agent_and_its_supervisor_answer_too() {
-    let f = Fixture::new(&[("lead", ""), ("dev", "")], &[("team", TEAM)], None);
+    let f = Fixture::no_repos(&[("lead", ""), ("dev", "")], &[("team", TEAM)], None);
     f.router.script(
         "lead",
         r#"
@@ -647,7 +651,7 @@ resumed:
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_that_waits_for_a_slot_gets_its_messages_when_it_starts() {
-    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], Some(1));
+    let f = Fixture::no_repos(&[("dev", "")], &[("solo", SOLO)], Some(1));
     f.router.script(
         "dev",
         "turns: [{ events: [{ type: message, text: First. }], hang: true }]",
@@ -706,7 +710,7 @@ async fn a_finished_agent_proposes_what_to_answer() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_with_a_step_after_it_proposes_nothing() {
-    let f = Fixture::new(&[("dev", "")], &[("gated", GATED)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("gated", GATED)], None);
     f.router.script("dev", PROPOSES);
     let mut rx = f.engine.subscribe();
     let handle = f.start("gated", WorkspaceMode::CurrentBranch);

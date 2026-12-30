@@ -72,7 +72,7 @@ fn statuses(f: &Fixture, id: &honeypot_core::ExecutionId) -> Vec<ExecutionStatus
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_paused_execution_starts_nothing_until_resumed() {
-    let f = Fixture::new(&[("dev", "")], &[("ask-then-dev", ASK_THEN_DEV)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("ask-then-dev", ASK_THEN_DEV)], None);
     f.router.script("dev", DEV_SUMMARY);
     let mut rx = f.engine.subscribe();
     let handle = f.start("ask-then-dev", WorkspaceMode::Worktree);
@@ -121,7 +121,7 @@ async fn a_paused_execution_starts_nothing_until_resumed() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cancelling_the_step_withdraws_its_requests_and_follows_on_error() {
-    let f = Fixture::new(&[("dev", "")], &[("single-dev", SINGLE_DEV)], Some(1));
+    let f = Fixture::no_repos(&[("dev", "")], &[("single-dev", SINGLE_DEV)], Some(1));
     f.router.script("dev", DEV_ASKS_PERMISSION);
     let mut rx = f.engine.subscribe();
     let handle = f.start("single-dev", WorkspaceMode::Worktree);
@@ -182,7 +182,7 @@ async fn cancelling_the_step_withdraws_its_requests_and_follows_on_error() {
 /// A second click, or a phone: whoever is told that the run is cancelled finds it so.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_run_cancelled_several_times_at_once_ends_once() {
-    let f = Fixture::new(&[("dev", "")], &[("single-dev", SINGLE_DEV)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("single-dev", SINGLE_DEV)], None);
     f.router.script("dev", DEV_ASKS_PERMISSION);
     let mut rx = f.engine.subscribe();
     let handle = f.start("single-dev", WorkspaceMode::Worktree);

@@ -33,7 +33,7 @@ async fn two_proposals(service: &Running) -> Vec<Value> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn proposals_are_listed_with_their_origin() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(env.config_with_script(SCRIPT));
     let list = two_proposals(&service).await;
 
@@ -50,7 +50,7 @@ async fn proposals_are_listed_with_their_origin() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn accept_creates_the_task_and_dismiss_drops_the_proposal() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(env.config_with_script(SCRIPT));
     let list = two_proposals(&service).await;
     let first = list[0]["id"].as_str().unwrap().to_owned();
@@ -101,7 +101,7 @@ async fn accept_creates_the_task_and_dismiss_drops_the_proposal() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn proposals_survive_a_restart() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(env.config_with_script(SCRIPT));
     let list = two_proposals(&service).await;
     let first = list[0]["id"].as_str().unwrap().to_owned();

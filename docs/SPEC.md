@@ -1002,6 +1002,18 @@ Computed from the event journal, per orchestration, per agent and per model:
 
 Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" vs the reverse).
 
+### Update of HoneyPot
+
+**Implemented** for the Windows installer and the Debian package; the other copies never look for a release.
+
+- The app asks GitHub for the releases 10 seconds after its start, then every 4 hours. It downloads a newer one in advance (a setting), and checks its SHA-256. **It installs nothing without a click.** A trial version (`0.3.0-beta.1`) is only offered to who runs a trial version. The releases are not signed yet: the trust rests on HTTPS and on GitHub.
+- On a click, the service **holds the work** (`POST /update-hold`): each agent ends its turn, and nothing new starts. There is no time limit. A run that waits for the human holds nothing back. An answer given meanwhile leaves after the update.
+- A loop or a sub-orchestration ends its current step first.
+- "Cut now" does not wait. An agent keeps its files and its conversation, and loses the action it was doing. A loop or a sub-orchestration that was cut starts its step again. A permission it was asking for is asked again. A free chat that was cut is not started again.
+- Then the service stops, a copy of `honeypot` waits for the end of the app, runs the installer and opens the app again, the old one when the installer fails. On Linux the person runs the `apt` command, then the app offers to restart.
+- `update.json` keeps the runs that were held. At the next start they go on by themselves (a setting), **3 times in a row at most**: after that, a run waits for the human.
+- The app never closes under the hands of a person who is writing.
+
 ## 15. Scope
 
 The version lists and milestones preserve the original plan. What is implemented leaves the list of next steps; its section says so. Use [Next steps](#later-next-steps) to choose what to work on now, including unfinished parts of earlier milestones.
@@ -1131,7 +1143,7 @@ A task with several agents has its own concierge. It uses the definition `agents
 - **Not its business**: the questions of a document go to the user, not to it. It never sees a private note.
 - **Never**: permissions, reviews, merges, deletions, new agents or runs. It is off on a task marked "external content".
 - **Cost guards**: events grouped over 30 s (the user message and a question wake it at once), one wake-up at a time per task, 3 minutes and 10 messages per wake-up, `max_task_wakeups_per_day` for all tasks (200 by default, 0 = off). The message that wakes it up aims at 8,000 characters: old thread lines and a long description give way, and what is cut says so; news and what the user wrote never do. The settings page shows the tokens used today, and how many wake-ups nobody measured.
-- **Optional.** Without the definition, with the setting at 0, or on a task with one agent (which still gets its notes, below), messages go straight to the agent in charge and questions to the user.
+- **By itself.** Nobody has to turn it on: it is there as soon as a task has several agents at work, and its notes as soon as a batch changed something. Turned off, without an AI ready to run it, with the setting at 0, or on a task with one agent (which still gets its notes, below), messages go straight to the agent in charge and questions to the user.
 
 ### The logbook of a task
 Every task has a logbook, one entry per **batch**: one request of the user, then the work that follows, until no agent of that request works any more. HoneyPot cuts the batches from the journals, never an AI.
@@ -1158,7 +1170,8 @@ The rest of this section describes the concierge of the whole installation: dail
 - The concierge is a YAML agent like the others: `agents/concierge.yaml` in the root folder (harness + light model + instructions). It therefore stays neutral regarding the provider (Haiku, a small GPT model…).
 - **Configurable harness and model**: `harness`, `model` and `effort` are chosen by hand in the YAML **or** from the Settings › Concierge page, which writes to this same file (§4, "Editing from the interface": validation before writing, no silent overwrite). All harnesses that can work without built-in tools are allowed: not Antigravity, which does not start without one, nor `acp`, whose tools HoneyPot cannot take away. The service refuses to start the concierge there, as a replacement too. The change applies at the **next wake-up**: a wake-up in progress keeps its harness and model.
 - **Replacement**: the `fallback` field (§5) also works for the concierge. If its harness's quota is exhausted and it has no replacement, the concierge goes to `inform` mode without LLM until the quota returns (as for the daily budget).
-- **Absent = disabled.** Without an `agents/concierge.yaml` file, no concierge function calls an LLM. The detection rules (below) still work. On the Settings page, "Enable the concierge" creates the file with the chosen harness and model, and default instructions supplied by HoneyPot.
+- **Without a file, it works by itself.** Without `agents/concierge.yaml`, HoneyPot chooses: the first of Claude Code (model `haiku`), Codex, OpenCode and Pi that is installed, is not known to be signed out, and already runs an agent of the root folder or of a project (the tasks go to no other provider); one with quota left goes first. Nothing is written to the root folder. The digest of the day then comes only when at least two tasks worked since the last one; "Take stock" always works. On the Settings page, "Keep this choice" creates the file with the chosen harness and model, and default instructions supplied by HoneyPot: the digest is then daily.
+- **Off** when the user turned it off (`concierge.enabled`), when its file has an error (HoneyPot never replaces it), or when no AI is ready. No concierge function then calls an LLM; the detection rules (below) still work.
 - **No built-in tool**: it does not read repositories, does not run commands, does not write files. It only has the MCP tools of its role (`concierge`, dedicated session token, §10). `honeypot validate` refuses a `concierge` agent whose `tools.allow` is not empty. **On Codex**, which has no list of allowed tools, HoneyPot switches off its tools and the MCP servers of the person for the session, and gives it no place to work in. Depending on the model, the names of a few tools stay (`apply_patch`, the resources of the MCP servers of the session, a script without files or network, the time): none can read or write a file, run a command or reach the network. If Codex uses another built-in tool, or asks for a permission, the session ends with an error.
 - **Short sessions**: each wake-up opens a new session, which ends after its answer. No permanently running process. Continuity goes through a **notebook** (a short notes file the concierge re-reads and rewrites at each wake-up).
 

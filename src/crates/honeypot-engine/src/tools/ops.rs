@@ -313,7 +313,10 @@ async fn run(
                     let limit = Duration::from_secs(seconds.into());
                     let comes = ctx.answer_comes(asking, id, limit);
                     // The place in the queue is given back meanwhile.
-                    caller.slot.wait(WaitReason::SubAgents, comes).await;
+                    caller
+                        .slot
+                        .wait(WaitReason::SubAgents, ctx.then_held(comes))
+                        .await;
                     let answer = ctx.take_answer(&me.id, id);
                     if answer.is_none() {
                         ctx.mail_overdue(id);
@@ -455,7 +458,10 @@ async fn run(
             };
             // The place in the queue is given back meanwhile. Nothing counts as read before it
             // is back: the call may be cut until then.
-            caller.slot.wait(WaitReason::SubAgents, wait).await;
+            caller
+                .slot
+                .wait(WaitReason::SubAgents, ctx.then_held(wait))
+                .await;
             let waited = watch.take();
             let requests = ctx.take_requests(&me.id);
             if !waited.failed.is_empty() || !requests.is_empty() {

@@ -4,7 +4,7 @@ use crate::common::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_machine_keeps_its_id_across_restarts() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let info = service.get("/info").await;
     assert_eq!(info["api"], honeypot_core::API_VERSION);
@@ -19,7 +19,7 @@ async fn a_machine_keeps_its_id_across_restarts() {
     service.shutdown();
 
     // Another data folder is another machine for the app.
-    let other = Env::new();
+    let other = Env::no_repo();
     let service = other.start();
     assert_ne!(service.get("/info").await["machine"]["id"], id);
     service.shutdown();

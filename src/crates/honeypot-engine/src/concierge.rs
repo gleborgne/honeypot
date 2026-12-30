@@ -197,6 +197,19 @@ impl Engine {
                 "no harness registered for {kind}"
             )));
         };
+        if services.hold.is_on() {
+            // The service is about to restart: nobody would read the end.
+            match run.max_wait {
+                None => services.hold.released().await,
+                Some(limit) => {
+                    let released = tokio::time::timeout(limit, services.hold.released());
+                    if released.await.is_err() {
+                        return ConciergeEnd::not_run(ConciergeOutcome::Busy);
+                    }
+                }
+            }
+        }
+        let _works = services.hold.concierge_works();
         let account = services.account_now(kind);
         let mut request = AgentRequest::new(CONCIERGE_PROJECT, account.key.clone());
         if run.in_background() {

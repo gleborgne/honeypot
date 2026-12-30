@@ -80,7 +80,7 @@ steps:
     type: human_gate
     kind: question
 "#;
-    let f = Fixture::new(&[], &[("gate-only", orchestration)], None);
+    let f = Fixture::no_repos(&[], &[("gate-only", orchestration)], None);
     let mut rx = f.engine.subscribe();
     let handle = f.start("gate-only", WorkspaceMode::CurrentBranch);
     let id = handle.id().clone();
@@ -128,7 +128,7 @@ turns:
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn loop_exits_on_verdict() {
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[("dev", ""), ("reviewer", "")],
         &[("review-loop", REVIEW_LOOP)],
         None,
@@ -150,7 +150,7 @@ async fn loop_exits_on_verdict() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn loop_at_its_maximum_asks_the_human() {
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[("dev", ""), ("reviewer", "")],
         &[("review-loop", REVIEW_LOOP)],
         None,
@@ -192,7 +192,7 @@ steps:
         type: human_gate
         kind: question
 "#;
-    let f = Fixture::new(&[], &[("until-human", orchestration)], None);
+    let f = Fixture::no_repos(&[], &[("until-human", orchestration)], None);
     let mut rx = f.engine.subscribe();
     let handle = f.start("until-human", WorkspaceMode::CurrentBranch);
     let id = handle.id().clone();
@@ -272,7 +272,7 @@ steps:
     kind: review
     show: [summary.md, checks.txt, notes.md]
 "#;
-    let f = Fixture::new(&[("dev", "")], &[("gated", orchestration)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("gated", orchestration)], None);
     // `summary` is the report the gate shows, with its extension forgotten.
     f.router.script(
         "dev",

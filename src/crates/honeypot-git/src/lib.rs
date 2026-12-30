@@ -197,15 +197,31 @@ impl Repo {
     /// commit's parent is `HEAD` when there is one; a repository without any
     /// commit is supported. An existing ref with the same name is replaced.
     pub fn create_checkpoint(&self, execution: &str, step: &str) -> Result<Checkpoint> {
+        let (cp, _tree) = self.create_checkpoint_with_tree(execution, step)?;
+        Ok(cp)
+    }
+
+    fn create_checkpoint_with_tree(
+        &self,
+        execution: &str,
+        step: &str,
+    ) -> Result<(Checkpoint, String)> {
         let reference = Self::checkpoint_ref(execution, step)?;
         let tree = self.snapshot_tree()?;
+        let created_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let date = format!("{created_at} +0000");
         let mut commit = self.git().arg("commit-tree").arg(&tree);
         if let Some(head) = self.head()? {
             commit = commit.arg("-p").arg(head);
         }
         commit = commit
             .arg("-m")
-            .arg(format!("honeypot checkpoint {execution}/{step}"));
+            .arg(format!("honeypot checkpoint {execution}/{step}"))
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date);
         for (k, v) in IDENTITY {
             commit = commit.env(k, v);
         }
@@ -215,8 +231,16 @@ impl Repo {
             .arg(&reference)
             .arg(&commit)
             .run()?;
-        self.read_checkpoint(&reference)?
-            .ok_or(GitError::CheckpointNotFound(reference))
+        Ok((
+            Checkpoint {
+                reference,
+                execution: execution.to_string(),
+                step: step.to_string(),
+                commit,
+                created_at,
+            },
+            tree,
+        ))
     }
 
     /// Checkpoints of an execution, oldest first.
@@ -291,8 +315,7 @@ impl Repo {
             .ok_or_else(|| GitError::CheckpointNotFound(target_ref.clone()))?;
         let target_tree = self.tree_of(&target)?;
 
-        let safety = self.create_safety_checkpoint(execution)?;
-        let current_tree = self.tree_of(&safety.commit)?;
+        let (safety, current_tree) = self.create_safety_checkpoint(execution)?;
 
         let raw = self
             .git()
@@ -338,50 +361,15 @@ impl Repo {
         Ok(safety.reference)
     }
 
-    fn create_safety_checkpoint(&self, execution: &str) -> Result<Checkpoint> {
+    fn create_safety_checkpoint(&self, execution: &str) -> Result<(Checkpoint, String)> {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        loop {
-            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let step = format!("{SAFETY_STEP_PREFIX}{nanos}-{n}");
-            let reference = Self::checkpoint_ref(execution, &step)?;
-            if self.resolve(&reference)?.is_none() {
-                return self.create_checkpoint(execution, &step);
-            }
-        }
-    }
-
-    fn read_checkpoint(&self, reference: &str) -> Result<Option<Checkpoint>> {
-        let text = self
-            .git()
-            .args([
-                "for-each-ref",
-                "--format=%(objectname)%09%(creatordate:unix)",
-            ])
-            .arg(reference)
-            .text()?;
-        let Some(line) = text.lines().next() else {
-            return Ok(None);
-        };
-        let rest = reference
-            .strip_prefix(&format!("{CHECKPOINT_NAMESPACE}/"))
-            .unwrap_or(reference);
-        let (execution, step) = rest.split_once('/').unwrap_or((rest, ""));
-        let (commit, date) = line
-            .split_once('\t')
-            .ok_or_else(|| GitError::Parse(line.to_string()))?;
-        Ok(Some(Checkpoint {
-            reference: reference.to_string(),
-            execution: execution.to_string(),
-            step: step.to_string(),
-            commit: commit.to_string(),
-            created_at: date
-                .parse()
-                .map_err(|_| GitError::Parse(line.to_string()))?,
-        }))
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let step = format!("{SAFETY_STEP_PREFIX}{nanos}-{n}");
+        self.create_checkpoint_with_tree(execution, &step)
     }
 
     /// The tree a revision holds.

@@ -13,6 +13,7 @@
 pub mod accounts;
 pub mod agent_review;
 pub mod api;
+pub mod app_update;
 pub mod beside;
 pub mod board;
 pub mod cache;
@@ -99,6 +100,7 @@ pub use agent_review::{
     AgentReviewClient, FilesToReview, FixSent, RemarkAction, RemarksDecided, ReviewAtLaunch,
     ReviewModel, ReviewOffer, ReviewStart, Reviewer,
 };
+pub use app_update::UpdateClient;
 pub use board::BoardClient;
 pub use code::CodeClient;
 pub use conversation::{ConversationClient, ConversationRef, ConversationState};

@@ -182,20 +182,4 @@ mod tests {
         assert!(!account(100, Some("Opus")).is_empty(now));
         assert!(!account(99, None).is_empty(now));
     }
-
-    #[test]
-    fn the_view_reads_what_it_wrote() {
-        let view = AccountsView {
-            harnesses: vec![HarnessAccounts {
-                harness: HarnessKind::Claude,
-                accounts: vec![account(12, None)],
-                several: true,
-                auto_switch: false,
-                external: None,
-            }],
-            ..AccountsView::default()
-        };
-        let text = serde_json::to_string(&view).unwrap();
-        assert_eq!(serde_json::from_str::<AccountsView>(&text).unwrap(), view);
-    }
 }

@@ -19,7 +19,7 @@ steps:
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn supervised_step_with_sub_agents_under_one_slot() {
-    let f = Fixture::new(&[("lead", ""), ("dev", "")], &[("team", TEAM)], Some(1));
+    let f = Fixture::no_repos(&[("lead", ""), ("dev", "")], &[("team", TEAM)], Some(1));
     f.router.script(
         "lead",
         r#"
@@ -51,7 +51,7 @@ turns:
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn complete_step_is_refused_while_a_sub_agent_runs() {
-    let f = Fixture::new(&[("lead", ""), ("dev", "")], &[("team", TEAM)], Some(2));
+    let f = Fixture::no_repos(&[("lead", ""), ("dev", "")], &[("team", TEAM)], Some(2));
     f.router.script(
         "lead",
         r#"
@@ -122,7 +122,7 @@ steps:
     show: report.md
     on_reject: { goto: build }
 "#;
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[("lead", ""), ("dev", "")],
         &[("rework", orchestration)],
         None,

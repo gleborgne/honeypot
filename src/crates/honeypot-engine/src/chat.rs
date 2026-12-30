@@ -118,6 +118,15 @@ impl Chats {
         lock(&self.live).get(chat).cloned()
     }
 
+    /// Those whose agent answers now, and does not wait for a permission.
+    pub fn at_work(&self) -> Vec<ChatId> {
+        lock(&self.live)
+            .iter()
+            .filter(|(_, ctx)| ctx.inbox.turn_runs() && lock(&ctx.pending).is_empty())
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     /// The chat if it runs. One that is ending is waited for: its journal is free after that.
     async fn open(&self, chat: &ChatId) -> Option<Arc<ChatCtx>> {
         let ctx = self.get(chat)?;

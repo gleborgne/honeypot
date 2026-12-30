@@ -34,7 +34,15 @@ pub fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 Ok((view, settings)) => {
                     shell.concierge_page.settings = settings;
                     shell.store.concierge = view.clone();
-                    if shell.concierge_page.draft_harness.is_none() {
+                    let chosen = view.as_ref().filter(|v| !v.agent_exists);
+                    if let Some(agent) = chosen.and_then(|v| v.agent.clone()) {
+                        let st = &mut shell.concierge_page;
+                        st.draft_harness = Some(agent.harness);
+                        st.draft_effort = agent.effort;
+                        let model = agent.model.unwrap_or_default();
+                        st.draft_model
+                            .update(cx, |input, cx| input.set_value(model, window, cx));
+                    } else if shell.concierge_page.draft_harness.is_none() {
                         let first = harness_names(shell)
                             .into_iter()
                             .find(|h| !harness_check::is_missing(h));
