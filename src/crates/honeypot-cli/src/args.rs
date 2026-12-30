@@ -51,6 +51,21 @@ pub(super) enum Command {
         /// Folder to create (it may exist; nothing in it is overwritten).
         path: PathBuf,
     },
+    /// Installs a downloaded release once the app is closed. Started by the app.
+    #[command(hide = true)]
+    ApplyUpdate {
+        #[arg(long)]
+        folder: PathBuf,
+        #[arg(long)]
+        installer: PathBuf,
+        #[arg(long)]
+        sha256: String,
+        #[arg(long)]
+        app: PathBuf,
+        /// The process of the app.
+        #[arg(long)]
+        wait: u32,
+    },
     /// Runs the local service in this terminal (Ctrl+C stops it cleanly).
     Serve {
         /// HoneyPot root folder (default: the one saved in the machine settings).

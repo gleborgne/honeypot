@@ -78,5 +78,8 @@ jobs:
             exit 1
           fi
           options=(--verify-tag --generate-notes --title "HoneyPot $version")
+          # What is new, for the person who updates: the app shows the first lines of its list.
+          notes=docs/releases/$version.md
+          if [ -f "$notes" ]; then options+=(--notes-file "$notes"); fi
           case $version in *-*) options+=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* "${options[@]}"
