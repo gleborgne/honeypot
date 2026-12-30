@@ -105,15 +105,32 @@ class Lost extends Error {
   }
 }
 
+// Only retain the last few versioned GETs, in memory and scoped to the paired key.
+const views = new Map<string, { key: string | null; tag: string; data: unknown }>();
+export function forgetViews(): void {
+  views.clear();
+}
+
 async function exchange(path: string, init: RequestInit): Promise<unknown> {
   // The credential this request goes out with: a refusal is about that one.
   const used = deviceKey();
+  const url = withLang(path);
+  const known = init.method ? undefined : views.get(url);
+  if (known && known.key === used) {
+    const headers = new Headers(init.headers);
+    headers.set('If-None-Match', known.tag);
+    init = { ...init, headers };
+  }
   const lost = () => new Lost(init.signal?.aborted ?? false);
   let response: Response;
   try {
-    response = await fetch(withLang(path), { credentials: 'same-origin', cache: 'no-store', ...init });
+    response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init });
   } catch {
     throw lost();
+  }
+  if (response.status === 304 && known && known.key === used && deviceKey() === used) {
+    reached();
+    return known.data;
   }
   if (response.status === 204) {
     reached();
@@ -126,6 +143,12 @@ async function exchange(path: string, init: RequestInit): Promise<unknown> {
     json = undefined;
   }
   if (response.ok && json !== undefined) {
+    const tag = response.headers.get('ETag');
+    if (!init.method && tag && deviceKey() === used) {
+      views.delete(url);
+      if (views.size >= 6) views.delete(views.keys().next().value!);
+      views.set(url, { key: used, tag, data: json });
+    }
     reached();
     return json;
   }
@@ -150,7 +173,7 @@ function reached(): void {
 let asking: Promise<boolean> | null = null;
 
 /** Asks the PC the one thing it always knows at once. All that failed together share the question. */
-function pcAnswers(): Promise<boolean> {
+export function pcAnswers(): Promise<boolean> {
   asking ??= fetch(withLang('/api/session'), {
     credentials: 'same-origin',
     cache: 'no-store',

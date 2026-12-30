@@ -381,6 +381,28 @@ async fn a_code_works_once_and_dies_after_five_wrong_tries() {
 }
 
 #[tokio::test]
+async fn unchanged_views_reuse_only_authorized_answers() {
+    let site = Site::new();
+    let cookie = site.phone("Reader").await;
+    let first = site.read("/api/tasks/t-vague", &cookie).await;
+    let tag = first.headers[header::ETAG].to_str().unwrap();
+    let request = |pass| {
+        with(
+            get(LAN, "/api/tasks/t-vague", pass),
+            header::IF_NONE_MATCH,
+            tag,
+        )
+    };
+    let same = send(&site.lan, request(&cookie)).await;
+    assert_eq!(same.status, StatusCode::NOT_MODIFIED);
+    assert!(same.body.is_empty());
+    assert_eq!(
+        send(&site.lan, request("")).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
 async fn a_revoked_phone_is_out_and_the_others_stay() {
     let site = Site::new();
     let (lost, kept) = (site.phone("Lost").await, site.phone("Kept").await);
@@ -388,13 +410,19 @@ async fn a_revoked_phone_is_out_and_the_others_stay() {
     let id = &devices.iter().find(|d| d.name == "Lost").expect("lost").id;
     assert!(site.gateway.revoke(id).expect("written"));
     assert!(!site.gateway.revoke(id).expect("nothing to write"));
-    assert_eq!(site.read("/api/attention", &lost).await.refusal(), refused(401, "not_paired"));
+    assert_eq!(
+        site.read("/api/attention", &lost).await.refusal(),
+        refused(401, "not_paired")
+    );
     let board = site.read("/api/board", &kept).await.json();
     let attention = site.read("/api/attention", &kept).await.json();
-    assert_eq!(attention, json!({
-        "requests": board["requests"].as_array().unwrap().len(),
-        "chats": board["chats_waiting"],
-    }));
+    assert_eq!(
+        attention,
+        json!({
+            "requests": board["requests"].as_array().unwrap().len(),
+            "chats": board["chats_waiting"],
+        })
+    );
     assert_eq!(site.read("/api/attention", &kept).await.json(), attention);
     let refusal = site.read("/api/board", &lost).await.refusal();
     assert_eq!(refusal, refused(401, "not_paired"));

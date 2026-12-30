@@ -19,11 +19,10 @@ use crate::caller::{Body, Caller, Keyed, Names, bytes_of, parsed};
 use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
-    AccountRow, AgentPageView, AnswerBody, BoardView, BranchesView, ChatRow, CompareView,
-    ControlBody, DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView,
-    MadeView, MessageBody, NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices,
-    QuestionAnswerBody, ReactBody, RequestView, RunnerChoice, SeenView, StartBody, StoryView,
-    TaskView, ThreadView, UndoSeenBody,
+    AccountRow, AgentPageView, AnswerBody, BranchesView, ChatRow, CompareView, ControlBody,
+    DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView,
+    MessageBody, NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, QuestionAnswerBody,
+    ReactBody, RunnerChoice, SeenView, StartBody, StoryView, UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
@@ -201,13 +200,39 @@ async fn read_attention(caller: Caller) -> Answer<Json<board::Attention>> {
     caller.ask(board::attention).await.map(Json)
 }
 
-async fn read_board(caller: Caller) -> Answer<Json<BoardView>> {
-    caller.ask(board::view).await.map(Json)
+/// Compute a validator from the exact authorized, localized representation.
+/// A cache hit still passes through pairing, authorization and view construction.
+fn versioned(headers: axum::http::HeaderMap, view: &impl serde::Serialize) -> Answer<Response> {
+    use axum::http::header::{ETAG, IF_NONE_MATCH};
+    use sha2::{Digest, Sha256};
+    let bytes = serde_json::to_vec(view).map_err(|e| Refusal::internal(&e))?;
+    let tag = format!("\"{:x}\"", Sha256::digest(&bytes));
+    if headers
+        .get(IF_NONE_MATCH)
+        .is_some_and(|known| known.as_bytes() == tag.as_bytes())
+    {
+        return Ok((StatusCode::NOT_MODIFIED, [(ETAG, tag)]).into_response());
+    }
+    Ok((
+        [(CONTENT_TYPE, "application/json"), (ETAG, tag.as_str())],
+        bytes,
+    )
+        .into_response())
 }
 
-async fn read_request(caller: Caller, Names([id]): Names<1>) -> Answer<Json<RequestView>> {
+async fn read_board(headers: axum::http::HeaderMap, caller: Caller) -> Answer<Response> {
+    let view = caller.ask(board::view).await?;
+    versioned(headers, &view)
+}
+
+async fn read_request(
+    headers: axum::http::HeaderMap,
+    caller: Caller,
+    Names([id]): Names<1>,
+) -> Answer<Response> {
     let id = id.as_str().into();
-    caller.ask(move |pc| request::view(pc, &id)).await.map(Json)
+    let view = caller.ask(move |pc| request::view(pc, &id)).await?;
+    versioned(headers, &view)
 }
 
 async fn read_request_diff(caller: Caller, Names([id]): Names<1>) -> Answer<Json<DiffView>> {
@@ -215,14 +240,24 @@ async fn read_request_diff(caller: Caller, Names([id]): Names<1>) -> Answer<Json
     caller.ask(move |pc| request::diff(pc, &id)).await.map(Json)
 }
 
-async fn read_task(caller: Caller, Names([id]): Names<1>) -> Answer<Json<TaskView>> {
+async fn read_task(
+    headers: axum::http::HeaderMap,
+    caller: Caller,
+    Names([id]): Names<1>,
+) -> Answer<Response> {
     let id = id.as_str().into();
-    caller.ask(move |pc| task::view(pc, &id)).await.map(Json)
+    let view = caller.ask(move |pc| task::view(pc, &id)).await?;
+    versioned(headers, &view)
 }
 
-async fn read_thread(caller: Caller, Names([id]): Names<1>) -> Answer<Json<ThreadView>> {
+async fn read_thread(
+    headers: axum::http::HeaderMap,
+    caller: Caller,
+    Names([id]): Names<1>,
+) -> Answer<Response> {
     let id = id.as_str().into();
-    caller.ask(move |pc| thread::view(pc, &id)).await.map(Json)
+    let view = caller.ask(move |pc| thread::view(pc, &id)).await?;
+    versioned(headers, &view)
 }
 
 async fn read_request_step(

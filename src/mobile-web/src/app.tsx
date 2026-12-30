@@ -65,14 +65,20 @@ function useLive(active: boolean, task?: string): void {
       used = deviceKey();
       return eventsSocket(task);
     };
+    let disconnected = false;
     const live: Live = new Live(open, {
-      changed: () => soon(250),
+      changed: () => {
+        disconnected = false;
+        soon(250);
+      },
       revoked: () => {
         // Another tab paired again since: listen with the new key.
         if (deviceKey() === used) markUnpaired();
         else live.start();
       },
       down: () => {
+        if (disconnected) return;
+        disconnected = true;
         clearTimeout(pending);
         pending = setTimeout(invalidate, 500);
       },
@@ -86,6 +92,7 @@ function useLive(active: boolean, task?: string): void {
         return;
       }
       // Opening the socket schedules a single catch-up. Fall back if it hangs.
+      disconnected = false;
       pending = setTimeout(refresh, 1500);
       live.stop();
       live.start();

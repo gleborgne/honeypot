@@ -101,7 +101,9 @@ impl Window {
         let end = parts.next()?.parse().ok()?;
         let previous = blocks.get(start..end)?;
         // A long outage must not turn a refresh into an unbounded download.
-        if blocks.len() - end > 100 { return None; }
+        if blocks.len() - end > 100 {
+            return None;
+        }
         (parts.next()? == fingerprint(previous)).then_some(start..end)
     }
 

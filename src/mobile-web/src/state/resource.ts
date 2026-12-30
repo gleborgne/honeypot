@@ -2,7 +2,7 @@
 // when the PC stops answering — but it is then not `fresh`: nothing is answered from it.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, Busy, patience, Unreachable } from '../api/http';
+import { ApiError, Busy, forgetViews, patience, pcAnswers, Unreachable } from '../api/http';
 import { connection, doubts } from './connection';
 import { Store, useStore } from './store';
 
@@ -33,6 +33,29 @@ export function invalidate(): void {
 
 doubts.subscribe(invalidate);
 
+// While the entire PC is unreachable use one small probe for all mounted
+// readers. A successful response wakes them through the connection store.
+let retry: ReturnType<typeof setTimeout> | undefined;
+let failures = 0;
+function cancelProbe(): void {
+  clearTimeout(retry);
+  retry = undefined;
+  failures = 0;
+}
+
+function probeLater(): void {
+  if (retry !== undefined || connection.get().online || !readers.size) return;
+  const delay = Math.min(30_000, patience.again * 2 ** failures);
+  retry = setTimeout(async () => {
+    retry = undefined;
+    if (document.visibilityState === 'hidden' || !readers.size || connection.get().online) return;
+    if (!(await pcAnswers())) {
+      failures += 1;
+      probeLater();
+    }
+  }, delay);
+}
+
 let wasOnline = connection.get().online;
 connection.subscribe(() => {
   const { online } = connection.get();
@@ -42,12 +65,14 @@ connection.subscribe(() => {
     epoch.set(epoch.get() + 1);
     return;
   }
+  cancelProbe();
   // Not what was just read: it is that very answer which says that the PC is back.
   for (const reader of readers) if (!reader.fresh()) reader.read();
 });
 
 export function forgetData(): void {
   cache.clear();
+  forgetViews();
 }
 
 export interface Resource<T> {
@@ -113,7 +138,10 @@ export function useResource<T>(key: string, load: () => Promise<T>, keep = true)
           if (gone) return;
           const lost = error instanceof Unreachable || error instanceof Busy;
           if (!lost && !(error instanceof ApiError)) console.error(error);
-          if (lost) later = setTimeout(read, patience.again);
+          if (lost) {
+            if (connection.get().online) later = setTimeout(read, patience.again);
+            else probeLater();
+          }
           settle({ key, error, loading: false, readAt: null });
         },
       );
@@ -125,6 +153,7 @@ export function useResource<T>(key: string, load: () => Promise<T>, keep = true)
     readers.add(self);
     return () => {
       readers.delete(self);
+      if (!readers.size) cancelProbe();
       clearTimeout(later);
       gone = true;
       if (!keep) cache.delete(key);

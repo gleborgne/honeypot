@@ -1,5 +1,7 @@
 import { act } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { get } from '../api/http';
+import { useResource } from '../state/resource';
 import { App } from '../app';
 import type { SocketLike } from '../live/socket';
 import { draw, gateway } from './gateway';
@@ -55,4 +57,42 @@ it('counts reads while viewing a summary, away and returning', async () => {
   } finally {
     visibility.mockRestore();
   }
+});
+
+it('shares a single backoff across readers and stops probing when hidden', async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get');
+  const sent = gateway({
+    'GET /api/session': 'offline',
+    'GET /api/a': 'offline',
+    'GET /api/b': 'offline',
+  });
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  function Pair() {
+    useResource('a', () => get('/api/a'));
+    useResource('b', () => get('/api/b'));
+    return null;
+  }
+  try {
+    draw(<Pair />);
+    await wait(60_000);
+    const calls = sent.length;
+    expect(sent.filter(c => c.path === '/api/session').length).toBeLessThanOrEqual(6);
+    expect(sent.filter(c => c.path === '/api/a')).toHaveLength(3);
+    visibility.mockReturnValue('hidden');
+    await wait(60_000);
+    expect(sent).toHaveLength(calls);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
+it('reuses the in-memory view only after validation by the paired gateway', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ title: 'here' }, { headers: { ETag: '"v1"' } }))
+    .mockResolvedValueOnce(new Response(null, { status: 304 }));
+  vi.stubGlobal('fetch', fetcher);
+  const first = await get('/api/board');
+  expect(await get('/api/board')).toBe(first);
+  expect(fetcher.mock.calls[1]?.[1].headers.get('If-None-Match')).toBe('"v1"');
 });
