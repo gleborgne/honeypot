@@ -111,7 +111,15 @@ export function forgetViews(): void {
   views.clear();
 }
 
-async function exchange(path: string, init: RequestInit): Promise<unknown> {
+export interface ReadTiming {
+  start: number;
+  headers?: number;
+  decoded?: number;
+  bytes?: number;
+  gateway?: string | null;
+}
+
+async function exchange(path: string, init: RequestInit, timing?: ReadTiming): Promise<unknown> {
   // The credential this request goes out with: a refusal is about that one.
   const used = deviceKey();
   const url = withLang(path);
@@ -128,6 +136,12 @@ async function exchange(path: string, init: RequestInit): Promise<unknown> {
   } catch {
     throw lost();
   }
+  if (timing) {
+    timing.headers = performance.now();
+    timing.gateway = response.headers.get('Server-Timing');
+    if (response.status === 304) timing.bytes = 0;
+    else if (response.headers.has('Content-Length')) timing.bytes = Number(response.headers.get('Content-Length'));
+  }
   if (response.status === 304 && known && known.key === used && deviceKey() === used) {
     reached();
     return known.data;
@@ -139,6 +153,7 @@ async function exchange(path: string, init: RequestInit): Promise<unknown> {
   let json: unknown;
   try {
     json = await response.json();
+    if (timing) timing.decoded = performance.now();
   } catch {
     json = undefined;
   }
@@ -198,8 +213,8 @@ export function pcAnswers(): Promise<boolean> {
  * Reads. One read that fails says nothing of the PC: a phone that wakes up, or changes network,
  * loses some. It is tried again, then the PC is asked whether it is there.
  */
-export function get<T>(path: string): Promise<T> {
-  return read(path, () => ({ headers: authorised() }));
+export function get<T>(path: string, timing?: ReadTiming): Promise<T> {
+  return read(path, () => ({ headers: authorised() }), timing);
 }
 
 /** Reads what needs a body to be asked: nothing is done on the PC, so it is tried again like any read. */
@@ -211,11 +226,11 @@ export function ask<T>(path: string, body: unknown): Promise<T> {
   }));
 }
 
-async function read<T>(path: string, init: () => RequestInit): Promise<T> {
+async function read<T>(path: string, init: () => RequestInit, timing?: ReadTiming): Promise<T> {
   const before = answers;
   for (let tries = 0; ; tries += 1) {
     try {
-      return (await exchange(path, { ...init(), signal: AbortSignal.timeout(patience.read) })) as T;
+      return (await exchange(path, { ...init(), signal: AbortSignal.timeout(patience.read) }, timing)) as T;
     } catch (error) {
       if (!(error instanceof Lost)) throw error;
       if (document.visibilityState === 'hidden') throw new Busy();

@@ -93,7 +93,7 @@ interface State {
 }
 
 /** `keep` false: forgotten once nothing shows it, for keys that never come back. */
-export function useResource<T>(key: string, load: () => Promise<T>, keep = true): Resource<T> {
+export function useResource<T>(key: string, load: () => Promise<T>, keep = true, enabled = true): Resource<T> {
   const [state, setState] = useState<State>({ key, error: null, loading: true, readAt: null });
   const [, setVersion] = useState(0);
   const loader = useRef(load);
@@ -102,6 +102,7 @@ export function useResource<T>(key: string, load: () => Promise<T>, keep = true)
   const now = useStore(epoch);
 
   useEffect(() => {
+    if (!enabled) return;
     let gone = false;
     // One read at a time: what is asked meanwhile makes one more read, after this one. So a busy
     // PC cannot keep every answer out of date.
@@ -158,7 +159,7 @@ export function useResource<T>(key: string, load: () => Promise<T>, keep = true)
       gone = true;
       if (!keep) cache.delete(key);
     };
-  }, [key, keep]);
+  }, [key, keep, enabled]);
 
   const reload = useCallback(() => reader.current(), []);
   const current: State = state.key === key ? state : { key, error: null, loading: true, readAt: null };

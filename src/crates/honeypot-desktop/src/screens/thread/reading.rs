@@ -43,6 +43,10 @@ pub(super) struct Search {
 #[derive(Default)]
 pub(super) struct Reading {
     talk: Option<Rc<Talk>>,
+    pub(super) history: super::history::History,
+    pub(super) turns: HashMap<u64, usize>,
+    preparing: Option<Task<()>>,
+    dirty: bool,
     /// What the talk was cut with: the agent works, its folders.
     cut_with: (bool, Vec<String>),
     pub(super) opened: HashSet<Fold>,
@@ -68,10 +72,17 @@ impl Reading {
     /// The conversation changed.
     pub(super) fn forget_talk(&mut self) {
         self.talk = None;
+        self.preparing = None;
+        self.history = Default::default();
+    }
+
+    pub(super) fn changed(&mut self) {
+        self.dirty = true;
     }
 
     /// The human went to another tab or another task: what comes now is new to them.
     pub(super) fn leave(&mut self) {
+        self.history.opened = None;
         self.quote = None;
         self.colors.get_mut().clear();
         self.pictures.get_mut().clear();
@@ -177,7 +188,6 @@ impl Page {
     }
 
     pub(super) fn go_to(&mut self, jump: Jump) {
-        self.show_all = true;
         self.reading.only_pictures = false;
         self.reading.jump = Some(jump);
     }
@@ -191,20 +201,67 @@ pub(super) fn read(
     working: bool,
     roots: Vec<String>,
     window: &Window,
+    cx: &mut Context<Shell>,
 ) -> Option<Rc<Talk>> {
     let page = shell.thread.page_mut(tab);
     let reading = &mut page.reading;
     let cut_with = (working, roots);
-    if reading.talk.is_none() || reading.cut_with != cut_with {
-        let transcript = page.transcript.as_ref()?;
-        let talk = model::talk(&transcript.entries, &cut_with.1, working);
-        reading.talk = Some(Rc::new(talk));
+    if reading.preparing.is_none()
+        && (reading.dirty || reading.talk.is_none() || reading.cut_with != cut_with)
+    {
+        let transcript = page.transcript.clone()?;
+        let tab = tab.clone();
+        let task = shell.cockpit.selected.clone();
+        reading.dirty = false;
         reading.cut_with = cut_with;
-        reading.find();
+        let roots = reading.cut_with.1.clone();
+        let build = cx.background_executor().spawn(async move {
+            let talk = model::talk(&transcript.entries, &roots, working);
+            let turns = talk
+                .turns
+                .iter()
+                .enumerate()
+                .map(|(i, t)| (t.seq, i))
+                .collect::<HashMap<_, _>>();
+            (talk, turns)
+        });
+        reading.preparing = Some(cx.spawn(async move |this, cx| {
+            let (talk, turns) = build.await;
+            let _ = this.update(cx, |shell, cx| {
+                if shell.cockpit.selected != task {
+                    return;
+                }
+                let page = shell.thread.page_mut(&tab);
+                let r = &mut page.reading;
+                r.preparing = None;
+                if !r.dirty {
+                    r.history.prepared();
+                }
+                r.turns = turns;
+                r.talk = Some(Rc::new(talk));
+                let hit = r.hit();
+                r.find();
+                if let Some(search) = &mut r.search
+                    && !search.words.is_empty()
+                {
+                    search.at = hit
+                        .and_then(|h| search.hits.iter().position(|v| *v == h))
+                        .unwrap_or_else(|| search.hits.len().saturating_sub(1));
+                    if hit.is_none() {
+                        page.show_hit();
+                    }
+                }
+                cx.notify();
+            });
+        }));
     }
     let talk = reading.talk.clone()?;
+    let complete = !reading.dirty && reading.preparing.is_none();
+    let wants_history =
+        reading.only_pictures || reading.search.as_ref().is_some_and(|s| !s.words.is_empty());
     // The cache can still show the transcript from before the end of the batch.
-    if let Some(at) = reading.quote
+    if complete
+        && let Some(at) = reading.quote
         && page
             .transcript
             .as_ref()?
@@ -218,6 +275,11 @@ pub(super) fn read(
         page.go_to(Jump::Block(hit.block));
     }
     mark_new(page, agent, talk.last, window.is_window_active());
+    if complete && (wants_history || page.reading.quote.is_some()) && page.reading.history.expand()
+    {
+        super::history::fetch(shell, tab);
+        cx.notify();
+    }
     Some(talk)
 }
 

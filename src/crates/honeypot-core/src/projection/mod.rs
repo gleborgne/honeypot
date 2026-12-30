@@ -97,7 +97,9 @@ pub use thread::{
 };
 pub use tokens::{TokenTotal, Tokens};
 pub use tracking::{Tracking, tells_progress};
-pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
+pub use transcript::{
+    SessionSummary, TranscriptEntry, TranscriptIndex, TranscriptItem, sessions, transcript,
+};
 pub use work_seen::WorkSeen;
 pub(crate) use work_seen::{AgentWork, FailingCheck, MAX_ATTEMPTS, RewrittenFile, Written};
 

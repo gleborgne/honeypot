@@ -1,6 +1,6 @@
 // The routes of the gateway (docs/MOBILE-BUILD.md), typed.
 
-import { ask, get, post, setDeviceKey, tell } from './http';
+import { type ReadTiming, ask, get, post, setDeviceKey, tell } from './http';
 import type { GuidedAnswer } from './types/GuidedAnswer';
 import type { GuidedApproveBody } from './types/GuidedApproveBody';
 import type { GuidedCorrectionsBody } from './types/GuidedCorrectionsBody';
@@ -116,7 +116,7 @@ export const api = {
   branches: (id: string) => get<BranchesView>(`/api/tasks/${enc(id)}/branches`),
   thread: (id: string) => get<ThreadView>(`/api/tasks/${enc(id)}/thread`),
   taskMessage: (id: string, body: MessageBody) => post(`/api/tasks/${enc(id)}/messages`, body),
-  agent: (id: string, place: AgentPlace) => get<AgentPageView>(agentPath(id, place)),
+  agent: (id: string, place: AgentPlace, full = false, timing?: ReadTiming) => get<AgentPageView>(agentPath(id, place) + (full ? '?full=true' : ''), timing),
   agentMessage: (id: string, place: AgentPlace, body: MessageBody) => post(`${agentPath(id, place)}/messages`, body),
   /** `version` null: the newest one. */
   document: (id: string, name: string, version: number | null) =>

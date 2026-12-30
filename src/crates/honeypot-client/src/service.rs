@@ -118,6 +118,26 @@ pub trait ServiceClient:
     /// One agent's session as a chat.
     fn transcript(&self, execution: &ExecutionId, agent: &str) -> ClientResult<AgentTranscript>;
 
+    /// Read a suffix of the conversation. Older services may return all entries.
+    fn recent_transcript(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        _limit: usize,
+    ) -> ClientResult<AgentTranscript> {
+        self.transcript(execution, agent)
+    }
+
+    fn shared_recent_transcript(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        limit: usize,
+    ) -> ClientResult<std::sync::Arc<AgentTranscript>> {
+        self.recent_transcript(execution, agent, limit)
+            .map(std::sync::Arc::new)
+    }
+
     /// A snapshot that multiple screens can keep without copying the conversation.
     fn shared_transcript(
         &self,

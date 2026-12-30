@@ -45,6 +45,7 @@ mod document_items;
 mod document_links;
 mod document_notes;
 mod document_page;
+mod history;
 pub(crate) use document_page::open_at as open_source;
 mod document_passage;
 mod document_popup;
@@ -139,6 +140,9 @@ pub fn reload(shell: &mut Shell) {
     if st.task.as_ref() != Some(&task) {
         st.enter(&task);
     }
+    let active = st.tabs().active().clone();
+    history::fetch(shell, &active);
+    let st = &mut shell.thread;
     let client = shell.store.at(&task).client.clone();
     if let Some(thread) = shell.store.keep(client.thread(&task)) {
         st.thread = thread;
@@ -155,11 +159,10 @@ pub fn reload(shell: &mut Shell) {
     home_state::read(shell, client.as_ref(), &task);
     let visible: Vec<Tab> = shell.thread.tabs().visible().cloned().collect();
     for tab in visible {
-        let st = &mut shell.thread;
         match &tab {
             Tab::Home => {
                 if let Some(notes) = shell.store.keep(client.notes(&task)) {
-                    st.notes = notes;
+                    shell.thread.notes = notes;
                 }
 
                 let summary = summary_document(&shell.thread.documents).map(|d| d.name.clone());
@@ -169,18 +172,8 @@ pub fn reload(shell: &mut Shell) {
                     shell.thread.page_mut(&tab).document = Some(document);
                 }
             }
-            Tab::Agent(agent) => {
-                let read = client.shared_transcript(&agent.execution, &agent.agent);
-                if let Some(transcript) = shell.store.keep(read) {
-                    let page = st.page_mut(&tab);
-                    if page.transcript.as_ref().is_none_or(|old| {
-                        !std::sync::Arc::ptr_eq(old, &transcript) && old != &transcript
-                    }) {
-                        page.transcript = Some(transcript);
-                        page.reading.forget_talk();
-                    }
-                }
-            }
+            Tab::Agent(_) if tab != active => history::fetch(shell, &tab),
+            Tab::Agent(_) => {}
             Tab::Document(name) => document_state::read(shell, &task, &tab, name),
             Tab::File { place, path } => file_page::read(shell, &task, &tab, place, path),
             // The team is read whatever is on screen: its tab comes when it is over.
@@ -210,8 +203,12 @@ pub(in crate::screens) fn summary_name(shell: &Shell) -> Option<String> {
 }
 
 pub fn open_tab(shell: &mut Shell, tab: Tab, cx: &mut Context<Shell>) {
-    // Another task may have been opened by the same click.
-    reload(shell);
+    // Select before scheduling any reads for the new task.
+    if let Some(task) = &shell.cockpit.selected
+        && shell.thread.task.as_ref() != Some(task)
+    {
+        shell.thread.enter(task);
+    }
     shell.thread.change_tabs(|tabs| tabs.show(tab));
     reload(shell);
     cx.notify();

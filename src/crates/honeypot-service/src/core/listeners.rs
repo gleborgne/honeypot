@@ -26,6 +26,7 @@ impl Core {
                     }
                     event = rx.recv() => match event {
                         Ok(EngineEvent::Journal { execution, envelope }) => {
+                            core.transcript.after_append(&execution);
                             crate::api::on_execution_event(&core, &execution, &envelope.event);
                         }
                         Ok(EngineEvent::TaskProposed { execution, proposal }) => {

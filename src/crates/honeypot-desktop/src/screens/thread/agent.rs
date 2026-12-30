@@ -8,9 +8,8 @@ use honeypot_core::{AgentRef, AgentRunStatus, Progress};
 
 use super::agent_name::{self, Spot};
 use super::agent_talk::{self, Reader};
-use super::page_parts::{
-    PAGE_SIDE, agent_ink, agent_state, column, follow, older, step_rows, told_agent,
-};
+use super::history;
+use super::page_parts::{PAGE_SIDE, agent_ink, agent_state, column, follow, step_rows, told_agent};
 use super::reading::{self, Jump};
 use super::state::message_box;
 use super::{agent_controls, agent_map, agent_search, agent_waiting, agent_width, talk};
@@ -53,7 +52,7 @@ pub fn render(
         .into_iter()
         .map(|place| place.path.clone())
         .collect();
-    let talk = reading::read(shell, &tab, id, working, roots, window);
+    let talk = reading::read(shell, &tab, id, working, roots, window, cx);
     // What this agent waits for, at the end of its work.
     let asks = talk::asks_of(shell, row, id, window, cx);
     // Finished, it takes the conversation up again, also when the task is closed.
@@ -75,6 +74,13 @@ pub fn render(
         None
     };
 
+    let timing = reading
+        .history
+        .opened
+        .filter(|_| !reading.history.painted && talk.as_ref().is_some_and(|t| !t.turns.is_empty()));
+    if timing.is_some() {
+        reading.history.painted = true;
+    }
     let reader = Reader {
         shell,
         tab: &tab,
@@ -94,7 +100,7 @@ pub fn render(
         }
         Some(talk) => conversation_of(&reader, talk, jump, &mut shown, cx),
     }
-    if !reader.page().reading.only_pictures {
+    if !reader.page().reading.only_pictures && !shown.later {
         for ask in asks {
             shown.push(None, ask);
         }
@@ -125,7 +131,7 @@ pub fn render(
         None => follow(&scroll),
     }
     let left = f32::from(scroll.max_offset().y) + f32::from(scroll.offset().y);
-    let current = if left < 60. {
+    let current = if !shown.later && left < 60. {
         talk.as_ref().and_then(|t| t.turns.last()).map(|t| t.seq)
     } else {
         shown.turn_at(scroll.top_item())
@@ -136,6 +142,25 @@ pub fn render(
         .filter(|_| !reader.page().reading.only_pictures)
         .and_then(|talk| agent_map::map(&reader, talk, current, pane, cx));
 
+    let wheel = tab.clone();
+    let marker = timing.map(|(opening, start)| {
+        let id = id.clone();
+        let controls = reader.page().transcript.is_some() && agent.is_some();
+        canvas(
+            |_, _, _| (),
+            move |_, (), _, _| {
+                eprintln!(
+                    "thread_paint opening={opening} run={} agent={} controls={} elapsed_us={}",
+                    id.execution,
+                    id.agent,
+                    controls,
+                    start.elapsed().as_micros()
+                );
+            },
+        )
+        .absolute()
+        .inset_0()
+    });
     div()
         .flex()
         .flex_col()
@@ -158,11 +183,15 @@ pub fn render(
                         .min_h_0()
                         .overflow_y_scroll()
                         .track_scroll(&scroll)
+                        .on_scroll(cx.listener(move |shell, event, _, cx| {
+                            history::scroll(shell, &wheel, event, cx)
+                        }))
                         .children(shown.blocks)
                         .child(div().flex_none().h(px(24.))),
                 )
+                .children(marker)
                 .children(map)
-                .children((left > FAR).then(|| to_the_end(scroll, cx))),
+                .children((shown.later || left > FAR).then(|| to_the_end(scroll, tab.clone(), cx))),
         )
         .child(foot(&reader, agent.as_ref(), talk.as_deref(), closed, cx))
         .into_any_element()
@@ -176,6 +205,7 @@ struct Shown {
     turns: Vec<Option<u64>>,
     /// The block to go to.
     target: Option<usize>,
+    later: bool,
 }
 
 impl Shown {
@@ -218,7 +248,7 @@ fn conversation_of(
             muted(tr("ui.thread.agent.nothing_yet")).into_any_element(),
         );
     }
-    let (mut skip, mut more) = older(reader.shell, reader.tab, pieces.len(), cx);
+
     // The last one: the line of a folded turn holds its steps too.
     let target = jump.and_then(|jump| {
         pieces.iter().rposition(|(_, piece)| match jump {
@@ -226,17 +256,37 @@ fn conversation_of(
             Jump::New => matches!(piece, Piece::New),
         })
     });
-    if target.is_some_and(|ix| ix < skip) {
-        (skip, more) = (0, None);
+    let h = &reading.history;
+    let mut viewport = h.viewport.borrow_mut();
+    let (range, restore) = viewport.select(&pieces, target, &reader.page().scroll, h.older);
+    shown.target = restore;
+    shown.later = viewport.later;
+    let more = |back, cx: &mut Context<Shell>| {
+        let tab = reader.tab.clone();
+        div()
+            .flex()
+            .justify_center()
+            .child(
+                button(
+                    if back { "show-older" } else { "show-newer" },
+                    tr("ui.catalog.agent.section_more"),
+                    BtnKind::Secondary,
+                )
+                .on_click(
+                    cx.listener(move |shell, _, _, cx| history::advance(shell, &tab, back, cx)),
+                ),
+            )
+            .into_any_element()
+    };
+    if range.start > 0 || h.older {
+        shown.push(None, more(true, cx));
     }
-    if let Some(more) = more {
-        shown.push(None, more.into_any_element());
-    }
-    for (ix, (seq, piece)) in pieces.iter().enumerate().skip(skip) {
+    for ix in range {
+        let (seq, piece) = &pieces[ix];
         if target == Some(ix) {
             shown.target = Some(shown.blocks.len());
         }
-        let turn = talk.turns.iter().find(|turn| turn.seq == *seq);
+        let turn = reading.turns.get(seq).map(|&ix| &talk.turns[ix]);
         let view = agent_talk::piece_view(reader, turn, piece, cx);
         let view = match reader.outline(piece) {
             None => view,
@@ -257,6 +307,10 @@ fn conversation_of(
                 .into_any_element(),
         };
         shown.push(Some(*seq), view);
+    }
+    if shown.later {
+        shown.push(None, more(false, cx));
+        return;
     }
     if let Some(files) = agent_talk::files_card(reader, talk, cx) {
         shown.push(None, files.into_any_element());
@@ -290,7 +344,7 @@ fn running(reader: &Reader, talk: &Talk, told: Option<&AgentRow>) -> Div {
         .child(muted(text).min_w_0().truncate())
 }
 
-fn to_the_end(scroll: ScrollHandle, cx: &mut Context<Shell>) -> Div {
+fn to_the_end(scroll: ScrollHandle, tab: Tab, cx: &mut Context<Shell>) -> Div {
     div()
         .absolute()
         .bottom(px(12.))
@@ -309,7 +363,14 @@ fn to_the_end(scroll: ScrollHandle, cx: &mut Context<Shell>) -> Div {
             .bg(c(theme::SURFACE))
             .shadow(theme::shadow_floating())
             .occlude()
-            .on_click(cx.listener(move |_, _, _, cx| {
+            .on_click(cx.listener(move |shell, _, _, cx| {
+                *shell
+                    .thread
+                    .page_mut(&tab)
+                    .reading
+                    .history
+                    .viewport
+                    .get_mut() = Default::default();
                 scroll.scroll_to_bottom();
                 cx.notify();
             })),

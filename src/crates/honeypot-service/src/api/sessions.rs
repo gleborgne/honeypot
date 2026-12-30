@@ -3,11 +3,10 @@
 //! Shared by the agents of an execution and the free chats (`chats.rs`): the message body,
 //! the attachment download, and the transcript answer.
 
-use crate::core::lock;
 use std::cell::LazyCell;
 use std::collections::BTreeMap;
 use std::path::Path as FsPath;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -15,7 +14,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use honeypot_core::projection::{
     AccountsInUse, SessionSummary, TranscriptEntry, agent_context, agent_settings,
-    reply_suggestion, sessions, transcript,
+    reply_suggestion, sessions,
 };
 use honeypot_core::{
     AgentRef, ContextUse, EventEnvelope, ExecutionEvent, ExecutionId, HarnessKind, SessionControls,
@@ -27,7 +26,9 @@ use honeypot_harness::{ImageInput, UserMessage};
 use serde::{Deserialize, Serialize};
 
 use super::afterword::write_to;
-use super::{ApiJson, execution_id};
+use super::{ApiJson, ApiQuery, execution_id};
+
+mod window;
 use crate::AppState;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
@@ -166,88 +167,39 @@ pub struct SessionView {
 }
 
 #[derive(Serialize)]
-pub struct TranscriptView {
+struct TranscriptView<'a> {
     agent: String,
     #[serde(flatten)]
     conversation: Conversation,
     #[serde(flatten)]
     runs_with: RunsWith,
-    #[serde(serialize_with = "serialize_entries")]
-    entries: Arc<SavedTranscript>,
+    entries: &'a [TranscriptEntry],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unchanged: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    has_older: bool,
 }
 
 type Events = Vec<EventEnvelope<ExecutionEvent>>;
 
+#[derive(Clone)]
 struct SavedTranscript {
-    execution: ExecutionId,
-    agent: String,
-    source: Weak<Events>,
+    revision: uuid::Uuid,
     harness: HarnessKind,
     recorded: Recorded,
     entries: Vec<TranscriptEntry>,
 }
 
-fn serialize_entries<S: serde::Serializer>(
-    saved: &SavedTranscript,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    saved.entries.serialize(serializer)
+#[derive(Deserialize)]
+pub struct TranscriptQuery {
+    known: Option<String>,
+    limit: Option<usize>,
 }
 
-/// Keep just the last transcript. JournalTail appends through Arc::make_mut, so
-/// a weak pointer identifies an exact revision without pinning its event array.
-#[derive(Default)]
-pub(crate) struct TranscriptCache(Mutex<Option<Arc<SavedTranscript>>>);
-
-impl TranscriptCache {
-    pub(crate) fn prune(&self) {
-        let old = lock(&self.0).take_if(|saved| saved.source.strong_count() == 0);
-        drop(old);
-    }
-
-    pub(crate) fn forget(&self, id: &ExecutionId) {
-        lock(&self.0).take_if(|saved| saved.execution == *id);
-    }
-
-    fn read(
-        &self,
-        id: &ExecutionId,
-        agent: &str,
-        events: &Arc<Events>,
-    ) -> ApiResult<Arc<SavedTranscript>> {
-        let source = Arc::downgrade(events);
-        if let Some(saved) = lock(&self.0).as_ref()
-            && saved.execution == *id
-            && saved.agent == agent
-            && saved.source.ptr_eq(&source)
-        {
-            return Ok(Arc::clone(saved));
-        }
-        let summary = sessions(events)
-            .into_iter()
-            .find(|s| s.agent == agent)
-            .ok_or_else(|| {
-                ApiError::not_found(
-                    "unknown_agent",
-                    format!("no session of agent {agent} in execution {id}"),
-                )
-            })?;
-        let saved = Arc::new(SavedTranscript {
-            execution: id.clone(),
-            agent: agent.into(),
-            source,
-            harness: summary.harness,
-            recorded: Recorded::of(events, agent),
-            entries: transcript(events, agent),
-        });
-        // Uncached large journals have no other owner to reuse this result.
-        if Arc::strong_count(events) > 1 {
-            let previous = lock(&self.0).replace(saved.clone());
-            drop(previous);
-        }
-        Ok(saved)
-    }
-}
+mod cache;
+pub(crate) use cache::TranscriptCache;
 
 fn journal(core: &Core, id: &ExecutionId) -> ApiResult<Arc<Events>> {
     let exec = core
@@ -290,19 +242,43 @@ pub async fn list(
 pub async fn get_transcript(
     State(state): State<AppState>,
     Path((execution, agent)): Path<(String, String)>,
-) -> ApiResult<Json<TranscriptView>> {
+    ApiQuery(query): ApiQuery<TranscriptQuery>,
+) -> ApiResult<Response> {
+    let requested = std::time::Instant::now();
     super::thread::journal_read(move || {
+        let started = std::time::Instant::now();
         let core = &state.core;
         let id = execution_id(execution);
-        let events = journal(core, &id)?;
-        let saved = core.transcript.read(&id, &agent, &events)?;
+        let (events, saved, has_older) = core.transcript.open(core, &id, &agent, query.limit)?;
+        let loaded = std::time::Instant::now();
         let rest = LazyCell::new(|| at_rest(&events));
-        Ok(Json(TranscriptView {
+        let revision = query
+            .limit
+            .map(|limit| format!("{}-{limit}", saved.revision));
+        let unchanged = revision.is_some() && query.known == revision;
+        let view = TranscriptView {
             conversation: Conversation::from_recorded(core, saved.harness, &saved.recorded),
             runs_with: RunsWith::of(core, &id, &agent, &rest),
-            entries: saved,
+            entries: if unchanged { &[] } else { &saved.entries },
+            revision,
+            unchanged,
+            has_older,
             agent,
-        }))
+        };
+        // Keep encoding on the bounded blocking pool, off the async runtime.
+        let projected = std::time::Instant::now();
+        let mut response = Json(view).into_response();
+        let timing = format!(
+            "queue;dur={:.3}, journal;dur={:.3}, controls;dur={:.3}, encode;dur={:.3}",
+            (started - requested).as_secs_f64() * 1000.,
+            (loaded - started).as_secs_f64() * 1000.,
+            (projected - loaded).as_secs_f64() * 1000.,
+            projected.elapsed().as_secs_f64() * 1000.
+        );
+        if let Ok(value) = HeaderValue::from_str(&timing) {
+            response.headers_mut().insert("server-timing", value);
+        }
+        Ok(response)
     })
     .await
 }

@@ -222,6 +222,25 @@ impl ServiceClient for HttpClient {
         Ok(api::agent_transcript(transcript))
     }
 
+    fn recent_transcript(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        limit: usize,
+    ) -> ClientResult<AgentTranscript> {
+        self.shared_recent_transcript(execution, agent, limit)
+            .map(Arc::unwrap_or_clone)
+    }
+
+    fn shared_recent_transcript(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        limit: usize,
+    ) -> ClientResult<Arc<AgentTranscript>> {
+        self.transcript_page(execution, agent, limit)
+    }
+
     fn log(&self, execution: &ExecutionId) -> ClientResult<Vec<LogEntry>> {
         let slot = self.journal_slot(execution);
         self.read_journal(execution, &slot)?;

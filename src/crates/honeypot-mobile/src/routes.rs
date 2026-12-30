@@ -19,10 +19,10 @@ use crate::caller::{Body, Caller, Keyed, Names, bytes_of, parsed};
 use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
-    AccountRow, AgentPageView, AnswerBody, BranchesView, ChatRow, CompareView, ControlBody,
-    DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView,
-    MessageBody, NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, QuestionAnswerBody,
-    ReactBody, RunnerChoice, SeenView, StartBody, StoryView, UndoSeenBody,
+    AccountRow, AnswerBody, BranchesView, ChatRow, CompareView, ControlBody, DeleteTaskBody,
+    DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView, MessageBody,
+    NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, QuestionAnswerBody, ReactBody,
+    RunnerChoice, SeenView, StartBody, StoryView, UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
@@ -281,15 +281,32 @@ async fn read_request_step(
         .await
 }
 
+#[derive(serde::Deserialize)]
+struct AgentWindow {
+    #[serde(default)]
+    full: bool,
+}
+
 async fn read_agent(
+    headers: axum::http::HeaderMap,
     caller: Caller,
     Names([id, execution, agent]): Names<3>,
-) -> Answer<Json<AgentPageView>> {
+    axum::extract::Query(window): axum::extract::Query<AgentWindow>,
+) -> Answer<Response> {
+    let start = std::time::Instant::now();
     let (id, agent) = (id.as_str().into(), agents::named(&execution, agent));
-    caller
-        .ask(move |pc| agents::view(pc, &id, &agent))
-        .await
-        .map(Json)
+    let (view, timing) = caller
+        .ask(move |pc| agents::view(pc, &id, &agent, window.full))
+        .await?;
+    let mut response = versioned(headers, &view)?;
+    let timing = format!(
+        "{timing}, gateway;dur={:.2}",
+        start.elapsed().as_secs_f64() * 1000.
+    );
+    if let Ok(value) = timing.parse() {
+        response.headers_mut().insert("server-timing", value);
+    }
+    Ok(response)
 }
 
 async fn read_branches(caller: Caller, Names([id]): Names<1>) -> Answer<Json<BranchesView>> {
