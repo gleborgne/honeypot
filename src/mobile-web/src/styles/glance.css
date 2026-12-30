@@ -209,6 +209,9 @@
 .gl-bar .gl-done {
   background: var(--done);
 }
+.gl-bar .gl-to_check {
+  background: color-mix(in srgb, var(--done) 65%, var(--hp-surface));
+}
 .gl-bar .gl-doing {
   background: color-mix(in srgb, var(--done) 40%, var(--hp-surface));
 }

@@ -55,6 +55,7 @@ impl TaskGlance {
             more_agents,
             // Only the service knows who could do the parts.
             team_offered: None,
+            landed: None,
         }
     }
 }

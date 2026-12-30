@@ -62,6 +62,9 @@ pub fn standing(row: &Row, scene: &Scene<'_>) -> Option<String> {
     if row.group == Group::Closed {
         return Some(tr("ui.board.say.closed"));
     }
+    if row.landed {
+        return Some(row.sentence.clone());
+    }
     if row.is_over() && row.group != Group::Closed {
         return Some(tr("ui.glance.head.finished"));
     }

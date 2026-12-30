@@ -407,7 +407,7 @@ fn one(
     }
     let look = match kind {
         G::Good if main => BtnKind::Primary,
-        G::Good | G::Redo => BtnKind::Secondary,
+        G::Good | G::Redo | G::Send => BtnKind::Secondary,
         _ => BtnKind::Ghost,
     };
     let button = low(button(id, gesture.label.clone(), look));
@@ -422,7 +422,7 @@ fn one(
     }
 }
 
-/// "…": move, drop, delete.
+/// "…": send, move, drop, delete.
 fn menu(
     shell: &Shell,
     task: &TaskId,

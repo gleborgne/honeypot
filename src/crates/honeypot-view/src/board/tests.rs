@@ -1,4 +1,5 @@
 mod details;
+mod landed;
 mod measures;
 mod phone;
 mod pinned;

@@ -331,7 +331,8 @@ async fn act<T: Send + 'static>(
     action: impl FnOnce(&Repo) -> Result<T, ActionError> + Send + 'static,
 ) -> ApiResult<T> {
     let task = task_id(path.task);
-    blocking(state, move |core| {
+    let of = task.clone();
+    let done = blocking(state, move |core| {
         let place = find_place(core, &task, &path.place)?;
         let done = open_repo(&place)
             .and_then(|repo| action(&repo).map_err(|e| action_error(&place.shown_dir(), e)));
@@ -343,7 +344,9 @@ async fn act<T: Send + 'static>(
         core.publish(Frame::PlacesChanged { task });
         done
     })
-    .await
+    .await;
+    crate::file_count::recount(&state.core, &of);
+    done
 }
 
 /// `POST /tasks/{t}/places/{p}/commit`.

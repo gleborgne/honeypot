@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use super::groups::Turn;
 use super::progress::progress;
 use super::scene::{days_before, holds, over_at, somebody_works};
-use super::{Group, Row, Scene, Tone, decision_text};
+use super::{Group, Row, Scene, Tone, decision_text, landed};
 use crate::agent_review;
 use crate::agent_review::Standing;
 use crate::decision_queue::ordered_requests;
@@ -38,6 +38,13 @@ pub(super) fn row(
     if agent_review::is_reviewing(task) {
         yours.retain(|d| !matches!(d.body, DecisionBody::DiffReview { .. }));
     }
+    let review = |d: &&Decision| matches!(d.body, DecisionBody::DiffReview { .. });
+    let landed = landed::branch(task, yours.iter().copied().find(review));
+    if landed.is_some() {
+        yours.retain(|d| !review(d));
+    }
+    // Another request comes first.
+    let landed = landed.filter(|_| yours.is_empty());
     let your_turn = yours
         .first()
         .filter(|first| turn == Turn::Asked || holds(task, first));
@@ -65,6 +72,9 @@ pub(super) fn row(
         let said = team_sentence(task, first).or(reviewed.map(|(_, phrase)| phrase));
         let said = said.unwrap_or_else(|| decision_text(first));
         (Group::YourTurn, said, tone)
+    } else if let Some(branch) = &landed {
+        let said = trf("ui.board.say.landed", &[("branch", branch.clone())]);
+        (Group::Finished, said, Tone::Plain)
     } else if let Some((standing, phrase)) = reviewed.filter(|_| !finished) {
         let group = match standing {
             Standing::Running => Group::Moving,
@@ -158,6 +168,7 @@ pub(super) fn row(
         decision: yours.first().map(|d| (*d).clone()),
         sentence,
         tone,
+        landed: landed.is_some(),
         done,
         progress,
         when,

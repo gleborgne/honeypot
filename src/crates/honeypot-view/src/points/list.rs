@@ -9,7 +9,7 @@ use honeypot_core::{ItemStatus, PointPromise, PrivatePoint, Relocated};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
-use super::gestures::{Gesture, Gestures, gestures, private_gestures};
+use super::gestures::{Gesture, Gestures, private_gestures, with_sending};
 use super::place::{PlaceWords, place_words};
 use super::rounds::{first_words, rounds_of};
 use super::words::{
@@ -302,7 +302,7 @@ pub fn point_row(sight: &Sight<'_>, point: &PointView) -> PointRow {
         side: side(sight, point),
         leaves: leaves(point),
         tick: ticks.then(|| trf("ui.points.check", &[("n", point.number.to_string())])),
-        gestures: gestures(sight.task, point),
+        gestures: with_sending(sight.task, point, sight.route),
         key,
     }
 }
@@ -438,6 +438,9 @@ fn round_words(count: usize) -> Option<String> {
 pub fn menu_words(menu: &[Gesture], phone: bool) -> String {
     use super::gestures::PointGesture as G;
     let has = |kind: G| menu.iter().any(|gesture| gesture.kind == kind);
+    if !phone && has(G::Send) {
+        return tr("ui.points.menu.send");
+    }
     let moves = !phone && (has(G::Up) || has(G::Down));
     tr(match (moves, has(G::Delete)) {
         (true, true) => "ui.points.menu",

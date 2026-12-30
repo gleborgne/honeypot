@@ -82,6 +82,8 @@ fn piece(segment: Segment, ink: Ink) -> Div {
         .rounded_full();
     match segment {
         Segment::Done => shape.bg(c(ink.done)),
+        // Tall as the others, hollow: done, and still to check.
+        Segment::ToCheck => shape.bg(c(ink.done).alpha(0.65)),
         Segment::Doing => shape.bg(c(ink.done).alpha(0.4)),
         Segment::Todo => shape.bg(ink.todo),
         Segment::Added => shape.child(dots(ink.added)),

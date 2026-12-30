@@ -15,6 +15,7 @@ mod entrusted;
 mod execution;
 mod gates;
 mod global;
+mod kept_plan;
 mod lanes;
 mod latest_report;
 mod logbook;

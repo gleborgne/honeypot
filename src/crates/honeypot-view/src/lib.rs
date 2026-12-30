@@ -76,3 +76,4 @@ pub mod thread;
 pub mod tickets;
 pub mod undo;
 pub mod viewmodel;
+pub mod window_fit;

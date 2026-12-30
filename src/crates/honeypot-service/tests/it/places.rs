@@ -157,6 +157,19 @@ async fn the_human_commits_pushes_and_merges() {
     assert!(env.repo.join("hello.txt").is_file());
     let again = service.post(&merge, json!({})).await;
     assert_eq!(again, json!({ "kind": "up_to_date" }));
+    // The task knows that its work is in the main branch, and stays open.
+    let landed = |expected: Value| {
+        let (service, task) = (&service, &task);
+        wait_for("the work seen in main or not", move || {
+            let expected = expected.clone();
+            async move {
+                let card = service.get(&format!("/tasks/{task}")).await;
+                (card["glance"]["landed"] == expected).then_some(card)
+            }
+        })
+    };
+    let card = landed(json!("main")).await;
+    assert_eq!(card["closed_at"], Value::Null);
 
     // Both sides change the same line.
     std::fs::write(env.repo.join("README.md"), "main\n").unwrap();
@@ -165,6 +178,7 @@ async fn the_human_commits_pushes_and_merges() {
     service
         .post(&commit, json!({ "message": "task side" }))
         .await;
+    landed(Value::Null).await;
     let conflict = service.post(&merge, json!({})).await;
     assert_eq!(
         conflict,

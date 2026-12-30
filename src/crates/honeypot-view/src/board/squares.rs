@@ -35,6 +35,8 @@ pub fn head_tone(row: &Row) -> HeadTone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepState {
     Done,
+    /// Done by an agent, not checked by the human yet.
+    ToCheck,
     Doing,
     /// In progress, and it waits for the human.
     Asks,
@@ -149,7 +151,7 @@ pub fn squares(row: &Row, measure: &Measure) -> Vec<StepSquare> {
     states.into_iter().enumerate().map(square).collect()
 }
 
-/// The points of the human in the order of the squares: done, in progress, then the others.
+/// The points of the human in the order of the squares: done, to check, in progress, then the others.
 /// `None` when the squares count something else.
 fn points_in_order(task: &BoardTask, total: usize) -> Option<Vec<&PointView>> {
     let planned = task.glance.plans.iter().any(|plan| plan.total > 0);
@@ -160,8 +162,9 @@ fn points_in_order(task: &BoardTask, total: usize) -> Option<Vec<&PointView>> {
     points.sort_by_key(|point| {
         let place = match point.state {
             state if state.is_closed() => 0,
-            PointState::Doing => 1,
-            _ => 2,
+            PointState::ToCheck => 1,
+            PointState::Doing => 2,
+            _ => 3,
         };
         (place, point.number)
     });
@@ -208,6 +211,7 @@ fn told(text: &str) -> Option<String> {
 fn of(segment: Segment) -> StepState {
     match segment {
         Segment::Done => StepState::Done,
+        Segment::ToCheck => StepState::ToCheck,
         Segment::Doing => StepState::Doing,
         Segment::Todo => StepState::Todo,
         Segment::Added => StepState::Added,
@@ -217,6 +221,7 @@ fn of(segment: Segment) -> StepState {
 fn state_word(state: StepState, idle: bool) -> String {
     tr(match state {
         StepState::Done => "ui.glance.square.done",
+        StepState::ToCheck => "ui.glance.square.to_check",
         StepState::Doing if idle => "ui.glance.square.started",
         StepState::Doing => "ui.glance.square.doing",
         StepState::Asks => "ui.glance.square.asks",

@@ -2,9 +2,10 @@
 
 use std::collections::HashSet;
 
-use honeypot_client::points::When;
-use honeypot_core::projection::TaskPoint;
+use honeypot_client::board::BoardTask;
+use honeypot_client::points::{PointsRoute, When};
 use honeypot_core::projection::WaitReason;
+use honeypot_core::projection::{PointState, TaskPoint};
 use honeypot_core::{ExecutionStatus, PointPromise};
 
 use super::sample::*;
@@ -211,4 +212,51 @@ fn an_undone_promise_gives_back_the_one_each_point_had() {
             (vec![ids[1]], None),
         ])
     );
+}
+
+#[test]
+fn each_point_that_can_leave_has_its_own_button() {
+    let task = task(vec![point(1, "Un"), point(2, "Deux")]);
+    let dev = route(When::Now);
+    let sends = |task: &BoardTask, route: Option<&PointsRoute>| {
+        let sight = Sight {
+            route,
+            ..Sight::new(task, noon())
+        };
+        let row = point_row(&sight, &task.points[0]).gestures;
+        let send = |all: &[Gesture]| all.iter().find(|g| g.kind == PointGesture::Send).cloned();
+        (send(&row.main), send(&row.menu))
+    };
+    let [fr, en] = both(|| {
+        let (main, menu) = sends(&task, Some(&dev));
+        let (main, menu) = (main.expect("a button"), menu.expect("an entry"));
+        assert!(menu.hint.is_some());
+        [main.label, main.hint.expect("a hint"), menu.label]
+    });
+    assert_eq!(
+        fr,
+        [
+            "Envoyer",
+            "Point 1. Dev le reçoit à la fin de son action en cours.",
+            "Envoyer à Dev"
+        ]
+    );
+    assert_eq!((&*en[0], &*en[2]), ("Send", "Send to Dev"));
+    // Nobody works: the same button starts somebody.
+    let mut idle = task.clone();
+    idle.status = None;
+    let [launch, _] = both(|| sends(&idle, None));
+    assert!(launch.0.is_some());
+    assert_eq!(launch.1.unwrap().label, "Lancer avec 1 point");
+    // Promised: the row says so, and the menu can still send it now.
+    let mut promised = point(1, "Un");
+    promised.promised = Some(PointPromise::NextBatch);
+    let task = super::sample::task(vec![promised]);
+    let (main, menu) = sends(&task, Some(&dev));
+    assert!(main.is_none() && menu.is_some());
+    // An agent has it.
+    let mut task = every_state();
+    task.points.drain(..4);
+    assert_eq!(task.points[0].state, PointState::Doing);
+    assert_eq!(sends(&task, Some(&dev)), (None, None));
 }

@@ -119,7 +119,8 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   handled ones are one folded line at the end.
 - **A row**: sign or box, number, text on one line, then in `text-muted` what the agent said or the note
   of the user, then the place. At the right, words for what is asked now ("It is good", "Do again", "Take back",
-  "Share"), a pencil, and "…" for the rest (move, drop, delete). Only what can be sent has a box.
+  "Share"), a pencil, and "…" for the rest (move, drop, delete). Only what can be sent has a box, for
+  several at once, and its own **"Send"** button, which is also first in "…" with the name of who gets it.
 - **A place** (lines of a file, passage of a document, message, terminal, picture) is a link that opens it there.
 - **An open point** shows its rounds, oldest first: what was asked, what the agent answered, the proof, the
   verdict. It unfolds under its row.
@@ -406,8 +407,12 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 - **Head of the task**: one line of 60px over the whole width of the open task, above its column and its
   tabs, `honey`, `going` or plain. At left, the name, the project and a pencil that changes the name in
   place. At right, the state in words ("To review", "4 of 7 done"), one small square per step, then the actions.
-  A full square is a step done, a paler one is at work, an outline is to come, a dashed one was added since
-  the plan was agreed. The pointer on a square says which step it is and what it holds. In a
+  A full square is a step done, a half-full one is at work, an outline is to come, a dashed one was added since
+  the plan was agreed. A dot in the outline is a point an agent did and the user has not checked: the words then
+  count those first ("6 points to review, 1 not sent"). A question answered without a new plan keeps the steps of
+  before. A work already in the main branch says **"Already in main"** instead of "To review", on a quiet
+  background, and goes to the finished tasks: it waits for nobody, but only the user closes it, and its review
+  can still be opened. The pointer on a square says which step it is and what it holds. In a
   small window, the project goes first, then the details of the state, then the words; the squares stay.
   **One dark button at most** on the page: the buttons of the head are light.
 - **Home of the task**: the state bar over the whole width, then columns that follow the width of

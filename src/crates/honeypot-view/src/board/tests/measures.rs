@@ -98,14 +98,25 @@ fn without_a_plan_the_points_are_counted() {
     (points.todo, points.doing, points.to_check, points.closed) = (1, 1, 1, 2);
     assert_eq!(
         lines(&one),
-        ["2 points traités sur 5", "2 of 5 points handled"]
+        [
+            "1 point à vérifier, 1 en cours, 1 à faire",
+            "1 point to review, 1 in progress, 1 to do"
+        ]
     );
     let points = &mut one.glance().points;
     // An agent says one is done: it still waits for the human.
     (points.to_check, points.closed) = (1, 0);
     assert_eq!(
         lines(&one),
-        ["0 point traité sur 3", "0 of 3 points handled"]
+        [
+            "1 point à vérifier, 1 en cours, 1 à faire",
+            "1 point to review, 1 in progress, 1 to do"
+        ]
+    );
+    one.glance().points.to_check = 0;
+    assert_eq!(
+        lines(&one),
+        ["0 point traité sur 2", "0 of 2 points handled"]
     );
 }
 

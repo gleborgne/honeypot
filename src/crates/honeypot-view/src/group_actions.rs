@@ -232,6 +232,7 @@ mod tests {
             more: 0,
             sentence: String::new(),
             tone: crate::board::Tone::Plain,
+            landed: false,
             done: 1.,
             progress: String::new(),
             when: String::new(),

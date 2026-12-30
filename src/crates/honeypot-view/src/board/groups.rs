@@ -78,6 +78,8 @@ pub struct Row {
     pub more: usize,
     pub sentence: String,
     pub tone: Tone,
+    /// Its work is already in the main branch: only the human can say that it is over.
+    pub landed: bool,
     /// Part done, 0 to 1.
     pub done: f32,
     /// The progress in words: `≈ 55 %`, "step 2 of 5", "not started".
@@ -91,7 +93,7 @@ impl Row {
     pub fn is_over(&self) -> bool {
         match self.group {
             Group::Finished | Group::Closed => true,
-            Group::Snoozed => is_finished(&self.task) && self.decision.is_none(),
+            Group::Snoozed => (self.landed || is_finished(&self.task)) && self.decision.is_none(),
             _ => false,
         }
     }

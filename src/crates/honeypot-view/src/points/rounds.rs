@@ -8,7 +8,7 @@ use honeypot_core::{Actor, ItemStatus, PrivatePoint, TaskId};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
-use super::gestures::{Gestures, gestures, private_gestures};
+use super::gestures::{Gestures, private_gestures, with_sending};
 use super::list::{PointKey, Sight, leaves, stopped_words};
 use super::place::{PlaceWords, place_words};
 use super::words::{
@@ -104,7 +104,7 @@ pub fn open_point(sight: &Sight<'_>, point: &PointView) -> OpenPoint {
         ended: ended(sight, point),
         moved_to: point.moved_to.clone(),
         leaves: leaves(point),
-        gestures: gestures(task, point),
+        gestures: with_sending(task, point, sight.route),
         key,
     }
 }
