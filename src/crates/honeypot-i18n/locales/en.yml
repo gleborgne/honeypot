@@ -717,6 +717,7 @@ ui:
     quit: "Quit"
     show: "Show HoneyPot"
     tooltip: "HoneyPot"
+    tooltip_dev: "HoneyPot (development version)"
   window:
     close: "Close the window"
     maximize: "Maximise the window"
@@ -1393,6 +1394,8 @@ ui.settings.no_project.title: "No project yet"
 "ui.header.decisions_waiting": "Decisions waiting for you: %{n}"
 "ui.header.service_root": "Root folder: %{path}"
 "ui.header.app_version": "HoneyPot %{version}"
+"ui.header.dev": "DEV"
+"ui.header.dev_tip": "Development version, built from the sources: not the installed app"
 "ui.header.service_open": "Click for the machine settings"
 "ui.header.service_url": "Address: %{url}"
 

@@ -11,6 +11,7 @@ The **desktop app** connects to a local **service** that runs agents in the back
 
 On Windows, double-click `start.cmd` at the top of the repository, or run it from a terminal. It
 builds both and opens the app, which starts the service itself. Run `.\start.cmd --mock` for the demo.
+This version has a blue bee and a "DEV" tag; the installed app has a yellow bee. Both use the same data.
 
 For the demo alone, run `cargo run -- --mock` from
 [`src/crates/honeypot-desktop`](../src/crates/honeypot-desktop).

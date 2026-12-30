@@ -73,6 +73,9 @@ service has a problem), the "Search everywhere", chats, "Add a point" (a note wi
 Under 820px the logo loses its name; under 740px the switch keeps only its icons;
 under 620px the buttons on the right come closer.
 
+A development build says so: a blue "DEV" tag beside the logo (not under 716px), and the bee in blue in the header, the
+taskbar and the tray. The installed app keeps the honey bee.
+
 It is also the bar of the window (`window_bar.rs`): the system draws none. It is 56px high (44px while
 the app starts and in the first-run guide). What is not a button in it moves the window. Minimise,
 maximise and close are at its right end, 46px wide each, drawn over every dialog: a window can always

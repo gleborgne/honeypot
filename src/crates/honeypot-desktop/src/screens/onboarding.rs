@@ -40,7 +40,7 @@ mod welcome;
 pub use agents::harness_notice;
 use connection::{connecting, failed};
 pub use connection::{connecting_text, failed_text, failure_text};
-pub use header::{minimal_header, service_chip_content};
+pub use header::{dev_tag, minimal_header, service_chip_content};
 pub use projects::{add_folders, takes_folders};
 
 /// The pages of the guide, in order.

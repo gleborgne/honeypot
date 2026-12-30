@@ -298,8 +298,7 @@ fn show_window(cx: &mut App) {
     let bounds = Bounds::centered(None, config.window, cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        // Linux: links the window to its icon, through `installer/linux/honeypot.desktop`.
-        app_id: Some("honeypot".to_owned()),
+        app_id: Some(identity::WINDOW_APP_ID.to_owned()),
         ..window_bar::window_options()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
