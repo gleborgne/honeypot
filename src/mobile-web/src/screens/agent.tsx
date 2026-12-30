@@ -115,7 +115,7 @@ export function Agent({ id, place: { execution, agent } }: { id: string; place: 
     <Screen
       header={
         <>
-          <Head yours={data?.agent.state === 'asks'} back={{ label: t('agent.back'), to: href('tasks', id, 'agents') }} above={task?.title} title={data?.agent.name ?? ''}
+          <Head tone={data?.agent.state === 'asks' ? 'yours' : data?.agent.state === 'working' ? 'going' : 'quiet'} back={{ label: t('agent.back'), to: href('tasks', id, 'agents') }} above={task?.title} title={data?.agent.name ?? ''}
             actions={data ? <AgentMenu task={id} place={place} page={data} /> : null}>
             {data ? <Doing page={data} answer={data.agent.state === 'asks' && task && asksYou(task) ? href('tasks', id) : null} /> : null}
           </Head>

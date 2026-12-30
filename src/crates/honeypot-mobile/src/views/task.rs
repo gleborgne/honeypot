@@ -88,6 +88,7 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
             row,
             run.as_ref().map(|run| (run.id.to_string(), run.status)),
         ),
+        tone: glance::head_tone_view(row),
         ask: glance::ask_view(pc, row, scene)?.filter(|ask| !asked_too(ask)),
         questions: (logbook::questions(waits).map(logbook::question_view)).collect(),
         circles: glance::circles_view(row, scene),

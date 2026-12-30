@@ -414,6 +414,7 @@ pub struct TaskView {
     pub project: Option<String>,
     #[serde(flatten)]
     pub menu: TaskMenu,
+    pub tone: HeadToneView,
     pub ask: Option<AskView>,
     /// Asked in its documents. One also asked in the conversation is here, and not in `ask`.
     pub questions: Vec<QuestionView>,

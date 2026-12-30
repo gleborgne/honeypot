@@ -1,6 +1,7 @@
 // The header of a task and of an agent: what it is, how far it is, and the steps on demand.
 
 import { useId, useState, type ReactNode } from 'react';
+import type { HeadToneView } from '../api/types/HeadToneView';
 import type { StepState } from '../api/types/StepState';
 import type { TaskView } from '../api/types/TaskView';
 import { useWords } from '../i18n/strings';
@@ -21,9 +22,9 @@ const STEP: Partial<Record<StepState, IconName>> = {
   failed: 'triangle-alert',
 };
 
-/** `yours`: yellow, it waits for the human. Else blue, it goes on alone. */
-export function Head({ yours, back, above, title, actions, children }: {
-  yours: boolean;
+/** `yours`: yellow, it waits for the human. `going`: blue, it goes on alone. */
+export function Head({ tone, back, above, title, actions, children }: {
+  tone: HeadToneView;
   back: { label: string; to: string };
   above: ReactNode;
   title: string;
@@ -32,7 +33,7 @@ export function Head({ yours, back, above, title, actions, children }: {
 }) {
   const [whole, setWhole] = useState(false);
   return (
-    <header className={`th${yours ? ' th-yours' : ''}`}>
+    <header className={`th th-${tone}`}>
       <div className="th-top">
         <IconLink icon="chevron-left" label={back.label} to={back.to} />
         <div className="th-name">

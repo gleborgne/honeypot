@@ -5,6 +5,7 @@ import type { CirclesView } from "./CirclesView";
 import type { CreditView } from "./CreditView";
 import type { CrewSection } from "./CrewSection";
 import type { DocumentLink } from "./DocumentLink";
+import type { HeadToneView } from "./HeadToneView";
 import type { LatestReportView } from "./LatestReportView";
 import type { LogbookPage } from "./LogbookPage";
 import type { PointsEntryView } from "./PointsEntryView";
@@ -21,7 +22,7 @@ import type { TeamEntryView } from "./TeamEntryView";
 /**
  * `GET /api/tasks/{id}`: the header and the "Where it stands" tab.
  */
-export type TaskView = { summary_through: string, summary_changes: Array<string>, summary_details: Array<[string, string]>, id: string, title: string, project: string | null, ask: AskView | null, 
+export type TaskView = { summary_through: string, summary_changes: Array<string>, summary_details: Array<[string, string]>, id: string, title: string, project: string | null, tone: HeadToneView, ask: AskView | null, 
 /**
  * Asked in its documents. One also asked in the conversation is here, and not in `ask`.
  */

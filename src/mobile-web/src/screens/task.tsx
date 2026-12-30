@@ -34,7 +34,7 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
   const header = (
         <>
           <Head
-            yours={data !== undefined && waitsForYou(data)}
+            tone={!data ? 'quiet' : waitsForYou(data) ? 'yours' : data.tone}
             back={{ label: t('task.back'), to: '#/' }}
             above={data?.project}
             title={data?.title ?? ''}

@@ -219,8 +219,8 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   - A line has its two buttons only for a permission the phone may answer on the spot; any other task opens.
   - Your turn: the first thing to answer is a yellow card with its buttons, the next ones are a line each. "Skip" puts
     the first one after the others, on this screen only.
-- `#/tasks/<id>`: a task. Its header is blue while it goes on alone and yellow when it waits for the user or stopped. It says
-  the step under way (`TaskView.now`) above a bar of the steps, and opens their list. Under it, five views:
+- `#/tasks/<id>`: a task. Its header is blue while it goes on alone and yellow when it waits for the user or stopped, without
+  colour once it is over (`TaskView.tone`, the rule of the PC). It says the step under way (`TaskView.now`) above a bar of the steps, and opens their list. Under it, five views:
   - `#/tasks/<id>`, the summary: what is urgent, an agent that goes in circles, what is to decide, who works, where it
     stands (or what was done), what the last run gave, the answers already given. A task that stopped and asks nothing
     starts with a card that says so and makes it go on.

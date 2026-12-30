@@ -1,11 +1,10 @@
 /* A task and an agent: the coloured header, the tabs, the steps, the lines that open something. */
 
-/* Blue goes on alone, yellow waits for the human. */
-:root {
-  --th-bg: light-dark(var(--hp-write), var(--hp-bubble-you));
-  --th-ink: light-dark(#fff, var(--hp-text));
-}
+/* Blue goes on alone, yellow waits for the human, nothing for the rest: the colours of the PC.
+   No `light-dark()` here: the build rewrites it, and it needs a `color-scheme` that is in `/theme.css`. */
 .th {
+  --th-bg: var(--hp-surface);
+  --th-ink: var(--hp-text);
   flex: none;
   position: relative;
   display: flex;
@@ -16,6 +15,10 @@
 }
 .screen > .th {
   padding-top: max(0.125rem, env(safe-area-inset-top));
+}
+.th-going {
+  --th-bg: var(--hp-going);
+  --th-ink: var(--hp-on-going);
 }
 .th-yours {
   --th-bg: var(--hp-honey);

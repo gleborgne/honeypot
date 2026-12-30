@@ -6,6 +6,19 @@ use ts_rs::TS;
 
 use super::{AgentPlace, GroupKind, RequestCard};
 
+/// The colour behind the title of a task, the same as on the PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum HeadToneView {
+    /// Yellow: it waits for the human.
+    Yours,
+    /// Blue: it goes on without them.
+    Going,
+    /// None: finished, put aside, or it waits for something else.
+    Quiet,
+}
+
 /// The colour of a text or a mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]

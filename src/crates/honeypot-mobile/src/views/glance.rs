@@ -8,8 +8,8 @@ use honeypot_view::board::phone::{
     Stands, agents_at_work, circles_alert, circles_sentence, stands,
 };
 use honeypot_view::board::{
-    Board, Chip, ChipKind, Filter, Group, Measure, Mood, Row, SayKind, Scene, Segment, at_work,
-    chips, decision_text, measure, request_head, sentence, since,
+    Board, Chip, ChipKind, Filter, Group, HeadTone, Measure, Mood, Row, SayKind, Scene, Segment,
+    at_work, chips, decision_text, head_tone, measure, request_head, sentence, since,
 };
 use honeypot_view::viewmodel::{attempts, stall_sentence};
 
@@ -19,10 +19,19 @@ use super::{credit, request};
 use crate::caller::Pc;
 use crate::dto::{
     AgentLine, AskView, AttemptView, ChipKindView, ChipView, CirclesView, FilterView, GroupKind,
-    ListFilter, ListSection, MeasureView, MoodView, SegmentView, SinceLine, SinceView, StandsView,
+    HeadToneView, ListFilter, ListSection, MeasureView, MoodView, SegmentView, SinceLine,
+    SinceView, StandsView,
 };
 use crate::paths::without_folders;
 use crate::refusal::Answer;
+
+pub(super) fn head_tone_view(row: &Row) -> HeadToneView {
+    match head_tone(row) {
+        HeadTone::Yours => HeadToneView::Yours,
+        HeadTone::Going => HeadToneView::Going,
+        HeadTone::Quiet => HeadToneView::Quiet,
+    }
+}
 
 pub(super) fn mood_view(mood: Mood) -> MoodView {
     match mood {

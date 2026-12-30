@@ -264,6 +264,7 @@ export const task: TaskView = {
   title: 'Ship the new pricing page',
   project: 'website',
   ...menu,
+  tone: 'going',
   ask: null,
   questions: [],
   standing: null,

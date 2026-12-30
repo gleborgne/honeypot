@@ -65,6 +65,7 @@ describe('the header of a task', () => {
   it('says how far it is, and opens the steps', async () => {
     const { container } = open('#/tasks/t1');
     const steps = await screen.findByRole('button', { name: /Step 2 of 3.*Build/ });
+    expect(container.querySelector('.th-going')).not.toBeNull();
     expect(container.querySelector('.th-yours')).toBeNull();
     expect(container.querySelectorAll('.th-bar i')).toHaveLength(3);
     fireEvent.click(steps);
@@ -79,6 +80,12 @@ describe('the header of a task', () => {
     const { container } = open('#/tasks/t1', task({ can_resume: true, can_pause: false }));
     await screen.findByRole('button', { name: /Your turn.*Step 2 of 3/ });
     expect(container.querySelector('.th-yours')).not.toBeNull();
+  });
+
+  it('has no colour once the task is over', async () => {
+    const { container } = open('#/tasks/t1', task({ tone: 'quiet', can_pause: false }));
+    await screen.findByRole('button', { name: /Step 2 of 3/ });
+    expect(container.querySelector('.th-quiet')).not.toBeNull();
   });
 
   it('says what to do about a stopped task, and does it', async () => {
