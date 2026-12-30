@@ -6,6 +6,7 @@
 
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard};
+#[cfg(not(test))]
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -50,10 +51,12 @@ mod tickets;
 mod visit;
 
 use executions::{demo_reason, execution_view};
+#[cfg(not(test))]
+use sample::synth_log_entry;
 use sample::{
     azure_lanes, azure_steps, clock, converse, derived_steps, sample_agent_chats, sample_chats,
     sample_decisions, sample_diff, sample_log, sample_orchestrations, sample_png, sample_tasks,
-    sample_verdict, sample_verdict_criteria, synth_log_entry, task, theme_diff,
+    sample_verdict, sample_verdict_criteria, task, theme_diff,
 };
 
 pub struct MockClient {
@@ -99,8 +102,9 @@ struct State {
     removed: Vec<ProjectId>,
     /// Closed tasks, most recently closed first, with their closing time.
     closed: Vec<(TaskCard, Timestamp)>,
-    /// The tasks put aside, and when.
-    snoozed: std::collections::HashMap<TaskId, Timestamp>,
+    /// The tasks put aside: when, and until when.
+    snoozed: std::collections::HashMap<TaskId, (Timestamp, Timestamp)>,
+    pinned: std::collections::HashMap<TaskId, Timestamp>,
     /// Description and criteria of the tasks created or edited in the demo.
     details: std::collections::HashMap<TaskId, (String, Vec<String>)>,
     /// The Claude quota is exhausted (the "paused quota" demo task waits on it).
@@ -291,6 +295,7 @@ impl MockClient {
             removed: Vec::new(),
             closed: Vec::new(),
             snoozed: Default::default(),
+            pinned: Default::default(),
             details: task_attachments::sample_details(),
             claude_paused: true,
             accounts: accounts::Demo::default(),
@@ -313,22 +318,25 @@ impl MockClient {
             beside: Vec::new(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
-        let ticking = Arc::clone(&state);
-        std::thread::spawn(move || {
-            let mut n = 0usize;
-            loop {
-                std::thread::sleep(Duration::from_millis(1500));
-                n += 1;
-                let mut s = ticking.lock().expect("mock state");
-                let entry = synth_log_entry(s.log.len() + n);
-                s.log.push(entry.clone());
-                let event = ServiceEvent::Log {
-                    execution: exec_id(LIVE_TASK),
-                    entry,
-                };
-                s.subscribers.retain(|tx| tx.send(event.clone()).is_ok());
-            }
-        });
+        #[cfg(not(test))]
+        {
+            let ticking = Arc::clone(&state);
+            std::thread::spawn(move || {
+                let mut n = 0usize;
+                loop {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    n += 1;
+                    let mut s = ticking.lock().expect("mock state");
+                    let entry = synth_log_entry(s.log.len() + n);
+                    s.log.push(entry.clone());
+                    let event = ServiceEvent::Log {
+                        execution: exec_id(LIVE_TASK),
+                        entry,
+                    };
+                    s.subscribers.retain(|tx| tx.send(event.clone()).is_ok());
+                }
+            });
+        }
         Self {
             state,
             config: Default::default(),

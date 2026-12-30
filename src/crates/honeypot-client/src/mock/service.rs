@@ -228,13 +228,30 @@ impl ServiceClient for MockClient {
         Ok(())
     }
 
-    fn snooze_task(&self, task: &TaskId, on: bool) -> ClientResult<()> {
+    fn snooze_task(&self, task: &TaskId, hours: u32) -> ClientResult<()> {
         let mut s = self.lock();
         s.card(task)?;
+        s.reopen(task);
+        let now = Timestamp::now();
+        let until = now + jiff::SignedDuration::from_hours(hours.into());
+        s.snoozed.insert(task.clone(), (now, until));
+        s.changed();
+        Ok(())
+    }
+
+    fn unsnooze_task(&self, task: &TaskId) -> ClientResult<()> {
+        let mut s = self.lock();
         s.snoozed.remove(task);
+        s.changed();
+        Ok(())
+    }
+
+    fn pin_task(&self, task: &TaskId, on: bool) -> ClientResult<()> {
+        let mut s = self.lock();
+        s.card(task)?;
+        s.pinned.remove(task);
         if on {
-            s.reopen(task);
-            s.snoozed.insert(task.clone(), Timestamp::now());
+            s.pinned.insert(task.clone(), Timestamp::now());
         }
         s.changed();
         Ok(())
@@ -574,6 +591,10 @@ impl ServiceClient for MockClient {
 
     fn stop_chat(&self, chat: &ChatId) -> ClientResult<()> {
         self.demo_stop_chat(chat)
+    }
+
+    fn delete_chat(&self, chat: &ChatId) -> ClientResult<()> {
+        self.demo_delete_chat(chat)
     }
 
     /// The demo serves the same gradient for every image.

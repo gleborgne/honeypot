@@ -89,3 +89,25 @@ fn a_finished_task_says_its_hour_then_the_day() {
     assert_eq!(when(24.hours()), tr("ui.list.yesterday"));
     assert_eq!(when(72.hours()), crate::viewmodel::format_span(72 * 3600));
 }
+
+#[test]
+fn it_comes_back_when_its_time_is_over() {
+    let mut data = data();
+    let over = first(&view(&data, None).finished);
+    let now = Timestamp::now();
+    snooze(&mut data, &over, now - 1.minute());
+    let mut until = |until: Timestamp| {
+        let task = data.tasks.iter_mut().find(|t| t.id.as_str() == over);
+        task.unwrap().snoozed_until = Some(until);
+        let after = view(&data, None);
+        let row = after.find(&TaskId::from(over.as_str())).unwrap();
+        (row.group, row.when.clone())
+    };
+    let left = crate::viewmodel::format_span(4 * 3600);
+    let words = trf("ui.board.snooze_left", &[("time", left)]);
+    assert_eq!(
+        until(now + 4.hours() + 30.seconds()),
+        (Group::Snoozed, words)
+    );
+    assert_eq!(until(now - 1.second()).0, Group::Finished);
+}

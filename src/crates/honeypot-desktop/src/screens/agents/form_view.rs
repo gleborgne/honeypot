@@ -44,6 +44,7 @@ pub(super) fn form_view(
         models: true,
         efforts: true,
         defaults: true,
+        opens: None,
         busy: false,
     };
     let engine = engine_picker::picker(

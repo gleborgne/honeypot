@@ -3,7 +3,7 @@
 
 use gpui_kit::*;
 
-use super::{ChatsState, Drawer, stop_chat, task_from_chat, title};
+use super::{ChatsState, Drawer, deletion, stop_chat, task_from_chat, title};
 use crate::app::Shell;
 use crate::screens::account_choice::{self, Work};
 use crate::screens::pickers::Menu;
@@ -70,6 +70,8 @@ pub(super) fn heading(
             .on_click(cx.listener(|this, _, window, cx| stop_chat(this, window, cx))),
         );
     }
+
+    actions = actions.child(deletion::bin("chat-delete", &detail.summary, cx));
 
     let full = SharedString::from(title(&detail.summary));
     // Two lines at most; the pointer over it, or a screen reader, gives the whole title.

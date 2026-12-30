@@ -171,6 +171,7 @@ fn section_kind(part: Part) -> GroupKind {
 pub(super) fn group_kind(group: Group) -> GroupKind {
     match group {
         Group::YourTurn => GroupKind::YourTurn,
+        Group::Pinned => GroupKind::Pinned,
         Group::Moving => GroupKind::Moving,
         Group::Waiting => GroupKind::Waiting,
         Group::Later => GroupKind::Later,

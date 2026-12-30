@@ -89,7 +89,7 @@ impl Claude {
 
     /// The agents play `script`.
     pub fn with_script(script: &'static str) -> Self {
-        let env = Env::new();
+        let env = Env::no_repo();
         let agent = "name: fake-analyst\nharness: claude\n";
         std::fs::write(env.root.join("agents/fake-analyst.yaml"), agent).unwrap();
         let dir = env.tmp.path().join("claude");

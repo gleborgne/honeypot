@@ -24,7 +24,7 @@ async fn new_chat(service: &Running) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_old_answer_is_found_behind_many_newer_journals() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     service.post("/projects", json!({ "id": PROJECT })).await;
     let project = ProjectId::from(PROJECT);
@@ -61,7 +61,7 @@ async fn an_old_answer_is_found_behind_many_newer_journals() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_chat_names_the_requests_that_still_wait() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(env.config_with_script(ASKS));
     service.post("/projects", json!({ "id": PROJECT })).await;
     let base = format!("/chats/{}", new_chat(&service).await);

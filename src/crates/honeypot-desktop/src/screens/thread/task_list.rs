@@ -64,8 +64,9 @@ fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut 
 }
 
 /// The groups from top to bottom: the drawer comes last.
-const GROUPS: [Group; 7] = [
+const GROUPS: [Group; 8] = [
     Group::YourTurn,
+    Group::Pinned,
     Group::Moving,
     Group::Waiting,
     Group::Finished,
@@ -77,10 +78,15 @@ const GROUPS: [Group; 7] = [
 /// The tasks of the folded column: the ones in progress, folded group or not, since the rail has
 /// no title to unfold them; then the open task when it is another one.
 pub(super) fn in_rail<'a>(shell: &Shell, board: &'a Board) -> Vec<&'a Row> {
-    let mut rows: Vec<&Row> = [Group::YourTurn, Group::Moving, Group::Waiting]
-        .into_iter()
-        .flat_map(|group| board.rows(group))
-        .collect();
+    let mut rows: Vec<&Row> = [
+        Group::YourTurn,
+        Group::Pinned,
+        Group::Moving,
+        Group::Waiting,
+    ]
+    .into_iter()
+    .flat_map(|group| board.rows(group))
+    .collect();
     if let Some(pin) = prefs::point_pin().and_then(|id| board.find(&TaskId::from(id)))
         && !rows.iter().any(|r| r.task.id == pin.task.id)
     {
@@ -111,17 +117,18 @@ fn reveal(shell: &mut Shell, board: &Board) {
         return;
     };
     shell.thread.reveal = false;
-    let at = shown(shell, board, row.group)
+    let place = board.place_of(&row.task.id).unwrap_or(row.group);
+    let at = shown(shell, board, place)
         .position(|r| r.task.id == row.task.id)
         .unwrap_or(0);
-    if row.group == Group::Later {
+    if place == Group::Later {
         shell.thread.later_scroll.scroll_to_item(at);
         return;
     }
     // The title of each group is a line of the list too.
     let above: usize = GROUPS
         .into_iter()
-        .take_while(|group| *group != row.group)
+        .take_while(|group| *group != place)
         .filter(|group| !board.rows(*group).is_empty())
         .map(|group| 1 + shown(shell, board, group).count())
         .sum();

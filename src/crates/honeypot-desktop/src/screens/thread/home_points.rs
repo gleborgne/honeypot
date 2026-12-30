@@ -99,6 +99,7 @@ fn row(shell: &Shell, task: &BoardTask, point: &PointView, cx: &mut Context<Shel
         cx,
         move |shell, window, cx| points::show(shell, &id, Some(key.clone()), window, cx),
     );
+    let head = points::with_point_tip(head, shell, &task.id, point, cx);
     let at_work = at_work(shell, point.item.status, point.item.agent.as_ref())
         .map(|lines| lines.pl(px(INDENT)));
     let line = div().flex().flex_col().min_w_0().child(head);

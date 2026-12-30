@@ -350,7 +350,19 @@ async fn a_task_put_aside_comes_back_when_the_human_answers() {
     let back = service.post(&format!("{at}/unsnooze"), json!({})).await;
     assert!(back["snoozed_at"].is_null(), "{back}");
 
-    service.post(&format!("{at}/snooze"), json!({})).await;
+    let timed = service
+        .post(&format!("{at}/snooze"), json!({ "hours": 4 }))
+        .await;
+    let read = |key: &str| timed[key].as_str().unwrap().parse::<jiff::Timestamp>();
+    let hours = read("snoozed_until").unwrap() - read("snoozed_at").unwrap();
+    assert!((hours.as_secs() - 4 * 3600).abs() < 60);
+    let none = Some(json!({ "hours": 0 }));
+    let (refused, _) = service
+        .call(Method::POST, &format!("{at}/snooze"), none)
+        .await;
+    assert!(refused.is_client_error());
+    let pinned = service.post(&format!("{at}/pin"), json!({})).await;
+    assert!(pinned["pinned_at"].is_string(), "{pinned}");
     let (status, answer) = service
         .call(
             Method::POST,
@@ -359,7 +371,11 @@ async fn a_task_put_aside_comes_back_when_the_human_answers() {
         )
         .await;
     assert!(status.is_success(), "{answer}");
-    assert!(service.get(&at).await["snoozed_at"].is_null());
+    let now = service.get(&at).await;
+    assert!(now["snoozed_at"].is_null() && now["snoozed_until"].is_null());
+    assert!(now["pinned_at"].is_string());
+    let unpinned = service.post(&format!("{at}/unpin"), json!({})).await;
+    assert!(unpinned["pinned_at"].is_null());
     service.wait_for_status(&execution, "succeeded").await;
 
     service.post(&format!("{at}/close"), json!({})).await;

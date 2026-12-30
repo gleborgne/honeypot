@@ -608,11 +608,7 @@ async fn a_review_goes_on_after_a_restart() {
 async fn several_repositories_each_have_their_code() {
     let env = Env::new();
     let web = env.tmp.path().join("web");
-    std::fs::create_dir_all(&web).unwrap();
-    git(&web, &["init", "-q", "-b", "main"]);
-    std::fs::write(web.join("README.md"), "web\n").unwrap();
-    git(&web, &["add", "-A"]);
-    git(&web, &["commit", "-q", "-m", "initial"]);
+    copy_template_repo(&web);
     let project = env.root.join("projects").join(PROJECT).join("project.yaml");
     let mut text = std::fs::read_to_string(&project).unwrap();
     let path = web.display().to_string().replace('\\', "/");

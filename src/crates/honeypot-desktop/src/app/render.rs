@@ -212,6 +212,9 @@ impl Shell {
             Route::Orchestrations => orchestrations::dialogs(self, cx),
             _ => None,
         });
+        if self.route == Route::Chats {
+            root = root.children(chats::dialog(self, cx));
+        }
         if self.route == Route::Phones {
             root = root.children(global_settings::phones::dialogs(self, cx));
         }

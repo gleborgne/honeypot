@@ -106,7 +106,7 @@ impl AccountHost for Accounts {
 }
 
 fn fixture(scripts: &[&str]) -> (Fixture, Arc<Accounts>) {
-    let f = Fixture::new(&[("dev", "")], &[("work", WORK_STEP), ("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("work", WORK_STEP), ("solo", SOLO)], None);
     for script in scripts {
         f.router.script("dev", script);
     }

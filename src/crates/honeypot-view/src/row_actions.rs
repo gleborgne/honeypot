@@ -18,6 +18,9 @@ pub enum RowAction {
     /// Puts a task aside: it waits for the human, or it is over.
     Snooze,
     Unsnooze,
+    /// Keeps the task right after those that wait for the human.
+    Pin,
+    Unpin,
     Delete,
 }
 
@@ -26,16 +29,29 @@ pub fn aside_action(row: &Row) -> Option<RowAction> {
     match row.group {
         Group::YourTurn | Group::Finished => Some(RowAction::Snooze),
         Group::Snoozed => Some(RowAction::Unsnooze),
-        Group::Moving | Group::Waiting | Group::Later | Group::Closed => None,
+        Group::Pinned | Group::Moving | Group::Waiting | Group::Later | Group::Closed => None,
     }
 }
 
-/// The same as [`row_actions`], with [`aside_action`] before what ends the task.
+/// How long a task can be put aside, in hours.
+pub const SNOOZE_HOURS: [u32; 5] = [4, 8, 24, 48, 72];
+
+/// Pinning the task, or no longer. A closed one is put away.
+pub fn pin_action(row: &Row) -> Option<RowAction> {
+    let pinned = row.task.pinned_at.is_some();
+    match row.group {
+        Group::Closed => None,
+        _ if pinned => Some(RowAction::Unpin),
+        _ => Some(RowAction::Pin),
+    }
+}
+
+/// The same as [`row_actions`], with [`pin_action`] and [`aside_action`] before what ends the task.
 pub fn actions_of_row(row: &Row) -> Vec<RowAction> {
     let mut actions = row_actions(&row.task);
     let ends = |action: &RowAction| matches!(action, RowAction::Close | RowAction::Delete);
     let at = actions.iter().position(ends).unwrap_or(actions.len());
-    actions.splice(at..at, aside_action(row));
+    actions.splice(at..at, pin_action(row).into_iter().chain(aside_action(row)));
     actions
 }
 
@@ -175,7 +191,12 @@ mod tests {
         let after = board(&tasks);
         assert_eq!(
             actions_of_row(&after.snoozed[0]),
-            [RowAction::Unsnooze, RowAction::Close, RowAction::Delete]
+            [
+                RowAction::Pin,
+                RowAction::Unsnooze,
+                RowAction::Close,
+                RowAction::Delete
+            ]
         );
     }
 

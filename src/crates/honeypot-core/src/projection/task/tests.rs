@@ -247,9 +247,27 @@ fn closing_withdraws_the_scheduled_launch() {
 }
 
 #[test]
+fn a_task_stays_pinned_until_the_human_unpins_it() {
+    let pinned = |events: Vec<TaskEvent>| {
+        let events = [vec![created()], events].concat();
+        replay(events).record.unwrap().pinned_at.is_some()
+    };
+    assert!(!pinned(vec![]));
+    assert!(pinned(vec![TaskEvent::TaskPinned, TaskEvent::TaskClosed]));
+    assert!(!pinned(vec![
+        TaskEvent::TaskPinned,
+        TaskEvent::TaskUnpinned
+    ]));
+}
+
+#[test]
 fn a_task_put_aside_wakes_up_when_the_human_acts_on_it() {
     let snoozed = |more: Vec<TaskEvent>| {
-        let events = [vec![created(), TaskEvent::TaskSnoozed], more].concat();
+        let events = [
+            vec![created(), TaskEvent::TaskSnoozed { until: None }],
+            more,
+        ]
+        .concat();
         replay(events).record.unwrap().snoozed_at.is_some()
     };
     let run = |origin| TaskEvent::ExecutionCreated {
@@ -265,6 +283,16 @@ fn a_task_put_aside_wakes_up_when_the_human_acts_on_it() {
         text: "Go on".into(),
         to_sort: false,
     };
+    let until = Some(Timestamp::UNIX_EPOCH);
+    let record = |more: Vec<TaskEvent>| {
+        let events = [vec![created(), TaskEvent::TaskSnoozed { until }], more].concat();
+        replay(events).record.unwrap()
+    };
+    assert_eq!(record(vec![]).snoozed_until, until);
+    assert_eq!(record(vec![TaskEvent::TaskUnsnoozed]).snoozed_until, None);
+    // Written before a time could be chosen.
+    let old: TaskEvent = serde_json::from_str(r#"{"type":"task_snoozed"}"#).unwrap();
+    assert_eq!(old, TaskEvent::TaskSnoozed { until: None });
     assert!(snoozed(vec![]));
     assert!(snoozed(vec![message(Actor::Concierge)]));
     for act in [

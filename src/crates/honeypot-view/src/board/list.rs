@@ -162,6 +162,13 @@ pub fn sections(
 pub fn of_kept<'a>(board: &Board, kept: &'a Board) -> Vec<Section<'a>> {
     let section = |group: Group| {
         let rows = kept.unwatched(group);
+        if group == Group::Pinned {
+            return (!rows.is_empty()).then_some(Section {
+                part: Part::Of(group),
+                total: board.pinned.len(),
+                rows,
+            });
+        }
         let moved = rows.iter().filter(|row| row.group != group).count();
         let total = board
             .rows(group)

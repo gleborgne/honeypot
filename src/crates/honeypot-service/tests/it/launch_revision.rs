@@ -4,7 +4,7 @@
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use crate::common::{Env, PROJECT, Running, git, wait_for};
+use crate::common::{Env, PROJECT, Running, copy_template_repo, wait_for};
 
 const RELEASE: &str = "
 name: release
@@ -75,11 +75,7 @@ async fn the_linked_repositories_are_part_of_what_was_shown() {
     std::fs::write(env.root.join("orchestrations/release.yaml"), RELEASE).unwrap();
     std::fs::write(env.root.join("orchestrations/deliver.yaml"), DELIVER).unwrap();
     let other = env.tmp.path().join("other");
-    std::fs::create_dir_all(&other).unwrap();
-    git(&other, &["init", "-q", "-b", "main"]);
-    std::fs::write(other.join("README.md"), "other\n").unwrap();
-    git(&other, &["add", "-A"]);
-    git(&other, &["commit", "-q", "-m", "initial"]);
+    copy_template_repo(&other);
     let config = env.root.join("projects/second/project.yaml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     let path = other.display().to_string().replace('\\', "/");

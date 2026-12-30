@@ -59,6 +59,7 @@ async fn the_board_the_list_and_the_phone_count_the_same() {
     };
     let mut on_phone = [
         count("your_turn"),
+        count("pinned"),
         count("moving"),
         count("waiting"),
         count("later"),

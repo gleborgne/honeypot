@@ -312,7 +312,7 @@ pub fn action_bar(
         if pull_request::is_offered(status) && !unchanged {
             bar = bar.child(copy_square(&card.id, cx));
         }
-        bar = bar.children(row_actions::aside_button(shell, &card.id, true, cx));
+        bar = bar.children(row_actions::page_buttons(shell, &card.id, true, cx));
         bar = bar.children(close_task::close_button(card, status, true, cx));
         let over = close_task::can_close(Some(status));
         return bar.children(over.then(|| delete_task::delete_square(&card.id, &card.title, cx)));
@@ -376,7 +376,7 @@ pub fn action_bar(
                 })),
             );
     }
-    tools = tools.children(row_actions::aside_button(shell, &card.id, false, cx));
+    tools = tools.children(row_actions::page_buttons(shell, &card.id, false, cx));
     tools = tools.children(close_task::close_button(card, status, false, cx));
     if close_task::can_close(Some(status)) {
         tools = tools.child(delete_task::delete_icon(&card.id, &card.title, cx));

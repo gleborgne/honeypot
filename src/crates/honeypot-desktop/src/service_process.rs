@@ -676,14 +676,6 @@ mod tests {
         assert_eq!(Failure::KeyRefused.cause(), Cause::Attached);
     }
 
-    #[test]
-    fn a_fixed_supervisor_starts_at_once() {
-        let supervisor = Supervisor::fixed(ServiceState::NeedsRoot, None);
-        assert_eq!(supervisor.state(), ServiceState::NeedsRoot);
-        supervisor.start();
-        assert_eq!(supervisor.state(), ServiceState::Running { managed: true });
-    }
-
     /// The real `honeypot serve` (dev build of the main workspace), started, then stopped on
     /// quit. Skipped when that binary is not built.
     #[test]

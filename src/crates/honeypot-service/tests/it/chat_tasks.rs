@@ -25,7 +25,7 @@ fn ids(list: &Value) -> Vec<&str> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_chat_creates_a_task_that_waits_for_the_human() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, chat, agent) = setup(&env).await;
     let draft = json!({
         "title": "Compress the images",
@@ -58,7 +58,7 @@ async fn a_chat_creates_a_task_that_waits_for_the_human() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_chat_reads_the_tasks_of_its_project_and_adds_points() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _, agent) = setup(&env).await;
     let hidden = s.service.post("/tasks", json!({ "title": "Secret" })).await;
     let hidden = hidden["id"].as_str().unwrap();

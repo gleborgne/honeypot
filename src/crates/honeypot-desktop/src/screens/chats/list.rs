@@ -2,7 +2,7 @@
 
 use gpui_kit::*;
 
-use super::{new_chat, title};
+use super::{deletion, new_chat, title};
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -57,19 +57,23 @@ pub(super) fn list(shell: &Shell, filter: Div, cx: &mut Context<Shell>) -> AnyEl
             tr("ui.chats.new"),
             BtnKind::Secondary,
         )
-        .on_click(cx.listener(|this, _, _, cx| {
-            let harnesses = viewmodel::chat_harnesses(&this.store.counters.harnesses);
-            this.chats.toggle_form(&harnesses);
-            cx.notify();
-        })),
+        .on_click(cx.listener(|this, _, window, cx| new_chat::start(this, window, cx))),
     );
-    if st.form_open {
-        list = list.child(new_chat::form(shell, cx));
-    }
     for chat in &st.list {
         let id = chat.id.clone();
+        let hover = SharedString::from(format!("chat-line-{}", chat.id));
+        let bin = deletion::bin(format!("chat-delete-{}", chat.id), chat, cx)
+            .absolute()
+            .top(px(4.))
+            .right(px(4.))
+            .bg(c(theme::SURFACE))
+            .opacity(0.)
+            .group_hover(hover.clone(), |s| s.opacity(1.))
+            .focus_visible(|s| theme::focus_ring(s).opacity(1.));
         let mut row = div()
             .id(format!("chat-{}", chat.id))
+            .group(hover)
+            .relative()
             .flex()
             .flex_col()
             .px_2()
@@ -109,7 +113,7 @@ pub(super) fn list(shell: &Shell, filter: Div, cx: &mut Context<Shell>) -> AnyEl
                 .border_1()
                 .border_color(c(theme::BORDER));
         }
-        list = list.child(row);
+        list = list.child(row.child(bin));
     }
     list.into_any_element()
 }

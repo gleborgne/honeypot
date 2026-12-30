@@ -187,9 +187,23 @@ fn run_sequence(seed: u64) {
 
 #[test]
 fn random_sequences_keep_invariants() {
-    for seed in 0..200 {
-        run_sequence(seed);
-    }
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(8);
+    let total = 200u64;
+    let step = total.div_ceil(workers as u64);
+    std::thread::scope(|s| {
+        for chunk in 0..workers as u64 {
+            let start = chunk * step;
+            let end = (start + step).min(total);
+            s.spawn(move || {
+                for seed in start..end {
+                    run_sequence(seed);
+                }
+            });
+        }
+    });
 }
 
 /// Under a single slot and constant pressure, every project with waiting work

@@ -54,6 +54,7 @@ pub struct Overview {
 
 pub fn overview(scene: &Scene<'_>, project: &ProjectId, sheet: &Sheet) -> Overview {
     let board = scene.board(Some(&Links::from(vec![project.clone()])));
+    let board = board.without_pins();
     let say = |row: &Row| sentence(row, scene).whole();
     let tasks = board.your_turn.iter().take(MOST_TASKS);
     let mut waits: Vec<Waits> = tasks

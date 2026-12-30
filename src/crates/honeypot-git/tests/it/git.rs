@@ -1,9 +1,12 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::OnceLock;
 
 use honeypot_git::{GitError, Merge, Repo};
 use tempfile::TempDir;
+
+use crate::common::copy_dir;
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -20,17 +23,26 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+fn init_template() -> &'static Path {
+    static TEMPLATE: OnceLock<TempDir> = OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            git(dir.path(), &["init", "-q"]);
+            let cfg = dir.path().join(".git/config");
+            let mut text = fs::read_to_string(&cfg).expect("read config");
+            text.push_str(
+                "\n[user]\n\tname = Test\n\temail = test@example.com\n[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n",
+            );
+            fs::write(&cfg, text).expect("write config");
+            dir
+        })
+        .path()
+}
+
 fn init_repo() -> TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
-    git(dir.path(), &["init", "-q"]);
-    for (k, v) in [
-        ("user.name", "Test"),
-        ("user.email", "test@example.com"),
-        ("core.autocrlf", "false"),
-        ("commit.gpgsign", "false"),
-    ] {
-        git(dir.path(), &["config", k, v]);
-    }
+    copy_dir(init_template(), dir.path());
     dir
 }
 
@@ -46,14 +58,25 @@ fn read(dir: &Path, rel: &str) -> String {
     fs::read_to_string(dir.join(rel)).expect("read")
 }
 
+fn committed_template() -> &'static Path {
+    static TEMPLATE: OnceLock<TempDir> = OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| {
+            let dir = init_repo();
+            write(dir.path(), "a.txt", "a1\n");
+            write(dir.path(), "b.txt", "b1\n");
+            write(dir.path(), ".gitignore", "*.log\n");
+            git(dir.path(), &["add", "-A"]);
+            git(dir.path(), &["commit", "-q", "-m", "init"]);
+            dir
+        })
+        .path()
+}
+
 /// Repo with one commit: a.txt, b.txt, .gitignore (ignoring *.log).
 fn committed_repo() -> TempDir {
-    let dir = init_repo();
-    write(dir.path(), "a.txt", "a1\n");
-    write(dir.path(), "b.txt", "b1\n");
-    write(dir.path(), ".gitignore", "*.log\n");
-    git(dir.path(), &["add", "-A"]);
-    git(dir.path(), &["commit", "-q", "-m", "init"]);
+    let dir = tempfile::tempdir().expect("tempdir");
+    copy_dir(committed_template(), dir.path());
     dir
 }
 

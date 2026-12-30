@@ -21,6 +21,8 @@ pub enum ProjectEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
+    /// The human deleted a chat: its folder goes too.
+    ChatDeleted { chat: ChatId },
 }
 
 impl EventPayload for ProjectEvent {

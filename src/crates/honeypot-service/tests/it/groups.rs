@@ -25,7 +25,7 @@ async fn new_group(service: &Running, body: Value) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_tree_is_arranged_and_survives_a_restart() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = service(&env).await;
     let work = new_group(&service, json!({ "name": " Work ", "projects": [PROJECT] })).await;
     let shop = new_group(&service, json!({ "name": "Shop", "parent": work })).await;
@@ -65,7 +65,7 @@ async fn the_tree_is_arranged_and_survives_a_restart() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_task_linked_to_a_group_covers_its_projects() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = service(&env).await;
     let shop = new_group(&service, json!({ "name": "Shop" })).await;
     let body = json!({ "title": "Everywhere", "groups": [shop] });

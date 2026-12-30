@@ -90,7 +90,7 @@ impl Setup {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_to_the_task_reaches_the_agent_in_charge() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = Setup::new(&env).await;
     assert_eq!(s.thread().await["recipient"], Value::Null);
     let nobody = s.refused(json!({ "text": "Hello?" })).await;
@@ -171,7 +171,7 @@ async fn a_message_to_the_task_reaches_the_agent_in_charge() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_answers_the_question_its_agent_waits_on() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = Setup::new(&env).await;
     let run = s.start().await;
     let lead = s.puppets.wait("lead", 0).await;
@@ -261,7 +261,7 @@ impl Setup {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_finished_task_still_answers_even_closed() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = Setup::new(&env).await;
     let run = s.finished().await;
     let chief = json!({ "execution": run, "agent": "lead-1" });
@@ -334,7 +334,7 @@ async fn a_finished_task_still_answers_even_closed() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_wakes_up_an_interrupted_run() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = Setup::new(&env).await;
     let run = s.start().await;
     s.puppets.wait("lead", 0).await;

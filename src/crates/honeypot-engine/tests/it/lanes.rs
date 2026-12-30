@@ -25,7 +25,7 @@ turns:
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn lanes_are_rebuilt_from_the_journal_after_the_execution_ended() {
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[("dev", ""), ("reviewer", "")],
         &[("two", TWO_AGENTS)],
         None,
@@ -52,7 +52,7 @@ async fn lanes_are_rebuilt_from_the_journal_after_the_execution_ended() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn replaying_twice_gives_the_same_lanes() {
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[("dev", ""), ("reviewer", "")],
         &[("two", TWO_AGENTS)],
         None,

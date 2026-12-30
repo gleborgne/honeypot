@@ -49,6 +49,7 @@ impl Shell {
             self.review.from = Some(self.route.clone());
         }
         self.thread.tip.hide();
+        self.points.tip.hide();
         self.board.leave();
         self.shortcuts.cancel();
         self.route = route;

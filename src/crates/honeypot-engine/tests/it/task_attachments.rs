@@ -27,7 +27,7 @@ fn task(description: &str) -> TaskSpec {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn attachments_are_copied_next_to_task_md() {
-    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("solo", SOLO)], None);
     f.router.script("dev", SCRIPT);
     let task = task("The logo is cut off: ![capture 1](attachments/capture-1.png)");
     let folder = f.task_folder(&task);
@@ -77,7 +77,7 @@ async fn attachments_are_copied_next_to_task_md() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn task_md_is_unchanged_without_attachments() {
-    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("solo", SOLO)], None);
     f.router.script("dev", SCRIPT);
     let task = task("Plain text.");
     let expected = task.to_markdown();

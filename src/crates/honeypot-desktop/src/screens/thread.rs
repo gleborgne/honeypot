@@ -550,6 +550,7 @@ pub fn default_task(shell: &Shell) -> Option<TaskId> {
     let board = scoped(shell);
     [
         Group::YourTurn,
+        Group::Pinned,
         Group::Moving,
         Group::Waiting,
         Group::Later,

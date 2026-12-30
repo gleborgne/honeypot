@@ -81,7 +81,7 @@ async fn put_settings(service: &Running, f: impl FnOnce(&mut Value)) -> (StatusC
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_digest_on_demand_is_published_and_nothing_else_shows() {
-    let env = Env::new();
+    let env = Env::no_repo();
     with_concierge(&env);
     let service = Running::start(config(&env, DIGEST_SCRIPT, "2026-06-01T05:00:00Z"));
 
@@ -149,7 +149,7 @@ async fn a_digest_on_demand_is_published_and_nothing_else_shows() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_digest_missed_at_its_time_is_caught_up_at_start() {
-    let env = Env::new();
+    let env = Env::no_repo();
     with_concierge(&env);
     // 10:00: the 09:00 digest of today did not run.
     let service = Running::start(config(&env, DIGEST_SCRIPT, "2026-06-01T10:00:00Z"));
@@ -162,7 +162,7 @@ async fn a_digest_missed_at_its_time_is_caught_up_at_start() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_wake_up_without_digest_fails() {
-    let env = Env::new();
+    let env = Env::no_repo();
     with_concierge(&env);
     let service = Running::start(config(&env, SILENT_SCRIPT, "2026-06-01T05:00:00Z"));
     let (status, _) = digest(&service).await;
@@ -179,7 +179,7 @@ async fn a_wake_up_without_digest_fails() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_daily_budget_refuses_more_wake_ups() {
-    let env = Env::new();
+    let env = Env::no_repo();
     with_concierge(&env);
     let service = Running::start(config(&env, DIGEST_SCRIPT, "2026-06-01T05:00:00Z"));
     let (status, body) = put_settings(&service, |s| {
@@ -203,7 +203,7 @@ async fn the_daily_budget_refuses_more_wake_ups() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn settings_round_trip_validate_and_apply_at_once() {
-    let env = Env::new();
+    let env = Env::no_repo();
     with_concierge(&env);
     let service = Running::start(config(&env, DIGEST_SCRIPT, "2026-06-01T05:00:00Z"));
     let settings = service.get("/settings").await["settings"].clone();
@@ -253,7 +253,7 @@ async fn settings_round_trip_validate_and_apply_at_once() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_agent_file_is_created_and_patched_with_its_comments() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(config(&env, DIGEST_SCRIPT, "2026-06-01T05:00:00Z"));
 
     // No file, and no harness it may choose by itself: off.
@@ -406,7 +406,7 @@ async fn without_a_file_it_works_by_itself_until_it_is_turned_off() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_concierge_with_tools_is_rejected() {
-    let env = Env::new();
+    let env = Env::no_repo();
     std::fs::write(
         env.root.join("agents/concierge.yaml"),
         "name: concierge\nharness: fake\ntools:\n  allow: [Read]\n",
@@ -477,7 +477,7 @@ fn config_with(env: &Env, harness: Arc<dyn Harness>) -> ServiceConfig {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_wake_up_at_a_time() {
-    let env = Env::new();
+    let env = Env::no_repo();
     with_concierge(&env);
     let service = Running::start(config_with(&env, Arc::new(Hang)));
     assert_eq!(digest(&service).await.0, StatusCode::ACCEPTED);
@@ -593,7 +593,7 @@ fn succeeded(answer: &Value) -> bool {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_concierge_reads_and_publishes_over_mcp() {
-    let env = Env::new();
+    let env = Env::no_repo();
     with_concierge(&env);
     let harness = McpHarness::default();
     let service = Running::start(config_with(&env, Arc::new(harness.clone())));

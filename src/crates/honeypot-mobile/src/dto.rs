@@ -129,6 +129,8 @@ pub struct DigestCard {
 #[ts(export)]
 pub enum GroupKind {
     YourTurn,
+    /// Kept at hand by the human.
+    Pinned,
     /// They go on or will, with a problem or a request.
     Watch,
     Moving,

@@ -17,12 +17,15 @@ use honeypot_i18n::{tr, trf, trn};
 pub enum Group {
     /// The task needs the human to go on.
     YourTurn,
+    /// Kept at hand by the human. Only a place on the Board: the group of a [`Row`] stays the
+    /// one its state gives.
+    Pinned,
     Moving,
     /// Started or planned, but nothing works on it now.
     Waiting,
     /// Not started, and the proposals of the agents.
     Later,
-    /// Put aside by the human, until they take it back or act on it.
+    /// Put aside by the human, for some hours or until they act on it.
     Snoozed,
     /// Done or cancelled, whatever the day.
     Finished,
@@ -31,8 +34,9 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::YourTurn,
+        Self::Pinned,
         Self::Moving,
         Self::Waiting,
         Self::Later,
@@ -44,6 +48,7 @@ impl Group {
     pub fn title_key(self) -> &'static str {
         match self {
             Self::YourTurn => "ui.board.group.your_turn",
+            Self::Pinned => "ui.board.group.pinned",
             Self::Moving => "ui.board.group.moving",
             Self::Waiting => "ui.board.group.waiting",
             Self::Later => "ui.board.group.later",
@@ -106,6 +111,8 @@ impl Row {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Board {
     pub your_turn: Vec<Row>,
+    /// The pinned tasks, but those that wait for the human, are put aside or closed.
+    pub pinned: Vec<Row>,
     pub moving: Vec<Row>,
     pub waiting: Vec<Row>,
     pub later: Vec<Row>,
@@ -120,6 +127,7 @@ impl Board {
     pub fn rows(&self, group: Group) -> &[Row] {
         match group {
             Group::YourTurn => &self.your_turn,
+            Group::Pinned => &self.pinned,
             Group::Moving => &self.moving,
             Group::Waiting => &self.waiting,
             Group::Later => &self.later,
@@ -131,7 +139,29 @@ impl Board {
 
     /// Tasks started and not finished.
     pub fn open(&self) -> usize {
-        self.your_turn.len() + self.moving.len() + self.waiting.len()
+        let started = |row: &&Row| matches!(row.group, Group::Moving | Group::Waiting);
+        let pinned = self.pinned.iter().filter(started).count();
+        self.your_turn.len() + pinned + self.moving.len() + self.waiting.len()
+    }
+
+    /// The Board without the group of the pinned tasks: each one is first in the group of its
+    /// state.
+    pub fn without_pins(mut self) -> Self {
+        for row in std::mem::take(&mut self.pinned).into_iter().rev() {
+            match row.group {
+                Group::Moving => self.moving.insert(0, row),
+                Group::Waiting => self.waiting.insert(0, row),
+                Group::Later => self.later.insert(0, row),
+                _ => self.finished.insert(0, row),
+            }
+        }
+        self
+    }
+
+    /// The group that shows this task: [`Group::Pinned`] for a pinned one.
+    pub fn place_of(&self, task: &TaskId) -> Option<Group> {
+        let holds = |group: &Group| self.rows(*group).iter().any(|row| &row.task.id == task);
+        Group::ALL.into_iter().find(holds)
     }
 
     pub fn find(&self, task: &TaskId) -> Option<&Row> {
@@ -224,8 +254,14 @@ pub(super) fn board_by(scene: &Scene<'_>, turn: Turn, only: Option<&Links>) -> B
         let card = cards.get(&task.id).copied();
         let asked = requests.get(&task.id).map_or(&[][..], Vec::as_slice);
         let row = row(task, scene, turn, card, asked);
-        match row.group {
+        let place = match row.group {
+            Group::YourTurn | Group::Snoozed | Group::Closed => row.group,
+            _ if task.pinned_at.is_some() => Group::Pinned,
+            _ => row.group,
+        };
+        match place {
             Group::YourTurn => board.your_turn.push(row),
+            Group::Pinned => board.pinned.push(row),
             Group::Moving => board.moving.push(row),
             Group::Waiting => board.waiting.push(row),
             Group::Later => board.later.push(row),
@@ -242,6 +278,7 @@ pub(super) fn board_by(scene: &Scene<'_>, turn: Turn, only: Option<&Links>) -> B
         });
         (!overdue, std::cmp::Reverse(minutes))
     });
+    board.pinned.sort_by_key(|row| row.task.pinned_at);
     // The rows keep their place while the agents work: only a stuck task moves up.
     board
         .moving

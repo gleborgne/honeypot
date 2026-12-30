@@ -551,6 +551,9 @@ impl Shell {
         if agent_review::close(self) {
             return true;
         }
+        if chats::close_dialog(self) {
+            return true;
+        }
         if matches!(self.route, Route::Chats) && self.chats.close_drawer() {
             return true;
         }

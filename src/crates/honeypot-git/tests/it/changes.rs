@@ -3,10 +3,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use honeypot_git::{Change, GitError, Repo};
 use tempfile::TempDir;
+
+use crate::common::copy_dir;
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -25,15 +28,27 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
+fn template_repo() -> &'static Path {
+    static TEMPLATE: OnceLock<TempDir> = OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            let dir = tmp.path().join("repo");
+            fs::create_dir_all(&dir).expect("mkdir");
+            git(&dir, &["init", "-q", "-b", "main"]);
+            fs::write(dir.join("a.txt"), "1\n2\n3\n").expect("write");
+            fs::write(dir.join("b.txt"), "alpha\nbeta\ngamma\n").expect("write");
+            git(&dir, &["add", "-A"]);
+            git(&dir, &["commit", "-q", "-m", "first"]);
+            tmp
+        })
+        .path()
+}
+
 fn lab() -> (TempDir, PathBuf, Repo) {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("repo");
-    fs::create_dir_all(&dir).expect("mkdir");
-    git(&dir, &["init", "-q", "-b", "main"]);
-    fs::write(dir.join("a.txt"), "1\n2\n3\n").expect("write");
-    fs::write(dir.join("b.txt"), "alpha\nbeta\ngamma\n").expect("write");
-    git(&dir, &["add", "-A"]);
-    git(&dir, &["commit", "-q", "-m", "first"]);
+    copy_dir(&template_repo().join("repo"), &dir);
     let repo = Repo::open(&dir).expect("open");
     (tmp, dir, repo)
 }

@@ -25,6 +25,7 @@ const ROOMY: f32 = 1200.;
 fn status_key(group: Group) -> Option<&'static str> {
     Some(match group {
         Group::YourTurn => "ui.tree.column.your_turn",
+        Group::Pinned => "ui.board.group.pinned",
         Group::Moving => "ui.tree.column.moving",
         Group::Waiting => "ui.tree.column.waiting",
         Group::Later => "ui.tree.column.later",

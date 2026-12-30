@@ -365,7 +365,13 @@ impl ServiceClient for MockDown {
     fn reopen_task(&self, _: &ProjectId, _: &TaskId) -> ClientResult<()> {
         unimplemented!()
     }
-    fn snooze_task(&self, _: &TaskId, _: bool) -> ClientResult<()> {
+    fn snooze_task(&self, _: &TaskId, _: u32) -> ClientResult<()> {
+        unimplemented!()
+    }
+    fn unsnooze_task(&self, _: &TaskId) -> ClientResult<()> {
+        unimplemented!()
+    }
+    fn pin_task(&self, _: &TaskId, _: bool) -> ClientResult<()> {
         unimplemented!()
     }
     fn task_fields(&self, _: &TaskId) -> ClientResult<TaskFields> {
@@ -434,6 +440,9 @@ impl ServiceClient for MockDown {
         unimplemented!()
     }
     fn stop_chat(&self, _: &ChatId) -> ClientResult<()> {
+        unimplemented!()
+    }
+    fn delete_chat(&self, _: &ChatId) -> ClientResult<()> {
         unimplemented!()
     }
     fn attachment(&self, _: &AttachmentSource, _: &str) -> ClientResult<Vec<u8>> {

@@ -29,7 +29,7 @@ use crate::error::{ApiError, ApiResult};
 mod activity;
 mod close;
 
-pub use close::{CloseReport, close, reopen, snooze, unsnooze};
+pub use close::{CloseReport, close, pin, reopen, snooze, unpin, unsnooze};
 pub(super) use close::{release_target, still_open};
 
 /// Statuses in which an execution is still going (no new execution, no deletion).
@@ -111,6 +111,10 @@ pub struct TaskView {
     closed_at: Option<Timestamp>,
     /// When the human put it aside; `null` once they acted on it again.
     snoozed_at: Option<Timestamp>,
+    /// When it comes back by itself; `null`: only when they act on it.
+    snoozed_until: Option<Timestamp>,
+    /// When the human pinned it.
+    pinned_at: Option<Timestamp>,
     documents: DocumentsBrief,
     document_names: Vec<DocumentName>,
     /// Every branch its runs worked on.
@@ -242,6 +246,8 @@ fn task_view_in(
         scheduled: board.scheduled.get(id).cloned(),
         closed_at: record.closed_at,
         snoozed_at: record.snoozed_at,
+        snoozed_until: record.snoozed_until,
+        pinned_at: record.pinned_at,
         documents: DocumentsBrief { count, items },
         document_names: core
             .task(id)

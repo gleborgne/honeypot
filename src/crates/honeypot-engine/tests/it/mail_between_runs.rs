@@ -47,7 +47,7 @@ struct Pair {
 
 impl Pair {
     async fn new() -> Self {
-        let f = Fixture::new(&[("early", ""), ("dev", "")], &[("part", PART)], None);
+        let f = Fixture::no_repos(&[("early", ""), ("dev", "")], &[("part", PART)], None);
         f.router.script("early", EARLY);
         f.router.script("dev", ASKS);
         let task = TaskSpec::new("Whole task");

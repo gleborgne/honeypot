@@ -227,8 +227,12 @@ fn run_on_task(shell: &mut Shell, command: Command, window: &mut Window, cx: &mu
             close_task::ask(shell, &project, &id, &title, window, cx);
         }
         Command::Row(RowAction::Reopen) => close_task::reopen(shell, project, id, window, cx),
-        Command::Row(action @ (RowAction::Snooze | RowAction::Unsnooze)) => {
-            row_actions::set_aside(shell, id, action == RowAction::Snooze, window, cx);
+        Command::Snooze(hours) => row_actions::set_aside(shell, id, Some(hours), window, cx),
+        // Offered as `Command::Snooze`, with its time.
+        Command::Row(RowAction::Snooze) => {}
+        Command::Row(RowAction::Unsnooze) => row_actions::set_aside(shell, id, None, window, cx),
+        Command::Row(action @ (RowAction::Pin | RowAction::Unpin)) => {
+            row_actions::set_pinned(shell, id, action == RowAction::Pin, window, cx);
         }
         Command::Row(RowAction::Delete) => delete_task::ask(shell, &id, &title, window, cx),
         Command::AddPoint => points::note_at(shell, Some(id), None, window, cx),

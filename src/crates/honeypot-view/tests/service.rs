@@ -81,12 +81,22 @@ fn copy_dir(from: &Path, to: &Path) {
 
 /// Root folder (example + fake agent and orchestration), git repository and data folder.
 fn prepare(tmp: &Path) -> (PathBuf, DataLayout) {
+    static TEMPLATE: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let tpl = TEMPLATE
+        .get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let repo = dir.path().join("repo");
+            std::fs::create_dir_all(&repo).unwrap();
+            git(&repo, &["init", "-q", "-b", "main"]);
+            std::fs::write(repo.join("README.md"), "demo\n").unwrap();
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "-q", "-m", "initial"]);
+            dir
+        })
+        .path()
+        .join("repo");
     let repo = tmp.join("repo");
-    std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q", "-b", "main"]);
-    std::fs::write(repo.join("README.md"), "demo\n").unwrap();
-    git(&repo, &["add", "-A"]);
-    git(&repo, &["commit", "-q", "-m", "initial"]);
+    copy_dir(&tpl, &repo);
 
     let root = tmp.join("root");
     copy_dir(

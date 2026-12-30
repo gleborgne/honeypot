@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -259,7 +260,11 @@ pub(super) fn open(
     let model = body
         .model
         .clone()
-        .or_else(|| agent.as_ref().and_then(|a| a.model.clone()));
+        // The name of a model means nothing to another harness.
+        .or_else(|| {
+            let agent = agent.as_ref().filter(|a| a.harness == harness);
+            agent.and_then(|a| a.model.clone())
+        });
     let id = ChatId::new();
     let title = body.title.filter(|t| !t.trim().is_empty());
     let envelope = core.append_project(
@@ -418,6 +423,39 @@ pub async fn stop(
     let id = ChatId::from(chat);
     find(core, &id)?;
     core.engine.stop_chat(&id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// How long a deletion waits for the agent of the chat to stop.
+const END_LIMIT: Duration = Duration::from_secs(20);
+
+/// Stops the chat, then deletes its conversation and its images. The tasks it created stay.
+pub async fn delete(
+    State(state): State<AppState>,
+    Path(chat): Path<String>,
+) -> ApiResult<StatusCode> {
+    let core = &state.core;
+    let id = ChatId::from(chat);
+    let (project, _) = find(core, &id)?;
+    if project_conversation::chat_of(core, &project).as_ref() == Some(&id) {
+        return Err(ApiError::invalid(
+            "project_conversation",
+            "the conversation of a project is forgotten from its own page",
+        ));
+    }
+    // Out of the project first: a message written meanwhile does not start it again.
+    core.append_project(&project, ProjectEvent::ChatDeleted { chat: id.clone() })?;
+    if !core.engine.end_chat(&id, END_LIMIT).await {
+        tracing::warn!(chat = %id, "a deleted chat takes long to stop");
+    }
+    lock(&core.chat_digests).remove(&id);
+    let dir = core.layout.chat_dir(&project, &id);
+    match std::fs::remove_dir_all(&dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            tracing::warn!(chat = %id, error = %e, "the folder of a deleted chat stays");
+        }
+        _ => {}
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -119,10 +119,38 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 /// Gives `repo` a remote that reads as `url` and sends its pushes to a new bare repository.
+#[allow(dead_code)]
 pub fn publish_to(repo: &Path, url: &str, bare: &Path) {
-    std::fs::create_dir_all(bare).unwrap();
-    git(bare, &["init", "-q", "--bare", "-b", "main"]);
-    git(repo, &["remote", "add", "origin", url]);
-    let bare = bare.display().to_string();
-    git(repo, &["config", "remote.origin.pushurl", &bare]);
+    static BARE_TPL: OnceLock<TempDir> = OnceLock::new();
+    let tpl = BARE_TPL
+        .get_or_init(|| {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join("bare.git");
+            std::fs::create_dir_all(&dir).unwrap();
+            git(&dir, &["init", "-q", "--bare", "-b", "main"]);
+            tmp
+        })
+        .path()
+        .join("bare.git");
+    copy_dir(&tpl, bare);
+    let cfg = repo.join(".git/config");
+    let mut text = std::fs::read_to_string(&cfg).unwrap();
+    let bare_url = bare.display().to_string().replace('\\', "/");
+    text.push_str(&format!(
+        "\n[remote \"origin\"]\n\turl = {url}\n\tpushurl = {bare_url}\n"
+    ));
+    std::fs::write(&cfg, text).unwrap();
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
 }

@@ -39,11 +39,7 @@ fn setup(env: &Env) {
     std::fs::write(env.root.join("agents/lead.yaml"), LEAD).unwrap();
     std::fs::write(env.root.join("orchestrations/team.yaml"), TEAM).unwrap();
     let repo = env.tmp.path().join("api-repo");
-    std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q", "-b", "main"]);
-    std::fs::write(repo.join("README.md"), "api\n").unwrap();
-    git(&repo, &["add", "-A"]);
-    git(&repo, &["commit", "-q", "-m", "initial"]);
+    copy_template_repo(&repo);
     let dir = env.root.join("projects").join(OTHER);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(

@@ -175,7 +175,7 @@ function matching(search: string): (...texts: (string | null)[]) => boolean {
 }
 
 /** Shown open; the others are folds. */
-const OPEN: GroupKind[] = ['watch', 'moving', 'finished'];
+const OPEN: GroupKind[] = ['pinned', 'watch', 'moving', 'finished'];
 
 /** `since`: what changed since the last visit, after what waits for the human. */
 function Content({ board, search, only, fresh, since, onActions }: {
@@ -253,6 +253,7 @@ function Content({ board, search, only, fresh, since, onActions }: {
         </section>
       ) : null}
       {since}
+      {opened('pinned')}
       {opened('watch')}
       {opened('moving')}
       {board.digest && !narrowed ? <Digest title={board.digest.title} text={board.digest.text} /> : null}

@@ -27,6 +27,7 @@ mod demo;
 pub(in crate::screens) mod field;
 mod form;
 pub use form::editor;
+pub use tip::with_point_tip;
 mod gestures;
 mod included;
 mod notice;
@@ -38,6 +39,7 @@ mod quick;
 mod review;
 mod row;
 mod tab;
+mod tip;
 mod to_task;
 mod window;
 
@@ -84,6 +86,8 @@ pub struct Points {
     /// A call is on its way: a second click does nothing.
     busy: bool,
     review: Option<review::Sending>,
+    /// The card of the point under the pointer, on the first page of a task.
+    pub tip: tip::PointTip,
     /// The message of a conversation the mouse was last pressed on.
     pressed: Option<(TaskId, String)>,
     /// How far the list is read.

@@ -50,7 +50,7 @@ async fn download(service: &Running, task: &str, file: &str) -> reqwest::Respons
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn upload_list_get_delete() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Review feedback").await;
 
@@ -134,7 +134,7 @@ async fn upload_list_get_delete() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn refusals() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Refusals").await;
 
@@ -229,7 +229,7 @@ async fn refusals() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn any_file_can_be_attached() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Specs").await;
 
@@ -306,7 +306,7 @@ async fn any_file_can_be_attached() {
 /// A picture that something the human wrote shows, wherever that is.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_file_that_something_shows_stays() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Pictures").await;
     let at = format!("/tasks/{task}");
@@ -361,7 +361,7 @@ async fn a_file_that_something_shows_stays() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_closed_task_accepts_uploads_and_deletes() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Closed").await;
     let (status, _) = upload(&service, &task, "", "image/png", PNG.to_vec()).await;

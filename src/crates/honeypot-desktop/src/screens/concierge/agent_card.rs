@@ -125,6 +125,7 @@ pub(super) fn create_card(shell: &Shell, automatic: bool, cx: &mut Context<Shell
         models: true,
         efforts: st.draft_harness.is_some(),
         defaults: true,
+        opens: None,
         busy,
     };
     let ready = st.draft_harness.is_some() && !busy;
@@ -264,6 +265,7 @@ pub(super) fn agent_card(
         models: true,
         efforts: true,
         defaults: true,
+        opens: None,
         busy,
     };
     let own = agent.harness.clone();

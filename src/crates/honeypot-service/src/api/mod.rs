@@ -245,7 +245,7 @@ pub fn routes() -> Router<AppState> {
             "/projects/{project}/chats",
             get(chats::list).post(chats::create),
         )
-        .route("/chats/{chat}", get(chats::get))
+        .route("/chats/{chat}", get(chats::get).delete(chats::delete))
         .route(
             "/chats/{chat}/messages",
             post(chats::send).layer(DefaultBodyLimit::max(sessions::MESSAGE_BODY_LIMIT)),
@@ -336,6 +336,8 @@ fn task_actions() -> Router<AppState> {
         .route("/reopen", post(tasks::reopen))
         .route("/snooze", post(tasks::snooze))
         .route("/unsnooze", post(tasks::unsnooze))
+        .route("/pin", post(tasks::pin))
+        .route("/unpin", post(tasks::unpin))
         .merge(agent_review::task_routes())
         .route(
             "/executions",

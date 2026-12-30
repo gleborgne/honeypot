@@ -26,7 +26,7 @@ turns:
 const BROKEN: &str = "turns:\n  - events:\n      - { type: error, message: boom }\n";
 
 fn fixture(lead: &str) -> Fixture {
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[("dev", ""), ("slow", ""), ("broken", ""), ("quick", "")],
         &[("solo", SOLO)],
         None,

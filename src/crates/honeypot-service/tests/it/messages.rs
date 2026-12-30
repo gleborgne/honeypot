@@ -58,7 +58,7 @@ async fn expect_error(service: &Running, path: &str, body: Value, status: Status
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_running_agent_reads_the_human_and_reads_as_a_chat() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(env.config_with_script(SCRIPT));
     let task = service.new_task("Chat with the agent").await;
     let execution = service.run(&task).await;
@@ -205,7 +205,7 @@ async fn a_running_agent_reads_the_human_and_reads_as_a_chat() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_free_chat_runs_in_the_project_home_folder() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(env.config_with_script(SCRIPT));
     service.new_task("Add the project").await;
 

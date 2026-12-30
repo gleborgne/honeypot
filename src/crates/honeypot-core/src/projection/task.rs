@@ -140,6 +140,12 @@ pub struct TaskRecord {
     /// When the human put the task aside; `None` once they act on it again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snoozed_at: Option<Timestamp>,
+    /// When it comes back by itself; `None`: only when they act on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until: Option<Timestamp>,
+    /// When the human pinned the task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_at: Option<Timestamp>,
     /// The last review by an agent, running or not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_review: Option<AgentReview>,
@@ -284,6 +290,7 @@ impl TaskState {
     fn wake(&mut self) {
         if let Some(record) = self.record.as_mut() {
             record.snoozed_at = None;
+            record.snoozed_until = None;
         }
     }
 
@@ -357,6 +364,8 @@ impl Projection for TaskState {
                     updated_at: ts,
                     closed_at: None,
                     snoozed_at: None,
+                    snoozed_until: None,
+                    pinned_at: None,
                     agent_review: None,
                     agent_reviews: Vec::new(),
                     agent_review_asked: None,
@@ -535,6 +544,7 @@ impl Projection for TaskState {
                 if let Some(record) = self.record.as_mut() {
                     record.closed_at = Some(ts);
                     record.snoozed_at = None;
+                    record.snoozed_until = None;
                     record.updated_at = ts;
                 }
                 self.scheduled = None;
@@ -545,12 +555,23 @@ impl Projection for TaskState {
                     record.updated_at = ts;
                 }
             }
-            TaskEvent::TaskSnoozed => {
+            TaskEvent::TaskSnoozed { until } => {
                 if let Some(record) = self.record.as_mut() {
                     record.snoozed_at = Some(ts);
+                    record.snoozed_until = *until;
                 }
             }
             TaskEvent::TaskUnsnoozed => self.wake(),
+            TaskEvent::TaskPinned => {
+                if let Some(record) = self.record.as_mut() {
+                    record.pinned_at = Some(ts);
+                }
+            }
+            TaskEvent::TaskUnpinned => {
+                if let Some(record) = self.record.as_mut() {
+                    record.pinned_at = None;
+                }
+            }
             TaskEvent::Retired {} => {}
             TaskEvent::MessagePosted {
                 id,

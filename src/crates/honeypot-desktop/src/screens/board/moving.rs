@@ -9,7 +9,7 @@ use super::preview::previewed;
 use super::{Drawn, chips, measure, notice};
 use crate::app::Shell;
 use crate::screens::cut_notice::{named, writing_icon};
-use crate::screens::{machine_notice, thread};
+use crate::screens::{machine_notice, row_actions, thread};
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_core::AgentRef;
 use honeypot_ui::components::*;
@@ -42,6 +42,8 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     let alert = alert.filter(|_| say.kind == SayKind::Alert && silent.is_none());
     let circles = alert.is_some_and(board::is_circles);
     let buttons = alert.map(|alert| alert_buttons(row, alert, faded, cx));
+    let group = SharedString::from(format!("board-card-{}", task.id));
+    let pin = row_actions::pin_icon(shell, row, &group, cx);
     // Cards of one row are as high as the tallest: their bars stay on one line.
     let words = div()
         .flex()
@@ -52,7 +54,8 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
             Some((_, Some(paused))) => div().flex_1().min_w_0().child(paused),
             _ => sentence(&say).flex_1(),
         })
-        .children(buttons);
+        .children(buttons)
+        .children(pin);
     let place = place(shell, row, cx);
     // Without a bar, the project starts the line of the small facts.
     let (bar, facts) = match &measure {
@@ -70,6 +73,7 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         None => (None, place),
     };
     frame(drawn, row)
+        .group(group)
         .gap(px(11.))
         .px_5()
         .py_4()
