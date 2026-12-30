@@ -191,6 +191,7 @@ app_icons! {
     Clock => Clock,
     Import => Upload,
     Export => Download,
+    Update => Download,
     // Diff layouts (review).
     DiffUnified => Rows2,
     DiffSplit => Columns2,

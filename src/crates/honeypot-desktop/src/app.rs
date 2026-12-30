@@ -205,11 +205,16 @@ impl Route {
             name if name.starts_with("phones-") => Self::Phones,
             "dictation" => Self::Dictation,
             name if name.starts_with("dictation-") => Self::Dictation,
+            name if name.starts_with("update-settings") || name == "update-linux" => {
+                Self::GlobalSettings
+            }
+            name if name.starts_with("update-") => Self::Board,
             "accounts" => Self::Accounts,
             "appearance" | "appearance-themes" => Self::Appearance,
-            "concierge-settings" | "concierge-settings-new" | "concierge-settings-error" => {
-                Self::Concierge
-            }
+            "concierge-settings"
+            | "concierge-settings-auto"
+            | "concierge-settings-new"
+            | "concierge-settings-error" => Self::Concierge,
             name => return crate::demo::route(name),
         })
     }
@@ -298,6 +303,7 @@ pub struct Shell {
     /// First launch, connection and failed start screens.
     pub startup: onboarding::StartupState,
     pub global: global_settings::GlobalSettingsState,
+    pub(crate) update: crate::screens::app_update::UpdateState,
     pub(crate) phones: global_settings::phones::PhonesState,
     pub(crate) machines: crate::screens::machines::MachinesPage,
     /// What the person says goes in a text field.
@@ -386,6 +392,7 @@ impl Shell {
             service,
             startup: onboarding::StartupState::new(window, cx),
             global: global_settings::GlobalSettingsState::default(),
+            update: crate::screens::app_update::UpdateState::new(cx),
             phones: global_settings::phones::PhonesState::default(),
             machines: Default::default(),
             dictation: Default::default(),
@@ -477,7 +484,7 @@ impl Shell {
         if global_settings::phones::close_dialog(self) {
             return true;
         }
-        if self.code_changed.take().is_some() {
+        if self.update.close() || self.code_changed.take().is_some() {
             return true;
         }
         if self.points.close() {

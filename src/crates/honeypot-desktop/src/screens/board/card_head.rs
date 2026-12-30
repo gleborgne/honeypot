@@ -46,7 +46,10 @@ pub(super) fn title_row(drawn: &Drawn, row: &Row, say: &Say) -> Div {
     // What goes on without the human is known at that hour, and not later.
     let when = match cut.filter(|_| row.group == Group::Moving) {
         Some(known) => known.hour(drawn.clock),
-        None => row.when.clone(),
+        None => match drawn.shell.update.on_card(&row.task.id) {
+            Some((word, _)) => word,
+            None => row.when.clone(),
+        },
     };
     title_line(drawn, row, when, Some(sign_of(drawn, row, say)))
 }

@@ -78,6 +78,7 @@ impl Shell {
         }
         self.tick += 1;
         dirty |= self.follow_outage();
+        dirty |= crate::screens::app_update::follow(self, cx);
         self.follow_visit(window, cx);
         board::follow(self, window, cx);
         points::follow(self, window, cx);

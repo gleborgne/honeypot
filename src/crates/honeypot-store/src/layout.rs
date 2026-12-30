@@ -64,6 +64,16 @@ impl DataLayout {
         self.root.join("visit.json")
     }
 
+    /// The runs an update of HoneyPot stopped, for the next start.
+    pub fn update_file(&self) -> PathBuf {
+        self.root.join("update.json")
+    }
+
+    /// The downloaded releases, and how the last installation went.
+    pub fn updates_dir(&self) -> PathBuf {
+        self.root.join("updates")
+    }
+
     pub fn global_dir(&self) -> PathBuf {
         self.root.join("global")
     }

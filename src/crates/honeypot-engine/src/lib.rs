@@ -54,8 +54,9 @@ pub use error::EngineError;
 pub use events::EngineEvent;
 pub use execution::{
     AtRest, ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP, Engine,
-    EngineConfig, ExecutionHandle, ExecutionOutcome, GateEdits, INVALID_ANSWER, Left, NO_VERDICT,
-    ReviewRequest, ReviewWords, StartRequest, StartedRun, TaskSpec, at_rest,
+    EngineConfig, ExecutionHandle, ExecutionOutcome, GateEdits, HeldAgent, HeldAgentState, HeldRun,
+    INVALID_ANSWER, Left, NO_VERDICT, ReviewRequest, ReviewWords, StartRequest, StartedRun,
+    TaskSpec, at_rest,
 };
 pub use mcp::McpBackend;
 pub use registry::HarnessRegistry;

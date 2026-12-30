@@ -48,7 +48,10 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         .flex_grow(1.)
         .items_start()
         .gap_3()
-        .child(sentence(&say).flex_1())
+        .child(match shell.update.on_card(&task.id) {
+            Some((_, Some(paused))) => div().flex_1().min_w_0().child(paused),
+            _ => sentence(&say).flex_1(),
+        })
         .children(buttons);
     let place = place(shell, row, cx);
     // Without a bar, the project starts the line of the small facts.

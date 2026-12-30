@@ -423,7 +423,7 @@ impl ExecutionState {
             .iter()
             .position(|(id, _)| id == call_id)
             .map(|at| run.open_calls.remove(at).1);
-        let Some(output) = failure else {
+        let Some(output) = failure.filter(|o| !crate::checks::command_interrupted(o)) else {
             return;
         };
         let tool = tool.unwrap_or_default();

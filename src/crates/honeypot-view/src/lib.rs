@@ -5,6 +5,7 @@
 pub mod accounts;
 pub mod agent_review;
 mod alignment;
+pub mod app_update;
 pub mod appearance;
 pub mod board;
 pub mod board_layout;

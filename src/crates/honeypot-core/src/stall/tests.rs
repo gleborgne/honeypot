@@ -317,6 +317,34 @@ fn failing_test() -> Value {
 }
 
 #[test]
+fn interrupted_antigravity_commands_are_inconclusive() {
+    let mut j = running_spec();
+    for (i, command) in [
+        "cargo test --workspace",
+        "cargo test -p a",
+        "cargo test -p b",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = format!("c{i}");
+        let at = 2 * i as i64 + 1;
+        j.at(at, ExecutionEvent::ToolCall {
+            step: "spec".into(),
+            agent: "dev-1".into(),
+            tool: "PowerShell".into(),
+            input: json!({"command": command}),
+            call_id: Some(id.clone()),
+        }).at(at + 1, result("spec", &id, json!({
+            "exit_code": 1,
+            "output": "Command was terminated by signal or canceled.\n\nCommand output:\nrunning 13 tests"
+        }), true));
+    }
+    assert!(j.alerts(10).is_empty(), "{:?}", j.alerts(10));
+    assert!(j.state().work.tests.is_empty());
+}
+
+#[test]
 fn repeated_error_counts_across_successes() {
     let mut j = running_spec();
     j.at(1, call("spec", "c1", "Bash"))

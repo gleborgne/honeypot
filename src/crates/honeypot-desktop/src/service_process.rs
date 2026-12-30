@@ -275,6 +275,26 @@ impl Supervisor {
         self.stop_now(live);
     }
 
+    /// The app closes for an update: stops the service, whoever started it, since its program is
+    /// replaced too. Blocks a few seconds. `false`: it still answers.
+    pub fn stop_for_update(&self) -> bool {
+        let Some(live) = self.inner.live.as_ref().filter(|_| !self.is_attached()) else {
+            return true;
+        };
+        // Until the app closes, a service that is gone is no news.
+        live.busy.store(true, Ordering::SeqCst);
+        let _guard = live.runtime.enter();
+        self.stop_now(live)
+    }
+
+    /// The update did not start after all.
+    pub fn start_again(&self) {
+        if let Some(live) = &self.inner.live {
+            live.busy.store(false, Ordering::SeqCst);
+        }
+        self.start();
+    }
+
     fn in_background(&self, job: impl FnOnce(&Self, &Live) + Send + 'static) {
         let Some(live) = &self.inner.live else {
             let managed = !self.is_attached();

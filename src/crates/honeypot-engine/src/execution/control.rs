@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use honeypot_core::{ExecutionEvent, RequestId, StepId, StepState};
@@ -23,6 +23,7 @@ use crate::sync::lock;
 use crate::tools::AgentStatus;
 
 use super::ctx::ExecutionCtx;
+use super::hold::Counted;
 
 /// What the human asked of a running step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +61,10 @@ pub(crate) struct Control {
     paused: watch::Sender<bool>,
     frames: std::sync::Mutex<Vec<Frame>>,
     next: AtomicU64,
+    /// Above zero while the run waits before a step it did not start.
+    between_steps: AtomicUsize,
+    /// Above zero inside a loop or a sub-orchestration.
+    nested: AtomicUsize,
 }
 
 impl Default for Control {
@@ -68,6 +73,8 @@ impl Default for Control {
             paused: watch::Sender::new(false),
             frames: std::sync::Mutex::new(Vec::new()),
             next: AtomicU64::new(1),
+            between_steps: AtomicUsize::new(0),
+            nested: AtomicUsize::new(0),
         }
     }
 }
@@ -90,6 +97,25 @@ impl Control {
     pub async fn wait_resumed(&self) {
         let mut rx = self.paused.subscribe();
         let _ = rx.wait_for(|paused| !*paused).await;
+    }
+
+    /// The run waits before a step, until the guard is dropped.
+    pub fn between_steps(&self) -> Counted<'_> {
+        Counted::one(&self.between_steps)
+    }
+
+    pub fn is_between_steps(&self) -> bool {
+        self.between_steps.load(Ordering::SeqCst) > 0
+    }
+
+    /// The run is inside a step made of steps, until the guard is dropped: after a restart of
+    /// the service such a step starts again from its beginning.
+    pub fn nested(&self) -> Counted<'_> {
+        Counted::one(&self.nested)
+    }
+
+    pub fn is_nested(&self) -> bool {
+        self.nested.load(Ordering::SeqCst) > 0
     }
 
     /// Journal ids of the running steps, outermost first.

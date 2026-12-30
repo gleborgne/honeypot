@@ -4,13 +4,14 @@ use crate::core::{Core, lock};
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::concierge::{
     ConciergeEvent, ScheduleState, SkipReason, WakeFailure, WakeTrigger, covers_since, digest_due,
-    wakeups_on_day,
+    local_date, wakeups_on_day,
 };
 use honeypot_engine::{ConciergeOutcome, ConciergeRun, ConciergeWork};
 use jiff::Timestamp;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::automatic::worth_a_digest;
 use super::journal::WakeSession;
 use super::{CHECK_EVERY, LiveWake, agent_file, changed, enabled, published, resolved, usable};
 
@@ -203,6 +204,12 @@ fn check_due(core: &Arc<Core>) {
     let Some(trigger) = digest_due(core.now(), &runtime.tz, time, runtime.started_at, state) else {
         return;
     };
+    // The human asked for nothing: one task alone needs no digest.
+    let slot = time.on(local_date(core.now(), &runtime.tz), &runtime.tz);
+    let since = covers_since(state.last_digest, core.now());
+    if file.automatic && !worth_a_digest(core, since, slot) {
+        return;
+    }
     // Out of quota: nothing is journaled, the digest runs when the quota is back.
     if usable(core, resolved(&core.catalog(), def)).is_none() {
         return;

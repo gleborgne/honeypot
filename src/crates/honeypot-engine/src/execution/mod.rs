@@ -8,6 +8,7 @@ mod control;
 pub(crate) mod ctx;
 mod flow;
 pub(crate) mod hand_back;
+pub(crate) mod hold;
 mod inbox;
 mod launch;
 mod live;
@@ -16,6 +17,7 @@ pub(crate) mod naming;
 pub(crate) mod planned;
 mod restart;
 mod review;
+mod saved;
 mod task;
 pub(crate) mod team;
 pub(crate) mod worktrees;
@@ -43,6 +45,7 @@ use ctx::Services;
 pub use agent::Left;
 pub use at_rest::{AtRest, at_rest};
 pub use ctx::{GateEdits, ReviewWords};
+pub use hold::{HeldAgent, HeldAgentState, HeldRun};
 pub use launch::{ExecutionHandle, ExecutionOutcome, StartRequest};
 pub use review::{INVALID_ANSWER, NO_VERDICT, ReviewRequest};
 pub use task::{StartedRun, TaskSpec};
@@ -188,6 +191,7 @@ impl Engine {
             tasks: std::sync::RwLock::new(None),
             accounts: std::sync::RwLock::new(None),
             concierge: std::sync::RwLock::new(None),
+            hold: Default::default(),
         });
         if let (Some((listener, _)), Some(link)) = (listener, services.mcp.as_ref()) {
             let handle = McpServer::start_on(

@@ -2,7 +2,7 @@
 //!
 //! Clap help text stays in English; everything printed at run time goes through
 //! `honeypot-i18n` (language: `--lang`, then `HONEYPOT_LANG`, then the system locale).
-//! Except for `serve`, `init`, `validate`, `schema` and `paths`, every command is a client of
+//! Except for `serve`, `init`, `validate`, `schema`, `paths` and `apply-update`, every command is a client of
 //! the local service (`honeypot serve`).
 
 mod args;
@@ -26,6 +26,7 @@ use clap::Parser;
 use honeypot_config::schema;
 use honeypot_i18n::t;
 use honeypot_store::DataLayout;
+use honeypot_update::install::{Order, apply};
 use serde_json::{Value, json};
 
 use crate::args::{Cli, Command};
@@ -81,6 +82,26 @@ async fn main() -> anyhow::Result<ExitCode> {
                 t!("cli.paths.sessions", path = layout.sessions_dir().display())
             );
             Ok(ExitCode::SUCCESS)
+        }
+        Command::ApplyUpdate {
+            folder,
+            installer,
+            sha256,
+            app,
+            wait,
+        } => {
+            let order = Order {
+                folder,
+                installer,
+                sha256,
+                app,
+                wait,
+            };
+            // Nobody reads this output: the app says what went wrong when it opens.
+            Ok(match apply(&order) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE,
+            })
         }
         Command::Init { path } => init(&layout_of(cli.data_dir)?, &path),
         Command::Serve { root, fake } => {
@@ -141,6 +162,7 @@ async fn run_client_command(client: &Client, command: Command) -> anyhow::Result
         Command::Validate { .. }
         | Command::Schema { .. }
         | Command::Paths
+        | Command::ApplyUpdate { .. }
         | Command::Init { .. }
         | Command::Serve { .. } => Ok(()),
     }

@@ -601,6 +601,9 @@ by the execution's own task: the answer can come before their events.
 | GET | `/tickets/accounts/{id}/tickets?search=` | `[{url, reference, title, place, state}]`: the open tickets, 50 at most, the last changed first. Asks the site: it takes seconds |
 | GET | `/tickets?url=` | `{url, reference, title, body}` (`body` in Markdown), read with the account that covers the link, else as the user the tool is signed in as |
 | POST | `/shutdown` | stops the service cleanly (snapshots written); `{stopping: true}`. The desktop app uses it to restart on another root folder |
+| GET | `/update-hold` | before an update of HoneyPot: `{held, ready, runs, chats, concierge, last?}`. `ready`: nothing is lost if the service stops now. `runs`: every live run, `{execution, task?, title, at_rest, waits_for_human, starts_step_again, agents: [{id, name, state, since?}]}`, `state`: `working`, `waits_for_human` or `at_rest`; `starts_step_again`: cut now, it plays its step again from the beginning. `chats`: how many are answering. `last`: when the start follows an update, `{from, resumed, waiting: [{task, title}], stopped: [{task, title}]}` (`resumed`: agents) |
+| POST | `/update-hold` | `{resume}`: every agent ends its turn, nothing new starts, an answer to a question waits; same view. Not a pause: the runs keep their status. When the service then stops, the runs go on by themselves at the next start if `resume` is true, three times in a row at most without the end of a turn. Idempotent |
+| DELETE | `/update-hold` | no update after all: the work goes on; same view |
 
 Sign-in: `{harness, signed_in, external, can_sign_in, waiting_agents, flow: {state, url,
 needs_code}}`. `signed_in: null` = cannot tell. `external` (`api_key`, `gateway`, `oauth_token`,
@@ -810,7 +813,7 @@ remarks, handled}`.
 ### Concierge (§17)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/concierge` | `{enabled, agent_exists, agent_path, agent, agent_error, status, status_reason, wakeups_today, max_wakeups_per_day, task_wakeups_today, max_task_wakeups_per_day, next_digest_at, last_digest}`; the `task_` ones count the concierges of the tasks, the others the daily digest. The limits are in `settings.concierge` (`max_task_wakeups_per_day`: 0 to 5000, 0 = no concierge in the tasks) |
+| GET | `/concierge` | `{enabled, automatic, agent_exists, agent_path, agent, agent_error, status, status_reason, wakeups_today, max_wakeups_per_day, task_wakeups_today, max_task_wakeups_per_day, next_digest_at, last_digest}`; the `task_` ones count the concierges of the tasks, the others the daily digest. The limits are in `settings.concierge` (`max_task_wakeups_per_day`: 0 to 5000, 0 = no concierge in the tasks). `automatic`: there is no agent file, `agent` is what HoneyPot chose by itself (`null`: no harness is ready); `next_digest_at` is then `null` until two tasks moved |
 | POST | `/concierge/digest` | writes a digest now, in the background: 202 `{status: running\|quota_paused}` |
 | POST / PUT | `/concierge/agent` | creates `agents/concierge.yaml` (`{harness, model?, effort?}` -> 201) / changes its `harness`, `model`, `effort` or `fallback` (`null` clears, absent keeps, `hash?` guards); the rest of the file is kept |
 | POST | `/concierge/since` | `{since?}` -> `{since, lines, tasks, left_out}`: what happened since that moment, else since the visit mark, in 3 sentences at most. `tasks`: those it read; `left_out`: how many it did not (over 15, or external content). Nothing new: no `lines`, no job |

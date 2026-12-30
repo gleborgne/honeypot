@@ -96,7 +96,10 @@ pub(super) async fn run_step(
         let take_checkpoint = std::mem::take(&mut checkpoint);
         let attempt = async {
             // Nothing new starts while the human holds the execution.
-            ctx.wait_resumed().await;
+            {
+                let _between = ctx.control.between_steps();
+                ctx.wait_resumed().await;
+            }
             if !matches!(step, ResolvedStep::HumanGate(_)) && !ctx.resolved.read_only {
                 let ctx = Arc::clone(ctx);
                 tokio::task::spawn_blocking(move || ctx.bring_back())

@@ -389,6 +389,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         crate::screens::onboarding::demo(shell, name, cx);
         return;
     }
+    crate::screens::app_update::demo(shell, name);
     if MockTeam::of_screen(name).is_some() {
         shell.open_task(&TaskId::from(TEAM), window, cx);
         return;

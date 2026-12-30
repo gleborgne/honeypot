@@ -87,6 +87,12 @@ pub fn concierge_agent(
     text
 }
 
+/// The concierge of a root folder without its file: the smallest known model of `harness`.
+pub fn built_in_concierge(harness: HarnessKind) -> Option<crate::model::AgentDef> {
+    let model = (harness == HarnessKind::Claude).then_some("haiku");
+    serde_yaml_ng::from_str(&concierge_agent(harness, model, None)).ok()
+}
+
 /// The YAML text of an orchestration made from `template`, its agent steps run by `agent`
 /// (`dev` when none is given: validation then reports it if it does not exist).
 pub fn orchestration(template: &str, name: &str, agent: Option<&str>) -> Option<String> {

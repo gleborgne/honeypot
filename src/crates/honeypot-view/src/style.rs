@@ -25,6 +25,8 @@ macro_rules! app_icons {
         /// An icon of the app, named by what it means here.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum AppIcon {
+    /// A new version of HoneyPot.
+    Update,
             $($variant),*
         }
 
