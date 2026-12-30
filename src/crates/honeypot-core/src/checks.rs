@@ -27,6 +27,17 @@ pub const ANSWER_LINES: usize = 20;
 /// Exit statuses that say nothing about the tests: the command was stopped, or never started.
 const NOT_RUN: &[i64] = &[124, 125, 126, 127, 130, 137, 143];
 
+/// Antigravity reports an interrupted command with exit code 1, even when the
+/// agent stopped it via manage_task. Any output after the header is partial.
+pub(crate) fn command_interrupted(output: &Value) -> bool {
+    output.get("exit_code") == Some(&Value::from(1))
+        && output
+            .get("output")
+            .and_then(Value::as_str)
+            .and_then(|text| text.lines().next())
+            == Some("Command was terminated by signal or canceled.")
+}
+
 /// Whose words the output is written with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -144,6 +155,9 @@ impl SeenCheck {
     /// How the command ended, or `None` when nothing says it for sure. `failed`: its harness
     /// calls the result an error; `trusted`: the harness does so whenever the command fails.
     pub fn ended(&self, output: &Value, failed: bool, trusted: bool) -> Option<CheckOutcome> {
+        if command_interrupted(output) {
+            return None;
+        }
         let text = summary::without_colours(&error_text(output));
         // Claude moves a command that lasts to the background, and answers before it ends.
         if text
