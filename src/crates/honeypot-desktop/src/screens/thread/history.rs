@@ -1,0 +1,227 @@
+//! A suffix belongs to one agent tab. Keep the old contents until its replacement arrives.
+use crate::app::Shell;
+use gpui_kit::{Context, ScrollEvent, ScrollHandle, px};
+use honeypot_view::tabs::Tab;
+use honeypot_view::thread::Piece;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+const FIRST: usize = 30;
+
+#[derive(Default)]
+pub(super) struct History {
+    requested: usize,
+    loaded: usize,
+    count: usize,
+    pub(super) older: bool,
+    expanding: bool,
+    pub(super) opened: Option<(u64, Instant)>,
+    pub(super) painted: bool,
+    pub(super) viewport: std::cell::RefCell<Viewport>,
+}
+
+impl History {
+    pub(super) fn prepared(&mut self) {
+        if self.expanding && self.loaded == self.requested {
+            self.viewport.get_mut().shift = true;
+            self.expanding = false;
+        }
+    }
+
+    pub(super) fn expand(&mut self) -> bool {
+        if !self.older || self.loaded != self.requested {
+            return false;
+        }
+        self.requested = self
+            .loaded
+            .saturating_mul(2)
+            .max(self.count.saturating_add(FIRST));
+        true
+    }
+}
+
+pub(super) fn fetch(shell: &mut Shell, tab: &Tab) {
+    let Tab::Agent(agent) = tab else { return };
+    let Some(task) = &shell.cockpit.selected else {
+        return;
+    };
+    let focused = shell.thread.tabs().active() == tab;
+    let page = shell.thread.page_mut(tab);
+    let h = &mut page.reading.history;
+    if h.opened.is_none() && std::env::var_os("HONEYPOT_THREAD_TIMING").is_some() {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        h.opened = Some((NEXT.fetch_add(1, Ordering::Relaxed), Instant::now()));
+        h.painted = false;
+    }
+    h.requested = h.requested.max(FIRST);
+    let read =
+        honeypot_client::cache::with_thread_priority(focused, h.opened.map(|(id, _)| id), || {
+            shell.store.at(task).client.shared_recent_transcript(
+                &agent.execution,
+                &agent.agent,
+                h.requested,
+            )
+        });
+    if let Some(snapshot) = shell.store.keep(read) {
+        h.loaded = h.requested;
+        h.count = snapshot.entries.len();
+        h.older = snapshot.has_older;
+        if page
+            .transcript
+            .as_ref()
+            .is_none_or(|old| !Arc::ptr_eq(old, &snapshot))
+        {
+            page.transcript = Some(snapshot);
+            page.reading.changed();
+        }
+    }
+}
+
+// Keep overlap on both sides when crossing the edge of a window of variable-height rows.
+const ROWS: usize = 48;
+const MARGIN: usize = 12;
+
+#[derive(Default)]
+pub(super) struct Viewport {
+    first: usize,
+    rows: Vec<Row>,
+    header: usize,
+    pub(super) later: bool,
+    shift: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Row {
+    New,
+    Summary(u64),
+    Block(u64),
+}
+
+fn row(piece: &Piece) -> Row {
+    match piece {
+        Piece::New => Row::New,
+        Piece::Summary { turn, .. } => Row::Summary(turn.seq),
+        Piece::Step(w) | Piece::Ask(w) | Piece::Answer { work: w, .. } => Row::Block(w.seq()),
+    }
+}
+
+impl Viewport {
+    pub(super) fn select(
+        &mut self,
+        pieces: &[(u64, Piece)],
+        target: Option<usize>,
+        scroll: &ScrollHandle,
+        older: bool,
+    ) -> (std::ops::Range<usize>, Option<usize>) {
+        let last = pieces.len().saturating_sub(ROWS);
+        let top = scroll
+            .top_item()
+            .saturating_sub(self.header)
+            .min(self.rows.len().saturating_sub(1));
+        let at_end = !self.later && scroll.max_offset().y + scroll.offset().y < px(60.);
+        let anchor = self
+            .rows
+            .get(top)
+            .and_then(|key| pieces.iter().position(|(_, p)| row(p) == *key));
+        let first = if let Some(ix) = target {
+            ix.saturating_sub(MARGIN)
+        } else if let Some(ix) = anchor
+            && (self.shift || !at_end)
+        {
+            ix.saturating_sub(if self.shift { MARGIN } else { top })
+        } else {
+            last
+        }
+        .min(last);
+        let header = usize::from(first > 0 || older);
+        let range = first..pieces.len().min(first + ROWS);
+        let restore = anchor
+            .filter(|ix| {
+                target.is_none()
+                    && range.contains(ix)
+                    && (self.shift || !at_end)
+                    && *ix - first + header != top + self.header
+            })
+            .map(|ix| ix - first + header);
+        self.first = first;
+        self.shift = false;
+        self.later = range.end < pieces.len();
+        self.header = header;
+        self.rows = pieces[range.clone()].iter().map(|(_, p)| row(p)).collect();
+        (range, restore)
+    }
+}
+
+pub(super) fn advance(shell: &mut Shell, tab: &Tab, back: bool, cx: &mut Context<Shell>) {
+    let h = &mut shell.thread.page_mut(tab).reading.history;
+    let v = h.viewport.get_mut();
+    if back && v.first == 0 {
+        if h.expand() {
+            h.expanding = true;
+            fetch(shell, tab);
+        }
+    } else if back || v.later {
+        v.shift = true;
+    }
+    cx.notify();
+}
+
+pub(super) fn scroll(shell: &mut Shell, tab: &Tab, event: &ScrollEvent, cx: &mut Context<Shell>) {
+    let page = shell.thread.page(tab);
+    if page.reading.only_pictures {
+        return;
+    }
+    let delta = event.delta.pixel_delta(px(20.)).y;
+    let handle = &page.scroll;
+    if delta > px(0.) && handle.offset().y + delta >= px(-100.) {
+        advance(shell, tab, true, cx);
+    } else if delta < px(0.) && handle.max_offset().y + handle.offset().y + delta <= px(100.) {
+        advance(shell, tab, false, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn prepend_keeps_the_same_block_and_a_jump_keeps_the_window_bounded() {
+        use honeypot_view::thread::Work;
+        let blocks: Vec<_> = (0..200)
+            .map(|seq| Work::Error {
+                seq,
+                text: String::new(),
+            })
+            .collect();
+        let pieces: Vec<_> = blocks.iter().map(|w| (w.seq(), Piece::Step(w))).collect();
+        let scroll = ScrollHandle::default();
+        let mut v = Viewport::default();
+        assert_eq!(v.select(&pieces[170..], None, &scroll, true).0, 0..30);
+        v.shift = true;
+        let (range, restore) = v.select(&pieces, None, &scroll, false);
+        assert_eq!(range.len(), ROWS);
+        assert_eq!(range.start + restore.unwrap() - v.header, 170);
+        let (range, _) = v.select(&pieces, Some(8), &scroll, false);
+        assert!(range.contains(&8) && v.later && range.len() == ROWS);
+    }
+
+    #[test]
+    fn one_expansion_at_a_time_past_an_extended_turn() {
+        let mut h = History {
+            requested: FIRST,
+            loaded: FIRST,
+            count: 150,
+            older: true,
+            ..Default::default()
+        };
+        assert!(h.expand());
+        assert_eq!(h.requested, 180);
+        assert!(!h.expand());
+        h.loaded = h.requested;
+        assert!(h.expand());
+        assert_eq!(h.requested, 360);
+        h.loaded = h.requested;
+        h.older = false;
+        assert!(!h.expand());
+    }
+}

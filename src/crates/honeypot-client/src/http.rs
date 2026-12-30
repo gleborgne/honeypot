@@ -28,6 +28,7 @@ use super::machine::{ServiceInfo, Trouble, read_info};
 use super::*;
 
 mod lookups;
+mod recent_transcripts;
 mod review;
 mod service;
 
@@ -98,6 +99,7 @@ pub struct HttpClient {
     finished: Mutex<Recent<ApiExecution, 128>>,
     /// Log of each execution, read incrementally from its journal.
     logs: Mutex<Recent<Arc<Mutex<ExecLog>>, 16>>,
+    transcripts: Mutex<recent_transcripts::Pages>,
 }
 
 /// Small working sets. Readers of an evicted log retain their own cursor and data.
@@ -161,6 +163,7 @@ impl HttpClient {
             peer: None,
             finished: Mutex::default(),
             logs: Mutex::default(),
+            transcripts: Mutex::default(),
         }
     }
 

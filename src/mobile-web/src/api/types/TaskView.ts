@@ -20,7 +20,7 @@ import type { TeamEntryView } from "./TeamEntryView";
 /**
  * `GET /api/tasks/{id}`: the header and the "Where it stands" tab.
  */
-export type TaskView = { id: string, title: string, project: string | null, 
+export type TaskView = { summary_through: string, summary_changes: Array<string>, summary_details: Array<[string, string]>, id: string, title: string, project: string | null,
 /**
  * The main project, one of `NewTaskChoices::projects`: its runners start this task.
  */

@@ -1,6 +1,6 @@
 // The messages of a task or of a chat.
 
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { AgentPlace } from '../api/types/AgentPlace';
 import type { Choice } from '../api/types/Choice';
 import type { ImageLink } from '../api/types/ImageLink';
@@ -156,10 +156,21 @@ function Block({ block, task, here, last, answer, busy }: {
   }
 }
 
+const Message = memo(Block, (a, b) =>
+  a.task === b.task && a.here?.execution === b.here?.execution && a.here?.agent === b.here?.agent &&
+  a.last === b.last && a.answer === b.answer && a.busy === b.busy &&
+  (a.block === b.block || JSON.stringify(a.block) === JSON.stringify(b.block)),
+);
+
 /** Keeps the latest message in view, unless the reader went up to read older ones. */
 function useFollow(marker: string, sending: boolean) {
   const end = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const anchor = useRef<{ node: Element; top: number } | null>(null);
+  function remember(button: HTMLElement) {
+    const node = button.nextElementSibling;
+    if (node) anchor.current = { node, top: node.getBoundingClientRect().top };
+  }
   useEffect(() => {
     const box = end.current?.closest<HTMLElement>('[data-scroll]');
     if (!box) return;
@@ -185,9 +196,16 @@ function useFollow(marker: string, sending: boolean) {
     const box = end.current?.closest<HTMLElement>('[data-scroll]');
     // Who sends a message wants to see it, wherever they were reading.
     if (sending) following.current = true;
-    if (box && following.current) box.scrollTop = box.scrollHeight;
+    if (box && anchor.current && !sending) {
+      const { node, top } = anchor.current;
+      if (node.isConnected) {
+        box.scrollTop += node.getBoundingClientRect().top - top;
+        following.current = false;
+      }
+    } else if (box && following.current) box.scrollTop = box.scrollHeight;
+    anchor.current = null;
   }, [marker, sending]);
-  return end;
+  return { end, remember };
 }
 
 export function Thread({ thread, older, scope, task, here = null, answer, answering = false, children }: {
@@ -205,15 +223,15 @@ export function Thread({ thread, older, scope, task, here = null, answer, answer
   const { t } = useWords();
   const current = useStore(draft(scope));
   const last = thread.blocks.at(-1);
-  const end = useFollow(`${thread.blocks.length}:${last?.id}:${thread.busy}`, current.sending);
+  const { end, remember } = useFollow(`${thread.cut}:${thread.blocks.length}:${last?.id}:${thread.busy}`, current.sending);
   return (
     <div className="thread">
       {thread.cut && (older ? (
-        <button type="button" className="btn btn-secondary" onClick={older}>{t('thread.load_older')}</button>
+        <button type="button" className="btn btn-secondary" onClick={(event) => { remember(event.currentTarget); older(); }}>{t('thread.load_older')}</button>
       ) : <p className="event">{t('thread.older')}</p>)}
       {thread.blocks.length === 0 && !current.sending ? <p className="event">{t('thread.empty')}</p> : null}
       {thread.blocks.map((block) => (
-        <Block key={block.id} block={block} task={task} here={here} last={block === last} answer={answer} busy={answering} />
+        <Message key={block.id} block={block} task={task} here={here} last={block === last} answer={answer} busy={answering} />
       ))}
       {current.sending ? (
         <div className="msg mine" role="status">

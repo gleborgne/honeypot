@@ -56,6 +56,13 @@ impl VisitClient for MockClient {
         Ok(())
     }
 
+    fn summary_seen(&self, task: &TaskId, mark: Timestamp) -> ClientResult<()> {
+        let mut state = self.lock();
+        state.visit.summary_seen(task.clone(), mark);
+        state.changed();
+        Ok(())
+    }
+
     fn task_opened(&self, task: &TaskId) -> ClientResult<()> {
         let mut state = self.lock();
         state.visit.opened.insert(task.clone(), Timestamp::now());

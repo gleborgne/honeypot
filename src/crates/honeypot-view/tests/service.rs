@@ -270,7 +270,12 @@ fn lists_projects_and_follows_events_of_the_real_service() {
         "Print hello on start.",
     );
     client.start_execution(&task, fake_flow()).unwrap();
-    wait_event(&events, |e| *e == ServiceEvent::Changed);
+    // A scoped update is also a reason to refresh this task, but never
+    // accept a notification about a different task.
+    let changed = |e: &ServiceEvent| {
+        *e == ServiceEvent::Changed || matches!(e, ServiceEvent::TaskChanged(id) if id == &task)
+    };
+    wait_event(&events, changed);
     let cards = client.kanban().unwrap();
     assert!(cards.iter().any(|c| c.id == task), "{cards:?}");
 
@@ -299,7 +304,7 @@ fn lists_projects_and_follows_events_of_the_real_service() {
             break found;
         }
         assert!(Instant::now() < deadline, "no inbox item");
-        wait_event(&events, |e| *e == ServiceEvent::Changed);
+        wait_event(&events, changed);
     };
     assert_eq!(decision.task, task);
     let view = client.execution(&task).unwrap().expect("an execution");

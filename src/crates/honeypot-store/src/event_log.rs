@@ -9,6 +9,9 @@
 //!
 //! Streaming deltas do not go through here: they are broadcast in memory.
 
+mod transcript;
+pub use transcript::TranscriptJournal;
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
 use std::marker::PhantomData;
@@ -255,8 +258,17 @@ impl<E: EventPayload + Clone> JournalTail<E> {
 /// Returns them with the size in bytes of the valid part of the file.
 fn scan_events<E: EventPayload>(
     path: &Path,
+    reader: impl BufRead,
+    from_seq: u64,
+) -> Result<(Vec<EventEnvelope<E>>, u64), StoreError> {
+    scan_with_offsets(path, reader, from_seq, |_, _| {})
+}
+
+fn scan_with_offsets<E: EventPayload>(
+    path: &Path,
     mut reader: impl BufRead,
     from_seq: u64,
+    mut visit: impl FnMut(&mut EventEnvelope<E>, u64),
 ) -> Result<(Vec<EventEnvelope<E>>, u64), StoreError> {
     let io = |source| StoreError::Io {
         path: path.to_path_buf(),
@@ -300,7 +312,7 @@ fn scan_events<E: EventPayload>(
             }
         }
 
-        let parsed = parse_line::<E>(content).map_err(|err| match err {
+        let mut parsed = parse_line::<E>(content).map_err(|err| match err {
             LineError::Json(source) => StoreError::Corrupted {
                 path: path.to_path_buf(),
                 line: line_no,
@@ -312,6 +324,7 @@ fn scan_events<E: EventPayload>(
                 source,
             },
         })?;
+        visit(&mut parsed, valid_len);
         events.push(parsed);
         valid_len += read as u64;
     }

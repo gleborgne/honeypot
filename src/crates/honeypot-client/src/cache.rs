@@ -19,7 +19,11 @@ use honeypot_core::code::{CodeAnswer, CodeHereQuestion, CodeQuestion, ProjectOri
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 
 use super::*;
+mod fetch;
+use fetch::fetch;
 mod now;
+mod priority;
+pub use priority::with_thread_priority;
 mod worker;
 
 /// How long a value is shown without being fetched again (events refresh it sooner).
@@ -48,6 +52,7 @@ pub(super) enum Key {
     Chat(ChatId),
     Sessions(ExecutionId),
     Transcript(ExecutionId, String),
+    Recent(ExecutionId, String, usize),
     TaskInfo(TaskId),
     ExecutionById(TaskId, ExecutionId),
     Quotas,
@@ -126,69 +131,6 @@ pub(super) enum Value {
     SignIn(SignInStatus),
 }
 
-fn fetch(client: &dyn ServiceClient, key: &Key, batch: &BoardReads) -> ClientResult<Value> {
-    Ok(match key {
-        Key::Projects => Value::Projects(client.projects_in(batch)?),
-        Key::Accounts => Value::Accounts(Box::new(client.accounts()?)),
-        Key::Groups => Value::Groups(client.project_tree()?),
-        Key::Counters => Value::Counters(client.counters_in(batch)?),
-        Key::Kanban => Value::Kanban(client.kanban_in(batch)?),
-        Key::ClosedTasks => Value::ClosedTasks(client.closed_tasks()?),
-        Key::Inbox => Value::Inbox(client.inbox()?),
-        Key::Concierge => Value::Concierge(client.concierge()?.map(Box::new)),
-        Key::Execution(task) => Value::Execution(client.execution(task)?.map(Box::new)),
-        Key::Log(execution) => Value::Log(client.log(execution)?),
-        Key::Diff(execution) => Value::Diff(client.diff(execution)?),
-        Key::Review(task) => Value::Review(Box::new(client.review(task)?)),
-        Key::Orchestrations => Value::Orchestrations(client.orchestrations()?),
-        Key::OrchestrationsIn(project) => {
-            Value::Orchestrations(client.orchestrations_in(project.as_ref())?)
-        }
-        Key::Agents(project) => Value::Agents(client.agents(project.as_ref())?),
-        Key::Settings(project) => Value::Settings(Box::new(client.project_settings(project)?)),
-        Key::Chats(project) => Value::Chats(client.chats(project)?),
-        Key::Chat(chat) => Value::Chat(Box::new(client.chat(chat)?)),
-        Key::Sessions(execution) => Value::Sessions(client.sessions(execution)?),
-        Key::Transcript(execution, agent) => {
-            Value::Transcript(client.shared_transcript(execution, agent)?)
-        }
-        Key::TaskInfo(task) => Value::TaskInfo(Box::new(client.task_info(task)?)),
-        Key::ExecutionById(task, execution) => {
-            Value::Execution(Some(Box::new(client.execution_by_id(task, execution)?)))
-        }
-        Key::Quotas => Value::Quotas(client.quotas()?),
-        Key::LaunchPreview(question) => {
-            Value::LaunchPreview(Box::new(client.launch_preview(question)?))
-        }
-        Key::Code(question) => Value::Code(client.code(question)?),
-        Key::CodeHere(question) => Value::Code(client.code_here(question)?),
-        Key::Origins => Value::Origins(client.origins()?),
-        Key::TaskAttachments(project, task) => {
-            Value::TaskAttachments(client.task_attachments(project, task)?)
-        }
-        Key::Board => Value::Board(client.board()?),
-        Key::Visit => Value::Visit(client.visit()?),
-        Key::Logbook(task) => Value::Logbook(Box::new(client.logbook(task)?)),
-        Key::BoardTask(task) => Value::BoardTask(Box::new(client.board_task(task)?)),
-        Key::Thread(task) => Value::Thread(Box::new(client.thread(task)?)),
-        Key::TaskAgents(task) => Value::TaskAgents(client.task_agents(task)?),
-        Key::Documents(task) => Value::Documents(client.documents(task)?),
-        Key::Document(task, name) => Value::Document(Box::new(client.document(task, name)?)),
-        Key::Notes(task) => Value::Notes(client.notes(task)?),
-        Key::Results(key) => Value::Results(results::fetch(client, key)?),
-        Key::Points(key) => Value::Points(points::fetch(client, key)?),
-        Key::Sheet(key) => Value::Sheet(project_sheet::fetch(client, key)?),
-        Key::AgentReview(key) => Value::AgentReview(agent_review::fetch(client, key)?),
-        Key::Team(key) => Value::Team(team::fetch(client, key)?),
-        Key::Places(task) => Value::Places(client.places(task)?),
-        Key::Folder(task, place, path) => Value::Folder(client.folder(task, place, path)?),
-        Key::FoundFiles(task, query) => Value::FoundFiles(client.find_files(task, query)?),
-        Key::File(task, place, path) => Value::File(client.file(task, place, path)?),
-        Key::FileDiff(task, place, path) => Value::Diff(client.file_diff(task, place, path)?),
-        Key::SignIn(harness) => Value::SignIn(client.sign_in(harness)?),
-    })
-}
-
 struct Entry {
     /// Generation of the snapshot when the fetch started.
     generation: u64,
@@ -213,6 +155,7 @@ struct State {
     trim_pending: bool,
     queued: HashSet<Key>,
     queue: VecDeque<Key>,
+    timed: HashMap<Key, (u64, Instant)>,
     /// Written while a worker was reading it: what that worker brings may be from before.
     written: HashSet<Key>,
     stop: bool,
@@ -335,9 +278,12 @@ impl CachedClient {
                 && age < Duration::from_secs(2);
             recent_places || (e.generation >= generation && age < TTL)
         });
-        if !fresh && state.queued.insert(key.clone()) {
-            state.queue.push_back(key);
-            self.shared.work.notify_one();
+        if !fresh {
+            let new = state.queued.insert(key.clone());
+            state.schedule(key, new);
+            if new {
+                self.shared.work.notify_one();
+            }
         }
         // Large transcripts and diffs must not block readers of unrelated keys.
         drop(state);
@@ -611,6 +557,31 @@ impl ServiceClient for CachedClient {
     ) -> ClientResult<Arc<AgentTranscript>> {
         self.read(
             Key::Transcript(execution.clone(), agent.to_owned()),
+            |v| match v {
+                Value::Transcript(x) => Some(Arc::clone(x)),
+                _ => None,
+            },
+        )
+    }
+
+    fn recent_transcript(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        limit: usize,
+    ) -> ClientResult<AgentTranscript> {
+        self.shared_recent_transcript(execution, agent, limit)
+            .map(Arc::unwrap_or_clone)
+    }
+
+    fn shared_recent_transcript(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        limit: usize,
+    ) -> ClientResult<Arc<AgentTranscript>> {
+        self.read(
+            Key::Recent(execution.clone(), agent.to_owned(), limit),
             |v| match v {
                 Value::Transcript(x) => Some(Arc::clone(x)),
                 _ => None,

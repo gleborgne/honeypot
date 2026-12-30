@@ -46,6 +46,7 @@ impl State {
                     | Key::Chat(_)
                     | Key::Sessions(_)
                     | Key::Transcript(..)
+                    | Key::Recent(..)
                     | Key::TaskInfo(_)
                     | Key::ExecutionById(..)
                     | Key::LaunchPreview(_)
@@ -136,7 +137,7 @@ impl Shared {
 
 pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
     loop {
-        let (key, generation, asked) = {
+        let (key, generation, asked, queued) = {
             let mut state = shared.state();
             loop {
                 if state.stop {
@@ -144,7 +145,8 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
                 }
                 if let Some(key) = state.queue.pop_front() {
                     let asked = state.asks();
-                    break (key, state.generation, asked);
+                    let queued = state.timed.remove(&key);
+                    break (key, state.generation, asked, queued);
                 }
                 if state.trim_pending {
                     let (guard, timed) = shared
@@ -164,6 +166,7 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
                 }
             }
         };
+        let start = Instant::now();
         let batch = matches!(key, Key::Projects | Key::Counters | Key::Kanban)
             .then(|| shared.board_reads(generation));
         let value = Arc::new(fetch(
@@ -171,7 +174,22 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
             &key,
             batch.as_deref().unwrap_or(&BoardReads::default()),
         ));
-        let (previous, evicted) = {
+        if let (Some((id, queued)), Key::Recent(run, agent, limit)) = (queued, &key) {
+            eprintln!(
+                "thread_read opening={id} run={run} agent={agent} limit={limit} queue_us={} fetch_us={}",
+                start.duration_since(queued).as_micros(),
+                start.elapsed().as_micros()
+            );
+        }
+        // Preserve the Arc used by the desktop when polling an unchanged suffix.
+        // Compare outside the lock, before making the refreshed entry visible.
+        let value = if matches!(key, Key::Recent(..)) {
+            let old = shared.state().entries.get(&key).map(|e| e.value.clone());
+            old.filter(|old| *old == value).unwrap_or(value)
+        } else {
+            value
+        };
+        let (previous, evicted, smaller) = {
             let mut state = shared.state();
             if state.written.remove(&key) {
                 state.queue.push_back(key);
@@ -195,6 +213,23 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
                 continue;
             }
             let version = matches!(key, Key::Results(ResultsKey::DocumentAt(..)));
+            // Larger suffixes replace their predecessors. Never release a large
+            // transcript under the lock or evict an in-flight read.
+            let mut smaller = Vec::new();
+            if let Key::Recent(run, agent, limit) = &key
+                && value.is_ok()
+            {
+                let old: Vec<_> = state
+                    .entries
+                    .keys()
+                    .filter(|k| {
+                        matches!(k, Key::Recent(r,a,n) if r==run && a==agent && n<limit)
+                            && !state.queued.contains(*k)
+                    })
+                    .cloned()
+                    .collect();
+                smaller.extend(old.iter().filter_map(|k| state.entries.remove(k)));
+            }
             let previous = state.entries.insert(
                 key,
                 Entry {
@@ -208,9 +243,9 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
             if version {
                 state.forget_old_versions();
             }
-            (previous, state.trim_details())
+            (previous, state.trim_details(), smaller)
         };
-        drop(evicted);
+        drop((evicted, smaller));
         // Compare and release the old snapshot outside the cache lock.
         if previous.is_none_or(|old| old.value != value) {
             shared.broadcast(ServiceEvent::Changed);

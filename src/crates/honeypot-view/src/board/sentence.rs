@@ -118,6 +118,15 @@ fn words(row: &Row, scene: &Scene<'_>) -> Say {
         return unstarted_or_closed(row);
     }
     if row.landed {
+        let outcome = super::synthesis::outcome(task).or_else(|| {
+            let (text, _, changes) = conclusion(task)?;
+            (changes == 0).then_some(text)
+        });
+        if let Some(text) = outcome {
+            let mut say = Say::plain(SayKind::Result, text);
+            say.text = format!("{} {}", say.text, state(row).text);
+            return say;
+        }
         return state(row);
     }
     if let Some((standing, phrase)) = agent_review::told(task, row.decision.as_ref()) {
@@ -147,6 +156,11 @@ fn words(row: &Row, scene: &Scene<'_>) -> Say {
         return wait;
     }
     if finished {
+        if task.column == KanbanColumn::Done
+            && let Some(text) = super::synthesis::outcome(task)
+        {
+            return Say::plain(SayKind::Result, text);
+        }
         return last_words(task, false, scene.now).unwrap_or_else(|| state(row));
     }
     let works = at_work(task) > 0;
@@ -269,6 +283,15 @@ fn decision_say(task: &BoardTask, decision: &Decision) -> Say {
                 (None, _) => {
                     let (done, expects) = (work_done(task), tr("ui.glance.review.expects"));
                     let text = format!("{} {expects}", join_summary(&done, summary));
+                    if task.latest_execution.as_ref() == Some(&decision.execution)
+                        && let Some(outcome) = super::synthesis::outcome(task)
+                    {
+                        return Say {
+                            mood: Mood::Yours,
+                            short: format!("{ask} {outcome}"),
+                            ..Say::plain(SayKind::Decision, format!("{outcome} {done} {expects}"))
+                        };
+                    }
                     (text, format!("{done} {expects}"))
                 }
             }

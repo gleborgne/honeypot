@@ -30,9 +30,14 @@ impl CachedClient {
         self.shared.invalidate();
         let known: Vec<Key> = {
             let state = self.shared.state();
-            let keys = shown_in(&answer).into_iter();
+            let mut keys = shown_in(&answer);
+            for key in shown_in_recent(&state, &keys) {
+                keys.push(key);
+            }
             // What no screen has read is not on screen.
-            keys.filter(|key| state.entries.contains_key(key)).collect()
+            keys.into_iter()
+                .filter(|key| state.entries.contains_key(key))
+                .collect()
         };
         let (done, reads) = channel();
         for key in known {
@@ -92,4 +97,21 @@ impl Shared {
         drop((previous, evicted));
         value
     }
+}
+
+/// Refresh the most recently viewed suffix alongside any full cockpit transcript.
+fn shown_in_recent(state: &State, keys: &[Key]) -> Vec<Key> {
+    keys.iter()
+        .filter_map(|key| {
+            let Key::Transcript(run, agent) = key else {
+                return None;
+            };
+            state
+                .entries
+                .iter()
+                .filter(|(k, _)| matches!(k,Key::Recent(r,a,_) if r==run && a==agent))
+                .max_by_key(|(_, entry)| entry.used)
+                .map(|(key, _)| key.clone())
+        })
+        .collect()
 }

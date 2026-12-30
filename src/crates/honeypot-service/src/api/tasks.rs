@@ -116,6 +116,8 @@ pub struct TaskView {
     /// When the human pinned it.
     pinned_at: Option<Timestamp>,
     documents: DocumentsBrief,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recap: Option<honeypot_core::projection::Recap>,
     edition: honeypot_core::edition::Edition,
     document_names: Vec<DocumentName>,
     /// Every branch its runs worked on.
@@ -215,6 +217,10 @@ fn task_view_in(
         .unwrap_or_default();
     let now = activity(core, record);
     let ended = ended_at(core, leading);
+    let (edition, recap) = core
+        .task(id)
+        .map(|t| t.read(|s| (s.edition.clone(), leading.and_then(|id| s.recap(id)))))
+        .unwrap_or_default();
     TaskView {
         id: id.clone(),
         project: project.cloned(),
@@ -250,10 +256,8 @@ fn task_view_in(
         snoozed_until: record.snoozed_until,
         pinned_at: record.pinned_at,
         documents: DocumentsBrief { count, items },
-        edition: core
-            .task(id)
-            .map(|t| t.read(|s| s.edition.clone()))
-            .unwrap_or_default(),
+        edition,
+        recap,
         document_names: core
             .task(id)
             .map(|t| document_names(core, id, &t))

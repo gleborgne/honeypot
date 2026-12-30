@@ -23,6 +23,9 @@ pub struct Visit {
     /// When each task was last opened: nothing older is new in it.
     #[serde(default)]
     pub opened: BTreeMap<TaskId, Timestamp>,
+    /// Latest content actually presented in each summary, independent of opening a task.
+    #[serde(default)]
+    pub summaries: BTreeMap<TaskId, Timestamp>,
     /// The last version read of each document, by [`document_key`].
     #[serde(default)]
     pub read: BTreeMap<String, u32>,
@@ -40,6 +43,7 @@ impl Visit {
             mark: now,
             present_at: now,
             opened: BTreeMap::new(),
+            summaries: BTreeMap::new(),
             read: BTreeMap::new(),
         }
     }
@@ -57,15 +61,21 @@ impl Visit {
         self.read.get(&document_key(task, document)).copied()
     }
 
+    pub fn summary_seen(&mut self, task: TaskId, through: Timestamp) {
+        let mark = self.summaries.entry(task).or_insert(through);
+        *mark = (*mark).max(through);
+    }
+
     /// Forgets the tasks `known` does not know. Says whether something went.
     pub fn keep_tasks(&mut self, known: impl Fn(&TaskId) -> bool) -> bool {
-        let before = self.opened.len() + self.read.len();
+        let before = self.opened.len() + self.read.len() + self.summaries.len();
+        self.summaries.retain(|task, _| known(task));
         self.opened.retain(|task, _| known(task));
         self.read.retain(|key, _| {
             key.split_once('/')
                 .is_some_and(|(task, _)| known(&TaskId::from(task)))
         });
-        before != self.opened.len() + self.read.len()
+        before != self.opened.len() + self.read.len() + self.summaries.len()
     }
 
     /// An app or a phone is in view at `now`.
@@ -100,6 +110,18 @@ mod tests {
         assert_eq!((visit.mark, visit.present_at), (at(2), at(40)));
         visit.present(at(41));
         assert_eq!(visit.mark, at(2));
+    }
+
+    #[test]
+    fn delayed_phone_receipt_does_not_rewind_or_read_a_document() {
+        let mut visit = Visit::starting(at(1));
+        let id = TaskId::from("a");
+        visit.summary_seen(id.clone(), at(5));
+        visit.summary_seen(id.clone(), at(3));
+        assert_eq!(visit.summaries[&id], at(5));
+        assert!(visit.opened.is_empty() && visit.read.is_empty());
+        assert!(visit.keep_tasks(|_| false));
+        assert!(visit.summaries.is_empty());
     }
 
     #[test]

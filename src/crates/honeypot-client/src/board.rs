@@ -24,6 +24,8 @@ mod http;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct BoardTask {
     #[serde(default)]
+    pub recap: Option<honeypot_core::projection::Recap>,
+    #[serde(default)]
     pub edition: honeypot_core::edition::Edition,
     #[serde(default)]
     pub points: Vec<honeypot_core::projection::PointView>,

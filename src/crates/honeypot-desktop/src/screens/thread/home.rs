@@ -254,7 +254,9 @@ pub(super) fn summary(
     } else {
         None
     };
-    let body = super::live_summary::body(shell, row, has_cards, cx);
+    shell.thread.summary_visible = true;
+    let changes = shell.observe_summary(row, window);
+    let body = super::live_summary::body(shell, row, changes, has_cards, cx);
     let content = scrolled("task-synthesis", &scroll)
         .child(super::live_summary::request(shell, row, window, cx))
         .children(above)

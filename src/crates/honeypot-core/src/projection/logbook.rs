@@ -47,7 +47,52 @@ pub struct Standing {
     pub batch: BatchId,
 }
 
+/// Short, attributed snapshot for the board. The full note stays in the logbook.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recap {
+    #[serde(default)]
+    pub noted_at: Option<Timestamp>,
+    pub batch: BatchId,
+    pub ended_at: Timestamp,
+    pub note: BatchNote,
+}
+
 impl TaskState {
+    pub fn recap(&self, leading: &ExecutionId) -> Option<Recap> {
+        let run = self.main_run(leading);
+        let entry = self
+            .logbook
+            .iter()
+            .rev()
+            .find(|e| self.main_run(&e.batch.execution()) == run)?;
+        // Do not skip over a newer batch still awaiting its note.
+        let note = &entry.note.as_ref()?.note;
+        let lines = |items: &[String], limit| {
+            items
+                .iter()
+                .filter(|s| !s.trim().is_empty())
+                .take(limit)
+                .map(|s| crate::batch::cut_text(s, 200))
+                .collect()
+        };
+        Some(Recap {
+            noted_at: Some(entry.note.as_ref()?.at),
+            batch: entry.batch.clone(),
+            ended_at: entry.ended_at,
+            note: BatchNote {
+                focus: note.focus.clone(),
+                done: lines(&note.done, 2),
+                left: lines(&note.left, 1),
+                decide: lines(&note.decide, 1),
+                now: note
+                    .now
+                    .as_ref()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| crate::batch::cut_text(s, 200)),
+            },
+        })
+    }
+
     pub(super) fn batch_closed(&mut self, closed: &BatchClosed) {
         let main = self.main_run(&closed.batch.execution());
         let known = self.batches_until.get(&main);
@@ -150,6 +195,7 @@ mod tests {
         TaskEvent::BatchNoted(BatchNoted {
             batch: BatchId::new(&run.into(), seq),
             note: BatchNote {
+                focus: None,
                 done: vec!["Done".into()],
                 now: now.map(str::to_owned),
                 ..BatchNote::default()
@@ -169,6 +215,23 @@ mod tests {
         TaskState::replay(&envelopes(
             std::iter::once(created()).chain(events).collect(),
         ))
+    }
+
+    #[test]
+    fn recap_never_crosses_runs_or_skips_an_unwritten_note() {
+        let s = state(vec![
+            closed("a", 1, 1, 10),
+            noted("a", 1, Some("Old"), Actor::Concierge),
+            closed("b", 1, 2, 20),
+            noted("b", 1, Some("Other"), Actor::Concierge),
+            closed("a", 2, 3, 30),
+        ]);
+        assert_eq!(
+            s.recap(&"b".into()).unwrap().note.now.as_deref(),
+            Some("Other")
+        );
+        assert!(s.recap(&"a".into()).is_none());
+        assert!(s.recap(&"c".into()).is_none());
     }
 
     #[test]

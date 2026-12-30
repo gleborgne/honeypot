@@ -112,6 +112,7 @@ impl NoteDraft {
             return Err(NoteFault::Empty);
         }
         Ok(BatchNote {
+            focus: None,
             now: now.or_else(|| done.first().cloned()),
             done,
             left,

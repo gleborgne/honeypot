@@ -467,6 +467,7 @@ fn the_agent_tab_shares_the_cached_transcript() {
     };
     let id = ExecutionId::from("run");
     let saved = Arc::new(AgentTranscript {
+        has_older: false,
         agent: "dev".into(),
         live: None,
         conversation: Default::default(),
@@ -532,4 +533,32 @@ fn a_sent_message_is_in_the_conversation_as_soon_as_the_call_returns() {
     };
     cached.write_to_task(&task, message, None).unwrap();
     assert!(cached.thread(&task).unwrap().entries.len() > before);
+}
+
+#[test]
+fn active_suffix_overtakes_background_reads_without_duplicating_work() {
+    let cached = CachedClient {
+        inner: Arc::new(MockClient::new()),
+        shared: Arc::default(),
+    };
+    let id = ExecutionId::from("run");
+    let read = |agent| {
+        assert!(matches!(
+            cached.shared_recent_transcript(&id, agent, 30),
+            Err(ClientError::Loading)
+        ));
+    };
+    let _ = cached.projects();
+    read("a");
+    read("b");
+    read("a");
+    with_thread_priority(false, None, || read("b"));
+    let key = Key::Recent(id.clone(), "a".into(), 30);
+    assert_eq!(cached.shared.state().queue.pop_front(), Some(key));
+    read("a");
+    assert_eq!(cached.shared.state().queue.len(), 2);
+    assert_eq!(
+        cached.shared.state().queue.front(),
+        Some(&Key::Recent(id, "b".into(), 30))
+    );
 }

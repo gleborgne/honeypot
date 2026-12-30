@@ -321,6 +321,7 @@ pub struct Shell {
     pub description: crate::screens::description::DescriptionState,
     /// The task whose page the service knows to be on screen in this window.
     page_seen: Option<TaskId>,
+    summary_exposure: Option<visit::Exposure>,
     events: Receiver<ServiceEvent>,
     tick: u32,
     live: service_events::LiveRefresh,
@@ -418,6 +419,7 @@ impl Shell {
             lightbox: None,
             description: crate::screens::description::DescriptionState::new(window, cx),
             page_seen: None,
+            summary_exposure: None,
             events,
             tick: 0,
             live: Default::default(),
