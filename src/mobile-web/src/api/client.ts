@@ -48,6 +48,9 @@ import type { JudgePointBody } from './types/JudgePointBody';
 import type { NewPointBody } from './types/NewPointBody';
 import type { PairBody } from './types/PairBody';
 import type { Paired } from './types/Paired';
+import type { CloseBody } from './types/CloseBody';
+import type { PinBody } from './types/PinBody';
+import type { SnoozeBody } from './types/SnoozeBody';
 import type { PointBandAnswer } from './types/PointBandAnswer';
 import type { PointDoneView } from './types/PointDoneView';
 import type { PointPageView } from './types/PointPageView';
@@ -92,7 +95,8 @@ export const api = {
     return paired.session;
   },
   unpair: () => post('/api/unpair'),
-  board: () => get<BoardView>('/api/board'),
+  /** `project` null: all of them. */
+  board: (project: string | null = null) => get<BoardView>(`/api/board${project === null ? '' : `?project=${enc(project)}`}`),
   /** Somebody looks at the page. */
   present: () => tell('/api/visit/present'),
   seen: () => post<SeenView>('/api/visit/seen'),
@@ -148,6 +152,12 @@ export const api = {
   pointsToTask: (id: string, body: PointsToTaskBody) => post<PointsMovedView>(`${pointsPath(id)}/task`, body),
   diff: (id: string) => get<DiffView>(`/api/tasks/${enc(id)}/diff`),
   control: (id: string, body: ControlBody) => post(`/api/tasks/${enc(id)}/control`, body),
+  /** `hours` null: it comes back now. */
+  snooze: (id: string, hours: number | null) => post(`/api/tasks/${enc(id)}/snooze`, { hours } satisfies SnoozeBody),
+  pin: (id: string, on: boolean) => post(`/api/tasks/${enc(id)}/pin`, { on } satisfies PinBody),
+  reopen: (id: string) => post(`/api/tasks/${enc(id)}/reopen`),
+  /** One task of "Close all", which the human said yes to. */
+  close: (id: string) => post(`/api/tasks/${enc(id)}/close`, { confirmed: true } satisfies CloseBody),
   /** What would be lost; git looks for it. */
   deletion: (id: string) => get<DeletionView>(`/api/tasks/${enc(id)}/deletion`),
   deleteTask: (id: string, body: DeleteTaskBody) => post<DeletedView>(`/api/tasks/${enc(id)}/delete`, body),

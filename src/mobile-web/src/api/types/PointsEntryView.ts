@@ -3,4 +3,8 @@
 /**
  * The line of the task page that opens its points.
  */
-export type PointsEntryView = { title: string, detail: string, };
+export type PointsEntryView = { title: string, detail: string, 
+/**
+ * The points that wait for the check of the human.
+ */
+to_check: number, };

@@ -4124,6 +4124,7 @@ mobile:
     retry: "Try again"
     back: "Back"
     close: "Close"
+    undo: "Undo"
     cancel: "Cancel"
     loading: "Loading…"
     failed: "Something went wrong."
@@ -4136,7 +4137,7 @@ mobile:
   nav:
     label: "Sections"
     tasks: "Tasks"
-    new: "New"
+    add: "Add"
     chats: "Chats"
     accounts: "Subscriptions"
     waiting: "something waits for you"
@@ -4171,6 +4172,65 @@ mobile:
     others:
       one: "and %{n} other request"
       other: "and %{n} other requests"
+  # the menu of a task, and what it does to its place
+  shelf:
+    snooze: "Snooze"
+    snooze_hint: "Comes back by itself later"
+    snooze_title: "Snooze for"
+    snooze_note: "It comes back sooner if an agent asks you something new."
+    snoozed: "Snoozed for %{time}"
+    wake: "Wake the task"
+    wake_task: "Wake “%{title}”"
+    awake: "The task is back"
+    pin: "Pin"
+    pin_hint: "Stays at the top of the Board"
+    pinned: "Task pinned"
+    unpin: "Unpin"
+    unpin_task: "Unpin “%{title}”"
+    unpinned: "Task unpinned"
+    reopen: "Reopen the task"
+    reopen_hint: "Nothing starts"
+    reopened: "The task is open again"
+  close_all:
+    button: "Close all"
+    title:
+      one: "Close %{count} finished task?"
+      other: "Close the %{count} finished tasks?"
+    text: "Their working folders are removed from the PC. Changes not committed and branches not merged are kept."
+    yes:
+      one: "Close it"
+      other: "Close all %{count}"
+    keep: "Keep them"
+    progress: "Closing task %{n} of %{total}…"
+    stop: "Stop after this one"
+    done:
+      one: "%{count} task closed"
+      other: "%{count} tasks closed"
+  project:
+    filter: "Filter by project"
+    title: "Which project?"
+    all: "All projects"
+  add:
+    point: "A point on a task"
+    point_hint: "A remark, with a photo if you like"
+    point_here: "Add a point"
+    point_title: "New point"
+    task: "A new task"
+    chat: "A chat"
+    chat_hint: "Talk about a project with an agent"
+    which_task: "On which task?"
+    task_label: "Task"
+    change: "Change"
+  message:
+    actions: "Actions on this message"
+    me: "Me"
+    mine: "Your message"
+    of: "Message from %{name}"
+    note: "Note a point on this message"
+    write: "Write to %{name}"
+    copy: "Copy the text"
+    copied: "Text copied"
+    not_copied: "The browser would not copy this text."
   # compact list and everywhere (lot 6)
   list:
     as_cards: "See as cards"
@@ -4271,11 +4331,11 @@ mobile:
     cancel_keep: "Keep the task"
     cancel_button: "Yes, end the task"
     end_and_close_title: "End and close this task?"
-    end_and_close_text: "Its agents stop, then its working folders are removed from the PC. Changes not committed and branches not merged are kept. You can reopen it from the PC."
+    end_and_close_text: "Its agents stop, then its working folders are removed from the PC. Changes not committed and branches not merged are kept. You can reopen it."
     end_and_close_keep: "Keep it going"
     end_and_close_button: "Yes, end and close"
     close_title: "Close this task?"
-    close_text: "Its working folders are removed from the PC. Changes not committed and branches not merged are kept. You can reopen it from the PC."
+    close_text: "Its working folders are removed from the PC. Changes not committed and branches not merged are kept. You can reopen it."
     close_keep: "Keep it open"
     close_button: "Yes, close the task"
     start_button: "Yes, start"
@@ -4291,6 +4351,7 @@ mobile:
     thread: "Thread"
     progress: "Where it stands"
     crew: "Agents"
+    points: "Points"
     file: "File"
     see_agent: "See the agent"
     no_crew: "No agent has worked here yet."
@@ -4300,6 +4361,8 @@ mobile:
     actions: "Other actions"
     who: "Who takes it?"
     start: "Start the task"
+    restart: "Start again"
+    restart_hint: "You choose who does it, then it starts"
     cancel: "End the task"
     close: "Close the task"
     end_and_close: "End and close"
@@ -4321,8 +4384,7 @@ mobile:
   agent:
     back: "Back to the agents"
     others: "The agents of the task"
-    closed: "This agent no longer reads messages."
-    to_task: "Write to the task"
+    not_started: "This agent has not started yet. You can write to it as soon as it does."
     answer: "Answer"
     older: "Older actions are on the PC."
     state:
@@ -4383,7 +4445,7 @@ mobile:
   accounts:
     title: "Subscriptions"
     empty_title: "No subscription yet"
-    empty_text: "Sign in to an account on your PC: what is left of it will show here."
+    empty_text: "Sign in to an account on your PC: what you used of it will show here."
   new_agent:
     add: "Add an agent"
     title: "New agent"
@@ -4421,6 +4483,11 @@ mobile:
     again: "Pair it again"
   settings:
     title: "Settings"
+    theme: "Theme"
+    theme_auto: "Like the phone"
+    theme_light: "Light"
+    theme_dark: "Dark"
+    theme_hint: "The choice stays on this phone. The computer keeps its own."
     language: "Language"
     device: "This phone: %{name}"
     install: "You can add this page to the home screen from your browser's menu."
@@ -4479,9 +4546,6 @@ api.error.closed_review_message_unsent: "The review was approved and the task wa
 
 mobile_gateway:
   review_ready: "The work is finished. Review it, then approve it or ask for fixes."
-  left:
-    one: "%{n}% left"
-    other: "%{n}% left"
   used:
     one: "%{n}% used"
     other: "%{n}% used"

@@ -216,10 +216,12 @@ writes! {
     fn mark_read(task: &TaskId, name: &str, version: u32) -> ();
     fn new_point(task: &TaskId, new: &NewPoint) -> PointView;
     fn points_to_task(task: &TaskId, ids: &[u64], title: Option<&str>) -> TaskId;
+    fn pin_task(task: &TaskId, on: bool) -> ();
     fn present() -> ();
     fn promise_points(task: &TaskId, ids: &[u64], to: Option<PointPromise>) -> ();
     fn put_visit(mark: Timestamp) -> ();
     fn react(task: &TaskId, document: &str, reaction: &Reaction) -> Reacted;
+    fn reopen_task(project: &ProjectId, task: &TaskId) -> ();
     fn restore_point(task: &TaskId, id: u64) -> PointView;
     fn seen() -> Option<Timestamp>;
     fn send_chat(chat: &ChatId, message: OutgoingMessage) -> MessageDelivery;
@@ -231,6 +233,7 @@ writes! {
     fn settle_versions_from(device: &DeviceRef, task: &TaskId, request: &RequestId, action: &VersionAction
     ) -> Option<MarkedFile>;
     fn share_private_point(task: &TaskId, id: &str, review: bool) -> PointView;
+    fn snooze_task(task: &TaskId, hours: u32) -> ();
     fn start_agent_review(task: &TaskId, start: &ReviewStart) -> AgentReview;
     fn start_shown(task: &TaskId, options: LaunchOptions, revision: &str) -> ExecutionId;
     fn stop_agent_review(task: &TaskId, review: &ExecutionId) -> AgentReview;
@@ -239,6 +242,7 @@ writes! {
     fn take_back_point(task: &TaskId, id: u64) -> ();
     fn task_opened(task: &TaskId) -> ();
     fn undo_reaction(task: &TaskId, made: &Made) -> ();
+    fn unsnooze_task(task: &TaskId) -> ();
     fn upload_task_attachment(
         project: &ProjectId, task: &TaskId, name: &str, media_type: &str, bytes: Vec<u8>
     ) -> UploadedAttachment;
@@ -408,6 +412,10 @@ mod tests {
             pc.control(&execution, ControlAction::Pause).err(),
             pc.create_chat(&project, NewChat::default()).err(),
             pc.dismiss_alert(&request).err(),
+            pc.pin_task(&task, true).err(),
+            pc.reopen_task(&project, &task).err(),
+            pc.snooze_task(&task, 4).err(),
+            pc.unsnooze_task(&task).err(),
             pc.present().err(),
             pc.put_visit(pc.now).err(),
             pc.seen().err(),

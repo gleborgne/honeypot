@@ -26,7 +26,7 @@ function list(rows: PointRowView[]): PointsView {
     task: 'Menu',
     count: null,
     add: 'New point',
-    note: { title: 'New point', placeholder: 'What to do', share: 'Share with the task', keep: 'Keep for me', foot_share: 'No agent starts.', foot_keep: 'Only you.', save: 'Save', close: 'Close', pictures: pictureWords },
+    note: { title: 'New point', placeholder: 'What to do', share: 'Share with the task', keep: 'Keep for me', foot_share: 'No agent starts.', foot_keep: 'Only you.', save: 'Save', close: 'Close', send: null, pictures: pictureWords },
     groups: [{ mark: 'available', title: 'Available', count: rows.length, why: '', rows }],
     closed: null,
     empty: null,

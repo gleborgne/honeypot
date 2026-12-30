@@ -2,4 +2,8 @@
 import type { GroupKind } from "./GroupKind";
 import type { TaskRow } from "./TaskRow";
 
-export type BoardGroup = { kind: GroupKind, title: string, rows: Array<TaskRow>, };
+export type BoardGroup = { kind: GroupKind, title: string, rows: Array<TaskRow>, 
+/**
+ * What "Close all" closes, one after the other. Empty: not offered.
+ */
+closes: Array<string>, };

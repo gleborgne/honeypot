@@ -1,7 +1,7 @@
 // The card of a task that goes on without the human, or that is over. A tap on its words opens it.
 
 import type { GroupKind } from '../api/types/GroupKind';
-import { PreviewButton } from './preview';
+import { useShelf } from './shelf';
 import { Signals } from './signals';
 import type { TaskRow } from '../api/types/TaskRow';
 import { useWords } from '../i18n/strings';
@@ -15,10 +15,28 @@ import { useOnline } from '../ui/layout';
 /** Nothing is left to follow there: these cards start small. */
 const SMALL: GroupKind[] = ['finished', 'closed'];
 
-/** `onActions` opens the menu of the task; the Board holds it, since the card may leave the list meanwhile. */
-export function TaskCard({ row, group, onActions }: { row: TaskRow; group: GroupKind; onActions: (task: string) => void }) {
+/** Opens the menu of a task. */
+export type Actions = (row: TaskRow) => void;
+
+export function MoreButton({ row, onActions }: { row: TaskRow; onActions: Actions }) {
   const { t } = useWords();
   const online = useOnline();
+  return (
+    <IconButton
+      icon="ellipsis-vertical"
+      label={t('board.card_actions', { title: row.title })}
+      aria-haspopup="dialog"
+      disabled={!online}
+      onClick={() => onActions(row)}
+    />
+  );
+}
+
+/** `onActions` opens the menu of the task; the Board holds it, since the card may leave the list meanwhile. */
+export function TaskCard({ row, group, onActions }: { row: TaskRow; group: GroupKind; onActions: Actions }) {
+  const { t } = useWords();
+  const online = useOnline();
+  const shelf = useShelf();
   const opened = useStore(openCards).has(row.id);
   const { measure } = row;
   const mark = markOf(row, group);
@@ -44,7 +62,12 @@ export function TaskCard({ row, group, onActions }: { row: TaskRow; group: Group
         </span>
       </a>
       <span className="row-tools">
-        <PreviewButton row={row} compact />
+        {row.pinned ? (
+          <IconButton icon="pin" label={t('shelf.unpin_task', { title: row.title })} disabled={!online} onClick={() => shelf.pin(row.id, false)} />
+        ) : null}
+        {group === 'snoozed' ? (
+          <IconButton icon="archive-restore" label={t('shelf.wake_task', { title: row.title })} disabled={!online} onClick={() => shelf.wake(row.id)} />
+        ) : null}
         {folds ? (
           <IconButton
             icon={opened ? 'chevron-down' : 'chevron-right'}
@@ -53,13 +76,7 @@ export function TaskCard({ row, group, onActions }: { row: TaskRow; group: Group
             onClick={() => toggleCard(row.id)}
           />
         ) : null}
-        <IconButton
-          icon="ellipsis-vertical"
-          label={t('board.card_actions', { title: row.title })}
-          aria-haspopup="dialog"
-          disabled={!online}
-          onClick={() => onActions(row.id)}
-        />
+        <MoreButton row={row} onActions={onActions} />
       </span>
     </li>
   );

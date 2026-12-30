@@ -39,7 +39,7 @@ pub use redo::{RedoForm, RedoIn, good, redo, redo_form};
 pub use rounds::{Answer, OpenPoint, Opinion, Round, answered_by, open_point, open_private};
 pub use sending::{
     AlsoLeaving, Band, Choice, Way, also_leaving, band, pending, promised, ready, review, selected,
-    send_note, sent,
+    send_note, send_to, sent,
 };
 pub use to_check::{TaskToCheck, ToCheck, to_check};
 pub use to_task::{ToTaskForm, moved_to_task, task_title, to_task_form};

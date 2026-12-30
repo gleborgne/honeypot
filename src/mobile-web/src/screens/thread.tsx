@@ -1,6 +1,6 @@
 // The messages of a task or of a chat.
 
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentPlace } from '../api/types/AgentPlace';
 import type { Choice } from '../api/types/Choice';
 import type { ImageLink } from '../api/types/ImageLink';
@@ -16,6 +16,7 @@ import { useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
 import { Tile } from '../ui/lines';
 import { PrivateImage } from '../ui/private-image';
+import { MessageMenu, More, useLongPress, type Message } from './message-menu';
 import { OrderBlock, WorkBlock } from './work';
 
 /** Answers a request inside a chat; a task sends to the screen of the request instead. */
@@ -33,7 +34,7 @@ function Images({ images }: { images: ImageLink[] }) {
 }
 
 /** Who speaks; the name opens the work of the agent, unless it is already on screen. */
-function Speaker({ block, task, here }: { block: Extract<ThreadBlock, { type: 'theirs' }>; task: string | null; here: AgentPlace | null }) {
+function Speaker({ block, task, here, more }: { block: Extract<ThreadBlock, { type: 'theirs' }>; task: string | null; here: AgentPlace | null; more: ReactNode }) {
   const { t } = useWords();
   const { agent } = block;
   const door = task && agent && !(here && here.execution === agent.execution && here.agent === agent.agent) ? agentHref(task, agent) : null;
@@ -48,28 +49,39 @@ function Speaker({ block, task, here }: { block: Extract<ThreadBlock, { type: 't
         <strong>{block.author}</strong>
       )}
       <span className="stamp">{block.stamp}</span>
+      {more}
     </span>
   );
 }
 
-function Block({ block, task, here, last, answer, busy }: {
+function Block({ block, task, here, last, answer, busy, onMenu }: {
   block: ThreadBlock;
   task: string | null;
   here: AgentPlace | null;
   last: boolean;
   answer?: AnswerHere | undefined;
   busy: boolean;
+  /** Opens the menu of a message; `null`: it has none. */
+  onMenu: ((block: Message) => void) | null;
 }) {
   const { t } = useWords();
   const online = useOnline();
+  const message = block.type === 'mine' || block.type === 'theirs' ? block : null;
+  const menu = onMenu && message && message.text.trim() !== '' ? () => onMenu(message) : null;
+  const press = useLongPress(menu);
+  const more = menu ? <More open={menu} /> : null;
+  const pressed = menu ? ' msg-pressed' : '';
   switch (block.type) {
     case 'event':
       return <p className={`event event-line${block.alert ? ' alert' : ''}`}><span>{block.text}</span></p>;
     case 'mine':
       return (
-        <div className="msg mine">
-          <span className="stamp">{block.waiting ? `${block.stamp} · ${t('thread.unread')}` : block.stamp}</span>
-          <div className="bubble">
+        <div className={`msg mine${pressed}`}>
+          <span className="msg-more">
+            <span className="stamp">{block.waiting ? `${block.stamp} · ${t('thread.unread')}` : block.stamp}</span>
+            {more}
+          </span>
+          <div className="bubble" {...press}>
             <p className="plain">{block.text}</p>
             <Images images={block.images} />
           </div>
@@ -77,11 +89,11 @@ function Block({ block, task, here, last, answer, busy }: {
       );
     case 'theirs':
       return (
-        <div className="msg theirs">
+        <div className={`msg theirs${pressed}`}>
           <Tile icon="bot" tone="run" small />
           <div className="said">
-            <Speaker block={block} task={task} here={here} />
-            <div className="bubble">
+            <Speaker block={block} task={task} here={here} more={more} />
+            <div className="bubble" {...press}>
               <Markdown text={block.text} />
               <Images images={block.images} />
             </div>
@@ -190,7 +202,7 @@ function useFollow(marker: string, sending: boolean) {
   return end;
 }
 
-export function Thread({ thread, older, scope, task, here = null, answer, answering = false, children }: {
+export function Thread({ thread, older, scope, task, here = null, write = null, answer, answering = false, children }: {
   thread: ThreadView;
   older?: (() => void) | undefined;
   /** The draft of this conversation. */
@@ -198,12 +210,15 @@ export function Thread({ thread, older, scope, task, here = null, answer, answer
   task: string | null;
   /** The agent whose page this is. */
   here?: AgentPlace | null;
+  /** Goes to the box at the bottom. */
+  write?: (() => void) | null;
   answer?: AnswerHere;
   answering?: boolean;
   children?: ReactNode;
 }) {
   const { t } = useWords();
   const current = useStore(draft(scope));
+  const [menu, setMenu] = useState<Message | null>(null);
   const last = thread.blocks.at(-1);
   const end = useFollow(`${thread.blocks.length}:${last?.id}:${thread.busy}`, current.sending);
   return (
@@ -213,7 +228,7 @@ export function Thread({ thread, older, scope, task, here = null, answer, answer
       ) : <p className="event">{t('thread.older')}</p>)}
       {thread.blocks.length === 0 && !current.sending ? <p className="event">{t('thread.empty')}</p> : null}
       {thread.blocks.map((block) => (
-        <Block key={block.id} block={block} task={task} here={here} last={block === last} answer={answer} busy={answering} />
+        <Block key={block.id} block={block} task={task} here={here} last={block === last} answer={answer} busy={answering} onMenu={task === null ? null : setMenu} />
       ))}
       {current.sending ? (
         <div className="msg mine" role="status">
@@ -229,6 +244,7 @@ export function Thread({ thread, older, scope, task, here = null, answer, answer
         </p>
       ) : null}
       {children}
+      {menu && task !== null ? <MessageMenu key={menu.id} message={menu} task={task} here={here} write={write} onClose={() => setMenu(null)} /> : null}
       <div ref={end} />
     </div>
   );

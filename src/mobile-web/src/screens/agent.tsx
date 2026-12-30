@@ -8,7 +8,6 @@ import type { CrewRow } from '../api/types/CrewRow';
 import { useWords } from '../i18n/strings';
 import { useResource } from '../state/resource';
 import { agentHref, go, href } from '../state/router';
-import { ButtonLink } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { Foot, Loaded, Screen } from '../ui/layout';
 import { Circles } from './circles';
@@ -101,15 +100,14 @@ export function Agent({ id, place: { execution, agent } }: { id: string; place: 
           />
         ) : data ? (
           <Foot>
-            <p className="note">{t('agent.closed')}</p>
-            {task?.can_write ? <ButtonLink to={href('tasks', id, 'thread')}>{t('agent.to_task')}</ButtonLink> : null}
+            <p className="note">{t('agent.not_started')}</p>
           </Foot>
         ) : null
       }
     >
       <Loaded resource={page}>
         {(view) => (
-          <Thread thread={view.thread} scope={scope} task={id} here={place}>
+          <Thread thread={view.thread} scope={scope} task={id} here={place} write={() => field.current?.focus()}>
             {view.circles ? (
               <Circles key={view.circles.alert} circles={view.circles} write={view.thread.can_write ? () => field.current?.focus() : null} />
             ) : null}

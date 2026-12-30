@@ -5,7 +5,7 @@ import type { AgentPlace } from '../api/types/AgentPlace';
 import type { FilterView } from '../api/types/FilterView';
 import type { RequestCard } from '../api/types/RequestCard';
 
-export type TaskTab = 'summary' | 'thread' | 'agents' | 'file';
+export type TaskTab = 'summary' | 'thread' | 'agents' | 'points' | 'file';
 
 export type Route =
   | { name: 'board'; only?: FilterView }
@@ -29,7 +29,6 @@ export type Route =
   | { name: 'document'; id: string; document: string; version: number | null }
   | { name: 'compare'; id: string; document: string; from: number }
   | { name: 'diff'; id: string }
-  | { name: 'points'; id: string }
   | { name: 'point'; id: string; point: number }
   | { name: 'private-point'; id: string; point: string }
   /** The review of a task by an agent, and the form that asks for it. */
@@ -93,7 +92,7 @@ export function parseRoute(hash: string): Route {
     if (sub === 'points') {
       if (rest === 'private' && part) return { name: 'private-point', id, point: part };
       if (/^[1-9]\d{0,8}$/.test(rest ?? '')) return { name: 'point', id, point: Number(rest) };
-      return { name: 'points', id };
+      return { name: 'task', id, tab: 'points' };
     }
     if (sub === 'documents' && rest) {
       const version = /^[1-9]\d{0,8}$/.test(number ?? '') ? Number(number) : null;

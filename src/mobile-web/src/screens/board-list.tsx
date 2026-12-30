@@ -5,8 +5,9 @@ import type { BoardView } from '../api/types/BoardView';
 import type { GroupKind } from '../api/types/GroupKind';
 import type { ListFilter } from '../api/types/ListFilter';
 import type { ListSection } from '../api/types/ListSection';
-import { PreviewButton } from './preview';
+import { CloseAll } from './close-all';
 import { Signals } from './signals';
+import { MoreButton, type Actions } from './task-card';
 import type { TaskRow } from '../api/types/TaskRow';
 import { useWords } from '../i18n/strings';
 import { go, href } from '../state/router';
@@ -56,7 +57,14 @@ export function FilterChips({ filters, on }: { filters: ListFilter[]; on: ListFi
   );
 }
 
-function Line({ row, kind, board, fresh, guard }: { row: TaskRow; kind: GroupKind; board: BoardView; fresh: boolean; guard: Guard }) {
+function Line({ row, kind, board, fresh, guard, onActions }: {
+  row: TaskRow;
+  kind: GroupKind;
+  board: BoardView;
+  fresh: boolean;
+  guard: Guard;
+  onActions: Actions;
+}) {
   const { t } = useWords();
   const asked = board.requests.find((card) => card.id === row.request && card.task === row.id);
   const card = kind === 'your_turn' && asked && answersHere(asked) ? asked : null;
@@ -85,7 +93,7 @@ function Line({ row, kind, board, fresh, guard }: { row: TaskRow; kind: GroupKin
           <Sentence text={row.sentence} mood={row.mood === 'alert' ? 'alert' : 'plain'} whole={card !== null} />
           <Signals row={row} />
         </a>
-        <PreviewButton row={row} compact />
+        <MoreButton row={row} onActions={onActions} />
       </div>
       {asked && !card && <SeeRequest card={asked} />}
       {card ? (
@@ -104,13 +112,14 @@ function Line({ row, kind, board, fresh, guard }: { row: TaskRow; kind: GroupKin
 /** Put away under their title: they answer no question by themselves. */
 const FOLDED: GroupKind[] = ['later', 'snoozed', 'closed'];
 
-export function CompactList({ board, on, match, searching, fresh }: {
+export function CompactList({ board, on, match, searching, fresh, onActions }: {
   board: BoardView;
   on: ListFilter;
   /** Keeps what the words typed name. */
   match: (row: TaskRow) => boolean;
   searching: boolean;
   fresh: boolean;
+  onActions: Actions;
 }) {
   const { t } = useWords();
   const rows = new Map(board.groups.flatMap((group) => group.rows.map((row) => [row.id, row] as const)));
@@ -126,12 +135,16 @@ export function CompactList({ board, on, match, searching, fresh }: {
   const lines = (section: ListSection, shown: TaskRow[]) => (
     <ul className="card li-lines">
       {shown.map((row) => (
-        <Line key={row.id} row={row} kind={section.kind} board={board} fresh={fresh} guard={guard} />
+        <Line key={row.id} row={row} kind={section.kind} board={board} fresh={fresh} guard={guard} onActions={onActions} />
       ))}
     </ul>
   );
   const narrowed = on.filter !== null || searching;
   const count = (section: ListSection, shown: TaskRow[]) => (searching ? String(shown.length) : section.count);
+  const closable = (section: ListSection) => {
+    const group = narrowed ? undefined : board.groups.find((one) => one.kind === section.kind);
+    return group ? <CloseAll group={group} /> : null;
+  };
   const folds = sections.filter(({ section }) => FOLDED.includes(section.kind));
   return (
     <>
@@ -139,7 +152,7 @@ export function CompactList({ board, on, match, searching, fresh }: {
         .filter(({ section }) => !FOLDED.includes(section.kind))
         .map(({ section, rows: shown }) => (
           <section className="li-section" key={section.kind}>
-            <GroupTitle title={section.title} count={count(section, shown)} />
+            <GroupTitle title={section.title} count={count(section, shown)}>{closable(section)}</GroupTitle>
             {lines(section, shown)}
           </section>
         ))}

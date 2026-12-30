@@ -94,3 +94,20 @@ async fn a_message_reaches_the_agent_once() {
     let said = |block: &&Value| block["text"] == "Keep it short, please";
     assert_eq!(blocks.iter().filter(said).count(), 1);
 }
+
+#[tokio::test]
+async fn an_agent_that_has_finished_is_written_to_like_the_others() {
+    let site = Site::new();
+    let pass = site.phone("Phone").await;
+    let over = (crew(&site, &pass).await.into_iter())
+        .find(|row| row["state"] == "done" && row["place"]["agent"].is_string())
+        .expect("a finished agent");
+    let id = over["place"]["agent"].as_str().expect("its name");
+    let path = page(&site, &pass, id).await;
+    let page = site.read(&path, &pass).await.json();
+    assert_eq!(page["thread"]["busy"], false);
+    assert_eq!(page["thread"]["can_write"], true);
+    let body = json!({ "key": "one more", "text": "And the footer too" });
+    let reply = site.write(&format!("{path}/messages"), &pass, body).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.json());
+}

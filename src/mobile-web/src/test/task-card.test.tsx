@@ -26,7 +26,7 @@ const over: TaskRow = {
 const task = { ...sample.task, id: 't9', title: over.title, can_pause: false, can_cancel: false, can_close: true, can_end_and_close: false };
 
 function boardWith(row: TaskRow): BoardView {
-  return { ...sample.board, groups: [moving, { kind: 'finished', title: 'Finished', rows: [row] }] };
+  return { ...sample.board, groups: [moving, { kind: 'finished', title: 'Finished', closes: [row.id], rows: [row] }] };
 }
 
 function Page() {
@@ -42,6 +42,10 @@ async function open(row: Partial<TaskRow> = {}, routes: Record<string, Route> = 
 }
 
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const peek = async () => {
+  press(ACTIONS);
+  fireEvent.click(await screen.findByRole('button', { name: 'Preview' }));
+};
 const armed = () => act(() => vi.advanceTimersByTimeAsync(ARM_MS + 50));
 const DETAILS = 'Details of “Sort the icons”';
 const ACTIONS = 'Actions on “Sort the icons”';
@@ -58,7 +62,7 @@ describe('the card of a finished task', () => {
     const source = { item: null, id: 'document/audit', name: 'audit', title: 'Findings', version: 3, markdown: 'A recommendation' };
     const load = vi.fn(() => ({ ...sample.document, version: 3, text: '## Evidence' }));
     const posts = await open({ sources: [source] }, { 'GET /api/tasks/t9/documents/audit/versions/3': load });
-    press('Preview · Sort the icons');
+    await peek();
     for (let i = 0; i < 2; i++) {
       press('Findings · v3');
       await screen.findByRole('heading', { name: 'Evidence' });
@@ -76,7 +80,7 @@ describe('the card of a finished task', () => {
       'GET /api/board': () => board,
       'GET /api/tasks/t9/documents/audit/versions/3': { ...sample.document, version: 3, text: '## C3 Evidence' },
     });
-    press('Preview · Sort the icons');
+    await peek();
     press('Findings · v3 · C3');
     await screen.findByRole('heading', { name: 'C3 Evidence' });
     board = boardWith({ ...over, sources: [{ ...source, version: 4 }], warning: 'Check again' });

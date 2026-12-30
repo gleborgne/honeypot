@@ -105,6 +105,7 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
             && status.is_some_and(|status| allows(ControlKind::Close, status)),
         can_end_and_close: task.closed_at.is_none()
             && status.is_some_and(|status| allows(ControlKind::EndAndClose, status)),
+        shelf: super::shelf::view(row, pc.now),
     })
 }
 

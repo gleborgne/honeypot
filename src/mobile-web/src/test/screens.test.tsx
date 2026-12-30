@@ -178,7 +178,7 @@ describe('screens', () => {
     const sent = open('#/tasks/t1/progress');
     await screen.findByText('Writing CSS, 2 min');
     fireEvent.click(button('Other actions'));
-    fireEvent.click(button('Start the task'));
+    fireEvent.click(button('Start again'));
     fireEvent.click(await screen.findByRole('button', { name: /Build and review/ }));
     await waitFor(() => expect(writes(sent)[0]?.body).toMatchObject({ runner: 'flow' }));
   });
@@ -200,17 +200,18 @@ describe('screens', () => {
     screen.getByText('Waits for your answer');
   });
 
-  it('shows what is left of every subscription', async () => {
+  it('shows what is used of every subscription', async () => {
     open('#/accounts');
     const claude = within((await screen.findByRole('heading', { name: 'Claude' })).closest('section')!);
-    claude.getByText('0% left');
+    claude.getByText('100% used');
+    expect(claude.queryByText(/left/)).toBeNull();
     claude.getByText(/resets today 14:30/);
-    // An unknown level has no bar: an empty one would say that all is left.
+    // An unknown level has no bar: an empty one would say that nothing is used.
     expect([...claude.getByRole('list').querySelectorAll('.ac-bar')]).toHaveLength(1);
     screen.getByText('This account gives no limit.');
     const tabs = within(screen.getByRole('navigation')).getAllByRole('link');
-    expect(tabs.map((tab) => tab.getAttribute('href'))).toEqual(['#/', '#/new', '#/chats', '#/accounts']);
-    expect(tabs[3]!.getAttribute('aria-current')).toBe('page');
+    expect(tabs.map((tab) => tab.getAttribute('href'))).toEqual(['#/', '#/chats', '#/accounts']);
+    expect(tabs[2]!.getAttribute('aria-current')).toBe('page');
   });
 
   it('says when the PC has no account', async () => {

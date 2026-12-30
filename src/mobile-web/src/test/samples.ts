@@ -23,8 +23,8 @@ export const accounts: AccountRow[] = [
     id: 'claude',
     name: 'Claude',
     limits: [
-      { name: '5 hours', used: 100, left: '0% left', level: 'full', when: '100% used · resets today 14:30 · read 2 min ago' },
-      { name: '1 week', used: null, left: 'unknown', level: 'unknown', when: 'read 2 d ago' },
+      { name: '5 hours', used: 100, share: '100% used', level: 'full', when: 'resets today 14:30 · read 2 min ago' },
+      { name: '1 week', used: null, share: 'unknown', level: 'unknown', when: 'read 2 d ago' },
     ],
     note: null,
   },
@@ -72,9 +72,12 @@ const row: TaskRow = {
   when: '18 min',
   request: null,
   more: null,
+  pinned: false,
 };
 
 export const board: BoardView = {
+  projects: [],
+  project: null,
   title: '1 waits for you',
   since: {
     when: 'yesterday, 18:40',
@@ -93,6 +96,7 @@ export const board: BoardView = {
     {
       kind: 'your_turn',
       title: 'Your turn',
+      closes: [],
       rows: [
         {
           ...row,
@@ -107,6 +111,7 @@ export const board: BoardView = {
     {
       kind: 'moving',
       title: 'Moving without you',
+      closes: [],
       rows: [
         {
           ...row,
@@ -282,6 +287,16 @@ export const task: TaskView = {
   can_cancel: true,
   can_close: false,
   can_end_and_close: true,
+  shelf: {
+    snooze: [
+      { hours: 1, label: '1 hour', back: 'back at 11:30' },
+      { hours: 4, label: '4 hours', back: 'back at 14:30' },
+    ],
+    can_wake: false,
+    can_pin: true,
+    can_unpin: false,
+    can_reopen: false,
+  },
 };
 
 export const thread: ThreadView = {

@@ -11,6 +11,7 @@ import type { QuestionView } from "./QuestionView";
 import type { ReportView } from "./ReportView";
 import type { RequestStandingView } from "./RequestStandingView";
 import type { ReviewEntryView } from "./ReviewEntryView";
+import type { ShelfView } from "./ShelfView";
 import type { StandingView } from "./StandingView";
 import type { StandsView } from "./StandsView";
 import type { StepNow } from "./StepNow";
@@ -84,4 +85,4 @@ can_close: boolean,
 /**
  * It is still going: one tap ends the run, then closes the task.
  */
-can_end_and_close: boolean, };
+can_end_and_close: boolean, shelf: ShelfView, };

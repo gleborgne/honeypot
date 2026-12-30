@@ -24,6 +24,7 @@ pub(crate) mod request;
 pub(crate) mod review;
 pub(crate) mod review_writes;
 mod same_question;
+pub(crate) mod shelf;
 mod steps;
 pub(crate) mod story;
 pub(crate) mod task;

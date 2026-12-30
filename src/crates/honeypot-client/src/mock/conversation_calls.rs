@@ -113,7 +113,10 @@ fn waiting(entries: &[TranscriptEntry], message: &str) -> ClientResult<usize> {
 }
 
 impl State {
-    fn talk(&mut self, conversation: &ConversationRef) -> ClientResult<&mut Vec<TranscriptEntry>> {
+    pub(super) fn talk(
+        &mut self,
+        conversation: &ConversationRef,
+    ) -> ClientResult<&mut Vec<TranscriptEntry>> {
         match conversation {
             ConversationRef::Agent(AgentRef { agent, .. }) => {
                 let chats = &mut self.agent_chats;

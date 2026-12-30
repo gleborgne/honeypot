@@ -124,6 +124,16 @@ pub struct NoteWordsView {
     pub save: String,
     pub close: String,
     pub pictures: PictureWordsView,
+    /// Sent as soon as it is noted, for a shared point. `None`: nobody works now.
+    pub send: Option<PointSendView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct PointSendView {
+    /// "Send to Dev".
+    pub label: String,
+    pub way: PointWayView,
 }
 
 /// `GET /api/tasks/{id}/points`.
@@ -566,4 +576,6 @@ pub struct PointsMovedView {
 pub struct PointsEntryView {
     pub title: String,
     pub detail: String,
+    /// The points that wait for the check of the human.
+    pub to_check: u32,
 }

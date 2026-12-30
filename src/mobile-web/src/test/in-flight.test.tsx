@@ -325,7 +325,7 @@ describe('a task moved to another project', () => {
     await screen.findByText('I am on it.');
     const list = async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Other actions' }));
-      fireEvent.click(button('Start the task'));
+      fireEvent.click(button('Start again'));
       return screen.findByRole('button', { name: /Build and review/ });
     };
     await list();
@@ -386,7 +386,7 @@ describe('a recipe that changed since it was shown', () => {
     });
     const start = async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Other actions' }));
-      fireEvent.click(button('Start the task'));
+      fireEvent.click(button('Start again'));
       fireEvent.click(await screen.findByRole('button', { name: /Build and review/ }));
     };
     await screen.findByText('I am on it.');
@@ -395,7 +395,7 @@ describe('a recipe that changed since it was shown', () => {
     revision = 'rev-2';
     await read();
     fireEvent.click(button('Other actions'));
-    fireEvent.click(button('Start the task'));
+    fireEvent.click(button('Start again'));
     await read();
     fireEvent.click(button(/Build and review/));
     await waitFor(() => expect(writes(sent)).toHaveLength(2));
@@ -443,7 +443,7 @@ describe('another pairing since the answer was lost', () => {
     const { sent } = open('#/tasks/t1/thread', { 'POST /api/tasks/t1/start': 'offline' });
     const start = async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Other actions' }));
-      fireEvent.click(button('Start the task'));
+      fireEvent.click(button('Start again'));
       fireEvent.click(await screen.findByRole('button', { name: /Build and review/ }));
     };
     await screen.findByText('I am on it.');
@@ -542,7 +542,7 @@ describe('a sheet left open', () => {
 describe('a start whose answer never came', () => {
   const start = async () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Other actions' }));
-    fireEvent.click(button('Start the task'));
+    fireEvent.click(button('Start again'));
     fireEvent.click(await screen.findByRole('button', { name: /Build and review/ }));
   };
   const keys = (sent: Sent[]) => writes(sent).map((call) => (call.body as { key: string }).key);

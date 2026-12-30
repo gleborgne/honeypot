@@ -22,6 +22,7 @@ mod point_pictures;
 mod points;
 mod questions;
 mod review;
+mod shelf;
 mod team;
 
 const LAN: &str = "192.168.1.20:7422";
@@ -163,7 +164,7 @@ const READS: [&str; 29] = [
     "/api/tasks/t-vague/team/requests/req-diff",
     "/api/tasks/t-vague/versions/shared-0",
 ];
-const WRITES: [&str; 42] = [
+const WRITES: [&str; 46] = [
     "/api/unpair",
     "/api/requests/req-perm/answer",
     "/api/requests/req-diff/review/draft",
@@ -172,6 +173,10 @@ const WRITES: [&str; 42] = [
     "/api/tasks",
     "/api/tasks/t-vague/messages",
     "/api/tasks/t-vague/control",
+    "/api/tasks/t-vague/snooze",
+    "/api/tasks/t-vague/pin",
+    "/api/tasks/t-vague/reopen",
+    "/api/tasks/t-vague/close",
     "/api/tasks/t-vague/start",
     "/api/tasks/t-vague/agents",
     "/api/tasks/t-vague/opened",

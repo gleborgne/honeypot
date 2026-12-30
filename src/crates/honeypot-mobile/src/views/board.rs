@@ -3,21 +3,27 @@
 use honeypot_client::TaskCard;
 use honeypot_client::board::BoardTask;
 use honeypot_client::concierge::ConciergeView;
+use honeypot_client::groups::Links;
 use honeypot_client::{Decision, DecisionBody};
-use honeypot_core::{TaskId, Visit};
+use honeypot_core::{ProjectId, TaskId, Visit};
 use honeypot_i18n::{tr, trf, trn};
 use honeypot_view::board::list::Part;
 use honeypot_view::board::phone::{circles_alert, title};
 use honeypot_view::board::synthesis;
-use honeypot_view::board::{Group, Row, Say, Scene, decision_text, is_new, linked_text, sentence};
+use honeypot_view::board::{
+    Board, Group, Row, Say, Scene, decision_text, is_new, linked_text, sentence,
+};
 use honeypot_view::concierge::{panel, parse_task_link, published_text};
+use honeypot_view::group_actions::{Batch, GroupAction, group_actions};
 use honeypot_view::team::team_sentence;
 use honeypot_view::viewmodel::{local_clock, local_day_start, relative_when};
 use jiff::{SignedDuration, Timestamp};
 
 use super::{credit, glance, permission, team, turns};
 use crate::caller::{Pc, is_name};
-use crate::dto::{BoardGroup, BoardView, DigestCard, GroupKind, RequestCard, RequestKind, TaskRow};
+use crate::dto::{
+    BoardGroup, BoardProject, BoardView, DigestCard, GroupKind, RequestCard, RequestKind, TaskRow,
+};
 use crate::paths::without_folders;
 use crate::refusal::Answer;
 
@@ -39,10 +45,20 @@ pub(crate) fn attention(pc: &Pc<'_>) -> Answer<Attention> {
     })
 }
 
-pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
+/// `only`: the project the Board is reduced to. One that is gone reduces nothing.
+pub(crate) fn view(pc: &Pc<'_>, only: Option<&ProjectId>) -> Answer<BoardView> {
     let read = Read::of(pc)?;
     let scene = read.scene(pc);
-    let board = scene.board(None);
+    let whole = scene.board(None);
+    let projects = projects(pc, &whole);
+    let project = only.and_then(|id| projects.iter().find(|one| one.id == id.as_str()).cloned());
+    let board = match &project {
+        Some(project) => scene.board(Some(&Links {
+            projects: vec![project.id.as_str().into()],
+            groups: Vec::new(),
+        })),
+        None => whole,
+    };
     let visit = pc.visit().ok().flatten();
     let turns = turns::of(pc, &board, &scene);
     let shown = |rows: Vec<&Row>| -> Vec<TaskRow> {
@@ -53,6 +69,7 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
     let watched = board.watched();
     let mut watch = (!watched.is_empty()).then(|| BoardGroup {
         kind: GroupKind::Watch,
+        closes: Vec::new(),
         title: Part::Watch.title(),
         rows: shown(watched.iter().collect()),
     });
@@ -66,17 +83,25 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
                 kind: glance::group_kind(group),
                 title: Part::Of(group).title(),
                 rows: shown(rest.rows(group).iter().collect()),
+                closes: closes(group, rest.rows(group)),
             };
             watch.into_iter().chain([group])
         })
         .collect();
     // A project whose chats cannot be read hides a dot, not the Board.
     let chats_waiting = pc.chats_waiting().unwrap_or_default();
-    let concierge = pc.concierge().ok().flatten();
+    // What it writes is about every project.
+    let concierge = match project {
+        Some(_) => None,
+        None => pc.concierge().ok().flatten(),
+    };
     let tells = concierge.as_ref().is_some_and(|view| view.enabled);
     Ok(BoardView {
         title: title(&board),
-        since: glance::since_view(&board, &scene, visit.as_ref(), tells),
+        // "All seen" is about every project too.
+        since: (project.is_none())
+            .then(|| glance::since_view(&board, &scene, visit.as_ref(), tells))
+            .flatten(),
         digest: concierge.and_then(|view| digest(&view, pc.now)),
         turns: turns.turns,
         requests: turns.requests,
@@ -84,7 +109,36 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
         groups,
         filters: glance::list_filters(&board, &scene, visit.as_ref()),
         chats_waiting: chats_waiting as u32,
+        projects,
+        project,
     })
+}
+
+/// The projects the Board can be reduced to: nothing to choose with a single one.
+fn projects(pc: &Pc<'_>, board: &Board) -> Vec<BoardProject> {
+    let all = pc.projects().unwrap_or_default();
+    if all.len() < 2 {
+        return Vec::new();
+    }
+    let shown = all.into_iter().map(|project| BoardProject {
+        detail: match board.open_in(&project.id) {
+            0 => tr("ui.board.title.none"),
+            open => trn("ui.board.title.open", open),
+        },
+        name: project.label(),
+        id: project.id.to_string(),
+    });
+    shown.collect()
+}
+
+/// What "Close all" of this group closes.
+fn closes(group: Group, rows: &[Row]) -> Vec<String> {
+    if !group_actions(group).contains(&GroupAction::Close) {
+        return Vec::new();
+    }
+    let batch = Batch::new(GroupAction::Close, rows);
+    let tasks = batch.into_iter().flat_map(|batch| batch.tasks);
+    tasks.map(|task| task.id.to_string()).collect()
 }
 
 /// What the Board is made from. The groups are those of the PC ([`Scene::board`]): a task is the
@@ -159,6 +213,7 @@ fn task_row(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) ->
             .first()
             .filter(|_| row.task.branches.len() == 1)
             .map(|s| without_folders(s)),
+        pinned: row.task.pinned_at.is_some(),
         id: row.task.id.to_string(),
         title: row.task.title.clone(),
         project: project_of(&row.task),

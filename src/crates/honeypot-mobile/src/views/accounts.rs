@@ -30,17 +30,16 @@ pub(crate) fn list(pc: &Pc<'_>) -> Answer<Vec<AccountRow>> {
 }
 
 fn limit(row: WindowRow) -> AccountLimitView {
-    let left = match row.used {
-        Some(used) => trn("mobile_gateway.left", 100_u8.saturating_sub(used)),
+    let share = match row.used {
+        Some(used) => trn("mobile_gateway.used", used),
         None => tr("ui.gauge.unknown"),
     };
-    let used = row.used.map(|used| trn("mobile_gateway.used", used));
-    let mut when = vec![used.unwrap_or_default(), row.reset, row.read];
+    let mut when = vec![row.reset, row.read];
     when.retain(|text| !text.is_empty());
     AccountLimitView {
         name: row.name,
         used: row.used,
-        left,
+        share,
         level: match row.level {
             Level::Unknown => LimitLevel::Unknown,
             Level::Calm => LimitLevel::Calm,

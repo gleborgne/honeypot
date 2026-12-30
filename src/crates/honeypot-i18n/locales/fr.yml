@@ -4124,6 +4124,7 @@ mobile:
     retry: "Réessayer"
     back: "Retour"
     close: "Fermer"
+    undo: "Annuler"
     cancel: "Annuler"
     loading: "Chargement…"
     failed: "Quelque chose n’a pas marché."
@@ -4136,7 +4137,7 @@ mobile:
   nav:
     label: "Rubriques"
     tasks: "Tâches"
-    new: "Nouvelle"
+    add: "Ajouter"
     chats: "Discussions"
     accounts: "Abonnements"
     waiting: "quelque chose t'attend"
@@ -4171,6 +4172,65 @@ mobile:
     others:
       one: "et %{n} autre demande"
       other: "et %{n} autres demandes"
+  # the menu of a task, and what it does to its place
+  shelf:
+    snooze: "Mettre en veille"
+    snooze_hint: "Revient toute seule plus tard"
+    snooze_title: "Mettre en veille pendant"
+    snooze_note: "Elle revient plus tôt si un agent te pose une nouvelle question."
+    snoozed: "En veille pendant %{time}"
+    wake: "Réveiller la tâche"
+    wake_task: "Réveiller « %{title} »"
+    awake: "La tâche est réveillée"
+    pin: "Épingler"
+    pin_hint: "Reste en haut du tableau"
+    pinned: "Tâche épinglée"
+    unpin: "Ne plus épingler"
+    unpin_task: "Ne plus épingler « %{title} »"
+    unpinned: "Tâche désépinglée"
+    reopen: "Rouvrir la tâche"
+    reopen_hint: "Rien ne démarre"
+    reopened: "La tâche est rouverte"
+  close_all:
+    button: "Tout fermer"
+    title:
+      one: "Fermer %{count} tâche finie ?"
+      other: "Fermer les %{count} tâches finies ?"
+    text: "Leurs dossiers de travail sont supprimés du PC. Les modifications non commitées et les branches non fusionnées sont gardées."
+    yes:
+      one: "La fermer"
+      other: "Fermer les %{count}"
+    keep: "Les garder"
+    progress: "Fermeture de la tâche %{n} sur %{total}…"
+    stop: "Arrêter après celle-ci"
+    done:
+      one: "%{count} tâche fermée"
+      other: "%{count} tâches fermées"
+  project:
+    filter: "Filtrer par projet"
+    title: "Quel projet ?"
+    all: "Tous les projets"
+  add:
+    point: "Un point sur une tâche"
+    point_hint: "Une remarque, avec photo si tu veux"
+    point_here: "Ajouter un point"
+    point_title: "Nouveau point"
+    task: "Une nouvelle tâche"
+    chat: "Une discussion"
+    chat_hint: "Parler d'un projet avec un agent"
+    which_task: "Sur quelle tâche ?"
+    task_label: "Tâche"
+    change: "Changer"
+  message:
+    actions: "Actions sur ce message"
+    me: "Moi"
+    mine: "Ton message"
+    of: "Message de %{name}"
+    note: "Noter un point sur ce message"
+    write: "Écrire à %{name}"
+    copy: "Copier le texte"
+    copied: "Texte copié"
+    not_copied: "Le navigateur n'a pas voulu copier ce texte."
   # compact list and everywhere (lot 6)
   list:
     as_cards: "Voir en cartes"
@@ -4271,11 +4331,11 @@ mobile:
     cancel_keep: "Garder la tâche"
     cancel_button: "Oui, terminer la tâche"
     end_and_close_title: "Terminer et fermer cette tâche ?"
-    end_and_close_text: "Ses agents s'arrêtent, puis ses dossiers de travail sont supprimés du PC. Les modifications non commitées et les branches non fusionnées sont gardées. Tu peux la rouvrir depuis le PC."
+    end_and_close_text: "Ses agents s'arrêtent, puis ses dossiers de travail sont supprimés du PC. Les modifications non commitées et les branches non fusionnées sont gardées. Tu peux la rouvrir."
     end_and_close_keep: "La laisser continuer"
     end_and_close_button: "Oui, terminer et fermer"
     close_title: "Fermer cette tâche ?"
-    close_text: "Ses dossiers de travail sont supprimés du PC. Les modifications non commitées et les branches non fusionnées sont gardées. Tu peux la rouvrir depuis le PC."
+    close_text: "Ses dossiers de travail sont supprimés du PC. Les modifications non commitées et les branches non fusionnées sont gardées. Tu peux la rouvrir."
     close_keep: "La garder ouverte"
     close_button: "Oui, fermer la tâche"
     start_button: "Oui, lancer"
@@ -4291,6 +4351,7 @@ mobile:
     thread: "Fil"
     progress: "Où ça en est"
     crew: "Agents"
+    points: "Points"
     file: "Dossier"
     see_agent: "Voir l'agent"
     no_crew: "Aucun agent n'a encore travaillé ici."
@@ -4300,6 +4361,8 @@ mobile:
     actions: "Autres actions"
     who: "Qui s'en charge ?"
     start: "Lancer la tâche"
+    restart: "Relancer"
+    restart_hint: "Tu choisis qui s'en charge, puis ça démarre"
     cancel: "Terminer la tâche"
     close: "Fermer la tâche"
     end_and_close: "Terminer et fermer"
@@ -4321,8 +4384,7 @@ mobile:
   agent:
     back: "Revenir aux agents"
     others: "Les agents de la tâche"
-    closed: "Cet agent ne lit plus de messages."
-    to_task: "Écrire à la tâche"
+    not_started: "Cet agent n'a pas encore démarré. Tu pourras lui écrire dès qu'il commence."
     answer: "Répondre"
     older: "Actions plus anciennes sur le PC."
     state:
@@ -4383,7 +4445,7 @@ mobile:
   accounts:
     title: "Abonnements"
     empty_title: "Pas encore d’abonnement"
-    empty_text: "Connecte un compte sur ton PC : ce qu'il en reste apparaîtra ici."
+    empty_text: "Connecte un compte sur ton PC : ce que tu as consommé apparaîtra ici."
   new_agent:
     add: "Ajouter un agent"
     title: "Nouvel agent"
@@ -4421,6 +4483,11 @@ mobile:
     again: "Le relier à nouveau"
   settings:
     title: "Réglages"
+    theme: "Thème"
+    theme_auto: "Comme le téléphone"
+    theme_light: "Clair"
+    theme_dark: "Sombre"
+    theme_hint: "Le choix reste sur ce téléphone. L'ordinateur garde le sien."
     language: "Langue"
     device: "Ce téléphone : %{name}"
     install: "Tu peux ajouter cette page à l'écran d'accueil depuis le menu du navigateur."
@@ -4479,9 +4546,6 @@ api.error.closed_review_message_unsent: "La revue est approuvée et la tâche es
 
 mobile_gateway:
   review_ready: "Le travail est fini. Relis-le, puis valide ou demande des corrections."
-  left:
-    one: "%{n} % restant"
-    other: "%{n} % restants"
   used:
     one: "%{n} % utilisé"
     other: "%{n} % utilisés"

@@ -1,7 +1,6 @@
 // The Board: what changed since the last visit, what waits for the human, then the other tasks.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { api } from '../api/client';
 import type { BoardView } from '../api/types/BoardView';
 import type { FilterView } from '../api/types/FilterView';
 import type { GroupKind } from '../api/types/GroupKind';
@@ -9,14 +8,16 @@ import type { ListFilter } from '../api/types/ListFilter';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestKind } from '../api/types/RequestKind';
 import type { StoppedCard } from '../api/types/StoppedCard';
+import { CloseAll } from './close-all';
 import { Preview, PreviewButton, PreviewContext } from './preview';
+import { ProjectBar, ProjectSheet } from './project-choice';
 import { Signals } from './signals';
 import type { TaskRow } from '../api/types/TaskRow';
 import { useWords } from '../i18n/strings';
 import { boardLook, chooseLook } from '../state/board-look';
 import { useKeptFocus } from '../state/kept-focus';
 import { forgetPass, startPass, turnHref } from '../state/pass';
-import { useResource } from '../state/resource';
+import { chooseProject, useBoard } from '../state/project';
 import { href, requestHref } from '../state/router';
 import { useStore } from '../state/store';
 import { Empty, IconButton, IconLink } from '../ui/controls';
@@ -24,7 +25,8 @@ import { Fold } from '../ui/fold';
 import { GroupTitle } from '../ui/glance';
 import { Icon, type IconName } from '../ui/icons';
 import { Line, Lines } from '../ui/lines';
-import { Loaded, Nav, Screen, Title, useOnline } from '../ui/layout';
+import { Loaded, Screen, Title, useOnline } from '../ui/layout';
+import { Nav } from './nav';
 import { Markdown } from '../ui/markdown';
 import { CompactList, FilterChips } from './board-list';
 import { answersHere, QuickAnswers, SeeRequest, useShiftGuard, type Guard } from './quick-answer';
@@ -32,7 +34,7 @@ import { STOPPED_ICON, StoppedAnswer } from './stopped';
 import { SeenSaid, Since, useAllSeen } from './since';
 import { ToCheck } from './points-to-check';
 import { CardMenu } from './task-actions';
-import { TaskCard } from './task-card';
+import { MoreButton, TaskCard, type Actions } from './task-card';
 
 export const KIND_ICON: Record<RequestKind, IconName> = {
   permission: 'hand',
@@ -81,7 +83,13 @@ function Kind({ card, stopped, project }: { card: RequestCard | null; stopped: S
 }
 
 /** The first thing to answer. `skip` puts it after the others. */
-function YourCard({ one: { row, card, stopped }, fresh, guard, skip }: { one: Mine; fresh: boolean; guard: Guard; skip: (() => void) | null }) {
+function YourCard({ one: { row, card, stopped }, fresh, guard, skip, onActions }: {
+  one: Mine;
+  fresh: boolean;
+  guard: Guard;
+  skip: (() => void) | null;
+  onActions: Actions;
+}) {
   const { t } = useWords();
   const sentence = row?.sentence ?? card?.sentence ?? '';
   const title = row?.title ?? card?.task_title ?? '';
@@ -114,12 +122,17 @@ function YourCard({ one: { row, card, stopped }, fresh, guard, skip }: { one: Mi
           ) : null}
         </div>
       ) : null}
+      {row ? (
+        <span className="hot-menu">
+          <MoreButton row={row} onActions={onActions} />
+        </span>
+      ) : null}
     </article>
   );
 }
 
 /** The next ones: a line each, answered where they open. */
-function YourLine({ one: { row, card, stopped } }: { one: Mine }) {
+function YourLine({ one: { row, card, stopped }, onActions }: { one: Mine; onActions: Actions }) {
   const { t } = useWords();
   const word = card && !card.team ? t(`request.kind.${card.kind}`) : stopped ? t(`stopped.${stopped.kind}`) : null;
   return (
@@ -132,7 +145,7 @@ function YourLine({ one: { row, card, stopped } }: { one: Mine }) {
       when={row?.when ?? card?.since ?? ''}
       hidden={word}
       detail={row && <Signals row={row} />}
-      action={row && <PreviewButton row={row} compact />}
+      action={row && <MoreButton row={row} onActions={onActions} />}
     />
   );
 }
@@ -140,7 +153,7 @@ function YourLine({ one: { row, card, stopped } }: { one: Mine }) {
 /** Lines shown before the others are asked for. */
 const NEXT = 3;
 
-function Yours({ mine, fresh, guard }: { mine: Mine[]; fresh: boolean; guard: Guard }) {
+function Yours({ mine, fresh, guard, onActions }: { mine: Mine[]; fresh: boolean; guard: Guard; onActions: Actions }) {
   const { plural } = useWords();
   const [skipped, setSkipped] = useState<string[]>([]);
   const [all, setAll] = useState(false);
@@ -155,11 +168,11 @@ function Yours({ mine, fresh, guard }: { mine: Mine[]; fresh: boolean; guard: Gu
   };
   return (
     <>
-      <YourCard key={first.id} one={first} fresh={fresh} guard={guard} skip={next.length > 0 ? skip : null} />
+      <YourCard key={first.id} one={first} fresh={fresh} guard={guard} skip={next.length > 0 ? skip : null} onActions={onActions} />
       {next.length > 0 ? (
         <Lines>
           {shown.map((one) => (
-            <YourLine key={one.id} one={one} />
+            <YourLine key={one.id} one={one} onActions={onActions} />
           ))}
           {shown.length < next.length ? (
             <li>
@@ -190,7 +203,7 @@ function Content({ board, search, only, fresh, since, onActions }: {
   only: ListFilter | null;
   fresh: boolean;
   since: ReactNode;
-  onActions: (task: string) => void;
+  onActions: Actions;
 }) {
   const { t } = useWords();
   const online = useOnline();
@@ -235,7 +248,7 @@ function Content({ board, search, only, fresh, since, onActions }: {
       .filter((group) => group.kind === kind)
       .map((group) => (
         <section className="gl-list" key={group.kind}>
-          <GroupTitle title={group.title} count={group.rows.length} />
+          <GroupTitle title={group.title} count={group.rows.length}>{narrowed ? null : <CloseAll group={group} />}</GroupTitle>
           <ul className="card lines">
             {group.rows.map((row) => (
               <TaskCard key={row.id} row={row} group={group.kind} onActions={onActions} />
@@ -255,7 +268,7 @@ function Content({ board, search, only, fresh, since, onActions }: {
               </a>
             ) : null}
           </GroupTitle>
-          <Yours mine={mine} fresh={fresh} guard={guard} />
+          <Yours mine={mine} fresh={fresh} guard={guard} onActions={onActions} />
         </section>
       ) : null}
       {since}
@@ -312,12 +325,18 @@ export function Board({ only = null }: { only?: FilterView | null }) {
 function Tasks({ only }: { only: FilterView | null }) {
   const { t } = useWords();
   const online = useOnline();
-  const board = useResource('board', api.board);
+  const board = useBoard();
   const [search, setSearch] = useState<string | null>(null);
   // The task whose menu is open.
-  const [acting, setActing] = useState<string | null>(null);
+  const [acting, setActing] = useState<TaskRow | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const [snapshot, setSnapshot] = useState<TaskRow | null>(null);
   const data = board.data;
+  // Deleted on the PC: the Board shows everything, and so says this phone.
+  const gone = board.fresh && data?.project === null;
+  useEffect(() => {
+    if (gone) chooseProject(null);
+  }, [gone]);
   // Kept while on screen: the count may be over meanwhile, its tasks are still there.
   const last = useRef<ListFilter | null>(null);
   const found = data?.filters.find((filter) => filter.filter === only) ?? null;
@@ -345,6 +364,9 @@ function Tasks({ only }: { only: FilterView | null }) {
             {listed && news && !seen.done ? (
               <IconButton icon="check-check" label={t('board.all_seen')} disabled={!online || seen.busy} onClick={seen.mark} />
             ) : null}
+            {data && data.projects.length > 0 ? (
+              <IconButton icon="funnel" label={t('project.filter')} aria-haspopup="dialog" onClick={() => setChoosing(true)} />
+            ) : null}
             <IconButton
               icon={search === null ? 'search' : 'x'}
               label={t(search === null ? 'board.search' : 'board.close_search')}
@@ -369,6 +391,7 @@ function Tasks({ only }: { only: FilterView | null }) {
           onChange={(event) => setSearch(event.target.value)}
         />
       )}
+      {data?.project ? <ProjectBar name={data.project.name} /> : null}
       <PreviewContext.Provider value={setSnapshot}>
         <Loaded resource={board}>
           {(view) => listed && found ? (
@@ -380,6 +403,7 @@ function Tasks({ only }: { only: FilterView | null }) {
                 match={(row) => match(row.title, row.project, row.sentence)}
                 searching={(search ?? '').trim() !== ''}
                 fresh={board.fresh}
+                onActions={setActing}
               />
             </>
           ) : (
@@ -404,8 +428,9 @@ function Tasks({ only }: { only: FilterView | null }) {
       {snapshot && data && <Preview snapshot={snapshot} board={data} close={() => setSnapshot(null)} refresh={setSnapshot} />}
       {acting ? (
         // Another menu may be open by the time this one is over.
-        <CardMenu key={acting} id={acting} onClose={() => setActing((now) => (now === acting ? null : now))} />
+        <CardMenu key={acting.id} id={acting.id} preview={() => setSnapshot(acting)} onClose={() => setActing((now) => (now === acting ? null : now))} />
       ) : null}
+      {choosing && data ? <ProjectSheet board={data} onClose={() => setChoosing(false)} /> : null}
     </Screen>
   );
 }

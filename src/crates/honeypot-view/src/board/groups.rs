@@ -1,6 +1,6 @@
 //! The groups of the Board, their rows and their order.
 
-use honeypot_core::TaskId;
+use honeypot_core::{ProjectId, TaskId};
 use jiff::Timestamp;
 use std::collections::HashMap;
 
@@ -144,6 +144,17 @@ impl Board {
         let started = |row: &&Row| matches!(row.group, Group::Moving | Group::Waiting);
         let pinned = self.pinned.iter().filter(started).count();
         self.your_turn.len() + pinned + self.moving.len() + self.waiting.len()
+    }
+
+    /// The tasks counted by [`Board::open`] that cover this project.
+    pub fn open_in(&self, project: &ProjectId) -> usize {
+        let pinned =
+            (self.pinned.iter()).filter(|row| matches!(row.group, Group::Moving | Group::Waiting));
+        let open = self.your_turn.iter().chain(pinned);
+        open.chain(&self.moving)
+            .chain(&self.waiting)
+            .filter(|row| row.task.projects.contains(project))
+            .count()
     }
 
     /// The Board without the group of the pinned tasks: each one is first in the group of its

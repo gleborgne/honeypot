@@ -23,14 +23,19 @@ impl MockClient {
         if self.hold(&conversation, &message)? {
             return Ok(MessageDelivery::NextTurn);
         }
+        // Some agents of the demo have said nothing yet; the others do not exist.
+        let spoke = self.lock().agent_chats.iter().any(|(id, _)| id == agent);
+        if !spoke
+            && !self
+                .demo_sessions(execution)?
+                .iter()
+                .any(|s| s.agent == agent)
+        {
+            return Err(ClientError::NotFound(agent.to_owned()));
+        }
         let mut s = self.lock();
         s.conversations.woken(agent);
-        let entries = s
-            .agent_chats
-            .iter_mut()
-            .find(|(id, _)| id == agent)
-            .map(|(_, entries)| entries)
-            .ok_or_else(|| ClientError::NotFound(agent.to_owned()))?;
+        let entries = s.talk(&conversation)?;
         converse(entries, &message, "(réponse simulée de l'agent)");
         let entry = LogEntry {
             time: clock(s.log.len()),

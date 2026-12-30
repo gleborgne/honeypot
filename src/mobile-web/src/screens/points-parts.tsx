@@ -160,7 +160,7 @@ export function useSend() {
 }
 
 /** A sheet with a few words to write, and its one dark button. */
-export function PointSheet({ title, placeholder, text, edit, foot, save, busy, problem, done, onClose, optional = false, waiting = false, photos, children }: {
+export function PointSheet({ title, placeholder, text, edit, foot, save, busy, problem, done, onClose, optional = false, waiting = false, photos, top, also = null, children }: {
   title: string;
   placeholder: string;
   text: string;
@@ -177,6 +177,10 @@ export function PointSheet({ title, placeholder, text, edit, foot, save, busy, p
   waiting?: boolean;
   /** Under the words. */
   photos?: ReactNode;
+  /** Over the words. */
+  top?: ReactNode;
+  /** Does more than `save`, and becomes the dark button. */
+  also?: { label: string; act: () => void } | null;
   /** Between the words and what they become. */
   children?: ReactNode;
 }) {
@@ -197,6 +201,7 @@ export function PointSheet({ title, placeholder, text, edit, foot, save, busy, p
           <h2 id={id}>{title}</h2>
           <IconButton icon="x" label={t('common.close')} onClick={onClose} />
         </div>
+        {top}
         <textarea
           className="field writing-field"
           rows={3}
@@ -220,10 +225,18 @@ export function PointSheet({ title, placeholder, text, edit, foot, save, busy, p
             {problem}
           </Notice>
         ) : null}
-        <Button tone="primary" type="submit" disabled={!ready}>
-          {busy ? <Icon name="loader-circle" size={18} /> : null}
-          {save}
-        </Button>
+        <div className="buttons">
+          <Button tone={also ? 'secondary' : 'primary'} type="submit" disabled={!ready}>
+            {busy ? <Icon name="loader-circle" size={18} /> : null}
+            {save}
+          </Button>
+          {also ? (
+            <Button tone="primary" className="wide" disabled={!ready} onClick={also.act}>
+              <Icon name="send" size={18} />
+              {also.label}
+            </Button>
+          ) : null}
+        </div>
       </form>
     </Sheet>
   );

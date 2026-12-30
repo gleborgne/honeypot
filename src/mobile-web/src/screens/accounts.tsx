@@ -1,4 +1,4 @@
-// The subscriptions: every account of the PC and what is left of it. Nothing is changed from here.
+// The subscriptions: every account of the PC and what is used of it. Nothing is changed from here.
 
 import { api } from '../api/client';
 import type { AccountLimitView } from '../api/types/AccountLimitView';
@@ -6,16 +6,17 @@ import type { AccountRow } from '../api/types/AccountRow';
 import { useWords } from '../i18n/strings';
 import { useResource } from '../state/resource';
 import { Empty } from '../ui/controls';
-import { Loaded, Nav, Screen, Title } from '../ui/layout';
+import { Loaded, Screen, Title } from '../ui/layout';
+import { Nav } from './nav';
 
 function Limit({ limit }: { limit: AccountLimitView }) {
   return (
     <li className={`ac-limit ac-${limit.level}`}>
       <span className="ac-line">
         <span>{limit.name}</span>
-        <strong>{limit.left}</strong>
+        <strong>{limit.share}</strong>
       </span>
-      {/* Decoration: the share is in words above. Unknown is not an empty bar, which would say that all is left. */}
+      {/* Decoration: the share is in words above. Unknown is not an empty bar, which would say that nothing is used. */}
       {limit.used === null ? null : (
         <span className="ac-bar" aria-hidden="true">
           <span style={{ inlineSize: `${limit.used}%` }} />

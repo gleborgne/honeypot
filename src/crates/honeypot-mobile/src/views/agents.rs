@@ -162,9 +162,10 @@ fn thread(
     Ok(ThreadView {
         blocks,
         cut,
-        // A session that is gone reads nothing: the task is written to, and wakes it.
-        can_write: live.is_some(),
-        accepts_images: live.is_some_and(|live| live.accepts_images),
+        // One that has finished takes its conversation up again, as on the PC. Without a session to
+        // say whether it reads pictures, the service decides when the message comes.
+        can_write: true,
+        accepts_images: live.is_none_or(|live| live.accepts_images),
         busy,
     })
 }
