@@ -4,9 +4,10 @@ use gpui_kit::*;
 
 use super::{CloseDialog, KEY_CONTEXT, Route, Shell};
 use crate::screens::{
-    accounts, add_folder, agents, board, chats, close_task, cockpit, concierge, config, cut_notice,
-    decision_queue, delete_task, global_settings, launch, lifecycle, new_task, onboarding,
-    orchestrations, points, projects, remove_project, review, settings, sign_in, thread,
+    accounts, add_folder, agents, app_update, board, chats, close_task, cockpit, concierge, config,
+    cut_notice, decision_queue, delete_task, global_settings, launch, lifecycle, new_task,
+    onboarding, orchestrations, points, projects, remove_project, review, settings, sign_in,
+    thread,
 };
 use crate::window_bar;
 use honeypot_ui::i18n::tr;
@@ -40,6 +41,8 @@ impl Render for Shell {
             .id("shell")
             .track_focus(&self.focus)
             .key_context(KEY_CONTEXT)
+            // An update never closes the window under the hands of the person.
+            .capture_key_down(|_, _, cx| cx.global::<crate::updates::Updater>().wrote())
             .on_action(cx.listener(|this, _: &CloseDialog, _, cx| {
                 if this.close_top_dialog(cx) {
                     cx.notify();
@@ -163,7 +166,9 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         root = root.child(self.header(window.viewport_size().width, cx));
-        root = root.children(super::banner::render(&self.store, cx));
+        if !self.update.is_installing() {
+            root = root.children(super::banner::render(&self.store, cx));
+        }
         // The Board has it under its title.
         if self.route != Route::Board {
             root = root.children(cut_notice::strip(self, cx));
@@ -253,6 +258,7 @@ impl Shell {
         root = root.children(points::note(self, window, cx));
         root = root.children(points::to_task(self, cx));
         root = root.children(crate::screens::code_changed::render(self, window, cx));
+        root = root.children(app_update::dialog(self, cx));
         if self.palette.open {
             root = root.child(crate::screens::command_palette::render(self, cx));
         }

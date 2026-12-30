@@ -107,6 +107,10 @@ struct Prefs {
     list_filter: Option<Filter>,
     /// The language of the pull request descriptions of each project, once another was chosen.
     pull_request_language: BTreeMap<String, String>,
+    /// The next version of HoneyPot is downloaded before it is asked for.
+    update_download: bool,
+    /// The agents an update stopped go on by themselves.
+    update_resume: bool,
 }
 
 impl Default for Prefs {
@@ -142,6 +146,8 @@ impl Default for Prefs {
             board_list: false,
             list_filter: None,
             pull_request_language: BTreeMap::new(),
+            update_download: true,
+            update_resume: true,
         }
     }
 }
@@ -269,6 +275,32 @@ pub fn set_dictation(choice: Choice) {
     let mut st = state();
     load(&mut st);
     st.prefs.dictation = choice;
+    save(st);
+}
+
+pub fn update_download() -> bool {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.update_download
+}
+
+pub fn set_update_download(on: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.update_download = on;
+    save(st);
+}
+
+pub fn update_resume() -> bool {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.update_resume
+}
+
+pub fn set_update_resume(on: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.update_resume = on;
     save(st);
 }
 

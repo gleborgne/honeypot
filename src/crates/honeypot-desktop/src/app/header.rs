@@ -3,7 +3,7 @@
 use gpui_kit::*;
 
 use super::{NavTarget, Route, Shell};
-use crate::screens::{new_task, onboarding};
+use crate::screens::{app_update, new_task, onboarding};
 use crate::service_process::ServiceState;
 use crate::window_bar::{HEADER, bar, still};
 use honeypot_ui::components::*;
@@ -41,6 +41,10 @@ const NO_NAME: Pixels = px(820.);
 const ICONS_ONLY: Pixels = px(740.);
 /// Under it, everything comes closer: the buttons on the right must not go under those of the window.
 const TIGHT: Pixels = px(660.);
+/// Under this one, the chip of the update is its icon only.
+const CHIP_WORDS: Pixels = px(1000.);
+/// What that icon takes from the rest of the header.
+const CHIP: Pixels = px(60.);
 
 impl Shell {
     /// The "Board / Thread / Projects" switch.
@@ -96,7 +100,7 @@ impl Shell {
     /// in words, the details in the tooltip. A service that works says nothing.
     fn service_chip(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         // The grey band says it, with the hour of what is shown.
-        if self.store.outage.is_some() {
+        if self.store.outage.is_some() || self.update.is_installing() {
             return None;
         }
         let (color, label, long): (theme::Color, SharedString, SharedString) =
@@ -161,6 +165,12 @@ impl Shell {
     }
 
     pub(super) fn header(&mut self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
+        let update = app_update::chip(self, width < CHIP_WORDS, cx);
+        let width = if update.is_some() {
+            width - CHIP
+        } else {
+            width
+        };
         let in_chats = self.route == Route::Chats;
         let mut chats = square_button(
             "nav-chats",
@@ -202,6 +212,7 @@ impl Shell {
             .items_center()
             .gap(if width < TIGHT { px(4.) } else { px(12.) })
             .children(self.service_chip(cx))
+            .children(update)
             .child(
                 square_button(
                     "search",

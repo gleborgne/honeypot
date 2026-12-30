@@ -18,6 +18,7 @@ mod harnesses_card;
 pub(crate) mod phones;
 mod requests;
 mod stall_card;
+mod update_card;
 
 use cards::{language_card, notifications_card, service_card};
 pub(crate) use controls::{
@@ -28,6 +29,7 @@ use requests::check_harnesses;
 pub use requests::load;
 pub(crate) use requests::{run, save};
 use stall_card::stall_card;
+use update_card::update_card;
 
 #[cfg(test)]
 use crate::setup::SetupError;
@@ -113,6 +115,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         Some(view) => {
             let busy = shell.global.saving;
             page = page
+                .children(update_card(shell, cx))
                 .child(service_card(shell, &view, busy, cx))
                 .child(language_card(&view, busy, cx))
                 .child(notifications_card(&view, busy, cx))

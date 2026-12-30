@@ -33,6 +33,7 @@ pub use team::MockTeam;
 
 mod accounts;
 mod agent_review;
+mod app_update;
 mod code;
 mod concierge_calls;
 mod conversation_calls;

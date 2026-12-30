@@ -999,6 +999,18 @@ Computed from the event journal, per orchestration, per agent and per model:
 
 Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" vs the reverse).
 
+### Update of HoneyPot
+
+**Implemented** for the Windows installer and the Debian package; the other copies never look for a release.
+
+- The app asks GitHub for the releases 10 seconds after its start, then every 4 hours. It downloads a newer one in advance (a setting), and checks its SHA-256. **It installs nothing without a click.** A trial version (`0.3.0-beta.1`) is only offered to who runs a trial version. The releases are not signed yet: the trust rests on HTTPS and on GitHub.
+- On a click, the service **holds the work** (`POST /update-hold`): each agent ends its turn, and nothing new starts. There is no time limit. A run that waits for the human holds nothing back. An answer given meanwhile leaves after the update.
+- A loop or a sub-orchestration ends its current step first.
+- "Cut now" does not wait. An agent keeps its files and its conversation, and loses the action it was doing. A loop or a sub-orchestration that was cut starts its step again. A permission it was asking for is asked again. A free chat that was cut is not started again.
+- Then the service stops, a copy of `honeypot` waits for the end of the app, runs the installer and opens the app again, the old one when the installer fails. On Linux the person runs the `apt` command, then the app offers to restart.
+- `update.json` keeps the runs that were held. At the next start they go on by themselves (a setting), **3 times in a row at most**: after that, a run waits for the human.
+- The app never closes under the hands of a person who is writing.
+
 ## 15. Scope
 
 The version lists and milestones preserve the original plan. What is implemented leaves the list of next steps; its section says so. Use [Next steps](#later-next-steps) to choose what to work on now, including unfinished parts of earlier milestones.

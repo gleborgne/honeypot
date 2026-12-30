@@ -18,7 +18,8 @@ use jiff::Timestamp;
 use crate::app::{Route, Shell};
 use crate::prefs;
 use crate::screens::{
-    cut_notice, decision_queue, gauge, group_actions, machine_notice, new_task, points, task_filter,
+    app_update, cut_notice, decision_queue, gauge, group_actions, machine_notice, new_task, points,
+    task_filter,
 };
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
@@ -318,6 +319,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .px(px(PAGE_SIDE))
         .pt(px(page_top(height)))
         .pb(px(40.))
+        .children(app_update::board_band(shell, cx))
         .child(head::row(drawn, title, &board, projects, window, cx))
         .children(cut_notice::band(shell, cx))
         .children(decision_queue::summary(shell, cx))

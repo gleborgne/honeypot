@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod add_folder;
 pub mod agent_review;
 pub mod agents;
+pub mod app_update;
 pub mod appearance;
 pub mod background_row;
 pub mod board;

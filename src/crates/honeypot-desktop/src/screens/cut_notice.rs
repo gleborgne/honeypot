@@ -17,6 +17,9 @@ use honeypot_view::board::KnownState;
 
 /// On the Board, between its title and the rest of the page.
 pub fn band(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+    if shell.update.is_installing() {
+        return None;
+    }
     let band = words(shell, cx)?;
     Some(
         band.border_1()

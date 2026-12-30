@@ -99,6 +99,10 @@
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the
 //!   tasks: `board-filter`, `board-filter-none`, `thread-filter`, `thread-filter-none`.
+//! - The update of HoneyPot: `update-ready` (the chip of the header), `update-popover`,
+//!   `update-waiting` (the agents end their action), `update-cut` (the question), `update-done`,
+//!   `update-failed`, `update-settings`, `update-settings-download`, `update-settings-never` (a copy
+//!   built by hand), `update-linux` (the command to run).
 //! - `tooltips`: one tooltip of each kind drawn against the right edge (a capture cannot hover).
 //! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),
 //!   `task-failed-fix` (a failed step with "Have the agents fix it"), `review-changes` (the
@@ -167,9 +171,11 @@ mod setup;
 mod store;
 mod tool_setup;
 mod tray;
+mod updates;
 mod window_bar;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::*;
 
@@ -357,6 +363,10 @@ fn note_from_outside(cx: &mut App) {
 
 /// Whether the window can close now. When a command runs in a terminal, the app asks first.
 fn may_close_window(cx: &mut App) -> bool {
+    // It closes by itself in a moment, with the app: closed now, the update would stop half-way.
+    if cx.global::<updates::Updater>().is_installing() {
+        return false;
+    }
     let shell = cx.try_global::<MainShell>().and_then(|s| s.0.upgrade());
     shell.is_none_or(|shell| {
         shell.update(cx, |shell, cx| {
@@ -367,6 +377,10 @@ fn may_close_window(cx: &mut App) -> bool {
 
 /// "Quit" of the tray: at once, unless a command runs in a terminal.
 fn quit(service: &Supervisor, cx: &mut App) {
+    // The app is about to quit, and to open again.
+    if cx.global::<updates::Updater>().is_installing() {
+        return;
+    }
     let shell = cx.try_global::<MainShell>().and_then(|s| s.0.upgrade());
     let may = shell.is_none_or(|shell| {
         shell.update(cx, |shell, cx| {
@@ -380,6 +394,18 @@ fn quit(service: &Supervisor, cx: &mut App) {
     } else {
         show_window(cx);
     }
+}
+
+/// Quits once the update only waits for that, whether the window is open or not.
+fn close_for_update(updater: updates::Updater, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        while !updater.quits() {
+            let pause = Duration::from_millis(250);
+            cx.background_executor().timer(pause).await;
+        }
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
 }
 
 /// The language: `--lang`, else the machine settings, else `HONEYPOT_LANG` and the system.
@@ -481,6 +507,15 @@ fn main() {
         let client = Arc::new(CachedClient::new(Arc::new(HttpClient::new(address))));
         (client, service, false)
     };
+    let updater = if args.mock {
+        updates::demo::updater(args.screen.as_deref())
+    } else {
+        updates::Updater::start(
+            client.clone(),
+            service.clone(),
+            service_process::data_layout(),
+        )
+    };
     // OS toasts for new inbox items and ended executions; independent of the window.
     if !quiet::is_on() {
         notify::spawn(&client, &client, notify::OsNotifier);
@@ -552,6 +587,8 @@ fn main() {
                 })
                 .detach();
             }
+            close_for_update(updater.clone(), cx);
+            cx.set_global(updater);
             // Ctrl+N, Ctrl+1 … Ctrl+4, Esc, and the shortcuts of each screen.
             app::bind_keys(cx);
             cx.set_global(Config {

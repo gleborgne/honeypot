@@ -647,6 +647,24 @@ an icon that opens its log.
 - A screen asks `store.known()` (is there a cut, since when), then `store.is_here(task)`: the tasks of
   another machine still answer, they do not fade.
 
+## Update
+
+An update is never urgent, and never starts by itself: a neutral chip, no color and no badge.
+
+- **The chip** ("Update ready", download icon, bordered) comes first among the buttons of the header.
+  Under 1000 px of window it keeps its icon only. It opens a panel of 400 px: the version, the one
+  the person has, what is new, and **what a click does to the agents at work**.
+- **While the agents end their action**, a card stands at the top of the Board, above its title: one
+  line for each agent (blue spinner, green check, grey hand), "Cut now" in red and "Cancel". It has no
+  time limit. The card of a task says "ends its action", then "paused". Elsewhere the chip leads to
+  the Board.
+- **Cutting asks first**, and names what is lost: the action, since when; never the files.
+- **While it installs**, the service is stopped on purpose: no red line, no crossed cloud.
+- **After**, the same place says the new version and who went on, or why it failed, with "Try again"
+  and the words of the installer on demand. A cross removes it.
+- Settings › This machine holds the check, the download in advance and the restart of the agents. A
+  copy built by hand says that it does not update itself. On Linux, the command to run.
+
 ## Technical details
 
 The page behind a task (`Cockpit`), with a back button to the thread: decision cards on top, step
