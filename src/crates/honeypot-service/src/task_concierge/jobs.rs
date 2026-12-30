@@ -43,8 +43,10 @@ const MAX_KEPT: usize = 100;
 /// Why a small job gives nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Unavailable {
-    /// The concierge is off, or its agent file is missing or wrong.
+    /// The human turned the concierge off.
     Off,
+    /// It is on, but its agent file is wrong, or no harness can run it.
+    NoAgent,
     ExternalContent,
     Budget,
     Quota,
@@ -61,6 +63,7 @@ impl Unavailable {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Off => "off",
+            Self::NoAgent => "no_agent",
             Self::ExternalContent => "external_content",
             Self::Budget => "budget",
             Self::Quota => "quota",
@@ -87,8 +90,11 @@ pub(crate) fn reason_now(core: &Core, task: Option<&TaskId>) -> Option<Unavailab
     if task.is_some_and(|task| is_external(core, task)) {
         return Some(Unavailable::ExternalContent);
     }
-    if !concierge::is_on(core) {
+    if !core.concierge.settings().enabled {
         return Some(Unavailable::Off);
+    }
+    if !concierge::is_on(core) {
+        return Some(Unavailable::NoAgent);
     }
     let max = core.concierge.settings().max_task_wakeups_per_day;
     if core.concierge.task_wakeups_today(core.now()) >= max {

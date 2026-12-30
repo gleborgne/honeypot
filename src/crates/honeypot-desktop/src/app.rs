@@ -207,9 +207,10 @@ impl Route {
             name if name.starts_with("dictation-") => Self::Dictation,
             "accounts" => Self::Accounts,
             "appearance" | "appearance-themes" => Self::Appearance,
-            "concierge-settings" | "concierge-settings-new" | "concierge-settings-error" => {
-                Self::Concierge
-            }
+            "concierge-settings"
+            | "concierge-settings-auto"
+            | "concierge-settings-new"
+            | "concierge-settings-error" => Self::Concierge,
             name => return crate::demo::route(name),
         })
     }

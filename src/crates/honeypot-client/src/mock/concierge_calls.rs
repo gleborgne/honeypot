@@ -58,6 +58,7 @@ impl MockClient {
                 message: "exists".into(),
             });
         }
+        view.enabled = true;
         view.agent_exists = true;
         view.agent_path = Some(MOCK_AGENT_PATH.into());
         view.agent = Some(ConciergeAgent {

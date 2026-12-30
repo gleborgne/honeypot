@@ -802,7 +802,7 @@ remarks, handled}`.
 ### Concierge (§17)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/concierge` | `{enabled, agent_exists, agent_path, agent, agent_error, status, status_reason, wakeups_today, max_wakeups_per_day, task_wakeups_today, max_task_wakeups_per_day, next_digest_at, last_digest}`; the `task_` ones count the concierges of the tasks, the others the daily digest. The limits are in `settings.concierge` (`max_task_wakeups_per_day`: 0 to 5000, 0 = no concierge in the tasks) |
+| GET | `/concierge` | `{enabled, automatic, agent_exists, agent_path, agent, agent_error, status, status_reason, wakeups_today, max_wakeups_per_day, task_wakeups_today, max_task_wakeups_per_day, next_digest_at, last_digest}`; the `task_` ones count the concierges of the tasks, the others the daily digest. The limits are in `settings.concierge` (`max_task_wakeups_per_day`: 0 to 5000, 0 = no concierge in the tasks). `automatic`: there is no agent file, `agent` is what HoneyPot chose by itself (`null`: no harness is ready); `next_digest_at` is then `null` until two tasks moved |
 | POST | `/concierge/digest` | writes a digest now, in the background: 202 `{status: running\|quota_paused}` |
 | POST / PUT | `/concierge/agent` | creates `agents/concierge.yaml` (`{harness, model?, effort?}` -> 201) / changes its `harness`, `model`, `effort` or `fallback` (`null` clears, absent keeps, `hash?` guards); the rest of the file is kept |
 | POST | `/concierge/since` | `{since?}` -> `{since, lines, tasks, left_out}`: what happened since that moment, else since the visit mark, in 3 sentences at most. `tasks`: those it read; `left_out`: how many it did not (over 15, or external content). Nothing new: no `lines`, no job |

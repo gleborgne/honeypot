@@ -366,6 +366,21 @@ pub fn next_digest_at(
     }
 }
 
+/// Whether at least two tasks worked since `since`: the human sees a single one without a digest.
+/// Each task gives its runs, as (start, last sign). A run started after `slot`, the digest time,
+/// belongs to the next digest.
+pub fn several_tasks_moved(
+    tasks: impl IntoIterator<Item = Vec<(Timestamp, Timestamp)>>,
+    since: Timestamp,
+    slot: Timestamp,
+) -> bool {
+    let moved = |runs: &Vec<(Timestamp, Timestamp)>| {
+        let mut runs = runs.iter();
+        runs.any(|(start, last)| *start < slot && *last >= since)
+    };
+    tasks.into_iter().filter(moved).take(2).count() == 2
+}
+
 /// Digest wake-ups started on the local day of `now` (every trigger): their daily budget.
 pub fn wakeups_on_day(
     events: &[EventEnvelope<ConciergeEvent>],
@@ -394,6 +409,22 @@ mod tests {
 
     fn paris() -> TimeZone {
         TimeZone::get("Europe/Paris").unwrap()
+    }
+
+    #[test]
+    fn a_digest_is_worth_it_when_several_tasks_moved() {
+        let [since, before, slot, after] =
+            ["08:00", "20:00", "23:00", "23:30"].map(|t| at(&format!("2026-06-01T{t}")));
+        let old = at("2026-05-30T10:00");
+        let moved =
+            |tasks: Vec<Vec<(Timestamp, Timestamp)>>| several_tasks_moved(tasks, since, slot);
+        assert!(!moved(vec![]));
+        // Two runs of one task are one task.
+        assert!(!moved(vec![vec![(old, before), (before, before)]]));
+        assert!(moved(vec![vec![(old, before)], vec![(before, after)]]));
+        // Nothing new, or only after the digest time.
+        assert!(!moved(vec![vec![(old, before)], vec![(old, old)]]));
+        assert!(!moved(vec![vec![(old, before)], vec![(after, after)]]));
     }
 
     /// A local time in Paris.

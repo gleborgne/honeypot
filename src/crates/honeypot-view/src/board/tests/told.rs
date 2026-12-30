@@ -108,6 +108,7 @@ fn a_refusal_says_why_and_a_concierge_turned_off_says_nothing() {
         )
     };
     assert_eq!(refused("off"), [None, None]);
+    assert_eq!(refused("no_agent"), [None, None]);
     let [fr, en] = refused("budget").map(Option::unwrap);
     assert_eq!(fr.state, ToldState::Unavailable);
     assert!(fr.text.ends_with('.') && fr.text != en.text, "{}", fr.text);

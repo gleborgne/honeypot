@@ -291,7 +291,6 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                     ),
             )
         }
-        Some(view) if !view.agent_exists => page = page.child(create_card(shell, cx)),
         Some(view) => {
             if let Some(error) = &view.agent_error {
                 page = page.child(error_card(error, cx));
@@ -311,7 +310,9 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             if let Some(settings) = shell.concierge_page.settings.clone() {
                 page = page.child(schedule_card(&shell.concierge_page, &settings, cx));
             }
-            if let Some(agent) = view.agent.clone() {
+            if !view.agent_exists {
+                page = page.child(create_card(shell, view.agent.is_some(), cx));
+            } else if let Some(agent) = view.agent.clone() {
                 page = page.child(agent_card(shell, &view, &agent, cx));
             }
             page = page.child(state_card(&view));

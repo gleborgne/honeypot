@@ -103,6 +103,7 @@ pub struct ConciergeView {
     pub enabled: bool,
     pub agent_exists: bool,
     pub agent_path: Option<PathBuf>,
+    /// What it runs on. Without a file, what HoneyPot chose by itself.
     pub agent: Option<ConciergeAgent>,
     /// The YAML of the agent file does not validate (the message, already translated).
     pub agent_error: Option<String>,
@@ -431,7 +432,9 @@ pub enum MockCase {
     Exhausted,
     /// On, the last wake-up failed.
     Failed,
-    /// The agent file does not exist: the page offers to create it.
+    /// The agent file does not exist: HoneyPot chose what it runs on.
+    Automatic,
+    /// No agent file, and no harness that can run it.
     NoAgent,
     /// The agent file exists but its YAML is invalid.
     BadAgent,
@@ -446,6 +449,7 @@ impl MockCase {
             "home-digest-none" => Self::NoDigest,
             "home-digest-exhausted" => Self::Exhausted,
             "home-digest-failed" => Self::Failed,
+            "concierge-settings-auto" => Self::Automatic,
             "concierge-settings-new" | "home-digest-off" => Self::NoAgent,
             "concierge-settings-error" => Self::BadAgent,
             _ => return None,
@@ -524,7 +528,9 @@ impl MockState {
                 view.status = ConciergeStatus::Failed;
                 view.status_reason = Some("délai de 5 min dépassé".into());
             }
+            MockCase::Automatic => view.agent_exists = false,
             MockCase::NoAgent => {
+                view.enabled = false;
                 view.agent_exists = false;
                 view.agent = None;
                 view.status = ConciergeStatus::Disabled;
@@ -747,6 +753,7 @@ mod tests {
             "home-digest-failed",
             "home-digest-off",
             "concierge-settings",
+            "concierge-settings-auto",
             "concierge-settings-new",
             "concierge-settings-error",
         ] {

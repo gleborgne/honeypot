@@ -51,7 +51,8 @@
 //!   (nothing waits for the user).
 //! - Concierge (§17): `home-digest` (the Board when it is on), `home-digest-running`,
 //!   `home-digest-none`, `home-digest-exhausted`, `home-digest-failed`, `home-digest-off`
-//!   (nothing shown), `concierge-settings`, `concierge-settings-new` (no agent file yet),
+//!   (nothing shown), `concierge-settings`, `concierge-settings-auto` (no agent file: HoneyPot chose),
+//!   `concierge-settings-new` (no agent file, no AI ready),
 //!   `concierge-settings-error` (an agent file that does not read).
 //! - `new-task`: the dialog of a new task, over the Board; `dialog-new-task-paste` with a text
 //!   and a screenshot in it; `new-task-blocked` with a recipe that cannot run to its end.
