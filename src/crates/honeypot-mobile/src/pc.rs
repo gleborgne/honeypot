@@ -47,6 +47,7 @@ pub(crate) struct Pc<'a> {
     may_write: &'a dyn Fn() -> ClientResult<()>,
     /// A change left for the service.
     wrote: Cell<bool>,
+    pub reads: Cell<usize>,
     /// The service did one.
     changed: Cell<bool>,
     pub device: DeviceRef,
@@ -63,6 +64,7 @@ impl<'a> Pc<'a> {
             client,
             may_write,
             wrote: Cell::new(false),
+            reads: Cell::new(0),
             changed: Cell::new(false),
             device,
             now: Timestamp::now(),
@@ -92,6 +94,7 @@ macro_rules! reads {
     ($(fn $name:ident($($arg:ident: $of:ty),*) -> $gives:ty;)*) => {
         impl Pc<'_> {
             $(pub fn $name(&self, $($arg: $of),*) -> ClientResult<$gives> {
+                self.reads.set(self.reads.get() + 1);
                 self.client.$name($($arg),*)
             })*
         }

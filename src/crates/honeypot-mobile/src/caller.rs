@@ -77,7 +77,13 @@ impl Caller {
                 name: caller.device.name.clone(),
             };
             let _hide = crate::paths::hide_here(client.clone());
-            work(&Pc::new(&*client, &|| caller.still_welcome(), device))
+            let start = Instant::now();
+            let check = || caller.still_welcome();
+            let pc = Pc::new(&*client, &check, device);
+            let result = work(&pc);
+            tracing::debug!(reads = pc.reads.get(), elapsed_ms = start.elapsed().as_millis() as u64,
+                "mobile service calls");
+            result
         })
         .await
         .unwrap_or_else(|panic| Err(Refusal::internal(&panic)))
