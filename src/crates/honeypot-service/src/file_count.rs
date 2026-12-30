@@ -42,6 +42,8 @@ struct Counted {
     working: bool,
     places: BTreeMap<PlaceKey, HashSet<u64>>,
     total: Option<FileCount>,
+    /// The main branch that has all of it ([`crate::landed`]).
+    landed: Option<String>,
 }
 
 /// The run is part of it: two runs on the same branch of the human each have their start.
@@ -66,6 +68,10 @@ impl FileCounts {
         lock(&self.tasks).get(task)?.total
     }
 
+    pub fn landed(&self, task: &TaskId) -> Option<String> {
+        lock(&self.tasks).get(task)?.landed.clone()
+    }
+
     pub fn forget(&self, task: &TaskId) {
         lock(&self.tasks).remove(task);
     }
@@ -81,6 +87,7 @@ impl FileCounts {
             working: false,
             places: BTreeMap::new(),
             total: None,
+            landed: None,
         });
         if counted.touched.is_empty() {
             counted.first_touch = now;
@@ -137,6 +144,18 @@ pub(crate) fn on_execution_event(
     };
     if core.files.touch(&exec.task, [execution.clone()]) {
         tokio::spawn(keep_counting(Arc::clone(core), exec.task));
+    }
+}
+
+/// The human did something with Git in a folder of the task.
+pub(crate) fn recount(core: &Arc<Core>, task: &TaskId) {
+    let board = core.board();
+    let Some(record) = board.tasks.get(task) else {
+        return;
+    };
+    let runs = record.executions.iter().map(|run| run.execution.clone());
+    if core.files.touch(task, runs) {
+        tokio::spawn(keep_counting(Arc::clone(core), task.clone()));
     }
 }
 
@@ -208,6 +227,7 @@ fn count_now(core: &Core, task: &TaskId, runs: &BTreeSet<ExecutionId>) {
         None => return,
     };
     let places = places(core, record);
+    let own = own_folders(&places);
     known.retain(|key, _| places.contains_key(key));
     let mut complete = !places.is_empty();
     for (key, place) in places {
@@ -241,15 +261,60 @@ fn count_now(core: &Core, task: &TaskId, runs: &BTreeSet<ExecutionId>) {
         exact: true,
         at: core.now(),
     });
+    let landed = total.and_then(|_| crate::landed::branch(&with_changes(&known, &own)));
     let before = {
         let mut tasks = lock(&core.files.tasks);
         let Some(counted) = tasks.get_mut(task) else {
             return;
         };
         counted.places = known;
-        std::mem::replace(&mut counted.total, total)
+        let moved = counted.landed != landed;
+        counted.landed = landed;
+        (std::mem::replace(&mut counted.total, total), moved)
     };
-    if before.map(|b| b.count) != total.map(|t| t.count) {
+    let (before, moved) = before;
+    if moved || before.map(|b| b.count) != total.map(|t| t.count) {
+        core.publish(Frame::TaskGlanceChanged { task: task.clone() });
+    }
+}
+
+fn own_folders(places: &BTreeMap<PlaceKey, Place>) -> HashSet<PlaceKey> {
+    let own = places.iter().filter(|(_, place)| place.own);
+    own.map(|(key, _)| key.clone()).collect()
+}
+
+/// The folders where something changed, and whether they are of the task alone.
+fn with_changes(
+    known: &BTreeMap<PlaceKey, HashSet<u64>>,
+    own: &HashSet<PlaceKey>,
+) -> BTreeMap<PathBuf, bool> {
+    let changed = known.iter().filter(|(_, files)| !files.is_empty());
+    changed
+        .map(|(key, _)| (key.1.clone(), own.contains(key)))
+        .collect()
+}
+
+/// Only whether the counted work is in the main branch: the human may have merged it.
+pub(crate) fn look_landed(core: &Core, task: &TaskId) {
+    let board = core.board();
+    let Some(record) = board.tasks.get(task) else {
+        return;
+    };
+    let known = match lock(&core.files.tasks).get(task) {
+        Some(counted) if counted.total.is_some() && !counted.working => counted.places.clone(),
+        _ => return,
+    };
+    let own = own_folders(&places(core, record));
+    let landed = crate::landed::branch(&with_changes(&known, &own));
+    let moved = match lock(&core.files.tasks).get_mut(task) {
+        // Counted meanwhile: that is newer.
+        Some(counted) if !counted.working && counted.landed != landed => {
+            counted.landed = landed;
+            true
+        }
+        _ => false,
+    };
+    if moved {
         core.publish(Frame::TaskGlanceChanged { task: task.clone() });
     }
 }

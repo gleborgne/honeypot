@@ -124,7 +124,10 @@ mod tests {
         assert!(again.elapsed() < Duration::from_millis(200));
 
         // It answered at last, and its name is kept.
-        tokio::time::sleep(Duration::from_millis(350)).await;
-        assert_eq!(names.of(&folders, look, wait).await.len(), 2);
+        let limit = Instant::now() + Duration::from_secs(20);
+        while names.of(&folders, look, wait).await.len() < 2 {
+            assert!(Instant::now() < limit, "the late name is never kept");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 }

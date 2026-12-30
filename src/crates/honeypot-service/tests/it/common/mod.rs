@@ -67,6 +67,8 @@ pub fn git(dir: &Path, args: &[&str]) {
             "-c",
             "commit.gpgsign=false",
         ])
+        // No housekeeping behind our back: its files vanish while a template is copied.
+        .args(["-c", "maintenance.auto=false"])
         .args(args)
         .current_dir(dir)
         .output()

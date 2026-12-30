@@ -2,6 +2,8 @@
 //! point on a task, or a new task ([`task`]). Its field, its search and the saving of a point are
 //! those of the note of the app.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -25,6 +27,7 @@ use honeypot_view::points::{self as model, For, NoteForm, PointDraft};
 use honeypot_view::quick_note::{
     self, ChoiceWords, Created, LostTask, Mode, ProjectRow, Spot, any_open, lost_task, offered,
 };
+use honeypot_view::window_fit::WindowFit;
 
 mod demo;
 mod kept;
@@ -73,6 +76,8 @@ enum Done {
 }
 
 pub struct NoteWindow {
+    /// Its size: fixed in width, as high as what it shows.
+    fit: Rc<RefCell<WindowFit>>,
     store: Store,
     events: Receiver<ServiceEvent>,
     mode: Mode,
@@ -191,7 +196,7 @@ pub fn open(client: Arc<dyn ServiceClient>, cx: &mut App) {
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         window.set_window_title(&title);
-        cx.new(|cx| NoteWindow::new(client, front, window, cx))
+        cx.new(|cx| NoteWindow::new(client, front, width.as_f32(), window, cx))
     });
     match opened {
         Ok((handle, view)) => {
@@ -216,6 +221,7 @@ impl NoteWindow {
     fn new(
         client: Arc<dyn ServiceClient>,
         front: foreground::Front,
+        width: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -256,6 +262,7 @@ impl NoteWindow {
         })
         .detach();
         Self {
+            fit: Rc::new(RefCell::new(WindowFit::new(width))),
             store,
             events,
             mode,
@@ -705,6 +712,7 @@ impl Render for NoteWindow {
                 }
             }
         };
+        let fit = Rc::clone(&self.fit);
         div()
             .id("note-window")
             .size_full()
@@ -721,14 +729,15 @@ impl Render for NoteWindow {
                 div()
                     .flex_none()
                     // The window is as high as what it shows.
-                    .on_children_prepainted(|bounds, window, _| {
+                    .on_children_prepainted(move |bounds, window, _| {
                         let Some(card) = bounds.first() else {
                             return;
                         };
-                        let wanted = card.size.height + px(2.);
+                        let wanted = (card.size.height + px(2.)).as_f32();
                         let now = window.viewport_size();
-                        if (wanted - now.height).abs() > px(1.) {
-                            window.resize(size(now.width, wanted));
+                        let now = (now.width.as_f32(), now.height.as_f32());
+                        if let Some((width, height)) = fit.borrow_mut().next(now, wanted) {
+                            window.resize(size(px(width), px(height)));
                         }
                     })
                     .child(card),

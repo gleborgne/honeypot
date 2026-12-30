@@ -621,7 +621,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "honeypot-cli"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-client"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-config"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "honeypot-core",
  "honeypot-i18n",
@@ -674,7 +674,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-core"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "jiff",
  "schemars",
@@ -686,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-dictation"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "honeypot-process",
  "serde",
@@ -697,7 +697,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-download"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "sha2 0.10.9",
  "tempfile",
@@ -707,7 +707,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-engine"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "async-trait",
  "honeypot-config",
@@ -734,7 +734,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-git"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "tempfile",
  "thiserror",
@@ -742,7 +742,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-harness"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -762,7 +762,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-i18n"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "serde_yaml_ng",
  "sys-locale",
@@ -770,7 +770,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-mcp"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -788,7 +788,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-mobile"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-permissions"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "honeypot-config",
  "honeypot-core",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-process"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "libc",
  "tempfile",
@@ -844,7 +844,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-scheduler"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "honeypot-core",
  "thiserror",
@@ -853,7 +853,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-service"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -892,7 +892,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-store"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "dirs",
  "honeypot-core",
@@ -906,7 +906,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-update"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "honeypot-download",
  "semver",
@@ -920,7 +920,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-view"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "honeypot-client",
@@ -943,7 +943,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-workspace"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "async-trait",
  "honeypot-config",

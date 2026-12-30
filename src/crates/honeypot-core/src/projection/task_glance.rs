@@ -50,6 +50,9 @@ pub struct TaskGlance {
     /// How many agents the team offered for the plan has, while the human said neither yes nor no.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub team_offered: Option<u32>,
+    /// The main branch that already has all the work of the task, as Git says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landed: Option<String>,
 }
 
 /// What the documents of the task ask in their last version and nobody answered. A question that

@@ -2,17 +2,22 @@
 //!
 //! Only what the service accepts is offered: a point an agent has read is dropped, never deleted.
 
+use std::collections::HashSet;
+
 use honeypot_client::board::BoardTask;
-use honeypot_client::points::Judgement;
+use honeypot_client::points::{Judgement, PointsRoute};
 use honeypot_core::PointPromise;
 use honeypot_core::projection::{PointState, PointView};
 use honeypot_i18n::{tr, trf};
 
+use super::sending::band;
 use super::words::some_agent;
 use crate::style::AppIcon;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PointGesture {
+    /// Gives this point alone, the way of the button of the band ([`super::band`]).
+    Send,
     /// `judge_point`, good.
     Good,
     /// Opens the form of `redo.rs`, then `judge_point`, not good.
@@ -66,6 +71,7 @@ impl Gestures {
 fn plain(kind: PointGesture) -> Gesture {
     use PointGesture as G;
     let (key, icon) = match kind {
+        G::Send => ("ui.points.gesture.send", AppIcon::Send),
         G::Good => ("ui.points.gesture.good", AppIcon::Check),
         G::Redo => ("ui.points.gesture.redo", AppIcon::Relaunch),
         G::Complete => ("ui.points.gesture.complete", AppIcon::Edit),
@@ -145,6 +151,34 @@ pub fn gestures(task: &BoardTask, point: &PointView) -> Gestures {
     }
 }
 
+/// The same where who would get the point is known (`route`): a point that can leave has its button.
+pub(super) fn with_sending(
+    task: &BoardTask,
+    point: &PointView,
+    route: Option<&PointsRoute>,
+) -> Gestures {
+    let mut all = gestures(task, point);
+    let Some(band) = band(task, &HashSet::from([point.id]), route) else {
+        return all;
+    };
+    let send = plain(PointGesture::Send);
+    // The menu says in full what the button does here.
+    all.menu.insert(
+        0,
+        Gesture {
+            label: band.button,
+            icon: band.icon,
+            hint: Some(band.choices[0].detail.clone()),
+            ..send.clone()
+        },
+    );
+    if point.promised.is_none() {
+        let hint = Some(band.full_detail);
+        all.main.insert(0, Gesture { hint, ..send });
+    }
+    all
+}
+
 pub(super) fn private_gestures() -> Gestures {
     let main = [PointGesture::Share, PointGesture::Edit];
     Gestures {
@@ -221,6 +255,15 @@ pub struct Done {
     pub undo: Option<UndoWords>,
 }
 
+impl Done {
+    fn silent() -> Self {
+        Self {
+            text: String::new(),
+            undo: None,
+        }
+    }
+}
+
 /// `before`: the point as it was when the human acted.
 pub fn done(kind: PointGesture, before: &PointView) -> Done {
     use PointGesture as G;
@@ -241,6 +284,8 @@ pub fn done(kind: PointGesture, before: &PointView) -> Done {
     };
     let first = || undo(Undoing::Restore(id), "ui.points.undone.good");
     let (key, undo) = match kind {
+        // Said by `sent` or `promised`, once the service answered.
+        G::Send => return Done::silent(),
         G::Good => ("ui.points.done.good", opinion().or_else(first)),
         G::Redo => ("ui.points.done.redo", opinion().or_else(first)),
         G::Complete => (
@@ -271,12 +316,7 @@ pub fn done(kind: PointGesture, before: &PointView) -> Done {
         ),
         G::Share => ("ui.points.done.share", None),
         // The list shows it.
-        G::Up | G::Down => {
-            return Done {
-                text: String::new(),
-                undo: None,
-            };
-        }
+        G::Up | G::Down => return Done::silent(),
     };
     Done {
         text: say(key),

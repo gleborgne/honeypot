@@ -17,6 +17,7 @@ pub mod core;
 pub mod error;
 mod file_count;
 mod folder_marks;
+mod landed;
 pub mod mobile;
 mod online;
 mod orphans;
@@ -233,6 +234,7 @@ impl Service {
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));
         tokio::spawn(file_count::count_open_tasks(Arc::clone(&core)));
+        tokio::spawn(landed::follow(Arc::clone(&core)));
         tokio::spawn(batches::close_forgotten(Arc::clone(&core)));
         tokio::spawn(concierge::run_schedule(Arc::clone(&core)));
         tokio::spawn(accounts::keep_fresh(Arc::clone(&core), limits_every));

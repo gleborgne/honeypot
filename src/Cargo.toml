@@ -6,7 +6,7 @@ members = ["crates/*"]
 exclude = ["crates/honeypot-desktop", "crates/honeypot-ui", "crates/honeypot-mermaid", "crates/honeypot-syntax", "crates/honeypot-terminal", "crates/honeypot-listener"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0-beta.1"
 edition = "2024"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"

@@ -126,6 +126,19 @@ fn square(ix: usize, one: &StepSquare, side: f32, paint: &Paint) -> Stateful<Div
     };
     let shape = match one.state {
         StepState::Done => shape.bg(c(paint.ink)),
+        // A smaller full square in the outline: done, and still to check.
+        StepState::ToCheck => shape
+            .flex()
+            .items_center()
+            .justify_center()
+            .border_1()
+            .border_color(c(paint.ink))
+            .child(
+                div()
+                    .size(px((side - 6.).max(4.)))
+                    .rounded(theme::radius_tiny())
+                    .bg(c(paint.ink)),
+            ),
         StepState::Asks => full(shape, paint.asks),
         StepState::Failed => full(shape, paint.failed),
         StepState::Doing => shape
@@ -154,6 +167,7 @@ struct StepCard {
 fn sign(state: StepState) -> (AppIcon, Color) {
     match state {
         StepState::Done => (AppIcon::CircleCheck, theme::SUCCESS),
+        StepState::ToCheck => (AppIcon::InReview, theme::TEXT),
         StepState::Doing => (AppIcon::Play, theme::RUNNING),
         StepState::Asks => (AppIcon::Asking, theme::TEXT),
         StepState::Failed => (AppIcon::CircleX, theme::DANGER),

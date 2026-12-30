@@ -631,6 +631,39 @@ fn an_agent_that_talks_again_after_the_end_is_at_work() {
     assert_eq!(seen.agents[0].wait, Some(WaitReason::Human));
 }
 
+#[test]
+fn a_question_answered_without_a_plan_keeps_the_one_of_before() {
+    let steps_done = |answered: bool, new_plan: bool| {
+        let seen = of_run(|j| {
+            j.agent("dev-1", None);
+            let list = [
+                ("Read", PlanStatus::Completed),
+                ("Test", PlanStatus::Completed),
+            ];
+            j.progress("dev-1", steps(&list));
+            j.events.push(ExecutionEvent::AgentPlanReset {
+                step: "s".into(),
+                agent: "dev-1".into(),
+                message: "m1".into(),
+            });
+            if new_plan {
+                j.progress("dev-1", steps(&[("Fix", PlanStatus::Completed)]));
+            }
+            if answered {
+                j.events.push(ExecutionEvent::AgentTurnCompleted {
+                    step: "s".into(),
+                    agent: "dev-1".into(),
+                    usage: None,
+                });
+            }
+        });
+        seen.plans.first().map(|plan| (plan.done, plan.total))
+    };
+    assert_eq!(steps_done(false, false), None, "it reads the question");
+    assert_eq!(steps_done(true, false), Some((2, 2)));
+    assert_eq!(steps_done(true, true), Some((1, 1)));
+}
+
 /// Before version 4, no event finishes a plan: the last step stays the current one.
 #[test]
 fn the_success_of_an_agent_finishes_its_plan_only_in_an_older_journal() {

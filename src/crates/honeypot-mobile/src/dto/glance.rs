@@ -23,6 +23,8 @@ pub enum MoodView {
 #[ts(export)]
 pub enum SegmentView {
     Done,
+    /// Done by an agent, not checked by the human yet.
+    ToCheck,
     Doing,
     Todo,
     /// To do, and added on the way.

@@ -139,3 +139,13 @@ fn a_step_tells_its_result_and_a_point_what_was_asked_and_answered() {
     let asked = fr[1].detail.asked.as_deref();
     assert_eq!(asked, Some("Le bouton Il ne fait rien du tout."));
 }
+
+#[test]
+fn a_point_to_check_is_neither_done_nor_to_do() {
+    let mut one = One::running();
+    let points = &mut one.glance().points;
+    (points.todo, points.to_check, points.closed) = (1, 2, 1);
+    use StepState::{Done, ToCheck, Todo};
+    assert_eq!(states(&one), [Done, ToCheck, ToCheck, Todo]);
+    assert_eq!(shown(&one)[0][1].tip, ["Point 2 sur 4, à vérifier"]);
+}

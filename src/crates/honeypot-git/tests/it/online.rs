@@ -16,7 +16,13 @@ use crate::common::{copy_dir, relocate_file};
 const LIMIT: Duration = Duration::from_secs(30);
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git").arg("-C").arg(dir).args(args).output();
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        // No housekeeping behind our back: its files vanish while a template is copied.
+        .args(["-c", "maintenance.auto=false"])
+        .args(args)
+        .output();
     let out = out.expect("git runs");
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "git {args:?} failed: {said}");

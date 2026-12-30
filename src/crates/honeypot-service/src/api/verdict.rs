@@ -69,6 +69,7 @@ mod tests {
             harness: None,
             status: AgentRunStatus::Succeeded,
             progress: None,
+            earlier_plan: None,
             pulse: AgentPulse::default(),
         };
         state.agents.insert(format!("{id}-1"), agent);

@@ -43,12 +43,14 @@ pub(super) fn measure_view(row: &Row) -> Option<MeasureView> {
         Some(_) => &[],
         None => measure.segments.as_slice(),
     };
-    let done = segments.iter().filter(|s| **s == Segment::Done).count();
+    let done = |s: &&Segment| matches!(s, Segment::Done | Segment::ToCheck);
+    let done = segments.iter().filter(done).count();
     Some(MeasureView {
         count: (!segments.is_empty()).then(|| format!("{done}/{}", segments.len())),
         segments: (segments.iter())
             .map(|segment| match segment {
                 Segment::Done => SegmentView::Done,
+                Segment::ToCheck => SegmentView::ToCheck,
                 Segment::Doing => SegmentView::Doing,
                 Segment::Todo => SegmentView::Todo,
                 Segment::Added => SegmentView::Added,

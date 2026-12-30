@@ -117,6 +117,9 @@ fn words(row: &Row, scene: &Scene<'_>) -> Say {
     if task.closed_at.is_some() || task.status.is_none() || cancelled {
         return unstarted_or_closed(row);
     }
+    if row.landed {
+        return state(row);
+    }
     if let Some((standing, phrase)) = agent_review::told(task, row.decision.as_ref()) {
         let (kind, mood) = match standing {
             Standing::Running => (SayKind::Action, Mood::Plain),

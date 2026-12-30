@@ -114,6 +114,9 @@ pub struct AgentTrack {
     /// Its last report.
     #[serde(default)]
     pub progress: Option<Progress>,
+    /// The one of before the last message, until this turn has its own or ends without.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_plan: Option<Progress>,
     /// What it does, as its events show it.
     #[serde(default)]
     pub pulse: AgentPulse,
@@ -540,6 +543,7 @@ impl Projection for ExecutionState {
                         harness: runs_on.harness,
                         status: AgentRunStatus::Queued,
                         progress: None,
+                        earlier_plan: None,
                         pulse: AgentPulse {
                             status_since: Some(ts),
                             ..AgentPulse::default()
@@ -560,6 +564,9 @@ impl Projection for ExecutionState {
                     self.coordination.wakes += u32::from(woken);
                     track.status = *status;
                 }
+                if !status.is_live() {
+                    self.plan_put_back(agent);
+                }
             }
             ExecutionEvent::AgentProgress {
                 agent,
@@ -571,33 +578,16 @@ impl Projection for ExecutionState {
                     let (chief, before) = (track.parent.is_none(), track.progress.as_ref());
                     self.work.plan_changed(agent, chief, before, progress, ts);
                     track.progress = Some(progress.clone());
+                    track.earlier_plan = None;
                     if label.is_some() {
                         track.label.clone_from(label);
                     }
                 }
             }
             ExecutionEvent::AgentRenamed { agent, label, .. } => self.renamed(agent, label),
-            ExecutionEvent::AgentPlanReset { agent, .. } => {
-                if let Some(track) = self.agents.get_mut(agent) {
-                    track.progress = None;
-                }
-            }
-            ExecutionEvent::AgentPlanFinished { agent, .. } => {
-                if let Some(track) = self.agents.get_mut(agent)
-                    && let Some(before) = track.progress.clone()
-                {
-                    let mut finished = before.clone();
-                    finished.finish();
-                    self.work.plan_changed(
-                        agent,
-                        track.parent.is_none(),
-                        Some(&before),
-                        &finished,
-                        ts,
-                    );
-                    track.progress = Some(finished);
-                }
-            }
+            ExecutionEvent::AgentPlanReset { agent, .. } => self.plan_put_aside(agent),
+            ExecutionEvent::AgentTurnCompleted { agent, .. } => self.plan_put_back(agent),
+            ExecutionEvent::AgentPlanFinished { agent, .. } => self.plan_finished(agent, ts),
             ExecutionEvent::AgentReminded { agent, .. } => {
                 if let Some(track) = self.agents.get_mut(agent) {
                     track.pulse.tracking.reminded();
@@ -618,7 +608,6 @@ impl Projection for ExecutionState {
             | ExecutionEvent::BackgroundCommandChanged(_)
             | ExecutionEvent::AgentSignedOut { .. }
             | ExecutionEvent::AgentOutOfCredit(_)
-            | ExecutionEvent::AgentTurnCompleted { .. }
             | ExecutionEvent::ReplySuggested(_)
             | ExecutionEvent::AgentError { .. } => {
                 // Timeline only: read from the journal, not kept in the state.

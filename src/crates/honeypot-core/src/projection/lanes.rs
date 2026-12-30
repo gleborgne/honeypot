@@ -37,6 +37,7 @@ pub struct AgentLane {
 /// registration replaces the earlier one.
 pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
     let mut out: Vec<AgentLane> = Vec::new();
+    let mut earlier = std::collections::BTreeMap::new();
     for env in events {
         match &env.event {
             ExecutionEvent::AgentRegistered {
@@ -92,7 +93,15 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
             }
             ExecutionEvent::AgentPlanReset { agent, .. } => {
                 if let Some(lane) = out.iter_mut().find(|l| l.id == *agent) {
-                    lane.progress = None;
+                    earlier.extend(lane.progress.take().map(|plan| (agent.clone(), plan)));
+                }
+            }
+            // Answered without a plan: the one of before still tells how far it went.
+            ExecutionEvent::AgentTurnCompleted { agent, .. } => {
+                if let Some(plan) = earlier.remove(agent)
+                    && let Some(lane) = out.iter_mut().find(|l| l.id == *agent)
+                {
+                    lane.progress.get_or_insert(plan);
                 }
             }
             ExecutionEvent::AgentPlanFinished { agent, .. } => {

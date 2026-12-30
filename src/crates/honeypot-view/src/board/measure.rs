@@ -1,5 +1,6 @@
 //! How far a task is: counted steps, never a percentage, never the sum of several plans.
 
+use honeypot_client::board::BoardTask;
 use honeypot_client::{DecisionBody, VerdictKind};
 use honeypot_core::KanbanColumn;
 use honeypot_core::projection::{PlanCount, PlanKind, TaskGlance};
@@ -16,6 +17,8 @@ const MOST_PIECES: usize = 24;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Segment {
     Done,
+    /// An agent did it, the human did not check it yet.
+    ToCheck,
     Doing,
     Todo,
     /// To do, and added on the way: dotted.
@@ -49,9 +52,10 @@ impl Measure {
         }
     }
 
-    /// The part of the steps that is done, 0 to 1: what a ring draws.
+    /// The part of the steps that is done, checked or not, 0 to 1: what a ring draws.
     pub fn part_done(&self) -> f32 {
-        let done = self.segments.iter().filter(|s| **s == Segment::Done);
+        let done = |s: &&Segment| matches!(s, Segment::Done | Segment::ToCheck);
+        let done = self.segments.iter().filter(done);
         done.count() as f32 / self.segments.len().max(1) as f32
     }
 
@@ -90,8 +94,13 @@ pub fn measure(row: &Row) -> Option<Measure> {
     } else if glance.points.total() > 0 {
         let points = &glance.points;
         let (done, total) = crate::points::handled_in(points);
-        let words = count_words("ui.glance.measure.points", done, total);
-        plain(done, points.doing, total, words)
+        let words = match points.to_check {
+            0 => count_words("ui.glance.measure.points", done, total),
+            _ => check_words(task),
+        };
+        let mut measure = plain(done, points.doing, total, words);
+        measure.segments = bar(done, points.to_check, points.doing, total, 0);
+        measure
     } else {
         // An older service counts, and says nothing more.
         let known = *glance == TaskGlance::default();
@@ -139,7 +148,7 @@ pub(super) fn fixes_asked(row: &Row) -> usize {
 
 fn plain(done: u32, doing: u32, total: u32, words: String) -> Measure {
     Measure {
-        segments: bar(done, doing, total, 0),
+        segments: bar(done, 0, doing, total, 0),
         short: words.clone(),
         words,
         added: None,
@@ -150,22 +159,44 @@ fn plain(done: u32, doing: u32, total: u32, words: String) -> Measure {
 }
 
 fn segments(plan: &PlanCount) -> Vec<Segment> {
-    bar(plan.done, plan.doing, plan.total, plan.added)
+    bar(plan.done, 0, plan.doing, plan.total, plan.added)
 }
 
 /// The added steps are at the end of the bar: only those still to do are dotted.
-fn bar(done: u32, doing: u32, total: u32, added: u32) -> Vec<Segment> {
+fn bar(done: u32, to_check: u32, doing: u32, total: u32, added: u32) -> Vec<Segment> {
     let done = done.min(total);
-    let started = (done + doing).min(total);
+    let checked = (done + to_check).min(total);
+    let started = (checked + doing).min(total);
     let old = total - added.min(total);
     (0..total)
         .map(|ix| match ix {
             ix if ix < done => Segment::Done,
+            ix if ix < checked => Segment::ToCheck,
             ix if ix < started => Segment::Doing,
             ix if ix < old => Segment::Todo,
             _ => Segment::Added,
         })
         .collect()
+}
+
+/// "6 points to review, 1 not sent": what the agents did shows, even when the human
+/// did not check anything yet. Short, for the title is beside it: the squares show the others.
+fn check_words(task: &BoardTask) -> String {
+    let points = &task.glance.points;
+    // The counts do not tell those never sent from those an agent has not read yet.
+    let kept = u32::try_from(crate::points::pending(task)).unwrap_or(u32::MAX);
+    let left = match kept >= points.todo {
+        true => "unsent",
+        false => "todo",
+    };
+    let parts = [
+        ("to_check", points.to_check),
+        ("doing", points.doing),
+        (left, points.todo),
+    ];
+    let said = parts.into_iter().filter(|(_, n)| *n > 0);
+    let said = said.map(|(part, n)| trn(&format!("ui.glance.measure.check.{part}"), n));
+    said.collect::<Vec<_>>().join(", ")
 }
 
 /// "1 done of 5".

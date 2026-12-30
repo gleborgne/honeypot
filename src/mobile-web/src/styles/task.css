@@ -132,6 +132,9 @@ a.th-open {
 .th-bar .th-done {
   background: currentColor;
 }
+.th-bar .th-to_check {
+  background: color-mix(in srgb, currentColor 78%, transparent);
+}
 .th-bar .th-doing,
 .th-bar .th-running,
 .th-bar .th-waiting,

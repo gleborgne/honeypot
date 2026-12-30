@@ -25,6 +25,7 @@ pub fn glance(
     };
     let mut glance =
         task.read(|state| TaskGlance::of(record, &state.documents, runs, leading, files));
+    glance.landed = core.files.landed(id);
     glance.team_offered = super::team::offered(core, id, record);
     glance
 }

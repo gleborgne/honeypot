@@ -1,5 +1,6 @@
 //! The band under the list, once a point is ticked: who gets them, and the other ways.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -158,6 +159,23 @@ fn ways(shell: &Shell, task: &TaskId, band: &Band, cx: &mut Context<Shell>) -> D
     div().relative().child(chevron).children(list)
 }
 
+/// Gives one point alone, the way of the button of the band.
+pub fn send_one(
+    shell: &mut Shell,
+    task: &TaskId,
+    id: u64,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let read = shell.points.read.get(task);
+    let route = read.and_then(|read| read.route.as_ref());
+    let band = (shell.store.board_task(task))
+        .and_then(|card| model::band(card, &HashSet::from([id]), route));
+    if let Some(band) = band {
+        go(shell, task, &band.ids, &band.way, window, cx);
+    }
+}
+
 /// Gives the points this way.
 fn go(
     shell: &mut Shell,
@@ -183,7 +201,8 @@ fn go(
                 cx,
                 move |client| {
                     let route = client.send_points(&of, &sent, Some(&agent))?;
-                    Ok((of, model::sent(&sent, &route)))
+                    let done = model::sent(&sent, &route);
+                    Ok((of, sent, done))
                 },
                 given,
             );
@@ -197,7 +216,8 @@ fn go(
                 cx,
                 move |client| {
                     client.promise_points(&of, &sent, Some(when))?;
-                    Ok((of, model::promised(before.as_ref(), &sent, when)))
+                    let done = model::promised(before.as_ref(), &sent, when);
+                    Ok((of, sent, done))
                 },
                 given,
             );
@@ -220,14 +240,17 @@ fn go(
 
 fn given(
     shell: &mut Shell,
-    result: honeypot_client::ClientResult<(TaskId, model::Done)>,
+    result: honeypot_client::ClientResult<(TaskId, Vec<u64>, model::Done)>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
     shell.points.busy = false;
     match result {
-        Ok((task, done)) => {
-            shell.points.checked.remove(&task);
+        Ok((task, sent, done)) => {
+            // Those that did not leave stay ticked.
+            if let Some(checked) = shell.points.checked.get_mut(&task) {
+                checked.retain(|id| !sent.contains(id));
+            }
             tell(shell, Told::new(&task, done), window, cx);
         }
         Err(error) => shell.store.error = Some(error.into()),

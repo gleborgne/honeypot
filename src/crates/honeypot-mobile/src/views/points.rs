@@ -391,7 +391,8 @@ fn shown_gesture(kind: PointGesture) -> Option<PointGestureKind> {
         G::Restore => K::Restore,
         G::Recheck => K::Recheck,
         G::Delete => K::Delete,
-        G::Up | G::Down => return None,
+        // The phone ticks the points, then sends them.
+        G::Send | G::Up | G::Down => return None,
     })
 }
 

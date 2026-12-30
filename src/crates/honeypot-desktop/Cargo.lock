@@ -3828,7 +3828,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-client"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -3848,7 +3848,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-config"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "honeypot-core",
  "honeypot-i18n",
@@ -3862,7 +3862,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-core"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "jiff",
  "schemars",
@@ -3874,7 +3874,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-desktop"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "embed-resource",
  "global-hotkey",
@@ -3913,7 +3913,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-dictation"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "honeypot-process",
  "serde",
@@ -3923,7 +3923,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-download"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
@@ -3932,7 +3932,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-harness"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3950,7 +3950,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-i18n"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "serde_yaml_ng",
  "sys-locale",
@@ -3978,7 +3978,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-permissions"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "honeypot-config",
  "honeypot-core",
@@ -3987,7 +3987,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-process"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "libc",
  "thiserror 2.0.21",
@@ -3998,7 +3998,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-store"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "dirs 7.0.0",
  "honeypot-core",
@@ -4046,7 +4046,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-update"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "honeypot-download",
  "semver",
@@ -4059,7 +4059,7 @@ dependencies = [
 
 [[package]]
 name = "honeypot-view"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "honeypot-client",

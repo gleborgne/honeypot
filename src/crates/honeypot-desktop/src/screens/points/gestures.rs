@@ -4,6 +4,7 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 use honeypot_core::projection::PointView;
 
+use super::band;
 use super::form::{self, Asks};
 use super::notice::{Told, tell};
 use crate::app::Shell;
@@ -57,6 +58,7 @@ fn shared(
         G::Edit => form::open(shell, task, key, Asks::Edit, window, cx),
         G::Drop => form::open(shell, task, key, Asks::Drop, window, cx),
         G::Share => {}
+        G::Send => band::send_one(shell, task, id, window, cx),
         G::Up | G::Down => {
             let Some(order) = order else { return };
             run(shell, task, before, kind, window, cx, move |client| {

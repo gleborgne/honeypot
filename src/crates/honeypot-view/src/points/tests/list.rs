@@ -222,9 +222,9 @@ fn the_menu_names_what_it_holds() {
     assert_eq!(
         words[0],
         [
-            "Monter, écarter, supprimer",
+            "Envoyer, et les autres actions",
             "Écarter ou supprimer",
-            "Monter, descendre, écarter",
+            "Envoyer, et les autres actions",
             "Écarter"
         ]
     );
