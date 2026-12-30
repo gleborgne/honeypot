@@ -51,8 +51,13 @@ async fn open_points_need_a_choice_and_the_work_can_be_approved_without_them() {
     assert_eq!(point(&r.s, menu).await["state"], "good");
     let left = point(&r.s, escape).await;
     assert_eq!(left["state"], "dropped", "{left}");
-    let why = honeypot_i18n::tr("review.point_left_out");
-    assert!(left.to_string().contains(&why), "{left}");
+    // In the language of the machine.
+    let why = |lang: &String| honeypot_i18n::translate_in(lang, "review.point_left_out", &[]);
+    let mut languages = honeypot_i18n::supported_locales().into_iter();
+    assert!(
+        languages.any(|lang| left.to_string().contains(&why(&lang))),
+        "{left}"
+    );
     r.s.service.wait_for_status(&r.s.run, "succeeded").await;
     // What was before their eyes is in the journal.
     let path = format!("/executions/{}/events", r.s.run);
