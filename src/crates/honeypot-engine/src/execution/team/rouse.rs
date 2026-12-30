@@ -194,6 +194,7 @@ fn start_again(
             heard: true,
             unanswered: None,
             messages: Vec::new(),
+            questions: Vec::new(),
             down: None,
             again: Some(asked(me, &message, &mail.text)),
         }),

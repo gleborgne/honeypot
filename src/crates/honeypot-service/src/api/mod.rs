@@ -59,6 +59,7 @@ mod task_search;
 mod tasks;
 mod team;
 mod thread;
+mod update_hold;
 mod verdict;
 mod visit;
 mod ws;
@@ -66,7 +67,7 @@ mod ws;
 pub(crate) use agent_review::{settle_all as settle_reviews, start_asked as start_asked_reviews};
 pub(crate) use agent_tasks::install as install_task_host;
 pub(crate) use chats::{ChatDigest, resume_signed_out as resume_signed_out_chats};
-pub(crate) use control::reopen_gates;
+pub(crate) use control::{reopen_gates, resume_interrupted};
 pub(crate) use documents::{
     install as install_document_host, is_same_text, part as document_part, publish_as,
     settle_answers, text as document_text, texts as document_texts, versions as document_versions,
@@ -351,6 +352,12 @@ fn settings_routes() -> Router<AppState> {
         .route("/settings", get(settings::get).put(settings::put))
         .route("/settings/resume-on-reset", put(settings::resume_on_reset))
         .route("/shutdown", post(settings::shutdown))
+        .route(
+            "/update-hold",
+            get(update_hold::get)
+                .post(update_hold::hold)
+                .delete(update_hold::release),
+        )
         .merge(roles::routes())
         .merge(agent_review::project_routes())
         // The concierge (spec §17)

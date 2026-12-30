@@ -21,6 +21,7 @@ pub(super) async fn sub_orchestration_step(
     step: &ResolvedSubOrchestrationStep,
     id: &StepId,
 ) -> StepResult {
+    let _nested = ctx.control.nested();
     let child = scope.child(&step.id, step.scope.max_agents);
     // Input contract: copy the mapped parent artifacts into the child's namespace.
     for (child_name, parent_name) in &step.scope.input_mapping {

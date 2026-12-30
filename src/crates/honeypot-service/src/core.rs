@@ -20,6 +20,7 @@ use crate::file_count::FileCounts;
 use crate::folder_marks::FolderMarks;
 use crate::online::OnlineDesk;
 use crate::task_concierge::{Desks, Kept};
+use crate::update_hold::UpdateDesk;
 
 mod cache;
 mod executions;
@@ -101,6 +102,7 @@ pub struct Core {
     pub(crate) online: OnlineDesk,
     /// The versions of the code the reviews showed.
     pub(crate) issued: Issued,
+    pub(crate) update: Mutex<UpdateDesk>,
 }
 
 fn load_catalog(root: &Path) -> Catalog {

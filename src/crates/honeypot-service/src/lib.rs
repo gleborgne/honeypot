@@ -27,6 +27,7 @@ mod repeats;
 mod roles;
 pub mod sign_in;
 pub mod task_concierge;
+mod update_hold;
 mod watch;
 
 use std::net::SocketAddr;
@@ -108,6 +109,8 @@ impl RunningService {
     /// and writes the final snapshots. Running executions are left unfinished: they are
     /// marked interrupted at the next start (spec §14).
     pub async fn shutdown(self) -> anyhow::Result<()> {
+        // While the runs are still there.
+        update_hold::keep(&self.core).await;
         self.core.signal_shutdown();
         // The phones first: they are clients of the API. It keeps its port until they are gone, so
         // that no other program can take its place and be told their token.
@@ -223,6 +226,7 @@ impl Service {
         api::apply_machine_settings(&core);
         // Before the API answers: nobody sees these runs as interrupted.
         api::reopen_gates(&core).await;
+        update_hold::go_on(&core).await;
         api::start_asked_reviews(&core);
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));

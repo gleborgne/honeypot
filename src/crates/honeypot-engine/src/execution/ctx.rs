@@ -82,6 +82,8 @@ pub(crate) struct Services {
     pub accounts: std::sync::RwLock<Option<Arc<dyn crate::accounts::AccountHost>>>,
     /// The host of the concierge's tools (§17), injected by the service.
     pub concierge: std::sync::RwLock<Option<Arc<dyn crate::concierge::ConciergeHost>>>,
+    /// Set while the service waits to restart for an update.
+    pub hold: super::hold::Hold,
 }
 
 impl Services {
@@ -192,7 +194,7 @@ pub(crate) struct ExecutionCtx {
     learned: Mutex<HashMap<String, Learned>>,
     /// Where a reviewer went with its shell.
     reached: Mutex<crate::permissions::read_only::Reached>,
-    agents: Mutex<BTreeMap<AgentId, AgentEntry>>,
+    pub(super) agents: Mutex<BTreeMap<AgentId, AgentEntry>>,
     /// Messages the human took back from agents that were not registered again yet. Only used
     /// under the lock of `agents`.
     taken_back: Mutex<BTreeSet<String>>,
@@ -285,9 +287,26 @@ impl ExecutionCtx {
         }
     }
 
-    /// Nothing new starts while the human holds the execution.
+    /// Nothing new starts while the human holds the execution, or while the service is about
+    /// to restart.
     pub async fn wait_resumed(&self) {
-        self.control.wait_resumed().await;
+        while self.is_held() {
+            self.control.wait_resumed().await;
+            if self.waits_for_update() {
+                self.services.hold.released().await;
+            }
+        }
+    }
+
+    /// Whether nothing new may start now.
+    pub fn is_held(&self) -> bool {
+        self.control.is_paused() || self.waits_for_update()
+    }
+
+    /// The service is about to restart, and the run can wait here for it. A step made of steps
+    /// goes to its end: a restart would play it again from its beginning.
+    pub fn waits_for_update(&self) -> bool {
+        self.services.hold.is_on() && !self.control.is_nested()
     }
 
     /// The process of an agent that waits for longer than this is stopped.

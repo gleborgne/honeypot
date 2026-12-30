@@ -73,7 +73,11 @@ pub async fn resume(
 }
 
 /// Runs an interrupted execution again, with the task as the project knows it now.
-async fn resume_interrupted(core: &Arc<Core>, id: &ExecutionId, exec: &ExecRef) -> ApiResult<()> {
+pub(crate) async fn resume_interrupted(
+    core: &Arc<Core>,
+    id: &ExecutionId,
+    exec: &ExecRef,
+) -> ApiResult<()> {
     let runtime = core.task(&exec.task)?;
     let _gate = runtime.gate.lock().await;
     // The project it was started with may be unlinked since.

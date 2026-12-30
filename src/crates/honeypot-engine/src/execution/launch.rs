@@ -8,8 +8,8 @@ use honeypot_config::model::RepoConfig;
 use honeypot_config::resolve::ResolvedStep;
 use honeypot_core::projection::WorkspaceRecord;
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, ProjectId, Projection, StepId,
-    StepState, WorkMode, WorkspaceRepo,
+    ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, ProjectId, Projection, RequestId,
+    StepId, StepState, WorkMode, WorkspaceRepo,
 };
 use honeypot_git::Repo;
 use honeypot_store::TaskLayout;
@@ -341,12 +341,6 @@ impl Engine {
         }
         let ctx = self.reopen(project, journal, execution, folder, task)?;
         let reason = crate::recovery::INTERRUPTED_REASON.to_owned();
-        if !state.pending.is_empty() {
-            ctx.append(ExecutionEvent::RequestsWithdrawn {
-                requests: state.pending.keys().cloned().collect(),
-                reason: Some(reason.clone()),
-            })?;
-        }
         let start =
             first_unfinished(&ctx.resolved, &state).unwrap_or(ctx.resolved.root.steps.len());
         let past = journal_events(&events)?;
@@ -356,6 +350,18 @@ impl Engine {
             .steps
             .get(start)
             .and_then(|step| super::restart::find(&past, step));
+        // What an agent asked waits for the human as before: only its process is another one.
+        let kept: Vec<&RequestId> = in_place.iter().flat_map(|i| i.kept_requests()).collect();
+        let withdrawn: Vec<RequestId> = (state.pending.keys())
+            .filter(|request| !kept.contains(request))
+            .cloned()
+            .collect();
+        if !withdrawn.is_empty() {
+            ctx.append(ExecutionEvent::RequestsWithdrawn {
+                requests: withdrawn,
+                reason: Some(reason.clone()),
+            })?;
+        }
         for (step, record) in &state.steps {
             if in_place.as_ref().is_some_and(|i| i.step == *step) {
                 continue;
