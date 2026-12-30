@@ -9,6 +9,7 @@ use crate::window_bar::{SLIM, bar};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel::TagKind;
 
 /// The header while the service is not running: the name and the service state only.
 pub fn minimal_header(shell: &Shell) -> Div {
@@ -45,6 +46,19 @@ pub fn logo() -> Div {
                 .child("Honey")
                 .child(div().text_color(c(theme::ACCENT)).child("Pot")),
         )
+        .children(dev_tag())
+}
+
+/// The "DEV" tag beside the logo of a development build, nothing in the installed app.
+pub fn dev_tag() -> Option<Stateful<Div>> {
+    crate::identity::IS_DEV.then(|| {
+        with_tooltip(
+            tag(tr("ui.header.dev"), TagKind::Run)
+                .font_weight(FontWeight::BOLD)
+                .id("dev-tag"),
+            tr("ui.header.dev_tip"),
+        )
+    })
 }
 
 /// Status dot and text of the service, with the root folder name once it runs.

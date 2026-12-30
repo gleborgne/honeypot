@@ -191,7 +191,7 @@ pub fn open(client: Arc<dyn ServiceClient>, cx: &mut App) {
         focus: !quiet::is_on(),
         is_resizable: false,
         is_minimizable: false,
-        app_id: Some("honeypot".to_owned()),
+        app_id: Some(crate::identity::WINDOW_APP_ID.to_owned()),
         ..WindowOptions::default()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
