@@ -17,7 +17,6 @@ use super::files_drawer::Explorer;
 use super::git_actions::GitWork;
 use super::home_state::{self, HomeData};
 use super::new_agent::{self, NewAgent};
-use super::page_parts::agent_state;
 use super::reading::Reading;
 use super::team_state::TeamData;
 use super::terminal::Leave;
@@ -31,7 +30,7 @@ use honeypot_client::{AgentTranscript, TaskPlace};
 use honeypot_ui::i18n::tr;
 use honeypot_view::own_commands::{Reach, harness_alone};
 use honeypot_view::tabs::{MAX_PANES, Tab, Tabs};
-use honeypot_view::thread::{AgentState, ItemFilter, Place, find_agent, suggested_reply};
+use honeypot_view::thread::{ItemFilter, Place, find_agent, suggested_reply};
 
 /// One tab: what it read, and how the human left it.
 #[derive(Default)]
@@ -426,7 +425,8 @@ pub fn reach(shell: &Shell, task: &TaskId, tab: &Tab) -> Reach {
 }
 
 /// Writes to the task (HoneyPot chooses who reads it), or to the agent of the tab: the message
-/// then shows in the thread of the task too.
+/// then shows in the thread of the task too. An agent at work reads it at once when its harness can
+/// take it; else the engine keeps it until the end of the turn.
 pub fn send(
     shell: &mut Shell,
     task: &TaskId,
@@ -440,15 +440,12 @@ pub fn send(
         _ if shell.thread.thread.can_write() => None,
         _ => return,
     };
-    // An agent at work ends what it does first; the human can still send the message at once.
-    let hold = (agent.as_ref()).is_some_and(|a| agent_state(shell, a) == Some(AgentState::Working));
     let Some(page) = shell.thread.page_of(task, tab) else {
         return;
     };
-    let Some(mut message) = page.message.as_ref().and_then(|m| m.message(cx)) else {
+    let Some(message) = page.message.as_ref().and_then(|m| m.message(cx)) else {
         return;
     };
-    message.hold = hold;
     page.scroll.scroll_to_bottom();
     page.reading.since = None;
     page.reading.only_pictures = false;

@@ -2,9 +2,8 @@
 
 use gpui_kit::*;
 
-use super::{Composer, WriteTo, image_chips, pick_files, slash_menu, text_input};
+use super::{Composer, WriteTo, image_chips, pick_files, sending, slash_menu, text_input};
 use crate::app::Shell;
-use crate::dictation;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -44,30 +43,30 @@ pub fn write_box(
 ) -> Div {
     let folded = composer.folded();
     let side = composer.button();
-    let (attach, send) = (to.clone(), to.clone());
+    let send = to.clone();
     let attach = square_button(
         SharedString::from(format!("{id}-attach")),
         AppIcon::Attach,
         vec![tr("ui.icons.attach_image")],
         SquareKind::Ghost,
     )
-    .size(side)
-    .on_click(cx.listener(move |_, _, window, cx| pick_files(attach.clone(), window, cx)));
+    .size(side);
+    let attach = composer.while_free(attach, cx, to, |to, _, window, cx| {
+        pick_files(to.clone(), window, cx)
+    });
+    let send_id = SharedString::from(format!("{id}-send"));
     let send_button = square_button(
-        SharedString::from(format!("{id}-send")),
+        send_id.clone(),
         AppIcon::MoveUp,
         vec![tr("ui.chats.send")],
         SquareKind::Primary,
     )
     .size(side);
-    let microphone = dictation::large_button(
-        SharedString::from(format!("{id}-dictate")),
-        composer.input.clone(),
-        side,
-        cx,
-    );
+    let microphone = composer.microphone(id, Some(side), cx);
     let kept = extras.kept;
-    let send_button = if kept.is_some() || composer.is_sending() {
+    let send_button = if composer.is_sending() {
+        sending::turning(square_ground(send_id).size(side), id)
+    } else if kept.is_some() {
         disabled(send_button)
     } else {
         send_button.on_click(cx.listener(move |shell, _, window, cx| send.send(shell, window, cx)))
@@ -83,8 +82,16 @@ pub fn write_box(
         .flex_none()
         .rounded(theme::radius_section())
         .border_1()
-        .border_color(c(theme::BORDER_STRONG))
-        .bg(c(theme::SURFACE));
+        .border_color(c(if composer.is_sending() {
+            theme::BORDER
+        } else {
+            theme::BORDER_STRONG
+        }))
+        .bg(c(if composer.is_sending() {
+            theme::SURFACE_SOFT
+        } else {
+            theme::SURFACE
+        }));
     let card = if folded {
         let left = div()
             .flex()
@@ -143,10 +150,6 @@ pub fn write_box(
             )
     };
     let view = composer.boxed(card, cx);
-    let view = match composer.leaving_view(id) {
-        Some(leaving) => div().flex().flex_col().gap_2().child(leaving).child(view),
-        None => view,
-    };
     let Some(kept) = kept.filter(|_| !folded) else {
         return view;
     };

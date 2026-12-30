@@ -34,9 +34,22 @@ pub fn needs_settle(height: f32, frame_focused: bool) -> bool {
     frame_focused || height < SHORT_WINDOW
 }
 
+/// What stays in the field once `sent` left it: what was written after it, or everything when the
+/// field holds something else by now.
+pub fn after_sending<'a>(now: &'a str, sent: &str) -> &'a str {
+    now.strip_prefix(sent).map_or(now, str::trim_start)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_was_sent_leaves_the_field() {
+        assert_eq!(after_sending("Hello", "Hello"), "");
+        assert_eq!(after_sending("Hello\n\nMore", "Hello"), "More");
+        assert_eq!(after_sending("Other", "Hello"), "Other");
+    }
 
     #[test]
     fn only_a_short_window_or_focus_transfer_needs_a_release_redraw() {

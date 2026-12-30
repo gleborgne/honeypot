@@ -1,35 +1,95 @@
-//! A read that does not wait for the snapshot.
+//! The reads that do not wait for the snapshot.
 
 use super::*;
+
+/// How long a message that went through waits for the conversation that shows it.
+const SHOWN_WITHIN: Duration = Duration::from_secs(2);
 
 impl CachedClient {
     /// The review as the service has it now, also for the next readers. Blocks.
     pub(crate) fn read_review_now(&self, task: &TaskId) -> ClientResult<ReviewView> {
         let key = Key::Review(task.clone());
-        let (generation, asked) = {
-            let mut state = self.shared.state();
-            (state.generation, state.asks())
-        };
+        let (generation, asked) = self.shared.starts_reading();
         let review = self.inner.review_now(task)?;
-        let mut state = self.shared.state();
-        // A read that started later knows more than this one, even when it ended before.
-        if state.knows_newer(&key, asked) {
-            return match state.entries.get(&key).map(|entry| entry.value.as_ref()) {
-                Some(Ok(Value::Review(newer))) => Ok(newer.as_ref().clone()),
-                _ => Ok(review),
-            };
+        let value = Value::Review(Box::new(review.clone()));
+        match self.shared.keep(key, generation, asked, value).as_ref() {
+            Ok(Value::Review(known)) => Ok(known.as_ref().clone()),
+            _ => Ok(review),
         }
+    }
+
+    /// A message went through. What shows it is read again before this returns, so that a screen
+    /// can empty its field and show the message at the same moment. A slow read is not waited for:
+    /// the message is sent, whatever becomes of it.
+    pub(crate) fn wrote_message<T>(
+        &self,
+        result: ClientResult<T>,
+        shown_in: impl FnOnce(&T) -> Vec<Key>,
+    ) -> ClientResult<T> {
+        let answer = result?;
+        self.shared.invalidate();
+        let known: Vec<Key> = {
+            let state = self.shared.state();
+            let keys = shown_in(&answer).into_iter();
+            // What no screen has read is not on screen.
+            keys.filter(|key| state.entries.contains_key(key)).collect()
+        };
+        let (done, reads) = channel();
+        for key in known {
+            let (shared, inner) = (Arc::clone(&self.shared), Arc::clone(&self.inner));
+            let done = done.clone();
+            thread::spawn(move || {
+                let (generation, asked) = shared.starts_reading();
+                if let Ok(value) = fetch(inner.as_ref(), &key, &BoardReads::default()) {
+                    shared.keep(key, generation, asked, value);
+                }
+                let _ = done.send(());
+            });
+        }
+        drop(done);
+        let limit = Instant::now() + SHOWN_WITHIN;
+        while reads
+            .recv_timeout(limit.saturating_duration_since(Instant::now()))
+            .is_ok()
+        {}
+        self.shared.broadcast(ServiceEvent::Changed);
+        Ok(answer)
+    }
+}
+
+impl Shared {
+    fn starts_reading(&self) -> (u64, u64) {
+        let mut state = self.state();
+        (state.generation, state.asks())
+    }
+
+    /// Keeps what a read brought, and answers what is known now: a read that started later knows
+    /// more than this one, even when it ended before.
+    fn keep(
+        &self,
+        key: Key,
+        generation: u64,
+        asked: u64,
+        value: Value,
+    ) -> Arc<ClientResult<Value>> {
+        let mut state = self.state();
+        if state.knows_newer(&key, asked)
+            && let Some(entry) = state.entries.get(&key)
+        {
+            return Arc::clone(&entry.value);
+        }
+        let value = Arc::new(Ok(value));
         let entry = Entry {
             generation,
             asked,
             used: Instant::now(),
             fetched: Instant::now(),
-            value: Arc::new(Ok(Value::Review(Box::new(review.clone())))),
+            value: Arc::clone(&value),
         };
-        state.entries.insert(key, entry);
+        let previous = state.entries.insert(key, entry);
         let evicted = state.trim_details();
         drop(state);
-        drop(evicted);
-        Ok(review)
+        drop((previous, evicted));
+        value
     }
 }

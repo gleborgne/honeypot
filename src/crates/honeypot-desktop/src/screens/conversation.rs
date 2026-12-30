@@ -101,7 +101,7 @@ impl WriteTo {
     }
 
     fn send(&self, shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-        if self.is_held(shell) {
+        if self.is_held(shell) || self.composer(shell).is_none_or(|c| c.is_sending()) {
             return;
         }
         if let Some(input) = self.composer(shell).map(|c| c.input.clone()) {
@@ -131,8 +131,8 @@ pub struct Composer {
     /// The commands of the harness, while the human writes a `/`.
     pub commands: slash_menu::SlashMenu,
     fold: fold::Fold,
-    /// What left the field and is not with the service yet.
-    leaving: Option<sending::Leaving>,
+    /// What the service does not have yet.
+    sending: Option<sending::Sending>,
 }
 
 impl Composer {
@@ -169,7 +169,7 @@ impl Composer {
             pasted: 0,
             commands: Default::default(),
             fold: fold::Fold::new(cx),
-            leaving: None,
+            sending: None,
         }
     }
 
@@ -181,14 +181,6 @@ impl Composer {
             images: self.images.clone(),
             hold: false,
         })
-    }
-
-    fn clear(&mut self, window: &mut Window, cx: &mut Context<Shell>) {
-        self.images.clear();
-        self.previews.clear();
-        self.commands.close();
-        self.input
-            .update(cx, |input, cx| input.set_value("", window, cx));
     }
 }
 
@@ -303,7 +295,19 @@ pub fn render(
     hint: Option<&'static str>,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let (attach, send) = (to.clone(), to.clone());
+    let send = to.clone();
+    let send_id = SharedString::from(format!("{id}-send"));
+    let send_button = if composer.is_sending() {
+        sending::turning(square_ground(send_id), id)
+    } else {
+        button_with_icon(
+            send_id,
+            AppIcon::Send,
+            tr("ui.chats.send"),
+            BtnKind::Primary,
+        )
+        .on_click(cx.listener(move |shell, _, window, cx| send.send(shell, window, cx)))
+    };
     let mut column = div()
         .flex()
         .flex_none()
@@ -330,37 +334,25 @@ pub fn render(
             .flex()
             .items_center()
             .gap_2()
-            .child(
+            .child(composer.while_free(
                 icon_button(
                     SharedString::from(format!("{id}-attach")),
                     AppIcon::Attach,
                     tr("ui.icons.attach_image"),
                     IconBtnKind::Ghost,
-                )
-                .on_click(
-                    cx.listener(move |_, _, window, cx| pick_files(attach.clone(), window, cx)),
                 ),
-            )
-            .child(dictation::button(
-                SharedString::from(format!("{id}-dictate")),
-                composer.input.clone(),
                 cx,
+                to,
+                |to, _, window, cx| pick_files(to.clone(), window, cx),
             ))
+            .child(composer.microphone(id, None, cx))
             .child(div().flex_1().min_w_0().child(slash_menu::around(
                 text_input(composer, to, cx),
                 composer,
                 to,
                 cx,
             )))
-            .child(
-                button_with_icon(
-                    SharedString::from(format!("{id}-send")),
-                    AppIcon::Send,
-                    tr("ui.chats.send"),
-                    BtnKind::Primary,
-                )
-                .on_click(cx.listener(move |shell, _, window, cx| send.send(shell, window, cx))),
-            ),
+            .child(send_button),
     )
 }
 
@@ -377,7 +369,6 @@ fn image_chips(
     let mut chips = div().flex().flex_wrap().gap_2();
     {
         for (n, image) in composer.images.iter().enumerate() {
-            let to = to.clone();
             chips = chips.child(
                 div()
                     .flex()
@@ -401,14 +392,16 @@ fn image_chips(
                         image.name,
                         image.bytes.len().div_ceil(1024)
                     ))
-                    .child(
+                    .child(composer.while_free(
                         icon_button(
                             SharedString::from(format!("{id}-remove-{n}")),
                             AppIcon::Close,
                             tr("ui.icons.remove_image"),
                             IconBtnKind::Danger,
-                        )
-                        .on_click(cx.listener(move |shell, _, _, cx| {
+                        ),
+                        cx,
+                        to,
+                        move |to, shell, _, cx| {
                             if let Some(composer) = to.composer(shell)
                                 && n < composer.images.len()
                             {
@@ -416,8 +409,8 @@ fn image_chips(
                                 composer.previews.remove(n);
                             }
                             cx.notify();
-                        })),
-                    ),
+                        },
+                    )),
             );
         }
     }
@@ -428,17 +421,19 @@ fn image_chips(
 fn text_input(composer: &Composer, to: &WriteTo, cx: &mut Context<Shell>) -> Textarea {
     let weak = cx.weak_entity();
     let to = to.clone();
-    Textarea::new(&composer.input).on_paste(move |item, _, app| {
-        let images = clipboard_images(item);
-        if images.is_empty() {
-            return false;
-        }
-        let _ = weak.update(app, |shell, cx| {
-            add_images(shell, &to, images);
-            cx.notify();
-        });
-        true
-    })
+    Textarea::new(&composer.input)
+        .disabled(composer.is_sending())
+        .on_paste(move |item, _, app| {
+            let images = clipboard_images(item);
+            if images.is_empty() {
+                return false;
+            }
+            let _ = weak.update(app, |shell, cx| {
+                add_images(shell, &to, images);
+                cx.notify();
+            });
+            true
+        })
 }
 
 /// The icon of a tool chip: what the agent did.

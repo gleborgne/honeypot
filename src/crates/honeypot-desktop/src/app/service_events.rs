@@ -22,7 +22,15 @@ use honeypot_client::*;
 pub(super) struct LiveRefresh {
     typed: Option<Instant>,
     pending: Option<Instant>,
+    /// A message was just sent: what becomes of it shows sooner, until then.
+    close: Option<Instant>,
 }
+
+/// Between two looks at the events of the service.
+const BEAT: Duration = Duration::from_millis(250);
+/// The same just after a message was sent, and for how long.
+const CLOSE_BEAT: Duration = Duration::from_millis(50);
+const CLOSE_FOR: Duration = Duration::from_secs(10);
 
 impl LiveRefresh {
     fn due(&mut self, now: Instant, requested: bool, editing: bool) -> bool {
@@ -37,14 +45,68 @@ impl LiveRefresh {
             .is_some_and(|last| now.duration_since(last) < Duration::from_millis(400));
         !editing || !typing || now.duration_since(since) >= Duration::from_secs(2)
     }
+
+    fn beat(&mut self, now: Instant) -> Duration {
+        self.close.take_if(|until| *until <= now);
+        if self.close.is_some() {
+            CLOSE_BEAT
+        } else {
+            BEAT
+        }
+    }
 }
 
 impl Shell {
+    /// Follows what the service says more closely for a moment.
+    pub(crate) fn watch_closely(&mut self) {
+        self.live.close = Some(Instant::now() + CLOSE_FOR);
+    }
+
+    /// Looks at the events of the service as long as the window is open.
+    pub(super) fn follow_service(&self, window: &Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut waited = Duration::ZERO;
+            let mut beat = BEAT;
+            loop {
+                cx.background_executor().timer(beat).await;
+                waited += beat;
+                let whole = waited >= BEAT;
+                if whole {
+                    waited = Duration::ZERO;
+                }
+                let next = this.update_in(cx, |shell, window, cx| {
+                    if whole {
+                        shell.pump(window, cx);
+                    } else {
+                        shell.catch_up(window, cx);
+                    }
+                    shell.live.beat(Instant::now())
+                });
+                match next {
+                    Ok(next) => beat = next,
+                    Err(_) => break,
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Between two [`Self::pump`]: only what the service just said.
+    fn catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (dirty, changed) = self.hear();
+        if changed && (self.live).due(Instant::now(), true, self.covered_page.is_some()) {
+            self.reload_live(window, cx);
+        } else if dirty {
+            cx.notify();
+        }
+    }
+
     pub(crate) fn typed_in_editor(&mut self) {
         self.live.typed = Some(Instant::now());
     }
 
-    pub(super) fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The events that arrived: whether to draw again, and whether to read again.
+    fn hear(&mut self) -> (bool, bool) {
         let mut dirty = false;
         let mut changed = false;
         while let Ok(event) = self.events.try_recv() {
@@ -63,6 +125,16 @@ impl Shell {
                 }
             }
         }
+        // The other machines, and the images that arrived.
+        let news = self.store.hear();
+        for (execution, entry) in news.logs {
+            dirty |= self.cockpit.push_log(&execution, entry);
+        }
+        (dirty | news.dirty, changed | news.changed)
+    }
+
+    pub(super) fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (mut dirty, mut changed) = self.hear();
         // The service came up, went down or changed root folder.
         let service = self.service.state();
         let service_changed = service != self.service_seen;
@@ -82,13 +154,6 @@ impl Shell {
         self.follow_visit(window, cx);
         board::follow(self, window, cx);
         points::follow(self, window, cx);
-        // The other machines, and the images that arrived.
-        let news = self.store.hear();
-        for (execution, entry) in news.logs {
-            dirty |= self.cockpit.push_log(&execution, entry);
-        }
-        changed |= news.changed;
-        dirty |= news.dirty;
         // The time before a silent machine is looked at again.
         let silent = self.store.away.iter().any(|away| !away.is_ready());
         dirty |= silent && self.tick.is_multiple_of(4);
@@ -240,19 +305,29 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, Instant, LiveRefresh};
+    use super::{BEAT, CLOSE_BEAT, CLOSE_FOR, Duration, Instant, LiveRefresh};
 
     #[test]
     fn pending_background_work_runs_after_a_pause_or_on_close() {
         let now = Instant::now();
         let mut live = LiveRefresh {
             typed: Some(now),
-            pending: None,
+            ..LiveRefresh::default()
         };
         assert!(!live.due(now, true, true));
         assert!(!live.due(now + Duration::from_millis(250), false, true));
         assert!(live.due(now + Duration::from_millis(400), false, true));
         assert!(live.due(now, false, false));
+    }
+
+    #[test]
+    fn a_sent_message_is_followed_closely_for_a_moment() {
+        let now = Instant::now();
+        let mut live = LiveRefresh::default();
+        assert_eq!(live.beat(now), BEAT);
+        live.close = Some(now + CLOSE_FOR);
+        assert_eq!(live.beat(now), CLOSE_BEAT);
+        assert_eq!(live.beat(now + CLOSE_FOR), BEAT);
     }
 
     #[test]

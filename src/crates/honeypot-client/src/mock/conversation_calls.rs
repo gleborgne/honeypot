@@ -129,6 +129,19 @@ impl State {
         }
     }
 
+    /// An agent at work has the message in its running turn.
+    pub(super) fn reads_at_once(
+        &mut self,
+        conversation: &ConversationRef,
+        message: &OutgoingMessage,
+    ) {
+        if let Ok(entries) = self.talk(conversation) {
+            let start = entries.len();
+            converse(entries, message, "");
+            entries.truncate(start + 1);
+        }
+    }
+
     fn chat_mut(&mut self, conversation: &ConversationRef) -> ClientResult<&mut ChatDetail> {
         let ConversationRef::Chat(chat) = conversation else {
             return Err(ClientError::NotFound("chat".into()));

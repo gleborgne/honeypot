@@ -23,7 +23,9 @@ use honeypot_view::task_mark::{CardMark, card_mark, mark, waiting_hint};
 use honeypot_view::viewmodel::Choice;
 
 /// Height of a task shown on one line.
-const LINE: f32 = 32.;
+const LINE: f32 = 28.;
+/// Takes back the space the list leaves between two cards: lines follow each other closely.
+const LINE_MARGIN: f32 = -4.;
 /// The dot of a card.
 const DOT: f32 = 8.;
 /// Between the border and the text.
@@ -370,8 +372,7 @@ fn line(shell: &Shell, row: &Row, selected: bool, cx: &mut Context<Shell>) -> St
         .items_center()
         .gap_2()
         .h(px(LINE))
-        // Closer to each other than the cards.
-        .my(px(-2.))
+        .my(px(LINE_MARGIN))
         .border_color(gpui_kit::transparent_black())
         .text_size(theme::text_secondary())
         .text_color(c(if waiting || selected {

@@ -586,7 +586,10 @@ impl ServiceClient for CachedClient {
         agent: &str,
         message: OutgoingMessage,
     ) -> ClientResult<MessageDelivery> {
-        self.wrote(self.inner.send_message(execution, agent, message))
+        self.wrote_message(self.inner.send_message(execution, agent, message), |_| {
+            let transcript = Key::Transcript(execution.clone(), agent.to_owned());
+            vec![transcript, Key::Sessions(execution.clone())]
+        })
     }
 
     fn sessions(&self, execution: &ExecutionId) -> ClientResult<Vec<AgentSession>> {
@@ -774,7 +777,8 @@ impl ServiceClient for CachedClient {
     }
 
     fn send_chat(&self, chat: &ChatId, message: OutgoingMessage) -> ClientResult<MessageDelivery> {
-        self.wrote(self.inner.send_chat(chat, message))
+        let sent = self.inner.send_chat(chat, message);
+        self.wrote_message(sent, |_| vec![Key::Chat(chat.clone())])
     }
 
     fn answer_chat(&self, chat: &ChatId, request: &RequestId, allow: bool) -> ClientResult<()> {
