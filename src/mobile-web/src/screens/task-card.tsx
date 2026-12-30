@@ -1,6 +1,8 @@
 // The card of a task that goes on without the human, or that is over. A tap on its words opens it.
 
 import type { GroupKind } from '../api/types/GroupKind';
+import { PreviewButton } from './preview';
+import { Signals } from './signals';
 import type { TaskRow } from '../api/types/TaskRow';
 import { useWords } from '../i18n/strings';
 import { openCards, toggleCard } from '../state/open-cards';
@@ -33,14 +35,16 @@ export function TaskCard({ row, group, onActions }: { row: TaskRow; group: Group
           {measure?.count && !small ? <span className={`row-count row-count-${measure.mood}`} aria-hidden="true">{measure.count}</span> : null}
         </span>
         {/* An alert is never folded away. */}
-        {small && row.mood !== 'alert' ? null : <Sentence text={row.sentence} mood={row.mood} />}
+        <Signals row={row} />
+        {small && !row.sources?.length && row.mood !== 'alert' ? null : <Sentence text={row.sentence} mood={row.mood} />}
         {measure && !small ? measure.count ? <><span className="sr-only">{measure.words}</span><Bar measure={measure} /></> : <span className="gl-small">{measure.words}</span> : null}
         <span className="row-foot">
           <span className="gl-small">{[row.project, row.when].filter(Boolean).join(' · ')}</span>
-          {small ? null : <Chips chips={row.chips} />}
+          {small ? null : <Chips chips={row.chips.filter((chip) => chip.text !== row.warning)} />}
         </span>
       </a>
       <span className="row-tools">
+        <PreviewButton row={row} compact />
         {folds ? (
           <IconButton
             icon={opened ? 'chevron-down' : 'chevron-right'}

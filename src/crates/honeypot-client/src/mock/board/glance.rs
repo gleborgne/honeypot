@@ -271,7 +271,7 @@ fn facts_of(state: &State, card: &TaskCard) -> Facts {
                 "Les 14 écrans suivent le thème. Les graphiques gardent un fond blanc.",
                 26,
             )),
-            tests: passed(148, 27, 0),
+            tests: passed(148, 27, 2),
             plans: vec![plan(6, 6, "")],
             files: Some(14),
             facts: vec![

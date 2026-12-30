@@ -182,6 +182,7 @@ struct Wake {
     labels: BTreeMap<String, RequestId>,
     messages: Messages,
     actions: u32,
+    edits: u8,
 }
 
 impl Desks {

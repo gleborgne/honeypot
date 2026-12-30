@@ -2,6 +2,7 @@
 import type { ChipView } from "./ChipView";
 import type { MeasureView } from "./MeasureView";
 import type { MoodView } from "./MoodView";
+import type { SourceView } from "./SourceView";
 
 export type TaskRow = { id: string, title: string, project: string | null, 
 /**
@@ -19,4 +20,4 @@ request: string | null,
 /**
  * "and 1 other request", in `your_turn`.
  */
-more: string | null, };
+more: string | null, sources: Array<SourceView>, warning: string | null, parallel: string | null, location: string | null, };

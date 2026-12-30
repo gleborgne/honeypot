@@ -119,6 +119,7 @@ pub enum UpgradeError {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TaskEvent {
+    SummaryEdited(crate::edition::Edition),
     TaskCreated {
         task: TaskId,
         title: String,
@@ -380,8 +381,8 @@ pub struct RunOrigin {
 
 impl EventPayload for TaskEvent {
     /// Version 2: the logbook ([`BatchClosed`], [`BatchNoted`]). Version 3: the review by an
-    /// agent ([`AgentReviewEvent`]). Older lines did not change.
-    const SCHEMA_VERSION: u32 = 3;
+    /// agent ([`AgentReviewEvent`]). Version 4 adds SummaryEdited. Earlier lines are unchanged.
+    const SCHEMA_VERSION: u32 = 4;
 
     fn upgrade(from: u32, raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
         match from {

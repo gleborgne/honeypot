@@ -76,8 +76,14 @@ pub fn standing(row: &Row, scene: &Scene<'_>) -> Option<String> {
         let when = at_words(over_at(task), scene.now);
         return Some(trf(key, &[("when", when)]));
     }
-    let mut plans = task.glance.plans.iter();
-    let current = plans.find_map(|plan| plan.current.clone());
+    // The label belongs to the same plan as the bar, even when several are active.
+    let current = task
+        .glance
+        .plans
+        .iter()
+        .find(|p| p.total > 0)?
+        .current
+        .as_ref();
     let current = current.filter(|c| !c.trim().is_empty())?;
     Some(trf(
         "ui.glance.head.current",

@@ -118,7 +118,11 @@ pub fn task_preview(row: &Row, project_name: impl Fn(&ProjectId) -> String) -> T
         when: row.when.clone(),
         links: links(&row.task, project_name),
         title: row.task.title.clone(),
-        description: description(row),
+        description: if row.decision.is_some() || !row.task.document_names.is_empty() {
+            None
+        } else {
+            description(row)
+        },
         parts,
         ending,
     }
@@ -255,7 +259,7 @@ fn body_parts(task: &BoardTask, decision: &Decision) -> Vec<Part> {
                 });
             }
             if viewmodel::quick_review_of(body) == Some(viewmodel::QuickReview::Unchanged) {
-                parts.push(Part::Text(tr("ui.board.say.result")));
+                parts.push(Part::Text(crate::board::synthesis::review(task, decision)));
             } else {
                 push_text(&mut parts, summary);
             }
@@ -415,10 +419,11 @@ mod tests {
     }
 
     #[test]
-    fn a_description_leaves_room_for_the_request() {
+    fn a_request_replaces_the_brief() {
         let mut row = row("t-csv");
         row.task.description = "a\nb\nc\nd".into();
-        assert_eq!(preview(&row).description.unwrap(), "a\nb\nc…");
+        assert_eq!(preview(&row).description, None);
+        row.decision = None;
         row.group = Group::Moving;
         assert_eq!(preview(&row).description.unwrap(), "a\nb\nc\nd");
     }
@@ -445,6 +450,9 @@ mod tests {
         row.group = Group::Finished;
         row.task.column = KanbanColumn::Done;
         let document = |name: &str| DocumentName {
+            version: 1,
+            execution: None,
+            conclusion: String::new(),
             name: name.into(),
             title: name.into(),
             published_at: None,

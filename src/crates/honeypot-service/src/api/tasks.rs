@@ -116,6 +116,7 @@ pub struct TaskView {
     /// When the human pinned it.
     pinned_at: Option<Timestamp>,
     documents: DocumentsBrief,
+    edition: honeypot_core::edition::Edition,
     document_names: Vec<DocumentName>,
     /// Every branch its runs worked on.
     branches: Vec<String>,
@@ -249,6 +250,10 @@ fn task_view_in(
         snoozed_until: record.snoozed_until,
         pinned_at: record.pinned_at,
         documents: DocumentsBrief { count, items },
+        edition: core
+            .task(id)
+            .map(|t| t.read(|s| s.edition.clone()))
+            .unwrap_or_default(),
         document_names: core
             .task(id)
             .map(|t| document_names(core, id, &t))

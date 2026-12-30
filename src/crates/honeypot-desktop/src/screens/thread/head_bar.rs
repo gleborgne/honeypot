@@ -258,6 +258,32 @@ fn actions(
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
     let mut bar = div().flex().flex_none().items_center().gap_2();
+    if row.task.latest_execution.is_some() {
+        let shown = shell.thread.summary_docked
+            || (shell.thread.summary_compact
+                && shell.thread.tabs().visible().any(|tab| *tab == Tab::Home));
+        let label = if shown {
+            "ui.thread.hide_summary"
+        } else {
+            "ui.thread.show_summary"
+        };
+        bar = bar.child(
+            lifecycle::square("toggle-summary", AppIcon::FileRead, tr(label))
+                .aria_expanded(shown)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.thread.prefer_talk = shown;
+                    this.thread.summary_choice = if this.thread.can_dock {
+                        Some(!shown)
+                    } else {
+                        None
+                    };
+                    if !shown && !this.thread.can_dock {
+                        super::open_tab(this, Tab::Home, cx);
+                    }
+                    cx.notify();
+                })),
+        );
+    }
     if row.task.closed_at.is_some() {
         bar = bar.children(agent_review::head_buttons(
             shell,

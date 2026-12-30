@@ -63,7 +63,13 @@ pub(super) fn row(
             _ => Tone::Plain,
         };
         let said = team_sentence(task, first).or(reviewed.map(|(_, phrase)| phrase));
-        let said = said.unwrap_or_else(|| decision_text(first));
+        let said = said.unwrap_or_else(|| {
+            if viewmodel::quick_review_of(&first.body) == Some(viewmodel::QuickReview::Unchanged) {
+                super::synthesis::review(task, first)
+            } else {
+                decision_text(first)
+            }
+        });
         (Group::YourTurn, said, tone)
     } else if let Some((standing, phrase)) = reviewed.filter(|_| !finished) {
         let group = match standing {

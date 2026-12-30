@@ -80,6 +80,7 @@ struct Prefs {
     /// How wide the list of the tasks and that column are; `None`: the usual width.
     tasks_width: Option<f32>,
     column_width: Option<f32>,
+    summary_width: Option<f32>,
     /// The same for the list of the files of a review.
     review_files_width: Option<f32>,
     /// That list is folded; `None`: by the room there is.
@@ -133,6 +134,7 @@ impl Default for Prefs {
             drawer: Some(0),
             tasks_width: None,
             column_width: None,
+            summary_width: None,
             review_files_width: None,
             review_files_folded: None,
             reading_width: ReadingWidth::default(),
@@ -480,6 +482,7 @@ pub fn side_width(side: Side) -> f32 {
     let width = match side {
         Side::Tasks => st.prefs.tasks_width,
         Side::Task => st.prefs.column_width,
+        Side::Summary => st.prefs.summary_width,
         Side::ReviewFiles => st.prefs.review_files_width,
     };
     Side::allowed(width.unwrap_or(side.usual()))
@@ -493,6 +496,7 @@ pub fn set_side_width(side: Side, width: f32) {
     match side {
         Side::Tasks => st.prefs.tasks_width = width,
         Side::Task => st.prefs.column_width = width,
+        Side::Summary => st.prefs.summary_width = width,
         Side::ReviewFiles => st.prefs.review_files_width = width,
     }
 }

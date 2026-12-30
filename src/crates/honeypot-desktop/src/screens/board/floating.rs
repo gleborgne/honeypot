@@ -1,4 +1,4 @@
-//! The preview that floats next to its card. It does not say again what the card says.
+//! The preview beside a card includes the whole decision, even over a truncated line.
 
 use gpui_kit::*;
 use honeypot_core::TaskId;
@@ -35,6 +35,8 @@ pub(super) fn preview(
     let panel = panel(drawn, id, &preview, width, height, cx);
     let spots = state.spots.clone();
     let page = drawn.page;
+    let list = drawn.shell.board.list;
+    let x = state.anchor_x;
     let shell = cx.weak_entity();
     let row = board.find(id)?;
     let (yours, by_key) = (row.group == Group::YourTurn, state.is_by_key());
@@ -50,11 +52,27 @@ pub(super) fn preview(
                 ..rect_of(bounds)
             };
             let size = (size.width.into(), size.height.into());
-            let Some(place) = place(card, size, view, &spots.avoid) else {
+            // In a dense list every neighbouring line can have actions. Keep the
+            // pointer clear and let the panel occlude the lines underneath.
+            let (card, avoid) = if list {
+                let anchor = if by_key {
+                    card
+                } else {
+                    Rect {
+                        x: x.clamp(card.x, card.x + card.w),
+                        w: 1.,
+                        ..card
+                    }
+                };
+                (anchor, &[][..])
+            } else {
+                (card, spots.avoid.as_slice())
+            };
+            let Some(place) = place(card, size, view, avoid) else {
                 return;
             };
             // It would cover the buttons the pointer goes to. Space still shows it.
-            if yours && !by_key && !place.free {
+            if yours && !by_key && !place.free && !list {
                 cx.defer(move |cx| {
                     let _ = shell.update(cx, |shell, cx| {
                         if shell.board.preview.hide_from_pointer() {
@@ -136,9 +154,26 @@ fn panel(
                 .flex_none()
                 .items_center()
                 .gap_1()
-                .child(div().flex_1().min_w_0().child(first))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(preview.title.clone()),
+                        )
+                        .child(first),
+                )
                 .child(open)
                 .children(keep),
         )
-        .children(preview_body::parts(preview, drawn.cut_for(id).is_some()))
+        .children((!state.reading.active(id)).then(|| div().flex_none().child(preview.say.whole())))
+        .child(preview_body::attention(
+            id,
+            preview,
+            state.reading.active(id),
+            cx,
+        ))
+        .children(super::reading::contents(drawn, id, preview, cx))
 }

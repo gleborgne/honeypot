@@ -8,6 +8,7 @@ use honeypot_core::{TaskId, Visit};
 use honeypot_i18n::{tr, trf, trn};
 use honeypot_view::board::list::Part;
 use honeypot_view::board::phone::{circles_alert, title};
+use honeypot_view::board::synthesis;
 use honeypot_view::board::{Group, Row, Say, Scene, decision_text, is_new, linked_text, sentence};
 use honeypot_view::concierge::{panel, parse_task_link, published_text};
 use honeypot_view::team::team_sentence;
@@ -121,6 +122,29 @@ fn task_row(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) ->
     let mine = row.group == Group::YourTurn && row.decision.is_some();
     let others = row.others_to_decide();
     TaskRow {
+        sources: synthesis::sources(&row.task, row.decision.as_ref())
+            .into_iter()
+            .map(|s| crate::dto::SourceView {
+                id: s.id,
+                name: s.document,
+                item: s.item,
+                version: s.version,
+                title: without_folders(&if s.previous {
+                    format!("{} · {}", tr("ui.board.variant"), s.title)
+                } else {
+                    s.title
+                }),
+                markdown: without_folders(&s.markdown),
+            })
+            .collect(),
+        warning: synthesis::warning(row).map(|s| without_folders(&s)),
+        parallel: synthesis::parallel(row).map(|s| without_folders(&s)),
+        location: row
+            .task
+            .branches
+            .first()
+            .filter(|_| row.task.branches.len() == 1)
+            .map(|s| without_folders(s)),
         id: row.task.id.to_string(),
         title: row.task.title.clone(),
         project: project_of(&row.task),

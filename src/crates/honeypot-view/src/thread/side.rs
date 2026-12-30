@@ -10,6 +10,7 @@ pub enum Side {
     Task,
     /// The changed files of a review.
     ReviewFiles,
+    Summary,
 }
 
 /// Narrower, the titles say nothing: folding the column is better.
@@ -26,6 +27,7 @@ impl Side {
         match self {
             Self::Tasks => 272.,
             Self::Task => 264.,
+            Self::Summary => 520.,
             Self::ReviewFiles => 240.,
         }
     }
@@ -60,9 +62,32 @@ pub fn fit_files(room: f32, files: f32) -> f32 {
     files.min((room - CHANGES).max(NARROWEST))
 }
 
+/// Keep room for each split pane. Below the minimum the summary lives in Home.
+pub fn summary_width(
+    room: f32,
+    columns: usize,
+    preferred: f32,
+    visible: Option<bool>,
+) -> Option<f32> {
+    let spare = room - PAGE * columns.max(1) as f32;
+    (spare >= 400. && visible.unwrap_or(spare >= 640.))
+        .then(|| preferred.clamp(400., WIDEST).min(spare))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summary_respects_available_space_and_split_panes() {
+        assert_eq!(summary_width(850., 1, 520., Some(true)), None);
+        assert_eq!(summary_width(1100., 1, 520., None), None);
+        assert_eq!(summary_width(1100., 1, 520., Some(true)), Some(480.));
+        assert_eq!(summary_width(1400., 1, 520., None), Some(520.));
+        assert_eq!(summary_width(1400., 2, 520., None), None);
+        assert_eq!(summary_width(2400., 2, 600., None), Some(600.));
+        assert_eq!(summary_width(2400., 1, 520., Some(false)), None);
+    }
 
     #[test]
     fn a_column_stays_readable() {

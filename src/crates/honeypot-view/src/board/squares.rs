@@ -64,6 +64,61 @@ pub struct StepDetail {
     pub result: Option<String>,
 }
 
+/// An agent's own steps can differ from the plan shown in the task heading.
+pub fn agent_squares(
+    progress: &honeypot_core::Progress,
+    agent: Option<crate::thread::AgentState>,
+) -> Vec<StepSquare> {
+    use crate::thread::{AgentState, Segment, step_segments};
+    let segments = step_segments(progress, agent);
+    let total = segments.len();
+    segments
+        .into_iter()
+        .enumerate()
+        .map(|(ix, segment)| {
+            let current = ix + 1 == progress.current as usize;
+            let state = match segment {
+                Segment::Done | Segment::Verified => StepState::Done,
+                Segment::Asking => StepState::Asks,
+                Segment::Doing => StepState::Doing,
+                _ if current && agent == Some(AgentState::Failed) => StepState::Failed,
+                _ => StepState::Todo,
+            };
+            let step = progress.steps.get(ix);
+            let title = step.and_then(|s| told(&s.title));
+            let now = progress
+                .step
+                .as_deref()
+                .filter(|_| current && state != StepState::Done)
+                .and_then(told)
+                .filter(|text| Some(text) != title.as_ref());
+            let head = trf(
+                "ui.glance.square.step",
+                &[
+                    ("n", (ix + 1).to_string()),
+                    ("total", total.to_string()),
+                    (
+                        "state",
+                        state_word(state, agent != Some(AgentState::Working)),
+                    ),
+                ],
+            );
+            StepSquare {
+                state,
+                tip: std::iter::once(head)
+                    .chain(title)
+                    .chain(now.clone())
+                    .collect(),
+                detail: StepDetail {
+                    asked: None,
+                    now: now.filter(|_| step.is_some_and(|s| !s.title.trim().is_empty())),
+                    result: step.and_then(|s| s.result.as_deref()).and_then(told),
+                },
+            }
+        })
+        .collect()
+}
+
 /// One for each step of `measure`, in order. The titles are known only when the task lists the
 /// very steps that are counted.
 pub fn squares(row: &Row, measure: &Measure) -> Vec<StepSquare> {

@@ -108,7 +108,15 @@ fn second_line(drawn: &Drawn, row: &Row) -> Option<Div> {
     let say = sentence(row, &drawn.scene);
     let given_up = row.task.column == KanbanColumn::Cancelled;
     // A forgotten point is said even in a finished task.
-    let text = if row.group == Group::Waiting || given_up || say.kind == SayKind::Wait {
+    let text = if let Some(warning) = honeypot_view::board::synthesis::warning(row) {
+        StyledText::new(format!("{warning} · {}", say.short))
+    } else if matches!(
+        say.kind,
+        SayKind::Said | SayKind::Result | SayKind::Decision
+    ) || row.group == Group::Waiting
+        || given_up
+        || say.kind == SayKind::Wait
+    {
         told(&say, theme::TEXT)
     } else {
         let chips = chips(row, &drawn.scene, say.kind);

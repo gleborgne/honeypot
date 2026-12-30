@@ -41,6 +41,17 @@ pub fn chips(row: &Row, scene: &Scene<'_>, said: SayKind) -> Vec<Chip> {
     let task = &row.task;
     let glance = &task.glance;
     let mut chips = Vec::new();
+    if let Some(text) = super::synthesis::warning(row) {
+        chips.push(Chip {
+            kind: ChipKind::Tests,
+            mood: Mood::Alert,
+            text,
+        });
+    }
+    let files = glance
+        .files
+        .as_ref()
+        .filter(|f| f.count > 0 || super::synthesis::result(task, row.decision.as_ref()).is_none());
     let mut add = |kind, text: Option<String>| {
         chips.extend(text.map(|text| Chip {
             kind,
@@ -65,7 +76,7 @@ pub fn chips(row: &Row, scene: &Scene<'_>, said: SayKind) -> Vec<Chip> {
         add(ChipKind::PointsToCheck, check);
     }
     if finished {
-        add(ChipKind::Files, files_text(glance.files.as_ref()));
+        add(ChipKind::Files, files_text(files));
         let tests = glance.tests.as_ref().filter(|t| t.changes_since == 0);
         add(ChipKind::Tests, tests.map(tests_text));
         add(ChipKind::Document, document(task));
@@ -86,7 +97,7 @@ pub fn chips(row: &Row, scene: &Scene<'_>, said: SayKind) -> Vec<Chip> {
     if measure.is_none() && told && glance.files.as_ref().is_none_or(|files| files.count == 0) {
         add(ChipKind::NoPlan, Some(tr("ui.glance.no_plan")));
     }
-    add(ChipKind::Files, files_text(glance.files.as_ref()));
+    add(ChipKind::Files, files_text(files));
     let several = (working >= 2).then(|| match maybe_more_at_work(task) {
         true => trn("ui.glance.at_work_least", working),
         false => trn("ui.glance.at_work", working),

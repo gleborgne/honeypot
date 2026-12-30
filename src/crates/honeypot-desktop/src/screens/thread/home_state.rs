@@ -215,17 +215,27 @@ pub(super) fn with_page<T>(shell: &Shell, row: &Row, f: impl FnOnce(&model::Page
     })
 }
 
+fn conversation(shell: &Shell, row: &Row, page: &model::Page<'_>) -> (model::HomeTalk, Waits) {
+    let blocks = if shell.thread.ready {
+        model::blocks(page.thread, page.runs, page.scene.now)
+    } else {
+        Vec::new()
+    };
+    let talk = model::home_talk(blocks, &shell.store.inbox, &row.task.id);
+    let waits = crate::prefs::visible_requests(model::waits(page, &talk));
+    (talk, waits)
+}
+
+/// Other tabs need the actionable cards without building the Home timeline and logbook.
+pub(super) fn summary_waits(shell: &Shell, row: &Row) -> Waits {
+    with_page(shell, row, |page| conversation(shell, row, page).1)
+}
+
 /// Before the conversation arrived, only what waits is told: half of the rest would be wrong.
 pub(super) fn told(shell: &Shell, row: &Row) -> Told {
     let ready = shell.thread.ready;
     with_page(shell, row, |page| {
-        let blocks = if ready {
-            model::blocks(page.thread, page.runs, page.scene.now)
-        } else {
-            Vec::new()
-        };
-        let mut talk = model::home_talk(blocks, &shell.store.inbox, &row.task.id);
-        let waits = crate::prefs::visible_requests(model::waits(page, &talk));
+        let (mut talk, waits) = conversation(shell, row, page);
         if !ready {
             return Told {
                 logbook: LogbookView::default(),

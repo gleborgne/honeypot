@@ -169,6 +169,10 @@ pub struct TaskRow {
     pub request: Option<String>,
     /// "and 1 other request", in `your_turn`.
     pub more: Option<String>,
+    pub sources: Vec<SourceView>,
+    pub warning: Option<String>,
+    pub parallel: Option<String>,
+    pub location: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

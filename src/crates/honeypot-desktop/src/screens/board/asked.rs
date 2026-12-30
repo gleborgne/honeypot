@@ -129,6 +129,8 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         .gap(px(8.))
         .child(asked_title(drawn, row))
         .child(words)
+        .children(board::synthesis::warning(row).map(|s| meta(s).text_color(c(theme::DANGER))))
+        .children(board::synthesis::parallel(row).map(meta))
         .child(buttons)
         .children(held::line(shell, &task.id, false, cx));
     frame(drawn, row)

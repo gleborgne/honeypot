@@ -86,6 +86,7 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         })
         .child(title_row(drawn, row, &say))
         .child(words)
+        .children(board::synthesis::parallel(row).map(super::meta))
         .children(silent.and_then(machine_notice::last_news))
         .children(bar)
         .children(chips::line(drawn, row, &say, facts))

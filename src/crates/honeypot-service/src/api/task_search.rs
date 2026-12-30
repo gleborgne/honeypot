@@ -13,6 +13,9 @@ use crate::core::{Core, TaskRuntime, lock};
 
 #[derive(Debug, Serialize)]
 pub struct DocumentName {
+    pub version: u32,
+    pub execution: Option<honeypot_core::ExecutionId>,
+    pub conclusion: String,
     /// What `/tasks/{task}/documents/{name}` takes.
     pub name: String,
     pub title: String,
@@ -55,6 +58,17 @@ pub fn document_names(core: &Core, id: &TaskId, task: &TaskRuntime) -> Vec<Docum
     task.read(|state| {
         let report = report_of(core, state);
         let one = |(name, document): (&String, &DocumentRecord)| DocumentName {
+            version: document.version,
+            execution: document.updated_by.agent().map(|a| a.execution.clone()),
+            conclusion: if matches!(
+                document.kind,
+                honeypot_core::DocumentKind::Audit | honeypot_core::DocumentKind::Report
+            ) && report != Some(name)
+            {
+                document.summary.chars().take(500).collect()
+            } else {
+                String::new()
+            },
             name: name.clone(),
             title: document.title.clone(),
             published_at: document.updated_at,

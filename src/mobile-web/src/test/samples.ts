@@ -59,6 +59,7 @@ export const questionCard: RequestCard = {
 };
 
 const row: TaskRow = {
+  sources: [], warning: null, parallel: null, location: null,
   id: 't0',
   title: '',
   project: 'docs',

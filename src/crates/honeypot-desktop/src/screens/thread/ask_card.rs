@@ -341,7 +341,12 @@ pub(super) fn decision_view(
         let title = if rule.as_ref().is_some_and(|rule| rule.is_blocked()) {
             tr("ui.review.override.title")
         } else if decisions::is_unchanged(decision) {
-            tr("ui.board.say.result")
+            shell
+                .store
+                .board_task(&decision.task)
+                .map(|task| honeypot_view::board::synthesis::review(task, decision))
+                .unwrap_or_else(|| honeypot_i18n::tr("ui.board.say.result"))
+                .into()
         } else {
             tr("ui.board.say.review")
         };

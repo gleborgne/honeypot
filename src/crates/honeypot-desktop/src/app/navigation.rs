@@ -140,6 +140,7 @@ impl Shell {
     }
 
     pub fn open_task(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        self.board.selected_request = None;
         // Each task keeps its tabs; opened again, it shows its first page.
         let again = self.cockpit.selected.as_ref() == Some(task);
         self.cockpit.select(task, &mut self.store, window, cx);

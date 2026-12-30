@@ -18,7 +18,7 @@ export function Lines({ children }: { children: ReactNode }) {
 }
 
 /** `say` in red with `alert`. */
-export function Line({ to, icon, tone, name, say, when, alert = false, hidden }: {
+export function Line({ to, icon, tone, name, say, when, alert = false, hidden, detail, action }: {
   to: string;
   icon: IconName;
   tone: TileTone;
@@ -28,19 +28,23 @@ export function Line({ to, icon, tone, name, say, when, alert = false, hidden }:
   alert?: boolean;
   /** For screen readers: what the colour of the tile says. */
   hidden?: string | null;
+  detail?: ReactNode;
+  action?: ReactNode;
 }) {
   return (
-    <li>
+    <li className={action ? "peek-row" : undefined}>
       <a className="line" href={to}>
         <Tile icon={icon} tone={tone} />
         <span className="line-words">
           <span className="line-name">{name}</span>
           {hidden ? <span className="sr-only">, {hidden}</span> : null}
           {say ? <span className={`line-say${alert ? ' gl-mood-alert' : ''}`}>{say}</span> : null}
+          {detail}
         </span>
         {when ? <span className="gl-when">{when}</span> : null}
         <Icon name="chevron-right" size={18} />
       </a>
+      {action}
     </li>
   );
 }

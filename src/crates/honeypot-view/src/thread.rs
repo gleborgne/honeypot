@@ -64,7 +64,7 @@ pub use report_card::{ReportCard, report_card, report_changed};
 pub use report_offer::{ReportOffer, report_offer};
 pub use result::{Depth, Failed, Report, report};
 pub use session::Note;
-pub use side::{Side, fit, fit_files};
+pub use side::{Side, fit, fit_files, summary_width};
 pub use side_lines::{DocumentLine, document_line, note_place, points_count, steps_count};
 pub use standing::{Standing, StandingText, standing};
 pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, neighbours, talk};

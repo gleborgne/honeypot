@@ -63,6 +63,7 @@ pub(super) fn start(core: &Arc<Core>, task: &TaskId) {
                 .collect(),
             news,
             actions: 0,
+            edits: 0,
         });
         desk.seen.replace(core.now())
     };

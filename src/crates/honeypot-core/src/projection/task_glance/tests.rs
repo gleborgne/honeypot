@@ -276,6 +276,43 @@ fn a_hidden_exit_status_leaves_the_last_known_result() {
 }
 
 #[test]
+fn delegated_progress_beats_idle_plans_and_waiting_parent() {
+    use PlanStatus::{Completed, InProgress, Pending};
+    let state = run(|j| {
+        j.agent("chief", None);
+        j.agent("dev", Some("chief"));
+        j.progress(
+            "chief",
+            steps(&[("read", Completed), ("launch", InProgress)]),
+        );
+        j.call(
+            "chief",
+            "c",
+            "mcp__honeypot__wait_agent",
+            json!({"agent":"dev"}),
+        );
+        j.progress(
+            "dev",
+            steps(&[
+                ("one", Completed),
+                ("two", Completed),
+                ("three", Completed),
+                ("edit", InProgress),
+                ("verify", Pending),
+            ]),
+        );
+    });
+    let task = vec![
+        published("old", DocumentKind::Plan, &["1", "2", "3", "4", "5", "6"]),
+        published("other", DocumentKind::Plan, &["1", "2", "3"]),
+    ];
+    let seen = glance(task, &[("e1", state)]);
+    let plan = &seen.plans[0];
+    assert_eq!((plan.done, plan.total), (3, 5), "{:?}", seen.plans);
+    assert_eq!(plan.current.as_deref(), Some("edit"));
+}
+
+#[test]
 fn each_plan_keeps_its_own_count() {
     use PlanStatus::{Completed, InProgress, Pending};
     let state = run(|j| {

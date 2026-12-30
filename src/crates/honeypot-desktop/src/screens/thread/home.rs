@@ -60,7 +60,36 @@ pub(super) fn render(
     if let Some(fills) = team_page::fills(shell, row) {
         return team_page::home(shell, row, fills, width, window, cx);
     }
+    if shell.thread.summary_compact && agent_review::pane(shell, &row.task).is_none() {
+        return page(shell, cx)
+            .child(summary(shell, row, width, window, cx))
+            .into_any_element();
+    }
     let mut told = home_state::told(shell, row);
+    if shell.thread.summary_docked {
+        if let Some(pane) = agent_review::pane(shell, &row.task)
+            .filter(|_| !agent_review::shows_talk(shell, &row.task.id))
+        {
+            return page(shell, cx)
+                .child(review_page::page(shell, &row.task, &told, &pane, width, cx))
+                .into_any_element();
+        }
+        let talk = talk_column(shell, row, &mut told, window, cx);
+        let mut body = div().flex().flex_1().min_h_0().child(talk);
+        if let HomeLayout::Four { details, .. } = request_layout(width, told.request.is_some())
+            && let Some(short) = cockpit::technical(shell, cx)
+        {
+            let scroll = &shell.thread.page(&Tab::Home).details_scroll;
+            let title = home_status::column_title(tr("ui.thread.details"));
+            body = body.child(
+                side_column(details).border_l_1().child(
+                    scrolled("home-details", scroll)
+                        .child(padded(div().child(title.pb_2()).child(short)).pt(px(20.))),
+                ),
+            );
+        }
+        return page(shell, cx).child(body).into_any_element();
+    }
     let layout = request_layout(width, told.request.is_some());
     let mut waits = std::mem::take(&mut told.waits);
     let pane = agent_review::pane(shell, &row.task)
@@ -187,6 +216,43 @@ pub(super) fn render(
         }
     }
     page(shell, cx).child(columns).into_any_element()
+}
+
+pub(super) fn summary(
+    shell: &mut Shell,
+    row: &Row,
+    width: f32,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let scroll = shell.thread.page_mut(&Tab::Home).summary_scroll.clone();
+    let waits = home_state::summary_waits(shell, row);
+    let waits = if agent_review::pane(shell, &row.task).is_some()
+        && !agent_review::shows_talk(shell, &row.task.id)
+        && shell.thread.tabs().visible().any(|tab| *tab == Tab::Home)
+    {
+        waits.beside_the_review(&shell.store.inbox)
+    } else {
+        waits
+    };
+    let cards = waits::cards(shell, row, waits, false, window, cx);
+    let offer = team::is_offered_beside(&row.task, shell.thread.team().proposal.as_ref())
+        .then(|| team_offer::card(shell, false, window, cx))
+        .flatten();
+    let has_cards = !cards.is_empty();
+    let above = waiting(shell, Above { cards, offer }, COLUMN_SIDE, 0.45);
+    let body = super::live_summary::body(shell, row, has_cards, window, cx);
+    let content = scrolled("task-synthesis", &scroll).child(body);
+    side_column(width)
+        .border_r_1()
+        .child(super::live_summary::header(shell, cx))
+        .children(above)
+        .child(content)
+        .children(
+            (shell.thread.ready && shell.thread.thread.can_write())
+                .then(|| padded(muted(tr("ui.thread.write_task"))).pt_2()),
+        )
+        .children(foot(shell, row, window, cx))
 }
 
 /// What is above the columns, whatever they are.
@@ -406,7 +472,11 @@ fn talk_column(
                 )
                 .children(map),
         )
-        .children(foot(shell, row, window, cx))
+        .children(
+            (!shell.thread.summary_docked)
+                .then(|| foot(shell, row, window, cx))
+                .flatten(),
+        )
 }
 
 /// Where the page is: the last words. Then it follows the new ones, unless the human scrolled up

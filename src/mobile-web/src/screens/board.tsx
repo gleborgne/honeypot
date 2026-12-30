@@ -9,6 +9,8 @@ import type { ListFilter } from '../api/types/ListFilter';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestKind } from '../api/types/RequestKind';
 import type { StoppedCard } from '../api/types/StoppedCard';
+import { Preview, PreviewButton, PreviewContext } from './preview';
+import { Signals } from './signals';
 import type { TaskRow } from '../api/types/TaskRow';
 import { useWords } from '../i18n/strings';
 import { boardLook, chooseLook } from '../state/board-look';
@@ -89,6 +91,7 @@ function YourCard({ one: { row, card, stopped }, fresh, guard, skip }: { one: Mi
       <a className="gl-enter" href={row ? href('tasks', row.id) : card ? requestHref(card) : '#/'}>
         <Kind card={card} stopped={stopped} project={row?.project ?? card?.project ?? null} />
         <strong className="hot-title">{sentence || title}</strong>
+        {row && <Signals row={row} />}
         <span className="hot-task">
           {[sentence ? title : null, row?.when ?? card?.since].filter(Boolean).join(' · ')}
           {row?.is_new ? <span className="gl-new">{t('board.is_new')}</span> : null}
@@ -100,8 +103,9 @@ function YourCard({ one: { row, card, stopped }, fresh, guard, skip }: { one: Mi
       {here ? <QuickAnswers card={card} fresh={fresh} guard={guard} /> : null}
       {card && !here ? <SeeRequest card={card} tone="primary" /> : null}
       {!card && stopped ? <StoppedAnswer card={stopped} fresh={fresh} guard={guard} /> : null}
-      {row?.more || skip ? (
+      {row || skip ? (
         <div className="hot-foot">
+          {row && <PreviewButton row={row} />}
           <span className="gl-small">{row?.more}</span>
           {skip ? (
             <button type="button" className="gl-quiet" onClick={skip}>
@@ -127,6 +131,8 @@ function YourLine({ one: { row, card, stopped } }: { one: Mine }) {
       say={row?.sentence ?? card?.sentence ?? ''}
       when={row?.when ?? card?.since ?? ''}
       hidden={word}
+      detail={row && <Signals row={row} />}
+      action={row && <PreviewButton row={row} compact />}
     />
   );
 }
@@ -310,6 +316,7 @@ function Tasks({ only }: { only: FilterView | null }) {
   const [search, setSearch] = useState<string | null>(null);
   // The task whose menu is open.
   const [acting, setActing] = useState<string | null>(null);
+  const [snapshot, setSnapshot] = useState<TaskRow | null>(null);
   const data = board.data;
   // Kept while on screen: the count may be over meanwhile, its tasks are still there.
   const last = useRef<ListFilter | null>(null);
@@ -362,36 +369,39 @@ function Tasks({ only }: { only: FilterView | null }) {
           onChange={(event) => setSearch(event.target.value)}
         />
       )}
-      <Loaded resource={board}>
-        {(view) => listed && found ? (
-          <>
-            <SeenSaid seen={seen} />
-            <CompactList
-              board={view}
-              on={found}
-              match={(row) => match(row.title, row.project, row.sentence)}
-              searching={(search ?? '').trim() !== ''}
-              fresh={board.fresh}
-            />
-          </>
-        ) : (
-          <>
-            {only ? (
-              <FilterBar key={only} title={line?.title ?? t('board.no_match')} />
-            ) : null}
-            {only && !line ? null : (
-              <Content
+      <PreviewContext.Provider value={setSnapshot}>
+        <Loaded resource={board}>
+          {(view) => listed && found ? (
+            <>
+              <SeenSaid seen={seen} />
+              <CompactList
                 board={view}
-                search={search ?? ''}
-                only={line}
+                on={found}
+                match={(row) => match(row.title, row.project, row.sentence)}
+                searching={(search ?? '').trim() !== ''}
                 fresh={board.fresh}
-                onActions={setActing}
-                since={!only && view.since && online && search === null ? <Since since={view.since} /> : null}
               />
-            )}
-          </>
-        )}
-      </Loaded>
+            </>
+          ) : (
+            <>
+              {only ? (
+                <FilterBar key={only} title={line?.title ?? t('board.no_match')} />
+              ) : null}
+              {only && !line ? null : (
+                <Content
+                  board={view}
+                  search={search ?? ''}
+                  only={line}
+                  fresh={board.fresh}
+                  onActions={setActing}
+                  since={!only && view.since && online && search === null ? <Since since={view.since} /> : null}
+                />
+              )}
+            </>
+          )}
+        </Loaded>
+      </PreviewContext.Provider>
+      {snapshot && data && <Preview snapshot={snapshot} board={data} close={() => setSnapshot(null)} refresh={setSnapshot} />}
       {acting ? (
         // Another menu may be open by the time this one is over.
         <CardMenu key={acting} id={acting} onClose={() => setActing((now) => (now === acting ? null : now))} />

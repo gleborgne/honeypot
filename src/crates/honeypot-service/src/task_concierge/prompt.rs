@@ -433,7 +433,15 @@ pub(super) fn prompt(
 
     // An answer is looked for in the description: it stays whole for a question.
     let asks = news.iter().any(|n| matches!(n, News::Question(_)));
-    let documents = core.task(task)?.state().documents;
+    let state = core.task(task)?.state();
+    let documents = state.documents;
+    if !documents.is_empty() {
+        let _ = writeln!(
+            out,
+            "Only on significant new findings, use edit_summary once with baseRevision and operations. Cite name@version or name@version#item for a specific finding. Do not decide for the user. Retry only if retry=true. Current edition: {}",
+            serde_json::to_string(&state.edition).unwrap_or_default()
+        );
+    }
     let middle = Middle {
         description: &record.description,
         documents: &documents,
@@ -493,7 +501,8 @@ impl Middle<'_> {
             let counts = d.counts();
             let _ = write!(
                 out,
-                "- `{name}` ({}): {} — {}",
+                "- `{name}` @{} ({}): {} — {}",
+                d.version,
                 snake(&d.kind),
                 d.title,
                 excerpt(&d.summary, summary)

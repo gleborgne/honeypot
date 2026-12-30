@@ -28,6 +28,7 @@ mod sentence;
 mod signs;
 mod since;
 mod squares;
+pub mod synthesis;
 mod told;
 pub mod visits;
 mod watch;
@@ -58,7 +59,7 @@ pub use sentence::{Mood, Quoted, Say, SayKind, sentence};
 pub(crate) use sentence::{full_stop, quoted, upper_first};
 pub use signs::{Sign, chip_icon, sign};
 pub use since::{Filter, Since, SinceItem, is_new, since};
-pub use squares::{HeadTone, StepDetail, StepSquare, StepState, head_tone, squares};
+pub use squares::{HeadTone, StepDetail, StepSquare, StepState, agent_squares, head_tone, squares};
 pub use told::{Asked, Told, ToldState, told};
 pub use watch::needs_watch;
 

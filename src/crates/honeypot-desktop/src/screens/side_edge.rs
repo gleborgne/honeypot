@@ -37,6 +37,7 @@ impl Drop for Ghost {
 /// `column`, `width` wide, with an edge to drag.
 pub fn with_edge(side: Side, width: f32, column: Div, cx: &mut Context<Shell>) -> Div {
     let (name, label) = match side {
+        Side::Summary => ("edge-summary", "ui.thread.edge.summary"),
         Side::Tasks => ("edge-tasks", "ui.thread.edge.tasks"),
         Side::Task => ("edge-task", "ui.thread.edge.task"),
         Side::ReviewFiles => ("edge-review-files", "ui.review.files_edge"),

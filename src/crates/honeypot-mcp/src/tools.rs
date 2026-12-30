@@ -335,6 +335,10 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Concierge only. Publish the digest for the user (kind `digest`, Markdown, short). \
              Call it once, then stop.",
         ),
+        spec::<honeypot_core::edition::Edit>(
+            "edit_summary",
+            "Task concierge only. Atomically edit the reading order on significant news. Use document@version references, one optional conclusion first. Retry once only on conflict.",
+        ),
         spec::<MessageAgentRequest>(
             "message_agent",
             "Concierge only. Write to an agent of the task for the user: pass on what they \
@@ -412,6 +416,7 @@ pub async fn dispatch(
             "notebook_write" => check::<NotebookWriteRequest>(&args),
             "read_document" => check::<ReadDocumentRequest>(&args),
             "read_result" => check::<ReadResultRequest>(&args),
+            "edit_summary" => check::<honeypot_core::edition::Edit>(&args),
             "message_agent" => check::<MessageAgentRequest>(&args),
             "answer_question" => check::<AnswerQuestionRequest>(&args),
             "leave_to_human" => check::<LeaveToHumanRequest>(&args),

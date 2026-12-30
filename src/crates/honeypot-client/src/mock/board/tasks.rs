@@ -152,6 +152,7 @@ pub(super) fn board_task(
         .last_event_at
         .unwrap_or_else(|| mock_ago(26 * 3600));
     BoardTask {
+        edition: Default::default(),
         points: points::views(state, card),
         id: card.id.clone(),
         project_name: projects.first().map(|p| mock_project_name(p.as_str())),
@@ -209,6 +210,14 @@ pub(super) fn board_task(
         document_names: documents
             .iter()
             .map(|doc| DocumentName {
+                version: doc.summary.version,
+                execution: doc
+                    .summary
+                    .updated_by
+                    .actor
+                    .agent()
+                    .map(|a| a.execution.clone()),
+                conclusion: doc.summary.summary.clone(),
                 name: doc.summary.name.clone(),
                 title: doc.summary.title.clone(),
                 published_at: Some(doc.summary.updated_at),

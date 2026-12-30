@@ -500,3 +500,22 @@
   gap: 0.375rem;
   padding: 0.375rem 0 0 1.625rem;
 }
+
+.li-line .signal { grid-column: 2 / -1; }
+
+.peek-button { display: inline-flex; align-items: center; min-height: 44px; text-align: left; }
+.peek-source { border-top: 1px solid var(--hp-border); padding: 0.5rem 0; overflow-wrap: anywhere; }
+.peek-top { position: sticky; top: 0; background: var(--hp-surface); z-index: 1; display: grid; }
+.peek-top h2 { overflow-wrap: anywhere; }
+
+.peek-row { display: flex; align-items: center; }
+.peek-row > a { flex: 1; min-width: 0; }
+.peek-row > .icon-btn { flex: none; }
+.signal { display: block; }
+.hot-title { text-wrap: balance; }
+
+.peek-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem; }
+.peek-nav .peek-button { font-size: 0.875rem; }
+.peek-source .peek-button { font-size: 1rem; font-weight: 600; }
+
+.peek-article :is(h1,h2,h3,h4,h5,h6) { scroll-margin-top: 9rem; }

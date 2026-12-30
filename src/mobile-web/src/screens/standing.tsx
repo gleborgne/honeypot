@@ -124,12 +124,13 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
       ) : null}
       {urgent ? null : ask}
       <Questions task={task.id} questions={later} fresh={fresh} />
-      {task.request_standing ? <RequestStanding key={task.id} task={task.id} view={task.request_standing} /> : <AtWork task={task.id} agents={task.agents} />}
+      {task.request_standing ? <RequestStanding key={task.id} task={task.id} view={task.request_standing} /> : null}
       {task.standing ? (
         <Told standing={task.standing} measure={beyond} task={task.id}
           factsOnly={toldBefore || task.standing.title === task.request_standing?.title} />
       ) : <Stands stands={task.request_standing ? { ...task.stands, sentence: null } : task.stands} measure={beyond} />}
       {working && !report?.first ? reading : null}
+      {!task.request_standing && <AtWork task={task.id} agents={task.agents} />}
       {result ? <Report report={result} task={task.id} changes={href('tasks', task.id, 'diff')} /> : null}
       <Questions task={task.id} questions={task.questions.filter((question) => question.answered)} fresh={fresh} />
     </div>

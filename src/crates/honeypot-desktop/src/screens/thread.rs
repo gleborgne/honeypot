@@ -45,6 +45,7 @@ mod document_items;
 mod document_links;
 mod document_notes;
 mod document_page;
+pub(crate) use document_page::open_at as open_source;
 mod document_passage;
 mod document_popup;
 mod document_question;
@@ -66,6 +67,7 @@ mod home_points;
 mod home_request;
 mod home_state;
 mod home_status;
+mod live_summary;
 mod logbook;
 mod logbook_edit;
 mod logbook_map;
@@ -148,6 +150,7 @@ pub fn reload(shell: &mut Shell) {
         st.documents = documents;
     }
     team_state::read(shell, client.as_ref(), &task);
+    home_state::read(shell, client.as_ref(), &task);
     let visible: Vec<Tab> = shell.thread.tabs().visible().cloned().collect();
     for tab in visible {
         let st = &mut shell.thread;
@@ -156,7 +159,7 @@ pub fn reload(shell: &mut Shell) {
                 if let Some(notes) = shell.store.keep(client.notes(&task)) {
                     st.notes = notes;
                 }
-                home_state::read(shell, client.as_ref(), &task);
+
                 let summary = summary_document(&shell.thread.documents).map(|d| d.name.clone());
                 if let Some(name) = summary
                     && let Some(document) = shell.store.keep(client.document(&task, &name))
@@ -262,6 +265,7 @@ pub fn open_description(shell: &mut Shell, cx: &mut Context<Shell>) {
     open_tab(shell, Tab::Home, cx);
     let page = shell.thread.page_mut(&Tab::Home);
     page.show_request = true;
+    page.summary_scroll.scroll_to_bottom();
     let top = point(px(0.), px(0.));
     page.request_scroll.set_offset(top);
     // In the band of one column, or under "where it stands": the column with fewer parts stops at
@@ -638,12 +642,34 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         side_edge::with_edge(Side::Task, column_width, column, cx)
     };
     let room = width - tasks_width - column_width;
+    let columns = shell.thread.tabs().columns().len();
+    let started = row.task.latest_execution.is_some();
+    let summary = honeypot_view::thread::summary_width(
+        room,
+        columns,
+        prefs::side_width(Side::Summary),
+        shell.thread.summary_choice,
+    )
+    .filter(|_| started);
+    shell.thread.can_dock =
+        honeypot_view::thread::summary_width(room, columns, 520., Some(true)).is_some();
+    shell.thread.summary_docked = summary.is_some();
+    shell.thread.summary_compact = started
+        && summary.is_none()
+        && !shell.thread.prefer_talk
+        && shell.thread.summary_choice != Some(false);
     let head = head_bar::head_bar(shell, &row, width - tasks_width, cx);
+    let dock = summary.map(|width| {
+        let panel = home::summary(shell, &row, width, window, cx);
+        side_edge::with_edge(Side::Summary, width, panel, cx)
+    });
+    let room = room - summary.unwrap_or_default();
     let under = div()
         .flex()
         .flex_1()
         .min_h_0()
         .child(column)
+        .children(dock)
         .child(panes::panes(shell, &row, room, window, cx));
     let task = div()
         .flex()

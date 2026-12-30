@@ -78,6 +78,7 @@ fn the_chips_start_with_what_asks_for_something() {
 fn no_chip_repeats_the_sentence() {
     let mut one = busy();
     one.glance().said = None;
+    one.inbox.clear();
     assert_eq!(one.say().kind, SayKind::Action);
     let [fr, _] = chip_texts(&one);
     assert!(!fr.iter().any(|c| c.starts_with("Modifie")), "{fr:?}");
@@ -121,7 +122,8 @@ fn a_finished_task_shows_its_result() {
     assert_eq!(fr, ["5 fichiers", "1 test réussi"]);
     assert_eq!(en, ["5 files", "1 test passed"]);
     one.glance().tests.as_mut().unwrap().changes_since = 1;
-    assert_eq!(chip_texts(&one)[0], ["5 fichiers"]);
+    assert!(chip_texts(&one)[0][0].contains("À revérifier"));
+    assert!(chip_texts(&one)[1][0].contains("Recheck needed"));
 }
 
 #[test]
@@ -199,10 +201,7 @@ fn the_preview_tells_each_agent_the_points_and_the_facts() {
             "13. Le contraste. 15. Les pages. et 2 autres".into()
         )
     );
-    assert_eq!(
-        fr.quote, None,
-        "the sentence is already the words of the agent"
-    );
+    assert!(fr.quote.as_ref().unwrap().text.contains("Le menu arrive"));
 
     let facts = |p: &Preview| p.facts.iter().map(|f| f.text.clone()).collect::<Vec<_>>();
     assert_eq!(facts(&fr), ["212 tests réussis", "Résumé", "Lire"]);
@@ -293,7 +292,7 @@ fn a_cut_service_keeps_the_last_state_and_its_hour() {
     // The scene keeps the hour of that state: "1 min ago" does not grow into a lie.
     let who = one.both(|row, scene| {
         assert_eq!(scene.now, known.at);
-        sentence(row, scene).quoted.unwrap().words
+        preview(row, scene).quote.unwrap().quoted.unwrap().words
     });
     assert_eq!(who, ["Dev, il y a 1 min", "Dev, 1 min ago"]);
     for text in both(|| {
@@ -346,6 +345,19 @@ fn heads(one: &One) -> [[String; 2]; 2] {
         let head = task_head(row, scene);
         [head.title, head.beside.unwrap_or_default()]
     })
+}
+
+#[test]
+fn the_head_never_pairs_a_count_with_another_plans_step() {
+    let mut one = One::running();
+    let mut other = plan(PlanKind::Agent, 1, 2);
+    other.current = Some("Launch".into());
+    let mut primary = plan(PlanKind::Agent, 3, 5);
+    primary.current = None;
+    one.glance().plans = vec![primary, other];
+    let head = one.on(task_head);
+    assert_eq!(head.measure.unwrap().segments.len(), 5);
+    assert_eq!(head.beside, None);
 }
 
 #[test]

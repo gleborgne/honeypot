@@ -2,6 +2,7 @@
 //! floats and the one on the right share it.
 
 use gpui_kit::*;
+use honeypot_ui::i18n::tr;
 
 use super::meta;
 use honeypot_ui::components::*;
@@ -183,4 +184,45 @@ fn fact(fact: &FactLine) -> Div {
                 .min_w_0()
                 .child(StyledText::new(text).with_highlights(quiet)),
         )
+}
+
+/// Opening a request never answers it. The task page checks the live requests again.
+pub(super) fn attention(
+    id: &honeypot_core::TaskId,
+    preview: &Preview,
+    reading: bool,
+    cx: &mut Context<crate::app::Shell>,
+) -> Div {
+    let task = id.clone();
+    let action = preview.request.clone().filter(|_| !reading).map(|request| {
+        button(
+            format!("preview-request-{id}"),
+            tr("ui.board.see_request"),
+            BtnKind::Secondary,
+        )
+        .on_click(cx.listener(move |shell, _, window, cx| {
+            if shell
+                .store
+                .inbox
+                .iter()
+                .any(|d| d.task == task && d.id == request)
+            {
+                shell.open_task(&task, window, cx);
+                shell.board.selected_request = Some(request.clone());
+            }
+        }))
+    });
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .children(
+            preview
+                .warning
+                .clone()
+                .map(|text| super::meta(text).text_color(c(theme::DANGER))),
+        )
+        .children(preview.parallel.clone().map(super::meta))
+        .children(action)
 }

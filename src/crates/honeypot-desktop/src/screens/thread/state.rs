@@ -68,6 +68,8 @@ pub struct Page {
     /// Home tab: the column of the request when it has its own, and the one at the right.
     pub(super) request_scroll: ScrollHandle,
     pub(super) side_scroll: ScrollHandle,
+    pub(super) summary_all: bool,
+    pub(super) summary_scroll: ScrollHandle,
     /// Home tab: the technical details, in a very wide window.
     pub(super) details_scroll: ScrollHandle,
     /// Home tab: what waits for the human, above what scrolls.
@@ -94,6 +96,11 @@ pub struct ThreadState {
     pub(in crate::screens) task: Option<TaskId>,
     /// The thread arrived at least once.
     pub(super) ready: bool,
+    pub(super) summary_choice: Option<bool>,
+    pub(super) summary_docked: bool,
+    pub(super) prefer_talk: bool,
+    pub(super) summary_compact: bool,
+    pub(super) can_dock: bool,
     pub(super) thread: TaskThread,
     pub(in crate::screens) runs: Vec<RunAgents>,
     pub(super) documents: Vec<DocumentSummary>,
@@ -144,6 +151,11 @@ impl ThreadState {
         Self {
             task: None,
             ready: false,
+            summary_choice: None,
+            summary_docked: false,
+            prefer_talk: false,
+            summary_compact: false,
+            can_dock: false,
             thread: TaskThread::default(),
             runs: Vec::new(),
             documents: Vec::new(),

@@ -23,6 +23,8 @@ use crate::{
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TaskState {
+    #[serde(default)]
+    pub edition: crate::edition::Edition,
     /// `None` until `TaskCreated` (a journal cut right after its creation).
     pub task: Option<TaskId>,
     pub record: Option<TaskRecord>,
@@ -674,6 +676,7 @@ impl Projection for TaskState {
                     record.comment(ts, by, text);
                 }
             }
+            TaskEvent::SummaryEdited(edition) => self.edition = edition.clone(),
             TaskEvent::BatchClosed(closed) => self.batch_closed(closed),
             TaskEvent::BatchNoted(noted) => self.batch_noted(noted, ts),
             TaskEvent::AgentReview(event) => {

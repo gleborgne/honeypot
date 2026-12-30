@@ -226,3 +226,14 @@ pub struct AgentLine {
     /// The alert is about this one.
     pub circles: bool,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct SourceView {
+    pub item: Option<String>,
+    pub id: String,
+    pub title: String,
+    pub name: String,
+    pub version: Option<u32>,
+    pub markdown: String,
+}

@@ -101,6 +101,7 @@ pub const TASK_CONCIERGE_TOOLS: &[&str] = &[
     "read_document",
     "read_result",
     "notebook_write",
+    "edit_summary",
     "message_agent",
     "answer_question",
     "leave_to_human",
@@ -109,6 +110,7 @@ pub const TASK_CONCIERGE_TOOLS: &[&str] = &[
 
 /// Tools no other role sees.
 pub const TASK_CONCIERGE_ONLY: &[&str] = &[
+    "edit_summary",
     "message_agent",
     "answer_question",
     "leave_to_human",

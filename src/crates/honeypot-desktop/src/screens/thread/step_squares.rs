@@ -32,7 +32,7 @@ struct Paint {
     edge: Option<Color>,
 }
 
-fn paint(tone: HeadTone, measure: &Measure) -> Paint {
+fn paint(tone: HeadTone, mood: Mood) -> Paint {
     match tone {
         HeadTone::Going => Paint {
             ink: theme::ON_GOING,
@@ -49,7 +49,7 @@ fn paint(tone: HeadTone, measure: &Measure) -> Paint {
             edge: Some(theme::ON_ACCENT),
         },
         HeadTone::Quiet => Paint {
-            ink: match measure.mood {
+            ink: match mood {
                 Mood::Good => theme::SUCCESS,
                 _ => theme::RUNNING,
             },
@@ -86,7 +86,7 @@ pub(super) fn step_squares(row: &Row, measure: &Measure, tone: HeadTone, faded: 
         return pieces::bar(measure, faded).flex_none().w(px(BAR));
     }
     let (side, gap, per_line) = sizes(all.len());
-    let paint = paint(tone, measure);
+    let paint = paint(tone, measure.mood);
     let mut lines = div()
         .flex()
         .flex_col()
@@ -99,6 +99,16 @@ pub(super) fn step_squares(row: &Row, measure: &Measure, tone: HeadTone, faded: 
         lines = lines.child(div().flex().gap(px(gap)).children(line));
     }
     lines
+}
+
+pub(super) fn agent_steps(steps: &[StepSquare], tone: HeadTone) -> Div {
+    let paint = paint(tone, Mood::Plain);
+    div().flex().flex_none().gap_1().children(
+        steps
+            .iter()
+            .enumerate()
+            .map(|(ix, step)| square(ix, step, 14., &paint)),
+    )
 }
 
 fn square(ix: usize, one: &StepSquare, side: f32, paint: &Paint) -> Stateful<Div> {

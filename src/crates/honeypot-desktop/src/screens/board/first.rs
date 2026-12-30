@@ -44,6 +44,11 @@ pub(super) fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Statefu
                 .child(task.title.clone()),
         )
         .children(words(drawn, row))
+        .children(
+            board::synthesis::warning(row)
+                .map(|s| div().font_weight(FontWeight::SEMIBOLD).child(s)),
+        )
+        .children(board::synthesis::parallel(row).map(|s| quiet().child(s)))
         .children(facts(drawn, row))
         .children(held::line(shell, &task.id, true, cx))
         .child(div().flex_grow(1.))
@@ -99,7 +104,9 @@ fn words(drawn: &Drawn, row: &Row) -> Vec<Div> {
 fn facts(drawn: &Drawn, row: &Row) -> Option<Div> {
     let say = board::sentence(row, &drawn.scene);
     let tests = phone::stands(row, &drawn.scene).tests;
-    let tests = tests.map(|tests| (AppIcon::Tests, tests));
+    let tests = tests
+        .filter(|_| board::synthesis::warning(row).is_none())
+        .map(|tests| (AppIcon::Tests, tests));
     let chips = chips(row, &drawn.scene, say.kind).into_iter();
     // Its last action is over, and the plan has its bar.
     let chips = chips.filter(|chip| {

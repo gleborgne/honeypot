@@ -24,7 +24,15 @@ pub fn report_offer<'a>(
     if changed_nothing(task) || TaskState::of_status(task.status, false) != TaskState::Review {
         return None;
     }
-    let document = report_name(task)?;
+    let document = crate::board::synthesis::result(task, decision)
+        .map(|d| d.name.as_str())
+        .or_else(|| {
+            report_name(task).filter(|name| {
+                task.document_names
+                    .iter()
+                    .any(|d| d.name == *name && d.execution.is_none())
+            })
+        })?;
     let unread = (task.document_names.iter())
         .filter_map(|d| d.report.as_ref())
         .any(|report| report.unread);
@@ -65,6 +73,9 @@ mod tests {
     fn first(status: ExecutionStatus, asked: Option<DecisionBody>, unread: bool) -> Option<bool> {
         let mut one = One::running().idle(status);
         one.task.document_names = vec![DocumentName {
+            version: 1,
+            execution: None,
+            conclusion: String::new(),
             name: "bilan".into(),
             title: "Bilan".into(),
             published_at: None,

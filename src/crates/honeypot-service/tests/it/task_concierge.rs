@@ -585,3 +585,68 @@ async fn a_long_task_wakes_it_up_with_a_short_message() {
     assert!(!asking.is_finished(), "an older message answered it");
     s.service.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_editorial_retry_and_no_wake_for_reading() {
+    let env = Env::no_repo();
+    let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
+    s.lead
+        .ok("publish_document", super::documents::audit())
+        .await;
+    s.write("What matters most?").await;
+    let concierge = s.puppets.wait("concierge", 0).await;
+    let batch = |base| {
+        json!({
+            "baseRevision":base,
+            "operations":[
+                {"op":"add","id":"lead","block":{"type":"conclusion","refs":["audit@1"],"markdown":"Two problems."}},
+                {"op":"add","id":"evidence","block":{"type":"context","refs":["audit@1#F1"]}},
+            ]
+        })
+    };
+    let path = format!("/tasks/{}", s.task);
+    assert_eq!(concierge.ok("edit_summary", batch(5)).await["retry"], true);
+    assert_eq!(s.service.get(&path).await["edition"]["revision"], 0);
+    assert_eq!(concierge.ok("edit_summary", batch(0)).await["revision"], 1);
+    concierge.refused("edit_summary", batch(1)).await;
+    for _ in 0..10 {
+        let task = s.service.get(&path).await;
+        assert_eq!(task["edition"]["blocks"][0]["id"], "lead");
+        assert_eq!(
+            task["edition"]["blocks"][1]["block"]["refs"][0],
+            "audit@1#F1"
+        );
+        assert_eq!(task["edition"]["revision"], 1);
+    }
+    assert_eq!(s.wakeups().await, 1);
+    concierge.end_turn();
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_second_conflict_preserves_the_previous_edition() {
+    let env = Env::no_repo();
+    let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
+    s.lead
+        .ok("publish_document", super::documents::audit())
+        .await;
+    s.write("What matters most?").await;
+    let concierge = s.puppets.wait("concierge", 0).await;
+    let stale = json!({
+        "baseRevision":0,
+        "operations":[
+            {"op":"add","id":"a","block":{"type":"context","refs":["audit@1"]}},
+            {"op":"add","id":"b","block":{"type":"context","refs":["audit@1#unknown"]}},
+        ]
+    });
+    for retry in [true, false] {
+        let reply = concierge.ok("edit_summary", stale.clone()).await;
+        assert_eq!(reply["retry"], retry);
+        assert_eq!(reply["edition"]["blocks"], json!([]));
+    }
+    concierge.refused("edit_summary", stale).await;
+    let task = s.service.get(&format!("/tasks/{}", s.task)).await;
+    assert_eq!(task["edition"]["revision"], 0);
+    concierge.end_turn();
+    s.service.shutdown();
+}

@@ -44,6 +44,7 @@ pub(super) struct Spots {
 
 pub(super) struct PreviewState {
     model: BoardPreview,
+    pub reading: super::reading::Reading,
     /// Dropped, it no longer opens nor closes anything.
     timer: Option<Task<()>>,
     /// The card that takes the keyboard back when its preview closes.
@@ -51,6 +52,7 @@ pub(super) struct PreviewState {
     pub card_focus: FocusHandle,
     /// The line of the list under the pointer: it shows its buttons.
     pub hovered: Option<TaskId>,
+    pub anchor_x: f32,
     /// The preview that floats, and its first button.
     pub area: FocusHandle,
     pub inside: FocusHandle,
@@ -66,10 +68,12 @@ impl PreviewState {
         let stop = |cx: &mut Context<Shell>| cx.focus_handle().tab_index(0).tab_stop(true);
         Self {
             model: BoardPreview::default(),
+            reading: Default::default(),
             timer: None,
             on_card: None,
             card_focus: stop(cx),
             hovered: None,
+            anchor_x: 0.,
             area: cx.focus_handle(),
             inside: stop(cx),
             unpin_focus: stop(cx),
@@ -116,6 +120,11 @@ impl PreviewState {
 
     pub fn escape(&mut self, sees_pinned: bool) -> bool {
         self.timer = None;
+        if let Some(task) = self.floating().or(self.pinned()).cloned()
+            && self.reading.back(&task)
+        {
+            return true;
+        }
         let pinned = self.pinned().cloned();
         let closed = self.model.escape(sees_pinned);
         // The one on the right gives the keyboard back to its own card.
@@ -133,6 +142,8 @@ impl PreviewState {
     /// opened by a key closes when the keyboard goes elsewhere.
     pub fn prepare(&mut self, window: &mut Window, cx: &mut App) {
         *self.spots.borrow_mut() = Spots::default();
+        self.reading
+            .retain(self.model.floating(), self.model.pinned());
         let within = self.area.contains_focused(window, cx);
         if self.model.is_by_key() && !within && !self.card_focus.contains_focused(window, cx) {
             self.model.hide();
@@ -188,6 +199,7 @@ pub(super) fn moved(
             match open {
                 Some(task) if !busy => {
                     model.open(task.clone());
+                    shell.board.preview.anchor_x = window.mouse_position().x.into();
                     // The pointer does not move the keyboard from one card to another.
                     let state = &mut shell.board.preview;
                     if !state.card_focus.contains_focused(window, cx) {

@@ -77,6 +77,9 @@ fn a_ticket_or_a_branch_says_why_it_is_there() {
 fn every_kind_is_found_with_its_scope() {
     let mut one = task("1", "Alpha task");
     one.document_names = vec![DocumentName {
+        version: 1,
+        execution: None,
+        conclusion: String::new(),
         name: "plan.md".into(),
         title: "Alpha plan".into(),
         published_at: None,

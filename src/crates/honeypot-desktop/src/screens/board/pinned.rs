@@ -99,6 +99,12 @@ pub(super) fn panel(drawn: &Drawn, cx: &mut Context<Shell>) -> Option<Stateful<D
             )
             .children(far)
             .children(current)
-            .children(preview_body::parts(&preview, faded)),
+            .child(preview_body::attention(
+                id,
+                &preview,
+                state.reading.active(id),
+                cx,
+            ))
+            .children(super::reading::contents(drawn, id, &preview, cx)),
     )
 }

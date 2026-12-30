@@ -30,6 +30,7 @@ impl TaskGlance {
             let leads = Some(&run.execution) == leading;
             (!leads, below, Reverse(place(&run.execution)))
         });
+        let plans = plans(documents, &mut runs);
         let (agents, more_agents) = agents(&mut runs);
         let lead = agents.first().map(|a| LeadAgent {
             execution: a.execution.clone(),
@@ -48,7 +49,7 @@ impl TaskGlance {
             tests: newest_tests(runs.iter()),
             facts: facts(&record.points, documents, &runs),
             questions: open_questions(documents, &runs),
-            plans: plans(documents, &mut runs),
+            plans,
             points: count_points(&record.points, |id| live_in(runs.iter(), id)),
             files: files.or_else(|| written(runs.iter())),
             agents,
@@ -155,15 +156,33 @@ fn plans(documents: &BTreeMap<String, DocumentRecord>, runs: &mut [RunGlance]) -
     let mut plans = of_kind(DocumentKind::Plan, PlanKind::Plan);
     // Only the run that leads: the recipes of the others are parts of the same work.
     plans.extend(runs.first_mut().and_then(|run| run.recipe.take()));
+    // Keep an active task plan or recipe ahead of individual work. Otherwise follow
+    // the agent doing the work, even when its parent is still waiting on a step.
+    let mut primary = plans.iter().position(|p| p.doing > 0);
     // Once nobody works, only the run that leads tells how far the work went.
     let all_over = runs.iter().all(|run| run.over);
     for (n, run) in runs.iter_mut().enumerate() {
         if !run.over || (all_over && n == 0) {
+            if primary.is_none() && !run.over {
+                primary = run
+                    .lists
+                    .iter()
+                    .position(|plan| {
+                        plan.doing > 0
+                            && run.agents.iter().any(|a| {
+                                a.works() && plan.owner.as_deref() == Some(a.agent.id.as_str())
+                            })
+                    })
+                    .map(|i| plans.len() + i);
+            }
             plans.append(&mut run.lists);
         }
     }
     plans.extend(of_kind(DocumentKind::Audit, PlanKind::Audit));
     plans.extend(of_kind(DocumentKind::Report, PlanKind::Report));
+    if let Some(i) = primary.or_else(|| plans.iter().position(|p| p.doing > 0)) {
+        plans[..=i].rotate_right(1);
+    }
     plans
 }
 

@@ -9,8 +9,7 @@ use honeypot_core::{AgentRef, AgentRunStatus, Progress};
 use super::agent_name::{self, Spot};
 use super::agent_talk::{self, Reader};
 use super::page_parts::{
-    PAGE_SIDE, agent_ink, agent_squares, agent_state, column, follow, older, segment_line,
-    step_rows, told_agent,
+    PAGE_SIDE, agent_ink, agent_state, column, follow, older, step_rows, told_agent,
 };
 use super::reading::{self, Jump};
 use super::state::message_box;
@@ -497,7 +496,13 @@ fn steps(
         Some(step) if !over => format!("{title}, {step}"),
         _ => title.to_string(),
     };
-    let segments = model::step_segments(progress, state);
+    use honeypot_view::board::{HeadTone, agent_squares};
+    let squares = agent_squares(progress, state);
+    let tone = match state {
+        Some(AgentState::Working) => HeadTone::Going,
+        Some(AgentState::Asks) => HeadTone::Yours,
+        _ => HeadTone::Quiet,
+    };
     let ink = state.and_then(agent_ink);
     let line = div()
         .id("agent-steps")
@@ -507,10 +512,7 @@ fn steps(
         .gap(px(10.))
         .min_w(px(210.))
         .text_color(c(ink.map_or(theme::TEXT_SUBTLE, |i| i.muted)))
-        .children((!segments.is_empty()).then(|| match ink {
-            Some(ink) => agent_squares(&segments, ink),
-            None => segment_line(&segments, 16., false),
-        }))
+        .children((!squares.is_empty()).then(|| super::step_squares::agent_steps(&squares, tone)))
         .child(div().min_w_0().child(title));
     if progress.steps.is_empty() {
         return Some(line);

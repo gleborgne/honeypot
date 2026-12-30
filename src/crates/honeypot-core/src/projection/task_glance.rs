@@ -37,7 +37,7 @@ pub struct TaskGlance {
     pub action: Option<GlanceAction>,
     /// The last tests somebody ran.
     pub tests: Option<TestResult>,
-    /// The one of the chief first. Never added up: each has its own meaning.
+    /// The active plan first. Never added up: each has its own meaning.
     pub plans: Vec<PlanCount>,
     pub points: PointCount,
     pub files: Option<FileCount>,

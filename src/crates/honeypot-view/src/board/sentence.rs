@@ -18,7 +18,7 @@ use jiff::Timestamp;
 use super::action::action_sentence;
 use super::request::decision_text;
 use super::results::{last_result, tests_text};
-use super::scene::{agent_name, at_words, forgotten_points, is_held_by_you};
+use super::scene::{agent_name, at_words, forgotten_points};
 use super::{Group, Row, Scene, Tone, at_work};
 use crate::agent_review::{self, Standing};
 use crate::request_summary::{irreversible, permission_question};
@@ -127,7 +127,7 @@ fn words(row: &Row, scene: &Scene<'_>) -> Say {
             ..Say::plain(kind, phrase)
         };
     }
-    if let Some(decision) = row.decision.as_ref().filter(|_| is_held_by_you(row)) {
+    if let Some(decision) = row.decision.as_ref().filter(|d| !d.agent_at_work) {
         return match team_sentence(task, decision) {
             Some(text) => Say {
                 mood: Mood::Yours,
@@ -229,13 +229,14 @@ fn decision_say(task: &BoardTask, decision: &Decision) -> Say {
         DecisionBody::DiffReview {
             unchanged: true, ..
         } if quick_review_of(&decision.body) == Some(QuickReview::Unchanged) => {
-            let text = tr("ui.board.say.result");
+            let text = super::synthesis::review(task, decision);
             (text.clone(), text)
         }
         DecisionBody::DiffReview {
             summary, verdict, ..
         } => {
-            let report = conclusion(task).map(|(text, ..)| text);
+            let report = super::synthesis::result(task, Some(decision))
+                .map(|_| super::synthesis::review(task, decision));
             let summary = report.as_ref().unwrap_or(summary);
             let ask = tr("ui.glance.review.ask");
             let join = |more: String| format!("{ask} {more}");
@@ -426,14 +427,17 @@ pub(super) fn last_words(task: &BoardTask, works: bool, now: Timestamp) -> Optio
 /// The conclusion of the report to read first, when it was published, and how many files changed
 /// since. `None` when the agent spoke long after it: the report does not know what came next.
 fn conclusion(task: &BoardTask) -> Option<(String, Timestamp, u32)> {
-    let mut documents = task.document_names.iter();
-    let (report, at) = documents.find_map(|d| d.report.as_ref().zip(d.published_at))?;
+    let doc = super::synthesis::result(task, None)?;
+    let at = doc.published_at?;
+    let changes = doc.report.as_ref().map_or(0, |r| r.changes_since);
     let said = task.glance.said.as_ref();
     if said.is_some_and(|said| said.at.duration_since(at).as_mins() > RESULT_KEEPS_MINUTES) {
         return None;
     }
-    let text = one_line(&report.summary);
-    (!text.is_empty()).then_some((text, at, report.changes_since))
+    let text = super::synthesis::editorial(task, None)
+        .map(one_line)
+        .unwrap_or_else(|| one_line(doc.report.as_ref().map_or(&doc.conclusion, |r| &r.summary)));
+    (!text.is_empty()).then_some((text, at, changes))
 }
 
 fn said(glance: &TaskGlance, works: bool, now: Timestamp) -> Option<Say> {

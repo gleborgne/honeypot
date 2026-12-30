@@ -462,7 +462,11 @@ pub fn decision_body(
             .child(selectable(
                 format!("diff-summary-{}", decision.id),
                 if is_unchanged(decision) {
-                    tr("ui.board.say.result").to_string()
+                    shell
+                        .store
+                        .board_task(&decision.task)
+                        .map(|task| honeypot_view::board::synthesis::review(task, decision))
+                        .unwrap_or_else(|| honeypot_i18n::tr("ui.board.say.result"))
                 } else {
                     summary.clone()
                 },

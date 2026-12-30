@@ -570,7 +570,13 @@ fn line(drawn: &Drawn, row: &Row, held: bool, cx: &mut Context<Shell>) -> Statef
         })
         .child(sign)
         .child(title)
-        .child(sentence(&says, asks, columns.open.is_some()))
+        .child(sentence(
+            &says,
+            asks,
+            columns.open.is_some(),
+            honeypot_view::board::synthesis::warning(row),
+            honeypot_view::board::synthesis::parallel(row),
+        ))
         .children(end)
         .children(open);
     // Black around a card whose preview floats; here the ground of the line says it.
@@ -579,7 +585,13 @@ fn line(drawn: &Drawn, row: &Row, held: bool, cx: &mut Context<Shell>) -> Statef
 
 /// One line, cut at its end. On the line that shows its buttons it is whole: nobody allows what
 /// they did not read.
-fn sentence(says: &Line, whole: bool, wide: bool) -> Div {
+fn sentence(
+    says: &Line,
+    whole: bool,
+    wide: bool,
+    warning: Option<String>,
+    parallel: Option<String>,
+) -> Div {
     let color = match says.say.mood {
         Mood::Alert => theme::DANGER,
         _ => theme::TEXT,
@@ -592,7 +604,12 @@ fn sentence(says: &Line, whole: bool, wide: bool) -> Div {
         .flex_grow(2.)
         .flex_basis(px(0.))
         .min_w_0()
-        .child(if whole { text } else { text.truncate() });
+        .child(if whole { text } else { text.truncate() })
+        .children(
+            warning
+                .map(|s| meta(s).truncate().text_color(c(theme::DANGER)))
+                .or_else(|| parallel.map(|s| meta(s).truncate())),
+        );
     match says.others.clone().filter(|_| whole) {
         None => words,
         Some(others) if wide => words.child(meta(others)),

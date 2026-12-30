@@ -322,6 +322,21 @@ fn the_steps_of_an_agent_read_as_segments() {
     // Finished: its last report is out of date.
     assert!(step_segments(progress, Some(AgentState::Done)).is_empty());
     assert!(!step_segments(progress, Some(AgentState::Failed)).contains(&Segment::Doing));
+    let mut progress = progress.clone();
+    progress.steps[0].result = Some("Checked the layout".into());
+    let squares = crate::board::agent_squares(&progress, Some(AgentState::Asks));
+    assert_eq!(squares.len(), 5);
+    assert_eq!(
+        squares[0].detail.result.as_deref(),
+        Some("Checked the layout")
+    );
+    assert_eq!(squares[2].state, crate::board::StepState::Asks);
+    assert_eq!(squares[2].tip[1], progress.steps[2].title);
+    progress.steps.clear();
+    progress.step = Some("Checking dates".into());
+    let sparse = crate::board::agent_squares(&progress, Some(AgentState::Working));
+    assert_eq!(sparse[2].tip[1], "Checking dates");
+    assert_eq!(sparse[3].tip.len(), 1);
     assert_eq!(harness_title("claude · opus"), "Claude Opus");
 }
 

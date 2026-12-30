@@ -24,6 +24,8 @@ mod http;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct BoardTask {
     #[serde(default)]
+    pub edition: honeypot_core::edition::Edition,
+    #[serde(default)]
     pub points: Vec<honeypot_core::projection::PointView>,
     pub id: TaskId,
     /// Every project it covers, the main one first. Empty: a task without a project.
@@ -165,6 +167,12 @@ pub struct Scheduled {
 /// A document of a task, to find it and open it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct DocumentName {
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
+    pub execution: Option<honeypot_core::ExecutionId>,
+    #[serde(default)]
+    pub conclusion: String,
     pub name: String,
     pub title: String,
     /// When its last version was published (older services: nothing).

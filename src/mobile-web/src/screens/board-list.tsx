@@ -5,6 +5,8 @@ import type { BoardView } from '../api/types/BoardView';
 import type { GroupKind } from '../api/types/GroupKind';
 import type { ListFilter } from '../api/types/ListFilter';
 import type { ListSection } from '../api/types/ListSection';
+import { PreviewButton } from './preview';
+import { Signals } from './signals';
 import type { TaskRow } from '../api/types/TaskRow';
 import { useWords } from '../i18n/strings';
 import { go, href } from '../state/router';
@@ -12,7 +14,7 @@ import { Empty } from '../ui/controls';
 import { Fold } from '../ui/fold';
 import { GroupTitle, MarkSign, markOf, Sentence } from '../ui/glance';
 import { Icon } from '../ui/icons';
-import { answersHere, QuickAnswers, useShiftGuard, type Guard } from './quick-answer';
+import { answersHere, QuickAnswers, SeeRequest, useShiftGuard, type Guard } from './quick-answer';
 
 /** The filters, in one row that slides sideways. Each one is an address, like the counts of the visit. */
 export function FilterChips({ filters, on }: { filters: ListFilter[]; on: ListFilter | null }) {
@@ -56,31 +58,36 @@ export function FilterChips({ filters, on }: { filters: ListFilter[]; on: ListFi
 
 function Line({ row, kind, board, fresh, guard }: { row: TaskRow; kind: GroupKind; board: BoardView; fresh: boolean; guard: Guard }) {
   const { t } = useWords();
-  const asked = kind === 'your_turn' ? board.requests.find((card) => card.id === row.request) : undefined;
-  const card = asked && answersHere(asked) ? asked : null;
+  const asked = board.requests.find((card) => card.id === row.request && card.task === row.id);
+  const card = kind === 'your_turn' && asked && answersHere(asked) ? asked : null;
   return (
     <li>
-      <a className="li-line" href={href('tasks', row.id)}>
-        <span className="li-sign">
-          {kind === 'waiting' && !row.circles ? (
-            <span className="li-clock">
-              <Icon name="clock" size={16} />
-            </span>
-          ) : (
-            <MarkSign mark={markOf(row, kind)} />
-          )}
-        </span>
-        <span className="li-title">
-          <strong>{row.title}</strong>
-          {row.is_new ? (
-            <span className="li-new">
-              <span className="sr-only">{t('board.is_new')}</span>
-            </span>
-          ) : null}
-        </span>
-        <span className="gl-when">{row.when}</span>
-        <Sentence text={row.sentence} mood={row.mood === 'alert' ? 'alert' : 'plain'} whole={card !== null} />
-      </a>
+      <div className="peek-row">
+        <a className="li-line" href={href('tasks', row.id)}>
+          <span className="li-sign">
+            {kind === 'waiting' && !row.circles ? (
+              <span className="li-clock">
+                <Icon name="clock" size={16} />
+              </span>
+            ) : (
+              <MarkSign mark={markOf(row, kind)} />
+            )}
+          </span>
+          <span className="li-title">
+            <strong>{row.title}</strong>
+            {row.is_new ? (
+              <span className="li-new">
+                <span className="sr-only">{t('board.is_new')}</span>
+              </span>
+            ) : null}
+          </span>
+          <span className="gl-when">{row.when}</span>
+          <Sentence text={row.sentence} mood={row.mood === 'alert' ? 'alert' : 'plain'} whole={card !== null} />
+          <Signals row={row} />
+        </a>
+        <PreviewButton row={row} compact />
+      </div>
+      {asked && !card && <SeeRequest card={asked} />}
       {card ? (
         <div className="li-answer">
           {/* Nobody allows a command they were not shown. */}

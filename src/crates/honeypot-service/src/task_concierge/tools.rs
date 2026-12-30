@@ -92,6 +92,7 @@ pub fn tool(
     let board = core.board();
     let record = board.tasks.get(&task).ok_or_else(over)?;
     match name {
+        "edit_summary" => edit_summary(core, &task, wake, args),
         "read_document" => {
             let part = |name: &str| args[name].as_str().filter(|v| !v.trim().is_empty());
             document_part(core, &task, part("name"), part("section"), part("item"))
@@ -120,6 +121,48 @@ pub fn tool(
         }
         other => Err(ConciergeToolError::NotFound(format!("tool {other}"))),
     }
+}
+
+/// A single writer per task, sharing the lock used by document publication. A conflict
+/// returns the new basis once. The second conflict leaves the last edition intact.
+fn edit_summary(
+    core: &Core,
+    task: &TaskId,
+    id: &str,
+    args: &Value,
+) -> Result<Value, ConciergeToolError> {
+    let edit: honeypot_core::edition::Edit = serde_json::from_value(args.clone())
+        .map_err(|e| ConciergeToolError::Invalid(e.to_string()))?;
+    let runtime = core.task(task).map_err(|e| failed(&e))?;
+    let _documents = lock(&runtime.documents);
+    let mut desks = lock(&core.desks.desks);
+    let wake = desks
+        .get_mut(task)
+        .and_then(|desk| desk.wake.as_mut())
+        .filter(|w| w.id == id && w.edits < 2)
+        .ok_or_else(|| ConciergeToolError::Invalid("no further edits in this wake-up".into()))?;
+    let next = runtime.read(|state| {
+        state.edition.edit(edit, |name, version, item| {
+            state.documents.get(name).is_some_and(|doc| {
+                doc.version == version && item.is_none_or(|id| doc.items.iter().any(|i| i.id == id))
+            })
+        })
+    });
+    let next = match next {
+        Ok(next) => next,
+        Err(reason @ ("revision conflict" | "unknown, duplicate or outdated source")) => {
+            wake.edits += 1;
+            return Ok(runtime.read(|s|json!({"conflict":reason,"retry":wake.edits==1,"edition":s.edition,
+                "versions":s.documents.iter().map(|(n,d)| (n,d.version)).collect::<std::collections::BTreeMap<_,_>>() })));
+        }
+        Err(reason) => return Err(ConciergeToolError::Invalid(reason.into())),
+    };
+    wake.edits = 2;
+    let revision = next.revision;
+    drop(desks);
+    core.append_task(task, honeypot_core::TaskEvent::SummaryEdited(next))
+        .map_err(|e| failed(&e))?;
+    Ok(json!({"revision":revision}))
 }
 
 /// Takes one of the actions of the wake-up.

@@ -53,6 +53,10 @@ pub struct FactLine {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preview {
+    pub warning: Option<String>,
+    pub parallel: Option<String>,
+    pub request: Option<honeypot_core::RequestId>,
+    pub sources: Vec<super::synthesis::Block>,
     pub title: String,
     /// "Honeypot · 35 min".
     pub place: String,
@@ -86,7 +90,15 @@ pub fn preview(row: &Row, scene: &Scene<'_>) -> Preview {
     let asked = row.decision.as_ref().filter(|_| !is_held_by_you(row));
     Preview {
         title: task.title.clone(),
-        place: viewmodel::join_meta([linked_text(task), row.when.clone()]),
+        warning: super::synthesis::warning(row),
+        parallel: super::synthesis::parallel(row),
+        request: row.decision.as_ref().map(|d| d.id.clone()),
+        sources: super::synthesis::sources(task, row.decision.as_ref()),
+        place: viewmodel::join_meta([
+            linked_text(task),
+            task.branches.join(", "),
+            row.when.clone(),
+        ]),
         measure: measure(row),
         quote: quote.filter(|q| say.kind != SayKind::Said && !say.text.contains(&q.text)),
         say,

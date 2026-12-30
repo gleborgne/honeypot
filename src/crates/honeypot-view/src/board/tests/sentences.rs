@@ -31,9 +31,9 @@ fn first_what_the_human_decides_when_nobody_works() {
 }
 
 #[test]
-fn a_question_asked_while_agents_work_is_not_the_sentence() {
+fn a_question_comes_first_even_while_work_continues() {
     let one = full().asks(question("Garder l'ancien raccourci ?"));
-    assert_eq!(one.say().kind, SayKind::Result);
+    assert_eq!(one.say().kind, SayKind::Decision);
     one.on(|row, _| {
         assert_eq!(row.group, Group::Moving);
         assert!(row.decision.is_some() && !is_held_by_you(row));
@@ -558,6 +558,9 @@ const DONE: &str = "Le menu répond au clavier";
 
 fn report(minutes: i64, changes_since: u32) -> DocumentName {
     DocumentName {
+        version: 1,
+        execution: None,
+        conclusion: String::new(),
         name: "bilan".into(),
         title: "Bilan".into(),
         published_at: Some(ago(minutes)),
@@ -609,4 +612,111 @@ fn a_review_gives_the_conclusion_of_the_report_once() {
         one.on(|row, scene| crate::board::phone::stands(row, scene).say),
         None
     );
+}
+
+#[test]
+fn unchanged_review_uses_the_matching_audit_even_when_another_run_published_later() {
+    let mut one = full()
+        .idle(ExecutionStatus::WaitingReview)
+        .asks(DecisionBody::DiffReview {
+            summary: "diff".into(),
+            files: 0,
+            last_step: true,
+            unchanged: true,
+            verdict: None,
+        });
+    let mut audit = report(5, 0);
+    audit.report = None;
+    audit.conclusion = DONE.into();
+    audit.execution = Some(one.inbox[0].execution.clone());
+    let mut other = report(1, 0);
+    other.name = "other".into();
+    other.execution = Some("older".into());
+    other.report.as_mut().unwrap().summary = "Wrong".into();
+    one.task.document_names = vec![other, audit];
+    assert_eq!(one.say().short, DONE);
+    one.on(|row, _| {
+        let blocks = crate::board::synthesis::sources(&row.task, row.decision.as_ref());
+        assert!(blocks[1].previous);
+        assert_eq!(serde_json::to_value(&blocks).unwrap()[0]["version"], 1);
+        assert!(
+            crate::task_preview::task_preview(row, |_| String::new())
+                .description
+                .is_none()
+        );
+    });
+}
+
+#[test]
+fn ten_tasks_with_and_without_a_concierge() {
+    let mut tasks = Vec::new();
+    for index in 0..10 {
+        let mut one = match index {
+            0 | 1 => full().asks(question("Which date format?")),
+            2..=4 => full()
+                .idle(ExecutionStatus::WaitingReview)
+                .asks(DecisionBody::DiffReview {
+                    summary: "diff".into(),
+                    files: 0,
+                    last_step: true,
+                    unchanged: true,
+                    verdict: None,
+                }),
+            _ => full(),
+        };
+        one.task.id = format!("sample-{index}").into();
+        for d in &mut one.inbox {
+            d.task = one.task.id.clone();
+        }
+        if index == 3 {
+            one.glance().tests.as_mut().unwrap().changes_since = 2;
+        }
+        one.task.document_names = vec![report(2, 0)];
+        tasks.push(one);
+    }
+    let _warm = tasks[0].say();
+    for edited in [false, true] {
+        if edited {
+            for one in &mut tasks {
+                one.task.edition = serde_json::from_value(serde_json::json!({
+                    "revision":1,
+                    "blocks":[{"id":"summary","block":{
+                        "type":"conclusion","markdown":"Recommendation","refs":["bilan@1"]
+                    }}]
+                }))
+                .unwrap();
+            }
+        }
+        // Simulate triage using only the signals visible on the board.
+        let mut groups = [0; 3];
+        let start = std::time::Instant::now();
+        for (index, one) in tasks.iter_mut().enumerate() {
+            one.on(|row, scene| {
+                let p = preview(row, scene);
+                assert_eq!(p.sources[0].version, Some(1));
+                assert_eq!(p.sources[0].document, "bilan");
+                if index < 2 {
+                    assert!(p.say.text.contains("date format"));
+                    assert!(p.parallel.is_some());
+                }
+                if (2..=4).contains(&index) {
+                    assert_eq!(p.say.short, if edited { "Recommendation" } else { DONE });
+                }
+                assert_eq!(p.warning.is_some(), index == 3);
+                let group = match (p.warning.is_some(), p.request.is_some()) {
+                    (true, _) => 0,
+                    (_, true) => 1,
+                    _ => 2,
+                };
+                groups[group] += 1;
+            });
+        }
+        eprintln!(
+            "10 simulated projections edited={edited} {groups:?} {:?}",
+            start.elapsed()
+        );
+        assert_eq!(groups, [1, 4, 5]);
+    }
+    tasks[2].task.document_names[0].version = 2;
+    assert_eq!(tasks[2].say().short, DONE);
 }

@@ -64,6 +64,9 @@ fn a_document_has_its_title_and_the_others_a_plain_word() {
     let texts = both(|| place_words(&task, &place, None).text);
     assert_eq!(texts, ["audit, « Images »", "audit, “Images”"]);
     task.document_names = vec![DocumentName {
+        version: 1,
+        execution: None,
+        conclusion: String::new(),
         name: "audit".into(),
         title: "Audit du site".into(),
         published_at: None,

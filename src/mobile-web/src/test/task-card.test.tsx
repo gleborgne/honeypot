@@ -54,6 +54,40 @@ beforeEach(() => {
 afterEach(() => void vi.useRealTimers());
 
 describe('the card of a finished task', () => {
+  it('reads the referenced version in place without marking the task or the document read', async () => {
+    const source = { item: null, id: 'document/audit', name: 'audit', title: 'Findings', version: 3, markdown: 'A recommendation' };
+    const load = vi.fn(() => ({ ...sample.document, version: 3, text: '## Evidence' }));
+    const posts = await open({ sources: [source] }, { 'GET /api/tasks/t9/documents/audit/versions/3': load });
+    press('Preview · Sort the icons');
+    for (let i = 0; i < 2; i++) {
+      press('Findings · v3');
+      await screen.findByRole('heading', { name: 'Evidence' });
+      press('Back to summary');
+    }
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(posts('/api/tasks/t9/documents/audit/read/3')).toEqual([]);
+    expect(location.hash).toBe('#/');
+  });
+
+  it('keeps the document open until a newer edition is explicitly requested', async () => {
+    const source = { item: 'C3', id: 'editor/topic/0', name: 'audit', title: 'Findings', version: 3, markdown: 'A recommendation' };
+    let board = boardWith({ ...over, sources: [source] });
+    await open({}, {
+      'GET /api/board': () => board,
+      'GET /api/tasks/t9/documents/audit/versions/3': { ...sample.document, version: 3, text: '## C3 Evidence' },
+    });
+    press('Preview · Sort the icons');
+    press('Findings · v3 · C3');
+    await screen.findByRole('heading', { name: 'C3 Evidence' });
+    board = boardWith({ ...over, sources: [{ ...source, version: 4 }], warning: 'Check again' });
+    await act(async () => refresh());
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByText('Check again');
+    dialog.getByRole('heading', { name: 'C3 Evidence' });
+    press('Update available · Refresh');
+    dialog.getByRole('button', { name: 'Findings · v4 · C3' });
+  });
+
   it('starts small, and a tap on the chevron shows the rest, then hides it', async () => {
     await open();
     expect(screen.queryByText(over.sentence)).toBeNull();
