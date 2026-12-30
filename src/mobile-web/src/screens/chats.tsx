@@ -92,7 +92,20 @@ export function Chat({ id }: { id: string }) {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
-  const chat = useResource(`chat:${id}`, () => api.chat(id));
+  const last = useRef<Awaited<ReturnType<typeof api.chat>> | null>(null);
+  const older = useRef(false);
+  const chat = useResource(`chat:${id}`, async () => {
+    const previous = last.current;
+    const more = older.current;
+    older.current = false;
+    const page = await api.chat(id, previous?.cursor, more);
+    if (previous && page.reuse !== undefined) {
+      const blocks = page.thread.blocks;
+      page.thread.blocks = blocks.slice(0, page.reuse).concat(previous.thread.blocks, blocks.slice(page.reuse));
+    }
+    last.current = page;
+    return page;
+  });
   const { sheet, ask, dismiss } = useConfirm(!online || !chat.fresh);
   const [answering, setAnswering] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -169,7 +182,10 @@ export function Chat({ id }: { id: string }) {
     >
       <Loaded resource={chat}>
         {(view) => (
-          <Thread thread={view.thread} scope={`chat:${id}`} task={null} answer={answerHere} answering={answering || !chat.fresh}>
+          <Thread thread={view.thread} older={view.cursor ? () => {
+            older.current = true;
+            chat.reload();
+          } : undefined} scope={`chat:${id}`} task={null} answer={answerHere} answering={answering || !chat.fresh}>
             {problem ? (
               <Notice tone="danger" icon="triangle-alert">
                 {problem}

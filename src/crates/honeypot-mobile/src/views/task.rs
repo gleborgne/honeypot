@@ -95,6 +95,7 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         points: super::points::entry(task),
         description: phone_images(id, &fields.description),
         can_write: known.thread.can_write(),
+        accepts_images: super::thread::listener(pc, &known.thread, &known.runs).1,
         can_start: can_start(task, status),
         can_add_agent: can_add_agent(task),
         can_pause: status.is_some_and(|status| allows(ControlKind::Pause, status)),

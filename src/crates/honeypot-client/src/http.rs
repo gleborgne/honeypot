@@ -93,6 +93,7 @@ pub struct HttpClient {
     runtime: tokio::runtime::Runtime,
     /// `false` while the service must not be talked to ([`Self::behind`]).
     door: Option<Arc<AtomicBool>>,
+    pub(crate) peer: Option<crate::ws::Peer>,
     /// Ended executions do not change: fetched once.
     finished: Mutex<Recent<ApiExecution, 128>>,
     /// Log of each execution, read incrementally from its journal.
@@ -157,6 +158,7 @@ impl HttpClient {
             http,
             runtime,
             door: None,
+            peer: None,
             finished: Mutex::default(),
             logs: Mutex::default(),
         }
@@ -168,6 +170,14 @@ impl HttpClient {
         Self {
             door: Some(door),
             ..Self::new(address)
+        }
+    }
+
+    fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
+        let request = self.http.request(method, self.url(path));
+        match &self.peer {
+            Some(peer) => request.header("x-honeypot-machine", &peer.id),
+            None => request,
         }
     }
 
@@ -263,8 +273,7 @@ impl HttpClient {
     ) -> ClientResult<String> {
         self.check_door()?;
         let mut request = self
-            .http
-            .request(method, self.url(path))
+            .request(method, path)
             .timeout(limit)
             .bearer_auth(self.token());
         if let Some(body) = body {
@@ -307,10 +316,7 @@ impl HttpClient {
         body: Option<&Value>,
     ) -> ClientResult<(u16, String)> {
         self.check_door()?;
-        let mut request = self
-            .http
-            .request(method, self.url(path))
-            .bearer_auth(self.token());
+        let mut request = self.request(method, path).bearer_auth(self.token());
         if let Some(body) = body {
             request = request.json(body);
         }
@@ -340,8 +346,7 @@ impl HttpClient {
         let once = || {
             self.check_door()?;
             let request = self
-                .http
-                .request(method.clone(), self.url(path))
+                .request(method.clone(), path)
                 .bearer_auth(self.token())
                 .header(reqwest::header::CONTENT_TYPE, content_type)
                 .body(bytes.to_vec());

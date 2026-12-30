@@ -22,8 +22,12 @@ export function refresh(): void {
 }
 
 /** The page was away, or the connection was cut: what is on screen may be answered already. */
-export function invalidate(): void {
+export function expire(): void {
   epoch.set(epoch.get() + 1);
+}
+
+export function invalidate(): void {
+  expire();
   refresh();
 }
 
@@ -82,6 +86,7 @@ export function useResource<T>(key: string, load: () => Promise<T>, keep = true)
     let readAt: number | null = null;
     let later: ReturnType<typeof setTimeout> | undefined;
     const read = () => {
+      if (document.visibilityState === 'hidden') return;
       clearTimeout(later);
       if (reading) {
         again = true;

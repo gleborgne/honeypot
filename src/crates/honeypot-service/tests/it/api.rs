@@ -219,6 +219,16 @@ async fn api_requires_the_token() {
     let service = env.start();
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
 
+    let misplaced = http
+        .get(service.url("/status"))
+        .bearer_auth(&service.token)
+        .header("x-honeypot-machine", "not-this-machine")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(misplaced.status(), StatusCode::CONFLICT);
+    assert_eq!(service.get("/chat-count/waiting").await, 0);
+
     let anonymous = http.get(service.url("/status")).send().await.unwrap();
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
 

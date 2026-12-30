@@ -184,6 +184,30 @@ fn chat_agent(core: &Core, project: &ProjectId, name: &str) -> ApiResult<Option<
     })
 }
 
+pub async fn waiting(State(state): State<AppState>) -> ApiResult<Json<usize>> {
+    super::thread::journal_read(move || {
+        let core = &state.core;
+        let mut count = 0;
+        for project in core.project_ids() {
+            let Ok(project_state) = core.project_state(&project) else {
+                continue;
+            };
+            let talk = project_conversation::chat_of(core, &project);
+            count += project_state
+                .chats
+                .keys()
+                .filter(|id| {
+                    talk.as_ref() != Some(*id)
+                        && !core.engine.chat_waiting(id).is_empty()
+                        && core.engine.chat_session(id).is_some()
+                })
+                .count();
+        }
+        Ok(Json(count))
+    })
+    .await
+}
+
 pub async fn list(
     State(state): State<AppState>,
     Path(project): Path<String>,

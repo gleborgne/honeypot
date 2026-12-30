@@ -125,6 +125,7 @@ reads! {
     fn board() -> Vec<BoardTask>;
     fn board_task(task: &TaskId) -> BoardTask;
     fn chat(chat: &ChatId) -> ChatDetail;
+    fn chats_waiting() -> usize;
     fn chat_activity(project: &ProjectId) -> Vec<ChatActivity>;
     fn chats(project: &ProjectId) -> Vec<ChatSummary>;
     fn concierge() -> Option<ConciergeView>;

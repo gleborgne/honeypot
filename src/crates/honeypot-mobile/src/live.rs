@@ -32,7 +32,7 @@ const GOODBYE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Signal {
-    Changed,
+    Changed(Vec<String>),
     /// The id of a phone.
     Revoked(String),
 }
@@ -50,13 +50,13 @@ pub(crate) fn follow(gateway: &Arc<Inner>) {
                     return;
                 };
                 let mut told = None;
-                while let Some(changed) = next(&events, told) {
+                while let Some(change) = next(&events, told) {
                     let Some(gateway) = gateway.upgrade() else {
                         return;
                     };
-                    if changed {
+                    if let Some(changed) = change {
                         told = Some(Instant::now());
-                        let _ = gateway.live.send(Signal::Changed);
+                        let _ = gateway.live.send(changed);
                     }
                 }
                 std::thread::sleep(LOOK);
@@ -67,20 +67,44 @@ pub(crate) fn follow(gateway: &Arc<Inner>) {
     }
 }
 
-/// Did something change since the phones were `told`? `None`: the stream ended.
-fn next(events: &Receiver<ServiceEvent>, told: Option<Instant>) -> Option<bool> {
+/// Empty scope means the whole screen. Never lose a global change in a burst.
+fn batch(events: impl Iterator<Item = ServiceEvent>) -> Signal {
+    let mut tasks = Vec::new();
+    for event in events {
+        match event {
+            ServiceEvent::TaskChanged(id) => {
+                if !tasks.contains(&id.to_string()) {
+                    if tasks.len() == BUFFER {
+                        return Signal::Changed(Vec::new());
+                    }
+                    tasks.push(id.to_string());
+                }
+            }
+            _ => return Signal::Changed(Vec::new()),
+        }
+    }
+    Signal::Changed(tasks)
+}
+
+fn next(events: &Receiver<ServiceEvent>, told: Option<Instant>) -> Option<Option<Signal>> {
     match events.recv_timeout(LOOK) {
-        Ok(ServiceEvent::Changed | ServiceEvent::Connected) => {
+        Ok(ServiceEvent::Log { .. } | ServiceEvent::Disconnected(_))
+        | Err(RecvTimeoutError::Timeout) => Some(None),
+        Err(RecvTimeoutError::Disconnected) => None,
+        Ok(first) => {
             let rest = told.map_or(Duration::ZERO, |told| APART.saturating_sub(told.elapsed()));
             std::thread::sleep(rest.max(GATHER));
-            while events.try_recv().is_ok() {}
-            Some(true)
+            let mut pending = events.try_iter();
+            let signal = batch(std::iter::once(first).chain(&mut pending));
+            // An early return from batch means that all views will be refreshed.
+            pending.for_each(drop);
+            Some(Some(signal))
         }
-        // A line of a journal, every second or so: the thread of a task changes with `Changed`.
-        Ok(ServiceEvent::Log { .. } | ServiceEvent::Disconnected(_))
-        | Err(RecvTimeoutError::Timeout) => Some(false),
-        Err(RecvTimeoutError::Disconnected) => None,
     }
+}
+
+fn relevant(task: Option<&String>, tasks: &[String]) -> bool {
+    tasks.is_empty() || task.is_none_or(|id| tasks.contains(id))
 }
 
 /// One phone that listens, until it leaves, is revoked, or its door closes. A phone that takes
@@ -89,11 +113,12 @@ pub(crate) async fn stream(
     socket: WebSocket,
     gateway: Gateway,
     device: String,
+    task: Option<String>,
     closing: watch::Receiver<bool>,
 ) {
     let mut end = closing.clone();
     tokio::select! {
-        () = listen(socket, gateway, device, closing) => {}
+        () = listen(socket, gateway, device, task, closing) => {}
         () = async {
             closed(&mut end).await;
             tokio::time::sleep(CLOSING).await;
@@ -105,8 +130,10 @@ async fn listen(
     mut socket: WebSocket,
     gateway: Gateway,
     device: String,
+    task: Option<String>,
     mut closing: watch::Receiver<bool>,
 ) {
+    let mut revision = 0u32;
     let mut signals = gateway.0.live.subscribe();
     // The phone was checked before the subscription: a revocation in between was not heard.
     let mut known = gateway.0.devices.contains(&device);
@@ -115,7 +142,17 @@ async fn listen(
     while known {
         let message = tokio::select! {
             signal = signals.recv() => match signal {
-                Ok(Signal::Changed) => LiveMessage::Changed,
+                Ok(Signal::Changed(tasks)) => {
+                    if !relevant(task.as_ref(), &tasks) {
+                        continue;
+                    }
+                    if task.is_some() {
+                        revision = revision.wrapping_add(1);
+                        LiveMessage::Revision { revision }
+                    } else {
+                        LiveMessage::Changed
+                    }
+                },
                 Ok(Signal::Revoked(id)) if id == device => {
                     known = false;
                     continue;
@@ -161,4 +198,25 @@ async fn say(socket: &mut WebSocket, message: &LiveMessage) -> bool {
     };
     let sent = tokio::time::timeout(SEND, socket.send(Message::Text(text.into()))).await;
     matches!(sent, Ok(Ok(())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unrelated_work_does_not_refresh_a_task_but_global_changes_still_do() {
+        let a = String::from("a");
+        let change = || ServiceEvent::TaskChanged("b".into());
+        let Signal::Changed(tasks) = batch((0..40).map(|_| change())) else {
+            panic!()
+        };
+        assert!(!relevant(Some(&a), &tasks));
+        assert!(relevant(None, &tasks));
+        assert!(relevant(Some(&String::from("b")), &tasks));
+        assert_eq!(
+            batch([change(), ServiceEvent::Changed].into_iter()),
+            Signal::Changed(vec![])
+        );
+    }
 }

@@ -274,6 +274,7 @@ export const task: TaskView = {
   team: null,
   description: 'A clearer pricing page.',
   can_write: true,
+  accepts_images: true,
   can_start: true,
   can_add_agent: true,
   can_pause: true,

@@ -38,14 +38,20 @@ it('counts reads while viewing a summary, away and returning', async () => {
         socket.onmessage?.({ data: '{"type":"changed"}' });
         await wait(1500);
       }
-      expect(reads() - start).toBe(80);
+      expect(reads() - start).toBe(state === 'visible' ? 40 : 0);
     }
     const before = reads();
     show('visible');
     await wait(10);
     sockets.at(-1)!.onopen?.();
     await wait(300);
-    expect(reads() - before).toBe(4);
+    expect(reads() - before).toBe(1);
+    for (let i = 0; i < 2; i++) {
+      sockets.at(-1)!.onmessage?.({ data: '{"type":"revision","revision":1}' });
+      await wait(300);
+    }
+    expect(reads() - before).toBe(2);
+    expect(sent.some(c => c.path.endsWith('/thread'))).toBe(false);
   } finally {
     visibility.mockRestore();
   }

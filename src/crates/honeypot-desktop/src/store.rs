@@ -406,7 +406,7 @@ impl Store {
             while let Ok(event) = away.events.try_recv() {
                 match event {
                     ServiceEvent::Log { execution, entry } => news.logs.push((execution, entry)),
-                    ServiceEvent::Changed => news.changed = true,
+                    ServiceEvent::Changed | ServiceEvent::TaskChanged(_) => news.changed = true,
                     // The link says whether the machine answers.
                     ServiceEvent::Connected | ServiceEvent::Disconnected(_) => {}
                 }

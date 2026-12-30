@@ -19,7 +19,7 @@ use crate::caller::{Body, Caller, Keyed, Names, bytes_of, parsed};
 use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
-    AccountRow, AgentPageView, AnswerBody, BoardView, BranchesView, ChatRow, ChatView, CompareView,
+    AccountRow, AgentPageView, AnswerBody, BoardView, BranchesView, ChatRow, CompareView,
     ControlBody, DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView,
     MadeView, MessageBody, NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices,
     QuestionAnswerBody, ReactBody, RequestView, RunnerChoice, SeenView, StartBody, StoryView,
@@ -71,6 +71,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/session", get(entry::session))
         .route("/api/unpair", post(entry::unpair))
         .route("/api/board", get(read_board))
+        .route("/api/attention", get(read_attention))
         .route("/api/requests/{id}", get(read_request))
         .route("/api/requests/{id}/diff", get(read_request_diff))
         .route("/api/tasks/{id}", get(read_task))
@@ -164,7 +165,13 @@ async fn strings(Extension(lang): Extension<Lang>) -> Json<BTreeMap<String, Stri
     Json(texts_under(lang.0, "mobile"))
 }
 
+#[derive(serde::Deserialize)]
+struct Subscription {
+    task: Option<String>,
+}
+
 async fn events(
+    axum::extract::Query(subscription): axum::extract::Query<Subscription>,
     State(phone): State<Phone>,
     caller: Caller,
     place: Option<Extension<Arc<Place>>>,
@@ -176,12 +183,23 @@ async fn events(
         .max_frame_size(HEARD)
         .protocols([PROTOCOL])
         .on_upgrade(async move |socket| {
-            live::stream(socket, phone.gateway, caller.device.id, phone.closing).await;
+            live::stream(
+                socket,
+                phone.gateway,
+                caller.device.id,
+                subscription.task,
+                phone.closing,
+            )
+            .await;
             drop(place);
         }))
 }
 
 // ---------------------------------------------------------------- reading
+
+async fn read_attention(caller: Caller) -> Answer<Json<board::Attention>> {
+    caller.ask(board::attention).await.map(Json)
+}
 
 async fn read_board(caller: Caller) -> Answer<Json<BoardView>> {
     caller.ask(board::view).await.map(Json)
@@ -298,9 +316,16 @@ async fn chats(caller: Caller) -> Answer<Json<Vec<ChatRow>>> {
     caller.ask(chat::list).await.map(Json)
 }
 
-async fn read_chat(caller: Caller, Names([id]): Names<1>) -> Answer<Json<ChatView>> {
+async fn read_chat(
+    caller: Caller,
+    Names([id]): Names<1>,
+    axum::extract::Query(window): axum::extract::Query<chat::Window>,
+) -> Answer<Json<chat::Page>> {
     let id = id.as_str().into();
-    caller.ask(move |pc| chat::view(pc, &id)).await.map(Json)
+    caller
+        .ask(move |pc| chat::view(pc, &id, window))
+        .await
+        .map(Json)
 }
 
 // ---------------------------------------------------------------- writing

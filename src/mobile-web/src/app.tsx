@@ -12,7 +12,7 @@ import { forgetPointWords } from './state/points-done';
 import { forgetTicks } from './state/remark-ticks';
 import { forgetRequests } from './state/request-memory';
 import { forgetReviews } from './state/review-message';
-import { forgetData, invalidate, refresh } from './state/resource';
+import { expire, forgetData, invalidate, refresh } from './state/resource';
 import { useRoute, type Route } from './state/router';
 import { useStore } from './state/store';
 import { Accounts } from './screens/accounts';
@@ -40,16 +40,17 @@ import { Button, Empty } from './ui/controls';
 import { Icon } from './ui/icons';
 import { useOnline } from './ui/layout';
 
-export function eventsSocket(): SocketLike {
+export function eventsSocket(task?: string): SocketLike {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
   // A WebSocket takes no header of ours: the key goes with the protocols it offers.
   const key = deviceKey();
   const protocols = key === null ? ['hp'] : ['hp', `key.${key}`];
-  return new WebSocket(`${scheme}://${location.host}/api/events`, protocols) as unknown as SocketLike;
+  const scope = task ? `?task=${encodeURIComponent(task)}` : '';
+  return new WebSocket(`${scheme}://${location.host}/api/events${scope}`, protocols) as unknown as SocketLike;
 }
 
 /** While paired: listens to the PC, and reads again when the page comes back to the front. */
-function useLive(active: boolean): void {
+function useLive(active: boolean, task?: string): void {
   useEffect(() => {
     if (!active) return;
     let pending: ReturnType<typeof setTimeout> | undefined;
@@ -62,7 +63,7 @@ function useLive(active: boolean): void {
     let used: string | null = null;
     const open = () => {
       used = deviceKey();
-      return eventsSocket();
+      return eventsSocket(task);
     };
     const live: Live = new Live(open, {
       changed: () => soon(250),
@@ -76,11 +77,18 @@ function useLive(active: boolean): void {
         pending = setTimeout(invalidate, 500);
       },
     });
-    live.start();
+    if (document.visibilityState === 'visible') live.start();
     const back = () => {
-      if (document.visibilityState !== 'visible') return;
-      invalidate();
-      live.wake();
+      clearTimeout(pending);
+      expire();
+      if (document.visibilityState !== 'visible') {
+        live.stop();
+        return;
+      }
+      // Opening the socket schedules a single catch-up. Fall back if it hangs.
+      pending = setTimeout(refresh, 1500);
+      live.stop();
+      live.start();
     };
     document.addEventListener('visibilitychange', back);
     addEventListener('online', back);
@@ -90,7 +98,7 @@ function useLive(active: boolean): void {
       document.removeEventListener('visibilitychange', back);
       removeEventListener('online', back);
     };
-  }, [active]);
+  }, [active, task]);
 }
 
 /** Once a minute while somebody looks: the PC works out from it when the last visit ended. */
@@ -185,7 +193,7 @@ function Starting() {
   const { t } = useWords();
   const online = useOnline();
   useEffect(() => {
-    const timer = setInterval(checkSession, 5000);
+    const timer = setInterval(() => { if (!document.hidden) checkSession(); }, 5000);
     return () => clearInterval(timer);
   }, []);
   return (
@@ -217,7 +225,7 @@ export function App() {
       forgetTicks();
     }
   }, [state]);
-  useLive(state === 'paired');
+  useLive(state === 'paired', route.name === 'task' ? route.id : undefined);
   usePresence(state === 'paired');
 
   if (state === 'unknown') return <Starting />;

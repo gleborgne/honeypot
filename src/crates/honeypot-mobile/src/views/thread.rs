@@ -23,9 +23,24 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<ThreadView> {
     let shown = blocks(&thread, &runs, pc.now)
         .into_iter()
         .filter_map(|block| phone_block(&runs, block))
-        .map(|block| as_asked(pc, block))
-        .collect::<Answer<_>>()?;
-    let (blocks, cut) = latest(shown);
+        .collect();
+    let (mut blocks, cut) = latest(shown);
+    if blocks.iter().any(|b| matches!(b, ThreadBlock::Ask { .. })) {
+        let read = super::board::Read::of(pc)?;
+        let scene = read.scene(pc);
+        let board = scene.board(None);
+        for block in &mut blocks {
+            if let ThreadBlock::Ask { request, text, .. } = block
+                && let Some(decision) = scene
+                    .inbox
+                    .iter()
+                    .find(|asked| asked.id.as_str() == request)
+                && let Some(card) = card(pc, decision, board.find(&decision.task))
+            {
+                *text = card.sentence;
+            }
+        }
+    }
     let (busy, accepts_images) = listener(pc, &thread, &runs);
     Ok(ThreadView {
         blocks,
@@ -38,7 +53,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<ThreadView> {
 
 /// Whether the agent that reads the messages works now, and reads pictures. Without a session to
 /// say it, the service decides when the message comes.
-fn listener(pc: &Pc<'_>, thread: &TaskThread, runs: &[RunAgents]) -> (bool, bool) {
+pub(super) fn listener(pc: &Pc<'_>, thread: &TaskThread, runs: &[RunAgents]) -> (bool, bool) {
     let live = thread.recipient.as_ref().and_then(|to| session(pc, to));
     match live {
         Some(live) => (live.busy, live.accepts_images),

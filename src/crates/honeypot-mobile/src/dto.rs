@@ -428,6 +428,7 @@ pub struct TaskView {
     pub points: Option<PointsEntryView>,
     pub description: String,
     pub can_write: bool,
+    pub accepts_images: bool,
     pub can_start: bool,
     /// One more agent can join, whatever already runs.
     pub can_add_agent: bool,
@@ -777,6 +778,10 @@ pub struct Created {
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
 pub enum LiveMessage {
+    /// Increasing within one subscribed connection. Reconnect always reloads.
+    Revision {
+        revision: u32,
+    },
     Changed,
     /// Every 25 seconds: without it for a minute, the connection is dead.
     Ping,

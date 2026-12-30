@@ -195,10 +195,12 @@ async function read<T>(path: string, init: () => RequestInit): Promise<T> {
       return (await exchange(path, { ...init(), signal: AbortSignal.timeout(patience.read) })) as T;
     } catch (error) {
       if (!(error instanceof Lost)) throw error;
+      if (document.visibilityState === 'hidden') throw new Busy();
       const wait = patience.retries[tries];
       // What took too long already is not asked twice in a row.
       if (!error.tooLong && wait !== undefined) {
         if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        if (document.hidden) throw new Busy();
         continue;
       }
     }

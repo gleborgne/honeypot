@@ -121,7 +121,14 @@ impl MachineLink {
     /// leads elsewhere) is refused.
     pub fn follow(expected: MachineId, url: &str, token: String, pace: Pace) -> Self {
         let door = Arc::new(AtomicBool::new(false));
-        let http = Arc::new(HttpClient::behind(address(url, token), Arc::clone(&door)));
+        let verified = Arc::new(AtomicBool::new(false));
+        let mut http = HttpClient::behind(address(url, token), Arc::clone(&door));
+        http.peer = Some(crate::ws::Peer {
+            id: expected.to_string(),
+            door: door.clone(),
+            verified: verified.clone(),
+        });
+        let http = Arc::new(http);
         let client = Arc::new(CachedClient::keeping(http.clone()));
         let watch = Watch::new(LinkView::default());
         let (seen, cache) = (Arc::clone(&watch), Arc::downgrade(&client));
@@ -138,7 +145,9 @@ impl MachineLink {
                     {
                         cache.read_again();
                     }
-                    if !rest(&seen, wait) {
+                    // Only extend the interval while the live socket confirms the
+                    // same machine and the service enforces identity on every call.
+                    if !rest(&seen, wait, ready, &verified) {
                         // Who still holds the client talks to a removed machine no more.
                         door.store(false, Ordering::SeqCst);
                         return;
@@ -224,16 +233,28 @@ fn note(watch: &Watch, answer: Result<MachineInfo, Trouble>, wait: Duration) -> 
 }
 
 /// Waits for the next look; `false` when the link is gone.
-fn rest(watch: &Watch, wait: Duration) -> bool {
-    let until = Instant::now() + wait;
+fn rest(watch: &Watch, wait: Duration, ready: bool, verified: &AtomicBool) -> bool {
+    let start = Instant::now();
+    let mut until = start + wait;
     let mut watched = watch.lock();
     loop {
         if watched.stop {
             return false;
         }
         let left = until.saturating_duration_since(Instant::now());
-        if std::mem::take(&mut watched.poked) || left.is_zero() {
+        if std::mem::take(&mut watched.poked) {
             return true;
+        }
+        if left.is_zero() {
+            if !ready
+                || !verified.load(Ordering::SeqCst)
+                || wait.is_zero()
+                || start.elapsed() >= Duration::from_secs(60)
+            {
+                return true;
+            }
+            until = Instant::now() + wait;
+            continue;
         }
         watched = watch
             .wake

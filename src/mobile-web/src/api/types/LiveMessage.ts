@@ -3,4 +3,4 @@
 /**
  * Sent on the WebSocket `/api/events`: read the screen again.
  */
-export type LiveMessage = { "type": "changed" } | { "type": "ping" } | { "type": "revoked" };
+export type LiveMessage = { "type": "revision", revision: number, } | { "type": "changed" } | { "type": "ping" } | { "type": "revoked" };

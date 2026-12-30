@@ -171,7 +171,10 @@ export const api = {
   accounts: () => get<AccountRow[]>('/api/accounts'),
   chats: () => get<ChatRow[]>('/api/chats'),
   createChat: (body: NewChatBody) => post<Created>('/api/chats', body),
-  chat: (id: string) => get<ChatView>(`/api/chats/${enc(id)}`),
+  chat: (id: string, cursor?: string, older = false) => {
+    const query = cursor ? `?cursor=${enc(cursor)}&older=${older}` : '';
+    return get<ChatView & { cursor?: string; reuse?: number }>(`/api/chats/${enc(id)}${query}`);
+  },
   chatMessage: (id: string, body: MessageBody) => post(`/api/chats/${enc(id)}/messages`, body),
   chatAnswer: (id: string, request: string, body: AnswerBody) =>
     post(`/api/chats/${enc(id)}/requests/${enc(request)}/answer`, body),

@@ -4343,6 +4343,7 @@ mobile:
     failed: "Failed"
   thread:
     unread: "not read yet"
+    load_older: "Load earlier messages"
     older: "Older messages are on the PC."
     empty: "No message yet."
     busy: "Replying…"

@@ -17,7 +17,7 @@ use jiff::Timestamp;
 use super::accept;
 use super::permission::Asked;
 use super::request::{taken, unknown_or_answered};
-use super::thread::{latest, message};
+use super::thread::message;
 use crate::caller::{Pc, is_name};
 use crate::dto::{
     AnswerBody, AnswerKind, ChatRow, ChatView, Created, ImageLink, MessageBody, NewChatBody,
@@ -70,25 +70,84 @@ fn row(chat: &ChatActivity, project: &str) -> ChatRow {
     }
 }
 
-pub(crate) fn view(pc: &Pc<'_>, id: &ChatId) -> Answer<ChatView> {
+#[derive(serde::Deserialize, Default)]
+pub(crate) struct Window {
+    cursor: Option<String>,
+    #[serde(default)]
+    older: bool,
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct Page {
+    #[serde(flatten)]
+    view: ChatView,
+    cursor: String,
+    /// Insert the previously received blocks here. Missing means replace everything.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reuse: Option<usize>,
+}
+
+fn fingerprint(blocks: &[ThreadBlock]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    serde_json::to_writer(&mut hash, blocks).expect("serializable thread");
+    format!("{:x}", hash.finalize())
+}
+
+impl Window {
+    fn range(&self, blocks: &[ThreadBlock]) -> Option<std::ops::Range<usize>> {
+        let mut parts = self.cursor.as_ref()?.split(':');
+        let start = parts.next()?.parse().ok()?;
+        let end = parts.next()?.parse().ok()?;
+        let previous = blocks.get(start..end)?;
+        // A long outage must not turn a refresh into an unbounded download.
+        if blocks.len() - end > 100 { return None; }
+        (parts.next()? == fingerprint(previous)).then_some(start..end)
+    }
+
+    fn page(&self, blocks: &mut Vec<ThreadBlock>) -> (String, Option<usize>, bool) {
+        let known = self.range(blocks);
+        let end = blocks.len();
+        let start = match &known {
+            Some(range) if self.older => range.start.saturating_sub(100),
+            Some(range) => range.start,
+            None => end.saturating_sub(100),
+        };
+        let cursor = format!("{start}:{end}:{}", fingerprint(&blocks[start..]));
+        let reuse = known.map(|range| {
+            let at = range.start - start;
+            blocks.drain(range);
+            at
+        });
+        blocks.drain(..start);
+        (cursor, reuse, start > 0)
+    }
+}
+
+pub(crate) fn view(pc: &Pc<'_>, id: &ChatId, window: Window) -> Answer<Page> {
     let chat = pc.chat(id)?;
     let project = project_of(pc, id)?.unwrap_or_default();
-    let (blocks, cut) = latest(blocks(id, &chat, pc.now));
+    let mut blocks = blocks(id, &chat, pc.now);
     let busy = chat.live.is_some_and(|live| live.busy);
     let activity = ChatActivity {
         summary: chat.summary.clone(),
         busy,
         waiting: (blocks.iter()).any(|block| matches!(block, ThreadBlock::Ask { .. })),
     };
-    Ok(ChatView {
-        row: row(&activity, &project),
-        thread: ThreadView {
-            blocks,
-            cut,
-            can_write: true,
-            // Its next message starts the session, which says no if it cannot read them.
-            accepts_images: chat.live.is_none_or(|live| live.accepts_images),
-            busy,
+    let (cursor, reuse, cut) = window.page(&mut blocks);
+    Ok(Page {
+        cursor,
+        reuse,
+        view: ChatView {
+            row: row(&activity, &project),
+            thread: ThreadView {
+                blocks,
+                cut,
+                can_write: true,
+                // Its next message starts the session, which says no if it cannot read them.
+                accepts_images: chat.live.is_none_or(|live| live.accepts_images),
+                busy,
+            },
         },
     })
 }
@@ -357,5 +416,42 @@ pub(crate) fn stop(pc: &Pc<'_>, id: &ChatId) -> Answer<()> {
         Err(ClientError::Api { code, .. }) if code == "no_turn" => Ok(()),
         Err(ClientError::Api { code, .. }) if code == "not_supported" => Ok(pc.stop_chat(id)?),
         other => Ok(other?),
+    }
+}
+
+#[cfg(test)]
+mod paging {
+    use super::*;
+
+    #[test]
+    fn only_missing_blocks_are_transferred_and_edits_reset_the_window() {
+        let history = |n: usize| {
+            (0..n)
+                .map(|i| ThreadBlock::Event {
+                    id: i.to_string(),
+                    text: format!("message {i}"),
+                    alert: false,
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut initial = history(500);
+        let (cursor, _, cut) = Window::default().page(&mut initial);
+        assert!(cut);
+        assert_eq!(initial.len(), 100);
+        let mut window = Window {
+            cursor: Some(cursor),
+            older: false,
+        };
+        let mut next = history(501);
+        assert_eq!(window.page(&mut next).1, Some(0));
+        assert_eq!(next.len(), 1);
+        window.older = true;
+        let mut older = history(501);
+        assert_eq!(window.page(&mut older).1, Some(100));
+        assert_eq!(older.len(), 101);
+        let mut changed = history(501);
+        changed.swap(450, 451);
+        assert_eq!(window.page(&mut changed).1, None);
+        assert_eq!(changed.len(), 100);
     }
 }

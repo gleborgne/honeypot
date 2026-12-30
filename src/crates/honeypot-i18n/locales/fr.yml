@@ -4343,6 +4343,7 @@ mobile:
     failed: "En échec"
   thread:
     unread: "pas encore lu"
+    load_older: "Afficher les messages précédents"
     older: "Les messages plus anciens sont sur le PC."
     empty: "Pas encore de message."
     busy: "Répond…"

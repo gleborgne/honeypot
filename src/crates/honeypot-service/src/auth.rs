@@ -65,7 +65,21 @@ pub async fn require_token(
         is(&state.api_token) | is(&state.gateway_token)
     };
     match from_header.or(from_query) {
-        Some(token) if known(token) => Ok(next.run(request).await),
+        Some(token) if known(token) => {
+            const MACHINE: &str = "x-honeypot-machine";
+            let expected = request.headers().get(MACHINE);
+            if let Some(expected) = expected {
+                if expected.as_bytes() != state.machine.id.as_str().as_bytes() {
+                    return Err(StatusCode::CONFLICT);
+                }
+                let identity = expected.clone();
+                let mut response = next.run(request).await;
+                response.headers_mut().insert(MACHINE, identity);
+                Ok(response)
+            } else {
+                Ok(next.run(request).await)
+            }
+        }
         _ => Err(StatusCode::UNAUTHORIZED),
     }
 }

@@ -17,7 +17,6 @@ import { Thread } from './thread';
 export function Task({ id, tab }: { id: string; tab: TaskTab }) {
   const { t } = useWords();
   const task = useResource(`task:${id}`, () => api.task(id));
-  const thread = useResource(`thread:${id}`, () => api.thread(id));
   const field = useRef<HTMLTextAreaElement>(null);
   const data = task.data;
   // Seen when it opens, and when it is left: what came meanwhile was on screen.
@@ -50,7 +49,7 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
           <Composer
             scope={`task:${id}`}
             label={t('write.task')}
-            images={thread.data?.accepts_images ?? false}
+            images={data.accepts_images}
             send={(body) => api.taskMessage(id, body)}
             field={field}
             // What was said is in the thread, and so will be the answer.
@@ -64,9 +63,7 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
       }
     >
       {tab === 'thread' ? (
-        <Loaded key={tab} resource={thread}>
-          {(view) => <Thread thread={view} scope={`task:${id}`} task={id} />}
-        </Loaded>
+        <Conversation id={id} />
       ) : (
         <Loaded key={tab} resource={task}>
           {(view) =>
@@ -81,5 +78,14 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
         </Loaded>
       )}
     </Screen>
+  );
+}
+
+function Conversation({ id }: { id: string }) {
+  const thread = useResource(`thread:${id}`, () => api.thread(id));
+  return (
+    <Loaded resource={thread}>
+      {(view) => <Thread thread={view} scope={`task:${id}`} task={id} />}
+    </Loaded>
   );
 }

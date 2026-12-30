@@ -21,6 +21,24 @@ use crate::dto::{BoardGroup, BoardView, DigestCard, GroupKind, RequestCard, Requ
 use crate::paths::without_folders;
 use crate::refusal::Answer;
 
+/// A native client can reconcile an optional wake notification without
+/// downloading task names, messages, project names or commands.
+#[derive(serde::Serialize)]
+pub(crate) struct Attention {
+    requests: usize,
+    chats: usize,
+}
+
+pub(crate) fn attention(pc: &Pc<'_>) -> Answer<Attention> {
+    let read = Read::of(pc)?;
+    let scene = read.scene(pc);
+    let board = scene.board(None);
+    Ok(Attention {
+        requests: turns::of(pc, &board, &scene).requests.len(),
+        chats: pc.chats_waiting()?,
+    })
+}
+
 pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
     let read = Read::of(pc)?;
     let scene = read.scene(pc);
@@ -53,11 +71,7 @@ pub(crate) fn view(pc: &Pc<'_>) -> Answer<BoardView> {
         })
         .collect();
     // A project whose chats cannot be read hides a dot, not the Board.
-    let chats_waiting = (pc.projects()?.iter())
-        .filter_map(|project| pc.chat_activity(&project.id).ok())
-        .flatten()
-        .filter(|chat| chat.waiting)
-        .count();
+    let chats_waiting = pc.chats_waiting().unwrap_or_default();
     let concierge = pc.concierge().ok().flatten();
     let tells = concierge.as_ref().is_some_and(|view| view.enabled);
     Ok(BoardView {

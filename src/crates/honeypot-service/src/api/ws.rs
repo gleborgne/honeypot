@@ -28,6 +28,8 @@ use crate::error::{ApiError, ApiResult};
 
 #[derive(Deserialize)]
 pub struct WsQuery {
+    #[serde(default)]
+    compact: bool,
     execution: Option<String>,
     /// Only the events of this task and of its executions.
     task: Option<String>,
@@ -66,6 +68,7 @@ pub async fn events(
         core.task(id)?;
     }
     let filter = Filter {
+        compact: q.compact,
         execution,
         task,
         project,
@@ -78,6 +81,7 @@ pub async fn events(
 }
 
 struct Filter {
+    compact: bool,
     execution: Option<ExecutionId>,
     task: Option<TaskId>,
     project: Option<ProjectId>,
@@ -85,6 +89,17 @@ struct Filter {
     since: Option<u64>,
     task_since: Option<u64>,
     project_since: Option<u64>,
+}
+
+/// Cache clients need only the scope. Leave full events available to journal readers.
+async fn notify(socket: &mut WebSocket, task: Option<&TaskId>) -> bool {
+    let frame = serde_json::json!({"type":"changed", "task":task});
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        send_json(socket, &frame),
+    )
+    .await
+    .unwrap_or(false)
 }
 
 async fn send_json(socket: &mut WebSocket, value: &impl serde::Serialize) -> bool {
@@ -213,6 +228,12 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
                     if !wanted_engine(&core, &filter, &event) {
                         continue;
                     }
+                    if filter.compact {
+                        if matches!(event, EngineEvent::Delta { .. }) { continue; }
+                        let task = core.exec_ref(event.execution()).map(|e| e.task);
+                        if !notify(&mut socket, task.as_ref()).await { break; }
+                        continue;
+                    }
                     if let EngineEvent::Journal { execution, envelope } = &event {
                         let last = sent_exec.entry(execution.clone()).or_insert(0);
                         if envelope.seq <= *last {
@@ -235,6 +256,14 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
                 Ok(live) => {
                     let frame = live.frame.as_ref();
                     if !wanted_frame(&filter, frame) {
+                        continue;
+                    }
+                    if filter.compact {
+                        let task = match frame {
+                            Frame::TaskEvent { task, .. } => Some(task),
+                            _ => None,
+                        };
+                        if !notify(&mut socket, task).await { break; }
                         continue;
                     }
                     if let Frame::ProjectEvent { envelope, .. } = frame {

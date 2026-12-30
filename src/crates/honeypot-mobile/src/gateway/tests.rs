@@ -132,8 +132,9 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
-const READS: [&str; 28] = [
+const READS: [&str; 29] = [
     "/api/session",
+    "/api/attention",
     "/api/board",
     "/api/requests/req-perm",
     "/api/requests/req-diff/diff",
@@ -387,6 +388,14 @@ async fn a_revoked_phone_is_out_and_the_others_stay() {
     let id = &devices.iter().find(|d| d.name == "Lost").expect("lost").id;
     assert!(site.gateway.revoke(id).expect("written"));
     assert!(!site.gateway.revoke(id).expect("nothing to write"));
+    assert_eq!(site.read("/api/attention", &lost).await.refusal(), refused(401, "not_paired"));
+    let board = site.read("/api/board", &kept).await.json();
+    let attention = site.read("/api/attention", &kept).await.json();
+    assert_eq!(attention, json!({
+        "requests": board["requests"].as_array().unwrap().len(),
+        "chats": board["chats_waiting"],
+    }));
+    assert_eq!(site.read("/api/attention", &kept).await.json(), attention);
     let refusal = site.read("/api/board", &lost).await.refusal();
     assert_eq!(refusal, refused(401, "not_paired"));
     assert_eq!(site.read("/api/board", &kept).await.status, StatusCode::OK);

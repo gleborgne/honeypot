@@ -241,6 +241,7 @@ pub fn routes() -> Router<AppState> {
             get(sessions::attachment),
         )
         // Free chats (§9)
+        .route("/chat-count/waiting", get(chats::waiting))
         .route(
             "/projects/{project}/chats",
             get(chats::list).post(chats::create),

@@ -190,8 +190,9 @@ function useFollow(marker: string, sending: boolean) {
   return end;
 }
 
-export function Thread({ thread, scope, task, here = null, answer, answering = false, children }: {
+export function Thread({ thread, older, scope, task, here = null, answer, answering = false, children }: {
   thread: ThreadView;
+  older?: (() => void) | undefined;
   /** The draft of this conversation. */
   scope: string;
   task: string | null;
@@ -207,7 +208,9 @@ export function Thread({ thread, scope, task, here = null, answer, answering = f
   const end = useFollow(`${thread.blocks.length}:${last?.id}:${thread.busy}`, current.sending);
   return (
     <div className="thread">
-      {thread.cut ? <p className="event">{t('thread.older')}</p> : null}
+      {thread.cut && (older ? (
+        <button type="button" className="btn btn-secondary" onClick={older}>{t('thread.load_older')}</button>
+      ) : <p className="event">{t('thread.older')}</p>)}
       {thread.blocks.length === 0 && !current.sending ? <p className="event">{t('thread.empty')}</p> : null}
       {thread.blocks.map((block) => (
         <Block key={block.id} block={block} task={task} here={here} last={block === last} answer={answer} busy={answering} />

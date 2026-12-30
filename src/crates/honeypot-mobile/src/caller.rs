@@ -81,8 +81,11 @@ impl Caller {
             let check = || caller.still_welcome();
             let pc = Pc::new(&*client, &check, device);
             let result = work(&pc);
-            tracing::debug!(reads = pc.reads.get(), elapsed_ms = start.elapsed().as_millis() as u64,
-                "mobile service calls");
+            tracing::debug!(
+                reads = pc.reads.get(),
+                elapsed_ms = start.elapsed().as_millis() as u64,
+                "mobile service calls"
+            );
             result
         })
         .await

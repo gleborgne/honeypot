@@ -62,6 +62,7 @@ export class Live {
   }
 
   private connect(): void {
+    let revision = 0;
     const socket = this.open();
     this.socket = socket;
     this.watch();
@@ -75,6 +76,10 @@ export class Live {
     socket.onmessage = (event) => {
       this.watch();
       const message = parse(event.data);
+      if (message?.type === 'revision' && message.revision > revision) {
+        revision = message.revision;
+        this.handlers.changed();
+      }
       if (message?.type === 'changed') this.handlers.changed();
       if (message?.type === 'revoked') {
         this.stop();

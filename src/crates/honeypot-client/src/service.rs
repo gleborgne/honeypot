@@ -13,6 +13,8 @@ pub enum ServiceEvent {
     },
     /// Something changed (task, execution, inbox): refresh.
     Changed,
+    /// A change local to one task.
+    TaskChanged(TaskId),
     /// The live event stream is up (again): the connection banner can go.
     Connected,
     /// The live event stream dropped (translated reason); the client reconnects on its own.

@@ -14,6 +14,17 @@
 //! gives up a connection that says nothing for too long ([`Heartbeat`]).
 
 use std::sync::mpsc::Sender;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+#[derive(Clone)]
+pub(crate) struct Peer {
+    pub id: String,
+    pub door: Arc<AtomicBool>,
+    pub verified: Arc<AtomicBool>,
+}
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
@@ -84,6 +95,14 @@ pub fn frame_event(text: &str) -> Option<ServiceEvent> {
     match frame.get("type").and_then(Value::as_str)? {
         // Greeting, and streamed text that is not journaled.
         "hello" | "delta" => None,
+        "changed" => Some(
+            frame
+                .get("task")
+                .and_then(Value::as_str)
+                .map_or(ServiceEvent::Changed, |id| {
+                    ServiceEvent::TaskChanged(id.into())
+                }),
+        ),
         // journal, project_event, global_event, catalog_reloaded, notification, task_proposed,
         // permission_learned, and `lagged` (frames were dropped: refetch everything).
         _ => Some(ServiceEvent::Changed),
@@ -120,13 +139,35 @@ pub async fn follow(
     base_url: String,
     token: impl Fn() -> String,
     events: Sender<ServiceEvent>,
-    mut backoff: Backoff,
+    backoff: Backoff,
     heartbeat: Heartbeat,
 ) {
-    let url = events_url(&base_url);
+    follow_peer(base_url, token, events, backoff, heartbeat, None).await;
+}
+
+pub(crate) async fn follow_peer(
+    base_url: String,
+    token: impl Fn() -> String,
+    events: Sender<ServiceEvent>,
+    mut backoff: Backoff,
+    heartbeat: Heartbeat,
+    peer: Option<Peer>,
+) {
+    let allowed = || peer.as_ref().is_none_or(|p| p.door.load(Ordering::SeqCst));
+    let url = format!("{}?compact=true", events_url(&base_url));
     loop {
-        let reason = match connect(&url, &token()).await {
+        if !allowed() {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            continue;
+        }
+        let reason = match connect(&url, &token(), peer.as_ref()).await {
             Ok(mut socket) => {
+                if !allowed() {
+                    if let Some(p) = &peer {
+                        p.verified.store(false, Ordering::SeqCst);
+                    }
+                    continue;
+                }
                 backoff.reset();
                 if events.send(ServiceEvent::Connected).is_err()
                     || events.send(ServiceEvent::Changed).is_err()
@@ -135,6 +176,9 @@ pub async fn follow(
                 }
                 let mut heard = Instant::now();
                 loop {
+                    if !allowed() {
+                        break ClientError::Unavailable(base_url.clone());
+                    }
                     let received = tokio::select! {
                         received = socket.next() => received,
                         () = tokio::time::sleep(heartbeat.every) => {
@@ -149,6 +193,9 @@ pub async fn follow(
                             }
                         }
                     };
+                    if !allowed() {
+                        break ClientError::Unavailable(base_url.clone());
+                    }
                     heard = Instant::now();
                     match received {
                         Some(Ok(Message::Text(text))) => {
@@ -168,6 +215,9 @@ pub async fn follow(
             }
             Err(error) => ws_error(&error, &base_url),
         };
+        if let Some(p) = &peer {
+            p.verified.store(false, Ordering::SeqCst);
+        }
         if events
             .send(ServiceEvent::Disconnected(reason.to_string()))
             .is_err()
@@ -181,14 +231,28 @@ pub async fn follow(
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-async fn connect(url: &str, token: &str) -> Result<Socket, WsError> {
+async fn connect(url: &str, token: &str, peer: Option<&Peer>) -> Result<Socket, WsError> {
     let mut request = url.into_client_request()?;
     if let Ok(value) = HeaderValue::from_str(&format!("Bearer {token}")) {
         request.headers_mut().insert("Authorization", value);
     }
+    if let Some(peer) = peer {
+        let id = HeaderValue::from_str(&peer.id)
+            .map_err(|e| WsError::Io(std::io::Error::new(std::io::ErrorKind::InvalidInput, e)))?;
+        request.headers_mut().insert("x-honeypot-machine", id);
+    }
     let connecting = connect_async(request);
     match tokio::time::timeout(Duration::from_secs(5), connecting).await {
-        Ok(result) => result.map(|(socket, _)| socket),
+        Ok(result) => result.map(|(socket, response)| {
+            if let Some(peer) = peer {
+                let verified = response
+                    .headers()
+                    .get("x-honeypot-machine")
+                    .is_some_and(|id| id.as_bytes() == peer.id.as_bytes());
+                peer.verified.store(verified, Ordering::SeqCst);
+            }
+            socket
+        }),
         Err(_) => Err(WsError::Io(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
             "connection timed out",

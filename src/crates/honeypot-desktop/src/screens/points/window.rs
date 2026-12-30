@@ -296,7 +296,7 @@ impl NoteWindow {
         self.keep_words(cx);
         let mut changed = false;
         while let Ok(event) = self.events.try_recv() {
-            changed |= matches!(event, ServiceEvent::Changed);
+            changed |= matches!(event, ServiceEvent::Changed | ServiceEvent::TaskChanged(_));
         }
         changed |= self.store.hear().changed;
         if !changed {

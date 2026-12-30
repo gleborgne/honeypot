@@ -467,11 +467,11 @@ impl ServiceClient for HttpClient {
     }
 
     fn attachment(&self, source: &AttachmentSource, file: &str) -> ClientResult<Vec<u8>> {
+        self.check_door()?;
         let path = attachment_path(source, file);
         let bytes = self.runtime.block_on(async {
             let response = self
-                .http
-                .get(self.url(&path))
+                .request(Method::GET, &path)
                 .bearer_auth(self.token())
                 .send()
                 .await
@@ -516,12 +516,13 @@ impl ServiceClient for HttpClient {
         let fixed = self.fixed_token.clone();
         let file = self.token_file.clone();
         let token = move || fixed.clone().unwrap_or_else(|| read_token(file.as_ref()));
-        self.runtime.spawn(ws::follow(
+        self.runtime.spawn(ws::follow_peer(
             self.base_url.clone(),
             token,
             tx,
             Backoff::default(),
             ws::Heartbeat::default(),
+            self.peer.clone(),
         ));
         rx
     }

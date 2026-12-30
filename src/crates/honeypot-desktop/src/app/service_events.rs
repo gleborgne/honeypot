@@ -52,7 +52,7 @@ impl Shell {
                 ServiceEvent::Log { execution, entry } => {
                     dirty |= self.cockpit.push_log(&execution, entry)
                 }
-                ServiceEvent::Changed => changed = true,
+                ServiceEvent::Changed | ServiceEvent::TaskChanged(_) => changed = true,
                 ServiceEvent::Connected => {
                     self.store.connection = None;
                     dirty = true;

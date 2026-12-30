@@ -107,6 +107,16 @@ pub trait RemoteClient: ServiceClient {
         self.execution(task)
     }
 
+    fn chats_waiting(&self) -> ClientResult<usize> {
+        Ok(self
+            .projects()?
+            .iter()
+            .filter_map(|p| self.chat_activity(&p.id).ok())
+            .flatten()
+            .filter(|chat| chat.waiting)
+            .count())
+    }
+
     /// The chats of a project, latest first.
     fn chat_activity(&self, project: &ProjectId) -> ClientResult<Vec<ChatActivity>> {
         self.chats(project)?
@@ -251,6 +261,10 @@ impl RemoteClient for HttpClient {
         };
         self.recorded_view(&detail.project, &id)
             .map(|(_, view)| Some(view))
+    }
+
+    fn chats_waiting(&self) -> ClientResult<usize> {
+        self.get("/chat-count/waiting")
     }
 
     fn chat_activity(&self, project: &ProjectId) -> ClientResult<Vec<ChatActivity>> {

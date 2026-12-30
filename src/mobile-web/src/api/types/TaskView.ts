@@ -72,7 +72,7 @@ now: StepNow | null, steps: Array<StepRow>, documents: Array<DocumentLink>,
 /**
  * The line that opens the points of the task.
  */
-points: PointsEntryView | null, description: string, can_write: boolean, can_start: boolean, 
+points: PointsEntryView | null, description: string, can_write: boolean, accepts_images: boolean, can_start: boolean, 
 /**
  * One more agent can join, whatever already runs.
  */

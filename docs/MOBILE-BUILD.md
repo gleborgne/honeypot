@@ -368,3 +368,42 @@ The desktop mock opens the same cases with `--mock --screen thread --task <id>`.
 phone sees "page not built"; the release scripts build it first and stop if it is missing.
 `scripts/start.ps1` builds it at each start. A debug service reads `dist/` from the disk at each request, and Cargo
 never builds it: after a change to the page, `npm run build` is enough, then reload the page on the phone.
+
+## Foreground updates and native notification contract
+
+A paired client can open `/api/events?task=<encoded task id>` while viewing a task.
+The gateway filters unrelated task changes before sending anything. A `revision`
+message carries an increasing number local to that subscription. Ignore duplicates.
+A global `changed` or a new connection requires re-reading the visible resources.
+Older clients omit the parameter and keep receiving `changed`. No event grants
+access to a resource. Close the socket while hidden.
+
+For free chats, retain the cursor and the corresponding blocks together in memory.
+GET /api/chats/{id}?cursor=... sends the new blocks. When `reuse` is present,
+splice the saved blocks at that index, otherwise discard the old blocks.
+Add `older=true` to prepend up to 100 older blocks. Always replace the other fields.
+A changed history or a long gap can reset the window. Drop saved data on revocation.
+
+GET /api/attention is a paired, read-only snapshot for an optional native wake-up.
+It returns only counts, for example `{"requests":2,"chats":1}`. Replace the badge
+with the current sum. Never increment it on receipt of a notification. Counts
+do not identify a request. Fetch the board before offering an action. On 401
+clear the badge and paired state. On timeout mark the state unknown and retry
+in the foreground. An unreachable PC does not imply zero requests.
+
+Native delivery is optional. No provider is contacted by the gateway. A future
+APNs/FCM sender should deliver a generic hint without task content, credentials
+or URLs, after explicit enrollment and with revocation tied to the paired device.
+Reconcile on foreground entry even if notifications are disabled, missed or
+duplicated. Keep the existing paired credential in the OS credential store and
+use the HTTPS channel. Do not keep a background socket or poll for badges.
+
+## Measuring the effect
+
+Run `npm test -- traffic.test.tsx` from src/mobile-web for the simulated
+summary and visibility sequence. Enable debug tracing for honeypot_mobile::caller
+to see service reads and elapsed milliseconds per gateway operation. These
+are application calls, not packets. For a device comparison use the same
+workload, brightness, and network for three 15-minute trials per build.
+Record bytes on the device, radio active time, energy and time until a new
+decision appears. Repeat on Wi-Fi, cellular via the tailnet, and idle.
