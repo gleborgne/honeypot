@@ -128,6 +128,7 @@ pub fn routes() -> Router<AppState> {
                 .delete(deletion::remove_task),
         )
         .route("/tasks/{task}/deletion", get(deletion::preview))
+        .route("/tasks/{task}/disk-usage", get(deletion::disk_usage))
         .route("/tasks/{task}/projects", put(tasks::link_projects))
         // The conversation of the task, over all its runs
         .route("/tasks/{task}/thread", get(thread::get))

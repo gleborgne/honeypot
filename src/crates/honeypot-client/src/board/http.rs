@@ -163,6 +163,10 @@ impl BoardClient for HttpClient {
         Ok(())
     }
 
+    fn task_bytes(&self, task: &TaskId) -> ClientResult<u64> {
+        self.get(&format!("{}/disk-usage", task_path(task)))
+    }
+
     fn deletion_preview(&self, task: &TaskId) -> ClientResult<DeletionPreview> {
         self.get(&format!("{}/deletion", task_path(task)))
     }

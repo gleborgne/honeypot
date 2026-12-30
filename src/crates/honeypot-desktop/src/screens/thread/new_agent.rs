@@ -50,6 +50,37 @@ pub(super) fn open(shell: &mut Shell, task: &TaskId, window: &mut Window, cx: &m
     }
 }
 
+/// Leave the choice of agent and the final wording to the human.
+pub(in crate::screens) fn investigate(
+    shell: &mut Shell,
+    task: &TaskId,
+    prompt: String,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    shell.open_task(task, window, cx);
+    if projects(shell, task).is_empty() {
+        let mut dialog = LaunchDialog::for_agent(task, &shell.store);
+        dialog.options.chat = Some(prompt);
+        shell.launch = Some(dialog);
+        return cx.notify();
+    }
+    open(shell, task, window, cx);
+    if let Some(message) = &shell.thread.page(&Tab::NewAgent).message {
+        let draft = message.input.read(cx).value().to_string();
+        if !message.is_sending() && !draft.contains(&prompt) {
+            let text = if draft.is_empty() {
+                prompt
+            } else {
+                format!("{draft}\n\n{prompt}")
+            };
+            message
+                .input
+                .update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+    }
+}
+
 fn projects(shell: &Shell, task: &TaskId) -> Vec<ProjectId> {
     let links = shell.store.board_task(task).map(|task| task.links());
     links.unwrap_or_default().scope(&shell.store.at(task).tree)

@@ -93,6 +93,11 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Div {
                 .justify_end()
                 .children(points::notice(shell, cx)),
         )
+        .children(crate::screens::group_actions::status(shell, cx))
+        .children(crate::screens::delete_task::status(shell, cx))
+        .children(crate::screens::group_actions::cleanup::button_in_bar(
+            shell, cx,
+        ))
 }
 
 fn item(shell: &Shell, item: BarItem, cx: &mut Context<Shell>) -> Stateful<Div> {

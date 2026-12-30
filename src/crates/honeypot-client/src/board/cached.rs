@@ -83,6 +83,10 @@ impl BoardClient for CachedClient {
     }
 
     /// Always fresh: the human decides on it (call it off the UI thread).
+    fn task_bytes(&self, task: &TaskId) -> ClientResult<u64> {
+        self.inner().task_bytes(task)
+    }
+
     fn deletion_preview(&self, task: &TaskId) -> ClientResult<DeletionPreview> {
         self.inner().deletion_preview(task)
     }

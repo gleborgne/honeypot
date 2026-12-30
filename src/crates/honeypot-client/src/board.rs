@@ -584,6 +584,11 @@ pub trait BoardClient {
         unknown()
     }
 
+    /// Logical size of the task folder, including its worktrees.
+    fn task_bytes(&self, _task: &TaskId) -> ClientResult<u64> {
+        unknown()
+    }
+
     fn thread(&self, _task: &TaskId) -> ClientResult<TaskThread> {
         unknown()
     }

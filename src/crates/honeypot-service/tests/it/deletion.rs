@@ -24,6 +24,14 @@ async fn a_task_that_never_ran_goes_at_once() {
     let service = env.start();
     let task = service.new_task("Never ran").await;
     let folder = env.task_folder(&task);
+    let usage = format!("/tasks/{task}/disk-usage");
+    let before = service.get(&usage).await.as_u64().unwrap();
+    let sub = folder.dir().join("nested");
+    std::fs::create_dir(&sub).unwrap();
+    std::fs::write(sub.join("sample"), b"12345").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(folder.dir(), sub.join("loop")).unwrap();
+    assert_eq!(service.get(&usage).await, before + 5);
     let preview = service.get(&format!("/tasks/{task}/deletion")).await;
     assert_eq!(preview["needs_confirmation"], false, "{preview}");
 
@@ -45,8 +53,19 @@ async fn deleting_shows_the_work_then_destroys_everything() {
     let service = env.start();
     let task = service.new_task("Delete me").await;
     let kept = service.new_task("Keep me").await;
+    let before = service.get(&format!("/tasks/{task}/deletion")).await;
     let execution = service.run(&task).await;
     service.wait_for_inbox().await;
+    // A launch alone invalidates a previously safe confirmation.
+    let token = before["token"].as_str().unwrap();
+    let (status, _) = service
+        .call(
+            Method::DELETE,
+            &format!("/tasks/{task}?confirm={token}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
     let folder = env.task_folder(&task);
     let worktree = env.worktree_of(&execution);
     let branch = env.branch_of(&execution);
