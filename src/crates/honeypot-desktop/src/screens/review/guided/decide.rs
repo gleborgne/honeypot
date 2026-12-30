@@ -326,7 +326,7 @@ fn answered(
             shell.go(Route::Decisions, window, cx);
         } else if closed.is_some() {
             shell.review.from = None;
-            shell.go(Route::Board, window, cx);
+            shell.go(shell.after_task(), window, cx);
         } else {
             shell.open_task(task, window, cx);
         }
@@ -389,7 +389,7 @@ fn close_task_now(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell
             shell.review.forget(&task, w, cx);
             if shell.route == Route::Review(task.clone()) {
                 shell.review.from = None;
-                shell.go(Route::Board, w, cx);
+                shell.go(shell.after_task(), w, cx);
             }
             if let Some(closed) = closed {
                 points::say_closed(shell, closed, None, w, cx);

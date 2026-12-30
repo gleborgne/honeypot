@@ -145,6 +145,15 @@ fn leave(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 }
 
 fn show(shell: &mut Shell, target: Target, window: &mut Window, cx: &mut Context<Shell>) {
+    // The window of a task keeps what is about it.
+    let here = match &target {
+        Target::Task(task) | Target::Document { task, .. } => !shell.is_elsewhere(task),
+        _ => shell.only.is_none(),
+    };
+    if !here {
+        shell.hand_over(cx, move |main, window, cx| show(main, target, window, cx));
+        return;
+    }
     match target {
         Target::Task(task) => shell.open_task(&task, window, cx),
         Target::Document { task, name } => {
@@ -174,7 +183,11 @@ fn show(shell: &mut Shell, target: Target, window: &mut Window, cx: &mut Context
 fn run(shell: &mut Shell, command: Command, window: &mut Window, cx: &mut Context<Shell>) {
     match command {
         Command::ClearFilters => task_filter::clear_all(shell, window, cx),
-        Command::StartQueue(_) => decision_queue::start(shell, window, cx),
+        Command::StartQueue(_) => {
+            if !shell.hand_over(cx, decision_queue::start) {
+                decision_queue::start(shell, window, cx);
+            }
+        }
         Command::NewTask => new_task::open(shell, window, cx),
         Command::Theme(theme) => crate::appearance::choose(theme, window, cx),
         Command::Go(page) => shell.go(route(page), window, cx),

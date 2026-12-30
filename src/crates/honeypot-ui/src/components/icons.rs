@@ -132,6 +132,8 @@ app_icons! {
     Save => Save,
     Back => ArrowLeft,
     External => ExternalLink,
+    OwnWindow => PictureInPicture2,
+    MainWindow => AppWindow,
     // Agent and orchestration editors.
     Duplicate => CopyPlus,
     MoveUp => ArrowUp,

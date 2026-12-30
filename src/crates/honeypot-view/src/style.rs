@@ -131,6 +131,8 @@ app_icons! {
     Save,
     Back,
     External,
+    OwnWindow,
+    MainWindow,
     // Agent and orchestration editors.
     Duplicate,
     MoveUp,

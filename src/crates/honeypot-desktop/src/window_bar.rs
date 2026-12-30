@@ -52,7 +52,7 @@ pub fn bar(height: f32, content: Div) -> AnyElement {
         .bg(transparent_black())
         // Closing the last window goes through `on_window_should_close`, like the system's button.
         .on_close_window(|_, window, cx| {
-            if crate::may_close_window(cx) {
+            if crate::may_close_window(window, cx) {
                 window.remove_window();
             }
         })
@@ -100,7 +100,7 @@ pub fn controls(height: f32, ink: theme::Color, window: &Window) -> Option<Div> 
             .on_a11y_action(accesskit::Action::Click, move |_, window, cx| match area {
                 WindowControlArea::Min => window.minimize_window(),
                 WindowControlArea::Max => window.zoom_window(),
-                _ if crate::may_close_window(cx) => window.remove_window(),
+                _ if crate::may_close_window(window, cx) => window.remove_window(),
                 _ => {}
             })
             .hover(move |s| {

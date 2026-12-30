@@ -70,7 +70,10 @@ impl Render for Shell {
                 .child(div().flex_1().min_h_0().child(startup))
                 .children(window_bar::controls(window_bar::SLIM, theme::TEXT, window));
         }
-        root = add_folder::target(root, cx);
+        // A folder dropped there becomes a project: that is for the main window.
+        if self.only.is_none() {
+            root = add_folder::target(root, cx);
+        }
         // The service came back while another root folder was being chosen.
         self.startup.choosing = false;
         let body =
@@ -165,7 +168,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        root = root.child(self.header(window.viewport_size().width, cx));
+        root = match self.only {
+            Some(_) => root.child(self.task_bar(cx)),
+            None => root.child(self.header(window.viewport_size().width, cx)),
+        };
         if !self.update.is_installing() {
             root = root.children(super::banner::render(&self.store, cx));
         }
@@ -310,12 +316,12 @@ impl Shell {
         root = root.children(crate::dictation::sign(self, cx));
         // Above the dialogs, whose forms have menus.
         root = root.children(self.menu_scrim(cx));
-        root.children(window_bar::controls(
-            window_bar::HEADER,
-            theme::TEXT,
-            window,
-        ))
-        .children(crate::frames::end(self.board.scroll()))
+        let height = match self.only {
+            Some(_) => window_bar::SLIM,
+            None => window_bar::HEADER,
+        };
+        root.children(window_bar::controls(height, theme::TEXT, window))
+            .children(crate::frames::end(self.board.scroll()))
     }
 }
 

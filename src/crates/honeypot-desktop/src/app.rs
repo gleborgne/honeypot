@@ -29,6 +29,7 @@ mod projects;
 mod render;
 mod service_events;
 pub mod status_bar;
+mod task_mode;
 mod visit;
 
 // App-wide keyboard shortcuts (DESIGN.md "Keyboard"). Bound in `bind_keys`, handled on the
@@ -221,6 +222,10 @@ impl Route {
 }
 
 pub struct Shell {
+    /// Task mode: the window shows this task and nothing else (`task_mode.rs`).
+    pub only: Option<TaskId>,
+    /// The title of the window, in task mode.
+    titled: String,
     covered_page: Option<Entity<render::CoveredPage>>,
     pub(crate) focus: FocusHandle,
     pub store: Store,
@@ -315,8 +320,8 @@ pub struct Shell {
     pub lightbox: Option<Arc<Image>>,
     /// The Description tab of the task screen: its drafts and uploads.
     pub description: crate::screens::description::DescriptionState,
-    /// What the service was told of the human's visit.
-    visit: visit::VisitWatch,
+    /// The task whose page the service knows to be on screen in this window.
+    page_seen: Option<TaskId>,
     events: Receiver<ServiceEvent>,
     tick: u32,
     live: service_events::LiveRefresh,
@@ -330,16 +335,28 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::with(Store::new(client), None, route, service, window, cx)
+    }
+
+    fn with(
+        store: Store,
+        only: Option<TaskId>,
+        route: Route,
+        service: Supervisor,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let weak = cx.weak_entity();
-        honeypot_ui::markdown::on_enlarge(cx, move |image, cx| {
+        honeypot_ui::markdown::on_enlarge(window, cx, move |image, cx| {
             let _ = weak.update(cx, |shell, cx| {
                 shell.lightbox = Some(image);
                 cx.notify();
             });
         });
-        let events = client.subscribe();
-        let store = Store::new(client);
+        let events = store.client.subscribe();
         let mut shell = Self {
+            only,
+            titled: String::new(),
             focus: cx.focus_handle(),
             route,
             project: None,
@@ -401,7 +418,7 @@ impl Shell {
             appearance: appearance::AppearanceState::default(),
             lightbox: None,
             description: crate::screens::description::DescriptionState::new(window, cx),
-            visit: visit::VisitWatch::default(),
+            page_seen: None,
             events,
             tick: 0,
             live: Default::default(),
@@ -410,8 +427,13 @@ impl Shell {
         // What had the keyboard is gone: a dialog, the search of a menu, a row.
         cx.on_focus_lost(window, |_, window, cx| layers::lost(window, cx))
             .detach();
+        let id = window.window_handle().window_id();
+        cx.on_release(move |shell, cx| shell.end_visit(id, cx))
+            .detach();
         shell.enter_route(window, cx);
-        if matches!(shell.service_seen, ServiceState::Running { .. }) {
+        let up = matches!(shell.service_seen, ServiceState::Running { .. });
+        // The window of a task shows none of the settings of the machine.
+        if up && shell.only.is_none() {
             global_settings::load(&mut shell, window, cx);
         }
         // Event pump: the service pushes change notices (and journal lines with the mock).
@@ -436,6 +458,16 @@ impl Shell {
     /// so the screens that own inputs are rebuilt.
     pub fn set_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
         honeypot_i18n::set_locale(code);
+        self.say_again(window, cx);
+        for (handle, shell) in crate::task_windows::others(self, cx) {
+            let _ = handle.update(cx, |_, window, cx| {
+                shell.update(cx, |shell, cx| shell.say_again(window, cx));
+            });
+        }
+    }
+
+    /// The language is another one.
+    fn say_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cockpit = self.cockpit.rebuilt(&mut self.store, window, cx);
         self.thread.say_hints(window, cx);
         self.picker_search = link_picker::search_box(window, cx);

@@ -171,6 +171,7 @@ mod screens;
 mod service_process;
 mod setup;
 mod store;
+mod task_windows;
 mod tool_setup;
 mod tray;
 mod updates;
@@ -213,6 +214,12 @@ impl Global for Config {}
 struct MainShell(WeakEntity<Shell>, AnyWindowHandle);
 
 impl Global for MainShell {}
+
+/// The main window, while it is open.
+fn main_shell(cx: &App) -> Option<(AnyWindowHandle, Entity<Shell>)> {
+    let MainShell(shell, handle) = cx.try_global::<MainShell>()?;
+    Some((*handle, shell.upgrade()?))
+}
 
 #[derive(Default)]
 struct Args {
@@ -331,7 +338,7 @@ fn show_window(cx: &mut App) {
             cx.set_global(MainShell(shell.downgrade(), handle));
             let _ = handle.update(cx, |_, window, cx| {
                 appearance::follow(window, cx);
-                window.on_window_should_close(cx, |_, cx| may_close_window(cx));
+                window.on_window_should_close(cx, may_close_window);
             });
         }
         Err(error) => eprintln!("honeypot-desktop: cannot open the window: {error}"),
@@ -342,8 +349,7 @@ fn show_window(cx: &mut App) {
 /// The keys of the whole computer were pressed.
 fn note_from_outside(cx: &mut App) {
     // They are being recorded in the settings: that is where they go.
-    let main = cx.try_global::<MainShell>().and_then(|s| s.0.upgrade());
-    let recorded = main.is_some_and(|shell| {
+    let recorded = main_shell(cx).is_some_and(|(_, shell)| {
         shell.update(cx, |shell, cx| {
             screens::shortcuts::pressed_outside(shell, cx)
         })
@@ -363,16 +369,18 @@ fn note_from_outside(cx: &mut App) {
     }
 }
 
-/// Whether the window can close now. When a command runs in a terminal, the app asks first.
-fn may_close_window(cx: &mut App) -> bool {
+/// Whether this window can close now. When a command runs in one of its terminals, it asks first.
+fn may_close_window(window: &mut Window, cx: &mut App) -> bool {
     // It closes by itself in a moment, with the app: closed now, the update would stop half-way.
     if cx.global::<updates::Updater>().is_installing() {
         return false;
     }
-    let shell = cx.try_global::<MainShell>().and_then(|s| s.0.upgrade());
-    shell.is_none_or(|shell| {
+    let mut windows = task_windows::all(cx).into_iter();
+    let shell = windows.find(|(handle, _)| *handle == window.window_handle());
+    shell.is_none_or(|(_, shell)| {
         shell.update(cx, |shell, cx| {
             screens::thread::may_leave(shell, Leave::Window, cx)
+                && (shell.only.is_none() || screens::thread::may_drop_files(shell, window, cx))
         })
     })
 }
@@ -383,18 +391,19 @@ fn quit(service: &Supervisor, cx: &mut App) {
     if cx.global::<updates::Updater>().is_installing() {
         return;
     }
-    let shell = cx.try_global::<MainShell>().and_then(|s| s.0.upgrade());
-    let may = shell.is_none_or(|shell| {
+    // One question for the app, in the first window where a command runs.
+    let asks = task_windows::all(cx).into_iter().find(|(_, shell)| {
         shell.update(cx, |shell, cx| {
-            screens::thread::may_leave(shell, Leave::App, cx)
+            !screens::thread::may_leave(shell, Leave::App, cx)
         })
     });
-    if may {
+    if let Some((handle, _)) = asks {
+        let _ = handle.update(cx, |_, window, _| window.activate_window());
+        cx.activate(true);
+    } else {
         // The service the app started stops with it, cleanly.
         service.shutdown_managed();
         cx.quit();
-    } else {
-        show_window(cx);
     }
 }
 

@@ -10,6 +10,7 @@ use jiff::Timestamp;
 use crate::app::{NavTarget, Route, Shell};
 use crate::screens::pickers;
 use crate::screens::thread::{Leave, may_leave};
+use crate::task_windows;
 use crate::updates::{Updater, page_of};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -84,7 +85,16 @@ pub fn follow(shell: &mut Shell, cx: &App) -> bool {
 pub fn begin(shell: &mut Shell, cx: &mut Context<Shell>) {
     shell.update.open = false;
     if may_leave(shell, Leave::Update, cx) {
-        go(shell, cx);
+        // The question of another window, where a command runs, goes on with the update.
+        let asks = task_windows::others(shell, cx)
+            .into_iter()
+            .find(|(_, other)| other.update(cx, |other, cx| !may_leave(other, Leave::Update, cx)));
+        match asks {
+            Some((handle, _)) => {
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
+            }
+            None => go(shell, cx),
+        }
     }
     cx.notify();
 }

@@ -28,18 +28,6 @@ pub enum WaitingCard {
 }
 
 impl WaitingCard {
-    pub fn concerns(&self, id: &RequestId) -> bool {
-        match self {
-            Self::Ask {
-                block: Block::Ask { request, .. },
-                ..
-            } => request == id,
-            Self::Request { decision, .. } | Self::Circles(decision) => &decision.id == id,
-            Self::Alerts(alerts) => alerts.iter().any(|a| &a.id == id),
-            _ => false,
-        }
-    }
-
     /// Only a decision that can wait may leave the task page without an answer.
     pub fn dismissible(&self) -> Option<&RequestId> {
         match self {

@@ -2,7 +2,7 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use honeypot_core::TaskId;
+use honeypot_core::{ProjectId, TaskId};
 
 use super::{Open, edit_project, leave, loading, parts, turn_to};
 use crate::app::{Route, Shell};
@@ -104,6 +104,22 @@ fn wait_line(n: usize, wait: &Waits, cx: &mut Context<Shell>) -> Div {
         .child(button)
 }
 
+/// The Board, on this project.
+fn show_board(
+    shell: &mut Shell,
+    project: Option<ProjectId>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let there = project.clone();
+    if !shell.hand_over(cx, move |main, window, cx| {
+        show_board(main, there, window, cx)
+    }) {
+        shell.go(Route::Board, window, cx);
+        shell.set_project(project, window, cx);
+    }
+}
+
 /// Opens a task: the sheet closes with the screen it was over.
 pub(super) fn show_task(
     shell: &mut Shell,
@@ -185,8 +201,7 @@ fn to_board(id: &'static str, text: SharedString, cx: &mut Context<Shell>) -> Di
         .on_click(cx.listener(|this, _, window, cx| {
             let project = this.sheets.open.as_ref().map(|open| open.project.clone());
             if leave(this, cx) {
-                this.go(Route::Board, window, cx);
-                this.set_project(project, window, cx);
+                show_board(this, project, window, cx);
             }
             cx.notify();
         }));

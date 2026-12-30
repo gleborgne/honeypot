@@ -4,7 +4,7 @@
 //! Recent images are shared across screens. Fetches never block the UI.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -88,8 +88,10 @@ pub enum Thumb {
 pub struct Thumbs {
     client: Arc<dyn ServiceClient>,
     slots: Arc<Mutex<Slots>>,
-    /// Set when a fetch ended: the UI draws again.
-    arrived: Arc<AtomicBool>,
+    /// Counts the fetches that ended: the UI draws again.
+    arrived: Arc<AtomicU64>,
+    /// The ones this window drew.
+    seen: AtomicU64,
 }
 
 impl Thumbs {
@@ -98,6 +100,17 @@ impl Thumbs {
             client,
             slots: Arc::default(),
             arrived: Arc::default(),
+            seen: AtomicU64::default(),
+        }
+    }
+
+    /// The same images for another window: none is fetched twice, and both hear of each one.
+    pub fn shared(&self) -> Self {
+        Self {
+            client: Arc::clone(&self.client),
+            slots: Arc::clone(&self.slots),
+            arrived: Arc::clone(&self.arrived),
+            seen: AtomicU64::new(self.arrived.load(Ordering::Acquire)),
         }
     }
 
@@ -143,7 +156,7 @@ impl Thumbs {
             {
                 slots.put(key, slot);
             }
-            arrived.store(true, Ordering::Release);
+            arrived.fetch_add(1, Ordering::Release);
         });
         Thumb::Loading
     }
@@ -166,7 +179,8 @@ impl Thumbs {
         if slots.retry.is_some_and(|at| Instant::now() >= at) {
             slots.trim(Instant::now());
         }
-        self.arrived.swap(false, Ordering::AcqRel)
+        let arrived = self.arrived.load(Ordering::Acquire);
+        self.seen.swap(arrived, Ordering::Relaxed) != arrived
     }
 }
 
@@ -245,5 +259,21 @@ mod tests {
         }
         assert!(thumbs.take_arrived());
         assert!(!thumbs.take_arrived());
+    }
+
+    #[test]
+    fn two_windows_share_the_images_and_both_hear_of_them() {
+        let thumbs = Thumbs::new(Arc::new(MockClient::new()));
+        let beside = thumbs.shared();
+        let source = AttachmentSource::Chat(ChatId::from("chat-quotas"));
+        thumbs.get(&source, "a.png", "image/png");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !beside.take_arrived() {
+            assert!(Instant::now() < deadline, "the image never arrived");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(thumbs.take_arrived(), "the other window did not take it");
+        let there = beside.get(&source, "a.png", "image/png");
+        assert!(matches!(there, Thumb::Ready(_)), "already fetched");
     }
 }

@@ -79,7 +79,6 @@ pub struct BoardState {
     /// What was just done, and can still be taken back.
     notice: Undo<notice::Taken>,
     preview: preview::PreviewState,
-    pub selected_request: Option<honeypot_core::RequestId>,
     /// One line for each task, in place of the cards.
     list: bool,
     /// "To watch" was folded by hand, until the app stops.
@@ -104,7 +103,6 @@ impl BoardState {
             digest: false,
             notice: Undo::default(),
             preview: preview::PreviewState::new(cx),
-            selected_request: None,
             list: prefs::board_list(),
             watch_folded: false,
             reveal: Rc::default(),
