@@ -114,7 +114,7 @@ impl RemoteSite {
 
 /// The host (lower case) and the path of `https://user@host:port/path`, `ssh://…` or
 /// `user@host:path`.
-fn split(url: &str) -> Option<(String, String)> {
+pub(crate) fn split(url: &str) -> Option<(String, String)> {
     let url = url.trim();
     let (host, path) = match url.split_once("://") {
         Some((scheme, _)) if scheme.eq_ignore_ascii_case("file") => return None,
@@ -137,7 +137,7 @@ fn split(url: &str) -> Option<(String, String)> {
 
 /// The GitHub host behind the one of a URL: `github.com-work` is an SSH alias people make to
 /// use two accounts.
-fn github_host(host: &str) -> Option<String> {
+pub(crate) fn github_host(host: &str) -> Option<String> {
     let public = ["github.com", "www.github.com", "ssh.github.com"].contains(&host)
         || host.starts_with("github.com-");
     if public {
@@ -147,7 +147,7 @@ fn github_host(host: &str) -> Option<String> {
 }
 
 /// `My%20project` gives "My project".
-fn decoded(part: &str) -> String {
+pub(crate) fn decoded(part: &str) -> String {
     let bytes = part.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;

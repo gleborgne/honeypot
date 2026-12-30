@@ -59,6 +59,7 @@ mod task_search;
 mod tasks;
 mod team;
 mod thread;
+mod tickets;
 mod verdict;
 mod visit;
 mod ws;
@@ -352,6 +353,7 @@ fn settings_routes() -> Router<AppState> {
         .route("/settings/resume-on-reset", put(settings::resume_on_reset))
         .route("/shutdown", post(settings::shutdown))
         .merge(roles::routes())
+        .merge(tickets::routes())
         .merge(agent_review::project_routes())
         // The concierge (spec §17)
         .route("/concierge", get(concierge::get))

@@ -18,6 +18,7 @@ mod harnesses_card;
 pub(crate) mod phones;
 mod requests;
 mod stall_card;
+mod tickets_card;
 
 use cards::{language_card, notifications_card, service_card};
 pub(crate) use controls::{
@@ -28,6 +29,7 @@ use requests::check_harnesses;
 pub use requests::load;
 pub(crate) use requests::{run, save};
 use stall_card::stall_card;
+use tickets_card::tickets_card;
 
 #[cfg(test)]
 use crate::setup::SetupError;
@@ -49,6 +51,7 @@ pub struct GlobalSettingsState {
     status: Option<Result<(), String>>,
     /// Why the chosen root folder was refused.
     root_error: Option<String>,
+    tickets: tickets_card::TicketAccounts,
 }
 
 impl GlobalSettingsState {
@@ -116,6 +119,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .child(service_card(shell, &view, busy, cx))
                 .child(language_card(&view, busy, cx))
                 .child(notifications_card(&view, busy, cx))
+                .child(tickets_card(shell, cx))
                 .child(stall_card(&view, busy, cx))
                 .child(harnesses_card(shell, &view, busy, cx));
         }

@@ -17,6 +17,7 @@ use honeypot_harness::opencode::OpencodeHarness;
 use honeypot_harness::pi::PiHarness;
 use honeypot_store::{DataLayout, MachineSettings};
 use honeypot_workspace::git_host::CliGitHost;
+use honeypot_workspace::tickets::TicketReader;
 
 use crate::mobile::MobileSetup;
 use crate::sign_in::SignInSetup;
@@ -101,6 +102,8 @@ pub struct ServiceConfig {
     pub harnesses: HarnessSetup,
     /// What pushes the branches and opens the pull requests.
     pub git_host: Arc<dyn GitHost>,
+    /// What reads the tickets of GitHub and Azure DevOps.
+    pub tickets: Arc<dyn TicketReader>,
     pub snapshots: SnapshotPolicy,
     /// Watch the root folder and reload the catalog on change.
     pub watch_root: bool,
@@ -178,6 +181,7 @@ impl ServiceConfig {
             addr: SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)),
             harnesses: HarnessSetup::Real { fake: None },
             git_host: Arc::new(CliGitHost::default()),
+            tickets: Arc::new(CliGitHost::default()),
             snapshots: SnapshotPolicy::default(),
             watch_root: true,
             root_source: RootSource::Override,

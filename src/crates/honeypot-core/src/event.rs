@@ -132,7 +132,7 @@ pub enum TaskEvent {
         description: String,
         #[serde(default)]
         success_criteria: Vec<String>,
-        /// Link to a GitHub / Azure DevOps ticket pasted by hand.
+        /// Link to a GitHub / Azure DevOps ticket, pasted by hand or imported.
         #[serde(default)]
         ticket_url: Option<String>,
         /// Task created from external content (prompt injection risk, §5).

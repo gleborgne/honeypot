@@ -101,6 +101,7 @@ pub(in crate::api) fn follow_up(
         description: String::new(),
         success_criteria: Vec::new(),
         ticket_url: None,
+        external_content: false,
     })?;
     // First: after a stop, it says which points were on their way.
     core.append_task(&new, TaskEvent::TaskFollows(follows.clone()))?;

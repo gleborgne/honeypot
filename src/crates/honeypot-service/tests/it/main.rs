@@ -64,4 +64,5 @@ mod task_concierge;
 mod task_routes;
 mod team;
 mod thread;
+mod tickets;
 mod visit;

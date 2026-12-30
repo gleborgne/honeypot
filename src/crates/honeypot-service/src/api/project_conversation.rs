@@ -333,6 +333,7 @@ async fn accept(
             description,
             success_criteria,
             ticket_url: None,
+            external_content: false,
         }),
         CardAction::Message { task, text, .. } => say(core, &task, text).await.map(|()| task),
     };

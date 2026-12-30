@@ -45,6 +45,7 @@ mod machines;
 mod sample;
 mod service;
 mod sign_in;
+mod tickets;
 mod visit;
 
 use executions::{demo_reason, execution_view};
@@ -123,6 +124,7 @@ struct State {
     code: code::Demo,
     logbooks: logbook::Demo,
     agent_review: agent_review::Demo,
+    tickets: tickets::Tickets,
     /// The conversations opened with one more agent ([`LaunchOptions::chat`]).
     beside: Vec<beside::Beside>,
 }
@@ -306,6 +308,7 @@ impl MockClient {
             code: code::Demo::default(),
             logbooks: logbook::sample_logbooks(),
             agent_review: agent_review::Demo::default(),
+            tickets: tickets::Tickets::default(),
             beside: Vec::new(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.

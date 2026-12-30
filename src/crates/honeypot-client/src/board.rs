@@ -220,6 +220,8 @@ pub struct NewTask {
     pub title: String,
     pub description: String,
     pub links: Links,
+    /// The ticket its text was imported from.
+    pub ticket_url: Option<String>,
 }
 
 /// The fields to change; `None` leaves one as it is.

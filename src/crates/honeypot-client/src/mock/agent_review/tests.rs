@@ -186,6 +186,7 @@ fn the_launch_remembers_the_answer_of_the_project() {
                 title,
                 description: String::new(),
                 links,
+                ticket_url: None,
             })
             .unwrap()
     };
