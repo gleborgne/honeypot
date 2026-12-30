@@ -173,6 +173,17 @@ fn of_runs(
     (!cards.is_empty()).then(|| div().flex().flex_col().gap_3().children(cards))
 }
 
+/// The page of the task shows what is left of its accounts now: the menu of the accounts is open, a
+/// run waits for credit, or one had nothing left the last time they were read.
+pub fn needs_levels(shell: &Shell) -> bool {
+    let (now, tz) = (Timestamp::now(), TimeZone::system());
+    let view = &shell.open_side().accounts;
+    matches!(shell.open_menu, Some(Menu::Account(_)))
+        || (shell.thread.runs.iter()).any(|run| {
+            is_stopped(shell, run) || !accounts::run_out_of_credit(view, run, now, &tz).is_empty()
+        })
+}
+
 /// Does this run wait for credit, as far as the Board knows?
 fn is_stopped(shell: &Shell, run: &RunAgents) -> bool {
     let mut tasks = shell.store.board.iter();

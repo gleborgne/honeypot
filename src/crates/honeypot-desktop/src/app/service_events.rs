@@ -142,8 +142,10 @@ impl Shell {
             let up = matches!(service, ServiceState::Running { .. });
             self.service_seen = service;
             if up {
-                self.global.view = None;
-                global_settings::load(self, window, cx);
+                if self.only.is_none() {
+                    self.global.view = None;
+                    global_settings::load(self, window, cx);
+                }
                 self.come_back(window, cx);
             }
             changed = true;
@@ -178,9 +180,14 @@ impl Shell {
     /// being typed is kept.
     pub fn reload_live(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.live.pending = None;
+        self.say_needs();
         self.store.refresh();
-        let waiting = honeypot_view::board::list::badge(&self.store.scene().board(None));
-        self.badge.show(waiting, window);
+        self.follow_task(window);
+        // The number on the icon of the app is on its main window.
+        if self.only.is_none() {
+            let waiting = honeypot_view::board::list::badge(&self.store.scene().board(None));
+            self.badge.show(waiting, window);
+        }
         decision_queue::sync(self);
         sending::prune(self);
         self.cockpit

@@ -13,6 +13,10 @@ use honeypot_view::tabs::Tab;
 
 impl Shell {
     pub fn go(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.keeps(&route) {
+            self.hand_over(cx, move |main, window, cx| main.go(route, window, cx));
+            return;
+        }
         // Leaving a project page with unsaved changes asks first.
         if route != self.route && settings::hold(self, settings::Pending::Route(route.clone()), cx)
         {
@@ -120,7 +124,7 @@ impl Shell {
     /// The Thread section shows the first task of the list until the human chooses one.
     pub(super) fn open_first_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.cockpit.selected.is_none()
-            && let Some(task) = thread::default_task(self)
+            && let Some(task) = self.only.clone().or_else(|| thread::default_task(self))
         {
             self.cockpit.select(&task, &mut self.store, window, cx);
         }
@@ -140,7 +144,13 @@ impl Shell {
     }
 
     pub fn open_task(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
-        self.board.selected_request = None;
+        if self.is_elsewhere(task) {
+            let task = task.clone();
+            self.hand_over(cx, move |main, window, cx| {
+                main.open_task(&task, window, cx)
+            });
+            return;
+        }
         // Each task keeps its tabs; opened again, it shows its first page.
         let again = self.cockpit.selected.as_ref() == Some(task);
         self.cockpit.select(task, &mut self.store, window, cx);
@@ -158,6 +168,13 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_elsewhere(task) {
+            let task = task.clone();
+            self.hand_over(cx, move |main, window, cx| {
+                main.open_details(&task, tab, window, cx)
+            });
+            return;
+        }
         self.cockpit.select(task, &mut self.store, window, cx);
         self.cockpit.tab = tab;
         self.cockpit.reveal_tabs = true;

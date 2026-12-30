@@ -52,6 +52,14 @@ impl From<ClientError> for Problem {
     }
 }
 
+/// What is read again. A window that shows one task leaves out what only the main one shows.
+#[derive(Clone, Copy)]
+struct Reads {
+    /// The counters, and since when things are new: the Board, the new task, the machines.
+    app: bool,
+    accounts: bool,
+}
+
 /// What one machine said.
 pub struct Side {
     pub client: Arc<dyn ServiceClient>,
@@ -105,20 +113,43 @@ impl Side {
         }
     }
 
+    /// The same machine for another window: what is known is shown at once, the images are shared.
+    fn beside(&self) -> Self {
+        Self {
+            client: Arc::clone(&self.client),
+            projects: self.projects.clone(),
+            projects_known: self.projects_known,
+            tree: self.tree.clone(),
+            names: self.names.clone(),
+            origins: self.origins.clone(),
+            counters: Counters::default(),
+            accounts: self.accounts.clone(),
+            thumbs: self.thumbs.shared(),
+            own_tasks: self.own_tasks.clone(),
+            own_board: self.own_board.clone(),
+            own_inbox: self.own_inbox.clone(),
+            own_visit: None,
+        }
+    }
+
     /// Reads the lists again; says what went wrong last.
-    fn refresh(&mut self) -> Option<ClientError> {
+    fn refresh(&mut self, reads: Reads) -> Option<ClientError> {
         let client = Arc::clone(&self.client);
         let mut failed = None;
         let projects = client.projects();
         self.projects_known |= projects.is_ok();
         take(&mut self.projects, projects, &mut failed);
         take(&mut self.tree, client.project_tree(), &mut failed);
-        take(&mut self.counters, client.counters(), &mut failed);
         take(&mut self.own_tasks, client.kanban(), &mut failed);
         take(&mut self.own_board, client.board(), &mut failed);
         take(&mut self.own_inbox, client.inbox(), &mut failed);
-        take(&mut self.accounts, client.accounts(), &mut failed);
-        take(&mut self.own_visit, client.visit(), &mut failed);
+        if reads.accounts {
+            take(&mut self.accounts, client.accounts(), &mut failed);
+        }
+        if reads.app {
+            take(&mut self.counters, client.counters(), &mut failed);
+            take(&mut self.own_visit, client.visit(), &mut failed);
+        }
         self.tell_namesakes_apart();
         failed
     }
@@ -192,16 +223,26 @@ pub struct Away {
 }
 
 impl Away {
-    fn new(machine: Arc<Machine>) -> Self {
+    fn new(machine: Arc<Machine>, reads: Reads) -> Self {
         let mut side = Side::new(Arc::clone(&machine.link.client));
         // The window opens again while the machine is silent: what it last said is still known.
-        side.refresh();
+        side.refresh(reads);
         side.read_origins();
         Self {
             view: machine.link.view(),
             side,
             events: machine.link.events(),
             machine,
+        }
+    }
+
+    /// The same machine for another window.
+    fn beside(&self) -> Self {
+        Self {
+            machine: Arc::clone(&self.machine),
+            view: self.view.clone(),
+            side: self.side.beside(),
+            events: self.machine.link.events(),
         }
     }
 
@@ -232,6 +273,10 @@ pub struct News {
 pub struct Store {
     /// Changes when the merged lists or their machine assignments change.
     pub board_revision: u64,
+    /// The window shows this task only: what is of no use to it is not read.
+    only: Option<TaskId>,
+    /// In such a window: the page shows what is left of the accounts now.
+    pub needs_accounts: bool,
     home: Side,
     pub away: Vec<Away>,
     /// The machine of each task that is not on this computer. A task does not move.
@@ -286,8 +331,31 @@ impl DerefMut for Store {
 
 impl Store {
     pub fn new(client: Arc<dyn ServiceClient>) -> Self {
-        let mut store = Self {
-            home: Side::new(client),
+        let mut store = Self::with(Side::new(client), None);
+        store.refresh();
+        store
+    }
+
+    /// The store of a window that shows this task only. It has the clients of this one, and
+    /// listens to the machine of the task, not to the others.
+    pub fn beside(&self, task: &TaskId) -> Self {
+        let mut store = Self::with(self.home.beside(), Some(task.clone()));
+        if let Some(away) = self.place(task) {
+            store.homes.insert(task.clone(), away.id().clone());
+            store.away.push(away.beside());
+        }
+        store.connection.clone_from(&self.connection);
+        store.outage.clone_from(&self.outage);
+        store.heard = self.heard;
+        store.put_together();
+        store
+    }
+
+    fn with(home: Side, only: Option<TaskId>) -> Self {
+        Self {
+            home,
+            only,
+            needs_accounts: false,
             away: vec![],
             board_revision: 0,
             homes: HashMap::new(),
@@ -306,30 +374,49 @@ impl Store {
             visit: None,
             opened: HashMap::new(),
             leaving: Vec::new(),
+        }
+    }
+
+    /// What is known, with another service behind it.
+    #[cfg(test)]
+    pub fn asking(mut self, client: Arc<dyn ServiceClient>) -> Self {
+        self.home.client = client;
+        self
+    }
+
+    /// What to read of this machine; `None`: this computer.
+    fn reads(&self, machine: Option<&MachineId>) -> Reads {
+        let Some(task) = &self.only else {
+            return Reads {
+                app: true,
+                accounts: true,
+            };
         };
-        store.refresh();
-        store
+        Reads {
+            app: false,
+            accounts: self.needs_accounts && self.homes.get(task) == machine,
+        }
     }
 
     /// Reads everything the shell shows again. Errors are for the banner, the old data stays.
     pub fn refresh(&mut self) {
-        let mut failed = self.home.refresh();
-        take(
-            &mut self.concierge,
-            self.home.client.concierge(),
-            &mut failed,
-        );
+        let mut failed = self.home.refresh(self.reads(None));
+        if self.only.is_none() {
+            let concierge = self.home.client.concierge();
+            take(&mut self.concierge, concierge, &mut failed);
+        }
         self.follow_the_list();
         if !self.away.is_empty() {
             self.home.read_origins();
         }
+        let reads = self.reads(self.away.first().map(Away::id));
         for away in &mut self.away {
             // A silent machine keeps what it last said; its band says so.
             if !away.view.is_ready() {
                 continue;
             }
             away.side.read_origins();
-            match away.side.refresh() {
+            match away.side.refresh(reads) {
                 None | Some(ClientError::Unavailable(_) | ClientError::Unauthorized) => {}
                 Some(error) => failed = failed.or(Some(error)),
             }
@@ -342,7 +429,12 @@ impl Store {
     /// Machines come, go and take another name on their page.
     fn follow_the_list(&mut self) {
         let mut before = std::mem::take(&mut self.away);
+        let place = self.only.as_ref().map(|task| self.homes.get(task));
         for machine in machines::all() {
+            // The machines that do not have the task of the window are not read.
+            if place.is_some_and(|place| place != Some(&machine.profile.id)) {
+                continue;
+            }
             let known = before
                 .iter()
                 .position(|away| Arc::ptr_eq(&away.machine.link, &machine.link));
@@ -351,7 +443,10 @@ impl Store {
                     machine,
                     ..before.swap_remove(at)
                 },
-                None => Away::new(machine),
+                None => {
+                    let reads = self.reads(Some(&machine.profile.id));
+                    Away::new(machine, reads)
+                }
             });
         }
     }
@@ -593,3 +688,6 @@ impl Store {
         self.board.iter().find(|t| &t.id == id)
     }
 }
+
+#[cfg(test)]
+pub mod tests;

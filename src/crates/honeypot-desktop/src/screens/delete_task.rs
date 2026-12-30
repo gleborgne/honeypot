@@ -179,7 +179,8 @@ pub(super) fn leave(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    if shell.cockpit.selected.as_ref() != Some(gone) {
+    // The window of the task closes by itself.
+    if shell.cockpit.selected.as_ref() != Some(gone) || shell.only.is_some() {
         return;
     }
     shell.cockpit.selected = None;

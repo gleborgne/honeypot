@@ -14,6 +14,7 @@ use crate::screens::{
     agent_review, close_task, cut_notice, delete_task, machine_notice, prepare, project_sheet,
     task_filter,
 };
+use crate::task_windows;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, Color, c};
@@ -43,11 +44,16 @@ const WITH_REVIEW: f32 = 1000.;
 const WITH_WORDS: f32 = 800.;
 /// Under this width, the squares leave their room to the buttons: the page says where it stands.
 const WITH_SQUARES: f32 = 720.;
+/// The button of the own window, with the gap before it.
+const OWN_WINDOW: f32 = 44.;
 /// The least room of the project beside the name.
 const PROJECT_MIN: f32 = 48.;
 
 /// `room`: the width of the head.
 pub(super) fn head_bar(shell: &Shell, row: &Row, room: f32, cx: &mut Context<Shell>) -> Div {
+    // The rest of the head shares what this button leaves.
+    let own_window = own_window(shell, row, cx);
+    let room = room - own_window.as_ref().map_or(0., |_| OWN_WINDOW);
     let started = row.task.latest_execution.is_some();
     let closed = row.task.closed_at.is_some();
     let fills = team_page::fills(shell, row);
@@ -77,8 +83,24 @@ pub(super) fn head_bar(shell: &Shell, row: &Row, room: f32, cx: &mut Context<She
         let head = told(shell, row);
         bar = bar.child(standing(row, &head, room, tone, muted, cut));
         bar = bar.children(actions(shell, row, fills, room, cx).map(|bar| bar.flex_none()));
+    } else {
+        bar = bar.child(div().flex_1());
     }
-    bar
+    // As close to the other buttons as they are to each other.
+    bar.children(own_window.map(|button| button.ml(px(-10.))))
+}
+
+/// Opens the task in its own window, or brings that window back. Not in that window.
+fn own_window(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
+    if shell.only.is_some() {
+        return None;
+    }
+    let task = row.task.id.clone();
+    let label = tr("ui.task_window.open");
+    let button = lifecycle::square("own-window", AppIcon::OwnWindow, label);
+    Some(button.on_click(
+        cx.listener(move |this, _, window, cx| task_windows::show(this, &task, window, cx)),
+    ))
 }
 
 /// The colour of the open task, in its head and in the list.

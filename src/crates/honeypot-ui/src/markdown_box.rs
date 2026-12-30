@@ -513,7 +513,7 @@ impl MarkdownBox {
                             && hitbox.is_hovered(window)
                         {
                             cx.stop_propagation();
-                            enlarge(Arc::clone(&image), cx);
+                            enlarge(Arc::clone(&image), window, cx);
                         }
                     });
                 }

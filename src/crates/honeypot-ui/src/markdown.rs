@@ -41,21 +41,28 @@ pub fn markdown_file(id: impl Into<ElementId>, text: impl Into<SharedString>) ->
         .plugin(Mermaid)
 }
 
-/// Shows a picture over the window.
-struct Enlarge(Show);
+/// How each window shows a picture over itself.
+#[derive(Default)]
+struct Enlarge(HashMap<WindowId, Show>);
 
 type Show = Rc<dyn Fn(Arc<Image>, &mut App)>;
 
 impl Global for Enlarge {}
 
-/// What a click on a diagram does.
-pub fn on_enlarge(cx: &mut App, show: impl Fn(Arc<Image>, &mut App) + 'static) {
-    cx.set_global(Enlarge(Rc::new(show)));
+/// What a click on a diagram of this window does.
+pub fn on_enlarge(window: &Window, cx: &mut App, show: impl Fn(Arc<Image>, &mut App) + 'static) {
+    let open: Vec<_> = cx.windows().iter().map(|open| open.window_id()).collect();
+    let known = &mut cx.default_global::<Enlarge>().0;
+    known.retain(|id, _| open.contains(id));
+    known.insert(window.window_handle().window_id(), Rc::new(show));
 }
 
-/// Shows a picture large, over the window.
-pub fn enlarge(image: Arc<Image>, cx: &mut App) {
-    let show = cx.try_global::<Enlarge>().map(|e| Rc::clone(&e.0));
+/// Shows a picture large, over the window it was clicked in.
+pub fn enlarge(image: Arc<Image>, window: &Window, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    let show = cx
+        .try_global::<Enlarge>()
+        .and_then(|e| e.0.get(&id).cloned());
     if let Some(show) = show {
         show(image, cx);
     }
@@ -220,7 +227,7 @@ fn picture(source: &str, image: Arc<Image>, width: f32, height: f32) -> Stateful
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(tip.clone())
-            .on_click(move |_, _, cx| enlarge(Arc::clone(&large), cx)),
+            .on_click(move |_, window, cx| enlarge(Arc::clone(&large), window, cx)),
     );
     // The picture is out of the flow: its own pixels would make the frame taller.
     let picture = img(image).absolute().inset_0().size_full();

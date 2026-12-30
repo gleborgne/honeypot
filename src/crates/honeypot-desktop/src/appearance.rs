@@ -68,6 +68,10 @@ pub fn choose(choice: Appearance, window: &Window, cx: &mut App) {
     cx.global_mut::<Look>().chosen = choice;
     apply_chosen(cx);
     title_bar(window);
+    // The one in use refuses: it was just done.
+    for other in cx.windows() {
+        let _ = other.update(cx, |_, window, _| title_bar(window));
+    }
 }
 
 fn apply_chosen(cx: &mut App) {

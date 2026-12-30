@@ -232,7 +232,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   same columns, as grey lines without a card. Empty groups are hidden. A click opens the task.
 - **Actions on a task** are in the head of its preview, the same on the Board and in the Thread, whatever the
   state of the task: one bar of small icons with a tooltip, never over the name of the task. The bar does not scroll.
-  In order: open, the answers to what the task asks, a line, add a point, then the actions. The options of
+  In order: open in its own window (a click on the card opens it in this one), the answers to what the task asks, a line, add a point, then the actions. The options of
   a question keep their words, under the text. The rules are in `honeypot_view::task_tools`.
   Only what the task allows now is there: launch, pause, resume,
   relaunch, close, reopen, delete. Close and delete still ask first. Deleting keeps the user on the
@@ -420,6 +420,13 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   can still be opened. The pointer on a square says which step it is and what it holds. In a
   small window, the project goes first, then the details of the state, then the words; the squares stay.
   **One dark button at most** on the page: the buttons of the head are light.
+- **Its own window**: the last button of the head (`OwnWindow`) opens the task in a window beside the main
+  one, or brings back the window it has. That window has the title of the task and a bar of 44px: the logo, the
+  title, the service chip when there is a problem, the way to the main window. No list of the tasks, no sections
+  of the app, no levels of the accounts in the status bar. What is not about its task (another task, the Board,
+  the settings, a new task) opens in the main window, which comes back when it was closed. A closed task keeps
+  its window; a deleted one closes it. Closing it asks first when a command runs in one of its terminals, or when
+  a file is not saved.
 - **Home of the task**: the state bar over the whole width, then columns that follow the width of
   the page, not of the window:
 

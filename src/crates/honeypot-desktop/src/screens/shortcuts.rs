@@ -114,6 +114,14 @@ impl Shortcuts {
             .find(|(id, _, _)| self.binding(id) == value)
             .map(|(_, name, _)| name)
     }
+    /// They were changed in the settings: every window has the new ones.
+    fn say_changed(cx: &mut App) {
+        cx.defer(|cx| {
+            for (_, shell) in crate::task_windows::all(cx) {
+                shell.update(cx, |shell, _| shell.shortcuts.bindings = prefs::shortcuts());
+            }
+        });
+    }
     fn change(&mut self, id: &str, value: String) {
         self.bindings.insert(id.into(), value);
         prefs::set_shortcuts(self.bindings.clone());
@@ -171,7 +179,8 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
         } else if crate::global_keys::name(cx).is_some_and(|taken| taken == chord(key)) {
             this.shortcuts.error = Some("ui.keys.conflict")
         } else {
-            this.shortcuts.record(id, key)
+            this.shortcuts.record(id, key);
+            Shortcuts::say_changed(cx);
         }
     } else if key.key == "escape" && !key.modifiers.modified() && dictation::escape(this) {
         // Only the microphone closes: the dialog around the field stays.
@@ -303,6 +312,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.shortcuts.change(id, String::new());
+                    Shortcuts::say_changed(cx);
                     cx.notify()
                 })),
             );
@@ -316,6 +326,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
             |this, _, _, cx| {
                 this.shortcuts = Shortcuts::default();
                 prefs::set_shortcuts(BTreeMap::new());
+                Shortcuts::say_changed(cx);
                 cx.notify()
             },
         )),

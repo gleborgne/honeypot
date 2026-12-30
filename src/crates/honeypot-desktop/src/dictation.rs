@@ -216,9 +216,13 @@ pub fn release(shell: &mut Shell, cx: &mut Context<Shell>) {
 }
 
 fn end(shell: &mut Shell, cx: &mut Context<Shell>) {
-    shell.dictation.current = None;
+    let ended = shell.dictation.current.take().map(|current| current.field);
     shell.dictation.level = 0.;
-    *cx.default_global::<Target>() = Target::default();
+    // Another window may have begun its own.
+    let target = cx.default_global::<Target>();
+    if target.field == ended {
+        *target = Target::default();
+    }
 }
 
 fn begin(shell: &mut Shell, field: AnyInputState, window: &mut Window, cx: &mut Context<Shell>) {
@@ -226,6 +230,10 @@ fn begin(shell: &mut Shell, field: AnyInputState, window: &mut Window, cx: &mut 
         shell.dictation.trouble = Some(Trouble::NoModel);
         return;
     };
+    // One microphone: another window that listens stops.
+    for (_, other) in crate::task_windows::others(shell, cx) {
+        other.update(cx, |other, _| stop(other));
+    }
     let running = shell.dictation.engine.as_ref();
     if running.is_none_or(|engine| engine.spec != spec) {
         start(shell, spec, window, cx);

@@ -107,7 +107,7 @@ mod waits;
 pub use document_notes::{close as close_notes, dialog as notes_dialog};
 pub use document_passage::close as close_passage;
 use drawers::Drawer;
-pub use file_editor::leave_dialog;
+pub use file_editor::{leave_dialog, may_drop_files};
 pub use points_places::{
     Passage, document_place, leave_passage, open_document_at, open_file, open_message,
     terminal_selection,
@@ -115,6 +115,8 @@ pub use points_places::{
 pub use state::{ThreadState, reach, send, suggestion};
 pub use task_list::next_to;
 pub(crate) use team_state::go_compare;
+#[cfg(test)]
+pub use terminal::pretend_command;
 pub use terminal::{
     Leave, let_go, may_leave, quit_dialog, runs_in, set_demo as set_demo_terminals, stop_all,
     terminal_has_keyboard,
@@ -604,25 +606,33 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             (prefs::side_width(side), true)
         }
     };
+    // The window of a task has no list.
+    let alone = shell.only.is_some();
     let (tasks_width, column_width) = fit(
         width,
-        side(Side::Tasks, folds.tasks, task_rail::WIDTH),
+        if alone {
+            (0., false)
+        } else {
+            side(Side::Tasks, folds.tasks, task_rail::WIDTH)
+        },
         side(Side::Task, folds.column, drawers::STRIP_WIDTH),
     );
-    let tasks = if folds.tasks {
-        task_rail::task_rail(shell, cx)
-    } else {
-        let list = task_list::task_list(shell, tasks_width, cx);
-        side_edge::with_edge(Side::Tasks, tasks_width, list, cx)
-    };
+    let tasks = (!alone).then(|| {
+        if folds.tasks {
+            task_rail::task_rail(shell, cx)
+        } else {
+            let list = task_list::task_list(shell, tasks_width, cx);
+            side_edge::with_edge(Side::Tasks, tasks_width, list, cx)
+        }
+    });
     let page = div().size_full().flex().key_context("Thread");
     // The unfolded list holds the keyboard itself.
-    let page = if folds.tasks {
+    let page = if folds.tasks || alone {
         page.track_focus(&shell.thread.focus)
     } else {
         page
     };
-    let page = page.child(tasks);
+    let page = page.children(tasks);
     let Some(row) = row else {
         return page
             .child(
