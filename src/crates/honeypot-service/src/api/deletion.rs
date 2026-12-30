@@ -75,12 +75,16 @@ fn executions(core: &Core, task: &TaskId) -> ApiResult<Vec<ExecutionId>> {
 async fn preview_of(core: &Arc<Core>, task: &TaskId) -> ApiResult<DeletionPreview> {
     let board = core.board();
     let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
-    let running: Vec<ExecutionSummary> = record
+    let active: Vec<_> = record
         .executions
         .iter()
         .filter(|e| core.exec_status(&e.execution).is_some_and(is_active))
+        .collect();
+    let running: Vec<_> = active
+        .iter()
         .map(|e| ExecutionSummary::new(core, e))
         .collect();
+    let active_ids: Vec<_> = active.iter().map(|e| &e.execution).collect();
     let mut pull_requests: Vec<String> = record
         .executions
         .iter()
@@ -98,7 +102,7 @@ async fn preview_of(core: &Arc<Core>, task: &TaskId) -> ApiResult<DeletionPrevie
         tokio::task::spawn_blocking(move || targets.iter().flat_map(work_at_risk).collect())
             .await
             .map_err(ApiError::internal)?;
-    let seen = serde_json::to_string(&at_risk).map_err(ApiError::internal)?;
+    let seen = serde_json::to_string(&(&at_risk, active_ids)).map_err(ApiError::internal)?;
     Ok(DeletionPreview {
         token: honeypot_config::writer::content_hash(&seen),
         needs_confirmation: !running.is_empty() || !at_risk.is_empty(),
@@ -136,7 +140,8 @@ async fn delete(
     let runtime = core.task(task)?;
     // No launch and no resume of this task until the end.
     let _gate = runtime.gate.lock().await;
-    check(&preview_of(core, task).await?, confirm)?;
+    let accepted = preview_of(core, task).await?;
+    check(&accepted, confirm)?;
 
     super::agent_review::stop_running(core, task).await?;
     let ids = executions(core, task)?;
@@ -151,8 +156,9 @@ async fn delete(
     if stopped {
         // The agents may have worked since the first look.
         let preview = preview_of(core, task).await?;
-        let covered = preview.at_risk.is_empty() || confirm == Some(preview.token.as_str());
-        if !covered {
+        // Stopping the accepted runs changes the token by design. Only their work
+        // can change under the gate, so compare it directly with the accepted list.
+        if !preview.at_risk.is_empty() && preview.at_risk != accepted.at_risk {
             check(&preview, confirm)?;
         }
     }
@@ -237,6 +243,44 @@ pub async fn finish_deletions(core: Arc<Core>) {
 
 fn check_link(board: &TaskBoard, project: &ProjectId, task: &TaskId) -> ApiResult<()> {
     find_task(board, project, task).map(|_| ())
+}
+
+/// Logical bytes inside the task only. Never descend into links or Windows junctions.
+fn folder_bytes(root: &FsPath) -> std::io::Result<u64> {
+    let mut pending = vec![root.to_owned()];
+    let mut total = 0u64;
+    while let Some(path) = pending.pop() {
+        let metadata = std::fs::symlink_metadata(&path)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                continue;
+            }
+        }
+        if metadata.is_file() {
+            total = total.saturating_add(metadata.len());
+        } else if metadata.is_dir() {
+            for entry in std::fs::read_dir(path)? {
+                pending.push(entry?.path());
+            }
+        }
+    }
+    Ok(total)
+}
+
+/// Measured only on request, off the async workers and outside the deletion gate.
+pub async fn disk_usage(
+    State(state): State<AppState>,
+    Path(task): Path<String>,
+) -> ApiResult<Json<u64>> {
+    let root = state.core.task(&task_id(task))?.folder.dir().to_owned();
+    let bytes = tokio::task::spawn_blocking(move || folder_bytes(&root))
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(ApiError::internal)?;
+    Ok(Json(bytes))
 }
 
 /// `GET /tasks/{t}/deletion`.

@@ -37,7 +37,7 @@ pub async fn digest(State(state): State<AppState>) -> ApiResult<(StatusCode, Jso
         )),
         Err(WakeRefusal::Disabled) => Err(ApiError::conflict(
             "concierge_disabled",
-            "the concierge is off (no valid agents/concierge.yaml, or disabled in the settings)",
+            "the concierge is off (disabled in the settings, an invalid agents/concierge.yaml, or no AI ready to run it)",
         )),
         Err(WakeRefusal::Busy) => Err(ApiError::conflict(
             "concierge_busy",

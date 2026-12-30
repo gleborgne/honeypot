@@ -4,3 +4,4 @@
 #[path = "../support/fake_site.rs"]
 mod fake_site;
 mod git_host;
+mod tickets;

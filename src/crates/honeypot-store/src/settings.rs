@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use honeypot_core::limits::DEFAULT_WARN_FROM;
 use honeypot_core::roles::{RoleModels, TeamRole};
-use honeypot_core::{DigestTime, HarnessKind, ProjectId, StallThresholds};
+use honeypot_core::{DigestTime, HarnessKind, ProjectId, StallThresholds, TicketAccount};
 use serde::{Deserialize, Serialize};
 
 use crate::DataLayout;
@@ -232,6 +232,9 @@ pub struct MachineSettings {
     /// Work stopped by an empty quota starts again by itself once the quota is back (spec §14).
     /// Only `PUT /settings/resume-on-reset` changes it.
     pub resume_on_reset: bool,
+    /// The places the tickets are read from (spec §8), without any secret. Only the routes of
+    /// `/tickets/accounts` change them.
+    pub ticket_accounts: Vec<TicketAccount>,
 }
 
 impl Default for MachineSettings {
@@ -250,6 +253,7 @@ impl Default for MachineSettings {
             roles: RoleModels::default(),
             agent_review: BTreeSet::new(),
             resume_on_reset: true,
+            ticket_accounts: Vec::new(),
         }
     }
 }

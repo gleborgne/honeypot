@@ -225,7 +225,7 @@ async fn one_agent_that_changed_a_file_makes_an_entry() {
     assert!(entry["facts"]["files"]["count"].is_number(), "{entry}");
     // Without the concierge: the facts and the last words, and why there is no note.
     let logbook = s.logbook().await;
-    assert_eq!(logbook["note_unavailable"], "off", "{logbook}");
+    assert_eq!(logbook["note_unavailable"], "no_agent", "{logbook}");
     assert_eq!(logbook["entries"][0]["note"], Value::Null);
     assert_eq!(logbook["writing"], json!([]));
     assert_eq!(s.puppets.count(JOB), 0);

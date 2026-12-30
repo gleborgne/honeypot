@@ -2,6 +2,8 @@
 //! for the whole group, which says what would be lost; then the tasks go one after the other, and
 //! the dialog says what was kept or refused.
 
+pub mod cleanup;
+
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -82,9 +84,14 @@ fn ask(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
+    if let Some(batch) = shell.group_batch.as_mut() {
+        batch.minimized = false;
+        return;
+    }
     let board = task_filter::board_of(shell, None);
     let mut rows = board.rows(group).to_vec();
     rows.retain(|row| tasks.contains(&row.task.id));
+    shell.cleanup = None;
     shell.group_batch = Batch::new(action, &rows);
     if action == GroupAction::Delete {
         look(shell, window, cx);
@@ -145,25 +152,29 @@ fn looked(
     cx.notify();
 }
 
-fn start(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let Some(batch) = shell.group_batch.as_mut() else {
+fn start(shell: &mut Shell, safe_only: bool, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(mut batch) = shell.group_batch.take() else {
         return;
     };
-    if batch.started || batch.is_looking() {
+    let ready = !batch.started && !batch.is_looking();
+    batch.start(safe_only, |id| thread::runs_in(shell, id, cx));
+    shell.group_batch = Some(batch);
+    if !ready {
         return;
     }
-    batch.started = true;
     go_on(shell, window, cx);
     cx.notify();
 }
 
 /// Closes or deletes the next task, then the one after it.
 fn go_on(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let Some(batch) = &shell.group_batch else {
+    let Some(mut batch) = shell.group_batch.take() else {
         return;
     };
     let action = batch.action;
-    let Some(task) = batch.next().cloned() else {
+    let task = batch.next_ready(|id| thread::runs_in(shell, id, cx));
+    shell.group_batch = Some(batch);
+    let Some(task) = task else {
         return over(shell, window, cx);
     };
     // Its folders can go only when no shell stands in them.
@@ -217,7 +228,7 @@ fn over(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     };
     let deleted = batch.action == GroupAction::Delete;
-    if batch.to_report().next().is_none() {
+    if !batch.minimized && batch.to_report().next().is_none() {
         shell.group_batch = None;
     }
     let open = shell.cockpit.selected.clone();
@@ -226,15 +237,105 @@ fn over(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     }
 }
 
-/// Esc: not while the tasks go, and what is under the dialog stays too.
+/// Keep the running batch alive independently of its panel.
 pub fn close(shell: &mut Shell) -> bool {
-    let Some(batch) = &shell.group_batch else {
+    let Some(batch) = shell.group_batch.as_mut().filter(|b| !b.minimized) else {
         return false;
     };
-    if !batch.is_busy() {
+    if batch.is_busy() || batch.is_looking() {
+        batch.minimized = true;
+    } else {
         shell.group_batch = None;
     }
     true
+}
+
+fn progress(batch: &Batch) -> SharedString {
+    trf(
+        "ui.group_actions.progress",
+        &[
+            ("n", batch.position().to_string()),
+            ("total", batch.selected.to_string()),
+        ],
+    )
+}
+
+pub fn status(shell: &Shell, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
+    let batch = shell.group_batch.as_ref().filter(|b| b.minimized)?;
+    let label = if batch.is_busy() {
+        let action = tr(match batch.action {
+            GroupAction::Delete => "ui.group_actions.deleting",
+            GroupAction::Close => "ui.group_actions.closing",
+        });
+        SharedString::from(format!("{action} · {}", progress(batch)))
+    } else if batch.is_looking() {
+        tr("ui.group_actions.looking")
+    } else if batch.started {
+        tr("ui.group_actions.review")
+    } else {
+        tr("ui.group_actions.ready")
+    };
+    Some(focusable(
+        div()
+            .id("batch-status")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .h(px(24.))
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+            .children((batch.is_busy() || batch.is_looking()).then(|| spinner("batch-running")))
+            .child(label)
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(batch) = &mut this.group_batch {
+                    batch.minimized = false;
+                }
+                cx.notify();
+            })),
+    ))
+}
+
+pub(super) fn investigate(
+    id: &TaskId,
+    preview: Option<&DeletionPreview>,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let id = id.clone();
+    let targets = preview
+        .into_iter()
+        .flat_map(|p| &p.at_risk)
+        .map(|w| format!("{} · {}", w.repo, w.target))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let prompt = trf("ui.group_actions.prompt", &[("targets", targets)]).to_string();
+    div().flex().child(
+        button(
+            SharedString::from(format!("investigate-{id}")),
+            tr("ui.group_actions.investigate"),
+            BtnKind::Secondary,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if !delete_task::close(this)
+                && let Some(batch) = &mut this.group_batch
+            {
+                batch.minimized = true;
+                if !batch.started
+                    && batch
+                        .tasks
+                        .iter()
+                        .any(|t| t.id == id && t.outcome.is_none())
+                {
+                    batch.set_outcome(&id, Outcome::Kept);
+                }
+            }
+            thread::investigate(this, &id, prompt.clone(), window, cx);
+        })),
+    )
 }
 
 fn small_title(text: String) -> Div {
@@ -274,16 +375,21 @@ fn question(batch: &Batch, shell: &Shell, cx: &mut Context<Shell>) -> Div {
                     .text_color(c(theme::DANGER))
                     .child(trf("ui.group_actions.skipped", &[("error", error.clone())])),
             ),
+            Some(Outcome::Kept) => line.child(muted(tr("ui.group_actions.kept"))),
             _ => line,
         };
-        match task.preview.as_ref().filter(|_| task.loses_work()) {
+        let line = match task.preview.as_ref().filter(|_| task.loses_work()) {
             Some(preview) => line
                 .bg(c(theme::DANGER_BG))
                 .text_color(c(theme::DANGER))
                 .children((!preview.running.is_empty()).then(|| tr("ui.delete_task.running")))
                 .children(preview.at_risk.iter().map(delete_task::risk)),
             None => line,
-        }
+        };
+        line.children(
+            (!batch.started && batch.action == GroupAction::Delete && !task.safe())
+                .then(|| investigate(&task.id, task.preview.as_ref(), cx)),
+        )
     });
     let list = list("group-batch-tasks").children(lines);
     let terminals = batch
@@ -313,7 +419,7 @@ fn list(id: &'static str) -> Stateful<Div> {
 }
 
 /// What was kept, or refused, task by task.
-fn report(batch: &Batch) -> Stateful<Div> {
+fn report(batch: &Batch, cx: &mut Context<Shell>) -> Stateful<Div> {
     let lines = batch.to_report().map(|(task, outcome)| {
         let line = div()
             .flex()
@@ -323,7 +429,7 @@ fn report(batch: &Batch) -> Stateful<Div> {
             .py_1()
             .child(small_title(task.title.clone()));
         let refused = |text: SharedString| div().text_color(c(theme::DANGER)).child(text);
-        match outcome {
+        let line = match outcome {
             Outcome::Done(lines) => line.children(
                 lines
                     .iter()
@@ -333,9 +439,23 @@ fn report(batch: &Batch) -> Stateful<Div> {
             Outcome::Leftover(folder) => line
                 .child(tr("ui.delete_task.leftover"))
                 .child(mono_block(folder.clone())),
+            Outcome::Kept => line.child(muted(tr("ui.group_actions.kept"))).children(
+                task.preview
+                    .iter()
+                    .flat_map(|p| &p.at_risk)
+                    .map(delete_task::risk),
+            ),
             Outcome::Changed => line.child(refused(tr("ui.group_actions.changed"))),
             Outcome::Failed(error) => line.child(refused(error.clone().into())),
-        }
+        };
+        line.children(
+            (batch.action == GroupAction::Delete
+                && matches!(
+                    outcome,
+                    Outcome::Changed | Outcome::Failed(_) | Outcome::Kept
+                ))
+            .then(|| investigate(&task.id, task.preview.as_ref(), cx)),
+        )
     });
     list("group-batch-report").children(lines)
 }
@@ -351,7 +471,7 @@ fn waiting(text: SharedString) -> Div {
 
 /// The dialog, over the screen.
 pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
-    let batch = shell.group_batch.as_ref()?;
+    let batch = shell.group_batch.as_ref().filter(|b| !b.minimized)?;
     let (busy, over) = (batch.is_busy(), batch.started && batch.is_over());
     let (ask_key, done_key) = match batch.action {
         GroupAction::Close => ("ui.group_actions.close_title", "ui.group_actions.closed"),
@@ -366,52 +486,66 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         close(this);
         cx.notify();
     };
-    let x = dialog_close("group-batch-x", !busy);
-    let x = if busy {
-        x
-    } else {
-        x.on_click(cx.listener(hide))
-    };
-    let mut panel = modal_panel(560.).child(dialog_title(title, x));
+    let x = dialog_close("group-batch-x", true).on_click(cx.listener(hide));
+    let mut panel = modal_panel(640.).child(dialog_title(title, x));
     panel = if over {
-        panel.child(report(batch))
+        panel.children(
+            batch
+                .to_report()
+                .next()
+                .is_some()
+                .then(|| report(batch, cx)),
+        )
     } else if batch.is_looking() {
         panel.child(waiting(tr("ui.group_actions.looking")))
     } else {
         panel.child(question(batch, shell, cx))
     };
     if busy {
-        panel = panel.child(waiting(trf(
-            "ui.group_actions.progress",
-            &[
-                ("n", (batch.handled() + 1).to_string()),
-                ("total", batch.tasks.len().to_string()),
-            ],
-        )));
+        panel = panel.child(waiting(progress(batch)));
     }
     let cancel = button(
         "group-batch-cancel",
-        tr(if over {
+        tr(if busy || batch.is_looking() {
+            "ui.group_actions.hide"
+        } else if over {
             "ui.common.close"
         } else {
             "ui.common.cancel"
         }),
         BtnKind::Secondary,
     );
-    let mut buttons = div().flex().justify_end().gap_2().child(if busy {
-        disabled(cancel)
-    } else {
-        cancel.on_click(cx.listener(hide))
-    });
-    if !over {
+    let mut buttons = div()
+        .flex()
+        .justify_end()
+        .gap_2()
+        .child(cancel.on_click(cx.listener(hide)));
+    if !over && !busy {
         let (sign, label) = match batch.action {
             GroupAction::Close => (AppIcon::Archive, "ui.group_actions.close"),
             GroupAction::Delete => (AppIcon::Trash, "ui.group_actions.delete"),
         };
         let go = button_with_icon("group-batch-go", sign, tr(label), BtnKind::Danger);
         let ready = !busy && !batch.is_looking() && !batch.is_over();
+        if ready && batch.action == GroupAction::Delete {
+            let count = batch
+                .tasks
+                .iter()
+                .filter(|t| t.safe() && !thread::runs_in(shell, &t.id, cx))
+                .count();
+            if count > 0 && count < batch.tasks.len() {
+                buttons = buttons.child(
+                    button(
+                        "batch-safe",
+                        trf("ui.group_actions.safe", &[("n", count.to_string())]),
+                        BtnKind::Secondary,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| start(this, true, window, cx))),
+                );
+            }
+        }
         buttons = buttons.child(if ready {
-            go.on_click(cx.listener(|this, _, window, cx| start(this, window, cx)))
+            go.on_click(cx.listener(|this, _, window, cx| start(this, false, window, cx)))
         } else {
             disabled(go)
         });

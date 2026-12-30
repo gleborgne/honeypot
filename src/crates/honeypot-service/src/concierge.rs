@@ -2,8 +2,8 @@
 //!
 //! - Its journal is `<data>/concierge/events.jsonl` ([`ConciergeEvent`]), its notebook
 //!   `<data>/concierge/notebook.md`. Nothing is written to the root folder but its agent file.
-//! - It is on when `agents/concierge.yaml` exists and validates, and the machine settings
-//!   (`concierge.enabled`) allow it.
+//! - It is on unless the machine settings (`concierge.enabled`) say no. `agents/concierge.yaml`
+//!   says what it runs on; without this file, HoneyPot chooses ([`automatic`]).
 //! - A wake-up is one short agent session ([`honeypot_engine::Engine::run_concierge`]): it reads
 //!   compact cards about the tasks through its MCP tools ([`Host`]) and publishes the digest
 //!   with `post_note`. One wake-up at a time, within a daily budget.
@@ -20,6 +20,7 @@ use honeypot_core::concierge::ConciergeEvent;
 use tools::Host;
 
 mod agent_file;
+mod automatic;
 mod journal;
 mod task_reading;
 mod tools;

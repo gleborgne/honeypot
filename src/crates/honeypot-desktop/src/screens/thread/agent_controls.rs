@@ -274,7 +274,6 @@ fn model(
     composer: EntityId,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    // The same lists as `/model` and `/effort`: those of the harness of this agent.
     let task = reader.shell.thread.task.as_ref();
     let harness = task.map_or_else(String::new, |task| {
         state::reach(reader.shell, task, reader.tab).harness
@@ -292,7 +291,7 @@ fn model(
     .into_any_element()
 }
 
-/// The model and the effort of a conversation that has started: its harness stays.
+/// A task can host another agent. A free chat keeps its original harness.
 pub(in crate::screens) fn live_engine(
     shell: &Shell,
     id: &'static str,
@@ -302,12 +301,16 @@ pub(in crate::screens) fn live_engine(
     to: ConversationRef,
     cx: &mut Context<Shell>,
 ) -> Div {
+    let harnesses = match &to {
+        ConversationRef::Agent(_) => crate::screens::launch_engine::harnesses(&harness),
+        ConversationRef::Chat(_) => vec![harness.clone()],
+    };
     let engine = Engine {
         id,
         menu: Menu::Model(composer),
         look: Look::Flat,
-        harnesses: vec![harness.clone()],
-        harness,
+        harnesses,
+        harness: harness.clone(),
         model: state.model.clone().unwrap_or_default(),
         effort: state.effort.clone(),
         models: state.controls.model,
@@ -318,6 +321,12 @@ pub(in crate::screens) fn live_engine(
     let pick = move |shell: &mut Shell, pick, window: &mut Window, cx: &mut Context<Shell>| {
         let mut new = SettingsChange::default();
         match pick {
+            Pick::Model {
+                harness: ref selected,
+                ..
+            } if selected != &harness => {
+                return super::new_agent::with_model(shell, pick, window, cx);
+            }
             Pick::Model { model, .. } => new.model = Some(model),
             Pick::Effort(effort) => new.effort = effort,
         }

@@ -88,6 +88,8 @@ pub struct NewTask {
     pub description: String,
     pub success_criteria: Vec<String>,
     pub ticket_url: Option<String>,
+    /// Its text was written by others: a ticket imported from its site (spec §5).
+    pub external_content: bool,
 }
 
 impl Core {
@@ -169,7 +171,7 @@ impl Core {
                 description: new.description,
                 success_criteria: new.success_criteria,
                 ticket_url: new.ticket_url,
-                external_content: false,
+                external_content: new.external_content,
             },
         );
         if let Err(e) = created {

@@ -52,6 +52,8 @@ struct Before {
     mains: Vec<(String, String, AgentDraft)>,
     main: Option<Engine>,
     concierge: Option<Engine>,
+    /// `concierge` comes from its file; else HoneyPot chose it.
+    concierge_file: bool,
     concierge_off: bool,
 }
 
@@ -143,6 +145,7 @@ fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             };
             let main = mains.first().map(|(_, _, agent)| engine_of(agent));
             let off = concierge.as_ref().is_some_and(|view| !view.enabled);
+            let concierge_file = concierge.as_ref().is_some_and(|view| view.agent_exists);
             let concierge = concierge.and_then(|view| view.agent).map(|agent| Engine {
                 harness: agent.harness,
                 model: agent.model,
@@ -155,6 +158,7 @@ fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 mains,
                 main,
                 concierge,
+                concierge_file,
                 concierge_off: off,
             });
         },
@@ -197,7 +201,7 @@ fn go_on(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let concierge = choices.concierge.clone();
     let concierge =
         concierge.filter(|e| !choices.concierge_off && Some(e) != before.concierge.as_ref());
-    let had_concierge = before.concierge.clone();
+    let had_concierge = before.concierge.clone().filter(|_| before.concierge_file);
     let switched = choices.concierge_off != before.concierge_off;
     let on = !choices.concierge_off;
     if main.is_none() && concierge.is_none() && !switched {

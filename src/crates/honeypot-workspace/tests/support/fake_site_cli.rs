@@ -24,8 +24,20 @@ fn main() {
         ("graphql", "graphql.json"),
         ("policy", "policies.json"),
         ("--resource=pullRequestThreads", "threads.json"),
+        // Readings of the tickets.
+        ("token", "token.txt"),
+        ("search", "issues.json"),
+        ("view", "issue.json"),
+        ("query", "query.json"),
+        ("work-item", "work-item.json"),
     ] {
         if args.iter().any(|a| a == word) {
+            // Whom `gh` acts as, and the question `az` reads in a file.
+            let user = std::env::var("GH_TOKEN").unwrap_or_default();
+            std::fs::write(home.join("as.txt"), user).expect("kept");
+            if let Some(path) = args.iter().find_map(|a| a.strip_prefix("--wiql=@")) {
+                std::fs::copy(path, home.join("wiql.txt")).expect("the question");
+            }
             let said = std::fs::read_to_string(home.join(file)).expect("an answer");
             println!("{said}");
             return;

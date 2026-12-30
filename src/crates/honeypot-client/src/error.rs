@@ -64,6 +64,10 @@ impl fmt::Display for ClientError {
             Self::Unavailable(why) => tr("ui.error.unavailable", &[("detail", why.clone())]),
             Self::Unauthorized => tr("ui.error.unauthorized", &[]),
             Self::Api { code, .. } if code == "internal" => tr("ui.error.internal", &[]),
+            // What `gh` or `az` said tells what to do ("run gh auth login").
+            Self::Api { code, message } if code == "ticket_site_failed" => {
+                tr("ui.tickets.site_failed", &[("detail", message.clone())])
+            }
             Self::Api { code, .. } => {
                 // The service's codes are translated in the `api.error.*` catalogue.
                 let key = format!("api.error.{code}");

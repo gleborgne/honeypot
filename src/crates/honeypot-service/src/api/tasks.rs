@@ -410,6 +410,9 @@ pub struct CreateTask {
     /// Link to a GitHub / Azure DevOps ticket, kept as is.
     #[serde(default)]
     ticket_url: Option<String>,
+    /// The description was imported from the ticket.
+    #[serde(default)]
+    external_content: bool,
 }
 
 pub async fn create(
@@ -456,6 +459,7 @@ fn create_in(
         description: body.description,
         success_criteria: body.success_criteria,
         ticket_url: body.ticket_url.filter(|u| !u.trim().is_empty()),
+        external_content: body.external_content,
     })?;
     Ok((StatusCode::CREATED, Json(view_of(core, &task)?)))
 }

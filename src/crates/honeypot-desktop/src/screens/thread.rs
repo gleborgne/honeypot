@@ -70,6 +70,7 @@ mod logbook;
 mod logbook_edit;
 mod logbook_map;
 mod new_agent;
+pub(super) use new_agent::investigate;
 mod page_parts;
 mod panes;
 mod points_places;

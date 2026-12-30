@@ -40,6 +40,7 @@ pub struct Outside {
     pub logins: Vec<Arc<HarnessAccount>>,
     pub harnesses: HarnessRegistry,
     pub git_host: Arc<dyn GitHost>,
+    pub tickets: Arc<dyn honeypot_workspace::tickets::TicketReader>,
 }
 
 impl Core {
@@ -95,6 +96,7 @@ impl Core {
             root,
             engine,
             git_host: outside.git_host,
+            tickets: outside.tickets,
             policy,
             catalog: RwLock::new(Arc::new(catalog)),
             global: Mutex::new(global),

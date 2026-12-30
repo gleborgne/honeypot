@@ -329,6 +329,7 @@ impl PointsClient for MockClient {
                 projects: old.own_projects,
                 groups: old.groups,
             },
+            ticket_url: None,
         })?;
         let now = Timestamp::now();
         self.on_points(&new, |t| {

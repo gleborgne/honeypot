@@ -271,6 +271,7 @@ const OWN: &[(&str, &str)] = &[
     ("task-description-empty", "cockpit"),
     ("dialog-new-task-paste", "board"),
     ("new-task-blocked", "board"),
+    ("new-task-ticket", "board"),
     // The thread of a large task: the last words, one agent, the description, a document.
     ("thread-agent", "thread"),
     ("thread-agents-inbox", "thread"),
@@ -405,6 +406,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         "new-task-machines-repos",
         "dialog-new-task-paste",
         "new-task-blocked",
+        "new-task-ticket",
     ]
     .contains(&name)
     {
@@ -660,6 +662,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         }
         "task-description-empty" => shell.open_task(&TaskId::from("t-trans"), window, cx),
         "new-task-blocked" => crate::screens::new_task::demo_blocked(shell, window, cx),
+        "new-task-ticket" => crate::screens::new_task::demo_ticket(shell, window, cx),
         "dialog-new-task-paste" => {
             let shot = honeypot_client::mock::task_attachments::screenshot([217, 119, 6], 2);
             crate::screens::new_task::demo_paste(shell, shot, window, cx);

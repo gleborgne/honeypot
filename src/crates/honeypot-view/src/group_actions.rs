@@ -33,6 +33,7 @@ pub enum Outcome {
     Leftover(String),
     /// Its work changed since the human read the list: not deleted.
     Changed,
+    Kept,
     Failed(String),
 }
 
@@ -67,6 +68,14 @@ impl BatchTask {
             .is_some_and(|p| !p.at_risk.is_empty() || !p.running.is_empty())
     }
 
+    pub fn safe(&self) -> bool {
+        self.outcome.is_none()
+            && self
+                .preview
+                .as_ref()
+                .is_some_and(|p| !p.needs_confirmation && !self.loses_work())
+    }
+
     fn is_gone(&self) -> bool {
         matches!(self.outcome, Some(Outcome::Done(_) | Outcome::Leftover(_)))
     }
@@ -78,8 +87,12 @@ impl BatchTask {
 pub struct Batch {
     pub action: GroupAction,
     pub tasks: Vec<BatchTask>,
+    pub safe_only: bool,
+    /// Number selected after the preview, excluding skipped tasks.
+    pub selected: usize,
     /// The human said yes.
     pub started: bool,
+    pub minimized: bool,
 }
 
 impl Batch {
@@ -97,7 +110,10 @@ impl Batch {
         (!tasks.is_empty()).then_some(Self {
             action,
             tasks,
+            selected: 0,
+            safe_only: false,
             started: false,
+            minimized: false,
         })
     }
 
@@ -108,6 +124,35 @@ impl Batch {
                 .tasks
                 .iter()
                 .any(|task| task.preview.is_none() && task.outcome.is_none())
+    }
+
+    pub fn start(&mut self, safe_only: bool, terminal: impl Fn(&TaskId) -> bool) {
+        if self.started || self.is_looking() {
+            return;
+        }
+        self.safe_only = safe_only;
+        if safe_only {
+            for task in &mut self.tasks {
+                if task.outcome.is_none() && (!task.safe() || terminal(&task.id)) {
+                    task.outcome = Some(Outcome::Kept);
+                }
+            }
+        }
+        self.selected = self.tasks.len() - self.handled();
+        self.started = true;
+        self.minimized = true;
+    }
+
+    /// A terminal may have started while an earlier task was being deleted.
+    pub fn next_ready(&mut self, terminal: impl Fn(&TaskId) -> bool) -> Option<BatchTask> {
+        for task in self.tasks.iter_mut().filter(|t| t.outcome.is_none()) {
+            if self.safe_only && terminal(&task.id) {
+                task.outcome = Some(Outcome::Kept);
+            } else {
+                return Some(task.clone());
+            }
+        }
+        None
     }
 
     /// The next task to close or delete.
@@ -132,6 +177,13 @@ impl Batch {
     /// How many have an answer, good or bad.
     pub fn handled(&self) -> usize {
         self.tasks.iter().filter(|t| t.outcome.is_some()).count()
+    }
+
+    /// Position in the confirmed selection, even when some previews failed.
+    pub fn position(&self) -> usize {
+        self.selected
+            .saturating_sub(self.tasks.len() - self.handled())
+            + 1
     }
 
     /// How many are closed or deleted.
@@ -190,6 +242,54 @@ mod tests {
             pull_requests: Vec::new(),
             files: 0,
         }
+    }
+
+    #[test]
+    fn safe_batch_preserves_risks_terminals_and_failed_previews() {
+        let rows =
+            ["safe", "risk", "terminal", "error"].map(|id| row(id, ExecutionStatus::Succeeded));
+        let mut batch = Batch::new(GroupAction::Delete, &rows).unwrap();
+        batch.start(true, |_| false);
+        assert!(!batch.started);
+        for task in &mut batch.tasks[..3] {
+            task.preview = Some(preview("t"));
+        }
+        batch.tasks[1].preview.as_mut().unwrap().needs_confirmation = true;
+        batch.tasks[3].outcome = Some(Outcome::Failed("offline".into()));
+        batch.start(true, |id| id.as_str() == "terminal");
+        assert!(batch.minimized && batch.is_busy());
+        assert_eq!((batch.position(), batch.selected), (1, 1));
+        assert_eq!(batch.next().unwrap().id.as_str(), "safe");
+        batch.minimized = false;
+        batch.set_outcome(&"safe".into(), Outcome::Done(vec![]));
+        assert!(batch.is_over());
+        assert_eq!((batch.gone(), batch.to_report().count()), (1, 3));
+    }
+
+    #[test]
+    fn safe_batch_rechecks_terminals_and_keeps_unknown_risks() {
+        use honeypot_client::board::{RiskKind, WorkAtRisk};
+        let rows = ["unknown", "late"].map(|id| row(id, ExecutionStatus::Succeeded));
+        let mut batch = Batch::new(GroupAction::Delete, &rows).unwrap();
+        for task in &mut batch.tasks {
+            task.preview = Some(preview("t"));
+        }
+        batch.tasks[0]
+            .preview
+            .as_mut()
+            .unwrap()
+            .at_risk
+            .push(WorkAtRisk {
+                repo: "repo".into(),
+                target: "folder".into(),
+                kind: RiskKind::Unreadable,
+                count: None,
+            });
+        batch.start(true, |_| false);
+        assert_eq!(batch.selected, 1);
+        assert_eq!(batch.next_ready(|id| id.as_str() == "late"), None);
+        assert!(batch.is_over());
+        assert_eq!((batch.gone(), batch.to_report().count()), (0, 2));
     }
 
     #[test]

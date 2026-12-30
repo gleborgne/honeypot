@@ -39,6 +39,7 @@ pub(super) fn create(core: &Core, by: &ChatCaller, draft: TaskDraft) -> Result<V
             description: draft.description,
             success_criteria: draft.success_criteria,
             ticket_url: None,
+            external_content: false,
         })
         .map_err(api_to_tool)?;
     // The task is there: a note that cannot be written does not undo it.

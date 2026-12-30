@@ -47,6 +47,9 @@ The review by an agent and the roles add: 404 `no_review`; 409 `agent_working`, 
 that was cut is never resumed: ask another one),
 `remarks_handled`, `open_points`; 422 `invalid_remarks`, `invalid_role_model`.
 
+The tickets add: 404 `unknown_ticket_account`; 409 `ticket_account_exists`, `ticket_site_failed` (`message`:
+what `gh` or `az` said, to show as it is); 422 `invalid_ticket_address`, `invalid_ticket_link`.
+
 Points and private drafts add: 404 `unknown_point`, `unknown_private_point`; 409 `point_received` (an agent
 already read it: drop it, or write another one), `stale_points` (it is not where the caller thinks any
 more), `nobody_at_work`, `nothing_open`, `nothing_to_restore`, `nothing_to_judge`, `review_stops`,
@@ -171,7 +174,7 @@ the project of the path, else of the main project: without any (an empty group t
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/tasks` | every task, whatever its projects |
-| POST | `/tasks` | `{projects?: [id], groups?: [id], title, description?, success_criteria?, ticket_url?}` -> 201 task view |
+| POST | `/tasks` | `{projects?: [id], groups?: [id], title, description?, success_criteria?, ticket_url?, external_content?}` -> 201 task view. `external_content`: the description was imported from the ticket (spec §5) |
 | GET / PATCH | `/tasks/{t}` | as `/projects/{p}/tasks/{t}` |
 | PUT | `/tasks/{t}/projects` | `{projects: [id], groups?: [id]}` replaces the linked projects, main one first, and the linked groups -> task view |
 | | `/tasks/{t}/points…`, `/private-points…`, `/review-draft` | see "Human points" and "Private drafts" |
@@ -589,9 +592,14 @@ by the execution's own task: the answer can come before their events.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes, limits_warn_from, concierge, roles: {chief, developer, reviewer, small_jobs}, agent_review: [project], mobile: {tailscale, lan}, stall_alerts: {enabled, no_progress_minutes, repeated_error_count, loop_near_max, goes_in_circles, human_wait_hours}}` (`limits_warn_from`: percent, 1 to 100). `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
-| PUT | `/settings` | the whole `settings` object, except `mobile`, `roles` and `agent_review`, which are ignored (only `PUT /mobile`, `PUT /roles/{role}` and a launch change them); limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
+| PUT | `/settings` | the whole `settings` object, except `mobile`, `roles`, `agent_review` and `ticket_accounts`, which are ignored (only `PUT /mobile`, `PUT /roles/{role}`, a launch and `/tickets/accounts` change them); limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
 | GET | `/roles` | `{roles: [{role, choice, fallback, recommended}], models}`: the model of each role, `chief`, `developer`, `reviewer`, `small_jobs`. `choice`: `{harness, model?, effort?}`, `null` = like the agent (its file decides). `fallback`: `{wanted, reason: "no_account"\|"no_quota"}` when the choice cannot work now: the role then runs as if there were none. `recommended`: `null` when Claude Code cannot be used. `models`: what the agents of the root folder and of the projects run on |
 | PUT | `/roles/{role}` | `{harness, model?, effort?}` or `null`; same view; 422 `invalid_role_model`. `PUT /settings` keeps the roles as they are |
+| GET | `/tickets/accounts` | `[{id, site: "github"\|"azure_devops", address, login?}]`: the places the tickets are read from. No secret: `gh` and `az` are signed in by the user |
+| POST | `/tickets/accounts` | `{address, login?}` -> 201 the account. `address`: a repository or an owner of GitHub, a project or an organization of Azure DevOps. `login`: which user of `gh` |
+| PUT, DELETE | `/tickets/accounts/{id}` | the same body, the same answer; 204 for a removal. The tasks keep their links |
+| GET | `/tickets/accounts/{id}/tickets?search=` | `[{url, reference, title, place, state}]`: the open tickets, 50 at most, the last changed first. Asks the site: it takes seconds |
+| GET | `/tickets?url=` | `{url, reference, title, body}` (`body` in Markdown), read with the account that covers the link, else as the user the tool is signed in as |
 | POST | `/shutdown` | stops the service cleanly (snapshots written); `{stopping: true}`. The desktop app uses it to restart on another root folder |
 | GET | `/update-hold` | before an update of HoneyPot: `{held, ready, runs, chats, concierge, last?}`. `ready`: nothing is lost if the service stops now. `runs`: every live run, `{execution, task?, title, at_rest, waits_for_human, starts_step_again, agents: [{id, name, state, since?}]}`, `state`: `working`, `waits_for_human` or `at_rest`; `starts_step_again`: cut now, it plays its step again from the beginning. `chats`: how many are answering. `last`: when the start follows an update, `{from, resumed, waiting: [{task, title}], stopped: [{task, title}]}` (`resumed`: agents) |
 | POST | `/update-hold` | `{resume}`: every agent ends its turn, nothing new starts, an answer to a question waits; same view. Not a pause: the runs keep their status. When the service then stops, the runs go on by themselves at the next start if `resume` is true, three times in a row at most without the end of a turn. Idempotent |
@@ -805,7 +813,7 @@ remarks, handled}`.
 ### Concierge (§17)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/concierge` | `{enabled, agent_exists, agent_path, agent, agent_error, status, status_reason, wakeups_today, max_wakeups_per_day, task_wakeups_today, max_task_wakeups_per_day, next_digest_at, last_digest}`; the `task_` ones count the concierges of the tasks, the others the daily digest. The limits are in `settings.concierge` (`max_task_wakeups_per_day`: 0 to 5000, 0 = no concierge in the tasks) |
+| GET | `/concierge` | `{enabled, automatic, agent_exists, agent_path, agent, agent_error, status, status_reason, wakeups_today, max_wakeups_per_day, task_wakeups_today, max_task_wakeups_per_day, next_digest_at, last_digest}`; the `task_` ones count the concierges of the tasks, the others the daily digest. The limits are in `settings.concierge` (`max_task_wakeups_per_day`: 0 to 5000, 0 = no concierge in the tasks). `automatic`: there is no agent file, `agent` is what HoneyPot chose by itself (`null`: no harness is ready); `next_digest_at` is then `null` until two tasks moved |
 | POST | `/concierge/digest` | writes a digest now, in the background: 202 `{status: running\|quota_paused}` |
 | POST / PUT | `/concierge/agent` | creates `agents/concierge.yaml` (`{harness, model?, effort?}` -> 201) / changes its `harness`, `model`, `effort` or `fallback` (`null` clears, absent keeps, `hash?` guards); the rest of the file is kept |
 | POST | `/concierge/since` | `{since?}` -> `{since, lines, tasks, left_out}`: what happened since that moment, else since the visit mark, in 3 sentences at most. `tasks`: those it read; `left_out`: how many it did not (over 15, or external content). Nothing new: no `lines`, no job |

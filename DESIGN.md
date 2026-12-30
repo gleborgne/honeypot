@@ -618,6 +618,10 @@ Several agents share a plan, a supervisor leads them. The words, counts and choi
   or the launch failed. Closed with Esc or the cross, the dialog keeps the text for next time.
   The name is the first line of the text. Files are uploaded after the creation; if one fails, the
   task is kept and is not launched.
+  **Import a ticket**, above the text, shows the open tickets of an account in the same dialog (a
+  search, or the link of a ticket). The one chosen fills the text, after what was already written, and
+  its link takes the place of the button. The cross unlinks it. Esc goes back to the text. The accounts
+  are a card of Configuration → This machine: each one is tested as soon as it is saved.
 - **Prepare** is the page of a task never launched, shown in place of its thread: name, what to do,
   files, links, then folded options (planned launch, dependencies, success criteria, working
   mode, repos, ticket). It saves on its own shortly after you stop typing. The top bar holds back,

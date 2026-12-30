@@ -55,6 +55,7 @@ pub trait ServiceClient:
     + SignInClient
     + TeamClient
     + UpdateClient
+    + TicketsClient
     + VisitClient
     + LogbookClient
     + Send

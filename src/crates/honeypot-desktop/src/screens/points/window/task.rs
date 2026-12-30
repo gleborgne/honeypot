@@ -184,6 +184,7 @@ impl NoteWindow {
             title: title.clone(),
             description: text,
             links: spot.links(),
+            ticket_url: None,
         };
         let machine = spot.machine;
         let project = spot.project;

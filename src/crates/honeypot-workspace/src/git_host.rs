@@ -61,10 +61,18 @@ impl CliGitHost {
     }
 
     fn program(&self, site: &RemoteSite) -> Option<PathBuf> {
-        find_program(match site {
-            RemoteSite::GitHub { .. } => &self.gh,
-            RemoteSite::AzureDevOps { .. } => &self.az,
-        })
+        match site {
+            RemoteSite::GitHub { .. } => self.gh(),
+            RemoteSite::AzureDevOps { .. } => self.az(),
+        }
+    }
+
+    pub(crate) fn gh(&self) -> Option<PathBuf> {
+        find_program(&self.gh)
+    }
+
+    pub(crate) fn az(&self) -> Option<PathBuf> {
+        find_program(&self.az)
     }
 
     /// The site of a repository and the tool that talks to it.
@@ -89,6 +97,17 @@ impl CliGitHost {
         args: Vec<String>,
         dir: &Path,
     ) -> Result<String, String> {
+        self.run_with(program, args, dir, &[]).await
+    }
+
+    /// [`Self::run`] with more environment variables.
+    pub(crate) async fn run_with(
+        &self,
+        program: &Path,
+        args: Vec<String>,
+        dir: &Path,
+        env: &[(&str, String)],
+    ) -> Result<String, String> {
         let mut spec = SpawnSpec::new(program)
             .args(args)
             .cwd(dir)
@@ -99,6 +118,9 @@ impl CliGitHost {
             .env("AZURE_CORE_NO_COLOR", "true");
         for (key, value) in crate::git_env::platform_git_config() {
             spec = spec.env(key, value);
+        }
+        for (key, value) in env {
+            spec = spec.env(*key, value);
         }
         let mut child = SupervisedChild::spawn(&spec).map_err(|e| e.to_string())?;
         drop(child.stdin.take());
@@ -381,10 +403,10 @@ fn cut(text: &str, max: usize) -> String {
 }
 
 /// A file only for the tool, removed when dropped.
-fn text_file(text: &str) -> Result<NamedTempFile, String> {
+pub(crate) fn text_file(text: &str) -> Result<NamedTempFile, String> {
     let write = || {
         let mut file = tempfile::Builder::new()
-            .prefix("honeypot-pr-")
+            .prefix("honeypot-")
             .suffix(".md")
             .tempfile()?;
         file.write_all(text.as_bytes())?;

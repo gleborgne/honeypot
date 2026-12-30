@@ -96,6 +96,8 @@ impl BoardClient for HttpClient {
             "description": new.description,
             "projects": new.links.projects,
             "groups": new.links.groups,
+            "external_content": new.ticket_url.is_some(),
+            "ticket_url": new.ticket_url,
         });
         let text = self.send(Method::POST, "/tasks", Some(&body))?;
         Ok(parse::<Created>(&text)?.id)
@@ -159,6 +161,10 @@ impl BoardClient for HttpClient {
         let path = format!("{}/dependencies/{}", task_path(task), segment(on.as_str()));
         self.send(Method::DELETE, &path, None)?;
         Ok(())
+    }
+
+    fn task_bytes(&self, task: &TaskId) -> ClientResult<u64> {
+        self.get(&format!("{}/disk-usage", task_path(task)))
     }
 
     fn deletion_preview(&self, task: &TaskId) -> ClientResult<DeletionPreview> {

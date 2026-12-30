@@ -126,6 +126,7 @@ pub(super) fn submit(
         title: title.clone(),
         description: text,
         links: st.links.clone(),
+        ticket_url: st.ticket.url(),
     };
     let wanted = launch.as_ref().map(|(options, _)| options.clone());
     let machine = st.machine.clone();
@@ -161,6 +162,7 @@ pub fn create_from_guide(
     cx: &mut Context<Shell>,
 ) {
     shell.new_task.link_to(links);
+    shell.new_task.ticket.forget();
     shell.new_task.text.set_value(text, window, cx);
     submit(shell, launch, window, cx);
     if !shell.new_task.busy {
@@ -202,6 +204,7 @@ fn finish(
     st.machine = None;
     let links = std::mem::take(&mut st.links);
     st.options.reset();
+    st.ticket.forget();
     st.text.set_value("", window, cx);
     for pending in std::mem::take(&mut st.pending) {
         if let Some(image) = pending.preview {
@@ -246,6 +249,7 @@ mod tests {
             title: title.into(),
             description: title.into(),
             links: vec![ProjectId::from("inwink-front")].into(),
+            ticket_url: None,
         };
         let main = || Some(ProjectId::from("inwink-front"));
         let png = Incoming::Bytes {

@@ -65,10 +65,10 @@ pub fn spending(spent: &WakeSpending) -> String {
 }
 
 /// The panel to draw, or `None` when the Board keeps only its calculated summary line: no
-/// concierge on this service, switched off, no agent file, or an agent file that does not read.
+/// concierge on this service, switched off, no agent to run it, or an agent file that does not read.
 pub fn panel(view: &ConciergeView) -> Option<Panel<'_>> {
     let on = view.enabled
-        && view.agent_exists
+        && view.agent.is_some()
         && view.agent_error.is_none()
         && view.status != ConciergeStatus::Disabled;
     if !on {
@@ -212,7 +212,9 @@ mod tests {
         let panel = panel(&digest).expect("panel");
         assert!(panel.digest.is_some() && panel.failure.is_none());
         assert_eq!(panel.refresh, Refresh::Ready);
-        // Nothing on the Board: no agent file, a broken one, switched off.
+        // Without a file, HoneyPot chose the agent.
+        assert!(super::panel(&view(MockCase::Automatic)).is_some());
+        // Nothing on the Board: no agent, a broken file, switched off.
         assert!(super::panel(&view(MockCase::NoAgent)).is_none());
         assert!(super::panel(&view(MockCase::BadAgent)).is_none());
         let mut off = view(MockCase::Digest);

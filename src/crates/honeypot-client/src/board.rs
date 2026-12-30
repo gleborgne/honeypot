@@ -220,6 +220,8 @@ pub struct NewTask {
     pub title: String,
     pub description: String,
     pub links: Links,
+    /// The ticket its text was imported from.
+    pub ticket_url: Option<String>,
 }
 
 /// The fields to change; `None` leaves one as it is.
@@ -579,6 +581,11 @@ pub trait BoardClient {
     /// Deletes the task and its folder. `token`: of the preview the human accepted. The
     /// service refuses with `deletion_unconfirmed` when the work at risk changed since.
     fn delete_task(&self, _task: &TaskId, _token: &str) -> ClientResult<DeletionReport> {
+        unknown()
+    }
+
+    /// Logical size of the task folder, including its worktrees.
+    fn task_bytes(&self, _task: &TaskId) -> ClientResult<u64> {
         unknown()
     }
 
