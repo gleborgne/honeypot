@@ -9,9 +9,9 @@ import type { CrewRow } from '../api/types/CrewRow';
 import { useWords } from '../i18n/strings';
 import { useResource } from '../state/resource';
 import { agentClick, agentHref, go, href } from '../state/router';
-import { ButtonLink } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { Foot, Loaded, Screen } from '../ui/layout';
+import { AgentMenu } from './agent-menu';
 import { Circles } from './circles';
 import { Composer } from './composer';
 import { asksYou, Head } from './task-head';
@@ -115,7 +115,8 @@ export function Agent({ id, place: { execution, agent } }: { id: string; place: 
     <Screen
       header={
         <>
-          <Head yours={data?.agent.state === 'asks'} back={{ label: t('agent.back'), to: href('tasks', id, 'agents') }} above={task?.title} title={data?.agent.name ?? ''}>
+          <Head yours={data?.agent.state === 'asks'} back={{ label: t('agent.back'), to: href('tasks', id, 'agents') }} above={task?.title} title={data?.agent.name ?? ''}
+            actions={data ? <AgentMenu task={id} place={place} page={data} /> : null}>
             {data ? <Doing page={data} answer={data.agent.state === 'asks' && task && asksYou(task) ? href('tasks', id) : null} /> : null}
           </Head>
           {data ? <Others task={id} crew={crew ?? data.crew} on={place} /> : null}
@@ -132,15 +133,14 @@ export function Agent({ id, place: { execution, agent } }: { id: string; place: 
           />
         ) : data ? (
           <Foot>
-            <p className="note">{t('agent.closed')}</p>
-            {task?.can_write ? <ButtonLink to={href('tasks', id, 'thread')}>{t('agent.to_task')}</ButtonLink> : null}
+            <p className="note">{t('agent.not_started')}</p>
           </Foot>
         ) : null
       }
     >
       <Loaded resource={page}>
         {(view) => (
-          <Thread thread={view.thread} scope={scope} task={id} here={place}
+          <Thread thread={view.thread} scope={scope} task={id} here={place} write={() => field.current?.focus()}
             older={() => history ? full.reload() : setHistory(true)}>
             {full.error ? <p role="alert">{t('common.failed')}</p> : null}
             {circles ? (

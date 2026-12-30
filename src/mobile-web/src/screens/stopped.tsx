@@ -8,7 +8,8 @@ import type { StoppedKind } from '../api/types/StoppedKind';
 import type { TurnView } from '../api/types/TurnView';
 import { useWords } from '../i18n/strings';
 import { leftOf, markAnswered, passAgain, placeOf, taskKey, turnHref } from '../state/pass';
-import { refresh, useResource } from '../state/resource';
+import { useBoard } from '../state/project';
+import { refresh } from '../state/resource';
 import { go, href } from '../state/router';
 import { Button, ButtonLink, IconLink, Notice } from '../ui/controls';
 import { Icon, type IconName } from '../ui/icons';
@@ -86,7 +87,7 @@ function useArmed(): Guard {
 
 export function Stopped({ task }: { task: string }) {
   const { t } = useWords();
-  const board = useResource('board', api.board);
+  const board = useBoard();
   const key = taskKey(task);
   const place = placeOf(board.data, key);
   const now = board.data?.stopped.find((card) => card.task === task) ?? null;
@@ -201,7 +202,7 @@ function Left({ board }: { board: BoardView }) {
 /** The end of a pass: what still waits, what was skipped included. */
 export function TurnsEnd() {
   const { t } = useWords();
-  const board = useResource('board', api.board);
+  const board = useBoard();
   return (
     <Screen
       className="request"

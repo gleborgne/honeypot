@@ -7,12 +7,15 @@
 mod accounts;
 mod agent_review;
 mod agents;
+mod control;
+mod conversation;
 mod deletion;
 mod document;
 mod glance;
 mod latest_report;
 mod logbook;
 mod points;
+mod request_edit;
 mod request_standing;
 mod review;
 mod steps;
@@ -22,12 +25,15 @@ mod turns;
 pub use accounts::*;
 pub use agent_review::*;
 pub use agents::*;
+pub use control::*;
+pub use conversation::*;
 pub use deletion::*;
 pub use document::*;
 pub use glance::*;
 pub use latest_report::*;
 pub use logbook::*;
 pub use points::*;
+pub use request_edit::*;
 pub use request_standing::*;
 pub use review::*;
 pub use steps::*;
@@ -111,6 +117,10 @@ pub struct BoardView {
     pub groups: Vec<BoardGroup>,
     /// "All" first, then every filter, with or without a chip.
     pub filters: Vec<ListFilter>,
+    /// Every project; empty when there is only one, or when they cannot be read.
+    pub projects: Vec<BoardProject>,
+    /// The one everything above is about, of `projects`.
+    pub project: Option<BoardProject>,
     /// Chats where an agent waits for a permission: the dot of the tab.
     pub chats_waiting: u32,
 }
@@ -148,6 +158,8 @@ pub struct BoardGroup {
     pub kind: GroupKind,
     pub title: String,
     pub rows: Vec<TaskRow>,
+    /// What "Close all" closes, one after the other. Empty: not offered.
+    pub closes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -175,6 +187,8 @@ pub struct TaskRow {
     pub recap: Vec<(String, String)>,
     pub recap_when: Option<String>,
     pub location: Option<String>,
+    /// Kept at hand by the human, whatever its group.
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -402,6 +416,8 @@ pub struct TaskView {
     /// The run shown here, sent back with [`ControlBody`]; `None` when it never started.
     pub execution: Option<String>,
     pub ask: Option<AskView>,
+    /// It waits for an account that has nothing left.
+    pub credit: Option<CreditView>,
     /// Asked in its documents. One also asked in the conversation is here, and not in `ask`.
     pub questions: Vec<QuestionView>,
     pub circles: Option<CirclesView>,
@@ -444,6 +460,7 @@ pub struct TaskView {
     pub can_close: bool,
     /// It is still going: one tap ends the run, then closes the task.
     pub can_end_and_close: bool,
+    pub shelf: ShelfView,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -498,34 +515,6 @@ pub struct DiffLineView {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum ControlKind {
-    Pause,
-    Resume,
-    Cancel,
-    /// Closes the task itself, once its run is over.
-    Close,
-    /// `Cancel`, then `Close`.
-    EndAndClose,
-}
-
-/// `POST /api/tasks/{id}/control`.
-#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export)]
-pub struct ControlBody {
-    pub action: ControlKind,
-    /// `TaskView::execution`. Another run is there now, or none is named: 409 `state_changed`.
-    #[serde(default)]
-    pub execution: Option<String>,
-    /// The human said yes to the end of the run, or of the task. Needed for all but
-    /// `pause` and `resume`.
-    #[serde(default)]
-    pub confirmed: bool,
-}
-
 // ---------------------------------------------------------------- conversations
 
 /// `GET /api/tasks/{id}/thread` and the messages of a chat.
@@ -560,6 +549,17 @@ pub enum ThreadBlock {
         images: Vec<ImageLink>,
         /// The agent has not read it yet.
         waiting: bool,
+        /// It can still be changed.
+        unread: Option<UnreadView>,
+    },
+    /// A task an agent proposes.
+    Proposal {
+        id: String,
+        proposal: String,
+        title: String,
+        state: ProposalState,
+        /// The task it became.
+        task: Option<String>,
     },
     Theirs {
         id: String,
@@ -667,6 +667,8 @@ pub struct ChatRow {
 #[ts(export)]
 pub struct ChatView {
     pub row: ChatRow,
+    pub session: SessionView,
+    pub credit: Option<CreditView>,
     pub thread: ThreadView,
 }
 

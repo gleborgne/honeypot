@@ -475,6 +475,7 @@ ul.plan {
   border-radius: 0.625rem;
   color: var(--hp-text-subtle);
   font-size: 0.75rem;
+  text-align: center;
   cursor: pointer;
 }
 label:focus-within {
@@ -527,7 +528,16 @@ label:focus-within {
 .chat-list li + li {
   border-top: 1px solid var(--hp-border);
 }
+.chat-list li {
+  display: flex;
+  align-items: center;
+}
+.chat-list .icon-btn {
+  margin-right: -0.5rem;
+}
 .chat-list a {
+  flex: 1;
+  min-width: 0;
   display: flex;
   gap: 0.75rem;
   padding: 0.75rem 0;

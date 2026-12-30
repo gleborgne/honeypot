@@ -19,7 +19,7 @@ function shellList(): Plugin {
     },
     closeBundle() {
       const assets = readdirSync(join(out, 'assets')).map((name) => `/assets/${name}`);
-      const files = ['/', '/theme.css', '/manifest.webmanifest', '/favicon.svg', ...assets.sort()];
+      const files = ['/', '/look.js', '/theme.css', '/manifest.webmanifest', '/favicon.svg', ...assets.sort()];
       const version = createHash('sha256')
         .update(files.join('\n'))
         .update(readFileSync(join(out, 'index.html')))

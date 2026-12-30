@@ -14,10 +14,10 @@ name: string,
  */
 used: number | null, 
 /**
- * "58% left".
+ * "42% used", as on the PC.
  */
-left: string, level: LimitLevel, 
+share: string, level: LimitLevel, 
 /**
- * "42% used · resets today 14:30 · read 2 h ago".
+ * "resets today 14:30 · read 2 h ago".
  */
 when: string, };

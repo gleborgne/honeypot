@@ -19,17 +19,18 @@ use crate::caller::{Body, Caller, Keyed, Names, bytes_of, parsed};
 use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
-    AccountRow, AnswerBody, BranchesView, ChatRow, CompareView, ControlBody, DeleteTaskBody,
-    DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView, MessageBody,
-    NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, QuestionAnswerBody, ReactBody,
-    RunnerChoice, SeenView, StartBody, StoryView, UndoSeenBody,
+    AccountRow, AnswerBody, BranchesView, ChatRow, CloseBody, CompareView, ControlBody,
+    DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView,
+    MessageBody, NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, PinBody,
+    QuestionAnswerBody, ReactBody, RunnerChoice, SeenView, SnoozeBody, StartBody, StoryView,
+    UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
 use crate::refusal::{Answer, Refusal};
 use crate::views::{
-    accounts, agents, board, chat, deletion, document, new_agent, new_task, request, story, task,
-    thread, visit,
+    accounts, agents, board, chat, deletion, document, new_agent, new_task, request, shelf, story,
+    task, thread, visit,
 };
 use crate::{entry, images, live, page, theme_css};
 
@@ -61,6 +62,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/chats/{id}/messages", post(write_to_chat))
         .route("/api/requests/{id}/answer", post(answer_request))
         .merge(crate::point_routes::with_pictures())
+        .merge(crate::conversation_routes::with_pictures())
         .layer(DefaultBodyLimit::max(WITH_IMAGES));
     let private = Router::new()
         .route(
@@ -107,6 +109,10 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/tasks/{id}/diff", get(read_diff))
         .route("/api/tasks/{id}/runners", get(read_runners))
         .route("/api/tasks/{id}/control", post(control_task))
+        .route("/api/tasks/{id}/snooze", post(snooze_task))
+        .route("/api/tasks/{id}/pin", post(pin_task))
+        .route("/api/tasks/{id}/reopen", post(reopen_task))
+        .route("/api/tasks/{id}/close", post(close_task))
         .route("/api/tasks/{id}/deletion", get(read_deletion))
         .route("/api/tasks/{id}/delete", post(delete_task))
         .route("/api/tasks/{id}/start", post(start_task))
@@ -132,6 +138,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .layer(DefaultBodyLimit::max(SMALL))
         .merge(with_images)
         .merge(crate::point_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
+        .merge(crate::conversation_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::review_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::agent_review_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::team_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
@@ -221,8 +228,18 @@ fn versioned(headers: axum::http::HeaderMap, view: &impl serde::Serialize) -> An
         .into_response())
 }
 
-async fn read_board(headers: axum::http::HeaderMap, caller: Caller) -> Answer<Response> {
-    let view = caller.ask(board::view).await?;
+#[derive(serde::Deserialize)]
+struct Only {
+    project: Option<String>,
+}
+
+async fn read_board(
+    axum::extract::Query(only): axum::extract::Query<Only>,
+    headers: axum::http::HeaderMap,
+    caller: Caller,
+) -> Answer<Response> {
+    let project = only.project.map(|id| id.as_str().into());
+    let view = (caller.ask(move |pc| board::view(pc, project.as_ref()))).await?;
     versioned(headers, &view)
 }
 
@@ -473,6 +490,46 @@ async fn control_task(
 ) -> Answer<StatusCode> {
     let id = id.as_str().into();
     (caller.act(move |pc| task::control(pc, &id, &body))).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn snooze_task(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<SnoozeBody>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    (caller.act(move |pc| shelf::snooze(pc, &id, &body))).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn pin_task(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<PinBody>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    caller.act(move |pc| shelf::pin(pc, &id, &body)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn reopen_task(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(_): Body<Value>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    caller.act(move |pc| shelf::reopen(pc, &id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn close_task(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<CloseBody>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    caller.act(move |pc| shelf::close(pc, &id, &body)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -1,11 +1,11 @@
-//! The subscriptions: every account of the PC, and what is left of each one.
+//! The subscriptions: every account of the PC, and what is used of each one.
 
 use honeypot_client::AccountsClient;
 
 use super::*;
 
 #[tokio::test]
-async fn a_phone_reads_what_is_left_of_every_account() {
+async fn a_phone_reads_what_is_used_of_every_account() {
     let site = Site::on(Devices::in_memory(), MockClient::new());
     let pass = site.phone("Phone").await;
     let expected = MockClient::new().accounts().expect("the accounts");
@@ -30,8 +30,8 @@ async fn a_phone_reads_what_is_left_of_every_account() {
             let Some(used) = limit["used"].as_u64() else {
                 continue;
             };
-            let left = limit["left"].as_str().expect("words");
-            assert!(left.starts_with(&(100 - used).to_string()), "{limit}");
+            let share = limit["share"].as_str().expect("words");
+            assert!(share.starts_with(&used.to_string()), "{limit}");
             assert_eq!(limit["level"] == "full", used >= 100, "{limit}");
         }
     }

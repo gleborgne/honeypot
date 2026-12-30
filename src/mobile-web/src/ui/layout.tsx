@@ -6,8 +6,9 @@ import { useWords } from '../i18n/strings';
 import { connection } from '../state/connection';
 import { refresh, type Resource } from '../state/resource';
 import { useStore } from '../state/store';
+import { tell, told } from '../state/told';
 import { Button, Empty } from './controls';
-import { Icon, type IconName } from './icons';
+import { Icon } from './icons';
 
 export function useOnline(): boolean {
   return useStore(connection).online;
@@ -44,7 +45,33 @@ export function Screen({ header, children, foot, className = '' }: { header?: Re
       <main className="body" data-scroll>
         {children}
       </main>
+      <Told />
       {foot}
+    </div>
+  );
+}
+
+/** What was just done, wherever the person went since. */
+function Told() {
+  const { t } = useWords();
+  const last = useStore(told);
+  if (!last) return null;
+  const { undo } = last;
+  return (
+    <div className="told">
+      <div role={last.failed ? 'alert' : 'status'} className={last.failed ? 'told-failed' : undefined}>
+        <span className="grow">{last.text}</span>
+        {undo ? (
+          <button type="button" onClick={() => (tell(null), undo())}>
+            {last.label ?? t('common.undo')}
+          </button>
+        ) : null}
+        {last.failed ? (
+          <button type="button" onClick={() => tell(null)}>
+            {t('common.close')}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -62,34 +89,6 @@ export function Title({ children, className = 'title' }: { children: ReactNode; 
 
 export function Foot({ children }: { children: ReactNode }) {
   return <div className="foot">{children}</div>;
-}
-
-const TABS = [
-  { id: 'tasks', icon: 'list-todo', label: 'nav.tasks', to: '#/' },
-  { id: 'new', icon: 'square-plus', label: 'nav.new', to: '#/new' },
-  { id: 'chats', icon: 'messages-square', label: 'nav.chats', to: '#/chats' },
-  { id: 'accounts', icon: 'gauge', label: 'nav.accounts', to: '#/accounts' },
-] as const satisfies readonly { id: string; icon: IconName; label: string; to: string }[];
-
-export function Nav({ on, waiting }: { on: 'tasks' | 'chats' | 'accounts'; waiting: { tasks?: boolean; chats?: boolean } }) {
-  const { t } = useWords();
-  return (
-    <nav className="nav" aria-label={t('nav.label')}>
-      {TABS.map((tab) => {
-        const dot = tab.id !== 'new' && tab.id !== 'accounts' && waiting[tab.id];
-        return (
-          <a key={tab.id} href={tab.to} aria-current={tab.id === on ? 'page' : undefined}>
-            <span className="nav-icon">
-              <Icon name={tab.icon} size={22} />
-              {dot ? <span className="nav-dot" /> : null}
-            </span>
-            {t(tab.label)}
-            {dot ? <span className="sr-only">, {t('nav.waiting')}</span> : null}
-          </a>
-        );
-      })}
-    </nav>
-  );
 }
 
 /** Draws what was read; while there is nothing, says why. */

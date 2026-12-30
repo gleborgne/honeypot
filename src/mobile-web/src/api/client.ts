@@ -7,6 +7,14 @@ import type { GuidedCorrectionsBody } from './types/GuidedCorrectionsBody';
 import type { GuidedDraftBody } from './types/GuidedDraftBody';
 import type { GuidedSaved } from './types/GuidedSaved';
 import type { GuidedView } from './types/GuidedView';
+import { talkPath, type Talk } from '../state/talk';
+import type { CreditBody } from './types/CreditBody';
+import type { EditMessageBody } from './types/EditMessageBody';
+import type { EngineBody } from './types/EngineBody';
+import type { EngineView } from './types/EngineView';
+import type { NameBody } from './types/NameBody';
+import type { RequestEditBody } from './types/RequestEditBody';
+import type { RequestEditView } from './types/RequestEditView';
 import type { EditPointBody } from './types/EditPointBody';
 import type { AgentReviewView } from './types/AgentReviewView';
 import type { AnswerTeamBody } from './types/AnswerTeamBody';
@@ -48,6 +56,9 @@ import type { JudgePointBody } from './types/JudgePointBody';
 import type { NewPointBody } from './types/NewPointBody';
 import type { PairBody } from './types/PairBody';
 import type { Paired } from './types/Paired';
+import type { CloseBody } from './types/CloseBody';
+import type { PinBody } from './types/PinBody';
+import type { SnoozeBody } from './types/SnoozeBody';
 import type { PointBandAnswer } from './types/PointBandAnswer';
 import type { PointDoneView } from './types/PointDoneView';
 import type { PointPageView } from './types/PointPageView';
@@ -75,7 +86,8 @@ import type { UndoSeenBody } from './types/UndoSeenBody';
 const enc = encodeURIComponent;
 const pointsPath = (id: string) => `/api/tasks/${enc(id)}/points`;
 const privatePath = (id: string, point: string) => `/api/tasks/${enc(id)}/private-points/${enc(point)}`;
-const agentPath = (id: string, place: AgentPlace) => `/api/tasks/${enc(id)}/agents/${enc(place.execution)}/${enc(place.agent)}`;
+const agentPath = (id: string, place: AgentPlace) => talkPath({ task: id, place });
+const messagePath = (talk: Talk, message: string) => `${talkPath(talk)}/messages/${enc(message)}`;
 const reviewPath = (id: string) => `/api/requests/${enc(id)}/review`;
 const agentReviewPath = (id: string) => `/api/tasks/${enc(id)}/review`;
 const teamPath = (id: string) => `/api/tasks/${enc(id)}/team`;
@@ -92,7 +104,8 @@ export const api = {
     return paired.session;
   },
   unpair: () => post('/api/unpair'),
-  board: () => get<BoardView>('/api/board'),
+  /** `project` null: all of them. */
+  board: (project: string | null = null) => get<BoardView>(`/api/board${project === null ? '' : `?project=${enc(project)}`}`),
   /** Somebody looks at the page. */
   present: () => tell('/api/visit/present'),
   seen: () => post<SeenView>('/api/visit/seen'),
@@ -119,6 +132,22 @@ export const api = {
   taskMessage: (id: string, body: MessageBody) => post(`/api/tasks/${enc(id)}/messages`, body),
   agent: (id: string, place: AgentPlace, full = false, timing?: ReadTiming) => get<AgentPageView>(agentPath(id, place) + (full ? '?full=true' : ''), timing),
   agentMessage: (id: string, place: AgentPlace, body: MessageBody) => post(`${agentPath(id, place)}/messages`, body),
+  renameAgent: (id: string, place: AgentPlace, name: string) => post(`${agentPath(id, place)}/name`, { name } satisfies NameBody),
+  /** Its harness is asked for its models: it takes its time. */
+  engine: (talk: Talk) => get<EngineView>(`${talkPath(talk)}/engine`),
+  setEngine: (talk: Talk, body: EngineBody) => post(`${talkPath(talk)}/engine`, body),
+  /** Stops what runs; the conversation stays. */
+  stop: (talk: Talk) => post(`${talkPath(talk)}/stop`),
+  /** The three below: a message its agent has not read yet. */
+  editMessage: (talk: Talk, message: string, text: string) => post(`${messagePath(talk, message)}/edit`, { text } satisfies EditMessageBody),
+  removeMessage: (talk: Talk, message: string) => post(`${messagePath(talk, message)}/remove`),
+  sendNow: (talk: Talk, message: string) => post(`${messagePath(talk, message)}/now`),
+  acceptProposal: (id: string) => post<Created>(`/api/proposals/${enc(id)}/accept`),
+  dismissProposal: (id: string) => post(`/api/proposals/${enc(id)}/dismiss`),
+  taskCredit: (id: string, body: CreditBody) => post(`/api/tasks/${enc(id)}/credit`, body),
+  chatCredit: (id: string, body: CreditBody) => post(`/api/chats/${enc(id)}/credit`, body),
+  requestEdit: (id: string) => get<RequestEditView>(`/api/tasks/${enc(id)}/request`),
+  saveRequest: (id: string, body: RequestEditBody) => post(`/api/tasks/${enc(id)}/request`, body),
   /** `version` null: the newest one. */
   document: (id: string, name: string, version: number | null) =>
     get<DocumentView>(`${documentPath(id, name)}${version === null ? '' : `/versions/${version}`}`),
@@ -149,6 +178,12 @@ export const api = {
   pointsToTask: (id: string, body: PointsToTaskBody) => post<PointsMovedView>(`${pointsPath(id)}/task`, body),
   diff: (id: string) => get<DiffView>(`/api/tasks/${enc(id)}/diff`),
   control: (id: string, body: ControlBody) => post(`/api/tasks/${enc(id)}/control`, body),
+  /** `hours` null: it comes back now. */
+  snooze: (id: string, hours: number | null) => post(`/api/tasks/${enc(id)}/snooze`, { hours } satisfies SnoozeBody),
+  pin: (id: string, on: boolean) => post(`/api/tasks/${enc(id)}/pin`, { on } satisfies PinBody),
+  reopen: (id: string) => post(`/api/tasks/${enc(id)}/reopen`),
+  /** One task of "Close all", which the human said yes to. */
+  close: (id: string) => post(`/api/tasks/${enc(id)}/close`, { confirmed: true } satisfies CloseBody),
   /** What would be lost; git looks for it. */
   deletion: (id: string) => get<DeletionView>(`/api/tasks/${enc(id)}/deletion`),
   deleteTask: (id: string, body: DeleteTaskBody) => post<DeletedView>(`/api/tasks/${enc(id)}/delete`, body),
@@ -179,5 +214,8 @@ export const api = {
   chatMessage: (id: string, body: MessageBody) => post(`/api/chats/${enc(id)}/messages`, body),
   chatAnswer: (id: string, request: string, body: AnswerBody) =>
     post(`/api/chats/${enc(id)}/requests/${enc(request)}/answer`, body),
-  stopChat: (id: string) => post(`/api/chats/${enc(id)}/stop`),
+  /** The same agent, with nothing said. */
+  chatAfresh: (id: string) => post<Created>(`/api/chats/${enc(id)}/afresh`),
+  /** The human said yes. */
+  deleteChat: (id: string) => post(`/api/chats/${enc(id)}/delete`, { confirmed: true } satisfies CloseBody),
 };

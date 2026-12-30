@@ -1,4 +1,4 @@
-// The file of a task: what it changed, wrote and noted, and what it was asked.
+// The file of a task: what it changed and wrote, and what it was asked.
 
 import { api } from '../api/client';
 import type { TaskView } from '../api/types/TaskView';
@@ -18,9 +18,6 @@ export function TaskFile({ task }: { task: TaskView }) {
     <div className="gl-list">
       <Lines>
         <Line to={href('tasks', task.id, 'diff')} icon="file-pen" tone="run" name={t('task.changes')} say={branches} />
-        {task.points ? (
-          <Line to={href('tasks', task.id, 'points')} icon="list-checks" tone="run" name={task.points.title} say={task.points.detail} />
-        ) : null}
       </Lines>
       {task.documents.length > 0 ? (
         <section className="gl-list">
@@ -33,14 +30,18 @@ export function TaskFile({ task }: { task: TaskView }) {
         </section>
       ) : null}
       {task.logbook ? <Logbook log={task.logbook} task={task.id} /> : null}
-      {task.description ? (
-        <section className="gl-list">
-          <GroupTitle title={t('task.description')} />
+      <section className="gl-list">
+        <GroupTitle title={t('task.description')}>
+          <a className="gl-quiet" href={href('tasks', task.id, 'request')}>
+            {t('request_edit.edit')}
+          </a>
+        </GroupTitle>
+        {task.description ? (
           <div className="card">
             <Markdown text={task.description} />
           </div>
-        </section>
-      ) : null}
+        ) : null}
+      </section>
     </div>
   );
 }

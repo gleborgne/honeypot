@@ -149,6 +149,7 @@ export function Tabs({ id, on, task }: { id: string; on: TaskTab; task: TaskView
     { tab: 'summary', to: href('tasks', id), label: t('task.summary') },
     { tab: 'thread', to: href('tasks', id, 'thread'), label: t('task.thread') },
     { tab: 'agents', to: href('tasks', id, 'agents'), label: t('task.crew') },
+    { tab: 'points', to: href('tasks', id, 'points'), label: task?.points?.title ?? t('task.points') },
     { tab: 'file', to: href('tasks', id, 'file'), label: t('task.file') },
   ] as const satisfies readonly { tab: TaskTab; to: string; label: string }[];
   return (
@@ -164,6 +165,14 @@ export function Tabs({ id, on, task }: { id: string; on: TaskTab; task: TaskView
               <span className="sr-only">
                 , {working.title}: {working.agents.length}
               </span>
+            </>
+          ) : null}
+          {tab === 'points' && task?.points && task.points.to_check > 0 ? (
+            <>
+              <span className="tab-count tab-yours" aria-hidden="true">
+                {task.points.to_check}
+              </span>
+              <span className="sr-only">, {task.points.detail}</span>
             </>
           ) : null}
           {tab === 'summary' && on !== 'summary' && task && waitsForYou(task) ? (

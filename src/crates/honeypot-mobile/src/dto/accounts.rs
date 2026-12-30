@@ -1,4 +1,4 @@
-//! The subscriptions: every account of the harnesses, and what is left of each one.
+//! The subscriptions: every account of the harnesses, and what is used of each one.
 
 use serde::Serialize;
 use ts_rs::TS;
@@ -24,10 +24,10 @@ pub struct AccountLimitView {
     pub name: String,
     /// Share used, in percent, for the bar. `None`: nobody knows, and there is no bar.
     pub used: Option<u8>,
-    /// "58% left".
-    pub left: String,
+    /// "42% used", as on the PC.
+    pub share: String,
     pub level: LimitLevel,
-    /// "42% used · resets today 14:30 · read 2 h ago".
+    /// "resets today 14:30 · read 2 h ago".
     pub when: String,
 }
 

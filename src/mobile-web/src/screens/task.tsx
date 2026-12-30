@@ -1,12 +1,14 @@
-// A task: its header, and its four views: the summary, the thread, the agents, the file.
+// A task: its header, and its views: the summary, the thread, the agents, the points, the file.
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { api } from '../api/client';
 import { useWords } from '../i18n/strings';
+import { readTask } from '../state/last-task';
 import { useResource } from '../state/resource';
 import { go, href, type TaskTab } from '../state/router';
 import { Foot, Loaded, Screen } from '../ui/layout';
 import { Composer } from './composer';
+import { Points } from './points';
 import { Crew } from './crew';
 import { Standing } from './standing';
 import { TaskActions } from './task-actions';
@@ -21,6 +23,7 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
   const data = task.data;
   // Seen when it opens, and when it is left: what came meanwhile was on screen.
   useEffect(() => {
+    readTask(id);
     api.taskOpened(id);
     return () => api.taskOpened(id);
   }, [id]);
@@ -28,24 +31,21 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
   useLayoutEffect(() => {
     if (tab !== 'thread') document.querySelector('[data-scroll]')?.scrollTo?.(0, 0);
   }, [tab]);
-  return (
-    <Screen
-      header={
+  const header = (
         <>
           <Head
             yours={data !== undefined && waitsForYou(data)}
             back={{ label: t('task.back'), to: '#/' }}
             above={data?.project}
             title={data?.title ?? ''}
-            actions={data ? <TaskActions task={data} fresh={task.fresh} /> : null}
+            actions={data ? <TaskActions key={data.id} task={data} fresh={task.fresh} /> : null}
           >
             {data ? <Progress task={data} /> : null}
           </Head>
           <Tabs id={id} on={tab} task={data} />
         </>
-      }
-      foot={
-        data?.can_write ? (
+  );
+  const foot = data?.can_write ? (
           <Composer
             scope={`task:${id}`}
             label={t('write.task')}
@@ -59,11 +59,12 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
           <Foot>
             <p className="note">{t('write.closed')}</p>
           </Foot>
-        ) : null
-      }
-    >
+  ) : null;
+  if (tab === 'points') return <Points id={id} header={header} foot={foot} />;
+  return (
+    <Screen header={header} foot={foot}>
       {tab === 'thread' ? (
-        <Conversation id={id} />
+        <Conversation id={id} write={data?.can_write ? () => field.current?.focus() : null} />
       ) : (
         <Loaded key={tab} resource={task}>
           {(view) =>
@@ -81,11 +82,11 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
   );
 }
 
-function Conversation({ id }: { id: string }) {
+function Conversation({ id, write }: { id: string; write: (() => void) | null }) {
   const thread = useResource(`thread:${id}`, () => api.thread(id));
   return (
     <Loaded resource={thread}>
-      {(view) => <Thread thread={view} scope={`task:${id}`} task={id} />}
+      {(view) => <Thread thread={view} scope={`task:${id}`} task={id} write={write} />}
     </Loaded>
   );
 }

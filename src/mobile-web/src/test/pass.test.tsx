@@ -38,6 +38,7 @@ const board: BoardView = {
     {
       kind: 'your_turn',
       title: 'Your turn',
+      closes: [],
       rows: [
         { ...row, project: 'website' },
         { ...row, id: 't5', title: stopped.title, sentence: stopped.sentence, project: 'docs', request: null, more: null },

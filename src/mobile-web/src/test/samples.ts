@@ -15,6 +15,7 @@ import type { ReactedView } from '../api/types/ReactedView';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestView } from '../api/types/RequestView';
 import type { TaskRow } from '../api/types/TaskRow';
+import type { SessionView } from '../api/types/SessionView';
 import type { TaskView } from '../api/types/TaskView';
 import type { ThreadView } from '../api/types/ThreadView';
 
@@ -23,8 +24,8 @@ export const accounts: AccountRow[] = [
     id: 'claude',
     name: 'Claude',
     limits: [
-      { name: '5 hours', used: 100, left: '0% left', level: 'full', when: '100% used · resets today 14:30 · read 2 min ago' },
-      { name: '1 week', used: null, left: 'unknown', level: 'unknown', when: 'read 2 d ago' },
+      { name: '5 hours', used: 100, share: '100% used', level: 'full', when: 'resets today 14:30 · read 2 min ago' },
+      { name: '1 week', used: null, share: 'unknown', level: 'unknown', when: 'read 2 d ago' },
     ],
     note: null,
   },
@@ -72,9 +73,12 @@ const row: TaskRow = {
   when: '18 min',
   request: null,
   more: null,
+  pinned: false,
 };
 
 export const board: BoardView = {
+  projects: [],
+  project: null,
   title: '1 waits for you',
   since: {
     when: 'yesterday, 18:40',
@@ -93,6 +97,7 @@ export const board: BoardView = {
     {
       kind: 'your_turn',
       title: 'Your turn',
+      closes: [],
       rows: [
         {
           ...row,
@@ -107,6 +112,7 @@ export const board: BoardView = {
     {
       kind: 'moving',
       title: 'Moving without you',
+      closes: [],
       rows: [
         {
           ...row,
@@ -236,6 +242,7 @@ export const task: TaskView = {
   project_id: 'p1',
   execution: 'run-a',
   ask: null,
+  credit: null,
   questions: [],
   standing: null,
   result: null,
@@ -283,13 +290,23 @@ export const task: TaskView = {
   can_cancel: true,
   can_close: false,
   can_end_and_close: true,
+  shelf: {
+    snooze: [
+      { hours: 1, label: '1 hour', back: 'back at 11:30' },
+      { hours: 4, label: '4 hours', back: 'back at 14:30' },
+    ],
+    can_wake: false,
+    can_pin: true,
+    can_unpin: false,
+    can_reopen: false,
+  },
 };
 
 export const thread: ThreadView = {
   blocks: [
     { type: 'event', id: '1', text: 'Task started', alert: false },
     { type: 'theirs', id: '2', author: 'builder', agent: { execution: 'run-a', agent: 'builder' }, stamp: '10:05', text: 'I am on it.', images: [] },
-    { type: 'mine', id: '3', stamp: '10:06', text: 'Keep it short', images: [], waiting: true },
+    { type: 'mine', id: '3', stamp: '10:06', text: 'Keep it short', images: [], waiting: true, unread: null },
     { type: 'document', id: '4', name: 'plan.md', title: 'The plan' },
     { type: 'answered', id: '5', question: 'Run tests?', answer: 'Allowed', by: 'You', stamp: '10:07' },
     { type: 'ask', id: '6', request: 'r1', text: 'Delete dist?', command: 'rm -rf dist', choices: [] },
@@ -310,8 +327,12 @@ export const chatRow: ChatRow = {
   waiting: true,
 };
 
+export const session: SessionView = { model: 'Claude Opus', effort: 'medium', rights: 'Follows the rules', can_change_model: true, can_change_effort: true, can_stop: false };
+
 export const chat: ChatView = {
   row: chatRow,
+  session,
+  credit: null,
   thread: {
     ...thread,
     blocks: [

@@ -1,5 +1,5 @@
 //! `/theme.css`: the colors of the desktop app as CSS variables, `--hp-<name of the role>`. Light
-//! or dark follows the phone.
+//! or dark follows the phone, unless the page says `data-theme` on its root.
 
 use std::fmt::Write;
 use std::sync::OnceLock;
@@ -26,7 +26,9 @@ pub(crate) fn css() -> &'static str {
         let (light, dark) = (variables(&Theme::light()), variables(&Theme::dark()));
         format!(
             ":root{{color-scheme:light dark;{light}}}\n\
-             @media (prefers-color-scheme:dark){{:root{{{dark}}}}}\n"
+             @media (prefers-color-scheme:dark){{:root:not([data-theme=light]){{{dark}}}}}\n\
+             :root[data-theme=light]{{color-scheme:light}}\n\
+             :root[data-theme=dark]{{color-scheme:dark;{dark}}}\n"
         )
     })
 }
@@ -48,9 +50,12 @@ mod tests {
     fn both_themes_give_every_role() {
         let css = css();
         for role in ["bg", "surface-soft", "on-accent", "diff-del-fg"] {
-            assert_eq!(css.matches(&format!("--hp-{role}:#")).count(), 2, "{role}");
+            // Dark twice: asked by the phone, or chosen on the page.
+            assert_eq!(css.matches(&format!("--hp-{role}:#")).count(), 3, "{role}");
         }
         assert!(css.contains("--hp-bg:#F6F5F1;") && css.contains("--hp-bg:#161513;"));
         assert!(!css.contains("_"));
+        // Light holds against a phone in dark.
+        assert!(css.contains("(prefers-color-scheme:dark){:root:not([data-theme=light]){"));
     }
 }

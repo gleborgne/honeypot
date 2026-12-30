@@ -1,6 +1,6 @@
-// The points of a task, by group: note one, tick those that leave, send them.
+// The "Points" tab of a task, by group: note one, tick those that leave, send them.
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import type { ClosedPointsView } from '../api/types/ClosedPointsView';
 import type { PointRowView } from '../api/types/PointRowView';
@@ -8,9 +8,8 @@ import type { PointsView } from '../api/types/PointsView';
 import { useWords } from '../i18n/strings';
 import { held, sayDone } from '../state/points-done';
 import { useResource } from '../state/resource';
-import { href } from '../state/router';
 import { useStore } from '../state/store';
-import { Button, Empty, IconButton, Notice } from '../ui/controls';
+import { Button, Empty, Notice } from '../ui/controls';
 import { GroupTitle } from '../ui/glance';
 import { Icon } from '../ui/icons';
 import { Loaded, Screen } from '../ui/layout';
@@ -18,7 +17,6 @@ import { failure } from './failure';
 import { NewPoint } from './points-new';
 import { PointCard, PointRow, useSaid, useSend } from './points-parts';
 import { SendBand } from './points-send';
-import { Head } from './reading';
 
 /** The handled ones, folded. */
 function Closed({ task, closed }: { task: string; closed: ClosedPointsView }) {
@@ -83,7 +81,8 @@ function Groups({ task, view, ticked, tick, cancel }: {
   );
 }
 
-export function Points({ id }: { id: string }) {
+/** `foot`: what the other tabs have at the bottom; it gives its place to what leaves. */
+export function Points({ id, header, foot }: { id: string; header: ReactNode; foot: ReactNode }) {
   const words = useWords();
   const { t } = words;
   const points = useResource(`points:${id}`, () => api.points(id));
@@ -117,14 +116,10 @@ export function Points({ id }: { id: string }) {
     void send({ cancel: point }, async (key) => sayDone(id, await api.actPoint(id, point, { key, gesture: 'cancel_promise', request: null })));
 
   return (
-    <Screen className="points"
-      header={
-        <Head title={view?.title ?? ''} home={href('tasks', id)}>
-          {view?.add ? <IconButton icon="plus" label={view.add} onClick={() => setNoting(true)} /> : null}
-        </Head>
-      }
+    <Screen
+      header={header}
       foot={
-        shown || said || unread ? (
+        shown || unread ? (
           <div className="foot">
             {said}
             {unread ? (
@@ -147,9 +142,20 @@ export function Points({ id }: { id: string }) {
               />
             ) : null}
           </div>
-        ) : null
+        ) : (
+          <>
+            {said ? <div className="foot">{said}</div> : null}
+            {foot}
+          </>
+        )
       }
     >
+      {view?.add ? (
+        <Button onClick={() => setNoting(true)}>
+          <Icon name="sticky-note-plus" />
+          {view.add}
+        </Button>
+      ) : null}
       {problem ? (
         <Notice tone="danger" icon="triangle-alert">
           {problem}

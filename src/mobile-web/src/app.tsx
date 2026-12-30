@@ -13,6 +13,9 @@ import { forgetTicks } from './state/remark-ticks';
 import { forgetRequests } from './state/request-memory';
 import { forgetReviews } from './state/review-message';
 import { expire, forgetData, invalidate, refresh } from './state/resource';
+import { readTask } from './state/last-task';
+import { chooseProject } from './state/project';
+import { tell } from './state/told';
 import { useRoute, type Route } from './state/router';
 import { useStore } from './state/store';
 import { Accounts } from './screens/accounts';
@@ -26,9 +29,9 @@ import { NewAgent } from './screens/new-agent';
 import { NewTask } from './screens/new-task';
 import { Pairing, Revoked } from './screens/pairing';
 import { Point, PrivatePoint } from './screens/point';
-import { Points } from './screens/points';
 import { Diff, RequestDiff } from './screens/reading';
 import { Request } from './screens/request';
+import { RequestEdit } from './screens/request-edit';
 import { ReviewDiff, ReviewPartScreen } from './screens/review-code';
 import { ReviewPoint } from './screens/review-request';
 import { Settings } from './screens/settings';
@@ -153,10 +156,10 @@ export function screenFor(route: Route) {
       return <ReviewDiff key={`${route.id}/${route.what}`} id={route.id} what={route.what} />;
     case 'request-diff':
       return <RequestDiff key={route.id} id={route.id} />;
+    case 'request-edit':
+      return <RequestEdit key={route.id} id={route.id} />;
     case 'diff':
       return <Diff id={route.id} />;
-    case 'points':
-      return <Points key={route.id} id={route.id} />;
     case 'point':
       return <Point key={`${route.id}/${route.point}`} id={route.id} point={route.point} />;
     case 'private-point':
@@ -230,6 +233,9 @@ export function App() {
       forgetPass();
       forgetPointWords();
       forgetTicks();
+      chooseProject(null);
+      readTask(null);
+      tell(null);
     }
   }, [state]);
   useLive(state === 'paired', route.name === 'task' ? route.id : undefined);

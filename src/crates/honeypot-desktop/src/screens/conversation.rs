@@ -530,6 +530,7 @@ pub fn column(
                 text,
                 images,
                 waiting,
+                ..
             } => {
                 let mut bubble = div()
                     .flex()

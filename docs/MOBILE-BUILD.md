@@ -26,12 +26,12 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | Route | Body → answer |
 |---|---|
 | `GET /`, `/assets/*`, `/manifest.webmanifest`, `/sw.js`, icons, fonts | The page |
-| `GET /theme.css` | CSS variables of `palette.rs`, light and dark: `--hp-<name>` |
+| `GET /theme.css` | CSS variables of `palette.rs`, light and dark: `--hp-<name>`. The phone decides, unless the page carries `data-theme` |
 | `GET /api/strings?lang=` | The `mobile.*` strings: flat map, key without `mobile.` → text, `%{name}` placeholders |
 | `POST /api/pair` | `PairBody` → `Paired` (`session`, `key`), sets the cookie |
 | `GET /api/session` | → `Session`, or 401 `not_paired` |
 | `POST /api/unpair` | → 204, forgets this phone |
-| `GET /api/board` | → `BoardView` |
+| `GET /api/board?project=` | → `BoardView`, all of it or one project; a project that is gone gives all of it, with `project` null |
 | `POST /api/visit/present` | → 204, someone looks at the page |
 | `POST /api/visit/seen` | → `SeenView`, "All seen", with the mark it replaced |
 | `POST /api/visit/undo` | `UndoSeenBody` → 204, puts that mark back |
@@ -88,19 +88,33 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `POST /api/tasks/{id}/versions/{which}` | `SettleVersionsBody` (`left`, `right` or `say`) → `Said` |
 | `GET /api/tasks/{id}/diff` | → `DiffView` |
 | `POST /api/tasks/{id}/control` | `ControlBody` → 204: pause, resume, end the run (`cancel`), close the task, or both (`end_and_close`) |
+| `POST /api/tasks/{id}/snooze` | `SnoozeBody` → 204: puts the task aside for some hours, `null` wakes it |
+| `POST /api/tasks/{id}/pin` | `PinBody` → 204 |
+| `POST /api/tasks/{id}/reopen` | → 204: the task is open again, nothing starts |
+| `POST /api/tasks/{id}/close` | `CloseBody` → 204: closes one task of "Close all"; the page sends them one after the other |
 | `GET /api/tasks/{id}/deletion` | → `DeletionView`, what deleting the task would lose |
 | `POST /api/tasks/{id}/delete` | `DeleteTaskBody` (what was shown) → `DeletedView`; 409 `deletion_unconfirmed` when more would be lost now: read it again |
 | `GET /api/tasks/{id}/runners` | → `RunnerChoice[]`, what can start this task |
 | `GET /api/new-task` | → `NewTaskChoices` |
 | `POST /api/tasks` | `NewTaskBody` → `Created` |
 | `POST /api/tasks/{id}/start` | `StartBody` → 204 |
-| `GET /api/accounts` | → `AccountRow[]`, every account and what is left of it, read only |
+| `GET /api/accounts` | → `AccountRow[]`, every account and what is used of it, read only |
 | `GET /api/chats` | → `ChatRow[]` |
 | `POST /api/chats` | `NewChatBody` → `Created` |
 | `GET /api/chats/{id}` | → `ChatView` |
 | `POST /api/chats/{id}/messages` | `MessageBody` → 204 |
 | `POST /api/chats/{id}/requests/{request}/answer` | `AnswerBody` (`allow` or `deny`) → 204 |
 | `POST /api/chats/{id}/stop` | → 204 |
+| `GET`, `POST /api/tasks/{id}/agents/{execution}/{agent}/engine` | → `EngineView`, the models and efforts of its harness; `EngineBody` → 204 |
+| `POST /api/tasks/{id}/agents/{execution}/{agent}/name` | `NameBody` → 204 |
+| `POST /api/tasks/{id}/agents/{execution}/{agent}/stop` | → 204: stops what it does; the conversation stays |
+| `POST /api/tasks/{id}/agents/{execution}/{agent}/messages/{message}/{edit,remove,now}` | A message it has not read: `EditMessageBody`, or nothing → 204 |
+| `GET`, `POST /api/tasks/{id}/request` | → `RequestEditView`, the title, the text and the files of the task; `RequestEditBody` → 204; 409 `request_changed` when somebody wrote it since |
+| `POST /api/tasks/{id}/credit` | `CreditBody` → 204: tries the account again (`to` `null`), or goes on with another one of `CreditView.others` |
+| `POST /api/proposals/{id}/accept`, `…/dismiss` | A task an agent proposes → `Created`, or 204 |
+| `GET`, `POST /api/chats/{id}/engine`; `POST …/credit`; `POST …/messages/{message}/{edit,remove,now}` | The same for a chat |
+| `POST /api/chats/{id}/afresh` | → `Created`, a new chat with the same settings |
+| `POST /api/chats/{id}/delete` | `confirmed` → 204 |
 | `GET /api/images/{task,execution,chat}/…` | An image named by an `ImageLink` |
 | `GET /api/attention` | paired snapshot of request and chat counts |
 | `GET /api/events` | WebSocket of `LiveMessage` |
@@ -185,7 +199,14 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   - The card of a finished or closed task starts small: its title, its project, its date, and its sentence when it is an
     alert. A chevron shows the rest; the page remembers it until it is closed (`state/open-cards.ts`).
   - The "⋮" of a card opens the menu of the task (`CardMenu`), the same as in its header, with pause and resume. The task
-    is read first: the Board does not say what it offers.
+    is read first: the Board does not say what it offers. Every task has it: the yellow card, the lines, the compact list.
+    It also previews, notes a point, pins, snoozes and reopens (`TaskView.shelf` says what is possible).
+  - What was done is said at the bottom of the screen for 8 s, with "Undo" (`state/told.ts`).
+  - The funnel keeps one project (`hp.project` in the storage of the page). Its name stays over the tasks.
+  - "Close all" on the finished tasks names them first. Those the PC refuses stay in the sheet with the reason.
+- "Add" in the bar at the bottom: a point on a task (the last one read is proposed), a new task, a chat.
+- `#/settings`: the theme (as the phone, light, dark: `hp.theme`) and the language. `public/look.js` puts the theme before
+  the first drawing, so that the page does not flash.
 - `#/only/<filter>`: the Board reduced to one count of "Since your last visit". It is an address, so that "back" works.
 - The Board is seen as cards or as a compact list (the icon in the header; `hp.board` in the storage of the page).
   The list has its chips under the header: all, `yours`, `blocked`, `points_to_check`, `new`, each an address `#/only/…`.
@@ -195,19 +216,30 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   - Your turn: the first thing to answer is a yellow card with its buttons, the next ones are a line each. "Skip" puts
     the first one after the others, on this screen only.
 - `#/tasks/<id>`: a task. Its header is blue while it goes on alone and yellow when it waits for the user or stopped. It says
-  the step under way (`TaskView.now`) above a bar of the steps, and opens their list. Under it, four views:
+  the step under way (`TaskView.now`) above a bar of the steps, and opens their list. Under it, five views:
   - `#/tasks/<id>`, the summary: what is urgent, an agent that goes in circles, what is to decide, who works, where it
     stands (or what was done), what the last run gave, the answers already given. A task that stopped and asks nothing
     starts with a card that says so and makes it go on.
   - The header holds in two short lines, so that the views have the screen: a tap on the title shows it whole. Its "…" menu
     starts, ends, closes and deletes the task. A deletion first says what would be lost.
-  - `…/thread`: the thread. The name of an agent opens its page.
+  - `…/thread`: the thread. The name of an agent opens its page. A long press on a message, or its "⋮", notes a point that
+    quotes it, answers its author or copies it.
+  - `…/points`: the points, below.
   - `…/agents`: the team, then the agents (`TaskView.crew`): at work, waiting, over. "Add an agent" leads to `…/agents/new`:
     who, and the first message. It then opens the page of the new agent.
-  - `…/file`: the changes, the points, the documents, the logbook (the last batch whole, the others on one line), the request.
+  - `…/file`: the changes, the documents, the logbook (the last batch whole, the others on one line), the request.
 - `#/tasks/<id>/agents/<execution>/<agent>`: one agent. Its order, its actions by group (the latest unfolded, never their
-  output), what it says, and a message box that writes to it. A row of chips goes from one agent to another. When it waits
+  output), what it says, and a message box that writes to it, also once it is over. A row of chips goes from one agent to another. When it waits
   for the user, "Answer" leads to the summary of the task, where the question is.
+  - Its "…" changes the model and the effort, says its rights (changed on the PC only), renames it and stops what it does.
+    `AgentPageView.session` says what is possible. The list of models is asked of its CLI by the service, which keeps it 10 minutes.
+- A message the agent has not read (`ThreadBlock::Mine.unread`) has its buttons in every conversation: edit, take back, send now.
+- A task an agent proposes (`ThreadBlock::Proposal`) is created, created and started, or ignored from the conversation.
+  "Create and start" opens the new task on who takes it (`state/to-start.ts`).
+- An account without credit (`TaskView.credit`, `ChatView.credit`): the sheet tries again, or names the other accounts of
+  the same harness with what is used of each.
+- `#/tasks/<id>/request`: the request of the task is written again, its files taken away or added.
+- The "⋮" of a chat, in the list and in its header: its model, start afresh, delete.
 - `#/requests/<id>` of a guided review: the start. The report of the batch, the requests (those unchanged since the
   approval folded), the rest of the code, the criteria, and "Corrections" and "Approve". Today, the Board, a task and a
   notification lead there.
@@ -226,9 +258,11 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
     the gestures, and a sheet to write in. What was written stays when the sheet closes or the sending fails, and the
     same `key` is sent again. It can be taken back for 8 s, unless it already left.
   - The concierge is asked to explain a comparison once for each version compared, and to tell what happened only by a button.
-- `#/tasks/<id>/points`: the points of a task by group, the private ones last. `…/points/<id>`: one point;
+- `#/tasks/<id>/points`: the "Points" tab of a task: its points by group, the private ones last. `…/points/<id>`: one point;
   `…/points/private/<id>`: a private one. `#/only/points_to_check`: the points to check, task by task.
   - The words, the groups and the counts are those of `honeypot_view::points`, as on the PC.
+  - A new point is noted, or noted and sent at once to the agent at work (`NoteWordsView.send`): two calls, each with
+    a key kept for a second try.
   - The band under the list names who receives the ticked points and when. A run that cannot be started from the
     phone (an interrupted one is resumed, not started) keeps the other ways only.
   - What was judged, noted, sent or dropped can be taken back for a few seconds. Deleting a private point is held
@@ -325,6 +359,7 @@ What the gateway reads and says besides, on the same local API:
 | `POST /projects/{project}/tasks/{task}/executions` | takes `revision`, the one that was shown; 409 `recipe_changed` |
 | `GET /executions/{execution}/review` | `leaves_code`: the hand edits a refusal would take out of the code |
 | `GET /folders` | → the folders of the PC a phone must not read about: data, configuration, projects, home |
+| `GET /harnesses/{harness}/models` | → `HarnessModels`, the models the CLI of this machine offers, kept 10 minutes; 404 `unknown_models` when it gives none |
 | `GET /requests/{request}/answer` | → who answered, from which phone, however old |
 | `POST /tasks/{task}/messages` | takes `device`: when the message answers a question, the journal names the phone |
 

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{CirclesView, ImageBody, ThreadView};
+use super::{CirclesView, ImageBody, SessionView, ThreadView};
 
 /// Where an agent is: `#/tasks/<id>/agents/<execution>/<agent>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -99,6 +99,7 @@ pub struct AgentPageView {
     pub crew: Vec<CrewRow>,
     /// The alert about this agent.
     pub circles: Option<CirclesView>,
+    pub session: SessionView,
     pub thread: ThreadView,
 }
 

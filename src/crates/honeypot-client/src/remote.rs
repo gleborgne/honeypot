@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
+use honeypot_core::models::HarnessModels;
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 use jiff::Timestamp;
 use reqwest::Method;
@@ -39,6 +40,10 @@ pub trait RemoteClient: ServiceClient {
         answer: AnswerRequest,
         images: Vec<ImageAttachment>,
     ) -> ClientResult<()>;
+
+    /// The models a harness offers on the machine of the service, spelled as in the agent files. The
+    /// harness is started for it: it may take seconds.
+    fn harness_models(&self, harness: &str) -> ClientResult<HarnessModels>;
 
     /// [`ServiceClient::answer_chat`], recorded as the answer of `device`.
     fn answer_chat_from(
@@ -166,6 +171,10 @@ impl RemoteClient for HttpClient {
         answer: AnswerRequest,
         images: Vec<ImageAttachment>,
     ) -> ClientResult<()> {
+        if let Some((path, body)) = api::proposal_call(request, &answer.answer) {
+            self.send(Method::POST, &path, Some(&signed(body, device)))?;
+            return Ok(());
+        }
         let Some(mut body) = api::answer_body(&answer) else {
             return Err(ClientError::NotFound(request.to_string()));
         };
@@ -183,6 +192,10 @@ impl RemoteClient for HttpClient {
             Some(&signed(body, device)),
         )?;
         Ok(())
+    }
+
+    fn harness_models(&self, harness: &str) -> ClientResult<HarnessModels> {
+        self.get(&format!("/harnesses/{}/models", segment(harness)))
     }
 
     fn answer_chat_from(

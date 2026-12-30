@@ -152,6 +152,11 @@ pub fn band(task: &BoardTask, checked: &HashSet<u64>, route: Option<&PointsRoute
     })
 }
 
+/// "Send to Dev": the button of a point that leaves as soon as it is written.
+pub fn send_to(route: &PointsRoute) -> String {
+    trf("ui.points.send.to", &[("who", reader(route))])
+}
+
 /// "Dev". An agent without a label of its own comes under the name of its file: "dev", "dev-1".
 fn reader(route: &PointsRoute) -> String {
     let label = route.to.label.trim();

@@ -1,11 +1,10 @@
 // What the screens of one pass share: where this one is, how to skip it, and where to go next.
 
 import { useState } from 'react';
-import { api } from '../api/client';
 import type { TeamPlace } from '../api/types/TeamPlace';
 import { useWords } from '../i18n/strings';
 import { END, markPassed, passing, placeOf, type Place } from '../state/pass';
-import { useResource } from '../state/resource';
+import { useBoard } from '../state/project';
 import { go } from '../state/router';
 import { ButtonLink, IconLink } from '../ui/controls';
 import { Title } from '../ui/layout';
@@ -68,7 +67,7 @@ export function NextTurn({ next }: { next: Place['next'] }) {
 }
 
 function SkipThisTeam({ task, request, place }: { task: string; request: string | null; place: TeamPlace }) {
-  const board = useResource('board', api.board).data;
+  const board = useBoard().data;
   const turn = request ?? board?.requests.find((card) => card.task === task && card.team === place)?.id;
   return turn === undefined ? null : <SkipButton turn={turn} place={placeOf(board, turn)} />;
 }

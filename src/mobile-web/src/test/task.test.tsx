@@ -16,6 +16,7 @@ const agent: AgentPageView = {
   agent: working!,
   crew: [],
   circles: null,
+  session: sample.session,
   thread: {
     ...sample.thread,
     blocks: [
@@ -169,11 +170,10 @@ describe('the page of an agent', () => {
     expect(sent.some((call) => call.path === '/api/tasks/t1/messages')).toBe(false);
   });
 
-  it('offers the task when the agent reads no more messages', async () => {
+  it('says why nothing can be written to an agent that has not started', async () => {
     open(BUILDER, { 'GET /api/tasks/t1/agents/run-a/builder': { ...agent, thread: { ...agent.thread, can_write: false } } });
-    await screen.findByText('Order from planner');
+    await screen.findByText(/has not started yet/);
     expect(screen.queryByRole('textbox')).toBeNull();
-    await waitFor(() => expect(screen.getAllByRole('link').at(-1)?.getAttribute('href')).toBe('#/tasks/t1/thread'));
   });
 });
 

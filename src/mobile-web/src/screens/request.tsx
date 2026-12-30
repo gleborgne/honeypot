@@ -11,6 +11,7 @@ import { useWords } from '../i18n/strings';
 import { addPictures, draft, edit } from '../state/draft';
 import { markAnswered, placeOf, type Place } from '../state/pass';
 import { answerLost, codeChanged, mayHaveAnswered } from '../state/request-memory';
+import { useBoard } from '../state/project';
 import { refresh, useResource } from '../state/resource';
 import { go, href, requestHref } from '../state/router';
 import { useStore } from '../state/store';
@@ -336,7 +337,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
 
 export function Request({ id }: { id: string }) {
   const { t } = useWords();
-  const board = useResource('board', api.board);
+  const board = useBoard();
   const request = useResource(`request:${id}`, () => api.request(id));
   const error = request.error instanceof ApiError ? request.error : null;
   const gone = error?.body.answered?.sentence ?? (error?.code === 'unknown_request' ? t('request.gone') : null);

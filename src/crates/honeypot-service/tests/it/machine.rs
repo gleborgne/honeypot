@@ -24,3 +24,15 @@ async fn a_machine_keeps_its_id_across_restarts() {
     assert_ne!(service.get("/info").await["machine"]["id"], id);
     service.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unknown_harness_has_no_models() {
+    let env = Env::no_repo();
+    let service = env.start();
+    let (status, body) = service
+        .call(reqwest::Method::GET, "/harnesses/nobody/models", None)
+        .await;
+    assert_eq!(status, 404, "{body}");
+    assert_eq!(body["error"]["code"], "unknown_harness", "{body}");
+    service.shutdown();
+}

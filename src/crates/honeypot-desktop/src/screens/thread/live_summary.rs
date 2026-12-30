@@ -132,7 +132,7 @@ pub(super) fn body(
             if measurement {
                 part = part
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(theme::text_title());
+                    .text_size(theme::text_heading());
             }
             note = note.child(part.child(line.text));
         }

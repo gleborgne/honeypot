@@ -20,4 +20,8 @@ request: string | null,
 /**
  * "and 1 other request", in `your_turn`.
  */
-more: string | null, sources: Array<SourceView>, warning: string | null, parallel: string | null, recap: Array<[string, string]>, recap_when: string | null, location: string | null, };
+more: string | null, sources: Array<SourceView>, warning: string | null, parallel: string | null, recap: Array<[string, string]>, recap_when: string | null, location: string | null, 
+/**
+ * Kept at hand by the human, whatever its group.
+ */
+pinned: boolean, };

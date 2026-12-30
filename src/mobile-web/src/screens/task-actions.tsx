@@ -1,4 +1,4 @@
-// Pause, resume, start, end, close and delete a task: from its header, or from its card on the Board.
+// Pause, resume, start, end, close, put aside, pin and delete a task: from its header, or from its card on the Board.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Cancelled, confirmedStart } from '../api/answer';
@@ -10,12 +10,17 @@ import type { RunnerChoice } from '../api/types/RunnerChoice';
 import type { TaskView } from '../api/types/TaskView';
 import { useWords } from '../i18n/strings';
 import { refresh, useResource } from '../state/resource';
-import { go } from '../state/router';
+import { go, href } from '../state/router';
+import { isToStart, startNext } from '../state/to-start';
 import { startSpec } from '../ui/confirm-answer';
-import { Button, IconButton, Notice } from '../ui/controls';
+import { IconButton, Notice } from '../ui/controls';
 import { useOnline } from '../ui/layout';
+import { MenuSheet } from '../ui/menu';
 import { Sheet, useConfirm } from '../ui/sheet';
+import { AddPoint } from './add-point';
+import { CreditSheet } from './credit';
 import { failure } from './failure';
+import { SnoozeSheet, useShelf } from './shelf';
 import { TaskDelete } from './task-delete';
 
 export function Runners({ task, start }: { task: TaskView; start: (runner: RunnerChoice) => void }) {
@@ -41,7 +46,7 @@ export function Runners({ task, start }: { task: TaskView; start: (runner: Runne
 /** What ends something, asked about first. */
 type Ending = 'cancel' | 'close' | 'end_and_close';
 
-type Menu = 'actions' | 'start' | 'delete';
+type Menu = 'actions' | 'start' | 'delete' | 'snooze' | 'point' | 'credit';
 
 interface MenuOptions {
   /** Shown at once. */
@@ -50,6 +55,8 @@ interface MenuOptions {
   heading: string | null;
   /** Pause and resume are in the menu, not next to it. */
   withPause: boolean;
+  /** Shows the task without entering it; `null`: it is on screen. */
+  preview?: (() => void) | null;
   /** The task was closed or deleted. */
   gone: () => void;
   /** The menu is over, and has no problem to show. */
@@ -57,7 +64,7 @@ interface MenuOptions {
 }
 
 /** The menu of a task, and the sheets it leads to. */
-function useTaskMenu(task: TaskView, fresh: boolean, { first, heading, withPause, gone, settled }: MenuOptions) {
+function useTaskMenu(task: TaskView, fresh: boolean, { first, heading, withPause, preview = null, gone, settled }: MenuOptions) {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
@@ -96,6 +103,14 @@ function useTaskMenu(task: TaskView, fresh: boolean, { first, heading, withPause
   const leave = () => {
     setMenu(null);
     settled?.();
+  };
+
+  const { shelf } = task;
+  const place = useShelf();
+  /** What says by itself what it did, at the bottom of the screen. */
+  const put = (act: () => void) => {
+    act();
+    leave();
   };
 
   const run = async (act: () => Promise<void>) => {
@@ -170,42 +185,65 @@ function useTaskMenu(task: TaskView, fresh: boolean, { first, heading, withPause
   const sheets: ReactNode = (
     <>
       {menu === 'delete' ? <TaskDelete id={task.id} blocked={!online} onClose={leave} onDeleted={gone} /> : null}
-      {menu === 'actions' || menu === 'start' ? (
+      {menu === 'point' ? <AddPoint first={task.id} fixed onClose={leave} /> : null}
+      {menu === 'credit' && task.credit ? (
+        <CreditSheet title={task.title} credit={task.credit} send={(body) => api.taskCredit(task.id, body)} onClose={leave} />
+      ) : null}
+      {menu === 'snooze' ? (
+        <SnoozeSheet
+          title={task.title}
+          shelf={shelf}
+          choose={(choice) => {
+            place.snooze(task.id, choice);
+            leave();
+          }}
+          onClose={leave}
+        />
+      ) : null}
+      {menu === 'start' ? (
         <Sheet labelledBy={title} onClose={leave}>
           <h2 id={title} className="sheet-title">
-            {menu === 'start' ? t('task.who') : (heading ?? t('task.actions'))}
+            {t('task.who')}
           </h2>
-          {menu === 'start' ? (
-            <Runners task={task} start={start} />
-          ) : (
-            <div className="sheet-buttons">
-              {task.can_start ? (
-                <Button tone="primary" onClick={() => setMenu('start')}>
-                  {t('task.start')}
-                </Button>
-              ) : null}
-              {withPause && task.can_pause ? <Button onClick={() => void control('pause')}>{t('task.pause')}</Button> : null}
-              {withPause && task.can_resume ? <Button onClick={() => void control('resume')}>{t('task.resume')}</Button> : null}
-              {task.can_cancel ? (
-                <Button onClick={() => void end('cancel')}>
-                  {t('task.cancel')}
-                </Button>
-              ) : null}
-              {task.can_close ? (
-                <Button onClick={() => void end('close')}>{t('task.close')}</Button>
-              ) : null}
-              {task.can_end_and_close ? (
-                <Button onClick={() => void end('end_and_close')}>{t('task.end_and_close')}</Button>
-              ) : null}
-              <Button tone="danger-outline" onClick={() => setMenu('delete')}>
-                {t('task.delete')}
-              </Button>
-            </div>
-          )}
+          <Runners task={task} start={start} />
           <button type="button" className="btn btn-secondary" data-first onClick={leave}>
             {t('common.cancel')}
           </button>
         </Sheet>
+      ) : null}
+      {menu === 'actions' ? (
+        <MenuSheet
+          title={heading ?? t('task.actions')}
+          detail={heading ? task.project : null}
+          groups={[
+            [
+              task.credit !== null && { icon: 'gauge', label: t('credit.go_on'), hint: task.credit.title, more: true, act: () => setMenu('credit') },
+              shelf.can_reopen && { icon: 'archive-restore', label: t('shelf.reopen'), hint: t('shelf.reopen_hint'), act: () => put(() => place.reopen(task.id)) },
+              task.can_start &&
+                (task.execution === null
+                  ? { icon: 'play', label: t('task.start'), more: true, act: () => setMenu('start') }
+                  : { icon: 'rotate-ccw', label: t('task.restart'), hint: t('task.restart_hint'), more: true, act: () => setMenu('start') }),
+              withPause && task.can_pause && { icon: 'pause', label: t('task.pause'), act: () => void control('pause') },
+              withPause && task.can_resume && { icon: 'play', label: t('task.resume'), act: () => void control('resume') },
+            ],
+            [
+              preview !== null && { icon: 'eye', label: t('board.preview_task'), act: () => put(preview) },
+              { icon: 'pencil', label: t('request_edit.open'), act: () => put(() => go(href('tasks', task.id, 'request'))) },
+              { icon: 'sticky-note-plus', label: t('add.point_here'), act: () => setMenu('point') },
+              shelf.can_pin && { icon: 'pin', label: t('shelf.pin'), hint: t('shelf.pin_hint'), act: () => put(() => place.pin(task.id, true)) },
+              shelf.can_unpin && { icon: 'pin-off', label: t('shelf.unpin'), act: () => put(() => place.pin(task.id, false)) },
+              shelf.snooze.length > 0 && { icon: 'alarm-clock', label: t('shelf.snooze'), hint: t('shelf.snooze_hint'), more: true, act: () => setMenu('snooze') },
+              shelf.can_wake && { icon: 'archive-restore', label: t('shelf.wake'), act: () => put(() => place.wake(task.id)) },
+            ],
+            [
+              task.can_cancel && { icon: 'circle-x', label: t('task.cancel'), act: () => void end('cancel') },
+              task.can_close && { icon: 'archive', label: t('task.close'), act: () => void end('close') },
+              task.can_end_and_close && { icon: 'archive', label: t('task.end_and_close'), act: () => void end('end_and_close') },
+              { icon: 'trash-2', label: t('task.delete'), danger: true, act: () => setMenu('delete') },
+            ],
+          ]}
+          onClose={leave}
+        />
       ) : null}
       {sheet}
     </>
@@ -216,8 +254,11 @@ function useTaskMenu(task: TaskView, fresh: boolean, { first, heading, withPause
 /** In the header of a task. */
 export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean }) {
   const { t } = useWords();
+  // Made from a proposal to be started: who does it is asked at once.
+  const [first] = useState<Menu | null>(() => (task.can_start && isToStart(task.id) ? 'start' : null));
+  useEffect(() => startNext(null), []);
   const { open, control, disabled, problem, sheets } = useTaskMenu(task, fresh, {
-    first: null,
+    first,
     heading: null,
     withPause: false,
     // Nothing is left to do on this page.
@@ -265,11 +306,12 @@ function Problem({ children }: { children: ReactNode }) {
   );
 }
 
-function LoadedMenu({ task, fresh, onClose }: { task: TaskView; fresh: boolean; onClose: () => void }) {
+function LoadedMenu({ task, fresh, preview, onClose }: { task: TaskView; fresh: boolean; preview: () => void; onClose: () => void }) {
   const { problem, sheets } = useTaskMenu(task, fresh, {
     first: 'actions',
     heading: task.title,
     withPause: true,
+    preview,
     // The Board is read again, and stays.
     gone: () => undefined,
     settled: onClose,
@@ -287,7 +329,7 @@ function LoadedMenu({ task, fresh, onClose }: { task: TaskView; fresh: boolean; 
 }
 
 /** From a card of the Board: what the task offers is read first, the Board does not say it. */
-export function CardMenu({ id, onClose }: { id: string; onClose: () => void }) {
+export function CardMenu({ id, preview, onClose }: { id: string; preview: () => void; onClose: () => void }) {
   const words = useWords();
   const { t } = words;
   const task = useResource(`task:${id}`, () => api.task(id));
@@ -297,7 +339,7 @@ export function CardMenu({ id, onClose }: { id: string; onClose: () => void }) {
   useEffect(() => {
     if (task.fresh) setReady(true);
   }, [task.fresh]);
-  if (ready && task.data) return <LoadedMenu task={task.data} fresh={task.fresh} onClose={onClose} />;
+  if (ready && task.data) return <LoadedMenu task={task.data} fresh={task.fresh} preview={preview} onClose={onClose} />;
   return (
     <Said title={task.data?.title ?? t('task.actions')} onClose={onClose}>
       {task.error ? <Problem>{failure(words, task.error)}</Problem> : <p role="status">{t('common.loading')}</p>}

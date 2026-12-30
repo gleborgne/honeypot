@@ -7,6 +7,7 @@ use honeypot_core::answered::{
     AnswerEffects, AnsweredBy, AnsweredOutcome, AnsweredRequest, DeviceRef, LaunchEffects,
     OutwardAction,
 };
+use honeypot_core::models::{HarnessModels, ModelInfo};
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 use jiff::Timestamp;
 
@@ -95,6 +96,31 @@ impl RemoteClient for MockClient {
         self.answer(request, answer)?;
         self.sign(request, device);
         Ok(())
+    }
+
+    fn harness_models(&self, harness: &str) -> ClientResult<HarnessModels> {
+        let model = |id: &str, name: &str, efforts: &[&str]| ModelInfo {
+            id: id.into(),
+            name: name.into(),
+            full_id: None,
+            efforts: Some(efforts.iter().map(|e| (*e).to_owned()).collect()),
+        };
+        let models = match harness {
+            "claude" => vec![
+                model("opus", "Opus", &["low", "medium", "high", "xhigh", "max"]),
+                model("sonnet", "Sonnet", &["low", "medium", "high", "max"]),
+                model("haiku", "Haiku", &[]),
+            ],
+            "codex" => vec![
+                model("gpt-5-codex", "GPT-5 Codex", &["low", "medium", "high"]),
+                model("gpt-5", "GPT-5", &["minimal", "low", "medium", "high"]),
+            ],
+            _ => return Err(ClientError::NotFound(harness.to_owned())),
+        };
+        Ok(HarnessModels {
+            default: models.first().cloned(),
+            models,
+        })
     }
 
     fn answer_question_from(

@@ -13,12 +13,10 @@ import { Signals } from './signals';
 
 export const PreviewContext = createContext<(row: TaskRow) => void>(() => {});
 
-export function PreviewButton({ row, compact }: { row: TaskRow; compact?: boolean }) {
+export function PreviewButton({ row }: { row: TaskRow }) {
   const show = useContext(PreviewContext);
   const { t } = useWords();
-  const label = t('board.preview_task');
-  return compact ? <IconButton icon="eye" label={label + ' · ' + row.title} onClick={() => show(row)} /> :
-    <button type="button" className="gl-link peek-button" onClick={() => show(row)}>{label}</button>;
+  return <button type="button" className="gl-link peek-button" onClick={() => show(row)}>{t('board.preview_task')}</button>;
 }
 
 function sourceKey(row: TaskRow, source: SourceView) {

@@ -2,6 +2,7 @@
 import type { AgentLine } from "./AgentLine";
 import type { AskView } from "./AskView";
 import type { CirclesView } from "./CirclesView";
+import type { CreditView } from "./CreditView";
 import type { CrewSection } from "./CrewSection";
 import type { DocumentLink } from "./DocumentLink";
 import type { LatestReportView } from "./LatestReportView";
@@ -11,6 +12,7 @@ import type { QuestionView } from "./QuestionView";
 import type { ReportView } from "./ReportView";
 import type { RequestStandingView } from "./RequestStandingView";
 import type { ReviewEntryView } from "./ReviewEntryView";
+import type { ShelfView } from "./ShelfView";
 import type { StandingView } from "./StandingView";
 import type { StandsView } from "./StandsView";
 import type { StepNow } from "./StepNow";
@@ -20,7 +22,7 @@ import type { TeamEntryView } from "./TeamEntryView";
 /**
  * `GET /api/tasks/{id}`: the header and the "Where it stands" tab.
  */
-export type TaskView = { summary_through: string, summary_changes: Array<string>, summary_details: Array<[string, string]>, id: string, title: string, project: string | null,
+export type TaskView = { summary_through: string, summary_changes: Array<string>, summary_details: Array<[string, string]>, id: string, title: string, project: string | null, 
 /**
  * The main project, one of `NewTaskChoices::projects`: its runners start this task.
  */
@@ -29,6 +31,10 @@ project_id: string | null,
  * The run shown here, sent back with [`ControlBody`]; `None` when it never started.
  */
 execution: string | null, ask: AskView | null, 
+/**
+ * It waits for an account that has nothing left.
+ */
+credit: CreditView | null, 
 /**
  * Asked in its documents. One also asked in the conversation is here, and not in `ask`.
  */
@@ -84,4 +90,4 @@ can_close: boolean,
 /**
  * It is still going: one tap ends the run, then closes the task.
  */
-can_end_and_close: boolean, };
+can_end_and_close: boolean, shelf: ShelfView, };

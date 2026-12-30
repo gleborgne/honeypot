@@ -257,7 +257,7 @@ describe('a task', () => {
   const picker = async () => {
     await screen.findByText('I am on it.');
     fireEvent.click(button('Other actions'));
-    fireEvent.click(button('Start the task'));
+    fireEvent.click(button('Start again'));
     return screen.findByRole('button', { name: /Build and review/ });
   };
 

@@ -74,6 +74,10 @@ pub(crate) fn list(pc: &Pc<'_>, id: &TaskId) -> Answer<PointsView> {
             save: shared.save,
             close: shared.close,
             pictures: pictures::words(),
+            send: route.as_ref().map(|route| PointSendView {
+                label: model::send_to(route),
+                way: way(&model::Way::Agent(route.to.agent.clone())),
+            }),
         },
         groups: (list.groups.iter())
             .map(|group| {
@@ -344,8 +348,9 @@ pub(super) fn entry(task: &BoardTask) -> Option<PointsEntryView> {
     let waiting = task
         .points
         .iter()
-        .filter(|p| p.state == PointState::ToCheck);
-    let detail = match (waiting.count(), task.closed_at) {
+        .filter(|p| p.state == PointState::ToCheck)
+        .count();
+    let detail = match (waiting, task.closed_at) {
         (_, _) if task.points.is_empty() => honeypot_i18n::tr("ui.points.empty.title"),
         (0, _) | (_, Some(_)) => model::handled_words(model::handled(task)),
         (n, None) => honeypot_i18n::trn("ui.glance.points.to_check", n),
@@ -353,6 +358,10 @@ pub(super) fn entry(task: &BoardTask) -> Option<PointsEntryView> {
     Some(PointsEntryView {
         title: honeypot_i18n::tr("ui.points.tab"),
         detail,
+        to_check: match task.closed_at {
+            Some(_) => 0,
+            None => waiting as u32,
+        },
     })
 }
 
