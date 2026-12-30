@@ -114,8 +114,10 @@ async fn a_phone_does_the_whole_journey() {
     let sent = phone.post(&path, words).await;
     assert_eq!(sent.0, StatusCode::NO_CONTENT, "{}", sent.1);
     let thread = phone.see(&format!("/api/tasks/{task}/thread")).await;
-    let said = thread.to_string().matches("In French please.").count();
-    assert_eq!(said, 1, "{thread:#}");
+    // Its bubble holds the text a second time as long as the agent has not read it.
+    let blocks = thread["blocks"].as_array().unwrap().iter();
+    let said = blocks.filter(|block| block["text"] == "In French please.");
+    assert_eq!(said.count(), 1, "{thread:#}");
 
     // The message put an agent to work: until it is done, no answer about the code is taken.
     let review = wait_for("a review that can be approved", || async {
