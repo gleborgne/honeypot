@@ -1,6 +1,6 @@
 ![Four bees in suits and sunglasses escort a walking task card marked “#42 — Fix login”.](docs/honeypot-escort.png)
 
-# HoneyPot
+# Manage tasks, not agents
 
 HoneyPot is a local desktop app for managing coding tasks across projects. It runs
 Claude Code, Codex and other agents through the CLIs you already use.
