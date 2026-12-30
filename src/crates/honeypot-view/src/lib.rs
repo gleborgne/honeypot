@@ -75,6 +75,7 @@ pub mod theme_file;
 pub mod theme_library;
 pub mod thread;
 pub mod tickets;
+pub mod tip_summary;
 pub mod undo;
 pub mod viewmodel;
 pub mod window_fit;
