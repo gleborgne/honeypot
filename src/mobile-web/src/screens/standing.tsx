@@ -1,6 +1,7 @@
 // The summary of a task: what it asks, why it goes in circles, who works on it, what came last.
 
 import type { ReactNode } from 'react';
+import { api } from '../api/client';
 import type { AskView } from '../api/types/AskView';
 import type { MeasureView } from '../api/types/MeasureView';
 import type { StandsView } from '../api/types/StandsView';
@@ -12,6 +13,7 @@ import { Measure, Sentence } from '../ui/glance';
 import { Icon } from '../ui/icons';
 import { AskReviewButton, ReviewBand } from './agent-review-entry';
 import { Circles } from './circles';
+import { CreditCard } from './credit';
 import { AtWork } from './crew';
 import { LatestReport } from './latest-report';
 import { Report, Told } from './logbook';
@@ -114,6 +116,7 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
   return (
     <div className="gl-list">
       {report?.first ? reading : null}
+      {task.credit ? <CreditCard title={task.title} credit={task.credit} send={(body) => api.taskCredit(task.id, body)} /> : null}
       {urgent ? ask : null}
       {task.can_resume && !urgent && first.length === 0 ? <Paused task={task} fresh={fresh} /> : null}
       <Questions task={task.id} questions={first} fresh={fresh} />

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use honeypot_client::board::{
     BoardTask, DeletionPreview, DeletionReport, DocumentDetail, DocumentSummary, NewTask,
-    RunAgents, TaskThread, Written,
+    RunAgents, TaskChange, TaskThread, Written,
 };
 use honeypot_client::concierge::ConciergeView;
 use honeypot_client::logbook::{Logbook, WhatHappened};
@@ -22,13 +22,14 @@ use honeypot_client::{
     Decided, Decision, DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion,
     MessageDelivery, NewChat, OutgoingMessage, ProjectSummary, ReleasedLine, RemarkAction,
     RemarksDecided, RemoteClient, ReviewAtLaunch, ReviewCode, ReviewDecision, ReviewOffer,
-    ReviewStart, ReviewView, TaskCard, TaskFields, TaskPlace, TeamAnswer, UploadedAttachment,
-    WhichVersions,
+    ReviewStart, ReviewView, TaskAttachment, TaskCard, TaskFields, TaskPlace, TeamAnswer,
+    UploadedAttachment, WhichVersions,
 };
 use honeypot_core::accounts::AccountsView;
 use honeypot_core::agent_review::AgentReview;
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
 use honeypot_core::document::AgentRef;
+use honeypot_core::models::HarnessModels;
 use honeypot_core::projection::{PointView, ResultTarget};
 use honeypot_core::review_guide::{RequestCode, ReviewGuide};
 use honeypot_core::team_view::{MarkedFile, TeamProposal, TeamView, VersionAction, VersionsView};
@@ -36,6 +37,7 @@ use honeypot_core::{
     ChatId, ExecutionId, PointPlace, PointPromise, PrivatePoint, ProjectId, RequestId, ReviewDraft,
     TaskId, TeamChoice, Visit,
 };
+use honeypot_core::{SessionSettings, SettingsChange};
 use jiff::Timestamp;
 
 /// The code of a phone that is not welcome, or no longer.
@@ -136,6 +138,7 @@ reads! {
     fn document_at(task: &TaskId, name: &str, version: u32) -> DocumentDetail;
     fn document_versions(task: &TaskId, name: &str) -> Vec<DocumentVersion>;
     fn documents(task: &TaskId) -> Vec<DocumentSummary>;
+    fn harness_models(harness: &str) -> HarnessModels;
     fn inbox() -> Vec<Decision>;
     fn kanban() -> Vec<TaskCard>;
     fn launch_effects(project: &ProjectId) -> BTreeMap<String, LaunchEffects>;
@@ -156,6 +159,7 @@ reads! {
     fn run(task: &TaskId) -> Option<ExecutionView>;
     fn sessions(execution: &ExecutionId) -> Vec<AgentSession>;
     fn task_agents(task: &TaskId) -> Vec<RunAgents>;
+    fn task_attachments(project: &ProjectId, task: &TaskId) -> Vec<TaskAttachment>;
     fn task_questions(task: &TaskId) -> Vec<TaskQuestion>;
     fn task_fields(task: &TaskId) -> TaskFields;
     fn task_launch_effects(task: &TaskId) -> BTreeMap<String, LaunchEffects>;
@@ -170,6 +174,7 @@ reads! {
 
 // Everything else, and what has the concierge write: it costs.
 writes! {
+    fn accept_proposal(proposal: &RequestId) -> TaskId;
     fn add_private_point(task: &TaskId, text: &str, place: Option<&PointPlace>) -> PrivatePoint;
     fn add_task(new: NewTask) -> TaskId;
     fn answer_chat_from(device: &DeviceRef, chat: &ChatId, request: &RequestId, allow: bool) -> ();
@@ -189,6 +194,10 @@ writes! {
     fn save_review_draft(task: &TaskId, draft: &ReviewDraft) -> DraftSaved;
     fn cancel_execution(execution: &ExecutionId) -> ();
     fn close_task(project: &ProjectId, task: &TaskId) -> Vec<ReleasedLine>;
+    fn change_settings(
+        conversation: &ConversationRef, change: &SettingsChange
+    ) -> SessionSettings;
+    fn change_task(task: &TaskId, change: TaskChange) -> ();
     fn choose_for_agent_from(
         device: &DeviceRef, task: &TaskId, of: (&ExecutionId, &str), request: &RequestId,
         choice: TeamChoice
@@ -201,12 +210,14 @@ writes! {
         remarks: &[u32],
         action: &RemarkAction
     ) -> RemarksDecided;
+    fn delete_chat(chat: &ChatId) -> ();
     fn delete_point(task: &TaskId, id: u64) -> ();
     fn delete_task(task: &TaskId, token: &str) -> DeletionReport;
     fn delete_private_point(task: &TaskId, id: &str) -> ();
     fn delete_task_attachment(project: &ProjectId, task: &TaskId, file: &str) -> ();
     fn dismiss_alert(alert: &RequestId) -> ();
     fn drop_point(task: &TaskId, id: u64, why: Option<&str>) -> ();
+    fn edit_message(conversation: &ConversationRef, message: &str, text: &str) -> ();
     fn edit_point(task: &TaskId, id: u64, edit: &PointEdit) -> PointView;
     fn edit_private_point(
         task: &TaskId, id: &str, text: &str, place: Option<&PointPlace>
@@ -221,13 +232,17 @@ writes! {
     fn promise_points(task: &TaskId, ids: &[u64], to: Option<PointPromise>) -> ();
     fn put_visit(mark: Timestamp) -> ();
     fn react(task: &TaskId, document: &str, reaction: &Reaction) -> Reacted;
+    fn remove_message(conversation: &ConversationRef, message: &str) -> ();
+    fn rename_agent(agent: &AgentRef, name: &str) -> ();
     fn reopen_task(project: &ProjectId, task: &TaskId) -> ();
     fn restore_point(task: &TaskId, id: u64) -> PointView;
+    fn retry_quota(quota: &str) -> ();
     fn seen() -> Option<Timestamp>;
     fn send_chat(chat: &ChatId, message: OutgoingMessage) -> MessageDelivery;
     fn send_message(
         execution: &ExecutionId, agent: &str, message: OutgoingMessage
     ) -> MessageDelivery;
+    fn send_message_now(conversation: &ConversationRef, message: &str) -> ();
     fn send_points(task: &TaskId, ids: &[u64], to: Option<&AgentRef>) -> PointsRoute;
     fn set_task_description(project: &ProjectId, task: &TaskId, description: &str) -> ();
     fn settle_versions_from(device: &DeviceRef, task: &TaskId, request: &RequestId, action: &VersionAction
@@ -239,6 +254,8 @@ writes! {
     fn stop_agent_review(task: &TaskId, review: &ExecutionId) -> AgentReview;
     fn stop_chat(chat: &ChatId) -> ();
     fn stop_turn(conversation: &ConversationRef) -> ();
+    fn switch_chat_account(chat: &ChatId, to: &str) -> ();
+    fn switch_run_account(execution: &ExecutionId, to: &str) -> ();
     fn take_back_point(task: &TaskId, id: u64) -> ();
     fn task_opened(task: &TaskId) -> ();
     fn undo_reaction(task: &TaskId, made: &Made) -> ();
@@ -384,7 +401,23 @@ mod tests {
         };
         let no_team = TeamAnswer::default();
         let allow = || honeypot_client::Answer::Retry.into();
+        let agent = AgentRef {
+            execution: execution.clone(),
+            agent: "dev-1".into(),
+        };
         let refused = [
+            pc.accept_proposal(&request).err(),
+            pc.change_settings(&turn, &SettingsChange::default()).err(),
+            pc.change_task(&task, TaskChange::default()).err(),
+            pc.delete_chat(&chat).err(),
+            pc.delete_task_attachment(&project, &task, "a.png").err(),
+            pc.edit_message(&turn, "m", "x").err(),
+            pc.remove_message(&turn, "m").err(),
+            pc.rename_agent(&agent, "x").err(),
+            pc.retry_quota("claude").err(),
+            pc.send_message_now(&turn, "m").err(),
+            pc.switch_chat_account(&chat, "claude/b").err(),
+            pc.switch_run_account(&execution, "claude/b").err(),
             pc.add_task(new_task()).err(),
             pc.answer_chat_from(&pc.device, &chat, &request, true).err(),
             pc.answer_from(&pc.device, &request, allow(), Vec::new())

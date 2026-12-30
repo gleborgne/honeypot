@@ -30,14 +30,18 @@ export function TaskFile({ task }: { task: TaskView }) {
         </section>
       ) : null}
       {task.logbook ? <Logbook log={task.logbook} task={task.id} /> : null}
-      {task.description ? (
-        <section className="gl-list">
-          <GroupTitle title={t('task.description')} />
+      <section className="gl-list">
+        <GroupTitle title={t('task.description')}>
+          <a className="gl-quiet" href={href('tasks', task.id, 'request')}>
+            {t('request_edit.edit')}
+          </a>
+        </GroupTitle>
+        {task.description ? (
           <div className="card">
             <Markdown text={task.description} />
           </div>
-        </section>
-      ) : null}
+        ) : null}
+      </section>
     </div>
   );
 }

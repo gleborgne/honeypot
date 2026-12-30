@@ -71,6 +71,7 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         project_id: task.project().map(ToString::to_string),
         execution: run.as_ref().map(|run| run.id.to_string()),
         ask: glance::ask_view(pc, row, scene)?.filter(|ask| !asked_too(ask)),
+        credit: super::credit::of_task(pc, row),
         questions: (logbook::questions(waits).map(logbook::question_view)).collect(),
         circles: glance::circles_view(row, scene),
         stands: glance::stands_view(pc, row, scene),
@@ -126,7 +127,7 @@ pub(super) fn can_add_agent(task: &BoardTask) -> bool {
 }
 
 /// A run that waits for credit is not paused: asking it to go on does nothing. It is tried again
-/// from the PC.
+/// through `credit::go_on`.
 pub(super) fn allows(action: ControlKind, status: ExecutionStatus) -> bool {
     use ExecutionStatus::*;
     match action {

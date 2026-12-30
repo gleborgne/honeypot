@@ -18,12 +18,15 @@ import { Foot, Loaded, Screen, Title, useOnline } from '../ui/layout';
 import { Nav } from './nav';
 import { PickPictures, PictureList } from '../ui/pictures';
 import { useConfirm } from '../ui/sheet';
+import { ChatMenu } from './chat-menu';
 import { Composer } from './composer';
+import { CreditCard } from './credit';
 import { failure } from './failure';
 import { Thread, type AnswerHere } from './thread';
 
-function Row({ chat }: { chat: ChatRow }) {
+function Row({ chat, onMenu }: { chat: ChatRow; onMenu: () => void }) {
   const { t } = useWords();
+  const online = useOnline();
   return (
     <li>
       <a href={href('chats', chat.id)}>
@@ -46,6 +49,7 @@ function Row({ chat }: { chat: ChatRow }) {
           )}
         </span>
       </a>
+      <IconButton icon="ellipsis-vertical" label={t('chats.actions_of', { title: chat.title })} aria-haspopup="dialog" disabled={!online} onClick={onMenu} />
     </li>
   );
 }
@@ -54,6 +58,7 @@ export function Chats() {
   const { t } = useWords();
   const chats = useResource('chats', api.chats);
   const board = useResource('board', api.board);
+  const [menu, setMenu] = useState<ChatRow | null>(null);
   return (
     <Screen
       header={
@@ -79,12 +84,13 @@ export function Chats() {
           ) : (
             <ul className="card chat-list">
               {rows.map((chat) => (
-                <Row key={chat.id} chat={chat} />
+                <Row key={chat.id} chat={chat} onMenu={() => setMenu(chat)} />
               ))}
             </ul>
           )
         }
       </Loaded>
+      {menu ? <ChatMenu key={menu.id} chat={menu} gone={() => undefined} onClose={() => setMenu(null)} /> : null}
     </Screen>
   );
 }
@@ -111,6 +117,7 @@ export function Chat({ id }: { id: string }) {
   const [answering, setAnswering] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
+  const [menu, setMenu] = useState(false);
   const data = chat.data;
   // The answer the open sheet is about: answered, withdrawn or refused since, the sheet closes.
   const asking = useRef<{ request: string; kind: Choice['kind'] } | null>(null);
@@ -149,7 +156,7 @@ export function Chat({ id }: { id: string }) {
     setStopping(true);
     setProblem(null);
     api
-      .stopChat(id)
+      .stop({ chat: id })
       .catch((error: Error) => setProblem(failure(words, error)))
       .finally(() => {
         setStopping(false);
@@ -172,6 +179,7 @@ export function Chat({ id }: { id: string }) {
               ) : null}
             </div>
             {data?.thread.busy ? <IconButton icon="square" label={t('chats.stop')} disabled={!online || stopping} onClick={stop} /> : null}
+            {data ? <IconButton icon="ellipsis" label={t('chats.actions')} aria-haspopup="dialog" disabled={!online} onClick={() => setMenu(true)} /> : null}
           </div>
         </header>
       }
@@ -186,7 +194,8 @@ export function Chat({ id }: { id: string }) {
           <Thread thread={view.thread} older={view.cursor ? () => {
             older.current = true;
             chat.reload();
-          } : undefined} scope={`chat:${id}`} task={null} answer={answerHere} answering={answering || !chat.fresh}>
+          } : undefined} scope={`chat:${id}`} task={null} chat={id} answer={answerHere} answering={answering || !chat.fresh}>
+            {view.credit ? <CreditCard title={view.row.title} credit={view.credit} send={(body) => api.chatCredit(id, body)} /> : null}
             {problem ? (
               <Notice tone="danger" icon="triangle-alert">
                 {problem}
@@ -195,6 +204,7 @@ export function Chat({ id }: { id: string }) {
           </Thread>
         )}
       </Loaded>
+      {menu && data ? <ChatMenu chat={data.row} session={data.session} gone={() => go('#/chats', true)} onClose={() => setMenu(false)} /> : null}
       {sheet}
     </Screen>
   );

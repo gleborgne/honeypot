@@ -105,6 +105,16 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `POST /api/chats/{id}/messages` | `MessageBody` → 204 |
 | `POST /api/chats/{id}/requests/{request}/answer` | `AnswerBody` (`allow` or `deny`) → 204 |
 | `POST /api/chats/{id}/stop` | → 204 |
+| `GET`, `POST /api/tasks/{id}/agents/{execution}/{agent}/engine` | → `EngineView`, the models and efforts of its harness; `EngineBody` → 204 |
+| `POST /api/tasks/{id}/agents/{execution}/{agent}/name` | `NameBody` → 204 |
+| `POST /api/tasks/{id}/agents/{execution}/{agent}/stop` | → 204: stops what it does; the conversation stays |
+| `POST /api/tasks/{id}/agents/{execution}/{agent}/messages/{message}/{edit,remove,now}` | A message it has not read: `EditMessageBody`, or nothing → 204 |
+| `GET`, `POST /api/tasks/{id}/request` | → `RequestEditView`, the title, the text and the files of the task; `RequestEditBody` → 204; 409 `request_changed` when somebody wrote it since |
+| `POST /api/tasks/{id}/credit` | `CreditBody` → 204: tries the account again (`to` `null`), or goes on with another one of `CreditView.others` |
+| `POST /api/proposals/{id}/accept`, `…/dismiss` | A task an agent proposes → `Created`, or 204 |
+| `GET`, `POST /api/chats/{id}/engine`; `POST …/credit`; `POST …/messages/{message}/{edit,remove,now}` | The same for a chat |
+| `POST /api/chats/{id}/afresh` | → `Created`, a new chat with the same settings |
+| `POST /api/chats/{id}/delete` | `confirmed` → 204 |
 | `GET /api/images/{task,execution,chat}/…` | An image named by an `ImageLink` |
 | `GET /api/attention` | paired snapshot of request and chat counts |
 | `GET /api/events` | WebSocket of `LiveMessage` |
@@ -221,6 +231,15 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
 - `#/tasks/<id>/agents/<execution>/<agent>`: one agent. Its order, its actions by group (the latest unfolded, never their
   output), what it says, and a message box that writes to it, also once it is over. A row of chips goes from one agent to another. When it waits
   for the user, "Answer" leads to the summary of the task, where the question is.
+  - Its "…" changes the model and the effort, says its rights (changed on the PC only), renames it and stops what it does.
+    `AgentPageView.session` says what is possible. The list of models is asked of its CLI by the service, which keeps it 10 minutes.
+- A message the agent has not read (`ThreadBlock::Mine.unread`) has its buttons in every conversation: edit, take back, send now.
+- A task an agent proposes (`ThreadBlock::Proposal`) is created, created and started, or ignored from the conversation.
+  "Create and start" opens the new task on who takes it (`state/to-start.ts`).
+- An account without credit (`TaskView.credit`, `ChatView.credit`): the sheet tries again, or names the other accounts of
+  the same harness with what is used of each.
+- `#/tasks/<id>/request`: the request of the task is written again, its files taken away or added.
+- The "⋮" of a chat, in the list and in its header: its model, start afresh, delete.
 - `#/requests/<id>` of a guided review: the start. The report of the batch, the requests (those unchanged since the
   approval folded), the rest of the code, the criteria, and "Corrections" and "Approve". Today, the Board, a task and a
   notification lead there.
@@ -340,6 +359,7 @@ What the gateway reads and says besides, on the same local API:
 | `POST /projects/{project}/tasks/{task}/executions` | takes `revision`, the one that was shown; 409 `recipe_changed` |
 | `GET /executions/{execution}/review` | `leaves_code`: the hand edits a refusal would take out of the code |
 | `GET /folders` | → the folders of the PC a phone must not read about: data, configuration, projects, home |
+| `GET /harnesses/{harness}/models` | → `HarnessModels`, the models the CLI of this machine offers, kept 10 minutes; 404 `unknown_models` when it gives none |
 | `GET /requests/{request}/answer` | → who answered, from which phone, however old |
 | `POST /tasks/{task}/messages` | takes `device`: when the message answers a question, the journal names the phone |
 

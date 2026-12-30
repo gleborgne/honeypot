@@ -36,6 +36,8 @@ pub enum Block {
         to: Option<AgentRef>,
         /// Read at the end of the running turn.
         waiting: bool,
+        /// Its id in the conversation of `to`; `None`: it was written to the task.
+        message: Option<String>,
     },
     Concierge {
         id: String,
@@ -236,7 +238,7 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                     text,
                     attachments,
                     delivered,
-                    ..
+                    message,
                 } => Block::Human {
                     id,
                     text: human_words(text),
@@ -245,6 +247,7 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                     execution: to.as_ref().map(|to| to.execution.clone()),
                     to: to.clone(),
                     waiting: !delivered,
+                    message: message.clone(),
                 },
                 ThreadItem::Update {
                     from,

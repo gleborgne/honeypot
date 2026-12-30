@@ -228,3 +228,19 @@
   background: var(--hp-honey);
   color: var(--hp-on-accent);
 }
+
+/* A message its agent has not read yet. */
+.unread {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-color: var(--hp-accent);
+}
+.unread p {
+  margin: 0;
+}
+
+.file-row {
+  padding-block: 0.25rem;
+  overflow-wrap: anywhere;
+}

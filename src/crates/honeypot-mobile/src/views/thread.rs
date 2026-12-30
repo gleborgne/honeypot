@@ -1,7 +1,10 @@
 //! The conversation of a task, as blocks, and a message to it.
 
+use std::collections::HashMap;
+
 use honeypot_client::board::{RunAgents, TaskThread};
-use honeypot_client::{LiveSession, OutgoingMessage};
+use honeypot_client::{AgentSession, LiveSession, OutgoingMessage};
+use honeypot_core::projection::ProposalResolution;
 use honeypot_core::{Actor, AgentRef, TaskId};
 use honeypot_i18n::tr;
 use honeypot_view::thread::{Block, agent_title, blocks, find_agent};
@@ -9,7 +12,7 @@ use honeypot_view::thread::{Block, agent_title, blocks, find_agent};
 use super::agents::place;
 use super::board::{card, row_of};
 use crate::caller::{Pc, is_name};
-use crate::dto::{ImageLink, MessageBody, ThreadBlock, ThreadView};
+use crate::dto::{ImageLink, MessageBody, ProposalState, ThreadBlock, ThreadView, UnreadView};
 use crate::images;
 use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
@@ -20,9 +23,20 @@ const BLOCKS: usize = 100;
 pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<ThreadView> {
     let thread = pc.thread(id)?;
     let runs = pc.task_agents(id)?;
+    let mut stops = Stops::default();
     let shown = blocks(&thread, &runs, pc.now)
         .into_iter()
-        .filter_map(|block| phone_block(&runs, block))
+        .filter_map(|block| {
+            let mut shown = phone_block(&runs, block)?;
+            if let ThreadBlock::Mine {
+                unread: Some(unread),
+                ..
+            } = &mut shown
+            {
+                unread.can_send_now = stops.can(pc, unread);
+            }
+            Some(shown)
+        })
         .collect();
     let (mut blocks, cut) = latest(shown);
     if blocks.iter().any(|b| matches!(b, ThreadBlock::Ask { .. })) {
@@ -49,6 +63,23 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<ThreadView> {
         accepts_images,
         busy,
     })
+}
+
+/// Which agents can stop their turn to read a message, asked once for each run.
+#[derive(Default)]
+struct Stops(HashMap<String, Vec<AgentSession>>);
+
+impl Stops {
+    fn can(&mut self, pc: &Pc<'_>, unread: &UnreadView) -> bool {
+        let Some(place) = &unread.agent else {
+            return false;
+        };
+        let read = || pc.sessions(&place.execution.as_str().into());
+        let sessions =
+            (self.0.entry(place.execution.clone())).or_insert_with(|| read().unwrap_or_default());
+        let mut sessions = sessions.iter();
+        sessions.any(|s| s.agent == place.agent && s.conversation.controls.stop_turn)
+    }
 }
 
 /// Whether the agent that reads the messages works now, and reads pictures. Without a session to
@@ -114,8 +145,16 @@ fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {
             files,
             execution,
             waiting,
-            ..
+            to,
+            message,
         } => {
+            let unread = to.as_ref().and_then(page).zip(message).filter(|_| waiting);
+            let unread = unread.map(|(agent, message)| UnreadView {
+                message,
+                agent: Some(agent),
+                text: text.clone(),
+                can_send_now: false,
+            });
             let shown = |file: &str| is_name(file) && images::is_picture(file);
             let (pictures, others): (Vec<_>, Vec<_>) =
                 files.iter().map(|file| &file.file).partition(|f| shown(f));
@@ -133,6 +172,7 @@ fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {
                     })
                     .collect::<Vec<ImageLink>>(),
                 waiting,
+                unread,
             }
         }
         Block::Concierge { id, text, stamp } => {
@@ -193,10 +233,22 @@ fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {
             },
             stamp,
         },
-        Block::Proposal { id, title, .. } => ThreadBlock::Event {
+        Block::Proposal {
             id,
-            text: honeypot_i18n::trf("mobile_gateway.proposal", &[("title", title)]),
-            alert: false,
+            proposal,
+            title,
+            resolution,
+            accepted_as,
+        } => ThreadBlock::Proposal {
+            id,
+            proposal: proposal.to_string(),
+            title,
+            state: match resolution {
+                ProposalResolution::Open => ProposalState::Open,
+                ProposalResolution::Accepted => ProposalState::Accepted,
+                ProposalResolution::Dismissed => ProposalState::Dismissed,
+            },
+            task: accepted_as.map(|task| task.to_string()),
         },
     })
 }

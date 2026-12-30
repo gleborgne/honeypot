@@ -10,6 +10,7 @@ import { useWords } from '../i18n/strings';
 import { draft } from '../state/draft';
 import { agentHref, href } from '../state/router';
 import { useStore } from '../state/store';
+import type { Talk } from '../state/talk';
 import { Button, Disc } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { useOnline } from '../ui/layout';
@@ -17,6 +18,8 @@ import { Markdown } from '../ui/markdown';
 import { Tile } from '../ui/lines';
 import { PrivateImage } from '../ui/private-image';
 import { MessageMenu, More, useLongPress, type Message } from './message-menu';
+import { Proposal } from './proposal';
+import { EditUnread, UnreadCard, type Editing } from './unread';
 import { OrderBlock, WorkBlock } from './work';
 
 /** Answers a request inside a chat; a task sends to the screen of the request instead. */
@@ -54,8 +57,11 @@ function Speaker({ block, task, here, more }: { block: Extract<ThreadBlock, { ty
   );
 }
 
-function Block({ block, task, here, last, answer, busy, onMenu }: {
+function Block({ block, task, here, talk, last, answer, busy, onMenu, onEdit }: {
   block: ThreadBlock;
+  /** Whose conversation it is; `null`: that of a whole task. */
+  talk: Talk | null;
+  onEdit: (editing: Editing) => void;
   task: string | null;
   here: AgentPlace | null;
   last: boolean;
@@ -74,7 +80,16 @@ function Block({ block, task, here, last, answer, busy, onMenu }: {
   switch (block.type) {
     case 'event':
       return <p className={`event event-line${block.alert ? ' alert' : ''}`}><span>{block.text}</span></p>;
-    case 'mine':
+    case 'mine': {
+      const agent = block.unread?.agent;
+      const to = agent && task !== null ? { task, place: agent } : talk;
+      if (block.unread && to) {
+        return (
+          <UnreadCard block={block} unread={block.unread} talk={to} edit={onEdit}>
+            <Images images={block.images} />
+          </UnreadCard>
+        );
+      }
       return (
         <div className={`msg mine${pressed}`}>
           <span className="msg-more">
@@ -87,6 +102,9 @@ function Block({ block, task, here, last, answer, busy, onMenu }: {
           </div>
         </div>
       );
+    }
+    case 'proposal':
+      return <Proposal block={block} />;
     case 'theirs':
       return (
         <div className={`msg theirs${pressed}`}>
@@ -202,12 +220,14 @@ function useFollow(marker: string, sending: boolean) {
   return end;
 }
 
-export function Thread({ thread, older, scope, task, here = null, write = null, answer, answering = false, children }: {
+export function Thread({ thread, older, scope, task, chat = null, here = null, write = null, answer, answering = false, children }: {
   thread: ThreadView;
   older?: (() => void) | undefined;
   /** The draft of this conversation. */
   scope: string;
   task: string | null;
+  /** The chat this is. */
+  chat?: string | null;
   /** The agent whose page this is. */
   here?: AgentPlace | null;
   /** Goes to the box at the bottom. */
@@ -219,6 +239,8 @@ export function Thread({ thread, older, scope, task, here = null, write = null, 
   const { t } = useWords();
   const current = useStore(draft(scope));
   const [menu, setMenu] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const talk = chat !== null ? { chat } : task !== null && here ? { task, place: here } : null;
   const last = thread.blocks.at(-1);
   const end = useFollow(`${thread.blocks.length}:${last?.id}:${thread.busy}`, current.sending);
   return (
@@ -228,7 +250,7 @@ export function Thread({ thread, older, scope, task, here = null, write = null, 
       ) : <p className="event">{t('thread.older')}</p>)}
       {thread.blocks.length === 0 && !current.sending ? <p className="event">{t('thread.empty')}</p> : null}
       {thread.blocks.map((block) => (
-        <Block key={block.id} block={block} task={task} here={here} last={block === last} answer={answer} busy={answering} onMenu={task === null ? null : setMenu} />
+        <Block key={block.id} block={block} task={task} here={here} talk={talk} onEdit={setEditing} last={block === last} answer={answer} busy={answering} onMenu={task === null ? null : setMenu} />
       ))}
       {current.sending ? (
         <div className="msg mine" role="status">
@@ -245,6 +267,7 @@ export function Thread({ thread, older, scope, task, here = null, write = null, 
       ) : null}
       {children}
       {menu && task !== null ? <MessageMenu key={menu.id} message={menu} task={task} here={here} write={write} onClose={() => setMenu(null)} /> : null}
+      {editing ? <EditUnread editing={editing} onClose={() => setEditing(null)} /> : null}
       <div ref={end} />
     </div>
   );

@@ -10,13 +10,15 @@ import type { RunnerChoice } from '../api/types/RunnerChoice';
 import type { TaskView } from '../api/types/TaskView';
 import { useWords } from '../i18n/strings';
 import { refresh, useResource } from '../state/resource';
-import { go } from '../state/router';
+import { go, href } from '../state/router';
+import { isToStart, startNext } from '../state/to-start';
 import { startSpec } from '../ui/confirm-answer';
 import { IconButton, Notice } from '../ui/controls';
 import { useOnline } from '../ui/layout';
 import { MenuSheet } from '../ui/menu';
 import { Sheet, useConfirm } from '../ui/sheet';
 import { AddPoint } from './add-point';
+import { CreditSheet } from './credit';
 import { failure } from './failure';
 import { SnoozeSheet, useShelf } from './shelf';
 import { TaskDelete } from './task-delete';
@@ -44,7 +46,7 @@ export function Runners({ task, start }: { task: TaskView; start: (runner: Runne
 /** What ends something, asked about first. */
 type Ending = 'cancel' | 'close' | 'end_and_close';
 
-type Menu = 'actions' | 'start' | 'delete' | 'snooze' | 'point';
+type Menu = 'actions' | 'start' | 'delete' | 'snooze' | 'point' | 'credit';
 
 interface MenuOptions {
   /** Shown at once. */
@@ -184,6 +186,9 @@ function useTaskMenu(task: TaskView, fresh: boolean, { first, heading, withPause
     <>
       {menu === 'delete' ? <TaskDelete id={task.id} blocked={!online} onClose={leave} onDeleted={gone} /> : null}
       {menu === 'point' ? <AddPoint first={task.id} fixed onClose={leave} /> : null}
+      {menu === 'credit' && task.credit ? (
+        <CreditSheet title={task.title} credit={task.credit} send={(body) => api.taskCredit(task.id, body)} onClose={leave} />
+      ) : null}
       {menu === 'snooze' ? (
         <SnoozeSheet
           title={task.title}
@@ -212,6 +217,7 @@ function useTaskMenu(task: TaskView, fresh: boolean, { first, heading, withPause
           detail={heading ? task.project : null}
           groups={[
             [
+              task.credit !== null && { icon: 'gauge', label: t('credit.go_on'), hint: task.credit.title, more: true, act: () => setMenu('credit') },
               shelf.can_reopen && { icon: 'archive-restore', label: t('shelf.reopen'), hint: t('shelf.reopen_hint'), act: () => put(() => place.reopen(task.id)) },
               task.can_start &&
                 (task.execution === null
@@ -222,6 +228,7 @@ function useTaskMenu(task: TaskView, fresh: boolean, { first, heading, withPause
             ],
             [
               preview !== null && { icon: 'eye', label: t('board.preview_task'), act: () => put(preview) },
+              { icon: 'pencil', label: t('request_edit.open'), act: () => put(() => go(href('tasks', task.id, 'request'))) },
               { icon: 'sticky-note-plus', label: t('add.point_here'), act: () => setMenu('point') },
               shelf.can_pin && { icon: 'pin', label: t('shelf.pin'), hint: t('shelf.pin_hint'), act: () => put(() => place.pin(task.id, true)) },
               shelf.can_unpin && { icon: 'pin-off', label: t('shelf.unpin'), act: () => put(() => place.pin(task.id, false)) },
@@ -247,8 +254,11 @@ function useTaskMenu(task: TaskView, fresh: boolean, { first, heading, withPause
 /** In the header of a task. */
 export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean }) {
   const { t } = useWords();
+  // Made from a proposal to be started: who does it is asked at once.
+  const [first] = useState<Menu | null>(() => (task.can_start && isToStart(task.id) ? 'start' : null));
+  useEffect(() => startNext(null), []);
   const { open, control, disabled, problem, sheets } = useTaskMenu(task, fresh, {
-    first: null,
+    first,
     heading: null,
     withPause: false,
     // Nothing is left to do on this page.

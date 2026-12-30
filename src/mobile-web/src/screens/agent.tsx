@@ -10,6 +10,7 @@ import { useResource } from '../state/resource';
 import { agentHref, go, href } from '../state/router';
 import { Icon } from '../ui/icons';
 import { Foot, Loaded, Screen } from '../ui/layout';
+import { AgentMenu } from './agent-menu';
 import { Circles } from './circles';
 import { Composer } from './composer';
 import { asksYou, Head } from './task-head';
@@ -83,7 +84,8 @@ export function Agent({ id, place: { execution, agent } }: { id: string; place: 
     <Screen
       header={
         <>
-          <Head yours={data?.agent.state === 'asks'} back={{ label: t('agent.back'), to: href('tasks', id, 'agents') }} above={task?.title} title={data?.agent.name ?? ''}>
+          <Head yours={data?.agent.state === 'asks'} back={{ label: t('agent.back'), to: href('tasks', id, 'agents') }} above={task?.title} title={data?.agent.name ?? ''}
+            actions={data ? <AgentMenu task={id} place={place} page={data} /> : null}>
             {data ? <Doing page={data} answer={data.agent.state === 'asks' && task && asksYou(task) ? href('tasks', id) : null} /> : null}
           </Head>
           {data ? <Others task={id} crew={data.crew} on={place} /> : null}

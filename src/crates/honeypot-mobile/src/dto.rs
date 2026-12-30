@@ -8,12 +8,14 @@ mod accounts;
 mod agent_review;
 mod agents;
 mod control;
+mod conversation;
 mod deletion;
 mod document;
 mod glance;
 mod latest_report;
 mod logbook;
 mod points;
+mod request_edit;
 mod request_standing;
 mod review;
 mod steps;
@@ -24,12 +26,14 @@ pub use accounts::*;
 pub use agent_review::*;
 pub use agents::*;
 pub use control::*;
+pub use conversation::*;
 pub use deletion::*;
 pub use document::*;
 pub use glance::*;
 pub use latest_report::*;
 pub use logbook::*;
 pub use points::*;
+pub use request_edit::*;
 pub use request_standing::*;
 pub use review::*;
 pub use steps::*;
@@ -407,6 +411,8 @@ pub struct TaskView {
     /// The run shown here, sent back with [`ControlBody`]; `None` when it never started.
     pub execution: Option<String>,
     pub ask: Option<AskView>,
+    /// It waits for an account that has nothing left.
+    pub credit: Option<CreditView>,
     /// Asked in its documents. One also asked in the conversation is here, and not in `ask`.
     pub questions: Vec<QuestionView>,
     pub circles: Option<CirclesView>,
@@ -538,6 +544,17 @@ pub enum ThreadBlock {
         images: Vec<ImageLink>,
         /// The agent has not read it yet.
         waiting: bool,
+        /// It can still be changed.
+        unread: Option<UnreadView>,
+    },
+    /// A task an agent proposes.
+    Proposal {
+        id: String,
+        proposal: String,
+        title: String,
+        state: ProposalState,
+        /// The task it became.
+        task: Option<String>,
     },
     Theirs {
         id: String,
@@ -645,6 +662,8 @@ pub struct ChatRow {
 #[ts(export)]
 pub struct ChatView {
     pub row: ChatRow,
+    pub session: SessionView,
+    pub credit: Option<CreditView>,
     pub thread: ThreadView,
 }
 

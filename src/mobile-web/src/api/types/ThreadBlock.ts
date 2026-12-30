@@ -2,7 +2,9 @@
 import type { AgentPlace } from "./AgentPlace";
 import type { Choice } from "./Choice";
 import type { ImageLink } from "./ImageLink";
+import type { ProposalState } from "./ProposalState";
 import type { ToolView } from "./ToolView";
+import type { UnreadView } from "./UnreadView";
 
 export type ThreadBlock = { "type": "event", id: string, text: string, alert: boolean, } | { "type": "mine", id: string, 
 /**
@@ -12,7 +14,15 @@ stamp: string, text: string, images: Array<ImageLink>,
 /**
  * The agent has not read it yet.
  */
-waiting: boolean, } | { "type": "theirs", id: string, author: string, 
+waiting: boolean, 
+/**
+ * It can still be changed.
+ */
+unread: UnreadView | null, } | { "type": "proposal", id: string, proposal: string, title: string, state: ProposalState, 
+/**
+ * The task it became.
+ */
+task: string | null, } | { "type": "theirs", id: string, author: string, 
 /**
  * The agent that speaks, when its work can be opened.
  */

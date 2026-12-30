@@ -62,6 +62,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/chats/{id}/messages", post(write_to_chat))
         .route("/api/requests/{id}/answer", post(answer_request))
         .merge(crate::point_routes::with_pictures())
+        .merge(crate::conversation_routes::with_pictures())
         .layer(DefaultBodyLimit::max(WITH_IMAGES));
     let private = Router::new()
         .route(
@@ -136,6 +137,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .layer(DefaultBodyLimit::max(SMALL))
         .merge(with_images)
         .merge(crate::point_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
+        .merge(crate::conversation_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::review_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::agent_review_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::team_routes::routes().layer(DefaultBodyLimit::max(SMALL)))

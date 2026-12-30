@@ -38,6 +38,8 @@ pub enum ChatMessage {
         images: Vec<ImageRef>,
         /// Written during a turn of a harness that cannot read it then: waits for the turn end.
         waiting: bool,
+        /// Its id in the conversation.
+        message: String,
     },
     /// What the agent said and did during (part of) a turn.
     Agent {
@@ -134,6 +136,7 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
                 });
             }
             TranscriptItem::HumanMessage {
+                id,
                 text,
                 attachments,
                 delivered,
@@ -144,6 +147,7 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
                     text: human_words(text),
                     images: ImageRef::all(attachments),
                     waiting: !delivered,
+                    message: id.clone(),
                 });
             }
             TranscriptItem::TurnCompleted

@@ -11,6 +11,7 @@ use honeypot_view::thread::{
 };
 use honeypot_view::viewmodel::ImageRef;
 
+use super::conversation::session_view;
 use super::glance;
 use super::logbook::Known;
 use super::thread::{as_asked, latest, message};
@@ -18,7 +19,7 @@ use super::{chat, labelled};
 use crate::caller::{Pc, is_name};
 use crate::dto::{
     AgentPageView, AgentPlace, CrewKind, CrewRow, CrewSection, CrewState, ImageLink, MessageBody,
-    ThreadBlock, ThreadView, ToolKind, ToolState, ToolView,
+    ThreadBlock, ThreadView, ToolKind, ToolState, ToolView, UnreadView,
 };
 use crate::images;
 use crate::paths::without_folders;
@@ -105,6 +106,10 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId, agent: &AgentRef) -> Answer<AgentPa
         Err(ClientError::NotFound(_)) => None,
         Err(error) => return Err(error.into()),
     };
+    let session = read.as_ref().map(|read| {
+        let busy = read.live.is_some_and(|live| live.busy);
+        session_view(&read.conversation, busy)
+    });
     let thread = match read {
         Some(read) => thread(pc, &known, agent, &read)?,
         None => ThreadView {
@@ -130,6 +135,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId, agent: &AgentRef) -> Answer<AgentPa
                 .flatten(),
             agent: row,
             crew,
+            session: session.unwrap_or_default(),
             thread,
         })
     })
@@ -148,7 +154,12 @@ fn thread(
     let turns = talk.turns.into_iter();
     let read_by_it =
         turns.flat_map(|turn| turn.ask.into_iter().chain(turn.steps).chain(turn.answer));
-    let scribe = Scribe { pc, known, agent };
+    let scribe = Scribe {
+        pc,
+        known,
+        agent,
+        can_send_now: read.conversation.controls.stop_turn,
+    };
     let mut blocks = Vec::new();
     for (works, waiting) in [
         (read_by_it.collect::<Vec<_>>(), false),
@@ -174,6 +185,8 @@ struct Scribe<'a> {
     pc: &'a Pc<'a>,
     known: &'a Known,
     agent: &'a AgentRef,
+    /// It can stop its turn to read a message.
+    can_send_now: bool,
 }
 
 impl Scribe<'_> {
@@ -224,10 +237,20 @@ impl Scribe<'_> {
                 self.links(&images),
             ),
             Work::Human {
-                at, text, images, ..
+                at,
+                id: message,
+                text,
+                images,
+                ..
             } => ThreadBlock::Mine {
                 id,
                 stamp: stamp(at, now),
+                unread: waiting.then(|| UnreadView {
+                    message,
+                    agent: None,
+                    text: text.clone(),
+                    can_send_now: self.can_send_now,
+                }),
                 text,
                 images: self.links(&images),
                 waiting,

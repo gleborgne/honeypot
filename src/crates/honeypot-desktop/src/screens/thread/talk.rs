@@ -170,6 +170,7 @@ pub(super) fn block_view(
             execution,
             to,
             waiting,
+            ..
         } => human(shell, &id, text, &stamp, &files, execution, to, waiting, cx).into_any_element(),
         Block::Concierge { id, text, stamp } => to_you(
             AppIcon::Concierge,

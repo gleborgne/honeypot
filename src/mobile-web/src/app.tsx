@@ -31,6 +31,7 @@ import { Pairing, Revoked } from './screens/pairing';
 import { Point, PrivatePoint } from './screens/point';
 import { Diff, RequestDiff } from './screens/reading';
 import { Request } from './screens/request';
+import { RequestEdit } from './screens/request-edit';
 import { ReviewDiff, ReviewPartScreen } from './screens/review-code';
 import { ReviewPoint } from './screens/review-request';
 import { Settings } from './screens/settings';
@@ -155,6 +156,8 @@ export function screenFor(route: Route) {
       return <ReviewDiff key={`${route.id}/${route.what}`} id={route.id} what={route.what} />;
     case 'request-diff':
       return <RequestDiff key={route.id} id={route.id} />;
+    case 'request-edit':
+      return <RequestEdit key={route.id} id={route.id} />;
     case 'diff':
       return <Diff id={route.id} />;
     case 'point':

@@ -3,10 +3,12 @@
 use std::collections::HashSet;
 
 use honeypot_client::{
-    ChatActivity, ChatDetail, ClientError, ConversationRef, TranscriptEntry, TranscriptItem,
+    ChatActivity, ChatDetail, ClientError, ConversationRef, ProjectSummary, TranscriptEntry,
+    TranscriptItem,
 };
 use honeypot_core::{ChatId, ProjectId, RequestId};
 use honeypot_i18n::{tr, trf};
+use honeypot_view::own_commands::{kept_settings, same_chat};
 use honeypot_view::thread::stamp;
 use honeypot_view::viewmodel::{
     CHAT_AGENT, ChatMessage, ImageRef, chat_harnesses, chat_messages, format_age, new_chat,
@@ -15,13 +17,14 @@ use honeypot_view::viewmodel::{
 use jiff::Timestamp;
 
 use super::accept;
+use super::conversation::session_view;
 use super::permission::Asked;
 use super::request::{taken, unknown_or_answered};
 use super::thread::message;
 use crate::caller::{Pc, is_name};
 use crate::dto::{
-    AnswerBody, AnswerKind, ChatRow, ChatView, Created, ImageLink, MessageBody, NewChatBody,
-    ThreadBlock, ThreadView,
+    AnswerBody, AnswerKind, ChatRow, ChatView, CloseBody, Created, ImageLink, MessageBody,
+    NewChatBody, ThreadBlock, ThreadView, UnreadView,
 };
 use crate::images;
 use crate::paths::without_folders;
@@ -128,7 +131,7 @@ impl Window {
 
 pub(crate) fn view(pc: &Pc<'_>, id: &ChatId, window: Window) -> Answer<Page> {
     let chat = pc.chat(id)?;
-    let project = project_of(pc, id)?.unwrap_or_default();
+    let project = project_of(pc, id)?.map_or_else(String::new, |project| project.label());
     let mut blocks = blocks(id, &chat, pc.now);
     let busy = chat.live.is_some_and(|live| live.busy);
     let activity = ChatActivity {
@@ -142,6 +145,8 @@ pub(crate) fn view(pc: &Pc<'_>, id: &ChatId, window: Window) -> Answer<Page> {
         reuse,
         view: ChatView {
             row: row(&activity, &project),
+            session: session_view(&chat.conversation, busy),
+            credit: super::credit::of_chat(pc, &chat),
             thread: ThreadView {
                 blocks,
                 cut,
@@ -154,15 +159,14 @@ pub(crate) fn view(pc: &Pc<'_>, id: &ChatId, window: Window) -> Answer<Page> {
     })
 }
 
-/// The name of the project that holds the chat.
-fn project_of(pc: &Pc<'_>, id: &ChatId) -> Answer<Option<String>> {
+/// The project that holds the chat.
+fn project_of(pc: &Pc<'_>, id: &ChatId) -> Answer<Option<ProjectSummary>> {
     let holds = |project: &ProjectId| {
         let chats = pc.chats(project).unwrap_or_default();
         chats.iter().any(|chat| &chat.id == id)
     };
-    let projects = pc.projects()?;
-    let project = projects.iter().find(|project| holds(&project.id));
-    Ok(project.map(|project| project.label()))
+    let mut projects = pc.projects()?.into_iter();
+    Ok(projects.find(|project| holds(&project.id)))
 }
 
 /// The conversation as blocks. The bubbles do not carry their time: it is read in the entries
@@ -178,9 +182,16 @@ fn blocks(id: &ChatId, chat: &ChatDetail, now: Timestamp) -> Vec<ThreadBlock> {
                 text,
                 images,
                 waiting,
+                message,
             } => out.push(ThreadBlock::Mine {
                 id: block(""),
                 stamp: opened.next(Opening::Human, now),
+                unread: waiting.then(|| UnreadView {
+                    message,
+                    agent: None,
+                    text: text.clone(),
+                    can_send_now: chat.conversation.controls.stop_turn,
+                }),
                 text,
                 images: links(id, &images),
                 waiting,
@@ -409,6 +420,39 @@ pub(crate) fn answer(
     let allow = body.kind == AnswerKind::Allow;
     pc.answer_chat_from(&pc.device, id, request, allow)
         .map_err(|error| taken(pc, request, error))
+}
+
+/// Another chat that runs as this one does, with nothing said in it.
+pub(crate) fn afresh(pc: &Pc<'_>, id: &ChatId) -> Answer<Created> {
+    let chat = pc.chat(id)?;
+    let said = |id: &ChatId| Created {
+        id: id.to_string(),
+        warning: None,
+    };
+    // A change of its settings says nothing.
+    if chat_messages(&chat.entries).is_empty() && chat.live.is_none() {
+        return Ok(said(id));
+    }
+    let project = project_of(pc, id)?.ok_or_else(Refusal::not_found)?;
+    let new = pc.create_chat(&project.id, same_chat(&chat.summary))?;
+    let mut created = said(&new);
+    if let Some(settings) = kept_settings(&chat.conversation.settings)
+        && let Err(error) = pc.change_settings(&ConversationRef::Chat(new), &settings)
+    {
+        let refusal = Refusal::from(error);
+        if refusal.breaks_the_call() {
+            return Err(refusal);
+        }
+        created.warning = Some(without_folders(&refusal.text()));
+    }
+    Ok(created)
+}
+
+pub(crate) fn delete(pc: &Pc<'_>, id: &ChatId, body: &CloseBody) -> Answer<()> {
+    if !body.confirmed {
+        return Err(Refusal::conflict("confirmation_required"));
+    }
+    Ok(pc.delete_chat(id)?)
 }
 
 /// Stops the running turn. A harness that cannot do it loses its session: the next message opens

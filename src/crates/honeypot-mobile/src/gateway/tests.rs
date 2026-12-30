@@ -16,6 +16,7 @@ use super::*;
 mod accounts;
 mod agent_review;
 mod agents;
+mod conversations;
 mod credential;
 mod late;
 mod point_pictures;
@@ -164,7 +165,7 @@ const READS: [&str; 29] = [
     "/api/tasks/t-vague/team/requests/req-diff",
     "/api/tasks/t-vague/versions/shared-0",
 ];
-const WRITES: [&str; 46] = [
+const WRITES: [&str; 63] = [
     "/api/unpair",
     "/api/requests/req-perm/answer",
     "/api/requests/req-diff/review/draft",
@@ -211,6 +212,23 @@ const WRITES: [&str; 46] = [
     "/api/tasks/t-vague/team",
     "/api/tasks/t-vague/team/agents/dev-2",
     "/api/tasks/t-vague/versions/req-perm",
+    "/api/tasks/t-vague/agents/e/dev-1/engine",
+    "/api/tasks/t-vague/agents/e/dev-1/name",
+    "/api/tasks/t-vague/agents/e/dev-1/stop",
+    "/api/tasks/t-vague/agents/e/dev-1/messages/m/edit",
+    "/api/tasks/t-vague/agents/e/dev-1/messages/m/remove",
+    "/api/tasks/t-vague/agents/e/dev-1/messages/m/now",
+    "/api/tasks/t-vague/credit",
+    "/api/tasks/t-vague/request",
+    "/api/proposals/p/accept",
+    "/api/proposals/p/dismiss",
+    "/api/chats/chat-quotas/engine",
+    "/api/chats/chat-quotas/credit",
+    "/api/chats/chat-quotas/afresh",
+    "/api/chats/chat-quotas/delete",
+    "/api/chats/chat-quotas/messages/m/edit",
+    "/api/chats/chat-quotas/messages/m/remove",
+    "/api/chats/chat-quotas/messages/m/now",
 ];
 
 impl Site {

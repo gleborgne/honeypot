@@ -4,6 +4,7 @@
 mod agent_review_routes;
 mod caller;
 mod connections;
+mod conversation_routes;
 pub mod devices;
 pub mod door;
 pub mod dto;

@@ -38,7 +38,7 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
             back={{ label: t('task.back'), to: '#/' }}
             above={data?.project}
             title={data?.title ?? ''}
-            actions={data ? <TaskActions task={data} fresh={task.fresh} /> : null}
+            actions={data ? <TaskActions key={data.id} task={data} fresh={task.fresh} /> : null}
           >
             {data ? <Progress task={data} /> : null}
           </Head>

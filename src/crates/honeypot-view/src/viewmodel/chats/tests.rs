@@ -93,6 +93,7 @@ fn a_transcript_folds_into_bubbles() {
                     },
                 ],
                 waiting: true,
+                message: "m1".into(),
             },
             ChatMessage::Permission {
                 request: honeypot_core::RequestId::from("p1"),

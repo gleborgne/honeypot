@@ -15,6 +15,7 @@ import type { ReactedView } from '../api/types/ReactedView';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestView } from '../api/types/RequestView';
 import type { TaskRow } from '../api/types/TaskRow';
+import type { SessionView } from '../api/types/SessionView';
 import type { TaskView } from '../api/types/TaskView';
 import type { ThreadView } from '../api/types/ThreadView';
 
@@ -240,6 +241,7 @@ export const task: TaskView = {
   project_id: 'p1',
   execution: 'run-a',
   ask: null,
+  credit: null,
   questions: [],
   standing: null,
   result: null,
@@ -303,7 +305,7 @@ export const thread: ThreadView = {
   blocks: [
     { type: 'event', id: '1', text: 'Task started', alert: false },
     { type: 'theirs', id: '2', author: 'builder', agent: { execution: 'run-a', agent: 'builder' }, stamp: '10:05', text: 'I am on it.', images: [] },
-    { type: 'mine', id: '3', stamp: '10:06', text: 'Keep it short', images: [], waiting: true },
+    { type: 'mine', id: '3', stamp: '10:06', text: 'Keep it short', images: [], waiting: true, unread: null },
     { type: 'document', id: '4', name: 'plan.md', title: 'The plan' },
     { type: 'answered', id: '5', question: 'Run tests?', answer: 'Allowed', by: 'You', stamp: '10:07' },
     { type: 'ask', id: '6', request: 'r1', text: 'Delete dist?', command: 'rm -rf dist', choices: [] },
@@ -324,8 +326,12 @@ export const chatRow: ChatRow = {
   waiting: true,
 };
 
+export const session: SessionView = { model: 'Claude Opus', effort: 'medium', rights: 'Follows the rules', can_change_model: true, can_change_effort: true, can_stop: false };
+
 export const chat: ChatView = {
   row: chatRow,
+  session,
+  credit: null,
   thread: {
     ...thread,
     blocks: [

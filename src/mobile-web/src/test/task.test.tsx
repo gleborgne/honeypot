@@ -16,6 +16,7 @@ const agent: AgentPageView = {
   agent: working!,
   crew: [working!, over!],
   circles: null,
+  session: sample.session,
   thread: {
     ...sample.thread,
     blocks: [

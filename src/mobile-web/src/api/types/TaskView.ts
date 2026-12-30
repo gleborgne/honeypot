@@ -2,6 +2,7 @@
 import type { AgentLine } from "./AgentLine";
 import type { AskView } from "./AskView";
 import type { CirclesView } from "./CirclesView";
+import type { CreditView } from "./CreditView";
 import type { CrewSection } from "./CrewSection";
 import type { DocumentLink } from "./DocumentLink";
 import type { LatestReportView } from "./LatestReportView";
@@ -30,6 +31,10 @@ project_id: string | null,
  * The run shown here, sent back with [`ControlBody`]; `None` when it never started.
  */
 execution: string | null, ask: AskView | null, 
+/**
+ * It waits for an account that has nothing left.
+ */
+credit: CreditView | null, 
 /**
  * Asked in its documents. One also asked in the conversation is here, and not in `ask`.
  */
