@@ -7,7 +7,7 @@ use honeypot_core::projection::ProposalResolution;
 use honeypot_core::{Actor, AgentRef, ExecutionId, TaskUpdateKind};
 use jiff::Timestamp;
 
-use super::ask_card::{Ask, decision_view, in_talk, question};
+use super::ask_card::{Ask, Layout, decision_view, in_talk, question};
 use super::{open_tab, page_parts::column, spoken::spoken};
 use crate::app::Shell;
 use crate::screens::board::proposal_view;
@@ -246,7 +246,7 @@ pub(super) fn block_view(
             };
             to_you(sign, who, document_card(&id, name, title, line, cx)).into_any_element()
         }
-        ask @ Block::Ask { .. } => ask_view(shell, row, ask, false, &[], window, cx),
+        ask @ Block::Ask { .. } => ask_view(shell, row, ask, Layout::default(), &[], window, cx),
         Block::Answered {
             id,
             prompt,
@@ -478,7 +478,7 @@ pub(super) fn ask_view(
     shell: &mut Shell,
     row: &Row,
     ask: Block,
-    on_lines: bool,
+    layout: Layout,
     alerts: &[Decision],
     window: &mut Window,
     cx: &mut Context<Shell>,
@@ -502,7 +502,7 @@ pub(super) fn ask_view(
         Some(decision)
             if concierge.is_none() && !matches!(decision.body, DecisionBody::Question { .. }) =>
         {
-            decision_view(shell, &decision, held, alerts, window, cx)
+            decision_view(shell, &decision, held, layout.close, alerts, window, cx)
         }
         _ => {
             let ask = Ask {
@@ -514,7 +514,7 @@ pub(super) fn ask_view(
                 concierge,
                 held,
             };
-            question(shell, ask, on_lines, alerts, cx).into_any_element()
+            question(shell, ask, layout, alerts, cx).into_any_element()
         }
     }
 }

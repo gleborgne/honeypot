@@ -69,29 +69,25 @@ pub(super) fn cards(
                 cx.notify();
             }))
         });
+        let layout = ask_card::Layout { on_lines, close };
         let card = match wait {
             WaitingCard::Ask { block, .. } => Some(talk::ask_view(
-                shell, row, block, on_lines, &alerts, window, cx,
+                shell, row, block, layout, &alerts, window, cx,
             )),
             WaitingCard::Request { decision, held } => Some(ask_card::decision_view(
-                shell, &decision, held, &alerts, window, cx,
+                shell,
+                &decision,
+                held,
+                layout.close,
+                &alerts,
+                window,
+                cx,
             )),
             WaitingCard::Circles(alert) => circles_card::circles_card(shell, &row.task, &alert, cx)
                 .map(IntoElement::into_any_element),
             WaitingCard::Alerts(alerts) => Some(alerts_card(&alerts, cx).into_any_element()),
         };
-        if let Some(card) = card {
-            cards.push(match close {
-                Some(close) => div()
-                    .flex()
-                    .items_start()
-                    .gap_1()
-                    .child(div().flex_1().min_w_0().child(card))
-                    .child(close)
-                    .into_any_element(),
-                None => card,
-            });
-        }
+        cards.extend(card);
     }
     cards.extend(
         later

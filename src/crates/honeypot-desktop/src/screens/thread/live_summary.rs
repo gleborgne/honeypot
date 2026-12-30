@@ -129,6 +129,13 @@ pub(super) fn body(shell: &Shell, row: &Row, has_cards: bool, cx: &mut Context<S
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&doc.conclusion)
                 .clone();
+            let target = DocumentLink {
+                shell: cx.weak_entity(),
+                task: row.task.id.clone(),
+                name: name.clone(),
+                version,
+            };
+            let preview = target.clone();
             let link = focusable(div().id(format!("summary-link-{name}")))
                 .role(Role::Button)
                 .aria_label(heading.clone())
@@ -142,14 +149,8 @@ pub(super) fn body(shell: &Shell, row: &Row, has_cards: bool, cx: &mut Context<S
                 .hover(|style| style.bg(c(theme::SURFACE)))
                 .child(div().flex_1().min_w_0().truncate().underline().child(title))
                 .children(date.map(|date| muted(date).flex_none()))
-                .hoverable_tooltip(move |_, cx| tip(&heading, &detail, cx))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if version > 0 {
-                        open_source(this, &name, version, cx);
-                    } else {
-                        open_tab(this, Tab::Document(name.clone()), cx);
-                    }
-                }));
+                .hoverable_tooltip(move |_, cx| tip(&heading, &detail, Some(preview.clone()), cx))
+                .on_click(move |_, _, cx| target.open(cx));
             list = list.child(link);
         }
         body = body.child(list);
@@ -228,19 +229,45 @@ pub(super) fn request(
                 .child(excerpt),
         );
         if !text.is_empty() {
-            line = line.hoverable_tooltip(move |_, cx| tip(&title, &text, cx));
+            line = line.hoverable_tooltip(move |_, cx| tip(&title, &text, None, cx));
         }
         result.child(line)
     }
 }
 
+#[derive(Clone)]
+struct DocumentLink {
+    shell: WeakEntity<Shell>,
+    task: honeypot_core::TaskId,
+    name: String,
+    version: u32,
+}
+
+impl DocumentLink {
+    fn open(&self, cx: &mut App) {
+        cx.stop_propagation();
+        let _ = self.shell.update(cx, |shell, cx| {
+            if shell.thread.task.as_ref() != Some(&self.task) {
+                return;
+            }
+            if self.version > 0 {
+                open_source(shell, &self.name, self.version, cx);
+            } else {
+                open_tab(shell, Tab::Document(self.name.clone()), cx);
+            }
+        });
+    }
+}
+
 struct SummaryTip {
+    document: Option<DocumentLink>,
     title: String,
     text: String,
 }
 
-fn tip(title: &str, text: &str, cx: &mut App) -> AnyView {
+fn tip(title: &str, text: &str, document: Option<DocumentLink>, cx: &mut App) -> AnyView {
     cx.new(|_| SummaryTip {
+        document,
         title: title.to_owned(),
         text: text.to_owned(),
     })
@@ -250,18 +277,10 @@ fn tip(title: &str, text: &str, cx: &mut App) -> AnyView {
 impl Render for SummaryTip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let size = window.viewport_size();
-        div()
-            .id("summary-tip")
-            .occlude()
-            .w(px(540.).min(size.width - px(32.)))
-            .max_h(px(480.).min(size.height - px(64.)))
+        let content = div()
+            .id("summary-tip-content")
+            .min_h_0()
             .overflow_y_scroll()
-            .p_4()
-            .rounded(theme::radius())
-            .shadow(theme::shadow_floating())
-            .bg(c(theme::SURFACE))
-            .text_color(c(theme::TEXT))
-            .text_size(theme::text_body())
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
@@ -270,9 +289,41 @@ impl Render for SummaryTip {
             .children((!self.text.is_empty()).then(|| {
                 div().pt_2().child(
                     markdown("summary-detail", self.text.clone())
-                        .selectable(true)
+                        .selectable(self.document.is_none())
                         .text_size(theme::text_body()),
                 )
-            }))
+            }));
+        let panel = div()
+            .id("summary-tip")
+            .occlude()
+            .flex()
+            .flex_col()
+            .w(px(540.).min(size.width - px(32.)))
+            .max_h(px(480.).min(size.height - px(64.)))
+            .p_4()
+            .rounded(theme::radius())
+            .shadow(theme::shadow_floating())
+            .bg(c(theme::SURFACE))
+            .text_color(c(theme::TEXT))
+            .text_size(theme::text_body())
+            .child(content);
+        let Some(target) = self.document.clone() else {
+            return panel;
+        };
+        let label = tr("ui.thread.read_all");
+        panel
+            .role(Role::Link)
+            .aria_label(format!("{} · {}", label, self.title))
+            .cursor_pointer()
+            .on_click(move |_, _, cx| target.open(cx))
+            .child(
+                div()
+                    .flex_none()
+                    .pt_2()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(c(theme::WRITE))
+                    .underline()
+                    .child(label),
+            )
     }
 }
