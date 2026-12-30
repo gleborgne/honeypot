@@ -19,7 +19,9 @@ resumed:
   - events: [{ type: message, text: Done. }]
 "#;
 
+/// It says its limits: without them, a machine that has no `claude` hides the harness.
 const DONE: &str = "
+limits: { whole: true, windows: [{ id: week, minutes: 10080, used: 40 }] }
 turns:
   - events: [{ type: message, text: Done. }]
 ";

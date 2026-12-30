@@ -51,7 +51,8 @@ async fn open_points_need_a_choice_and_the_work_can_be_approved_without_them() {
     assert_eq!(point(&r.s, menu).await["state"], "good");
     let left = point(&r.s, escape).await;
     assert_eq!(left["state"], "dropped", "{left}");
-    assert!(left.to_string().contains("sans ce point"), "{left}");
+    let why = honeypot_i18n::tr("review.point_left_out");
+    assert!(left.to_string().contains(&why), "{left}");
     r.s.service.wait_for_status(&r.s.run, "succeeded").await;
     // What was before their eyes is in the journal.
     let path = format!("/executions/{}/events", r.s.run);
