@@ -130,7 +130,9 @@ pub(super) fn body(
             let measurement = line.lead == tr("ui.focus.change");
             let mut part = div().flex().flex_col().child(muted(line.lead));
             if measurement {
-                part = part.font_weight(FontWeight::SEMIBOLD).text_lg();
+                part = part
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(theme::text_title());
             }
             note = note.child(part.child(line.text));
         }
