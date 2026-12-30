@@ -265,9 +265,9 @@ pub(super) fn summary(
         .child(content)
         .children(
             (shell.thread.ready && shell.thread.thread.can_write())
-                .then(|| padded(muted(tr("ui.thread.write_task"))).pt_2()),
+                .then(|| super::live_summary::align(muted(tr("ui.thread.write_task"))).pt_2()),
         )
-        .children(foot(shell, row, window, cx))
+        .children(foot(shell, row, window, cx).map(super::live_summary::align))
 }
 
 /// What is above the columns, whatever they are.
@@ -408,15 +408,19 @@ fn talk_column(
         document_state::go(shell, &Tab::Home, window, cx);
     }
 
+    let align = |content: Div| {
+        content
+            .max_w(px(column() + 2. * SIDE))
+            .mx_auto()
+            .px(px(SIDE))
+    };
     let mut column = div()
         .flex()
         .flex_col()
         .flex_none()
         .w_full()
-        .max_w(px(column() + 2. * SIDE))
-        .mx_auto()
+        .map(align)
         .gap(px(18.))
-        .px(px(SIDE))
         .py_5()
         .children(
             shell
@@ -494,7 +498,8 @@ fn talk_column(
         .children(
             (!shell.thread.summary_docked)
                 .then(|| foot(shell, row, window, cx))
-                .flatten(),
+                .flatten()
+                .map(align),
         )
 }
 
@@ -519,12 +524,7 @@ fn foot(shell: &mut Shell, row: &Row, window: &mut Window, cx: &mut Context<Shel
     if !shell.thread.ready {
         return None;
     }
-    let foot = div()
-        .flex_none()
-        .w_full()
-        .max_w(px(column() + 2. * SIDE))
-        .mx_auto()
-        .px(px(SIDE));
+    let foot = div().flex_none().w_full();
     if !shell.thread.thread.can_write() {
         return Some(foot.py_4().child(muted(tr("ui.thread.nobody"))));
     }

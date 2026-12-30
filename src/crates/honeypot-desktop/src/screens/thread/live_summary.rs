@@ -40,20 +40,21 @@ pub(super) fn header(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         )
 }
 
+pub(super) fn align(content: Div) -> Div {
+    content.w_full().max_w(px(820.)).mx_auto().px_4()
+}
+
 pub(super) fn body(shell: &Shell, row: &Row, has_cards: bool, cx: &mut Context<Shell>) -> Div {
     let summary = preview(row, &scene(shell));
     let say = summary.say.whole();
     let show_say = !has_cards || summary.say.kind != honeypot_view::board::SayKind::Decision;
     let current = summary.current.filter(|_| summary.parallel.is_none());
-    let mut body = div()
+    let mut body = align(div())
         .flex()
         .flex_col()
         .flex_none()
         .gap_3()
-        .w_full()
-        .max_w(px(820.))
-        .mx_auto()
-        .p_4()
+        .py_4()
         .children(
             summary
                 .warning
@@ -96,62 +97,73 @@ pub(super) fn body(shell: &Shell, row: &Row, has_cards: bool, cx: &mut Context<S
         });
         body = body.child(section("ui.calm.tab.activity").children(rows));
     }
-    let mut docs = row.task.document_names.iter().collect::<Vec<_>>();
-    docs.sort_by_key(|doc| std::cmp::Reverse(doc.published_at));
-    if !docs.is_empty() {
+    let groups = honeypot_view::documents::document_groups(
+        &row.task.document_names,
+        &shell.thread.documents,
+    );
+    if !groups.is_empty() {
         let mut list = section("ui.thread.documents");
-        for doc in docs {
-            let name = doc.name.clone();
-            let version = doc.version;
-            let title = if doc.title.is_empty() {
-                name.clone()
-            } else {
-                doc.title.clone()
-            };
-            let date = doc
-                .published_at
-                .map(honeypot_view::viewmodel::scheduled_when);
-            let mut heading = title.clone();
-            if version > 0 {
-                heading.push_str(&format!(" · v{version}"));
+        for group in groups {
+            list = list.child(
+                muted(tr(group.label_key))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .pt_1(),
+            );
+            for doc in group.documents {
+                let name = doc.name.clone();
+                let version = doc.version;
+                let title = if doc.title.is_empty() {
+                    name.clone()
+                } else {
+                    doc.title.clone()
+                };
+                let date = doc
+                    .published_at
+                    .map(honeypot_view::viewmodel::scheduled_when);
+                let mut heading = title.clone();
+                if version > 0 {
+                    heading.push_str(&format!(" · v{version}"));
+                }
+                if summary
+                    .sources
+                    .iter()
+                    .any(|s| s.document == name && s.previous)
+                {
+                    heading = format!("{} · {heading}", tr("ui.board.variant"));
+                }
+                let detail = doc
+                    .report
+                    .as_ref()
+                    .map(|r| &r.summary)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&doc.conclusion)
+                    .clone();
+                let target = DocumentLink {
+                    shell: cx.weak_entity(),
+                    task: row.task.id.clone(),
+                    name: name.clone(),
+                    version,
+                };
+                let preview = target.clone();
+                let link = focusable(div().id(format!("summary-link-{name}")))
+                    .role(Role::Button)
+                    .aria_label(heading.clone())
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .line_height(relative(1.4))
+                    .py(px(2.))
+                    .w_full()
+                    .hover(|style| style.bg(c(theme::SURFACE)))
+                    .child(div().flex_1().min_w_0().truncate().underline().child(title))
+                    .children(date.map(|date| muted(date).flex_none()))
+                    .hoverable_tooltip(move |_, cx| {
+                        tip(&heading, &detail, Some(preview.clone()), cx)
+                    })
+                    .on_click(move |_, _, cx| target.open(cx));
+                list = list.child(link);
             }
-            if summary
-                .sources
-                .iter()
-                .any(|s| s.document == name && s.previous)
-            {
-                heading = format!("{} · {heading}", tr("ui.board.variant"));
-            }
-            let detail = doc
-                .report
-                .as_ref()
-                .map(|r| &r.summary)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&doc.conclusion)
-                .clone();
-            let target = DocumentLink {
-                shell: cx.weak_entity(),
-                task: row.task.id.clone(),
-                name: name.clone(),
-                version,
-            };
-            let preview = target.clone();
-            let link = focusable(div().id(format!("summary-link-{name}")))
-                .role(Role::Button)
-                .aria_label(heading.clone())
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .gap_2()
-                .line_height(relative(1.4))
-                .py(px(2.))
-                .w_full()
-                .hover(|style| style.bg(c(theme::SURFACE)))
-                .child(div().flex_1().min_w_0().truncate().underline().child(title))
-                .children(date.map(|date| muted(date).flex_none()))
-                .hoverable_tooltip(move |_, cx| tip(&heading, &detail, Some(preview.clone()), cx))
-                .on_click(move |_, _, cx| target.open(cx));
-            list = list.child(link);
         }
         body = body.child(list);
     }

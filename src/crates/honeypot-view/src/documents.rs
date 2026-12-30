@@ -4,6 +4,7 @@
 mod blocks;
 mod diff;
 mod drawn;
+mod groups;
 mod passage;
 mod questions;
 mod reading;
@@ -11,6 +12,7 @@ mod reading;
 pub use blocks::{Block, BlockKind, OutlineTitle, blocks, outline, untitled};
 pub use diff::{Compared, ComparedPart, WordChange, WordPiece, compare};
 pub use drawn::{Drawn, Run, Shown, compared_outline};
+pub use groups::{DocumentGroup, document_groups};
 pub use passage::{
     Confirmed, Gesture, GestureForm, See, Target, confirmed, gesture_form, gestures, link_passages,
     reaction, target,
