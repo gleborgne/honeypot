@@ -308,8 +308,12 @@ async fn a_stop_after_a_review_answer_does_not_send_the_points_twice() {
     assert_eq!((id(&now[0]), &now[0]["submitted"]), (point, &json!(run)));
     assert_eq!(now[0]["rounds"].as_array().unwrap().len(), 1, "{now:?}");
     // Its agent is gone without an answer: only the human sends it again.
-    assert_eq!(now[0]["state"], "to_resume", "{now:?}");
+    // The run first goes on from where it was, up to its review.
     service.wait_for_inbox().await;
+    wait_for("the point to resume", || async {
+        (points(&service, &task).await[0]["state"] == "to_resume").then_some(())
+    })
+    .await;
     assert_eq!(answers(&env, &run), 1);
     service.shutdown();
 }
