@@ -389,14 +389,15 @@ fn chat_spec(f: &Fixture, chat: &ChatId) -> ChatSpec {
 }
 
 async fn said(f: &Fixture, chat: &ChatId, text: &str) {
+    until(text, || times_said(f, chat, text) > 0).await;
+}
+
+fn times_said(f: &Fixture, chat: &ChatId, text: &str) -> usize {
     let path = f.layout.chat_events(&f.project(), chat);
-    until(text, || {
-        honeypot_store::read_from::<ExecutionEvent>(&path, 1)
-            .unwrap()
-            .iter()
-            .any(|e| matches!(&e.event, ExecutionEvent::AgentMessage { text: t, .. } if t == text))
-    })
-    .await;
+    let events = honeypot_store::read_from::<ExecutionEvent>(&path, 1).unwrap();
+    let said =
+        |e: &ExecutionEvent| matches!(e, ExecutionEvent::AgentMessage { text: t, .. } if t == text);
+    events.iter().filter(|e| said(&e.event)).count()
 }
 
 async fn chat_out_of_credit(f: &Fixture, chat: &ChatId) {
@@ -487,8 +488,11 @@ async fn an_idle_chat_changes_account_and_comes_back_when_it_is_removed() {
                 all.len() == n && all[n - 1].prompts.len() == 1
             })
             .await;
+            // The agent has the message just before the chat is busy: its answer comes after.
             until("the end of the turn", || {
-                f.engine.chat_session(&chat_id(f)).is_none_or(|s| !s.busy)
+                let chat = chat_id(f);
+                times_said(f, &chat, "Done.") == n
+                    && f.engine.chat_session(&chat).is_none_or(|s| !s.busy)
             })
             .await;
         }

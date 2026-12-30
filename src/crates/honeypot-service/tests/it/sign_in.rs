@@ -53,7 +53,7 @@ fn fake_claude(dir: &Path) -> PathBuf {
             "#!/bin/sh\n\
              d=$(dirname \"$0\")\n\
              s=\"$CLAUDE_CONFIG_DIR/status.json\"\n\
-             if [ \"$2\" = status ]; then cat \"$s\"; exit 0; fi\n\
+             if [ \"$2\" = status ]; then cat \"$s\" 2>/dev/null || echo '{{\"loggedIn\": false}}'; exit 0; fi\n\
              if [ \"$2\" = logout ]; then rm \"$s\"; exit 0; fi\n\
              echo 'Open this address: {URL}'\n\
              printf 'Paste code here if prompted: '\n\

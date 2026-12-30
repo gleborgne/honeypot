@@ -205,8 +205,8 @@ impl Server {
             None => self.approved(&message["result"]),
             Some("initialize") => answer(json!({"userAgent": "fake"})),
             Some("config/read") => {
-                let root = std::env::current_dir()
-                    .expect("working directory")
+                // As asked: on macOS, `current_dir` gives another name of the same folder.
+                let root = std::path::Path::new(params["cwd"].as_str().unwrap_or_default())
                     .join("user-root");
                 answer(json!({"config": {"developer_instructions": "Mine.",
                     "sandbox_workspace_write": {"writable_roots": [root]}}}));

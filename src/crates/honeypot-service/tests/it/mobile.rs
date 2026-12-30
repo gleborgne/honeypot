@@ -281,6 +281,16 @@ async fn a_revoked_phone_is_out_and_the_journal_says_it() {
     lab.service.shutdown();
 }
 
+/// Nothing listens at `url` any more. The system may lend the free port to another test for a while.
+async fn closed_at(url: &str) {
+    let host = url.trim_start_matches("http://");
+    wait_for("the door is closed", || async {
+        let answer = tokio::net::TcpStream::connect(host).await;
+        answer.is_err().then_some(())
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_doors_follow_the_settings_and_the_network() {
     let lab = Lab::new();
@@ -323,8 +333,7 @@ async fn the_doors_follow_the_settings_and_the_network() {
         })
     })
     .await;
-    let host = phone.url.trim_start_matches("http://").to_owned();
-    assert!(tokio::net::TcpStream::connect(&host).await.is_err());
+    closed_at(&phone.url).await;
     *lab.outside.address.lock().unwrap() = Some(Ipv4Addr::LOCALHOST);
     let url = wait_for("the network", || async {
         let status = lab.service.get("/mobile").await;
@@ -336,8 +345,7 @@ async fn the_doors_follow_the_settings_and_the_network() {
 
     // Off: nothing listens any more.
     lab.set(json!({ "lan": false })).await;
-    let host = back.url.trim_start_matches("http://").to_owned();
-    assert!(tokio::net::TcpStream::connect(&host).await.is_err());
+    closed_at(&back.url).await;
     lab.service.shutdown();
 }
 

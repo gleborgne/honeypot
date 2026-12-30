@@ -244,8 +244,12 @@ async fn what_an_agent_never_read_leaves_with_the_next_launch() {
     send(&s, &[first]).await;
     let path = format!("/executions/{}/cancel", s.run);
     s.service.post(&path, json!({})).await;
-    let back = wait_state(&s, first, "available").await;
-    assert_eq!(back["promised"], "next_batch", "{back}");
+    // It is back, then promised: two lines of the journal.
+    wait_for("the point leaves next time", || async {
+        let back = point(&s, first).await;
+        (back["state"] == "available" && back["promised"] == "next_batch").then_some(())
+    })
+    .await;
     assert_eq!(point(&s, second).await["promised"], Value::Null);
     let (_, route) = at(&s, Method::GET, "/route", None).await;
     assert_eq!(route, Value::Null);

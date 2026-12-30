@@ -19,7 +19,11 @@ fn the_form_opens_with_the_place_already_in_words() {
         fr.foot,
         "Le point devient disponible. Aucun agent ne démarre."
     );
-    assert_eq!((&*fr.save, &*fr.save_key), ("Noter", "Ctrl+Entrée"));
+    let key = match cfg!(target_os = "macos") {
+        true => "Cmd+Entrée",
+        false => "Ctrl+Entrée",
+    };
+    assert_eq!((&*fr.save, &*fr.save_key), ("Noter", key));
     let mine = PointDraft {
         keep: For::Me,
         ..draft

@@ -7,7 +7,7 @@
 use honeypot_core::{LimitReport, LimitWindow};
 use honeypot_process::{SpawnSpec, SupervisedChild};
 use serde_json::Value;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::commands::within_time;
 use crate::{HarnessError, SessionSpec};
@@ -57,16 +57,24 @@ async fn output(spawn: SpawnSpec) -> Result<String, HarnessError> {
         });
     }
     let mut stdout = child.stdout.take().ok_or(HarnessError::Closed)?;
-    let mut text = String::new();
+    // Outside the reading: what was read stays when the end of the program cuts it.
+    let mut text = Vec::new();
     // A server it started may keep the pipe open after it ended.
-    tokio::select! {
-        read = stdout.read_to_string(&mut text) => { read?; }
-        _ = child.wait() => {
-            let rest = stdout.read_to_string(&mut text);
-            let _ = tokio::time::timeout(std::time::Duration::from_millis(500), rest).await;
-        }
+    let ended = tokio::select! {
+        read = read_all(&mut stdout, &mut text) => { read?; false }
+        _ = child.wait() => true,
+    };
+    if ended {
+        let rest = read_all(&mut stdout, &mut text);
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(500), rest).await;
     }
-    Ok(text)
+    Ok(String::from_utf8_lossy(&text).into_owned())
+}
+
+/// Dropped before its end, it loses nothing (`read_to_string` forgets what it had).
+async fn read_all(from: &mut (impl AsyncRead + Unpin), text: &mut Vec<u8>) -> std::io::Result<()> {
+    while from.read_buf(text).await? > 0 {}
+    Ok(())
 }
 
 fn version(text: &str) -> Option<[u32; 3]> {
