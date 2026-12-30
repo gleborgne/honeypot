@@ -76,6 +76,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/private-points/{point}` | → `PointPageView`, a private point of this task |
 | `POST /api/tasks/{id}/private-points/{point}/share`, `…/edit`, `…/delete` | Shares it (`PointDoneView`), rewrites or deletes it (204) |
 | `GET /api/tasks/{id}/review` | → `AgentReviewView`, the review by an agent: its form, that it runs, why it failed, or its remarks |
+| `GET /api/tasks/{id}/review/entry` | → `ReviewEntryView` or `null`, the line of the review on the page of the task; apart, because git counts the files of every repository. Asked only when `TaskView.has_review_entry` |
 | `POST /api/tasks/{id}/review` | `StartReviewBody` → `Said`; `model` `null`: the advised one, or the one of the review that starts again |
 | `POST /api/tasks/{id}/review/stop` | `StopReviewBody` → `Said` |
 | `POST /api/tasks/{id}/review/remarks` | `DecideRemarksBody` (`fix`, `keep` or `dismiss`) → `Said` |
@@ -198,9 +199,10 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   finished, then the folds (waiting, later, snoozed, closed).
   - The card of a finished or closed task starts small: its title, its project, its date, and its sentence when it is an
     alert. A chevron shows the rest; the page remembers it until it is closed (`state/open-cards.ts`).
-  - The "⋮" of a card opens the menu of the task (`CardMenu`), the same as in its header, with pause and resume. The task
-    is read first: the Board does not say what it offers. Every task has it: the yellow card, the lines, the compact list.
-    It also previews, notes a point, pins, snoozes and reopens (`TaskView.shelf` says what is possible).
+  - The "⋮" of a card opens the menu of the task (`CardMenu`), the same as in its header, with pause and resume. It
+    opens at once, from `TaskRow.menu`: nothing is read first, and the PC checks each action again. Every task has it: the
+    yellow card, the lines, the compact list. It also previews, notes a point, pins, snoozes and reopens (`TaskMenu.shelf`
+    says what is possible). `TaskView` holds the same `TaskMenu`, made by the same code (`views/menu.rs`).
   - What was done is said at the bottom of the screen for 8 s, with "Undo" (`state/told.ts`).
   - The funnel keeps one project (`hp.project` in the storage of the page). Its name stays over the tasks.
   - A new task, chat or agent starts from the project and the agent chosen last on this phone (`hp.last-choice`,

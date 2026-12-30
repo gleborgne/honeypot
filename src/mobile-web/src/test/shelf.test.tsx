@@ -22,7 +22,7 @@ function Page() {
 }
 
 function open(routes: Record<string, Route> = {}, hash = '#/') {
-  const sent = gateway({ 'GET /api/board': { ...sample.board, groups: [moving] }, 'GET /api/tasks/t2': { ...sample.task, id: 't2', title: TITLE }, ...routes });
+  const sent = gateway({ 'GET /api/board': { ...sample.board, groups: [moving] }, ...routes });
   location.hash = hash;
   draw(<Page />);
   return () => sent.filter((call) => call.method === 'POST' && !call.path.endsWith('/opened')).map((call) => [call.path, call.body]);
@@ -68,7 +68,7 @@ describe('the menu of a task', () => {
 
   it('reopens a closed task without starting it', async () => {
     const shelf = { snooze: [], can_wake: false, can_pin: false, can_unpin: false, can_reopen: true };
-    const posted = open({ 'GET /api/tasks/t2': { ...sample.task, id: 't2', title: TITLE, shelf } });
+    const posted = open({ 'GET /api/board': { ...sample.board, groups: [{ ...moving, rows: [{ ...moving.rows[0]!, menu: { ...sample.menu, shelf } }] }] } });
     await press(`Actions on “${TITLE}”`);
     await screen.findByText('Nothing starts');
     expect(screen.queryByRole('button', { name: /^Snooze/ })).toBeNull();

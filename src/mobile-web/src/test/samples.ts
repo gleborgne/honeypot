@@ -14,6 +14,7 @@ import type { QuestionView } from '../api/types/QuestionView';
 import type { ReactedView } from '../api/types/ReactedView';
 import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestView } from '../api/types/RequestView';
+import type { TaskMenu } from '../api/types/TaskMenu';
 import type { TaskRow } from '../api/types/TaskRow';
 import type { SessionView } from '../api/types/SessionView';
 import type { TaskView } from '../api/types/TaskView';
@@ -59,6 +60,28 @@ export const questionCard: RequestCard = {
   command: null,
 };
 
+export const menu: TaskMenu = {
+  project_id: 'p1',
+  execution: 'run-a',
+  credit: null,
+  can_start: true,
+  can_pause: true,
+  can_resume: false,
+  can_cancel: true,
+  can_close: false,
+  can_end_and_close: true,
+  shelf: {
+    snooze: [
+      { hours: 1, label: '1 hour', back: 'back at 11:30' },
+      { hours: 4, label: '4 hours', back: 'back at 14:30' },
+    ],
+    can_wake: false,
+    can_pin: true,
+    can_unpin: false,
+    can_reopen: false,
+  },
+};
+
 const row: TaskRow = {
   sources: [], warning: null, parallel: null, recap: [], recap_when: null, location: null,
   id: 't0',
@@ -74,6 +97,7 @@ const row: TaskRow = {
   request: null,
   more: null,
   pinned: false,
+  menu,
 };
 
 export const board: BoardView = {
@@ -239,10 +263,8 @@ export const task: TaskView = {
   id: 't1',
   title: 'Ship the new pricing page',
   project: 'website',
-  project_id: 'p1',
-  execution: 'run-a',
+  ...menu,
   ask: null,
-  credit: null,
   questions: [],
   standing: null,
   result: null,
@@ -278,28 +300,12 @@ export const task: TaskView = {
   ],
   documents: [{ name: 'plan.md', title: 'The plan' }],
   points: null,
-  agent_review: null,
+  has_review_entry: false,
   team: null,
   description: 'A clearer pricing page.',
   can_write: true,
   accepts_images: true,
-  can_start: true,
   can_add_agent: true,
-  can_pause: true,
-  can_resume: false,
-  can_cancel: true,
-  can_close: false,
-  can_end_and_close: true,
-  shelf: {
-    snooze: [
-      { hours: 1, label: '1 hour', back: 'back at 11:30' },
-      { hours: 4, label: '4 hours', back: 'back at 14:30' },
-    ],
-    can_wake: false,
-    can_pin: true,
-    can_unpin: false,
-    can_reopen: false,
-  },
 };
 
 export const thread: ThreadView = {

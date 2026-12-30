@@ -79,6 +79,7 @@ import type { StartBody } from './types/StartBody';
 import type { StoryView } from './types/StoryView';
 import type { RequestStepLink } from './types/RequestStepLink';
 import type { RequestStepView } from './types/RequestStepView';
+import type { ReviewEntryView } from './types/ReviewEntryView';
 import type { TaskView } from './types/TaskView';
 import type { ThreadView } from './types/ThreadView';
 import type { UndoSeenBody } from './types/UndoSeenBody';
@@ -189,6 +190,8 @@ export const api = {
   deleteTask: (id: string, body: DeleteTaskBody) => post<DeletedView>(`/api/tasks/${enc(id)}/delete`, body),
   /** The review by an agent. The one of the human is `review`, by its request. */
   agentReview: (id: string) => get<AgentReviewView>(agentReviewPath(id)),
+  /** Slow when the task touches many repositories: read apart from the task. */
+  reviewEntry: (id: string) => get<ReviewEntryView | null>(`${agentReviewPath(id)}/entry`),
   startReview: (id: string, body: StartReviewBody) => post(agentReviewPath(id), body),
   stopReview: (id: string, body: StopReviewBody) => post(`${agentReviewPath(id)}/stop`, body),
   decideRemarks: (id: string, body: DecideRemarksBody) => post<Said>(`${agentReviewPath(id)}/remarks`, body),

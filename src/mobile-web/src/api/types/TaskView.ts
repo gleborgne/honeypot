@@ -11,7 +11,6 @@ import type { PointsEntryView } from "./PointsEntryView";
 import type { QuestionView } from "./QuestionView";
 import type { ReportView } from "./ReportView";
 import type { RequestStandingView } from "./RequestStandingView";
-import type { ReviewEntryView } from "./ReviewEntryView";
 import type { ShelfView } from "./ShelfView";
 import type { StandingView } from "./StandingView";
 import type { StandsView } from "./StandsView";
@@ -22,19 +21,7 @@ import type { TeamEntryView } from "./TeamEntryView";
 /**
  * `GET /api/tasks/{id}`: the header and the "Where it stands" tab.
  */
-export type TaskView = { summary_through: string, summary_changes: Array<string>, summary_details: Array<[string, string]>, id: string, title: string, project: string | null, 
-/**
- * The main project, one of `NewTaskChoices::projects`: its runners start this task.
- */
-project_id: string | null, 
-/**
- * The run shown here, sent back with [`ControlBody`]; `None` when it never started.
- */
-execution: string | null, ask: AskView | null, 
-/**
- * It waits for an account that has nothing left.
- */
-credit: CreditView | null, 
+export type TaskView = { summary_through: string, summary_changes: Array<string>, summary_details: Array<[string, string]>, id: string, title: string, project: string | null, ask: AskView | null, 
 /**
  * Asked in its documents. One also asked in the conversation is here, and not in `ask`.
  */
@@ -52,9 +39,9 @@ result: ReportView | null,
  */
 latest_report: LatestReportView | null, 
 /**
- * The review by an agent: one that runs, what the last one says, or how to ask for one.
+ * There may be a line about the review by an agent: `GET /api/tasks/{id}/review/entry`.
  */
-agent_review: ReviewEntryView | null, 
+has_review_entry: boolean, 
 /**
  * The line that opens the team.
  */
@@ -78,11 +65,23 @@ now: StepNow | null, steps: Array<StepRow>, documents: Array<DocumentLink>,
 /**
  * The line that opens the points of the task.
  */
-points: PointsEntryView | null, description: string, can_write: boolean, accepts_images: boolean, can_start: boolean, 
+points: PointsEntryView | null, description: string, can_write: boolean, accepts_images: boolean, 
 /**
  * One more agent can join, whatever already runs.
  */
-can_add_agent: boolean, can_pause: boolean, can_resume: boolean, can_cancel: boolean, 
+can_add_agent: boolean, 
+/**
+ * The main project, one of `NewTaskChoices::projects`: its runners start this task.
+ */
+project_id: string | null, 
+/**
+ * The run shown here, sent back with [`ControlBody`]; `None` when it never started.
+ */
+execution: string | null, 
+/**
+ * It waits for an account that has nothing left.
+ */
+credit: CreditView | null, can_start: boolean, can_pause: boolean, can_resume: boolean, can_cancel: boolean, 
 /**
  * Its last run is over, and it is not closed yet.
  */

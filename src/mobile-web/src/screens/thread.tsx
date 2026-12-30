@@ -108,13 +108,13 @@ function Block({ block, task, here, talk, last, answer, busy, onMenu, onEdit }: 
     case 'theirs':
       return (
         <div className={`msg theirs${pressed}`}>
-          <Tile icon="bot" tone="run" small />
-          <div className="said">
+          <div className="said-by">
+            <Tile icon="bot" tone="run" small />
             <Speaker block={block} task={task} here={here} more={more} />
-            <div className="bubble" {...press}>
-              <Markdown text={block.text} />
-              <Images images={block.images} />
-            </div>
+          </div>
+          <div className="bubble" {...press}>
+            <Markdown text={block.text} />
+            <Images images={block.images} />
           </div>
         </div>
       );

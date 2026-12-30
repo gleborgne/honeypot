@@ -114,12 +114,15 @@ fn offer_of(pc: &Pc<'_>, task: &BoardTask, inbox: &[Decision]) -> Answer<Option<
     }
 }
 
-/// The line of the review on the page of its task.
-pub(super) fn entry(
-    pc: &Pc<'_>,
-    task: &BoardTask,
-    inbox: &[Decision],
-) -> Answer<Option<ReviewEntryView>> {
+/// Whether [`entry`] is worth asking for: known without git.
+pub(super) fn may_have_entry(task: &BoardTask, inbox: &[Decision]) -> bool {
+    task.agent_review.is_some() || model::gate(task, inbox.iter()).is_some()
+}
+
+/// The line of the review on the page of its task. Apart from the task: git may take seconds to
+/// count the files of every repository, and the rest does not wait.
+pub(crate) fn entry(pc: &Pc<'_>, id: &TaskId) -> Answer<Option<ReviewEntryView>> {
+    let (task, inbox) = (&pc.board_task(id)?, &pc.inbox()?);
     let offer = offer_of(pc, task, inbox)?;
     let gate = gate_of(task, inbox, offer.as_ref()).map(|gate| &gate.id);
     let Some(entry) = model::review_entry(task, offer.as_ref(), gate, pc.now) else {

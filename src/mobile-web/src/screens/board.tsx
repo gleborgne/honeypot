@@ -326,12 +326,16 @@ function Tasks({ only }: { only: FilterView | null }) {
   const { t } = useWords();
   const online = useOnline();
   const board = useBoard();
+  const data = board.data;
   const [search, setSearch] = useState<string | null>(null);
   // The task whose menu is open.
   const [acting, setActing] = useState<TaskRow | null>(null);
+  // As the Board shows it now; once it is gone, as it was: there may be something left to say about it.
+  const shown = data?.groups.flatMap((group) => group.rows).find((row) => row.id === acting?.id);
+  const target = useRef<TaskRow | null>(null);
+  if (shown || target.current?.id !== acting?.id) target.current = shown ?? acting;
   const [choosing, setChoosing] = useState(false);
   const [snapshot, setSnapshot] = useState<TaskRow | null>(null);
-  const data = board.data;
   // Deleted on the PC: the Board shows everything, and so says this phone.
   const gone = board.fresh && data?.project === null;
   useEffect(() => {
@@ -426,9 +430,9 @@ function Tasks({ only }: { only: FilterView | null }) {
         </Loaded>
       </PreviewContext.Provider>
       {snapshot && data && <Preview snapshot={snapshot} board={data} close={() => setSnapshot(null)} refresh={setSnapshot} />}
-      {acting ? (
+      {acting && target.current ? (
         // Another menu may be open by the time this one is over.
-        <CardMenu key={acting.id} id={acting.id} preview={() => setSnapshot(acting)} onClose={() => setActing((now) => (now === acting ? null : now))} />
+        <CardMenu key={acting.id} row={target.current} fresh={board.fresh} preview={() => setSnapshot(acting)} onClose={() => setActing((now) => (now === acting ? null : now))} />
       ) : null}
       {choosing && data ? <ProjectSheet board={data} onClose={() => setChoosing(false)} /> : null}
     </Screen>

@@ -183,6 +183,9 @@ pub async fn diff(
     Ok(response)
 }
 
+/// How many repositories are read at the same time.
+const REPOS_AT_ONCE: usize = 4;
+
 /// The repositories of a run, and the first checkpoint of each.
 struct Compared {
     execution: ExecutionId,
@@ -240,34 +243,49 @@ impl Compared {
     }
 
     /// The diff of every repository, `base` naming what to compare it with (its first
-    /// checkpoint when it does not).
-    fn diff(&self, base: impl Fn(&Place) -> Option<String>) -> ApiResult<String> {
+    /// checkpoint when it does not). Several are read at once: each one starts a few Git
+    /// processes, and a task over ten repositories would wait for them one by one.
+    fn diff(&self, base: impl Fn(&Place) -> Option<String> + Sync) -> ApiResult<String> {
         let mut out = String::new();
-        for place in &self.places {
-            let git = Repo::open(&place.workdir).map_err(ApiError::internal)?;
-            let base = match base(place) {
-                Some(base) => Some(base),
-                None => self.start(place)?,
-            };
-            if base.is_none() && git.head().map_err(ApiError::internal)?.is_none() {
-                continue;
+        for group in self.places.chunks(REPOS_AT_ONCE) {
+            let read: Vec<_> = std::thread::scope(|scope| {
+                let threads: Vec<_> = { group.iter() }
+                    .map(|place| scope.spawn(|| self.diff_in(place, base(place))))
+                    .collect();
+                threads.into_iter().map(|thread| thread.join()).collect()
+            });
+            for (place, diff) in group.iter().zip(read) {
+                let diff = diff.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+                let Some(diff) = diff else { continue };
+                if self.places.len() > 1 {
+                    out.push_str(&format!("# repository: {}\n", place.repo));
+                }
+                out.push_str(&diff);
             }
-            // Closing the task removes the checkpoints: nothing left to compare with.
-            if let Some(base) = &base
-                && !git.holds_tree(base).map_err(ApiError::internal)?
-            {
-                return Err(ApiError::conflict(
-                    "diff_gone",
-                    "the checkpoints of this run were removed when its task was closed",
-                ));
-            }
-            let diff = place.diff(&git, base.as_deref()).map_err(unread)?;
-            if self.places.len() > 1 {
-                out.push_str(&format!("# repository: {}\n", place.repo));
-            }
-            out.push_str(&diff);
         }
         Ok(out)
+    }
+
+    /// `None`: a repository without any commit.
+    fn diff_in(&self, place: &Place, base: Option<String>) -> ApiResult<Option<String>> {
+        let git = Repo::open(&place.workdir).map_err(ApiError::internal)?;
+        let base = match base {
+            Some(base) => Some(base),
+            None => self.start(place)?,
+        };
+        if base.is_none() && git.head().map_err(ApiError::internal)?.is_none() {
+            return Ok(None);
+        }
+        // Closing the task removes the checkpoints: nothing left to compare with.
+        if let Some(base) = &base
+            && !git.holds_tree(base).map_err(ApiError::internal)?
+        {
+            return Err(ApiError::conflict(
+                "diff_gone",
+                "the checkpoints of this run were removed when its task was closed",
+            ));
+        }
+        place.diff(&git, base.as_deref()).map(Some).map_err(unread)
     }
 
     fn start(&self, place: &Place) -> ApiResult<Option<String>> {

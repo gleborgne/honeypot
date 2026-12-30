@@ -8,7 +8,8 @@ use serde_json::Value;
 
 use crate::caller::{Caller, Keyed, Names};
 use crate::dto::{
-    AgentReviewView, DecideRemarksBody, RemarkCodeView, StartReviewBody, StopReviewBody,
+    AgentReviewView, DecideRemarksBody, RemarkCodeView, ReviewEntryView, StartReviewBody,
+    StopReviewBody,
 };
 use crate::refusal::Answer;
 use crate::routes::Phone;
@@ -17,6 +18,7 @@ use crate::views::agent_review as review;
 pub(crate) fn routes() -> Router<Phone> {
     Router::new()
         .route("/api/tasks/{id}/review", get(view).post(start))
+        .route("/api/tasks/{id}/review/entry", get(entry))
         .route("/api/tasks/{id}/review/stop", post(stop))
         .route("/api/tasks/{id}/review/remarks", post(decide))
         .route("/api/tasks/{id}/review/code/{remark}", get(code))
@@ -25,6 +27,11 @@ pub(crate) fn routes() -> Router<Phone> {
 async fn view(caller: Caller, Names([id]): Names<1>) -> Answer<Json<AgentReviewView>> {
     let id = id.as_str().into();
     caller.ask(move |pc| review::view(pc, &id)).await.map(Json)
+}
+
+async fn entry(caller: Caller, Names([id]): Names<1>) -> Answer<Json<Option<ReviewEntryView>>> {
+    let id = id.as_str().into();
+    caller.ask(move |pc| review::entry(pc, &id)).await.map(Json)
 }
 
 async fn code(caller: Caller, Names([id, remark]): Names<2>) -> Answer<Json<RemarkCodeView>> {

@@ -22,8 +22,8 @@ const over: TaskRow = {
   sentence: 'Every icon has its name.',
   mood: 'plain',
   circles: false,
+  menu: { ...sample.menu, can_pause: false, can_cancel: false, can_close: true, can_end_and_close: false },
 };
-const task = { ...sample.task, id: 't9', title: over.title, can_pause: false, can_cancel: false, can_close: true, can_end_and_close: false };
 
 function boardWith(row: TaskRow): BoardView {
   return { ...sample.board, groups: [moving, { kind: 'finished', title: 'Finished', closes: [row.id], rows: [row] }] };
@@ -34,7 +34,7 @@ function Page() {
 }
 
 async function open(row: Partial<TaskRow> = {}, routes: Record<string, Route> = {}) {
-  const sent = gateway({ 'GET /api/board': boardWith({ ...over, ...row }), 'GET /api/tasks/t9': task, ...routes });
+  const sent = gateway({ 'GET /api/board': boardWith({ ...over, ...row }), ...routes });
   location.hash = '#/';
   draw(<Page />);
   await screen.findByText(over.title);
@@ -151,10 +151,8 @@ describe('the menu of a card', () => {
 
   it('still says what a deletion left behind once the card is gone', async () => {
     let board = boardWith(over);
-    let read: Route = task;
     await open({}, {
       'GET /api/board': () => board,
-      'GET /api/tasks/t9': () => read,
       'GET /api/tasks/t9/deletion': { token: 'seen', running: false, title: 'Delete it?', text: [], lost_title: null, lost: [], more: null, button: 'Delete' },
       'POST /api/tasks/t9/delete': { warning: 'Some files are still there.' },
     });
@@ -165,18 +163,30 @@ describe('the menu of a card', () => {
     press('Delete');
     await screen.findByText('Some files are still there.');
     board = { ...sample.board, groups: [moving] };
-    read = [404, { error: { code: 'not_found', message: 'Not found', answered: null } }];
     await act(async () => refresh());
     await waitFor(() => expect(screen.queryByRole('button', { name: ACTIONS })).toBeNull());
     screen.getByText('Some files are still there.');
   });
 
   it('offers to pause a task still going', async () => {
-    const posted = await open({}, { 'GET /api/tasks/t9': { ...task, can_close: false, can_pause: true } });
+    const posted = await open({ menu: { ...over.menu, can_close: false, can_pause: true } });
     press(ACTIONS);
     fireEvent.click(await screen.findByRole('button', { name: 'Pause' }));
     await waitFor(() => expect(posted(CONTROL)).toEqual([{ action: 'pause', confirmed: false, execution: 'run-a' }]));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('opens at once: nothing is asked of the PC, and what the Board says later counts', async () => {
+    let board = boardWith(over);
+    const asked = vi.fn();
+    await open({}, { 'GET /api/board': () => board, 'GET /api/tasks/t9': asked });
+    press(ACTIONS);
+    screen.getByRole('button', { name: 'Close the task' });
+    board = boardWith({ ...over, menu: { ...over.menu, can_close: false } });
+    await act(async () => refresh());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Close the task' })).toBeNull());
+    screen.getByRole('button', { name: 'Preview' });
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it('can be left without doing anything', async () => {

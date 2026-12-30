@@ -189,6 +189,7 @@ pub struct TaskRow {
     pub location: Option<String>,
     /// Kept at hand by the human, whatever its group.
     pub pinned: bool,
+    pub menu: TaskMenu,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -411,13 +412,9 @@ pub struct TaskView {
     pub id: String,
     pub title: String,
     pub project: Option<String>,
-    /// The main project, one of `NewTaskChoices::projects`: its runners start this task.
-    pub project_id: Option<String>,
-    /// The run shown here, sent back with [`ControlBody`]; `None` when it never started.
-    pub execution: Option<String>,
+    #[serde(flatten)]
+    pub menu: TaskMenu,
     pub ask: Option<AskView>,
-    /// It waits for an account that has nothing left.
-    pub credit: Option<CreditView>,
     /// Asked in its documents. One also asked in the conversation is here, and not in `ask`.
     pub questions: Vec<QuestionView>,
     pub circles: Option<CirclesView>,
@@ -431,8 +428,8 @@ pub struct TaskView {
     pub result: Option<ReportView>,
     /// Its text is not said again by `standing` nor `result` when they are about this document.
     pub latest_report: Option<LatestReportView>,
-    /// The review by an agent: one that runs, what the last one says, or how to ask for one.
-    pub agent_review: Option<ReviewEntryView>,
+    /// There may be a line about the review by an agent: `GET /api/tasks/{id}/review/entry`.
+    pub has_review_entry: bool,
     /// The line that opens the team.
     pub team: Option<TeamEntryView>,
     /// `None`: nothing was asked of an agent yet.
@@ -450,17 +447,8 @@ pub struct TaskView {
     pub description: String,
     pub can_write: bool,
     pub accepts_images: bool,
-    pub can_start: bool,
     /// One more agent can join, whatever already runs.
     pub can_add_agent: bool,
-    pub can_pause: bool,
-    pub can_resume: bool,
-    pub can_cancel: bool,
-    /// Its last run is over, and it is not closed yet.
-    pub can_close: bool,
-    /// It is still going: one tap ends the run, then closes the task.
-    pub can_end_and_close: bool,
-    pub shelf: ShelfView,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

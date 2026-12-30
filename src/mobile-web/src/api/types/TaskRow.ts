@@ -3,6 +3,7 @@ import type { ChipView } from "./ChipView";
 import type { MeasureView } from "./MeasureView";
 import type { MoodView } from "./MoodView";
 import type { SourceView } from "./SourceView";
+import type { TaskMenu } from "./TaskMenu";
 
 export type TaskRow = { id: string, title: string, project: string | null, 
 /**
@@ -24,4 +25,4 @@ more: string | null, sources: Array<SourceView>, warning: string | null, paralle
 /**
  * Kept at hand by the human, whatever its group.
  */
-pinned: boolean, };
+pinned: boolean, menu: TaskMenu, };

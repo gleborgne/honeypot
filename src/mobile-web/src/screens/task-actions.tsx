@@ -7,6 +7,8 @@ import { ApiError, pairingId } from '../api/http';
 import { newKey } from '../api/key';
 import type { ControlKind } from '../api/types/ControlKind';
 import type { RunnerChoice } from '../api/types/RunnerChoice';
+import type { TaskMenu } from '../api/types/TaskMenu';
+import type { TaskRow } from '../api/types/TaskRow';
 import type { TaskView } from '../api/types/TaskView';
 import { useWords } from '../i18n/strings';
 import { refresh, useResource } from '../state/resource';
@@ -23,7 +25,7 @@ import { failure } from './failure';
 import { SnoozeSheet, useShelf } from './shelf';
 import { TaskDelete } from './task-delete';
 
-export function Runners({ task, start }: { task: TaskView; start: (runner: RunnerChoice) => void }) {
+export function Runners({ task, start }: { task: Pick<TaskView, 'id'>; start: (runner: RunnerChoice) => void }) {
   const { t } = useWords();
   // Read for this task: what would run covers the projects linked to it.
   const runners = useResource(`runners:${task.id}`, () => api.taskRunners(task.id));
@@ -63,8 +65,10 @@ interface MenuOptions {
   settled?: () => void;
 }
 
+type Named = Pick<TaskView, 'id' | 'title' | 'project'>;
+
 /** The menu of a task, and the sheets it leads to. */
-function useTaskMenu(task: TaskView, fresh: boolean, { first, heading, withPause, preview = null, gone, settled }: MenuOptions) {
+function useTaskMenu(task: Named & TaskMenu, fresh: boolean, { first, heading, withPause, preview = null, gone, settled }: MenuOptions) {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
@@ -306,10 +310,11 @@ function Problem({ children }: { children: ReactNode }) {
   );
 }
 
-function LoadedMenu({ task, fresh, preview, onClose }: { task: TaskView; fresh: boolean; preview: () => void; onClose: () => void }) {
-  const { problem, sheets } = useTaskMenu(task, fresh, {
+/** From a card of the Board. The row says what the task offers: nothing is read first, and the PC checks each action again. */
+export function CardMenu({ row, fresh, preview, onClose }: { row: TaskRow; fresh: boolean; preview: () => void; onClose: () => void }) {
+  const { problem, sheets } = useTaskMenu({ id: row.id, title: row.title, project: row.project, ...row.menu }, fresh, {
     first: 'actions',
-    heading: task.title,
+    heading: row.title,
     withPause: true,
     preview,
     // The Board is read again, and stays.
@@ -320,29 +325,10 @@ function LoadedMenu({ task, fresh, preview, onClose }: { task: TaskView; fresh: 
     <>
       {sheets}
       {problem ? (
-        <Said title={task.title} onClose={onClose}>
+        <Said title={row.title} onClose={onClose}>
           <Problem>{problem}</Problem>
         </Said>
       ) : null}
     </>
-  );
-}
-
-/** From a card of the Board: what the task offers is read first, the Board does not say it. */
-export function CardMenu({ id, preview, onClose }: { id: string; preview: () => void; onClose: () => void }) {
-  const words = useWords();
-  const { t } = words;
-  const task = useResource(`task:${id}`, () => api.task(id));
-  // What was kept of an older visit may offer what is over. Once shown, the menu stays: a deleted
-  // task can no longer be read, and there may be something left to say about it.
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    if (task.fresh) setReady(true);
-  }, [task.fresh]);
-  if (ready && task.data) return <LoadedMenu task={task.data} fresh={task.fresh} preview={preview} onClose={onClose} />;
-  return (
-    <Said title={task.data?.title ?? t('task.actions')} onClose={onClose}>
-      {task.error ? <Problem>{failure(words, task.error)}</Problem> : <p role="status">{t('common.loading')}</p>}
-    </Said>
   );
 }

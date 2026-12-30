@@ -6,7 +6,7 @@ import type { ControlKind } from "./ControlKind";
  */
 export type ControlBody = { action: ControlKind, 
 /**
- * `TaskView::execution`. Another run is there now, or none is named: 409 `state_changed`.
+ * `TaskMenu::execution`. Another run is there now, or none is named: 409 `state_changed`.
  */
 execution: string | null, 
 /**

@@ -19,7 +19,7 @@ use honeypot_view::team::team_sentence;
 use honeypot_view::viewmodel::{local_clock, local_day_start, relative_when};
 use jiff::{SignedDuration, Timestamp};
 
-use super::{credit, glance, permission, team, turns};
+use super::{credit, glance, menu, permission, team, turns};
 use crate::caller::{Pc, is_name};
 use crate::dto::{
     BoardGroup, BoardProject, BoardView, DigestCard, GroupKind, RequestCard, RequestKind, TaskRow,
@@ -223,6 +223,7 @@ fn task_row(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) ->
             .filter(|_| row.task.branches.len() == 1)
             .map(|s| without_folders(s)),
         pinned: row.task.pinned_at.is_some(),
+        menu: menu::of_row(pc, row),
         id: row.task.id.to_string(),
         title: row.task.title.clone(),
         project: project_of(&row.task),

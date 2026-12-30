@@ -3,6 +3,29 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::CreditView;
+
+/// What the menu of a task offers: the same from its header and from its card on the Board.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct TaskMenu {
+    /// The main project, one of `NewTaskChoices::projects`: its runners start this task.
+    pub project_id: Option<String>,
+    /// The run shown here, sent back with [`ControlBody`]; `None` when it never started.
+    pub execution: Option<String>,
+    /// It waits for an account that has nothing left.
+    pub credit: Option<CreditView>,
+    pub can_start: bool,
+    pub can_pause: bool,
+    pub can_resume: bool,
+    pub can_cancel: bool,
+    /// Its last run is over, and it is not closed yet.
+    pub can_close: bool,
+    /// It is still going: one tap ends the run, then closes the task.
+    pub can_end_and_close: bool,
+    pub shelf: ShelfView,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -22,7 +45,7 @@ pub enum ControlKind {
 #[ts(export)]
 pub struct ControlBody {
     pub action: ControlKind,
-    /// `TaskView::execution`. Another run is there now, or none is named: 409 `state_changed`.
+    /// `TaskMenu::execution`. Another run is there now, or none is named: 409 `state_changed`.
     #[serde(default)]
     pub execution: Option<String>,
     /// The human said yes to the end of the run, or of the task. Needed for all but

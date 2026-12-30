@@ -169,7 +169,7 @@ describe('asking for one', () => {
 
 describe('on the page of the task', () => {
   const entry: ReviewEntryView = { running: null, failed: null, opinion: null, ask: null };
-  const shows = (agent_review: ReviewEntryView, more: Record<string, Route> = {}) => open('#/tasks/t1', { 'GET /api/tasks/t1': { ...task, agent_review }, ...more });
+  const shows = (agent_review: ReviewEntryView, more: Record<string, Route> = {}) => open('#/tasks/t1', { 'GET /api/tasks/t1': { ...task, has_review_entry: true }, [`GET ${REVIEW}/entry`]: agent_review, ...more });
 
   it('a running one stops by its name', async () => {
     const bar = { review: 'exec-r', text: 'Review in progress', stop: 'Stop the review' };
@@ -189,7 +189,7 @@ describe('on the page of the task', () => {
   it('a failed one whose agent is gone leads to the form, beside the review of the human too', async () => {
     const card = { ...permissionCard, kind: 'review' as const, quick: false };
     const agent_review: ReviewEntryView = { ...entry, failed: 'The review failed.', ask: { label: 'Start again', again: null, readers: [], problem: null } };
-    open('#/tasks/t1', { 'GET /api/tasks/t1': { ...task, agent_review, ask: { card, title: 'Your turn', detail: '', mood: 'yours', sentence: 'Read it', options: [] } } });
+    open('#/tasks/t1', { [`GET ${REVIEW}/entry`]: agent_review, 'GET /api/tasks/t1': { ...task, has_review_entry: true, ask: { card, title: 'Your turn', detail: '', mood: 'yours', sentence: 'Read it', options: [] } } });
     const links = await screen.findAllByRole('link', { name: 'Start again' });
     expect(links.map((link) => link.getAttribute('href'))).toEqual(['#/tasks/t1/review/ask']);
   });

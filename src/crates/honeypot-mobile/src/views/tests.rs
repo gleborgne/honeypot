@@ -20,6 +20,7 @@ use crate::gateway::{DeviceLog, Gateway};
 mod another_review;
 mod counts;
 mod glance;
+mod menu;
 mod reading;
 mod said_alike;
 mod turns;

@@ -28,8 +28,12 @@ async fn view(site: &Site, pass: &str) -> Value {
 }
 
 async fn entry(site: &Site, pass: &str) -> Value {
+    let reply = site.read(&format!("{REVIEW}/entry"), pass).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+    // The page asks for the line only when the task says there may be one.
     let task = site.read("/api/tasks/t-intervenants", pass).await.json();
-    task["agent_review"].clone()
+    assert!(reply.json().is_null() || task["has_review_entry"] == true);
+    reply.json()
 }
 
 fn decide(view: &Value, key: &str, action: &str, remarks: Value) -> Value {

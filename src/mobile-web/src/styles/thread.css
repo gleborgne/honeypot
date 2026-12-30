@@ -37,18 +37,19 @@
   gap: 0.25rem;
   max-width: 82%;
 }
+/* The bubble starts at the edge of the page, like what the agent did. */
 .msg.theirs {
-  gap: 0.5rem;
-}
-.said {
-  flex: 1;
-  min-width: 0;
-  display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 0.25rem;
 }
+.said-by {
+  display: flex;
+  gap: 0.5rem;
+  max-width: 100%;
+}
 .speaker {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

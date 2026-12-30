@@ -83,10 +83,12 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         id: id.to_string(),
         title: task.title.clone(),
         project: project_of(task),
-        project_id: task.project().map(ToString::to_string),
-        execution: run.as_ref().map(|run| run.id.to_string()),
+        menu: super::menu::of(
+            pc,
+            row,
+            run.as_ref().map(|run| (run.id.to_string(), run.status)),
+        ),
         ask: glance::ask_view(pc, row, scene)?.filter(|ask| !asked_too(ask)),
-        credit: super::credit::of_task(pc, row),
         questions: (logbook::questions(waits).map(logbook::question_view)).collect(),
         circles: glance::circles_view(row, scene),
         stands: glance::stands_view(pc, row, scene),
@@ -94,7 +96,7 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         standing,
         result,
         latest_report: logbook::latest_report(pc, page)?,
-        agent_review: super::agent_review::entry(pc, task, scene.inbox)?,
+        has_review_entry: super::agent_review::may_have_entry(task, scene.inbox),
         team: super::team::entry(pc, task)?,
         logbook: logbook::logbook_view(page),
         agents: glance::agent_lines(row, scene),
@@ -112,16 +114,7 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         description: phone_images(id, &fields.description),
         can_write: known.thread.can_write(),
         accepts_images: super::thread::listener(pc, &known.thread, &known.runs).1,
-        can_start: can_start(task, status),
         can_add_agent: can_add_agent(task),
-        can_pause: status.is_some_and(|status| allows(ControlKind::Pause, status)),
-        can_resume: status.is_some_and(|status| allows(ControlKind::Resume, status)),
-        can_cancel: status.is_some_and(|status| allows(ControlKind::Cancel, status)),
-        can_close: task.closed_at.is_none()
-            && status.is_some_and(|status| allows(ControlKind::Close, status)),
-        can_end_and_close: task.closed_at.is_none()
-            && status.is_some_and(|status| allows(ControlKind::EndAndClose, status)),
-        shelf: super::shelf::view(row, pc.now),
     })
 }
 

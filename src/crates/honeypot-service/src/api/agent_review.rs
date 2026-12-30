@@ -158,11 +158,15 @@ fn offer_of(core: &Core, task: &TaskId, record: &TaskRecord) -> Offer {
             let patch = target.patch(core, task, scope);
             patch.map(|p: String| files_in(&p))
         };
-        match count(ReviewScope::All) {
+        let (all, last_batch) = std::thread::scope(|scope| {
+            let last_batch = scope.spawn(|| count(ReviewScope::LastBatch));
+            (count(ReviewScope::All), last_batch.join())
+        });
+        match all {
             Ok(all) => files.all = all,
             Err(e) => refused = refused.or(Some(e.code)),
         }
-        files.last_batch = count(ReviewScope::LastBatch).ok();
+        files.last_batch = last_batch.ok().and_then(Result::ok);
     }
     let project = target.as_ref().map(|t| t.exec.project.clone());
     let project = project.as_ref().or(record.main_project());

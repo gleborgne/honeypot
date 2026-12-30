@@ -8,6 +8,7 @@ import type { StandsView } from '../api/types/StandsView';
 import type { TaskView } from '../api/types/TaskView';
 import { useWords } from '../i18n/strings';
 import { useKeptFocus } from '../state/kept-focus';
+import { useResource } from '../state/resource';
 import { agentHref, href } from '../state/router';
 import { Measure, Sentence } from '../ui/glance';
 import { Icon } from '../ui/icons';
@@ -132,7 +133,9 @@ export function Changes({ task, fresh }: { task: TaskView; fresh: boolean }) {
 export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolean; write: (() => void) | null }) {
   const { t } = useWords();
   useKeptFocus();
-  const review = task.agent_review;
+  // Read apart, and only when there may be one: git takes its time to count the files.
+  const entry = useResource(`review-entry:${task.id}`, () => api.reviewEntry(task.id), true, task.has_review_entry).data;
+  const review = task.has_review_entry ? entry : null;
   // Beside the reading of the human, when that is what the card asks for.
   const beside = task.ask?.card.kind === 'review' && !answersHere(task.ask.card, task.ask.options);
   const asking = review?.ask && beside && !review.failed ? <AskReviewButton task={task.id} ask={review.ask} fresh={fresh} /> : null;
