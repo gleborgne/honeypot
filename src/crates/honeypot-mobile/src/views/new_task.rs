@@ -117,6 +117,7 @@ pub(crate) fn create(pc: &Pc<'_>, body: NewTaskBody) -> Answer<Created> {
         title,
         description: text.to_owned(),
         links: Links::from(project.iter().cloned().collect::<Vec<_>>()),
+        ticket_url: None,
     })?;
     // From here on the task exists: what fails is a warning, not a refusal, unless the whole call
     // broke off.

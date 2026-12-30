@@ -150,6 +150,7 @@ impl Service {
             addr,
             harnesses,
             git_host,
+            tickets,
             snapshots,
             watch_root,
             root_source,
@@ -177,6 +178,7 @@ impl Service {
             logins: sign_in.logins.clone(),
             harnesses: harnesses.build()?,
             git_host,
+            tickets,
         };
 
         // After the port: a second service on this data folder has already given up.

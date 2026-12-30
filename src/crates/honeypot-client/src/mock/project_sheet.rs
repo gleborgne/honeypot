@@ -502,6 +502,7 @@ impl MockClient {
             title,
             description,
             links: vec![project.clone()].into(),
+            ticket_url: None,
         })?;
         if let Some(orchestration) = launch {
             let options = LaunchOptions {

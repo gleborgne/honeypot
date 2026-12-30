@@ -54,7 +54,8 @@
 //!   (nothing shown), `concierge-settings`, `concierge-settings-new` (no agent file yet),
 //!   `concierge-settings-error` (an agent file that does not read).
 //! - `new-task`: the dialog of a new task, over the Board; `dialog-new-task-paste` with a text
-//!   and a screenshot in it; `new-task-blocked` with a recipe that cannot run to its end.
+//!   and a screenshot in it; `new-task-blocked` with a recipe that cannot run to its end;
+//!   `new-task-ticket` with the tickets to import.
 //! - Menus: `menu-project` (the filter by group or project, open), `menu-links` (what a new
 //!   task is linked to, open).
 //! - Projects view: `tree`, `tree-open` (a project unfolded), `tree-menu`, `tree-menu-group`,
