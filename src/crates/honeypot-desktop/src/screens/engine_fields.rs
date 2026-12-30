@@ -19,7 +19,6 @@ pub enum ModelPlace {
     Launch,
     ConciergeNew,
     Concierge,
-    Chat,
     Guide,
     GuideConcierge,
 }

@@ -548,6 +548,7 @@ fn group_place(group: Group) -> usize {
         // 5 was "Finished earlier".
         Group::Closed => 6,
         Group::Snoozed => 7,
+        Group::Pinned => 8,
     }
 }
 

@@ -9,7 +9,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch::segmented_icons;
-use honeypot_view::board::{Board, list};
+use honeypot_view::board::{Board, list, needs_watch};
 use honeypot_view::board_layout::is_tight;
 
 /// How many tasks go on and wait; with a filter of the band, what it keeps. `all`: the tasks
@@ -141,7 +141,8 @@ fn nothing_waits(drawn: &Drawn, board: &Board) -> bool {
     let shell = drawn.shell;
     let all = !shell.filter.is_on() && !task_filter::is_scoped(shell);
     let known = shell.board.filter.is_none() && drawn.cut.is_none();
-    all && known && board.open() > 0 && board.your_turn.is_empty() && board.watched().is_empty()
+    let calm = board.watched().is_empty() && !board.pinned.iter().any(needs_watch);
+    all && known && board.open() > 0 && board.your_turn.is_empty() && calm
 }
 
 fn calm() -> Div {

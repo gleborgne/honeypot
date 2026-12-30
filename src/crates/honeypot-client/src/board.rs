@@ -72,6 +72,12 @@ pub struct BoardTask {
     /// When the human put it aside (older services: nothing).
     #[serde(default)]
     pub snoozed_at: Option<Timestamp>,
+    /// When it comes back by itself; `None`: only when they act on it.
+    #[serde(default)]
+    pub snoozed_until: Option<Timestamp>,
+    /// When the human pinned it.
+    #[serde(default)]
+    pub pinned_at: Option<Timestamp>,
     #[serde(default)]
     pub documents: DocumentsBrief,
     #[serde(default)]

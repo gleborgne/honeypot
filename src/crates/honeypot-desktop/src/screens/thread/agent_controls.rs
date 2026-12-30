@@ -9,8 +9,9 @@ use super::agent_talk::Reader;
 use super::state;
 use crate::app::Shell;
 use crate::screens::account_choice::{self, Work};
+use crate::screens::chats;
 use crate::screens::conversation::{Composer, Extras};
-use crate::screens::engine_picker::{self, Engine, Look, Pick};
+use crate::screens::engine_picker::{self, Engine, Look, Opens, Pick};
 use crate::screens::pickers::{Menu, menu_box, menu_title, toggle};
 use honeypot_client::{ConversationRef, ConversationState};
 use honeypot_ui::components::*;
@@ -34,7 +35,9 @@ pub(super) fn extras(reader: &Reader, message: &Composer, cx: &mut Context<Shell
     let controls = state.controls;
     let mut extras = Extras::default();
     if controls.access_mode {
-        extras.left.push(rights(reader, state, composer, cx));
+        let agent = ConversationRef::Agent(reader.agent.clone());
+        let rights = rights(reader.shell, "agent-rights", &agent, state, composer, cx);
+        extras.left.push(rights);
     }
     if !folded {
         extras.left.extend(account(reader, composer, cx));
@@ -215,8 +218,11 @@ fn mode_color(mode: AccessMode) -> theme::Color {
     }
 }
 
-fn rights(
-    reader: &Reader,
+/// What the agent may do without asking: the button, and its menu when it is open.
+pub(in crate::screens) fn rights(
+    shell: &Shell,
+    id: &'static str,
+    to: &ConversationRef,
     state: &ConversationState,
     composer: EntityId,
     cx: &mut Context<Shell>,
@@ -233,13 +239,13 @@ fn rights(
         .child(icon_colored(AppIcon::Shield, ICON, color))
         .child(div().min_w_0().truncate().child(session::mode_name(mode)))
         .into_any_element();
-    let button = menu_button("agent-rights", menu, tr("ui.talk.mode"), label, cx);
-    let list = (reader.shell.open_menu == Some(menu)).then(|| {
+    let button = menu_button(id, menu, tr("ui.talk.mode"), label, cx);
+    let list = (shell.open_menu == Some(menu)).then(|| {
         let mut view = menu_box("rights-menu")
             .w(px(360.))
             .child(menu_title(tr("ui.talk.mode")));
         for choose in session::modes(state) {
-            let agent = ConversationRef::Agent(reader.agent.clone());
+            let to = to.clone();
             view = view.child(
                 choice(
                     format!("mode-{choose:?}"),
@@ -254,7 +260,7 @@ fn rights(
                         ..SettingsChange::default()
                     };
                     shell.open_menu = None;
-                    change(shell, &agent, new, window, cx);
+                    change(shell, &to, new, window, cx);
                 })),
             );
         }
@@ -291,7 +297,8 @@ fn model(
     .into_any_element()
 }
 
-/// A task can host another agent. A free chat keeps its original harness.
+/// The conversation keeps its harness: another one opens one more agent in the task, or another
+/// chat. A chat where nothing was said yet is simply replaced.
 pub(in crate::screens) fn live_engine(
     shell: &Shell,
     id: &'static str,
@@ -303,8 +310,14 @@ pub(in crate::screens) fn live_engine(
 ) -> Div {
     let harnesses = match &to {
         ConversationRef::Agent(_) => crate::screens::launch_engine::harnesses(&harness),
-        ConversationRef::Chat(_) => vec![harness.clone()],
+        ConversationRef::Chat(_) => chats::harnesses(shell, &harness),
     };
+    let opens = match &to {
+        ConversationRef::Agent(_) => Some(Opens::Agent),
+        ConversationRef::Chat(_) => (!chats::is_unused(shell)).then_some(Opens::Chat),
+    };
+    let chat = matches!(to, ConversationRef::Chat(_));
+    let same_session = state.controls.model;
     let engine = Engine {
         id,
         menu: Menu::Model(composer),
@@ -313,14 +326,21 @@ pub(in crate::screens) fn live_engine(
         harness: harness.clone(),
         model: state.model.clone().unwrap_or_default(),
         effort: state.effort.clone(),
-        models: state.controls.model,
+        models: state.controls.model || chat,
         efforts: state.controls.effort,
         defaults: false,
+        opens,
         busy: false,
     };
     let pick = move |shell: &mut Shell, pick, window: &mut Window, cx: &mut Context<Shell>| {
         let mut new = SettingsChange::default();
         match pick {
+            Pick::Model {
+                harness: selected,
+                model,
+            } if chat && (selected != harness || !same_session) => {
+                return chats::change_engine(shell, selected, model, window, cx);
+            }
             Pick::Model {
                 harness: ref selected,
                 ..

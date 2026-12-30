@@ -42,6 +42,31 @@ pub enum Look {
     Flat,
 }
 
+/// What another harness than the one in use opens: a session cannot change its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opens {
+    /// One more agent in the task.
+    Agent,
+    /// Another chat.
+    Chat,
+}
+
+impl Opens {
+    fn hint(self) -> SharedString {
+        tr(match self {
+            Self::Agent => "ui.thread.new_agent.tab",
+            Self::Chat => "ui.chats.new",
+        })
+    }
+
+    fn note(self) -> SharedString {
+        tr(match self {
+            Self::Agent => "ui.engine.new_agent",
+            Self::Chat => "ui.engine.new_chat",
+        })
+    }
+}
+
 /// What the picker shows and offers.
 pub struct Engine {
     pub id: &'static str,
@@ -57,6 +82,8 @@ pub struct Engine {
     pub efforts: bool,
     /// "Harness default" is a choice. A conversation that runs has a model already.
     pub defaults: bool,
+    /// `None`: another harness takes the place of this one, with nothing to say about it.
+    pub opens: Option<Opens>,
     pub busy: bool,
 }
 
@@ -282,8 +309,9 @@ fn panel(
     }
     for line in lines {
         let name = line.name.clone().into();
-        let hint = (!engine.defaults && line.harness != engine.harness)
-            .then(|| tr("ui.thread.new_agent.tab").to_string());
+        let hint = (engine.opens)
+            .filter(|_| line.harness != engine.harness)
+            .map(|opens| opens.hint().to_string());
         add(line, name, hint, searches && many);
     }
     if let Some(typed) = typed {
@@ -347,7 +375,7 @@ fn panel(
     view.child(search)
         .child(div().flex().h(px(LIST)).children(rail).child(list))
         .children(if other_session {
-            Some(muted(tr("ui.engine.new_agent")).px_3().py_2())
+            (engine.opens).map(|opens| muted(opens.note()).px_3().py_2())
         } else {
             effort(cx)
         })

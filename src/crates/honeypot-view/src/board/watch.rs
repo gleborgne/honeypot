@@ -30,7 +30,8 @@ impl Board {
     /// Borrow complete groups. Only split a group when it contains watched tasks.
     pub fn unwatched(&self, group: Group) -> std::borrow::Cow<'_, [Row]> {
         let rows = self.rows(group);
-        if rows.iter().any(needs_watch) {
+        // A pinned task is in full view already.
+        if group != Group::Pinned && rows.iter().any(needs_watch) {
             std::borrow::Cow::Owned(rows.iter().filter(|r| !needs_watch(r)).cloned().collect())
         } else {
             std::borrow::Cow::Borrowed(rows)

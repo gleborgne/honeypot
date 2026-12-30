@@ -296,6 +296,13 @@ impl MockClient {
         Ok(())
     }
 
+    pub(super) fn demo_delete_chat(&self, chat: &ChatId) -> ClientResult<()> {
+        let mut s = self.lock();
+        s.chats.retain(|c| &c.summary.id != chat);
+        s.changed();
+        Ok(())
+    }
+
     pub(super) fn demo_stop_chat(&self, chat: &ChatId) -> ClientResult<()> {
         let mut s = self.lock();
         let detail = s

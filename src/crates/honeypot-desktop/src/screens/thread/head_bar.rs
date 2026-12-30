@@ -27,6 +27,8 @@ use honeypot_view::team;
 const HEIGHT: f32 = 60.;
 /// The least the name of the task keeps.
 const NAME_MIN: f32 = 140.;
+/// The same, when the head has no room for words: the buttons stay whole.
+const NAME_MIN_NARROW: f32 = 108.;
 /// The field that changes it.
 const NAME_FIELD: f32 = 420.;
 /// About the width of a letter of the words, to keep them whole.
@@ -38,7 +40,7 @@ const WITH_BESIDE: f32 = 1250.;
 /// Under this width, "Ask for a review" is an icon.
 const WITH_REVIEW: f32 = 1000.;
 /// Under this width, the squares alone say where the task stands.
-const WITH_WORDS: f32 = 700.;
+const WITH_WORDS: f32 = 800.;
 /// Under this width, the other plans are not shown.
 const WITH_OTHERS: f32 = 1250.;
 
@@ -99,7 +101,9 @@ fn told(shell: &Shell, row: &Row) -> TaskHead {
 
 /// The name of the task, which the pencil changes in place, then its project and its machine.
 fn name(shell: &Shell, row: &Row, room: f32, muted: Color, cx: &mut Context<Shell>) -> Div {
-    let line = div().flex().items_center().gap(px(10.)).min_w(px(NAME_MIN));
+    let narrow = room < WITH_WORDS;
+    let least = if narrow { NAME_MIN_NARROW } else { NAME_MIN };
+    let line = div().flex().items_center().gap(px(10.)).min_w(px(least));
     if let Some(input) = prepare::name_input(shell, &row.task, cx) {
         return line
             .w(px(NAME_FIELD))
@@ -126,8 +130,9 @@ fn name(shell: &Shell, row: &Row, room: f32, muted: Color, cx: &mut Context<Shel
                 .child(project);
             project_sheet::project_label(shell, &row.task, "thread", words, cx)
         });
-    // Without the room for its name, its icon opens the same sheet.
-    let sign = (room < WITH_PROJECT).then(|| project_sheet::project_icon(shell, &row.task, cx));
+    // Without the room for its name, its icon opens the same sheet. The buttons come before it.
+    let sign =
+        (room < WITH_PROJECT && !narrow).then(|| project_sheet::project_icon(shell, &row.task, cx));
     let line = line
         .child(with_tooltip(shown, title))
         .children(project)

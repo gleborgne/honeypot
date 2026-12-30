@@ -42,7 +42,7 @@ pub(super) fn task_item(
         Group::Closed | Group::Snoozed => line(shell, row, selected, cx),
         // The open one says where it stands.
         _ if selected => card(shell, row, scene, selected, cx),
-        Group::Waiting | Group::Finished => line(shell, row, false, cx),
+        Group::Pinned | Group::Waiting | Group::Finished => line(shell, row, false, cx),
     };
     with_task_tip(item, row, shell, cx)
 }

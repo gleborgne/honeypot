@@ -433,6 +433,21 @@ impl Engine {
         }
     }
 
+    /// Stops a chat for good and waits, `limit` at most, until its process is gone and its
+    /// journal closed. `false`: it still runs.
+    pub async fn end_chat(&self, chat: &ChatId, limit: std::time::Duration) -> bool {
+        let chats = &self.services.chats;
+        let ended = async {
+            // One that starts now is stopped too.
+            let _starting = chats.starting.lock().await;
+            if let Some(ctx) = chats.get(chat) {
+                ctx.stop.notify_one();
+                ctx.until_ended().await;
+            }
+        };
+        tokio::time::timeout(limit, ended).await.is_ok()
+    }
+
     /// Stops every chat and waits, `limit` at most, until their processes are gone.
     pub async fn stop_chats(&self, limit: std::time::Duration) {
         let chats: Vec<Arc<ChatCtx>> = lock(&self.services.chats.live).values().cloned().collect();

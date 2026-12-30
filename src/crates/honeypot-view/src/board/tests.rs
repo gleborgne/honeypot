@@ -1,6 +1,7 @@
 mod details;
 mod measures;
 mod phone;
+mod pinned;
 pub(crate) mod sample;
 mod sentences;
 mod signs;

@@ -273,7 +273,7 @@ impl<'a> Branch<'a> {
                 Group::Moving => counts.moving += 1,
                 Group::Waiting => counts.waiting += 1,
                 Group::Later => counts.later += 1,
-                Group::Snoozed | Group::Finished | Group::Closed => {}
+                Group::Pinned | Group::Snoozed | Group::Finished | Group::Closed => {}
             }
         }
         counts

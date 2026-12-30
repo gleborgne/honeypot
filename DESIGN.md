@@ -232,7 +232,10 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   with a tooltip, never text buttons. Only what the task allows now is there: launch, pause, resume,
   relaunch, close, reopen, delete. Close and delete still ask first. Deleting keeps the user on the
   same screen: when the open task goes, its neighbour in the list opens in its place.
-- **Snooze** (`AppIcon::Snooze`) puts aside a task that waits for the user or is finished. It goes to its own
+- **Pin** keeps a task in the **Pinned** group, right after **Your turn**. On a large card the pin shows under
+  the pointer, and always once the task is pinned.
+- **Snooze** (`AppIcon::Snooze`) opens a menu, 4 to 72 hours, and puts aside a task that waits for the user or
+  is finished until then. It goes to its own
   group, **Snoozed**, and calls for nobody: no amber, not in the counts of what waits. **Cancel the snooze**
   brings it back. It also comes back by itself when the user acts on it, when its run ends, or when an
   agent asks something new. Everything finished is in one group, **Finished**: the time of each task

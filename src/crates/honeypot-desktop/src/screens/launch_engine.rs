@@ -205,6 +205,7 @@ pub fn engine(
         models: true,
         efforts: true,
         defaults: true,
+        opens: None,
         busy: false,
     };
     let pick = move |shell: &mut Shell, pick, window: &mut Window, cx: &mut Context<Shell>| {

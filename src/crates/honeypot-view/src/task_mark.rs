@@ -33,6 +33,7 @@ pub fn mark(row: &Row) -> Mark {
             sign(icon, palette::TEXT_SUBTLE)
         }
         Group::Later => sign(AppIcon::CircleTodo, palette::TEXT_SUBTLE),
+        Group::Pinned => sign(AppIcon::Pin, palette::TEXT_SUBTLE),
         Group::Closed => sign(AppIcon::Archive, palette::TEXT_SUBTLE),
         Group::Snoozed => sign(AppIcon::Snooze, palette::TEXT_SUBTLE),
         Group::Finished if row.task.column == KanbanColumn::Cancelled => {

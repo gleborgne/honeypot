@@ -4,11 +4,11 @@
 
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody, TaskPlace};
-use honeypot_i18n::{tr, trn};
+use honeypot_i18n::{tr, trf, trn};
 
 use crate::appearance::Appearance;
 use crate::quick_open::rank;
-use crate::row_actions::{RowAction, row_actions};
+use crate::row_actions::{RowAction, SNOOZE_HOURS, row_actions};
 use crate::style::AppIcon;
 use crate::viewmodel::{Choice, decision_choices};
 
@@ -53,6 +53,8 @@ pub enum Command {
     /// An answer to the review or to the plan that waits.
     Answer(Choice),
     Row(RowAction),
+    /// Puts the task aside for this many hours.
+    Snooze(u32),
     AddPoint,
     /// The folder where the task works.
     Ide(String),
@@ -88,8 +90,10 @@ impl Command {
             Self::Row(RowAction::Pause) => AppIcon::Pause,
             Self::Row(RowAction::Close) => AppIcon::Archive,
             Self::Row(RowAction::Reopen) => AppIcon::Reopen,
-            Self::Row(RowAction::Snooze) => AppIcon::Snooze,
+            Self::Row(RowAction::Snooze) | Self::Snooze(_) => AppIcon::Snooze,
             Self::Row(RowAction::Unsnooze) => AppIcon::WakeUp,
+            Self::Row(RowAction::Pin) => AppIcon::Pin,
+            Self::Row(RowAction::Unpin) => AppIcon::Unpin,
             Self::Row(RowAction::Delete) => AppIcon::Trash,
             Self::AddPoint => AppIcon::AddPoint,
             Self::Ide(_) => AppIcon::Ide,
@@ -121,6 +125,10 @@ impl Command {
     pub fn label(&self) -> String {
         tr(match self {
             Self::Answer(_) => return String::new(),
+            Self::Snooze(hours) => {
+                let hours = trn("ui.snooze.hours", *hours);
+                return trf("ui.snooze.for", &[("time", hours)]);
+            }
             Self::StartQueue(tasks) => return trn("ui.board.queue", *tasks),
             Self::Row(action) => match action {
                 RowAction::Launch => "ui.board.act.launch",
@@ -131,6 +139,8 @@ impl Command {
                 RowAction::Reopen => "ui.icons.reopen",
                 RowAction::Snooze => "ui.icons.snooze",
                 RowAction::Unsnooze => "ui.icons.unsnooze",
+                RowAction::Pin => "ui.icons.pin_task",
+                RowAction::Unpin => "ui.icons.unpin_task",
                 RowAction::Delete => "ui.delete_task.button",
             },
             Self::AddPoint => "ui.points.add",
@@ -187,7 +197,16 @@ pub fn of_task(
     commands.extend(places.iter().map(|p| Command::Ide(p.path.clone())));
     commands.extend(places.iter().map(|p| Command::Terminal(p.path.clone())));
     commands.push(Command::AddPoint);
-    commands.extend(aside.map(Command::Row));
+    if task.closed_at.is_none() {
+        commands.push(Command::Row(match task.pinned_at {
+            Some(_) => RowAction::Unpin,
+            None => RowAction::Pin,
+        }));
+    }
+    match aside {
+        Some(RowAction::Snooze) => commands.extend(SNOOZE_HOURS.map(Command::Snooze)),
+        aside => commands.extend(aside.map(Command::Row)),
+    }
     commands.extend(ends.into_iter().map(Command::Row));
     commands
 }
@@ -328,6 +347,8 @@ mod tests {
         let mut commands = anywhere(true, 2, &Appearance::Imported("x".into()));
         let rows = [Launch, Resume, Pause, Relaunch, Close, Reopen, Delete];
         commands.extend(rows.map(Command::Row));
+        commands.extend([Unsnooze, Pin, Unpin].map(Command::Row));
+        commands.extend(SNOOZE_HOURS.map(Command::Snooze));
         commands.extend([
             Command::AddPoint,
             Command::Ide(String::new()),

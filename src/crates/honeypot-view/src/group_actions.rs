@@ -20,7 +20,12 @@ pub fn group_actions(group: Group) -> &'static [GroupAction] {
     match group {
         Group::Finished => &[GroupAction::Close, GroupAction::Delete],
         Group::Closed => &[GroupAction::Delete],
-        Group::YourTurn | Group::Moving | Group::Waiting | Group::Later | Group::Snoozed => &[],
+        Group::YourTurn
+        | Group::Pinned
+        | Group::Moving
+        | Group::Waiting
+        | Group::Later
+        | Group::Snoozed => &[],
     }
 }
 

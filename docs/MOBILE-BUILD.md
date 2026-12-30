@@ -179,7 +179,7 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
 The sentences, the counts, the measure and the order of the tasks come from `honeypot_view::board`, as on the PC
 (what only the phone shows is in `board/phone.rs`). The page draws them and works out nothing.
 
-- `#/`: the Board. Since the last visit, your turn, what goes on without you (the task that goes in circles first),
+- `#/`: the Board. Since the last visit, your turn, the pinned tasks, what goes on without you (the task that goes in circles first),
   finished, then the folds (waiting, later, snoozed, closed).
   - The card of a finished or closed task starts small: its title, its project, its date, and its sentence when it is an
     alert. A chevron shows the rest; the page remembers it until it is closed (`state/open-cards.ts`).

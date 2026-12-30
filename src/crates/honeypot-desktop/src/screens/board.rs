@@ -384,7 +384,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         let finished = group == Group::Finished;
         page = page.child(match group {
             Group::YourTurn => asked::grid(drawn, rows, cx),
-            Group::Moving => moving::grid(drawn, rows, cx),
+            Group::Pinned | Group::Moving => moving::grid(drawn, rows, cx),
             // The answer to "what finished?": each result has the room to be read.
             _ if finished && shell.board.filter.is_some() => moving::grid(drawn, rows, cx),
             _ => small::grid(drawn, rows, cx),

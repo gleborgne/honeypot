@@ -297,3 +297,30 @@ async fn an_agent_with_full_access_says_so_without_a_choice() {
         service.shutdown();
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chat_is_deleted_while_its_agent_works() {
+    let env = Env::new();
+    let service = Running::start(env.config_with_script(SCRIPT));
+    service.new_task("Any").await;
+    let chats = format!("/projects/{PROJECT}/chats");
+    let chat = service.post(&chats, json!({ "harness": "fake" })).await;
+    let id = chat["id"].as_str().unwrap().to_owned();
+    let base = format!("/chats/{id}");
+    send(&service, &base, "Hi", false).await;
+    said(&service, &base, "Working.").await;
+    let (status, _) = service.call(Method::DELETE, &base, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let gone = (StatusCode::NOT_FOUND, "unknown_chat");
+    refused(&service, Method::DELETE, &base, None, gone).await;
+    service.shutdown();
+
+    // It does not come back with the service.
+    let service = env.start();
+    let left = service.get(&chats).await;
+    let left = left.as_array().unwrap();
+    assert!(
+        left.iter().all(|chat| chat["id"] != id.as_str()),
+        "{left:?}"
+    );
+}

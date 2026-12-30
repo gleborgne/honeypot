@@ -189,7 +189,9 @@ pub(super) fn board_task(
             .flatten(),
         scheduled,
         closed_at,
-        snoozed_at: state.snoozed.get(&card.id).copied(),
+        snoozed_at: state.snoozed.get(&card.id).map(|(at, _)| *at),
+        snoozed_until: state.snoozed.get(&card.id).map(|(_, until)| *until),
+        pinned_at: state.pinned.get(&card.id).copied(),
         documents: DocumentsBrief {
             count: documents.len(),
             items: documents.iter().fold(ItemCounts::default(), |sum, doc| {

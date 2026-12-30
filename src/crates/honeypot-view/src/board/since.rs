@@ -169,6 +169,7 @@ impl Filter {
         let kept = |row: &Row| self.keeps(row, scene, visit);
         for rows in [
             &mut board.your_turn,
+            &mut board.pinned,
             &mut board.moving,
             &mut board.waiting,
             &mut board.snoozed,

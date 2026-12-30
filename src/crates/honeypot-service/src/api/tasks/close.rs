@@ -6,10 +6,12 @@ use honeypot_config::model::RepoConfig;
 use honeypot_core::{ExecutionId, TaskEvent, TaskId, WorkMode};
 use honeypot_engine::WorkspaceMode;
 use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, release_execution};
-use serde::Serialize;
+use jiff::{SignedDuration, Timestamp};
+use serde::{Deserialize, Serialize};
 
 use super::{TaskPath, TaskView, is_active, view_of};
 use crate::AppState;
+use crate::api::ApiJson;
 use crate::api::afterword::check_quiet;
 use crate::api::review::decision::Decided;
 use crate::core::Core;
@@ -146,17 +148,37 @@ pub async fn reopen(
     Ok(Json(view_of(core, &task)?))
 }
 
-/// `POST /tasks/{t}/snooze`: the human puts the task aside until they act on it again. Nothing
-/// stops in it. A closed task moves to the snoozed group.
+/// Longest time a task is put aside for: a month.
+const MAX_SNOOZE_HOURS: u32 = 31 * 24;
+
+#[derive(Deserialize, Default)]
+pub struct SnoozeBody {
+    /// It comes back by itself after that. Absent: only when the human acts on it.
+    #[serde(default)]
+    hours: Option<u32>,
+}
+
+/// `POST /tasks/{t}/snooze`: the human puts the task aside for some hours, or until they act on
+/// it again. Nothing stops in it. A closed task moves to the snoozed group.
 pub async fn snooze(
     State(state): State<AppState>,
     Path(path): Path<TaskPath>,
+    ApiJson(body): ApiJson<SnoozeBody>,
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
+    if let Some(hours) = body.hours
+        && !(1..=MAX_SNOOZE_HOURS).contains(&hours)
+    {
+        return Err(ApiError::invalid(
+            "invalid_snooze",
+            format!("a task is put aside for 1 to {MAX_SNOOZE_HOURS} hours"),
+        ));
+    }
+    let until = (body.hours).map(|h| Timestamp::now() + SignedDuration::from_hours(h.into()));
     if path.find(&*path.board(core)?)?.is_closed() {
         core.append_task(&path.task, TaskEvent::TaskReopened)?;
     }
-    core.append_task(&path.task, TaskEvent::TaskSnoozed)?;
+    core.append_task(&path.task, TaskEvent::TaskSnoozed { until })?;
     Ok(Json(view_of(core, &path.task)?))
 }
 
@@ -168,5 +190,31 @@ pub async fn unsnooze(
     let core = &state.core;
     path.find(&*path.board(core)?)?;
     core.wake_task(&path.task)?;
+    Ok(Json(view_of(core, &path.task)?))
+}
+
+/// `POST /tasks/{t}/pin`: the task stays at hand, whatever its state.
+pub async fn pin(
+    State(state): State<AppState>,
+    Path(path): Path<TaskPath>,
+) -> ApiResult<Json<TaskView>> {
+    set_pinned(&state.core, &path, true)
+}
+
+pub async fn unpin(
+    State(state): State<AppState>,
+    Path(path): Path<TaskPath>,
+) -> ApiResult<Json<TaskView>> {
+    set_pinned(&state.core, &path, false)
+}
+
+fn set_pinned(core: &Core, path: &TaskPath, on: bool) -> ApiResult<Json<TaskView>> {
+    if path.find(&*path.board(core)?)?.pinned_at.is_some() != on {
+        let event = match on {
+            true => TaskEvent::TaskPinned,
+            false => TaskEvent::TaskUnpinned,
+        };
+        core.append_task(&path.task, event)?;
+    }
     Ok(Json(view_of(core, &path.task)?))
 }

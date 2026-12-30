@@ -115,6 +115,7 @@ pub(super) fn row(
     let (done, progress) = progress(task, group);
     let snoozed = task
         .snoozed_at
+        .filter(|_| task.snoozed_until.is_none_or(|until| until > now))
         .filter(|at| stays_aside(task, group, &yours, *at));
     let group = if snoozed.is_some() {
         Group::Snoozed
@@ -131,7 +132,15 @@ pub(super) fn row(
             1 => tr("ui.list.yesterday"),
             _ => span(over_at(task), now),
         },
-        Group::Snoozed => span(snoozed.unwrap_or(task.updated_at), now),
+        Group::Snoozed => match task.snoozed_until {
+            // The minute that has begun counts: "8 h" just after 8 hours were chosen.
+            Some(until) => {
+                let left = viewmodel::seconds_since(now, until) + 59;
+                let left = viewmodel::format_span(left);
+                trf("ui.board.snooze_left", &[("time", left)])
+            }
+            None => span(snoozed.unwrap_or(task.updated_at), now),
+        },
         Group::YourTurn if your_turn.is_some() => span(yours[0].asked(now), now),
         Group::Closed => span(task.closed_at.unwrap_or(task.updated_at), now),
         Group::Moving => span(started.unwrap_or(task.created_at), now),

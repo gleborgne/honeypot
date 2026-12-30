@@ -25,7 +25,7 @@ impl Render for ProjectList {
             .overflow_y_scroll()
             .p_1()
             .rounded(theme::radius_small())
-            .shadow_md()
+            .shadow(theme::shadow_floating())
             .bg(c(theme::SURFACE))
             .text_color(c(theme::TEXT))
             .text_size(theme::text_body());

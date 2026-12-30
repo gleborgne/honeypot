@@ -263,10 +263,16 @@ pub enum TaskEvent {
     /// The human reopened a closed task: it is back in the kanban.
     TaskReopened,
     /// The human put the task aside: it waits for them, or it is over, and they do not want to
-    /// see it now. It wakes up when they act on it again.
-    TaskSnoozed,
+    /// see it now. It wakes up at `until`, or when they act on it again.
+    TaskSnoozed {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<Timestamp>,
+    },
     /// The human took the task back among the others.
     TaskUnsnoozed,
+    /// The human keeps the task at hand, right after what waits for them.
+    TaskPinned,
+    TaskUnpinned,
     /// Events of the former workstreams (child tasks delegated to other projects). They are
     /// no longer written; old journals still read, and these lines change nothing.
     #[serde(

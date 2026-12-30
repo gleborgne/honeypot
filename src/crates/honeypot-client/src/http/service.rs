@@ -139,8 +139,26 @@ impl ServiceClient for HttpClient {
         Ok(())
     }
 
-    fn snooze_task(&self, task: &TaskId, on: bool) -> ClientResult<()> {
-        let verb = if on { "snooze" } else { "unsnooze" };
+    fn snooze_task(&self, task: &TaskId, hours: u32) -> ClientResult<()> {
+        self.send(
+            Method::POST,
+            &format!("/tasks/{}/snooze", segment(task.as_str())),
+            Some(&json!({ "hours": hours })),
+        )?;
+        Ok(())
+    }
+
+    fn unsnooze_task(&self, task: &TaskId) -> ClientResult<()> {
+        self.send(
+            Method::POST,
+            &format!("/tasks/{}/unsnooze", segment(task.as_str())),
+            Some(&json!({})),
+        )?;
+        Ok(())
+    }
+
+    fn pin_task(&self, task: &TaskId, on: bool) -> ClientResult<()> {
+        let verb = if on { "pin" } else { "unpin" };
         self.send(
             Method::POST,
             &format!("/tasks/{}/{verb}", segment(task.as_str())),
@@ -435,6 +453,15 @@ impl ServiceClient for HttpClient {
             Method::POST,
             &format!("/chats/{}/stop", segment(chat.as_str())),
             Some(&json!({})),
+        )?;
+        Ok(())
+    }
+
+    fn delete_chat(&self, chat: &ChatId) -> ClientResult<()> {
+        self.send(
+            Method::DELETE,
+            &format!("/chats/{}", segment(chat.as_str())),
+            None,
         )?;
         Ok(())
     }

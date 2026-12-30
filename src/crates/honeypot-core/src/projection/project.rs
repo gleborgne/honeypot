@@ -50,6 +50,9 @@ impl Projection for ProjectState {
                     },
                 );
             }
+            ProjectEvent::ChatDeleted { chat } => {
+                self.chats.remove(chat);
+            }
         }
     }
 }

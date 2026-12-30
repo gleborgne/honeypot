@@ -1,7 +1,6 @@
 //! Free chat (Chat.dc.html, §9): a conversation with an agent in the project's home folder,
 //! outside any task. Text and images; the agent's permission requests are answered here.
 
-use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use honeypot_core::{ChatId, ProjectId, RequestId};
@@ -9,7 +8,7 @@ use honeypot_core::{ChatId, ProjectId, RequestId};
 use crate::app::Shell;
 use crate::screens::account_choice;
 use crate::screens::conversation::{self, Composer, WriteTo};
-use crate::screens::thread::agent_controls::live_engine;
+use crate::screens::thread::agent_controls::{live_engine, rights};
 use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -22,12 +21,15 @@ use honeypot_view::own_commands::{self, Reach};
 use honeypot_view::viewmodel;
 
 mod afresh;
+mod deletion;
 mod details;
 mod heading;
 mod list;
 mod new_chat;
 
 pub use afresh::start_afresh;
+pub use deletion::{close_dialog, dialog};
+pub use new_chat::{change_engine, harnesses, is_unused};
 
 /// A panel that has no room beside the conversation, opened over it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,11 +52,9 @@ pub struct ChatsState {
     agents: Vec<String>,
     /// The same agents with their permissions, for the side panel.
     agent_settings: Vec<AgentSetting>,
-    /// The "new chat" panel: agent (`None` = default), harness (`None` = the agent's) and model.
-    form_open: bool,
-    form_agent: Option<String>,
-    form_harness: Option<String>,
-    form_model: Entity<InputState>,
+    /// A new chat is on its way: a second click does nothing.
+    opening: bool,
+    deleting: Option<deletion::Deletion>,
     drawer: Option<Drawer>,
 }
 
@@ -69,12 +69,8 @@ impl ChatsState {
             scroll: ScrollHandle::new(),
             agents: vec![],
             agent_settings: vec![],
-            form_open: false,
-            form_agent: None,
-            form_harness: None,
-            form_model: cx.new(|cx| {
-                InputState::new(window, cx).placeholder(tr("ui.chats.new_model_placeholder"))
-            }),
+            opening: false,
+            deleting: None,
             drawer: None,
         }
     }
@@ -86,20 +82,6 @@ impl ChatsState {
 
     fn has_chat_agent(&self) -> bool {
         self.agents.iter().any(|a| a == viewmodel::CHAT_AGENT)
-    }
-
-    /// Opens or closes the "new chat" panel. Without a `chat` agent the harness must be chosen:
-    /// the first one is preselected.
-    fn toggle_form(&mut self, harnesses: &[String]) {
-        self.form_open = !self.form_open;
-        if self.form_open {
-            self.form_agent = None;
-            self.form_harness = if self.has_chat_agent() {
-                None
-            } else {
-                harnesses.first().cloned()
-            };
-        }
     }
 
     pub fn load(
@@ -301,9 +283,14 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let reach = reach(shell);
     let controls = reach.state.controls;
     let mut extras = conversation::Extras::default();
-    if !st.composer.folded() && (controls.model || controls.effort) {
-        let field = st.composer.input.entity_id();
-        let to = ConversationRef::Chat(detail.summary.id.clone());
+    let field = st.composer.input.entity_id();
+    let to = ConversationRef::Chat(detail.summary.id.clone());
+    // Folded or not: what the agent may do alone stays in view.
+    if controls.access_mode {
+        let rights = rights(shell, "chat-rights", &to, &reach.state, field, cx);
+        extras.left.push(rights);
+    }
+    if !st.composer.folded() {
         let (harness, state) = (reach.harness, &reach.state);
         let engine = live_engine(shell, "chat-model", field, harness, state, to, cx);
         extras.right.push(engine.into_any_element());

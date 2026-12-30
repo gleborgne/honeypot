@@ -27,11 +27,11 @@ const WIDTH: f32 = 400.;
 /// The text of a finished task; what is longer scrolls.
 const TALLEST: f32 = 280.;
 /// Between the task and the card.
-const GAP: f32 = 8.;
+pub const GAP: f32 = 8.;
 /// How long the pointer rests on a task before its card opens.
-const OPEN_AFTER: Duration = Duration::from_millis(500);
+pub const OPEN_AFTER: Duration = Duration::from_millis(500);
 /// How long the card waits for the pointer that left: time to cross the gap.
-const CLOSE_AFTER: Duration = Duration::from_millis(300);
+pub const CLOSE_AFTER: Duration = Duration::from_millis(300);
 
 /// Which task shows its card.
 #[derive(Default)]

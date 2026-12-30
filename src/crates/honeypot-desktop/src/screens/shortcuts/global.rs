@@ -2,6 +2,7 @@
 
 use gpui_kit::*;
 use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::quick_note::{Combo, Held, Refusal, Tone, setting};
 
@@ -21,7 +22,7 @@ pub fn record(shell: &mut Shell, key: &Keystroke, cx: &mut Context<Shell>) {
     };
     let taken = Combo::from_press(held, &key.key).and_then(|combo| {
         if let Some(action) = shell.shortcuts.used_by(&combo.name()) {
-            return Err(Refusal::InApp(honeypot_ui::i18n::tr(action).into()));
+            return Err(Refusal::InApp(tr(action).into()));
         }
         global_keys::change(combo, cx)
     });
@@ -83,14 +84,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
             .child(text)
     });
     Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .mt_2()
-            .pt_3()
-            .border_t_1()
-            .border_color(c(theme::BORDER))
+        super::group(tr("ui.keys.outside"), tr("ui.keys.outside_help"))
             .child(
                 div()
                     .flex()

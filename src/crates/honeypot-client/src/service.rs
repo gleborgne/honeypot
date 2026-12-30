@@ -93,8 +93,11 @@ pub trait ServiceClient:
     fn close_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>>;
     /// Puts a closed task back on the Board.
     fn reopen_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<()>;
-    /// Puts a task aside until the human acts on it again, or takes it back.
-    fn snooze_task(&self, task: &TaskId, on: bool) -> ClientResult<()>;
+    /// Puts a task aside for this many hours; it comes back sooner when the human acts on it.
+    fn snooze_task(&self, task: &TaskId, hours: u32) -> ClientResult<()>;
+    fn unsnooze_task(&self, task: &TaskId) -> ClientResult<()>;
+    /// Keeps a task at hand, or no longer.
+    fn pin_task(&self, task: &TaskId, on: bool) -> ClientResult<()>;
 
     /// Latest execution of a task, `None` if it never started.
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>>;
@@ -157,6 +160,8 @@ pub trait ServiceClient:
     fn create_chat(&self, project: &ProjectId, options: NewChat) -> ClientResult<ChatId>;
     /// Stops the chat session (the next message starts it again).
     fn stop_chat(&self, chat: &ChatId) -> ClientResult<()>;
+    /// Stops a chat and deletes its conversation, for good.
+    fn delete_chat(&self, chat: &ChatId) -> ClientResult<()>;
     /// The bytes of an image sent with a message (`attachments/<file>` of the conversation).
     fn attachment(&self, source: &AttachmentSource, file: &str) -> ClientResult<Vec<u8>>;
     /// Writes to a chat; starts or resumes its session.

@@ -75,6 +75,7 @@ pub fn keep_only(
 ) -> Board {
     for rows in [
         &mut board.your_turn,
+        &mut board.pinned,
         &mut board.moving,
         &mut board.waiting,
         &mut board.later,

@@ -49,6 +49,8 @@ pub enum Menu {
     Width(u64),
     /// What else can be done with a point.
     Point(u64),
+    /// How long a task is put aside, from its line or from its page.
+    Snooze(u64),
     /// The other ways to hand over the ticked points.
     PointWays,
     /// The other gestures of a review, and those of its open request.

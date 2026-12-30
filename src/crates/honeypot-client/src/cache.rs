@@ -549,8 +549,16 @@ impl ServiceClient for CachedClient {
         self.wrote(self.inner.reopen_task(project, task))
     }
 
-    fn snooze_task(&self, task: &TaskId, on: bool) -> ClientResult<()> {
-        self.wrote(self.inner.snooze_task(task, on))
+    fn snooze_task(&self, task: &TaskId, hours: u32) -> ClientResult<()> {
+        self.wrote(self.inner.snooze_task(task, hours))
+    }
+
+    fn unsnooze_task(&self, task: &TaskId) -> ClientResult<()> {
+        self.wrote(self.inner.unsnooze_task(task))
+    }
+
+    fn pin_task(&self, task: &TaskId, on: bool) -> ClientResult<()> {
+        self.wrote(self.inner.pin_task(task, on))
     }
 
     fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
@@ -754,6 +762,10 @@ impl ServiceClient for CachedClient {
 
     fn stop_chat(&self, chat: &ChatId) -> ClientResult<()> {
         self.wrote(self.inner.stop_chat(chat))
+    }
+
+    fn delete_chat(&self, chat: &ChatId) -> ClientResult<()> {
+        self.wrote(self.inner.delete_chat(chat))
     }
 
     /// Images do not change and are kept by the screen (`images::ImageStore`): straight through.

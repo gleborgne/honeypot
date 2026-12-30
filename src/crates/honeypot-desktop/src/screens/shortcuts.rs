@@ -8,10 +8,14 @@ use gpui_kit::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layers;
+use honeypot_ui::theme;
 use honeypot_view::quick_note::Refusal;
 use std::collections::BTreeMap;
 
 mod global;
+
+/// Narrow on purpose: the eye goes from the name of a shortcut to its keys.
+const PAGE_WIDTH: f32 = 720.;
 
 #[cfg(target_os = "macos")]
 const PRIMARY: &str = "Cmd";
@@ -261,16 +265,7 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
 
 pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
     let st = &shell.shortcuts;
-    let mut page = div()
-        .id("shortcuts")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .p_6()
-        .gap_3()
-        .child(page_title(tr("ui.keys.title")))
-        .child(muted(tr("ui.keys.help")));
+    let mut inside = group(tr("ui.keys.inside"), tr("ui.keys.inside_help"));
     for (id, key, _) in commands() {
         let active = st.capture == Some(id);
         let name = if active {
@@ -311,12 +306,12 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
                     cx.notify()
                 })),
             );
-        page = page.child(row);
+        inside = inside.child(row);
         if active && let Some(key) = st.error {
-            page = page.child(super::catalog_kit::field_error(tr(key).to_string()));
+            inside = inside.child(super::catalog_kit::field_error(tr(key).to_string()));
         }
     }
-    let page = page.child(div().flex().child(
+    let inside = inside.child(div().flex().pt_1().child(
         button("keys-reset", tr("ui.keys.reset"), BtnKind::Secondary).on_click(cx.listener(
             |this, _, _, cx| {
                 this.shortcuts = Shortcuts::default();
@@ -325,7 +320,40 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
             },
         )),
     ));
-    page.children(global::render(shell, cx)).into_any_element()
+    let page = div()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .w_full()
+        .max_w(px(PAGE_WIDTH))
+        .p_6()
+        .child(page_title(tr("ui.keys.title")))
+        .child(muted(tr("ui.keys.help")))
+        .child(inside)
+        .children(global::render(shell, cx));
+    div()
+        .id("shortcuts")
+        .size_full()
+        .overflow_y_scroll()
+        .child(page)
+        .into_any_element()
+}
+
+/// The shortcuts that work in the same place: where, then one line each.
+fn group(title: SharedString, help: SharedString) -> Div {
+    card().p_4().gap_3().child(
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .font_family(theme::display())
+                    .text_size(theme::text_title())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .child(muted(help)),
+    )
 }
 
 /// The keys of the whole computer were pressed while they are being recorded: they are the ones
