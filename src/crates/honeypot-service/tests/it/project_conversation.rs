@@ -41,7 +41,7 @@ fn card(id: &Value, what: &str) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_idea_becomes_a_task_when_the_user_says_so() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, agent, _) = setup(&env).await;
     let guide = json!({ "title": "Update the guide", "description": "It shows the old board." });
     agent.ok("create_task", guide.clone()).await;
@@ -93,7 +93,7 @@ async fn an_idea_becomes_a_task_when_the_user_says_so() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_reaches_the_agent_of_the_task_after_a_click() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, agent, _lead) = setup(&env).await;
     let point = json!({ "task": s.task, "text": "Measure the board too." });
     agent.ok("add_point", point.clone()).await;
@@ -123,7 +123,7 @@ async fn a_message_reaches_the_agent_of_the_task_after_a_click() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_card_for_a_closed_task_reopens_it_after_the_click() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, agent, lead) = setup(&env).await;
     lead.end_turn();
     let task = format!("/tasks/{}", s.task);
@@ -143,7 +143,7 @@ async fn a_card_for_a_closed_task_reopens_it_after_the_click() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn it_has_its_own_place_until_it_starts_over() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _agent, _) = setup(&env).await;
     let chats = "/projects/demo/chats";
     assert_eq!(s.service.get(chats).await, json!([]));

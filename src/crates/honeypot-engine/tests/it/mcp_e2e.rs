@@ -267,7 +267,7 @@ fn fixture(
     limits: SchedulerLimits,
 ) -> Fixture {
     let harness = http.clone();
-    Fixture::custom(agents, orchestrations, move |layout, _router, git_host| {
+    Fixture::custom_no_repos(agents, orchestrations, move |layout, _router, git_host| {
         let mut harnesses = HarnessRegistry::new();
         harnesses.register(HarnessKind::Fake, Arc::new(harness));
         let config = EngineConfig::new(layout, harnesses)

@@ -17,7 +17,7 @@ steps:
     type: agent
     agent: dev
 "#;
-    let f = Fixture::new(&[("dev", "")], &[("perms", orchestration)], Some(1));
+    let f = Fixture::no_repos(&[("dev", "")], &[("perms", orchestration)], Some(1));
     f.router.script(
         "dev",
         r#"
@@ -87,7 +87,7 @@ turns:
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_tool_refused_for_want_of_a_single_yes_is_said_and_the_run_goes_on() {
     let flow = "name: once\nsteps:\n  - { id: work, type: agent, agent: dev }\n";
-    let f = Fixture::new(&[("dev", "")], &[("once", flow)], Some(1));
+    let f = Fixture::no_repos(&[("dev", "")], &[("once", flow)], Some(1));
     f.router.script(
         "dev",
         "turns: [{ events: [{ type: only_for_good, tool: Deploy }, { type: message, text: OK }] }]",
@@ -113,7 +113,7 @@ steps:
     type: agent
     agent: dev
 "#;
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[(
             "dev",
             "permissions:\n  run_commands: ['cargo *', 'git status*']\n",

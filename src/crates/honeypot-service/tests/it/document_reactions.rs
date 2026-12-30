@@ -53,7 +53,7 @@ pub fn holding(dir: &Path, words: &str, found: &mut Vec<String>) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn each_reaction_makes_one_thing_and_takes_it_back() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", audit()).await;
@@ -128,7 +128,7 @@ async fn each_reaction_makes_one_thing_and_takes_it_back() {
 /// A private note is in one file only, that no journal, prompt, tool or concierge reads.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_private_note_never_reaches_an_agent() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let concierge =
         "name: concierge\nharness: fake\ntools:\n  allow: []\ninstructions: Write the digest.\n";
     std::fs::write(env.root.join("agents/concierge.yaml"), concierge).unwrap();

@@ -96,7 +96,7 @@ pub fn update(item: &str, status: &str, note: &str) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn items_go_from_the_audit_to_the_verification() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     let published = lead.ok("publish_document", audit()).await;
@@ -195,7 +195,7 @@ async fn items_go_from_the_audit_to_the_verification() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn agents_follow_the_points_of_the_human() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     // Added while the agent works: not its business until the human sends it.
@@ -255,7 +255,7 @@ async fn agents_follow_the_points_of_the_human() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_planned_file_has_a_path_of_a_sensible_length() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     let plan = |file: String| {
@@ -281,7 +281,7 @@ fn audit_v2(what: &str) -> Value {
 /// An old version is read as it was published, with what became of its items next to it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_old_version_keeps_the_items_it_was_published_with() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     let path = format!("{}/audit", s.documents);
@@ -346,7 +346,7 @@ async fn an_old_version_keeps_the_items_it_was_published_with() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_human_edits_comments_and_decides() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", audit()).await;
@@ -445,7 +445,7 @@ async fn the_human_edits_comments_and_decides() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn artifacts_notes_and_progress_are_visible() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok(
@@ -507,7 +507,7 @@ async fn artifacts_notes_and_progress_are_visible() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_steps_of_a_lone_agent_are_the_progress_of_the_task() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
     let path = format!("/tasks/{}", s.task);
@@ -544,7 +544,7 @@ async fn the_steps_of_a_lone_agent_are_the_progress_of_the_task() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_steps_of_a_task_have_a_name() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
     let path = format!("/tasks/{}", s.task);
@@ -589,7 +589,7 @@ async fn the_steps_of_a_task_have_a_name() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_finished_agent_leaves_no_step_behind() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok(
@@ -607,7 +607,7 @@ async fn a_finished_agent_leaves_no_step_behind() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_at_work_is_followed_without_being_asked() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.uses("Read", 60);
@@ -628,7 +628,7 @@ async fn an_agent_at_work_is_followed_without_being_asked() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_report_does_not_replace_a_to_do_list_with_work_left() {
     use honeypot_core::PlanStatus::{Completed, InProgress, Pending};
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
     let path = format!("/executions/{}/agents", s.run);
@@ -675,7 +675,7 @@ async fn a_report_does_not_replace_a_to_do_list_with_work_left() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_silent_agent_is_asked_where_it_is_during_its_work() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok("publish_document", audit()).await;
@@ -725,7 +725,7 @@ async fn a_silent_agent_is_asked_where_it_is_during_its_work() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn prose_without_extension_becomes_a_document_and_says_so() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     let write = |name: &str, content: &str| json!({ "name": name, "content": content });
@@ -762,7 +762,7 @@ async fn prose_without_extension_becomes_a_document_and_says_so() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_point_is_read_whole_whatever_its_text() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start(&env).await;
     let lead = s.puppets.wait("lead", 0).await;
     let mut texts: Vec<String> = (1..=12).map(|n| format!("Request number {n}.")).collect();

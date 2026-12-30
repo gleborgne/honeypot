@@ -18,20 +18,46 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+fn count_lines(bytes: &[u8]) -> usize {
+    if bytes.is_empty() {
+        return 0;
+    }
+    let newlines = bytes.iter().filter(|&&b| b == b'\n').count();
+    newlines + usize::from(!bytes.ends_with(b"\n"))
+}
+
 #[test]
 fn no_source_file_is_too_long() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
     rust_files(&crates, &mut files);
     assert!(files.len() > 100, "the scan found {} files", files.len());
-    let mut too_long: Vec<(usize, PathBuf)> = files
-        .into_iter()
-        .map(|path| {
-            let text = std::fs::read_to_string(&path).expect("read source");
-            (text.lines().count(), path)
-        })
-        .filter(|(lines, _)| *lines > MAX_LINES)
-        .collect();
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(files.len().max(1));
+    let chunk_size = files.len().div_ceil(workers);
+    let mut too_long: Vec<(usize, PathBuf)> = std::thread::scope(|s| {
+        let handles: Vec<_> = files
+            .chunks(chunk_size)
+            .map(|chunk| {
+                s.spawn(move || {
+                    chunk
+                        .iter()
+                        .filter_map(|path| {
+                            let bytes = std::fs::read(path).expect("read source");
+                            let lines = count_lines(&bytes);
+                            (lines > MAX_LINES).then(|| (lines, path.clone()))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("worker"))
+            .collect()
+    });
     too_long.sort_by_key(|(lines, _)| std::cmp::Reverse(*lines));
     let list: Vec<String> = too_long
         .iter()

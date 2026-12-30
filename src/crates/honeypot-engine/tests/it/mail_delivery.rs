@@ -41,7 +41,7 @@ impl Run {
     /// `dev-1` and `helper-2` are at work.
     async fn new() -> Self {
         let agents = [("dev", ""), ("helper", "")];
-        let f = Fixture::new(&agents, &[("solo", LEAD_BY)], None);
+        let f = Fixture::no_repos(&agents, &[("solo", LEAD_BY)], None);
         f.router.script("dev", LEAD);
         f.router.script("helper", HELPER);
         let h = f.start("solo", WorkspaceMode::CurrentBranch);

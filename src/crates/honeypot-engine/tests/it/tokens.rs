@@ -15,7 +15,7 @@ steps:
 
 #[tokio::test]
 async fn a_turn_is_journaled_with_its_tokens_or_as_unknown() {
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[("dev", ""), ("reviewer", "")],
         &[("pair", TWO_AGENTS)],
         None,

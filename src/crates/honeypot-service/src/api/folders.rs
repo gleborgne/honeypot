@@ -103,7 +103,7 @@ mod tests {
     /// `dead` answers later than anyone waits.
     fn look(folder: &Path) -> io::Result<PathBuf> {
         if folder.ends_with("dead") {
-            std::thread::sleep(Duration::from_secs(3));
+            std::thread::sleep(Duration::from_millis(300));
         }
         Ok(Path::new("real").join(folder))
     }
@@ -113,18 +113,18 @@ mod tests {
         let names = Arc::new(RealNames::default());
         let folders = ["dead", "live"].map(PathBuf::from);
         let live = vec![PathBuf::from("real/live")];
-        let wait = Duration::from_millis(500);
+        let wait = Duration::from_millis(60);
         let start = Instant::now();
         assert_eq!(names.of(&folders, look, wait).await, live);
-        assert!(start.elapsed() < Duration::from_secs(2));
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(start.elapsed() < Duration::from_millis(500));
+        tokio::time::sleep(Duration::from_millis(10)).await;
         // Not waited for again, as long as it says nothing.
         let again = Instant::now();
         assert_eq!(names.of(&folders, look, wait).await, live);
-        assert!(again.elapsed() < Duration::from_millis(400));
+        assert!(again.elapsed() < Duration::from_millis(200));
 
         // It answered at last, and its name is kept.
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        tokio::time::sleep(Duration::from_millis(350)).await;
         assert_eq!(names.of(&folders, look, wait).await.len(), 2);
     }
 }

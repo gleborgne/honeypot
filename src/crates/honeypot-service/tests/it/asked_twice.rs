@@ -96,7 +96,7 @@ fn code(error: &Value) -> &str {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_answer_of_the_document_settles_the_conversation() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let asked = asked(&env).await;
     let body = json!({ "option": "no", "device": { "id": "d1", "name": "Pixel" } });
     let (status, document) = asked.in_document(body).await;
@@ -121,7 +121,7 @@ async fn the_answer_of_the_document_settles_the_conversation() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_answer_of_the_conversation_settles_the_document() {
-    let env = Env::new();
+    let env = Env::no_repo();
     for (words, option, text) in [
         ("No, keep it", json!("no"), Value::Null),
         ("Keep half of it", Value::Null, json!("Keep half of it")),
@@ -142,7 +142,7 @@ async fn the_answer_of_the_conversation_settles_the_document() {
 /// A message to an agent that waits on its question answers it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_that_answers_settles_the_document_too() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let asked = asked(&env).await;
     let path = format!("/tasks/{}/messages", asked.s.task);
     let body = json!({
@@ -159,7 +159,7 @@ async fn a_message_that_answers_settles_the_document_too() {
 /// The agent asks in the conversation what the human already answered in its document.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answer_that_waits_is_given_to_the_agent_that_asks_again() {
-    let env = Env::new();
+    let env = Env::no_repo();
     for from_document in [true, false] {
         let s = start(&env).await;
         let lead = s.puppets.wait("lead", 0).await;
@@ -191,7 +191,7 @@ async fn an_answer_that_waits_is_given_to_the_agent_that_asks_again() {
 /// Two screens answer at the same time: one of them wins, for both records.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_answers_at_once_leave_one() {
-    let env = Env::new();
+    let env = Env::no_repo();
     for _ in 0..8 {
         let asked = asked(&env).await;
         let ((document, _), (conversation, _)) = tokio::join!(
@@ -215,7 +215,7 @@ async fn two_answers_at_once_leave_one() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answer_the_document_refuses_is_given_to_nobody() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let asked = asked(&env).await;
     let long = "x".repeat(4001);
     let (status, error) = asked.in_conversation(&long).await;
@@ -241,7 +241,7 @@ async fn an_answer_the_document_refuses_is_given_to_nobody() {
 /// The service dies after the agent got the answer and before the task knows it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_between_the_two_loses_nothing() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let mut asked = asked(&env).await;
     let (status, _) = asked.in_conversation("No, keep it").await;
     assert_eq!(status, StatusCode::NO_CONTENT);

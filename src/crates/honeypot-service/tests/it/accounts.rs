@@ -38,7 +38,7 @@ fn used(view: &Value) -> Vec<Value> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_levels_are_asked_at_start_and_follow_the_agents() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(env.config_with_script(GAUGE_SCRIPT));
     let view = read(&service).await;
     assert_eq!(view["warn_from"], 80);
@@ -70,7 +70,7 @@ async fn the_levels_are_asked_at_start_and_follow_the_agents() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_closed_warning_stays_closed_after_a_restart() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(env.config_with_script(GAUGE_SCRIPT));
     let view = read(&service).await;
     let limit = view["harnesses"][0]["accounts"][0]["windows"][0].clone();
@@ -89,7 +89,7 @@ async fn a_closed_warning_stays_closed_after_a_restart() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_share_that_warns_is_a_setting() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let mut settings = service.get("/settings").await["settings"].clone();
     assert_eq!(settings["limits_warn_from"], 80);
@@ -113,7 +113,7 @@ async fn the_share_that_warns_is_a_setting() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_harness_this_machine_does_not_have_is_not_listed() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     wait_for("the end of the questions", || async {
         let view = service.get("/accounts").await;

@@ -179,6 +179,7 @@ impl TaskAttachmentClient for MockClient {
         bytes: Vec<u8>,
     ) -> ClientResult<UploadedAttachment> {
         // A demo upload takes a moment, as a real one does.
+        #[cfg(not(test))]
         std::thread::sleep(std::time::Duration::from_millis(400));
         let mut s = self.lock();
         s.card(task)?;

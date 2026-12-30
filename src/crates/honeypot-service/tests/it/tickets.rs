@@ -57,7 +57,7 @@ fn start(env: &Env) -> (Running, Arc<Site>) {
 
 #[tokio::test]
 async fn the_accounts_are_added_changed_and_removed() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _) = start(&env);
     assert_eq!(s.get("/tickets/accounts").await, json!([]));
     let draft = json!({ "address": "github.com/acme/shop/issues", "login": " camille " });
@@ -94,7 +94,7 @@ async fn the_accounts_are_added_changed_and_removed() {
 
 #[tokio::test]
 async fn a_task_keeps_the_link_of_its_ticket() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, site) = start(&env);
     let shop = json!({ "address": "github.com/acme/shop", "login": "camille" });
     let account = s.post("/tickets/accounts", shop).await;

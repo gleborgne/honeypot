@@ -27,7 +27,7 @@ async fn send(service: &Running, method: Method, path: &str, body: Option<Value>
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_mark_of_the_human() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let minutes = Arc::new(AtomicI64::new(0));
     let start = || {
         let mut config = env.config();

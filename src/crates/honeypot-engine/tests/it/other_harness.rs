@@ -54,7 +54,7 @@ fn on(harness: HarnessKind, model: &str, key: &str) -> ToolRequest {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_human_agrees_to_another_harness_and_sees_the_agent() {
     let agents = [("dev", ""), ("helper", "model: opus")];
-    let f = Fixture::new(&agents, &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&agents, &[("solo", SOLO)], None);
     f.router.script("dev", HOLDS);
     f.router.script("helper", REPORT);
     let mut rx = f.engine.subscribe();
@@ -143,7 +143,7 @@ async fn the_human_agrees_to_another_harness_and_sees_the_agent() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn full_access_starts_another_harness_without_asking() {
     let agents = [("dev", FULL_ACCESS), ("helper", "")];
-    let f = Fixture::new(&agents, &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&agents, &[("solo", SOLO)], None);
     f.router.script(
         "dev",
         r#"
@@ -172,7 +172,7 @@ turns:
 async fn a_command_that_starts_an_agent_is_denied_unless_a_rule_names_it() {
     let named = r#"permissions: { run_commands: ["codex exec *"] }"#;
     for (rules, allowed) in [(FULL_ACCESS, false), (named, true)] {
-        let f = Fixture::new(&[("dev", rules)], &[("solo", SOLO)], None);
+        let f = Fixture::no_repos(&[("dev", rules)], &[("solo", SOLO)], None);
         f.router.script("dev", HOLDS);
         let mut rx = f.engine.subscribe();
         let handle = f.start("solo", WorkspaceMode::CurrentBranch);
@@ -208,7 +208,7 @@ async fn a_command_that_starts_an_agent_is_denied_unless_a_rule_names_it() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_picks_a_model_of_any_installed_harness() {
     let agents = [("dev", ""), ("helper", "")];
-    let f = Fixture::new(&agents, &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&agents, &[("solo", SOLO)], None);
     f.router.script("dev", HOLDS);
     f.router.script("helper", REPORT);
     let mut rx = f.engine.subscribe();

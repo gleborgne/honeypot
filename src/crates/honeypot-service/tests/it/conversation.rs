@@ -194,7 +194,7 @@ async fn control(service: &Running, read: &str, base: &str) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_chat_is_controlled_and_keeps_its_settings() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(env.config_with_script(SCRIPT));
     service.new_task("Any").await;
     let chat = service
@@ -229,7 +229,7 @@ async fn a_chat_is_controlled_and_keeps_its_settings() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_is_controlled() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(env.config_with_script(SCRIPT));
     let task = service.new_task("Control the agent").await;
     let execution = service.run(&task).await;
@@ -256,7 +256,7 @@ async fn an_agent_is_controlled() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_with_full_access_says_so_without_a_choice() {
     for (delete, full) in [("allow", true), ("ask", false)] {
-        let env = Env::new();
+        let env = Env::no_repo();
         let agent = format!(
             "name: fake-analyst\nharness: fake\npermissions:\n  edit_files: allow\n  \
              run_commands: allow\n  network: allow\n  delete_files: {delete}\n  \

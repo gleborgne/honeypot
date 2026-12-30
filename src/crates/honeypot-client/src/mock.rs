@@ -6,6 +6,7 @@
 
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard};
+#[cfg(not(test))]
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -50,10 +51,12 @@ mod tickets;
 mod visit;
 
 use executions::{demo_reason, execution_view};
+#[cfg(not(test))]
+use sample::synth_log_entry;
 use sample::{
     azure_lanes, azure_steps, clock, converse, derived_steps, sample_agent_chats, sample_chats,
     sample_decisions, sample_diff, sample_log, sample_orchestrations, sample_png, sample_tasks,
-    sample_verdict, sample_verdict_criteria, synth_log_entry, task, theme_diff,
+    sample_verdict, sample_verdict_criteria, task, theme_diff,
 };
 
 pub struct MockClient {
@@ -313,22 +316,25 @@ impl MockClient {
             beside: Vec::new(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
-        let ticking = Arc::clone(&state);
-        std::thread::spawn(move || {
-            let mut n = 0usize;
-            loop {
-                std::thread::sleep(Duration::from_millis(1500));
-                n += 1;
-                let mut s = ticking.lock().expect("mock state");
-                let entry = synth_log_entry(s.log.len() + n);
-                s.log.push(entry.clone());
-                let event = ServiceEvent::Log {
-                    execution: exec_id(LIVE_TASK),
-                    entry,
-                };
-                s.subscribers.retain(|tx| tx.send(event.clone()).is_ok());
-            }
-        });
+        #[cfg(not(test))]
+        {
+            let ticking = Arc::clone(&state);
+            std::thread::spawn(move || {
+                let mut n = 0usize;
+                loop {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    n += 1;
+                    let mut s = ticking.lock().expect("mock state");
+                    let entry = synth_log_entry(s.log.len() + n);
+                    s.log.push(entry.clone());
+                    let event = ServiceEvent::Log {
+                        execution: exec_id(LIVE_TASK),
+                        entry,
+                    };
+                    s.subscribers.retain(|tx| tx.send(event.clone()).is_ok());
+                }
+            });
+        }
         Self {
             state,
             config: Default::default(),

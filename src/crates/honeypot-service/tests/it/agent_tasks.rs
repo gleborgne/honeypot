@@ -29,7 +29,7 @@ async fn second(s: &Setup) -> (String, String, Puppet) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_creates_a_task_that_waits_for_the_human() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, lead) = setup(&env).await;
     let draft = json!({
         "title": "Compress the images",
@@ -61,7 +61,7 @@ async fn an_agent_creates_a_task_that_waits_for_the_human() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_reads_and_annotates_the_tasks_of_its_projects_only() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, lead) = setup(&env).await;
     let other = s.service.new_task("Write the manual").await;
     let hidden = s.service.post("/tasks", json!({ "title": "Secret" })).await;
@@ -102,7 +102,7 @@ async fn an_agent_reads_and_annotates_the_tasks_of_its_projects_only() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_reads_the_settings_without_the_phones() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, lead) = setup(&env).await;
     let settings = lead.ok("read_settings", json!({})).await;
     assert_eq!(settings["machine"]["long_wait_minutes"], 15);
@@ -115,7 +115,7 @@ async fn an_agent_reads_the_settings_without_the_phones() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_agents_of_two_tasks_write_to_each_other_by_id() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, lead) = setup(&env).await;
     let (task, run, other) = second(&s).await;
     let prompt = other.prompts()[0].clone();

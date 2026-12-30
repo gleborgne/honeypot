@@ -58,7 +58,7 @@ fn status(f: &Fixture, id: &ExecutionId) -> AgentRunStatus {
 }
 
 fn fixture(script: &str) -> Fixture {
-    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("solo", SOLO)], None);
     f.router.script("dev", script);
     f
 }

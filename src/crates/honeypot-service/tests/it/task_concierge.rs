@@ -135,7 +135,7 @@ async fn heard(agent: &Puppet, text: &str) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn it_answers_a_question_only_with_a_real_quote() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
     let asking = s.ask("May I rename the URLs?");
     let concierge = s.puppets.wait("concierge", 0).await;
@@ -198,7 +198,7 @@ async fn it_answers_a_question_only_with_a_real_quote() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_question_it_leaves_is_for_the_human() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
     let asking = s.ask("Redis or memory?");
     let concierge = s.puppets.wait("concierge", 0).await;
@@ -234,7 +234,7 @@ async fn a_question_it_leaves_is_for_the_human() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_answer_of_the_human_wins_while_the_concierge_reads() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
     let asking = s.ask("May the URLs change?");
     let concierge = s.puppets.wait("concierge", 0).await;
@@ -263,7 +263,7 @@ async fn the_answer_of_the_human_wins_while_the_concierge_reads() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_slow_concierge_does_not_keep_a_question() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _analyst) = Setup::with_analyst(&env, Duration::from_millis(1500)).await;
     let _asking = s.ask("Redis or memory?");
     // It never does anything.
@@ -275,7 +275,7 @@ async fn a_slow_concierge_does_not_keep_a_question() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn it_sorts_the_messages_written_to_the_task() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, analyst) = Setup::with_analyst(&env, HOLD).await;
     analyst.uses("Bash", 1);
     let sent = s.write("Measure the mobile pages first.").await;
@@ -316,7 +316,7 @@ async fn it_sorts_the_messages_written_to_the_task() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answer_it_forgets_keeps_the_name_of_the_phone() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
     let asking = s.ask("Which cache?");
     let question = wait_for("the question", || async {
@@ -345,7 +345,7 @@ async fn an_answer_it_forgets_keeps_the_name_of_the_phone() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_it_forgets_goes_to_the_agent_in_charge() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
     s.write("Also look at the images.").await;
     let concierge = s.puppets.wait("concierge", 0).await;
@@ -364,7 +364,7 @@ async fn a_message_it_forgets_goes_to_the_agent_in_charge() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_nobody_took_survives_a_restart() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
     s.write("Where are we?").await;
     s.write("Also look at the images.").await;
@@ -435,7 +435,7 @@ async fn two_messages(s: &Setup) -> Puppet {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answer_to_one_message_does_not_settle_the_other() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
     let concierge = two_messages(&s).await;
     let prompt = concierge.prompts().remove(0);
@@ -459,7 +459,7 @@ async fn an_answer_to_one_message_does_not_settle_the_other() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_an_agent_refuses_goes_to_the_agent_in_charge() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
     let concierge = two_messages(&s).await;
     let ok = json!({ "agent": "r1/fake-analyst-2", "text": "Where are we?", "messages": ["M1"] });
@@ -478,7 +478,7 @@ async fn a_message_an_agent_refuses_goes_to_the_agent_in_charge() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_task_works_without_it() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = Setup::new(&env, HOLD).await;
     // One agent: nothing to sort.
     let sent = s.write("Start with the home page.").await;
@@ -506,7 +506,7 @@ async fn a_task_works_without_it() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_its_wake_ups_use_is_counted_and_the_rest_is_unknown() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
     s.write("Where are we?").await;
     let first = s.puppets.wait("concierge", 0).await;
@@ -558,7 +558,7 @@ async fn what_its_wake_ups_use_is_counted_and_the_rest_is_unknown() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_long_task_wakes_it_up_with_a_short_message() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
     let long = format!("Pages are slow. {}", "Many details. ".repeat(400));
     let path = format!("/tasks/{}", s.task);

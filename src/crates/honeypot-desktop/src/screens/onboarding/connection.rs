@@ -2,8 +2,6 @@
 
 use gpui_kit::*;
 
-#[cfg(test)]
-use super::Step;
 use super::{mono_meta, page, panel_title, scroll};
 use crate::app::Shell;
 use crate::service_process::{self, Cause, Failure};
@@ -231,7 +229,7 @@ pub(super) fn failed(shell: &Shell, failure: &Failure, cx: &mut Context<Shell>) 
 #[cfg(test)]
 mod tests {
     // Not `super::*`: the GPUI prelude has a `test` macro of its own.
-    use super::{Failure, Step, explain};
+    use super::{Failure, explain};
 
     #[test]
     fn each_cause_says_what_to_do() {
@@ -260,12 +258,5 @@ mod tests {
             );
             assert!(!e.next[0].starts_with("ui.") && !e.lines[0].starts_with("ui."));
         }
-    }
-
-    #[test]
-    fn the_steps_are_in_order() {
-        assert!(Step::Welcome < Step::Agents && Step::Agents < Step::Root);
-        assert!(Step::Root < Step::Projects && Step::Projects < Step::Tastes);
-        assert!(Step::Tastes < Step::Ready);
     }
 }

@@ -52,7 +52,7 @@ turns:
 "#;
 
 fn fixture(lead: &str) -> Fixture {
-    let f = Fixture::new(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], None);
     f.router.script("dev", lead);
     f.router.script("helper", HELPER);
     f

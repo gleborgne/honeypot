@@ -14,7 +14,7 @@ async fn progress(s: &Setup) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_follow_up_has_its_own_plan_and_keeps_each_result() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
     let messages = format!("/executions/{}/sessions/lead-1/messages", s.run);
@@ -93,7 +93,7 @@ async fn a_follow_up_has_its_own_plan_and_keeps_each_result() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_plan_stays_open_while_a_child_is_still_at_work() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "team").await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok(
@@ -123,7 +123,7 @@ async fn the_plan_stays_open_while_a_child_is_still_at_work() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_thread_links_only_to_reported_steps_of_its_task() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
     lead.ok(

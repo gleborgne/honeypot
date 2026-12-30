@@ -22,7 +22,7 @@ fn column<'a>(kanban: &'a Value, name: &str) -> &'a Vec<Value> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn task_runs_through_a_human_gate_to_success() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Add a greeting").await;
 
@@ -110,7 +110,7 @@ async fn task_runs_through_a_human_gate_to_success() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn kanban_has_every_column_and_follows_the_tasks() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let first = service.new_task("First").await;
     let second = service.new_task("Second").await;
@@ -215,7 +215,7 @@ async fn kanban_has_every_column_and_follows_the_tasks() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn api_requires_the_token() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
 
@@ -261,7 +261,7 @@ async fn api_requires_the_token() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn websocket_streams_events_with_catch_up() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Watched").await;
     let execution = service.run(&task).await;
@@ -353,7 +353,7 @@ async fn websocket_streams_events_with_catch_up() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn restart_after_a_crash_marks_the_running_execution_interrupted() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = Running::start(env.config_with_script(
         "turns: [{ events: [{ type: message, text: Working. }], hang: true }]",
     ));
@@ -398,7 +398,7 @@ async fn restart_after_a_crash_marks_the_running_execution_interrupted() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn clean_shutdown_writes_snapshots_that_the_next_start_uses() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Snapshotted").await;
     service.shutdown();
@@ -432,7 +432,7 @@ async fn clean_shutdown_writes_snapshots_that_the_next_start_uses() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn catalog_reloads_without_touching_running_executions() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("Frozen config").await;
     service.run(&task).await;
@@ -494,7 +494,7 @@ async fn catalog_reloads_without_touching_running_executions() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn root_folder_is_watched() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let mut config = env.config();
     config.watch_root = true;
     let service = Running::start(config);
@@ -519,7 +519,7 @@ async fn root_folder_is_watched() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cancel_a_running_execution() {
-    let env = Env::new();
+    let env = Env::no_repo();
     let service = env.start();
     let task = service.new_task("To cancel").await;
     let execution = service.run(&task).await;

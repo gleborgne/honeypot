@@ -75,7 +75,7 @@ fn spawn(profile: &str, key: Option<&str>) -> ToolRequest {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_step_agent_sleeps_while_its_agent_works_and_wakes_with_the_result() {
     // One slot: the helper only runs because the sleeping agent gave its place.
-    let f = Fixture::new(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], Some(1));
+    let f = Fixture::no_repos(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], Some(1));
     f.router.script(
         "dev",
         r#"
@@ -109,7 +109,7 @@ turns:
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_tree_has_limits_and_stops_as_a_branch() {
-    let f = Fixture::new(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], None);
     f.router.script("dev", ASKS);
     f.router.script("helper", ASKS);
     let mut rx = f.engine.subscribe();
@@ -207,7 +207,7 @@ async fn the_tree_has_limits_and_stops_as_a_branch() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_never_gets_more_rights_than_its_parent() {
     let child = format!("harness: codex\n{FULL}");
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[
             ("dev", "permissions:\n  run_commands: deny\n"),
             ("helper", &child),
@@ -241,7 +241,7 @@ turns:
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_with_full_access_creates_agents_that_ask_nothing() {
     let full = format!("harness: codex\n{FULL}");
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[
             ("dev", &full),
             ("helper", "harness: codex"),
@@ -291,7 +291,7 @@ turns:
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn full_access_codex_refuses_agent_launch_and_direct_artifact_patch_without_asking() {
-    let f = Fixture::new(
+    let f = Fixture::no_repos(
         &[("dev", ""), ("patcher", "harness: codex")],
         &[("solo", SOLO)],
         None,
@@ -388,7 +388,7 @@ turns:
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_wakes_a_sleeping_agent() {
-    let f = Fixture::new(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], None);
     f.router.script(
         "dev",
         r#"
@@ -448,7 +448,7 @@ turns:
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_agents_of_a_failed_agent_are_stopped() {
-    let f = Fixture::new(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], None);
     f.router.script(
         "dev",
         r#"

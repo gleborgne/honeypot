@@ -51,7 +51,7 @@ async fn the_pictures_of_an_agent_are_files_of_the_run() {
         {"type": "tool_result", "id": "c1", "output": [block]},
         {"type": "image", "image": picture},
         {"type": "message", "text": "Done."}]}]});
-    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("solo", SOLO)], None);
     f.router.script("dev", &script.to_string());
     let handle = f.start("solo", WorkspaceMode::CurrentBranch);
     let id = handle.id().clone();
@@ -104,7 +104,7 @@ async fn started(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_with_an_image_reaches_the_running_agent() {
-    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("solo", SOLO)], None);
     f.router.script("dev", &script(""));
     let mut rx = f.engine.subscribe();
     let (handle, id, agent, request) = started(&f, &mut rx).await;
@@ -167,7 +167,7 @@ async fn a_message_with_an_image_reaches_the_running_agent() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_harness_without_mid_turn_input_gets_the_message_at_the_turn_end() {
-    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("solo", SOLO)], None);
     f.router.script("dev", &script("queue_mid_turn: true\n"));
     let mut rx = f.engine.subscribe();
     let (handle, id, agent, request) = started(&f, &mut rx).await;
@@ -212,7 +212,7 @@ async fn a_harness_without_mid_turn_input_gets_the_message_at_the_turn_end() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn messages_that_cannot_be_delivered_are_refused() {
-    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
+    let f = Fixture::no_repos(&[("dev", "")], &[("solo", SOLO)], None);
     f.router.script("dev", &script("refuse_images: true\n"));
     let mut rx = f.engine.subscribe();
     let (handle, id, agent, request) = started(&f, &mut rx).await;

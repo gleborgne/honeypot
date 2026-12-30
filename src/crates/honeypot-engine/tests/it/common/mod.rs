@@ -285,14 +285,39 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 pub fn init_repo(dir: &Path) {
-    std::fs::create_dir_all(dir).unwrap();
-    git(dir, &["init", "-q", "-b", "main"]);
-    // The engine commits there with the identity of the human: a new machine has none.
-    git(dir, &["config", "user.name", "HoneyPot Test"]);
-    git(dir, &["config", "user.email", "test@example.com"]);
-    std::fs::write(dir.join("README.md"), "demo\n").unwrap();
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "-m", "initial"]);
+    static TEMPLATE: std::sync::OnceLock<TempDir> = std::sync::OnceLock::new();
+    let tpl = TEMPLATE
+        .get_or_init(|| {
+            let tmp = tempfile::tempdir().unwrap();
+            let repo = tmp.path().join("repo");
+            std::fs::create_dir_all(&repo).unwrap();
+            git(&repo, &["init", "-q", "-b", "main"]);
+            // The engine commits there with the identity of the human: a new machine has none.
+            let cfg = repo.join(".git/config");
+            let mut text = std::fs::read_to_string(&cfg).unwrap();
+            text.push_str("\n[user]\n\tname = HoneyPot Test\n\temail = test@example.com\n");
+            std::fs::write(&cfg, text).unwrap();
+            std::fs::write(repo.join("README.md"), "demo\n").unwrap();
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "-q", "-m", "initial"]);
+            tmp
+        })
+        .path()
+        .join("repo");
+    copy_dir(&tpl, dir);
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -320,6 +345,40 @@ impl Fixture {
         total_slots: Option<usize>,
     ) -> Self {
         Self::new_in("data", agents, orchestrations, total_slots)
+    }
+
+    /// Like [`Fixture::new`], with no repository declared on the demo project: runs skip
+    /// git worktrees and checkpoints (for tests of orchestration, mail, permissions, etc.).
+    pub fn no_repos(
+        agents: &[(&str, &str)],
+        orchestrations: &[(&str, &str)],
+        total_slots: Option<usize>,
+    ) -> Self {
+        Self::custom_opts(
+            "data",
+            false,
+            agents,
+            orchestrations,
+            |layout, router, git_host| {
+                let mut harnesses = HarnessRegistry::new();
+                harnesses.register_bridged(HarnessKind::Fake, Arc::new(router.clone()));
+                for kind in [
+                    HarnessKind::Codex,
+                    HarnessKind::Antigravity,
+                    HarnessKind::Pi,
+                ] {
+                    harnesses.register_bridged(kind, Arc::new(router.with_kind(kind)));
+                }
+                let mut limits = honeypot_engine::scheduler::SchedulerLimits::default();
+                if let Some(total) = total_slots {
+                    limits = limits.with_total(total);
+                }
+                let config = EngineConfig::new(layout, harnesses)
+                    .with_scheduler(honeypot_engine::scheduler::SchedulerHandle::new(limits))
+                    .with_git_host(git_host);
+                Engine::new(config)
+            },
+        )
     }
 
     /// [`Fixture::new`] with the data folder at `data` (relative to the temporary folder).
@@ -367,15 +426,35 @@ impl Fixture {
         Self::custom_in("data", agents, orchestrations, build)
     }
 
+    pub fn custom_no_repos(
+        agents: &[(&str, &str)],
+        orchestrations: &[(&str, &str)],
+        build: impl FnOnce(DataLayout, &Router, Arc<FakeGitHost>) -> Engine,
+    ) -> Self {
+        Self::custom_opts("data", false, agents, orchestrations, build)
+    }
+
     pub fn custom_in(
         data: &str,
         agents: &[(&str, &str)],
         orchestrations: &[(&str, &str)],
         build: impl FnOnce(DataLayout, &Router, Arc<FakeGitHost>) -> Engine,
     ) -> Self {
+        Self::custom_opts(data, true, agents, orchestrations, build)
+    }
+
+    fn custom_opts(
+        data: &str,
+        with_repo: bool,
+        agents: &[(&str, &str)],
+        orchestrations: &[(&str, &str)],
+        build: impl FnOnce(DataLayout, &Router, Arc<FakeGitHost>) -> Engine,
+    ) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().join("repo");
-        init_repo(&repo);
+        if with_repo {
+            init_repo(&repo);
+        }
         let config_root = tmp.path().join("config");
         std::fs::create_dir_all(config_root.join("agents")).unwrap();
         std::fs::create_dir_all(config_root.join("orchestrations")).unwrap();
@@ -401,12 +480,20 @@ impl Fixture {
             )
             .unwrap();
         }
-        let repo_path = repo.display().to_string().replace('\\', "/");
-        std::fs::write(
-            config_root.join("projects").join(PROJECT).join("project.yaml"),
+        let project_yaml = if with_repo {
+            let repo_path = repo.display().to_string().replace('\\', "/");
             format!(
                 "name: Demo\nrepos:\n  - name: app\n    path: '{repo_path}'\n    checks:\n      status: git status --short\n"
-            ),
+            )
+        } else {
+            "name: Demo\nrepos: []\n".to_owned()
+        };
+        std::fs::write(
+            config_root
+                .join("projects")
+                .join(PROJECT)
+                .join("project.yaml"),
+            project_yaml,
         )
         .unwrap();
 
