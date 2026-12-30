@@ -33,6 +33,9 @@ pub trait VisitClient {
         let _ = mark;
         Err(ClientError::NotFound("visit".into()))
     }
+    fn summary_seen(&self, _task: &TaskId, _mark: Timestamp) -> ClientResult<()> {
+        Ok(())
+    }
     /// The human opened this task: nothing older is new in it.
     fn task_opened(&self, task: &TaskId) -> ClientResult<()> {
         let _ = task;
@@ -94,6 +97,11 @@ impl VisitClient for HttpClient {
             .map(drop)
     }
 
+    fn summary_seen(&self, task: &TaskId, mark: Timestamp) -> ClientResult<()> {
+        let path = format!("/tasks/{}/summary-seen", segment(task.as_str()));
+        call(self, Method::POST, &path, Some(&json!({"mark": mark}))).map(drop)
+    }
+
     fn task_opened(&self, task: &TaskId) -> ClientResult<()> {
         let path = format!("/tasks/{}/opened", segment(task.as_str()));
         call(self, Method::POST, &path, Some(&json!({}))).map(drop)
@@ -121,6 +129,10 @@ impl VisitClient for CachedClient {
 
     fn put_visit(&self, mark: Timestamp) -> ClientResult<()> {
         self.wrote_only(Key::Visit, self.inner().put_visit(mark))
+    }
+
+    fn summary_seen(&self, task: &TaskId, mark: Timestamp) -> ClientResult<()> {
+        self.wrote_only(Key::Visit, self.inner().summary_seen(task, mark))
     }
 
     fn task_opened(&self, task: &TaskId) -> ClientResult<()> {

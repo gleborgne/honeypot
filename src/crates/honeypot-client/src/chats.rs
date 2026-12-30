@@ -88,6 +88,8 @@ pub struct AgentSession {
 /// One agent session read as a chat.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentTranscript {
+    /// Earlier entries can be requested with a larger window.
+    pub has_older: bool,
     pub agent: String,
     pub live: Option<LiveSession>,
     pub conversation: ConversationState,

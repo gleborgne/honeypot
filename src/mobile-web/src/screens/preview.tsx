@@ -40,6 +40,7 @@ export function Preview({ snapshot, board, close, refresh }: {
   const live = board.groups.flatMap(group => group.rows).find(row => row.id === snapshot.id);
   const request = live && board.requests.find(card => card.id === live.request && card.task === live.id);
   const changed = live && (live.sentence !== snapshot.sentence || live.request !== snapshot.request ||
+    live.recap_when !== snapshot.recap_when || JSON.stringify(live.recap) !== JSON.stringify(snapshot.recap) ||
     JSON.stringify(live.sources) !== JSON.stringify(snapshot.sources));
   const back = () => {
     if (!source) return close();
@@ -100,6 +101,10 @@ export function Preview({ snapshot, board, close, refresh }: {
         {snapshot.chips.filter(chip => chip.text !== snapshot.warning).map(chip =>
           <p key={chip.kind + chip.text} className="gl-small">{chip.text}</p>)}
         {snapshot.measure && <p>{snapshot.measure.words}</p>}
+        {!!snapshot.recap?.length && <section className="peek-source">
+          <h3>{t('board.latest_recap')} · {snapshot.recap_when}</h3>
+          {snapshot.recap.map(([label, text]) => <p key={label + text}><strong>{label}</strong> {text}</p>)}
+        </section>}
         {snapshot.sources?.map(item => (
           <section className="peek-source" key={item.id}>
             <button type="button" className="gl-link peek-button"

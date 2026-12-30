@@ -94,6 +94,7 @@ pub struct ThreadState {
     pub(in crate::screens) task: Option<TaskId>,
     /// The thread arrived at least once.
     pub(super) ready: bool,
+    pub(crate) summary_visible: bool,
     pub(super) summary_choice: Option<bool>,
     pub(super) summary_docked: bool,
     pub(super) prefer_talk: bool,
@@ -149,6 +150,7 @@ impl ThreadState {
         Self {
             task: None,
             ready: false,
+            summary_visible: false,
             summary_choice: None,
             summary_docked: false,
             prefer_talk: false,

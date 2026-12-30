@@ -207,6 +207,15 @@ fn task_row(pc: &Pc<'_>, row: &Row, scene: &Scene<'_>, visit: Option<&Visit>) ->
             .collect(),
         warning: synthesis::warning(row).map(|s| without_folders(&s)),
         parallel: synthesis::parallel(row).map(|s| without_folders(&s)),
+        recap: honeypot_view::board::recap_lines(&row.task, &say)
+            .into_iter()
+            .map(|line| (line.lead, without_folders(&line.text)))
+            .collect(),
+        recap_when: row
+            .task
+            .recap
+            .as_ref()
+            .map(|r| honeypot_view::board::at_words(r.ended_at, scene.now)),
         location: row
             .task
             .branches

@@ -128,7 +128,9 @@ impl Filter {
                     .any(|d| new(d.asked(scene.now)));
                 let facts = [Self::Decisions, Self::Finished, Self::Documents];
                 let news = facts.iter().any(|f| f.count(row, scene, visit) > 0);
-                one(alerts || news)
+                let changed = super::resume::baseline(row, visit)
+                    .is_some_and(|mark| super::resume::resume(row, Some(mark)).through > mark);
+                one(alerts || news || changed)
             }
         }
     }

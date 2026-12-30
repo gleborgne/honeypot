@@ -157,6 +157,26 @@ async fn a_running_agent_reads_the_human_and_reads_as_a_chat() {
         .await;
     assert!(transcript["live"].is_null());
     let entries = transcript["entries"].as_array().unwrap();
+    let recent = service
+        .get(&format!(
+            "/executions/{execution}/sessions/{agent}/transcript?limit=1"
+        ))
+        .await;
+    assert_eq!(recent["has_older"], true);
+    let tail = recent["entries"].as_array().unwrap();
+    assert!(!tail.is_empty() && tail.len() < entries.len());
+    assert_eq!(tail, &entries[entries.len() - tail.len()..]);
+    assert_eq!(recent["live"], transcript["live"]);
+    let revision = recent["revision"].as_str().unwrap();
+    let revalidated = service
+        .get(&format!(
+            "/executions/{execution}/sessions/{agent}/transcript?limit=1&known={revision}"
+        ))
+        .await;
+    assert_eq!(revalidated["unchanged"], true);
+    assert_eq!(revalidated["entries"], json!([]));
+    assert_eq!(revalidated["live"], recent["live"]);
+    assert_eq!(revalidated["has_older"], true);
     let kinds: Vec<&str> = entries
         .iter()
         .map(|e| e["kind"].as_str().unwrap())

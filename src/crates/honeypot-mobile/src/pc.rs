@@ -167,6 +167,7 @@ reads! {
     fn team_proposal(task: &TaskId) -> Option<TeamProposal>;
     fn thread(task: &TaskId) -> TaskThread;
     fn request_step(task: &TaskId, agent: &AgentRef, seq: u64) -> Vec<honeypot_core::projection::requests::Evidence>;
+    fn recent_transcript(execution: &ExecutionId, agent: &str, limit: usize) -> AgentTranscript;
     fn transcript(execution: &ExecutionId, agent: &str) -> AgentTranscript;
     fn versions(task: &TaskId, which: &WhichVersions) -> VersionsView;
     fn visit() -> Option<Visit>;
@@ -257,6 +258,7 @@ writes! {
     fn switch_chat_account(chat: &ChatId, to: &str) -> ();
     fn switch_run_account(execution: &ExecutionId, to: &str) -> ();
     fn take_back_point(task: &TaskId, id: u64) -> ();
+    fn summary_seen(task: &TaskId, mark: Timestamp) -> ();
     fn task_opened(task: &TaskId) -> ();
     fn undo_reaction(task: &TaskId, made: &Made) -> ();
     fn unsnooze_task(task: &TaskId) -> ();

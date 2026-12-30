@@ -19,9 +19,9 @@ use crate::caller::{Body, Caller, Keyed, Names, bytes_of, parsed};
 use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
-    AccountRow, AgentPageView, AnswerBody, BranchesView, ChatRow, CloseBody, CompareView,
-    ControlBody, DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView,
-    MadeView, MessageBody, NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, PinBody,
+    AccountRow, AnswerBody, BranchesView, ChatRow, CloseBody, CompareView, ControlBody,
+    DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView,
+    MessageBody, NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, PinBody,
     QuestionAnswerBody, ReactBody, RunnerChoice, SeenView, SnoozeBody, StartBody, StoryView,
     UndoSeenBody,
 };
@@ -117,6 +117,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/tasks/{id}/delete", post(delete_task))
         .route("/api/tasks/{id}/start", post(start_task))
         .route("/api/tasks/{id}/agents", post(add_agent))
+        .route("/api/tasks/{id}/summary-seen/{at}", post(summary_seen))
         .route("/api/tasks/{id}/opened", post(task_opened))
         .route("/api/visit/present", post(present))
         .route("/api/visit/seen", post(all_seen))
@@ -298,15 +299,32 @@ async fn read_request_step(
         .await
 }
 
+#[derive(serde::Deserialize)]
+struct AgentWindow {
+    #[serde(default)]
+    full: bool,
+}
+
 async fn read_agent(
+    headers: axum::http::HeaderMap,
     caller: Caller,
     Names([id, execution, agent]): Names<3>,
-) -> Answer<Json<AgentPageView>> {
+    axum::extract::Query(window): axum::extract::Query<AgentWindow>,
+) -> Answer<Response> {
+    let start = std::time::Instant::now();
     let (id, agent) = (id.as_str().into(), agents::named(&execution, agent));
-    caller
-        .ask(move |pc| agents::view(pc, &id, &agent))
-        .await
-        .map(Json)
+    let (view, timing) = caller
+        .ask(move |pc| agents::view(pc, &id, &agent, window.full))
+        .await?;
+    let mut response = versioned(headers, &view)?;
+    let timing = format!(
+        "{timing}, gateway;dur={:.2}",
+        start.elapsed().as_secs_f64() * 1000.
+    );
+    if let Ok(value) = timing.parse() {
+        response.headers_mut().insert("server-timing", value);
+    }
+    Ok(response)
 }
 
 async fn read_branches(caller: Caller, Names([id]): Names<1>) -> Answer<Json<BranchesView>> {
@@ -541,6 +559,21 @@ async fn all_seen(caller: Caller, Body(_): Body<Value>) -> Answer<Json<SeenView>
 
 async fn undo_seen(caller: Caller, Body(body): Body<UndoSeenBody>) -> Answer<StatusCode> {
     caller.act(move |pc| visit::undo(pc, &body)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn summary_seen(
+    caller: Caller,
+    Names([id, at]): Names<2>,
+    Body(_): Body<Value>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    let mark = at
+        .parse::<jiff::Timestamp>()
+        .map_err(|_| crate::refusal::Refusal::bad_request())?;
+    caller
+        .act(move |pc| Ok(pc.summary_seen(&id, mark)?))
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -44,7 +44,13 @@ pub(super) fn align(content: Div) -> Div {
     content.w_full().max_w(px(820.)).mx_auto().px_4()
 }
 
-pub(super) fn body(shell: &Shell, row: &Row, has_cards: bool, cx: &mut Context<Shell>) -> Div {
+pub(super) fn body(
+    shell: &Shell,
+    row: &Row,
+    changes: Vec<String>,
+    has_cards: bool,
+    cx: &mut Context<Shell>,
+) -> Div {
     let summary = preview(row, &scene(shell));
     let say = summary.say.whole();
     let show_say = !has_cards || summary.say.kind != honeypot_view::board::SayKind::Decision;
@@ -61,6 +67,13 @@ pub(super) fn body(shell: &Shell, row: &Row, has_cards: bool, cx: &mut Context<S
                 .map(|text| div().text_color(c(theme::DANGER)).child(text)),
         )
         .children(show_say.then(|| div().font_weight(FontWeight::SEMIBOLD).child(say)));
+    if !changes.is_empty() {
+        body = body.child(
+            section("ui.thread.since_summary")
+                .gap_1()
+                .children(changes.into_iter().map(|text| div().child(text))),
+        );
+    }
     let status = div()
         .flex()
         .flex_col()
@@ -74,6 +87,57 @@ pub(super) fn body(shell: &Shell, row: &Row, has_cards: bool, cx: &mut Context<S
         .children(summary.measure.map(|measure| muted(measure.line())))
         .children((!summary.place.is_empty()).then(|| muted(summary.place)));
     body = body.child(status);
+    // Keep the result beside its conclusion even when a decision card replaces
+    // the headline. A report from another execution stays in the archive.
+    let result = honeypot_view::board::synthesis::featured(&row.task)
+        .filter(|_| row.decision.is_none())
+        .or_else(|| honeypot_view::board::synthesis::result(&row.task, row.decision.as_ref()));
+    if let Some(doc) = result {
+        let detail = doc
+            .report
+            .as_ref()
+            .map(|r| r.summary.as_str())
+            .filter(|text| !text.is_empty())
+            .unwrap_or(&doc.conclusion);
+        let fresh = row
+            .task
+            .recap
+            .as_ref()
+            .is_none_or(|entry| doc.published_at.is_some_and(|at| at > entry.ended_at));
+        // The waiting card gives the action, not the recommendation inside a report.
+        let reviewing = !show_say && summary.say.text.contains(detail);
+        if !detail.is_empty() && (reviewing || (fresh && !summary.say.text.contains(detail))) {
+            body = body.child(div().line_clamp(3).text_ellipsis().child(detail.to_owned()));
+        }
+        body = body.child(document_link(row, doc, false, cx));
+    }
+    if let Some(entry) = &row.task.recap
+        && let Some(when) = summary.recap_when
+    {
+        let batch = entry.batch.clone();
+        let show = button(
+            "summary-logbook",
+            format!("{} · {when}", tr("ui.thread.recap_open")),
+            BtnKind::Ghost,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.thread.prefer_talk = true;
+            open_tab(this, Tab::Home, cx);
+            super::logbook::reveal(this, Some(&batch), cx);
+        }));
+        let mut note = section("ui.board.latest_recap").gap_2();
+        for line in summary.recap {
+            let measurement = line.lead == tr("ui.focus.change");
+            let mut part = div().flex().flex_col().child(muted(line.lead));
+            if measurement {
+                part = part
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(theme::text_heading());
+            }
+            note = note.child(part.child(line.text));
+        }
+        body = body.child(note.child(show));
+    }
     if !summary.facts.is_empty() {
         let clock_width = if summary
             .facts
@@ -101,6 +165,13 @@ pub(super) fn body(shell: &Shell, row: &Row, has_cards: bool, cx: &mut Context<S
         &row.task.document_names,
         &shell.thread.documents,
     );
+    let mut groups = groups;
+    if let Some(result) = result {
+        for group in &mut groups {
+            group.documents.retain(|doc| doc.name != result.name);
+        }
+        groups.retain(|group| !group.documents.is_empty());
+    }
     if !groups.is_empty() {
         let mut list = section("ui.thread.documents");
         for group in groups {
@@ -110,64 +181,70 @@ pub(super) fn body(shell: &Shell, row: &Row, has_cards: bool, cx: &mut Context<S
                     .pt_1(),
             );
             for doc in group.documents {
-                let name = doc.name.clone();
-                let version = doc.version;
-                let title = if doc.title.is_empty() {
-                    name.clone()
-                } else {
-                    doc.title.clone()
-                };
-                let date = doc
-                    .published_at
-                    .map(honeypot_view::viewmodel::scheduled_when);
-                let mut heading = title.clone();
-                if version > 0 {
-                    heading.push_str(&format!(" · v{version}"));
-                }
-                if summary
+                let previous = summary
                     .sources
                     .iter()
-                    .any(|s| s.document == name && s.previous)
-                {
-                    heading = format!("{} · {heading}", tr("ui.board.variant"));
-                }
-                let detail = doc
-                    .report
-                    .as_ref()
-                    .map(|r| &r.summary)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(&doc.conclusion)
-                    .clone();
-                let target = DocumentLink {
-                    shell: cx.weak_entity(),
-                    task: row.task.id.clone(),
-                    name: name.clone(),
-                    version,
-                };
-                let preview = target.clone();
-                let link = focusable(div().id(format!("summary-link-{name}")))
-                    .role(Role::Button)
-                    .aria_label(heading.clone())
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .line_height(relative(1.4))
-                    .py(px(2.))
-                    .w_full()
-                    .hover(|style| style.bg(c(theme::SURFACE)))
-                    .child(div().flex_1().min_w_0().truncate().underline().child(title))
-                    .children(date.map(|date| muted(date).flex_none()))
-                    .hoverable_tooltip(move |_, cx| {
-                        tip(&heading, &detail, Some(preview.clone()), cx)
-                    })
-                    .on_click(move |_, _, cx| target.open(cx));
-                list = list.child(link);
+                    .any(|s| s.document == doc.name && s.previous);
+                list = list.child(document_link(row, doc, previous, cx));
             }
         }
         body = body.child(list);
     }
     body
+}
+
+fn document_link(
+    row: &Row,
+    doc: &honeypot_client::board::DocumentName,
+    previous: bool,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let name = doc.name.clone();
+    let version = doc.version;
+    let title = if doc.title.is_empty() {
+        name.clone()
+    } else {
+        doc.title.clone()
+    };
+    let date = doc
+        .published_at
+        .map(honeypot_view::viewmodel::scheduled_when);
+    let mut heading = title.clone();
+    if version > 0 {
+        heading.push_str(&format!(" · v{version}"));
+    }
+    if previous {
+        heading = format!("{} · {heading}", tr("ui.board.variant"));
+    }
+    let detail = doc
+        .report
+        .as_ref()
+        .map(|r| &r.summary)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&doc.conclusion)
+        .clone();
+    let target = DocumentLink {
+        shell: cx.weak_entity(),
+        task: row.task.id.clone(),
+        name: name.clone(),
+        version,
+    };
+    let preview = target.clone();
+    focusable(div().id(format!("summary-link-{name}")))
+        .role(Role::Button)
+        .aria_label(heading.clone())
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap_2()
+        .line_height(relative(1.4))
+        .py(px(2.))
+        .w_full()
+        .hover(|style| style.bg(c(theme::SURFACE)))
+        .child(div().flex_1().min_w_0().truncate().underline().child(title))
+        .children(date.map(|date| muted(date).flex_none()))
+        .hoverable_tooltip(move |_, cx| tip(&heading, &detail, Some(preview.clone()), cx))
+        .on_click(move |_, _, cx| target.open(cx))
 }
 
 fn section(title: &str) -> Div {

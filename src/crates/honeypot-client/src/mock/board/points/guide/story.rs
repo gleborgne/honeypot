@@ -303,6 +303,7 @@ pub(super) fn batch(case: MockGuide) -> BatchEntry {
         last_words: None,
         note: Some(NoteRecord {
             note: BatchNote {
+                focus: None,
                 done: vec![text.into()],
                 ..BatchNote::default()
             },

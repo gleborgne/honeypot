@@ -127,6 +127,12 @@ pub fn agent_session(session: ApiSession) -> AgentSession {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiTranscript {
+    #[serde(default)]
+    pub revision: Option<String>,
+    #[serde(default)]
+    pub unchanged: bool,
+    #[serde(default)]
+    pub has_older: bool,
     pub agent: String,
     #[serde(flatten)]
     pub conversation: ApiConversation,
@@ -145,7 +151,12 @@ pub fn transcript_entries(raw: &[Value]) -> Vec<TranscriptEntry> {
 
 pub fn agent_transcript(transcript: ApiTranscript) -> AgentTranscript {
     AgentTranscript {
-        entries: transcript_entries(&transcript.entries),
+        has_older: transcript.has_older,
+        entries: transcript
+            .entries
+            .into_iter()
+            .filter_map(|entry| serde_json::from_value(entry).ok())
+            .collect(),
         agent: transcript.agent,
         conversation: transcript
             .conversation

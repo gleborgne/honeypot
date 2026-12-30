@@ -1,6 +1,6 @@
 // The summary of a task: what it asks, why it goes in circles, who works on it, what came last.
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import type { AskView } from '../api/types/AskView';
 import type { MeasureView } from '../api/types/MeasureView';
@@ -89,7 +89,48 @@ function Paused({ task, fresh }: { task: TaskView; fresh: boolean }) {
 }
 
 /** `write` puts the cursor in the message box; `null`: nobody reads the messages. */
+export function Changes({ task, fresh }: { task: TaskView; fresh: boolean }) {
+  const { t } = useWords();
+  const target = useRef<HTMLDivElement>(null);
+  const [first] = useState(() => ({ through: task.summary_through, lines: task.summary_changes ?? [] }));
+  useEffect(() => {
+    const node = target.current;
+    if (!node || !fresh || !first.through || typeof IntersectionObserver === 'undefined') return;
+    let visible = false;
+    let sent = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const watch = () => {
+      clearTimeout(timer);
+      if (visible && !document.hidden && !sent) {
+        timer = setTimeout(() => {
+          sent = true;
+          api.summarySeen(task.id, first.through);
+        }, 2000);
+      }
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = !!entry?.isIntersecting;
+      watch();
+    });
+    observer.observe(node);
+    document.addEventListener('visibilitychange', watch);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', watch);
+    };
+  }, [first, fresh, task.id]);
+  const lines = task.summary_through === first.through ? first.lines : task.summary_changes ?? [];
+  return <div ref={target} style={{ minHeight: 1 }}>
+    {lines.length > 0 && <section className="peek-source">
+      <h3>{t('board.since_summary')}</h3>
+      {lines.map(line => <p key={line}>{line}</p>)}
+    </section>}
+  </div>;
+}
+
 export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolean; write: (() => void) | null }) {
+  const { t } = useWords();
   useKeptFocus();
   const review = task.agent_review;
   // Beside the reading of the human, when that is what the card asks for.
@@ -118,8 +159,13 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
       {report?.first ? reading : null}
       {task.credit ? <CreditCard title={task.title} credit={task.credit} send={(body) => api.taskCredit(task.id, body)} /> : null}
       {urgent ? ask : null}
-      {task.can_resume && !urgent && first.length === 0 ? <Paused task={task} fresh={fresh} /> : null}
       <Questions task={task.id} questions={first} fresh={fresh} />
+      <Changes key={task.id} task={task} fresh={fresh} />
+      {!!task.summary_details?.length && <section className="peek-source">
+        <h3>{t('board.latest_recap')}</h3>
+        {task.summary_details.map(([label, text]) => <p key={label + text}><strong>{label}</strong> {text}</p>)}
+      </section>}
+      {task.can_resume && !urgent && first.length === 0 ? <Paused task={task} fresh={fresh} /> : null}
       {report?.first || working ? null : reading}
       {review ? <ReviewBand task={task.id} entry={review} beside={asking !== null} fresh={fresh} /> : null}
       {task.circles ? (

@@ -635,6 +635,15 @@ Pairing and removing a phone are journaled in the global journal (`device_paired
 | POST | `/executions/{e}/sessions/{agent}/messages` | message body (below) -> 201 `{id, delivery, attachments}`; 409 `agent_not_running` when the agent has no running session |
 | GET | `/executions/{e}/attachments/{file}` | an image of a message, with its media type |
 
+An execution transcript accepts an optional `?limit=30` for the latest entries.
+The service can include extra entries for the start of a turn or pending requests.
+When `has_older` is true, repeat with a larger limit or omit it for the full history.
+Replace the previous window as a whole since delivery and tool results can change old entries.
+Send the returned opaque `revision` as `known` for the same execution, agent and limit.
+On a match, `unchanged: true` and an empty entries array mean to reuse the previous entries.
+Always apply the fresh controls and live state. Without a limit the original full response is unchanged.
+The Server-Timing header reports queue, journal and projection work (journal), controls and JSON encoding in milliseconds.
+
 The commands of a conversation, under `/executions/{e}/sessions/{agent}` for an agent that runs and
 under `/chats/{c}` for a free chat, whether it runs or not:
 | Method | Path | Notes |

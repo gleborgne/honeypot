@@ -10,7 +10,7 @@ use honeypot_i18n::tr;
 use honeypot_view::thread::{Block, agent_title, blocks, find_agent};
 
 use super::agents::place;
-use super::board::{card, row_of};
+use super::board::card;
 use crate::caller::{Pc, is_name};
 use crate::dto::{ImageLink, MessageBody, ProposalState, ThreadBlock, ThreadView, UnreadView};
 use crate::images;
@@ -107,18 +107,6 @@ pub(super) fn latest(mut blocks: Vec<ThreadBlock>) -> (Vec<ThreadBlock>, bool) {
     let old = blocks.len().saturating_sub(BLOCKS);
     blocks.drain(..old);
     (blocks, old > 0)
-}
-
-/// What waits is asked in the words of its own screen: the prompt of an agent may be a whole
-/// command, or a summary that leaves out what blocks.
-pub(super) fn as_asked(pc: &Pc<'_>, mut block: ThreadBlock) -> Answer<ThreadBlock> {
-    if let ThreadBlock::Ask { request, text, .. } = &mut block
-        && let Some(decision) = (pc.inbox()?.iter()).find(|asked| asked.id.as_str() == request)
-        && let Some(card) = card(pc, decision, row_of(pc, &decision.task)?.as_ref())
-    {
-        *text = card.sentence;
-    }
-    Ok(block)
 }
 
 fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {

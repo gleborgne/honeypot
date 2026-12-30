@@ -17,7 +17,40 @@ struct Visits(Windows<WindowId>);
 
 impl Global for Visits {}
 
+pub(super) struct Exposure {
+    id: TaskId,
+    since: Option<jiff::Timestamp>,
+    through: jiff::Timestamp,
+    start: Instant,
+    sent: bool,
+}
+
 impl Shell {
+    pub(crate) fn observe_summary(
+        &mut self,
+        row: &honeypot_view::board::Row,
+        window: &Window,
+    ) -> Vec<String> {
+        use honeypot_view::board::resume::{baseline, resume};
+        let id = &row.task.id;
+        let prior = baseline(row, self.store.visit.as_ref());
+        if self.summary_exposure.as_ref().is_some_and(|e| e.id != *id) {
+            self.summary_exposure = None;
+        }
+        let since = self.summary_exposure.as_ref().map_or(prior, |e| e.since);
+        let view = resume(row, since);
+        if window.is_visible() && window.is_window_active() && self.summary_exposure.is_none() {
+            self.summary_exposure = Some(Exposure {
+                id: id.clone(),
+                since,
+                through: view.through,
+                start: Instant::now(),
+                sent: false,
+            });
+        }
+        view.changes
+    }
+
     pub(super) fn follow_visit(&mut self, window: &Window, cx: &mut Context<Self>) {
         // Said to a service that is not there, it would be lost: said again when it is back.
         if self.store.outage.is_some() || self.store.connection.is_some() {
@@ -37,6 +70,24 @@ impl Shell {
             Route::Review(task) => Some(task.clone()),
             _ => None,
         };
+        if !active
+            || !visible
+            || !matches!(self.route, Route::Thread)
+            || !self.thread.summary_visible
+        {
+            self.summary_exposure = None;
+        } else if let Some(e) = &mut self.summary_exposure
+            && page.as_ref() == Some(&e.id)
+            && !e.sent
+            && e.start.elapsed().as_secs() >= 2
+        {
+            e.sent = true;
+            if e.since.is_none_or(|at| e.through > at) {
+                let (task, mark) = (e.id.clone(), e.through);
+                let client = Arc::clone(&self.store.at(&task).client);
+                tell(&client, cx, move |client| client.summary_seen(&task, mark));
+            }
+        }
         if page == self.page_seen {
             return;
         }

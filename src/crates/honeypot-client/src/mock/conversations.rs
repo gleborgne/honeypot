@@ -147,6 +147,7 @@ impl MockClient {
                 return Err(ClientError::NotFound(agent.to_owned()));
             }
             return Ok(AgentTranscript {
+                has_older: false,
                 agent: agent.to_owned(),
                 live: None,
                 conversation: Default::default(),
@@ -161,6 +162,7 @@ impl MockClient {
             .map(|(_, e)| e.clone())
             .unwrap_or_default();
         Ok(AgentTranscript {
+            has_older: false,
             agent: agent.to_owned(),
             live: session.live,
             conversation: session.conversation,

@@ -126,6 +126,8 @@ impl BatchFacts {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BatchNote {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Focus>,
     pub done: Vec<String>,
     /// What the agents said is not done.
     pub left: Vec<String>,
@@ -133,6 +135,25 @@ pub struct BatchNote {
     pub decide: Vec<String>,
     /// Where the task stands, in one sentence.
     pub now: Option<String>,
+}
+
+/// Presentation metadata only. The first two checked lines carry the actual claims.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Focus {
+    pub kind: FocusKind,
+    pub source: Option<String>,
+    pub comparison: Option<(String, String)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusKind {
+    Audit,
+    Fix,
+    Feature,
+    Measurement,
+    Options,
+    Design,
 }
 
 /// `text` without the spaces around it, cut to `max` characters.

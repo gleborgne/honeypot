@@ -88,6 +88,7 @@ fn note(by: Actor, minutes: i64, parts: [&[&str]; 3], now: &str) -> Option<NoteR
     let [done, left, decide] = parts.map(lines);
     Some(NoteRecord {
         note: BatchNote {
+            focus: None,
             done,
             left,
             decide,
@@ -521,6 +522,7 @@ impl LogbookClient for MockClient {
             let done = entry.last_words.as_ref().map(|said| said.text.clone());
             Ok(NoteRecord {
                 note: BatchNote {
+                    focus: None,
                     done: done.into_iter().collect(),
                     now: Some("La fiche vient d'être refaite.".into()),
                     ..BatchNote::default()
@@ -671,6 +673,7 @@ mod tests {
         let task = TaskId::from(BIG_TASK);
         let batch = client.logbook(&task).unwrap().entries[2].batch.clone();
         let mine = BatchNote {
+            focus: None,
             done: lines(&["À moi."]),
             now: Some("Fini.".into()),
             ..BatchNote::default()

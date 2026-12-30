@@ -156,7 +156,7 @@ describe('a proposal', () => {
     await press('Create and start');
     await waitFor(() => expect(location.hash).toBe('#/tasks/t9'));
     await screen.findByRole('dialog', { name: 'Who takes it?' });
-    screen.getByText('Build and review');
+    await screen.findByText('Build and review');
     await press('Cancel');
     expect(screen.queryByRole('dialog')).toBeNull();
   });

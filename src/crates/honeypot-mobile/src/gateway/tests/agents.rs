@@ -59,7 +59,7 @@ async fn the_page_of_an_agent_tells_its_order_its_work_and_its_words() {
     assert!(of("theirs").is_some());
     assert_eq!(page["agent"]["place"]["agent"], "lot-6");
     let crew = page["crew"].as_array().expect("crew");
-    assert!(crew.len() > 2 && crew.contains(&page["agent"]));
+    assert!(crew.is_empty());
 }
 
 #[tokio::test]
@@ -71,6 +71,13 @@ async fn an_agent_of_another_task_is_not_opened_nor_written_to() {
     let unknown = path.replace("lot-6", "nobody");
     for path in [elsewhere, unknown] {
         assert_eq!(site.read(&path, &pass).await.refusal().0, 404, "{path}");
+        assert_eq!(
+            site.read(&format!("{path}?full=true"), &pass)
+                .await
+                .refusal()
+                .0,
+            404
+        );
         let body = json!({ "key": "k", "text": "Hello" });
         let reply = site.write(&format!("{path}/messages"), &pass, body).await;
         assert_eq!(reply.refusal().0, 404, "{path}");
@@ -110,4 +117,29 @@ async fn an_agent_that_has_finished_is_written_to_like_the_others() {
     let body = json!({ "key": "one more", "text": "And the footer too" });
     let reply = site.write(&format!("{path}/messages"), &pass, body).await;
     assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.json());
+}
+
+#[tokio::test]
+async fn the_recent_agent_view_is_revalidated_after_pairing_and_matches_a_short_history() {
+    let site = Site::new();
+    let pass = site.phone("Phone").await;
+    let path = page(&site, &pass, "lot-6").await;
+    let first = site.read(&path, &pass).await;
+    let timing = first.headers["server-timing"].to_str().unwrap();
+    assert!(timing.contains("transcript;dur=") && timing.contains("gateway;dur="));
+    let tag = first.headers[header::ETAG].to_str().unwrap();
+    let request = |cookie| with(get(LAN, &path, cookie), header::IF_NONE_MATCH, tag);
+    let same = send(&site.lan, request(&pass)).await;
+    assert_eq!(same.status, StatusCode::NOT_MODIFIED);
+    assert!(same.body.is_empty());
+    assert_eq!(
+        send(&site.lan, request("")).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let full = site
+        .read(&format!("{path}?full=true&lang=en"), &pass)
+        .await
+        .json();
+    assert_eq!(full["thread"]["cut"], false);
+    assert_eq!(full["thread"]["blocks"], first.json()["thread"]["blocks"]);
 }

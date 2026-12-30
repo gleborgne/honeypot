@@ -146,9 +146,27 @@ export function go(to: string, replace = false): void {
   else location.hash = to;
 }
 
+// Keep only the most recent navigation, in memory. No URL goes into performance entries.
+let click: { hash: string; at: number } | undefined;
+function onClick(event: MouseEvent) {
+  const link = event.target instanceof Element ? event.target.closest('a') : null;
+  click = link && link.hash !== location.hash && parseRoute(link.hash).name === 'agent'
+    ? { hash: link.hash, at: performance.now() } : undefined;
+}
+
+export function agentClick() {
+  const last = click;
+  click = undefined;
+  return last?.hash === location.hash ? last.at : undefined;
+}
+
 function subscribe(listener: () => void): () => void {
   addEventListener('hashchange', listener);
-  return () => removeEventListener('hashchange', listener);
+  document.addEventListener('click', onClick, true);
+  return () => {
+    document.removeEventListener('click', onClick, true);
+    removeEventListener('hashchange', listener);
+  };
 }
 
 export function useRoute(): Route {

@@ -53,6 +53,8 @@ pub struct FactLine {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preview {
+    pub recap: Vec<Led>,
+    pub recap_when: Option<String>,
     pub warning: Option<String>,
     pub parallel: Option<String>,
     pub request: Option<honeypot_core::RequestId>,
@@ -79,6 +81,47 @@ pub struct Preview {
     pub facts: Vec<FactLine>,
 }
 
+pub fn recap_lines(task: &honeypot_client::board::BoardTask, say: &Say) -> Vec<Led> {
+    let mut recap = Vec::new();
+    if let Some(entry) = &task.recap {
+        let mut add = |key, text: &String| {
+            if !say.text.contains(text) && !recap.iter().any(|l: &Led| l.text == *text) {
+                recap.push(Led::new(key, text.clone()));
+            }
+        };
+        use honeypot_core::batch::FocusKind::*;
+        let labels = match entry.note.focus.as_ref().map(|f| f.kind) {
+            Some(Audit) => ["ui.focus.recommend", "ui.focus.reason"],
+            Some(Fix) => ["ui.focus.fix", "ui.focus.cause"],
+            Some(Feature) => ["ui.focus.feature", "ui.focus.try"],
+            Some(Measurement) => ["ui.focus.measure", "ui.focus.limit"],
+            Some(Options) => ["ui.focus.option", "ui.focus.tradeoff"],
+            Some(Design) => ["ui.focus.design", "ui.focus.alternative"],
+            None => ["ui.logbook.part.done"; 2],
+        };
+        if let Some((before, after)) = entry
+            .note
+            .focus
+            .as_ref()
+            .and_then(|f| f.comparison.as_ref())
+        {
+            add("ui.focus.change", &format!("{before} → {after}"));
+        }
+        for (text, label) in entry.note.done.iter().zip(labels) {
+            add(label, text);
+        }
+        if let Some(note) = super::synthesis::current_note(task) {
+            for text in &note.decide {
+                add("ui.thread.recap_choice", text);
+            }
+            for text in &note.left {
+                add("ui.thread.recap_left", text);
+            }
+        }
+    }
+    recap
+}
+
 pub fn preview(row: &Row, scene: &Scene<'_>) -> Preview {
     let task = &row.task;
     let glance = &task.glance;
@@ -92,7 +135,10 @@ pub fn preview(row: &Row, scene: &Scene<'_>) -> Preview {
         .and_then(|plan| plan.current.as_ref());
     let current = current.map(|text| text.trim()).filter(|t| !t.is_empty());
     let asked = row.decision.as_ref().filter(|_| !is_held_by_you(row));
+    let recap = recap_lines(task, &say);
     Preview {
+        recap_when: task.recap.as_ref().map(|r| at_words(r.ended_at, scene.now)),
+        recap,
         title: task.title.clone(),
         warning: super::synthesis::warning(row),
         parallel: super::synthesis::parallel(row),
@@ -104,7 +150,8 @@ pub fn preview(row: &Row, scene: &Scene<'_>) -> Preview {
             row.when.clone(),
         ]),
         measure: measure(row),
-        quote: quote.filter(|q| say.kind != SayKind::Said && !say.text.contains(&q.text)),
+        quote: quote
+            .filter(|q| !row.landed && say.kind != SayKind::Said && !say.text.contains(&q.text)),
         say,
         current: current.map(|what| Led {
             lead: trf("ui.glance.current", &[("what", String::new())])

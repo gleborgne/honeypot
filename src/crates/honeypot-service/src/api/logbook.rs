@@ -101,6 +101,7 @@ async fn edit(
 ) -> ApiResult<Json<BatchEntry>> {
     let (task, batch) = (task_id(task), BatchId::from(batch));
     let note = BatchNote {
+        focus: None,
         done: clean(body.done)?,
         left: clean(body.left)?,
         decide: clean(body.decide)?,

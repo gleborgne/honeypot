@@ -1,7 +1,7 @@
 // A task and its agents: the header, the four views, the steps, the page of an agent.
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AgentPageView } from '../api/types/AgentPageView';
 import type { TaskView } from '../api/types/TaskView';
 import { screenFor } from '../app';
@@ -10,11 +10,11 @@ import { draw, gateway, type Route } from './gateway';
 import * as sample from './samples';
 
 const BUILDER = '#/tasks/t1/agents/run-a/builder';
-const [working, over] = sample.task.crew.map((section) => section.agents[0]!);
+const [working] = sample.task.crew.map((section) => section.agents[0]!);
 
 const agent: AgentPageView = {
   agent: working!,
-  crew: [working!, over!],
+  crew: [],
   circles: null,
   session: sample.session,
   thread: {
@@ -102,12 +102,17 @@ describe('the views of a task', () => {
   });
 
   it('list the agents by what they do, and each one opens', async () => {
+    const measure = vi.spyOn(performance, 'measure');
     open('#/tasks/t1/agents');
     await screen.findByRole('heading', { name: /^At work/ });
     screen.getByRole('heading', { name: /^Over/ });
     expect(link(/^planner/).getAttribute('href')).toBe('#/tasks/t1/agents/run-a/planner');
     fireEvent.click(link(/^builder/));
     await screen.findByText('Order from planner');
+    await waitFor(() => expect(measure).toHaveBeenCalledWith('honeypot.agent.paint', expect.objectContaining({
+      detail: expect.objectContaining({ cached: false, read: expect.objectContaining({ decoded: expect.any(Number) }) }),
+    })));
+    measure.mockRestore();
   });
 
   it('lead from what an agent says to its page', async () => {
@@ -117,13 +122,32 @@ describe('the views of a task', () => {
 });
 
 describe('the page of an agent', () => {
+  it('opens before reading the task and replaces the suffix on demand, without duplicates', async () => {
+    const path = '/api/tasks/t1/agents/run-a/builder';
+    const recent = { ...agent, thread: { ...agent.thread, cut: true, blocks: agent.thread.blocks.slice(2) } };
+    let reads = 0;
+    const { sent } = open(BUILDER, { [`GET ${path}`]: () => ++reads === 1 ? recent : agent });
+    expect(sent.map((call) => call.path)).toEqual([path]);
+    await screen.findByText('I am on it.');
+    expect(screen.queryByText('Order from planner')).toBeNull();
+    await screen.findByRole('link', { name: 'planner' });
+    const first = screen.getByText('I am on it.');
+    const request = vi.spyOn(globalThis, 'fetch');
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier messages' }));
+    await screen.findByText('Order from planner');
+    expect(screen.getByText('I am on it.')).toBe(first);
+    expect(screen.queryByText('Load earlier messages')).toBeNull();
+    expect(request.mock.calls.some(([url]) => String(url).startsWith(`${path}?full=true&`))).toBe(true);
+    request.mockRestore();
+  });
+
   it('shows its order, what it says and what it did, the latest unfolded', async () => {
     open(BUILDER);
     await screen.findByRole('heading', { name: 'builder' });
     screen.getByText('Order from planner');
     screen.getByText('I am on it.');
     // It is already open: its name leads nowhere.
-    expect(screen.queryByRole('link', { name: 'builder' })?.getAttribute('aria-current')).toBe('page');
+    expect((await screen.findByRole('link', { name: 'builder' })).getAttribute('aria-current')).toBe('page');
     const before = screen.getByRole('button', { name: '1 file read' });
     expect(before.getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByRole('button', { name: /1 command.*1 failed/ }).getAttribute('aria-expanded')).toBe('true');
@@ -133,7 +157,7 @@ describe('the page of an agent', () => {
 
   it('says once that it waits, and leads to where to answer', async () => {
     const asks = { ...agent, agent: { ...agent.agent, state: 'asks' as const, line: 'Waits for your answer' } };
-    open(BUILDER, { ...task({ questions: [sample.asked] }), 'GET /api/tasks/t1/agents/run-a/builder': asks });
+    open(BUILDER, { ...task({ questions: [sample.asked], crew: [{ ...sample.task.crew[0]!, agents: [asks.agent] }] }), 'GET /api/tasks/t1/agents/run-a/builder': asks });
     expect((await screen.findByRole('link', { name: 'Answer' })).getAttribute('href')).toBe('#/tasks/t1');
     expect(screen.getAllByText(/Waits for your answer/)).toHaveLength(1);
   });

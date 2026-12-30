@@ -58,6 +58,13 @@ beforeEach(() => {
 afterEach(() => void vi.useRealTimers());
 
 describe('the card of a finished task', () => {
+  it('shows the dated outcome and limits in the preview', async () => {
+    await open({ recap: [['Reported limitation', 'Battery use was only simulated.']], recap_when: 'at 12:45' }, {});
+    await peek();
+    expect(await screen.findByText(/Battery use was only simulated/)).toBeTruthy();
+    expect(screen.getByText(/Latest recap/)).toBeTruthy();
+  });
+
   it('reads the referenced version in place without marking the task or the document read', async () => {
     const source = { item: null, id: 'document/audit', name: 'audit', title: 'Findings', version: 3, markdown: 'A recommendation' };
     const load = vi.fn(() => ({ ...sample.document, version: 3, text: '## Evidence' }));
