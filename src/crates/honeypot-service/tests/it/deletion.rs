@@ -213,6 +213,8 @@ async fn linked_projects_are_the_scope_of_the_runs() {
     // A second project whose repository has the same name.
     let other = env.tmp.path().join("other");
     copy_template_repo(&other);
+    std::fs::write(other.join("README.md"), "other\n").unwrap();
+    git(&other, &["commit", "-q", "-a", "-m", "other"]);
     let dir = env.root.join("projects").join("second");
     std::fs::create_dir_all(&dir).unwrap();
     let path = other.display().to_string().replace('\\', "/");
