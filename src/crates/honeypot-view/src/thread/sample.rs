@@ -125,6 +125,7 @@ pub fn noted(entry: BatchEntry, by: Actor, note: BatchNote) -> BatchEntry {
 pub fn note(done: &[&str], left: &[&str], decide: &[&str], now: &str) -> BatchNote {
     let lines = |texts: &[&str]| texts.iter().map(|&text| text.to_owned()).collect();
     BatchNote {
+        focus: None,
         done: lines(done),
         left: lines(left),
         decide: lines(decide),

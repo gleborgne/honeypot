@@ -238,6 +238,7 @@ writes! {
     fn stop_chat(chat: &ChatId) -> ();
     fn stop_turn(conversation: &ConversationRef) -> ();
     fn take_back_point(task: &TaskId, id: u64) -> ();
+    fn summary_seen(task: &TaskId, mark: Timestamp) -> ();
     fn task_opened(task: &TaskId) -> ();
     fn undo_reaction(task: &TaskId, made: &Made) -> ();
     fn upload_task_attachment(

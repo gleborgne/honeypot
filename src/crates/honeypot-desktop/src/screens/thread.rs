@@ -584,6 +584,7 @@ fn tasks_folded(window: &Window) -> bool {
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    shell.thread.summary_visible = false;
     terminal::hold_keyboard(shell, window, cx);
     crate::focus::claim_focus(shell, &shell.thread.focus, window, cx);
     let width = viewport_width(window);

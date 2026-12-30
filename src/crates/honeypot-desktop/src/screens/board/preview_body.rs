@@ -40,6 +40,21 @@ pub(super) fn parts(preview: &Preview, still: bool) -> Vec<AnyElement> {
     if !asks.is_empty() {
         add(div().flex().flex_col().gap_1p5().children(asks), false);
     }
+    if !preview.recap.is_empty() {
+        let rows = preview
+            .recap
+            .iter()
+            .take(3)
+            .map(|line| div().child(led_text(line, true)));
+        let mut note = div().flex().flex_col().gap_1p5();
+        if let Some(when) = &preview.recap_when {
+            note = note.child(meta(format!(
+                "{} · {when}",
+                honeypot_ui::i18n::tr("ui.board.latest_recap")
+            )));
+        }
+        add(note.children(rows), true);
+    }
     if !preview.agents.is_empty() {
         let agents = preview.agents.iter().enumerate();
         let agents = agents.map(|(ix, agent)| agent_line(ix, agent, still));

@@ -27,6 +27,9 @@ Rules
 Short, calm sentences, one idea each. Say what changed for the person who uses the product, not \
 how the code does it. No file name, no function name.
 - `done`: 1 to 4 lines, what is really finished. Work announced but not finished does not go there.
+- The first done line is the task card. Lead with the specific outcome, recommendation, or \
+before/after measurement. Keep qualifiers like simulated or local. Put routine Git and report \
+publication details later unless publishing was the request.
 - `left`: what the agent itself says is not done, not checked, or to do next. Empty when it says \
 nothing of the kind. Never invent work.
 - `decide`: questions the agent itself asks the person and that are still open at the end. Empty \
@@ -39,17 +42,85 @@ entry. Copy no number that is not in the extract.
 - When the extract does not say enough, write less.
 - At most 4 lines in each list, 200 characters in each line.
 
+Use optional focus to choose a layout. kind and the first two done lines should match:\n\
+audit: recommendation then reason; fix: corrected behavior then cause; feature: capability then how to try; \
+measurement: observed change including test conditions then limits; options: preferred option then tradeoff; \
+design: proposed interaction then alternative. For measurement only, copy before and after verbatim from \
+the extract and the first done line including units. source is one of the supplied document references or null.\n\
 Answer with this JSON object and nothing else, no code block:
-{\"done\": [\"…\"], \"left\": [\"…\"], \"decide\": [\"…\"], \"now\": \"…\"}
+{\"focus\":{\"kind\":\"audit\",\"source\":null,\"before\":null,\"after\":null},\"done\": [\"…\"], \"left\": [\"…\"], \"decide\": [\"…\"], \"now\": \"…\"}
 ";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Answer {
+    #[serde(default)]
+    focus: Option<serde_json::Value>,
     done: Vec<String>,
     left: Vec<String>,
     decide: Vec<String>,
     now: String,
+}
+
+// A suffix of another measurement (e.g. "0 reads" in "80 reads") is not evidence.
+fn after_value<'a>(text: &'a str, value: &str) -> Option<&'a str> {
+    text.match_indices(value).find_map(|(i, _)| {
+        let left = &text[..i];
+        let right = &text[i + value.len()..];
+        fn adjacent(mut chars: impl Iterator<Item = char>) -> bool {
+            matches!(chars.next(), Some(c) if c.is_alphanumeric()
+                || (matches!(c, '.' | ',') && chars.next().is_some_and(|n| n.is_ascii_digit())))
+        }
+        if adjacent(left.chars().rev()) || adjacent(right.chars()) {
+            return None;
+        }
+        Some(right)
+    })
+}
+
+fn focus(
+    raw: Option<serde_json::Value>,
+    facts: &BatchFacts,
+    extract: &str,
+    first: &str,
+) -> Option<honeypot_core::batch::Focus> {
+    use honeypot_core::batch::{Focus, FocusKind};
+    let raw = raw?;
+    let kind = serde_json::from_value(raw.get("kind")?.clone()).ok()?;
+    let source = raw
+        .get("source")
+        .and_then(|s| s.as_str())
+        .filter(|key| {
+            facts
+                .documents
+                .iter()
+                .take(6)
+                .any(|doc| format!("{}@{}", doc.name, doc.version) == *key)
+        })
+        .map(str::to_owned);
+    let value = |key: &str| {
+        raw.get(key).and_then(|s| s.as_str()).filter(|s| {
+            !s.trim().is_empty()
+                && s.chars().count() <= 40
+                && s.trim() == *s
+                && after_value(extract, s).is_some()
+        })
+    };
+    let comparison = value("before")
+        .zip(value("after"))
+        .filter(|(a, b)| {
+            kind == FocusKind::Measurement
+                && a != b
+                && after_value(first, a)
+                    .and_then(|tail| after_value(tail, b))
+                    .is_some()
+        })
+        .map(|(a, b)| (a.to_owned(), b.to_owned()));
+    Some(Focus {
+        kind,
+        source,
+        comparison,
+    })
 }
 
 /// What the note is written from.
@@ -147,12 +218,26 @@ pub(crate) async fn write(
                 "{SYSTEM}\nWithout a request of the person, write in {}.",
                 language_name(&core.concierge.language())
             ),
-            prompt: source.extract.clone(),
+            prompt: format!(
+                "{}\nDocument references: {}",
+                source.extract,
+                serde_json::to_string(
+                    &source
+                        .facts
+                        .documents
+                        .iter()
+                        .take(6)
+                        .map(|d| format!("{}@{}", d.name, d.version))
+                        .collect::<Vec<_>>()
+                )
+                .unwrap_or_default()
+            ),
             background,
         },
     )
     .await?;
     let note = BatchNote {
+        focus: None,
         done: answer.done,
         left: answer.left,
         decide: answer.decide,
@@ -160,9 +245,13 @@ pub(crate) async fn write(
     };
     let mut refused = Vec::new();
     let ground = Ground::new(&source.extract).with_facts(&source.facts);
+    let first = note.done.first().cloned();
     let note = ground.note(note, source.asks, &mut refused);
     log("note of a batch", &refused);
-    let note = note.ok_or(Unavailable::Unusable)?;
+    let mut note = note.ok_or(Unavailable::Unusable)?;
+    if let Some(first) = first.filter(|s| note.done.first() == Some(s)) {
+        note.focus = focus(answer.focus, &source.facts, &source.extract, &first);
+    }
     let (core, task, batch) = (Arc::clone(core), task.clone(), batch.clone());
     reading(move || save(&core, &task, batch, note, source.before.as_ref())).await
 }
@@ -218,6 +307,30 @@ pub(crate) fn edited_by_human() -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unverified_measurement_and_unknown_document_do_not_become_evidence() {
+        let raw = serde_json::json!({"kind":"measurement","before":"80 reads","after":"0 reads","source":"bad@3"});
+        let text = "80 reads to 0 reads in simulation";
+        let facts = BatchFacts::default();
+        let given = focus(Some(raw.clone()), &facts, text, text).unwrap();
+        assert_eq!(given.source, None);
+        assert!(given.comparison.is_some());
+        assert!(
+            focus(Some(raw.clone()), &facts, "80 reads", text)
+                .unwrap()
+                .comparison
+                .is_none()
+        );
+        assert!(after_value("1.80 reads", "80 reads").is_none());
+        assert!(after_value("80 reads", "8").is_none());
+        assert_eq!(
+            focus(Some(raw), &facts, "unknown", text)
+                .unwrap()
+                .comparison,
+            None
+        );
+    }
 
     #[test]
     fn only_a_human_who_asks_replaces_the_note_of_a_human() {

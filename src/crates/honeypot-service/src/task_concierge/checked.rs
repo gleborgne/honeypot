@@ -114,6 +114,7 @@ impl Ground {
         let left = self.lines(note.left, MAX_LINES, out);
         let now = self.lines(note.now.into_iter().collect(), 1, out).pop();
         (!done.is_empty()).then_some(BatchNote {
+            focus: None,
             done,
             left,
             decide,
@@ -240,6 +241,7 @@ mod tests {
     fn note(done: &[&str], decide: &[&str]) -> BatchNote {
         let owned = |lines: &[&str]| lines.iter().map(|l| (*l).to_owned()).collect();
         BatchNote {
+            focus: None,
             done: owned(done),
             left: Vec::new(),
             decide: owned(decide),

@@ -59,7 +59,7 @@ export const questionCard: RequestCard = {
 };
 
 const row: TaskRow = {
-  sources: [], warning: null, parallel: null, location: null,
+  sources: [], warning: null, parallel: null, recap: [], recap_when: null, location: null,
   id: 't0',
   title: '',
   project: 'docs',
@@ -229,6 +229,7 @@ export const plan: RequestView = {
 };
 
 export const task: TaskView = {
+  summary_through: '', summary_changes: [], summary_details: [],
   id: 't1',
   title: 'Ship the new pricing page',
   project: 'website',

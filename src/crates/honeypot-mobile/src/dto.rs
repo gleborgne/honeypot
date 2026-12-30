@@ -172,6 +172,8 @@ pub struct TaskRow {
     pub sources: Vec<SourceView>,
     pub warning: Option<String>,
     pub parallel: Option<String>,
+    pub recap: Vec<(String, String)>,
+    pub recap_when: Option<String>,
     pub location: Option<String>,
 }
 
@@ -389,6 +391,9 @@ pub struct AnswerBody {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct TaskView {
+    pub summary_through: String,
+    pub summary_changes: Vec<String>,
+    pub summary_details: Vec<(String, String)>,
     pub id: String,
     pub title: String,
     pub project: Option<String>,

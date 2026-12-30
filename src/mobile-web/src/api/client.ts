@@ -112,6 +112,7 @@ export const api = {
   task: (id: string) => get<TaskView>(`/api/tasks/${enc(id)}`),
   requestStep: (id: string, step: RequestStepLink) =>
     get<RequestStepView>(`/api/tasks/${enc(id)}/request-steps/${enc(step.execution)}/${enc(step.agent)}/${enc(step.seq)}`),
+  summarySeen: (id: string, through: string) => tell(`/api/tasks/${enc(id)}/summary-seen/${enc(through)}`),
   taskOpened: (id: string) => tell(`/api/tasks/${enc(id)}/opened`),
   branches: (id: string) => get<BranchesView>(`/api/tasks/${enc(id)}/branches`),
   thread: (id: string) => get<ThreadView>(`/api/tasks/${enc(id)}/thread`),

@@ -60,7 +60,7 @@ pub use gates::{Gates, HandEditsRecord, LastReview};
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes};
 pub use latest_report::{changes_since, latest_report};
-pub use logbook::{BatchEntry, MAX_BATCHES, NoteRecord, Standing};
+pub use logbook::{BatchEntry, MAX_BATCHES, NoteRecord, Recap, Standing};
 pub use mail::{Coordination, MailRecord, RequestCount};
 pub use point_marks::{LastMark, MarkedAt, PointMarks, PointSpan};
 pub use point_rounds::{BeforeSending, PointAnswer, PointOpinion, PointRound, PointUndo, SentTo};

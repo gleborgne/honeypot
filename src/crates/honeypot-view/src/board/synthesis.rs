@@ -30,6 +30,17 @@ fn words(doc: &DocumentName) -> &str {
         .trim()
 }
 
+/// Only an exact version from this execution can be the featured source.
+pub fn featured(task: &BoardTask) -> Option<&DocumentName> {
+    let source = current_note(task)?.focus.as_ref()?.source.as_ref()?;
+    let (name, version, _) = honeypot_core::edition::reference(source)?;
+    task.document_names.iter().find(|doc| {
+        doc.name == name
+            && doc.version == version
+            && matches_run(doc, task.latest_execution.as_ref())
+    })
+}
+
 pub fn result<'a>(task: &'a BoardTask, decision: Option<&Decision>) -> Option<&'a DocumentName> {
     let run = decision
         .map(|d| &d.execution)
@@ -65,6 +76,48 @@ pub(super) fn editorial<'a>(task: &'a BoardTask, decision: Option<&Decision>) ->
         .then_some(entry.block.markdown.as_str())
 }
 
+/// The last logbook entry is history, never a new pending request.
+pub(super) fn current_note(task: &BoardTask) -> Option<&honeypot_core::batch::BatchNote> {
+    let entry = task.recap.as_ref()?;
+    let newer = task
+        .glance
+        .last_agent_end
+        .is_some_and(|at| at > entry.ended_at)
+        || task
+            .glance
+            .said
+            .as_ref()
+            .is_some_and(|said| said.at > entry.ended_at)
+        || task.document_names.iter().any(|doc| {
+            matches_run(doc, task.latest_execution.as_ref())
+                && doc.published_at.is_some_and(|at| at > entry.ended_at)
+        });
+    (!newer && task.agents == 0 && super::at_work(task) == 0).then_some(&entry.note)
+}
+
+pub(super) fn outcome(task: &BoardTask) -> Option<String> {
+    if let Some(text) = editorial(task, None).filter(|s| !s.trim().is_empty()) {
+        return Some(crate::thread::one_line(text));
+    }
+    let note = current_note(task)?;
+    if note.focus.is_some() {
+        return note.done.first().cloned();
+    }
+    // Prefer a concrete measurement over a generic publication notice. Keep
+    // the whole sentence, including qualifications such as "in simulation".
+    let measured = note.done.iter().find(|line| {
+        line.split_whitespace().any(|word| {
+            word.trim_matches(|c: char| c.is_ascii_punctuation())
+                .parse::<u64>()
+                .is_ok()
+        })
+    });
+    measured
+        .or(note.done.first())
+        .or(note.now.as_ref())
+        .cloned()
+}
+
 pub fn review(task: &BoardTask, decision: &Decision) -> String {
     if let Some(text) = editorial(task, Some(decision)) {
         return crate::thread::one_line(text);
@@ -83,9 +136,11 @@ pub fn sources(task: &BoardTask, decision: Option<&Decision>) -> Vec<Block> {
     let run = decision
         .map(|d| &d.execution)
         .or(task.latest_execution.as_ref());
+    let featured = featured(task).filter(|doc| matches_run(doc, run));
     let mut docs = task.document_names.iter().collect::<Vec<_>>();
     docs.sort_by_key(|d| {
         std::cmp::Reverse((
+            featured.is_some_and(|doc| doc.name == d.name),
             matches_run(d, run),
             !words(d).is_empty(),
             d.execution.is_some(),

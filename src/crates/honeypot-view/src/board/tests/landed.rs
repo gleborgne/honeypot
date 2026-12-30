@@ -62,6 +62,55 @@ fn merged_work_uses_the_last_agent_end_even_after_a_rename() {
     }
 }
 
+fn noted() -> One {
+    let mut one = merged();
+    one.task.recap = Some(honeypot_core::projection::Recap {
+        noted_at: None,
+        batch: "run-1".into(),
+        ended_at: ago(5),
+        note: honeypot_core::batch::BatchNote {
+            focus: None,
+            done: vec![
+                "Hidden summaries went from 80 reads to zero in simulation.".into(),
+                "Polling stopped.".into(),
+            ],
+            left: vec!["Measure battery use on a phone.".into()],
+            decide: vec!["Which phone?".into()],
+            now: None,
+        },
+    });
+    one
+}
+
+#[test]
+fn merged_card_leads_with_the_outcome_and_the_preview_adds_only_new_information() {
+    let one = noted().asks(review(None));
+    let say = one.say();
+    assert!(say.short.contains("80 reads"));
+    assert!(one.says()[1].ends_with("Already in main."));
+    let peek = one.on(preview);
+    let lines: Vec<_> = peek.recap.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(
+        lines,
+        [
+            "Polling stopped.",
+            "Which phone?",
+            "Measure battery use on a phone."
+        ]
+    );
+    assert!(peek.request.is_none());
+}
+
+#[test]
+fn a_new_turn_or_a_real_question_takes_priority_over_the_logbook() {
+    let one = noted().asks(question("Which account?"));
+    assert_eq!(one.say().kind, SayKind::Decision);
+    let mut one = noted();
+    one.glance().last_agent_end = Some(ago(1));
+    assert!(!one.say().text.contains("80 reads"));
+    assert_eq!(one.on(preview).recap.len(), 2);
+}
+
 #[test]
 fn what_else_waits_still_comes_first() {
     let asks = merged()

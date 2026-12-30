@@ -111,6 +111,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/tasks/{id}/delete", post(delete_task))
         .route("/api/tasks/{id}/start", post(start_task))
         .route("/api/tasks/{id}/agents", post(add_agent))
+        .route("/api/tasks/{id}/summary-seen/{at}", post(summary_seen))
         .route("/api/tasks/{id}/opened", post(task_opened))
         .route("/api/visit/present", post(present))
         .route("/api/visit/seen", post(all_seen))
@@ -501,6 +502,21 @@ async fn all_seen(caller: Caller, Body(_): Body<Value>) -> Answer<Json<SeenView>
 
 async fn undo_seen(caller: Caller, Body(body): Body<UndoSeenBody>) -> Answer<StatusCode> {
     caller.act(move |pc| visit::undo(pc, &body)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn summary_seen(
+    caller: Caller,
+    Names([id, at]): Names<2>,
+    Body(_): Body<Value>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    let mark = at
+        .parse::<jiff::Timestamp>()
+        .map_err(|_| crate::refusal::Refusal::bad_request())?;
+    caller
+        .act(move |pc| Ok(pc.summary_seen(&id, mark)?))
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

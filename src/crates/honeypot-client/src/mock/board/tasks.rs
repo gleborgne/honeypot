@@ -152,6 +152,7 @@ pub(super) fn board_task(
         .last_event_at
         .unwrap_or_else(|| mock_ago(26 * 3600));
     BoardTask {
+        recap: None,
         edition: Default::default(),
         points: points::views(state, card),
         id: card.id.clone(),

@@ -64,7 +64,22 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         let mut requests = logbook::questions(waits).filter_map(|card| twin(&card.text));
         requests.any(|request| request.as_str() == ask.card.id)
     };
+    let visit = pc.visit().ok().flatten();
+    let since = honeypot_view::board::resume::baseline(row, visit.as_ref());
+    let summary = honeypot_view::board::resume::resume(row, since);
+    let detail =
+        honeypot_view::board::recap_lines(task, &honeypot_view::board::sentence(row, scene));
     Ok(TaskView {
+        summary_details: detail
+            .into_iter()
+            .map(|line| (line.lead, crate::paths::without_folders(&line.text)))
+            .collect(),
+        summary_through: summary.through.to_string(),
+        summary_changes: summary
+            .changes
+            .iter()
+            .map(|line| crate::paths::without_folders(line))
+            .collect(),
         id: id.to_string(),
         title: task.title.clone(),
         project: project_of(task),

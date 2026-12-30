@@ -18,6 +18,7 @@ pub fn routes() -> Router<AppState> {
         .route("/visit", get(read).put(put_mark))
         .route("/visit/present", post(present))
         .route("/visit/seen", post(seen))
+        .route("/tasks/{task}/summary-seen", post(summary_seen))
         .route("/tasks/{task}/opened", post(opened))
 }
 
@@ -29,7 +30,11 @@ pub(super) fn change(core: &Core, change: impl FnOnce(&mut Visit)) -> ApiResult<
         let now = store.change(change).map_err(ApiError::internal)?.clone();
         (before, now)
     };
-    if before.mark != now.mark || before.opened != now.opened || before.read != now.read {
+    if before.mark != now.mark
+        || before.opened != now.opened
+        || before.read != now.read
+        || before.summaries != now.summaries
+    {
         core.publish(Frame::VisitChanged { mark: now.mark });
     }
     Ok(now)
@@ -78,6 +83,18 @@ async fn put_mark(
     // A mark ahead of now would hide what comes next.
     let mark = body.mark.min(state.core.now());
     Ok(Json(change(&state.core, |visit| visit.mark = mark)?))
+}
+
+async fn summary_seen(
+    State(state): State<AppState>,
+    Path(task): Path<String>,
+    ApiJson(body): ApiJson<Mark>,
+) -> ApiResult<StatusCode> {
+    let task = task_id(task);
+    state.core.task(&task)?;
+    let through = body.mark.min(state.core.now());
+    change(&state.core, |visit| visit.summary_seen(task, through))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `POST /tasks/{t}/opened`: the human looks at the task.

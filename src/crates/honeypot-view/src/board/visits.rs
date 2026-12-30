@@ -25,6 +25,7 @@ pub fn together(machines: &[MachineVisit<'_>]) -> Option<Visit> {
         if let Some(visit) = machine.visit {
             all.opened.extend(visit.opened.clone());
             all.read.extend(visit.read.clone());
+            all.summaries.extend(visit.summaries.clone());
         }
         for task in &machine.tasks {
             let seen = match machine.visit {
