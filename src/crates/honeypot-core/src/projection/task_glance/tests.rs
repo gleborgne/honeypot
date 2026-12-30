@@ -223,6 +223,19 @@ fn an_agent_that_ended_is_not_at_work_and_its_facts_stay() {
 }
 
 #[test]
+fn the_latest_agent_end_survives_review_and_resumed_work() {
+    let state = run(|j| {
+        j.agent("dev", None);
+        j.status("dev", AgentRunStatus::Succeeded);
+        j.status("dev", AgentRunStatus::Running);
+        j.status("dev", AgentRunStatus::Succeeded);
+    });
+    let last = state.updated_at.unwrap();
+    let seen = glance(vec![], &[("e1", state)]);
+    assert_eq!(seen.last_agent_end, Some(last));
+}
+
+#[test]
 fn more_agents_are_only_counted() {
     let seen = of_run(|j| {
         for n in 0..11 {

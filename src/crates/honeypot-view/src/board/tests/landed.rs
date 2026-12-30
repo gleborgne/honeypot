@@ -2,6 +2,10 @@
 
 use honeypot_client::{VerdictKind, VerdictView};
 
+use super::super::{
+    phone::stands,
+    scene::{at_words, over_at},
+};
 use super::sample::*;
 use super::*;
 
@@ -35,6 +39,27 @@ fn a_merged_work_is_no_longer_to_read() {
     // The same work, not merged.
     one.glance().landed = None;
     one.on(|row, _| assert_eq!(row.group, Group::YourTurn));
+}
+
+#[test]
+fn merged_work_uses_the_last_agent_end_even_after_a_rename() {
+    let mut one = merged().asks(review(None));
+    one.task.ended_at = None;
+    one.glance().last_agent_end = Some(ago(10));
+    let mut old = plan(honeypot_core::projection::PlanKind::Plan, 0, 6);
+    old.doing = 0;
+    one.glance().plans.push(old);
+    for edit in [180, 1] {
+        one.task.updated_at = ago(edit);
+        one.on(|row, scene| {
+            assert!(row.landed);
+            let when = at_words(ago(10), scene.now);
+            assert_eq!(stands(row, scene).when, Some(when.clone()));
+            assert!(moment(row, scene).unwrap().ends_with(&when));
+            assert!(measure(row).is_none());
+            assert_eq!(over_at(&row.task), ago(10));
+        });
+    }
 }
 
 #[test]

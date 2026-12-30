@@ -85,7 +85,11 @@ pub fn preview(row: &Row, scene: &Scene<'_>) -> Preview {
     let say = sentence(row, scene);
     let works = super::at_work(task) > 0;
     let quote = super::sentence::last_words(task, works, scene.now);
-    let current = glance.plans.first().and_then(|plan| plan.current.as_ref());
+    let current = glance
+        .plans
+        .first()
+        .filter(|_| !row.landed)
+        .and_then(|plan| plan.current.as_ref());
     let current = current.map(|text| text.trim()).filter(|t| !t.is_empty());
     let asked = row.decision.as_ref().filter(|_| !is_held_by_you(row));
     Preview {

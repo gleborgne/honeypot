@@ -81,7 +81,13 @@ pub fn is_circles(decision: &Decision) -> bool {
 
 /// When a task that is over ended: what was changed of it since, its title for one, is no news.
 pub(super) fn over_at(task: &BoardTask) -> Timestamp {
-    task.ended_at.unwrap_or(task.updated_at)
+    work_end(task).unwrap_or(task.updated_at)
+}
+
+pub(super) fn work_end(task: &BoardTask) -> Option<Timestamp> {
+    // Git can settle a review before the execution itself ends. A resumed
+    // conversation can also finish later than the original execution.
+    task.ended_at.max(task.glance.last_agent_end)
 }
 
 /// The agent does something now: it neither sleeps nor waits.

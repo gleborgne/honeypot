@@ -74,7 +74,11 @@ impl Measure {
 pub fn measure(row: &Row) -> Option<Measure> {
     let task = &row.task;
     let glance = &task.glance;
-    let plans: Vec<&PlanCount> = glance.plans.iter().filter(|p| p.total > 0).collect();
+    let plans: Vec<&PlanCount> = glance
+        .plans
+        .iter()
+        .filter(|p| !row.landed && p.total > 0)
+        .collect();
     let several = plans.len() > 1;
     // The plan of one agent is not the plan of the task when others work beside it.
     let owned = |plan: &PlanCount| plan.kind == PlanKind::Agent && glance.agents.len() > 1;

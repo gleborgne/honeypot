@@ -68,7 +68,6 @@ pub struct Page {
     /// Home tab: the column of the request when it has its own, and the one at the right.
     pub(super) request_scroll: ScrollHandle,
     pub(super) side_scroll: ScrollHandle,
-    pub(super) summary_all: bool,
     pub(super) summary_scroll: ScrollHandle,
     /// Home tab: the technical details, in a very wide window.
     pub(super) details_scroll: ScrollHandle,

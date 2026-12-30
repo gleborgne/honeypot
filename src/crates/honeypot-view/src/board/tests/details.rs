@@ -353,9 +353,11 @@ fn the_head_never_pairs_a_count_with_another_plans_step() {
     let mut other = plan(PlanKind::Agent, 1, 2);
     other.current = Some("Launch".into());
     let mut primary = plan(PlanKind::Agent, 3, 5);
+    primary.owner_label = Some("Implementation".into());
     primary.current = None;
     one.glance().plans = vec![primary, other];
     let head = one.on(task_head);
+    assert_eq!(head.title, "Implementation");
     assert_eq!(head.measure.unwrap().segments.len(), 5);
     assert_eq!(head.beside, None);
 }
@@ -366,8 +368,8 @@ fn the_head_of_a_task_says_where_it_stands() {
     works.glance().plans.truncate(1);
     works.glance().plans[0].added = 2;
     let expected = [
-        ["1 fait sur 3", "Lecteur d'écran en cours"],
-        ["1 of 3 done", "Lecteur d'écran in progress"],
+        ["Lecteur d'écran en cours", ""],
+        ["Lecteur d'écran in progress", ""],
     ];
     assert_eq!(heads(&works), expected);
     let added = works.both(|row, scene| task_head(row, scene).added.unwrap());
@@ -378,11 +380,8 @@ fn the_head_of_a_task_says_where_it_stands() {
     held.glance().agents = vec![waits("dev", "Dev", WaitReason::Human)];
     held.glance().agents[0].since = Some(ago(24 * 60));
     let expected = [
-        ["Attend ta réponse", "1 fait sur 3, arrêtée hier à 12 h 00"],
-        [
-            "Waits for your answer",
-            "1 of 3 done, stopped yesterday at 12:00",
-        ],
+        ["Attend ta réponse", "arrêtée hier à 12 h 00"],
+        ["Waits for your answer", "stopped yesterday at 12:00"],
     ];
     assert_eq!(heads(&held), expected);
     assert_eq!(held.on(|row, scene| task_head(row, scene).added), None);
@@ -390,17 +389,11 @@ fn the_head_of_a_task_says_where_it_stands() {
     held.inbox.clear();
     let mut stopped = held.idle(ExecutionStatus::Interrupted);
     stopped.task.updated_at = ago(24 * 60);
-    assert_eq!(
-        heads(&stopped)[0],
-        ["Arrêtée hier à 12 h 00", "1 fait sur 3"]
-    );
+    assert_eq!(heads(&stopped)[0], ["Arrêtée hier à 12 h 00", ""]);
     let failed = stopped.idle(ExecutionStatus::Failed);
-    assert_eq!(
-        heads(&failed)[0],
-        ["A échoué hier à 12 h 00", "1 fait sur 3"]
-    );
+    assert_eq!(heads(&failed)[0], ["A échoué hier à 12 h 00", ""]);
     let over = failed.idle(ExecutionStatus::Succeeded);
-    assert_eq!(heads(&over)[1], ["Finished", "1 of 3 done"]);
+    assert_eq!(heads(&over)[1], ["Finished", ""]);
 }
 
 #[test]

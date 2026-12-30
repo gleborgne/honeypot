@@ -35,14 +35,12 @@ const NAME_FIELD: f32 = 420.;
 const LETTER: f32 = 8.;
 /// Under this width, the project is not shown.
 const WITH_PROJECT: f32 = 1150.;
-/// Under this width, a tooltip says what is beside the count.
+/// Under this width, a tooltip says what is beside the status.
 const WITH_BESIDE: f32 = 1250.;
 /// Under this width, "Ask for a review" is an icon.
 const WITH_REVIEW: f32 = 1000.;
 /// Under this width, the squares alone say where the task stands.
 const WITH_WORDS: f32 = 800.;
-/// Under this width, the other plans are not shown.
-const WITH_OTHERS: f32 = 1250.;
 
 /// `room`: the width of the head.
 pub(super) fn head_bar(shell: &Shell, row: &Row, room: f32, cx: &mut Context<Shell>) -> Div {
@@ -167,22 +165,14 @@ fn standing(
     muted: Color,
     faded: bool,
 ) -> Div {
-    let whole: Vec<String> = std::iter::once(head.title.clone())
+    let mut whole: Vec<String> = std::iter::once(head.title.clone())
         .chain(head.beside.clone())
         .chain(head.added.clone())
         .collect();
-    let others = head.measure.as_ref().map(|measure| &measure.others);
-    let others = others.filter(|others| !others.is_empty() && room >= WITH_OTHERS);
-    let others = others.map(|others| {
-        div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .items_end()
-            .text_size(theme::text_meta())
-            .text_color(c(muted))
-            .children(others.iter().take(2).cloned())
-    });
+    if let Some(measure) = &head.measure {
+        whole.push(measure.words.clone());
+        whole.extend(measure.others.iter().cloned());
+    }
     // On a colour, red words would not be read: the sign says it.
     let alert = head.alert.then(|| match tone {
         HeadTone::Quiet => icon_colored(AppIcon::Failure, ICON, theme::DANGER),
@@ -208,7 +198,8 @@ fn standing(
         .gap_2()
         .child(
             div()
-                .flex_none()
+                .min_w_0()
+                .truncate()
                 .font_weight(FontWeight::BOLD)
                 .child(head.title.clone()),
         )
@@ -216,9 +207,9 @@ fn standing(
         .children(beside)
         .children(added);
     let words = (room >= WITH_WORDS).then(|| with_tooltip(words, whole.join(", ").into()));
-    // The name gives way before the count and the squares do.
+    // The name gives way before the status and the squares do.
     let least = match &words {
-        Some(_) => head.title.chars().count() as f32 * LETTER,
+        Some(_) => head.title.chars().count().min(24) as f32 * LETTER,
         None => 0.,
     };
     let of_squares = (head.measure.as_ref()).map_or(0., step_squares::width);
@@ -230,7 +221,6 @@ fn standing(
         .items_center()
         .justify_end()
         .gap(px(14.))
-        .children(others)
         .children(words)
         .children(squares)
 }

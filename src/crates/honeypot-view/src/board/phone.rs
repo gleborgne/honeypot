@@ -59,6 +59,7 @@ pub fn stands(row: &Row, scene: &Scene<'_>) -> Stands {
     let result = last_result(glance).map(|(at, _)| at);
     let is_result = say.as_ref().is_some_and(|say| say.kind == SayKind::Result);
     let at = match &say {
+        _ if row.landed => super::scene::work_end(task),
         Some(say) if is_result => result,
         Some(say) => say.quoted.as_ref().map(|quoted| quoted.at),
         None => None,

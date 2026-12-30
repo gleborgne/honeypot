@@ -265,7 +265,7 @@ pub fn open_description(shell: &mut Shell, cx: &mut Context<Shell>) {
     open_tab(shell, Tab::Home, cx);
     let page = shell.thread.page_mut(&Tab::Home);
     page.show_request = true;
-    page.summary_scroll.scroll_to_bottom();
+    page.summary_scroll.set_offset(Point::default());
     let top = point(px(0.), px(0.));
     page.request_scroll.set_offset(top);
     // In the band of one column, or under "where it stands": the column with fewer parts stops at
@@ -668,8 +668,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .flex()
         .flex_1()
         .min_h_0()
-        .child(column)
         .children(dock)
+        .child(column)
         .child(panes::panes(shell, &row, room, window, cx));
     let task = div()
         .flex()

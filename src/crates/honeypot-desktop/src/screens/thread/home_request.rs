@@ -22,7 +22,17 @@ pub(super) fn request(
     cx: &mut Context<Shell>,
 ) -> Div {
     let title = column_title(tr("ui.thread.request")).into_any_element();
-    let text = description::panel(shell, &row.task, Some(title), window, cx);
+    details(shell, row, Some(title), window, cx)
+}
+
+pub(super) fn details(
+    shell: &mut Shell,
+    row: &Row,
+    title: Option<AnyElement>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let text = description::panel(shell, &row.task, title, window, cx);
     div()
         .flex()
         .flex_col()

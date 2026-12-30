@@ -64,12 +64,13 @@ fn request_frame(held: bool, by: Option<Div>) -> Div {
         )
 }
 
-/// What is asked, in big: the first words the human reads in the card.
+/// A question or a report can be a whole paragraph. The frame already signals priority.
 fn asked(words: impl Styled + IntoElement) -> impl IntoElement {
     words
-        .font_family(theme::display())
-        .text_size(theme::text_heading())
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_family(theme::sans())
+        .text_size(theme::text_body())
+        .font_weight(FontWeight::NORMAL)
+        .line_height(relative(1.45))
 }
 
 /// A small text, that stays readable over yellow.
@@ -369,7 +370,10 @@ pub(super) fn decision_view(
                     )
             }
             _ => frame(held)
-                .child(asked(div().child(title)))
+                .child(asked(selectable(
+                    format!("review-text-{}", decision.id),
+                    title,
+                )))
                 .children(decisions::review_notice(shell, decision)),
         };
         return card

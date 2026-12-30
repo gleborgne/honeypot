@@ -53,6 +53,9 @@ pub struct TaskGlance {
     /// The main branch that already has all the work of the task, as Git says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub landed: Option<String>,
+    /// Latest completed agent turn, including work resumed during review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_agent_end: Option<Timestamp>,
 }
 
 /// What the documents of the task ask in their last version and nobody answered. A question that

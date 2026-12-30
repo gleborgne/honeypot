@@ -455,6 +455,7 @@ pub(super) fn glance(state: &State, card: &TaskCard) -> TaskGlance {
         facts: facts.facts,
         questions: open_questions(state, card),
         landed: None,
+        last_agent_end: None,
         team_offered: state.team.as_ref().and_then(|t| t.offered(card)),
     }
 }

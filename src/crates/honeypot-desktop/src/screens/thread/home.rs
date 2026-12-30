@@ -227,9 +227,10 @@ pub(super) fn summary(
 ) -> Div {
     let scroll = shell.thread.page_mut(&Tab::Home).summary_scroll.clone();
     let waits = home_state::summary_waits(shell, row);
-    let waits = if agent_review::pane(shell, &row.task).is_some()
-        && !agent_review::shows_talk(shell, &row.task.id)
-        && shell.thread.tabs().visible().any(|tab| *tab == Tab::Home)
+    let waits = if row.landed
+        || agent_review::pane(shell, &row.task).is_some()
+            && !agent_review::shows_talk(shell, &row.task.id)
+            && shell.thread.tabs().visible().any(|tab| *tab == Tab::Home)
     {
         waits.beside_the_review(&shell.store.inbox)
     } else {
@@ -240,13 +241,27 @@ pub(super) fn summary(
         .then(|| team_offer::card(shell, false, window, cx))
         .flatten();
     let has_cards = !cards.is_empty();
-    let above = waiting(shell, Above { cards, offer }, COLUMN_SIDE, 0.45);
-    let body = super::live_summary::body(shell, row, has_cards, window, cx);
-    let content = scrolled("task-synthesis", &scroll).child(body);
+    // Keep a single scroll surface even when the request and decisions are long.
+    let above = if offer.is_some() {
+        waiting(shell, Above { cards, offer }, COLUMN_SIDE, 0.45)
+    } else if has_cards {
+        Some(
+            waiting_cards(cards, COLUMN_SIDE)
+                .border_b_1()
+                .border_color(c(theme::BORDER))
+                .into_any_element(),
+        )
+    } else {
+        None
+    };
+    let body = super::live_summary::body(shell, row, has_cards, cx);
+    let content = scrolled("task-synthesis", &scroll)
+        .child(super::live_summary::request(shell, row, window, cx))
+        .children(above)
+        .child(body);
     side_column(width)
         .border_r_1()
         .child(super::live_summary::header(shell, cx))
-        .children(above)
         .child(content)
         .children(
             (shell.thread.ready && shell.thread.thread.can_write())
@@ -313,6 +328,18 @@ struct Above {
     offer: Option<Div>,
 }
 
+fn waiting_cards(cards: Vec<AnyElement>, side: f32) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w_full()
+        .gap(px(WAITING_GAP))
+        .px(px(side))
+        .py(px(WAITING_TOP))
+        .children(cards)
+}
+
 /// The place of the cards, above what scrolls: the first thing the human sees. Over `most` of the
 /// height they scroll on their own, and leave room for the rest. An offer takes a little more, and
 /// keeps its title and its buttons in sight.
@@ -339,15 +366,7 @@ fn waiting(shell: &Shell, above: Above, side: f32, most: f32) -> Option<AnyEleme
     if cards.is_empty() {
         return None;
     }
-    let cards = div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w_full()
-        .gap(px(WAITING_GAP))
-        .px(px(side))
-        .py(px(WAITING_TOP))
-        .children(cards);
+    let cards = waiting_cards(cards, side);
     Some(
         div()
             .id("home-waiting")

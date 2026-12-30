@@ -32,6 +32,7 @@ pub struct RunGlance {
     pub(super) execution: ExecutionId,
     /// None of its agents is at work.
     pub(super) over: bool,
+    pub(super) last_agent_end: Option<Timestamp>,
     /// One of its agents may still answer ([`ExecutionState::may_answer`]).
     pub(super) live: bool,
     /// Those that are not over.
@@ -73,6 +74,12 @@ impl RunGlance {
         let work = &state.work;
         Self {
             execution: execution.clone(),
+            last_agent_end: state
+                .agents
+                .values()
+                .filter(|a| !a.status.is_live())
+                .filter_map(|a| a.pulse.status_since)
+                .max(),
             over,
             live: state.may_answer(),
             agents,

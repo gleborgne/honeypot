@@ -97,10 +97,10 @@ pub fn standing(row: &Row, scene: &Scene<'_>) -> Option<String> {
 /// The bar at the top of a task: where it stands at a glance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskHead {
-    /// "3 of 6 done", "Waits for your answer", "Finished".
+    /// The work in progress or the status of the task.
     pub title: String,
     pub measure: Option<Measure>,
-    /// After the title: "Screen reader in progress", "4 of 6 done, stopped yesterday at 18:12".
+    /// After the title: "Screen reader in progress", "stopped yesterday at 18:12".
     /// The other plans are in [`Measure::others`].
     pub beside: Option<String>,
     /// "+3 steps": the plan grew. Only for a task at work.
@@ -111,18 +111,13 @@ pub struct TaskHead {
 
 pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
     let measure = measure(row);
-    let count = measure.as_ref().map(|m| match &m.fixes {
-        Some(fixes) => format!("{}, {fixes}", m.words),
-        None => m.words.clone(),
-    });
     let stands = standing(row, scene);
     let ended = matches!(
         row.task.status,
         Some(ExecutionStatus::Interrupted | ExecutionStatus::Failed)
     ) && row.group != Group::Moving;
     let state = |title: String, more: Option<String>| {
-        let parts: Vec<String> = count.clone().into_iter().chain(more).collect();
-        (title, (!parts.is_empty()).then(|| parts.join(", ")), None)
+        (title, more, measure.as_ref().and_then(|m| m.fixes.clone()))
     };
     let over = row.is_over();
     let read = agent_review::head(&row.task, row.decision.as_ref(), scene.now);
@@ -151,7 +146,26 @@ pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
             };
             state(first_sentence(&words), None)
         }
-        (Some(measure), stands) => (measure.words.clone(), stands, measure.added.clone()),
+        (Some(measure), stands) => {
+            // The squares carry the count. Keep the name of the work they describe.
+            let label = row
+                .task
+                .glance
+                .plans
+                .iter()
+                .find(|p| p.total > 0)
+                .filter(|p| !row.landed && p.kind == honeypot_core::projection::PlanKind::Agent)
+                .and_then(|p| p.owner_label.as_ref())
+                .filter(|name| !name.trim().is_empty());
+            match label {
+                Some(name) => (name.clone(), stands, measure.added.clone()),
+                None => (
+                    stands.unwrap_or_else(|| tr("ui.status.running")),
+                    None,
+                    measure.added.clone(),
+                ),
+            }
+        }
         (None, _) => (tr("ui.status.running"), Some(tr("ui.glance.no_plan")), None),
     };
     TaskHead {

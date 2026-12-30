@@ -40,13 +40,7 @@ pub(super) fn header(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         )
 }
 
-pub(super) fn body(
-    shell: &mut Shell,
-    row: &Row,
-    has_cards: bool,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> Div {
+pub(super) fn body(shell: &Shell, row: &Row, has_cards: bool, cx: &mut Context<Shell>) -> Div {
     let summary = preview(row, &scene(shell));
     let say = summary.say.whole();
     let show_say = !has_cards || summary.say.kind != honeypot_view::board::SayKind::Decision;
@@ -65,105 +59,220 @@ pub(super) fn body(
                 .warning
                 .map(|text| div().text_color(c(theme::DANGER)).child(text)),
         )
-        .children(summary.parallel.map(muted))
-        .children(show_say.then(|| div().font_weight(FontWeight::SEMIBOLD).child(say.clone())))
-        .children(current.map(|current| muted(current.text)))
+        .children(show_say.then(|| div().font_weight(FontWeight::SEMIBOLD).child(say)));
+    let status = div()
+        .flex()
+        .flex_col()
+        .line_height(relative(1.4))
+        .children(
+            summary
+                .parallel
+                .or_else(|| current.map(|c| c.text))
+                .map(|text| div().font_weight(FontWeight::MEDIUM).child(text)),
+        )
         .children(summary.measure.map(|measure| muted(measure.line())))
         .children((!summary.place.is_empty()).then(|| muted(summary.place)));
-    for fact in summary.facts.into_iter().take(3) {
-        body = body.child(
-            div()
-                .text_size(theme::text_secondary())
-                .child(format!("{} · {}", fact.when, fact.text)),
-        );
-    }
-    if !summary.sources.is_empty() {
-        body = body.child(home_status::column_title(tr("ui.thread.documents")));
-    }
-    let all = shell.thread.page(&Tab::Home).summary_all;
-    let more = summary.sources.len() > 3;
-    for source in summary
-        .sources
-        .into_iter()
-        .take(if all { usize::MAX } else { 3 })
-    {
-        let name = source.document;
-        let version = source.version;
-        let mut title = source.title;
-        if let Some(v) = version {
-            title.push_str(&format!(" · v{v}"));
-        }
-        if let Some(item) = source.item {
-            title.push_str(&format!(" · {item}"));
-        }
-        if source.previous {
-            title = format!("{} · {title}", tr("ui.board.variant"));
-        }
-        let link = focusable(div().id(format!("summary-link-{}", source.id)))
-            .role(Role::Button)
-            .aria_label(title.clone())
-            .cursor_pointer()
-            .underline()
-            .child(title)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(v) = version {
-                    open_source(this, &name, v, cx);
-                } else {
-                    open_tab(this, Tab::Document(name.clone()), cx);
-                }
-            }));
-        let mut entry = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .flex_none()
-            .p_3()
-            .bg(c(theme::SURFACE))
-            .border_1()
-            .border_color(c(theme::BORDER))
-            .rounded(theme::radius())
-            .child(link);
-        if !source.markdown.is_empty() && !say.contains(&source.markdown) {
-            entry = entry.child(
-                markdown(
-                    format!("summary-body-{}-{}", row.task.id, source.id),
-                    source.markdown,
-                )
-                .text_size(theme::text_secondary()),
-            );
-        }
-        body = body.child(entry);
-    }
-    if more {
-        let label = if all {
-            "ui.thread.fewer_documents"
+    body = body.child(status);
+    if !summary.facts.is_empty() {
+        let clock_width = if summary
+            .facts
+            .iter()
+            .take(3)
+            .any(|fact| fact.when.chars().count() > 8)
+        {
+            106.
         } else {
-            "ui.thread.all_documents"
+            64.
         };
-        body = body.child(
-            button("summary-more", tr(label), BtnKind::Ghost)
-                .aria_expanded(all)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.thread.page_mut(&Tab::Home).summary_all = !all;
-                    cx.notify();
-                })),
-        );
+        let rows = summary.facts.into_iter().take(3).map(|fact| {
+            div()
+                .flex()
+                .items_start()
+                .gap_2()
+                .line_height(relative(1.35))
+                .text_size(theme::text_secondary())
+                .child(muted(fact.when).w(px(clock_width)).flex_none())
+                .child(div().flex_1().min_w_0().child(fact.text))
+        });
+        body = body.child(section("ui.calm.tab.activity").children(rows));
     }
+    let mut docs = row.task.document_names.iter().collect::<Vec<_>>();
+    docs.sort_by_key(|doc| std::cmp::Reverse(doc.published_at));
+    if !docs.is_empty() {
+        let mut list = section("ui.thread.documents");
+        for doc in docs {
+            let name = doc.name.clone();
+            let version = doc.version;
+            let title = if doc.title.is_empty() {
+                name.clone()
+            } else {
+                doc.title.clone()
+            };
+            let date = doc
+                .published_at
+                .map(honeypot_view::viewmodel::scheduled_when);
+            let mut heading = title.clone();
+            if version > 0 {
+                heading.push_str(&format!(" · v{version}"));
+            }
+            if summary
+                .sources
+                .iter()
+                .any(|s| s.document == name && s.previous)
+            {
+                heading = format!("{} · {heading}", tr("ui.board.variant"));
+            }
+            let detail = doc
+                .report
+                .as_ref()
+                .map(|r| &r.summary)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&doc.conclusion)
+                .clone();
+            let link = focusable(div().id(format!("summary-link-{name}")))
+                .role(Role::Button)
+                .aria_label(heading.clone())
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .gap_2()
+                .line_height(relative(1.4))
+                .py(px(2.))
+                .w_full()
+                .hover(|style| style.bg(c(theme::SURFACE)))
+                .child(div().flex_1().min_w_0().truncate().underline().child(title))
+                .children(date.map(|date| muted(date).flex_none()))
+                .hoverable_tooltip(move |_, cx| tip(&heading, &detail, cx))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if version > 0 {
+                        open_source(this, &name, version, cx);
+                    } else {
+                        open_tab(this, Tab::Document(name.clone()), cx);
+                    }
+                }));
+            list = list.child(link);
+        }
+        body = body.child(list);
+    }
+    body
+}
+
+fn section(title: &str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w_full()
+        .border_t_1()
+        .border_color(c(theme::BORDER))
+        .pt_2()
+        .child(home_status::column_title(tr(title)).mb_1())
+}
+
+pub(super) fn request(
+    shell: &mut Shell,
+    row: &Row,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Div {
     let expanded = shell.thread.page(&Tab::Home).show_request;
-    body = body.child(
-        button(
-            "summary-request",
-            tr("ui.thread.request"),
-            BtnKind::Secondary,
-        )
+    let title = tr("ui.thread.request");
+    let text = row.task.description.clone();
+    let excerpt = if text.trim().is_empty() {
+        tr("ui.description.empty").to_string()
+    } else {
+        honeypot_view::thread::excerpt(&text)
+    };
+    let arrow = if expanded {
+        AppIcon::ChevronDown
+    } else {
+        AppIcon::ChevronRight
+    };
+    let mut line = focusable(div().id("summary-brief"))
+        .role(Role::Button)
+        .aria_label(title.clone())
         .aria_expanded(expanded)
+        .cursor_pointer()
+        .flex()
+        .items_start()
+        .gap_2()
+        .px_4()
+        .py_2()
+        .child(icon(arrow, ICON_SMALL))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.thread.page_mut(&Tab::Home).show_request = !expanded;
             cx.notify();
-        })),
-    );
+        }));
+    let result = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .border_b_1()
+        .border_color(c(theme::BORDER));
     if expanded {
-        body = body.child(home_request::request(shell, row, window, cx));
+        line = line.child(muted(title));
+        result.child(line).child(
+            div()
+                .id("summary-full-request")
+                .px_4()
+                .pb_2()
+                .child(home_request::details(shell, row, None, window, cx)),
+        )
+    } else {
+        line = line.child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .line_clamp(4)
+                .text_ellipsis()
+                .child(excerpt),
+        );
+        if !text.is_empty() {
+            line = line.hoverable_tooltip(move |_, cx| tip(&title, &text, cx));
+        }
+        result.child(line)
     }
-    body
+}
+
+struct SummaryTip {
+    title: String,
+    text: String,
+}
+
+fn tip(title: &str, text: &str, cx: &mut App) -> AnyView {
+    cx.new(|_| SummaryTip {
+        title: title.to_owned(),
+        text: text.to_owned(),
+    })
+    .into()
+}
+
+impl Render for SummaryTip {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let size = window.viewport_size();
+        div()
+            .id("summary-tip")
+            .occlude()
+            .w(px(540.).min(size.width - px(32.)))
+            .max_h(px(480.).min(size.height - px(64.)))
+            .overflow_y_scroll()
+            .p_4()
+            .rounded(theme::radius())
+            .shadow(theme::shadow_floating())
+            .bg(c(theme::SURFACE))
+            .text_color(c(theme::TEXT))
+            .text_size(theme::text_body())
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.title.clone()),
+            )
+            .children((!self.text.is_empty()).then(|| {
+                div().pt_2().child(
+                    markdown("summary-detail", self.text.clone())
+                        .selectable(true)
+                        .text_size(theme::text_body()),
+                )
+            }))
+    }
 }

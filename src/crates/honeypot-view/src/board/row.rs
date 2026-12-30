@@ -192,7 +192,7 @@ fn stays_aside(task: &BoardTask, group: Group, yours: &[&Decision], at: Timestam
         !gate && d.asked_at.is_some_and(|asked| asked > at)
     };
     matches!(group, Group::YourTurn | Group::Finished)
-        && task.ended_at.is_none_or(|ended| ended <= at)
+        && super::scene::work_end(task).is_none_or(|ended| ended <= at)
         && !yours.iter().any(asks_again)
 }
 
