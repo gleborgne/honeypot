@@ -4,7 +4,8 @@
 //! 2. an alert: the task goes in circles, or an agent is stuck;
 //! 3. a wait HoneyPot knows, when nobody works;
 //! 4. the last useful result, unless the agent spoke long after it;
-//! 5. the last sentence of the agent, in quotes, with who and when;
+//! 5. the last sentence of the agent, in quotes, with who and when; once nobody works, the
+//!    conclusion of the last report instead, unless the agent spoke long after it;
 //! 6. what the agent does now.
 
 use honeypot_client::board::BoardTask;
@@ -22,6 +23,7 @@ use super::{Group, Row, Scene, Tone, at_work};
 use crate::agent_review::{self, Standing};
 use crate::request_summary::{irreversible, permission_question};
 use crate::team::team_sentence;
+use crate::thread::{one_line, report_changed};
 use crate::viewmodel::{self, QuickReview, quick_review_of};
 
 /// The agent spoke this long after the last result: what it says is fresher.
@@ -47,7 +49,7 @@ pub enum SayKind {
     Alert,
     Wait,
     Result,
-    /// The words of an agent: `quoted` says who and when.
+    /// The words of an agent, or its report: `quoted` says who and when.
     Said,
     Action,
     /// Where the task stands, when nothing more is known.
@@ -142,7 +144,7 @@ fn words(row: &Row, scene: &Scene<'_>) -> Say {
         return wait;
     }
     if finished {
-        return said(glance, false, scene.now).unwrap_or_else(|| state(row));
+        return last_words(task, false, scene.now).unwrap_or_else(|| state(row));
     }
     let works = at_work(task) > 0;
     // It stopped, failed or is ready to review, and asks for nothing: what it obtained before
@@ -233,6 +235,8 @@ fn decision_say(task: &BoardTask, decision: &Decision) -> Say {
         DecisionBody::DiffReview {
             summary, verdict, ..
         } => {
+            let report = conclusion(task).map(|(text, ..)| text);
+            let summary = report.as_ref().unwrap_or(summary);
             let ask = tr("ui.glance.review.ask");
             let join = |more: String| format!("{ask} {more}");
             let points = verdict.as_ref().map(|v| {
@@ -401,7 +405,38 @@ fn quota_text(row: &Row, scene: &Scene<'_>) -> String {
 
 // ---------------------------------------------------------------- what the agent said
 
-pub(super) fn said(glance: &TaskGlance, works: bool, now: Timestamp) -> Option<Say> {
+/// What to know of a task from its agents: once nobody works, the conclusion of its report.
+pub(super) fn last_words(task: &BoardTask, works: bool, now: Timestamp) -> Option<Say> {
+    let report = conclusion(task).filter(|_| !works);
+    let Some((text, at, changes)) = report else {
+        return said(&task.glance, works, now);
+    };
+    let words = trf("ui.report.from", &[("when", at_words(at, now))]);
+    let changed = report_changed(changes).unwrap_or_default();
+    Some(Say {
+        quoted: Some(Quoted {
+            who: tr("ui.report.title"),
+            at,
+            words: viewmodel::join_meta([words, changed]),
+        }),
+        ..Say::plain(SayKind::Said, full_stop(&text))
+    })
+}
+
+/// The conclusion of the report to read first, when it was published, and how many files changed
+/// since. `None` when the agent spoke long after it: the report does not know what came next.
+fn conclusion(task: &BoardTask) -> Option<(String, Timestamp, u32)> {
+    let mut documents = task.document_names.iter();
+    let (report, at) = documents.find_map(|d| d.report.as_ref().zip(d.published_at))?;
+    let said = task.glance.said.as_ref();
+    if said.is_some_and(|said| said.at.duration_since(at).as_mins() > RESULT_KEEPS_MINUTES) {
+        return None;
+    }
+    let text = one_line(&report.summary);
+    (!text.is_empty()).then_some((text, at, report.changes_since))
+}
+
+fn said(glance: &TaskGlance, works: bool, now: Timestamp) -> Option<Say> {
     let said = glance.said.as_ref().filter(|s| !s.text.trim().is_empty())?;
     let text = trf("ui.glance.quote", &[("text", said.text.trim().to_owned())]);
     Some(Say {

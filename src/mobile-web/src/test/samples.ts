@@ -237,6 +237,7 @@ export const task: TaskView = {
   questions: [],
   standing: null,
   result: null,
+  latest_report: null,
   logbook: null,
   circles: null,
   stands: {

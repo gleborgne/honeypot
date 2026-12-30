@@ -47,10 +47,12 @@ pub fn stands(row: &Row, scene: &Scene<'_>) -> Stands {
     let task = &row.task;
     let glance = &task.glance;
     let say = sentence(row, scene);
-    // The request and the alert have their own card: here, the last words of the agent.
+    // The request and the alert have their own card: here, the last words of the agent, or its report.
     let say = match say.kind {
         SayKind::Decision | SayKind::Alert => {
-            super::sentence::said(glance, at_work(task) > 0, scene.now)
+            let last = super::sentence::last_words(task, at_work(task) > 0, scene.now);
+            // A review already gives the conclusion of the report.
+            last.filter(|last| !say.text.contains(&last.text))
         }
         _ => Some(say),
     };

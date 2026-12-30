@@ -91,6 +91,8 @@ pub struct DocumentView {
     read_version: Option<u32>,
     /// The report to read first: one at most, said in the list only.
     pub(super) latest_report: bool,
+    /// The files of code written after the report to read first; zero for the others.
+    pub(super) changes_since: u32,
 }
 
 impl DocumentView {
@@ -114,6 +116,7 @@ impl DocumentView {
             updated_at: d.updated_at,
             counts: d.counts(),
             latest_report: false,
+            changes_since: 0,
         }
     }
 }

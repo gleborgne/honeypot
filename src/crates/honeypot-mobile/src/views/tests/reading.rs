@@ -231,3 +231,24 @@ async fn the_concierge_tells_what_happened_with_links_of_the_phone() {
     assert!(text.contains("](#/tasks/t-vague)") && !text.contains("](task:"));
     assert!(story["author"].is_string() && story["again"].is_string());
 }
+
+#[tokio::test]
+async fn the_last_report_says_what_changed_since_and_whether_it_was_read() {
+    let phone = Phone::on(MockClient::new()).await;
+    let report = phone.read("/api/tasks/t-theme").await["latest_report"].clone();
+    assert_eq!(report["document"], "summary");
+    assert_eq!(report["unread"], true);
+    // Its reviewer asks for corrections: they come first.
+    assert_eq!(report["first"], false);
+    assert_eq!(report["changed"], "2 files changed since");
+    phone
+        .write("/api/tasks/t-theme/documents/summary/read/1", json!({}))
+        .await;
+    let report = phone.read("/api/tasks/t-theme").await["latest_report"].clone();
+    assert_eq!(report["unread"], false);
+    // Its audit, without a report; nothing without either.
+    let audit = phone.read(VAGUE).await["latest_report"].clone();
+    assert!(audit["document"].is_string(), "{audit}");
+    let empty = phone.read("/api/tasks/t-azure").await;
+    assert_eq!(empty["latest_report"], Value::Null);
+}

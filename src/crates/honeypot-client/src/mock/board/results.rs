@@ -99,6 +99,7 @@ fn sample_results() -> Vec<(TaskId, DocumentDetail)> {
             json!({
                 "name": "summary", "kind": "report", "title": "Thème sombre du back-office",
                 "summary": "Les 14 écrans suivent le thème. Les graphiques gardent un fond blanc.",
+                "changes_since": 2,
                 "text": "# Thème sombre du back-office\n\nLes 14 écrans suivent le thème du \
                          système.\n\n## Avant\n\n![La liste des inscrits, avant](theme-avant.png)\
                          \n\n## Après\n\n![La liste des inscrits, après](theme-apres.png)\n\n\
@@ -317,8 +318,8 @@ pub(super) fn known(state: &State, card: &TaskCard) -> Vec<DocumentDetail> {
         document.summary.open_questions = open.count();
     }
     let reports = found.iter_mut().map(|document| &mut document.summary);
-    let reports = reports.filter(|d| d.kind == DocumentKind::Report);
-    if let Some(last) = reports.max_by_key(|d| d.updated_at) {
+    let reports = reports.filter(|d| matches!(d.kind, DocumentKind::Report | DocumentKind::Audit));
+    if let Some(last) = reports.max_by_key(|d| (d.kind == DocumentKind::Report, d.updated_at)) {
         last.latest_report = true;
     }
     found

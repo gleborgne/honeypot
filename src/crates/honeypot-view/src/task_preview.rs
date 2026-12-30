@@ -448,7 +448,7 @@ mod tests {
             name: name.into(),
             title: name.into(),
             published_at: None,
-            latest_report: false,
+            report: None,
         };
         row.task.document_names = ["audit", "z-summary", "summary"].map(document).into();
         let shown = preview(&row);

@@ -4376,6 +4376,11 @@ mobile:
     version: "HoneyPot %{version}"
     forget: "Oublier ce téléphone"
   # --- phone, lot 2 ---
+  report:
+    title: "Dernier bilan"
+    read: "Lire le bilan"
+    unread: "Pas encore lu"
+    attention: "À regarder :"
   logbook:
     title: "Carnet de bord"
     read_document: "Lire le document"
@@ -4597,6 +4602,9 @@ mobile_gateway:
 "ui.report.unread": "Pas encore lu"
 "ui.report.attention": "À regarder"
 "ui.report.others": "Autres documents"
+"ui.report.from": "Bilan, %{when}"
+"ui.report.changed.one": "%{n} fichier modifié depuis"
+"ui.report.changed.other": "%{n} fichiers modifiés depuis"
 "ui.home.document.open.one": "%{n} à traiter"
 "ui.home.document.open.other": "%{n} à traiter"
 "ui.home.document.unread": "version %{version}, pas encore lue"

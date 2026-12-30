@@ -13,14 +13,15 @@ import { Icon } from '../ui/icons';
 import { AskReviewButton, ReviewBand } from './agent-review-entry';
 import { Circles } from './circles';
 import { AtWork } from './crew';
+import { LatestReport } from './latest-report';
 import { Report, Told } from './logbook';
 import { RequestStanding } from './request-standing';
 import { answersHere, QuickAnswers, SeeRequest, useShiftGuard } from './quick-answer';
 import { Questions } from './questions';
 import { ResumeButton } from './stopped';
 
-/** `review`: asks an agent to read the work the human is asked to read. */
-function Ask({ ask, fresh, review }: { ask: AskView; fresh: boolean; review: ReactNode }) {
+/** `review`: asks an agent to read the work the human is asked to read. `second`: something else has the dark button. */
+function Ask({ ask, fresh, review, second }: { ask: AskView; fresh: boolean; review: ReactNode; second: boolean }) {
   const { t } = useWords();
   const guard = useShiftGuard([ask.card.id]);
   const here = answersHere(ask.card, ask.options);
@@ -42,7 +43,7 @@ function Ask({ ask, fresh, review }: { ask: AskView; fresh: boolean; review: Rea
           </a>
         </>
       ) : (
-        <SeeRequest card={ask.card} tone={ask.mood === 'yours' ? 'primary' : 'secondary'}>{review}</SeeRequest>
+        <SeeRequest card={ask.card} tone={ask.mood === 'yours' && !second ? 'primary' : 'secondary'}>{review}</SeeRequest>
       )}
     </section>
   );
@@ -92,7 +93,15 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
   // Beside the reading of the human, when that is what the card asks for.
   const beside = task.ask?.card.kind === 'review' && !answersHere(task.ask.card, task.ask.options);
   const asking = review?.ask && beside && !review.failed ? <AskReviewButton task={task.id} ask={review.ask} fresh={fresh} /> : null;
-  const ask = task.ask ? <Ask ask={task.ask} fresh={fresh} review={asking} /> : null;
+  const report = task.latest_report;
+  const reading = report ? <LatestReport report={report} task={task.id} /> : null;
+  const told = task.standing?.document?.name;
+  // Said once: the card of the report has these words.
+  const toldBefore = report != null && told === report.document;
+  const result = task.result && report && task.result.document?.name === report.document
+    ? { ...task.result, text: null, document: null } : task.result;
+  const ask = task.ask ? <Ask ask={task.ask} fresh={fresh} review={asking} second={report?.first === true} /> : null;
+  const working = task.agents.length > 0;
   const urgent = task.ask?.mood === 'yours';
   const waiting = task.questions.filter((question) => !question.answered);
   // Nothing goes on without them: before everything else.
@@ -104,9 +113,11 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
   const circling = task.agents.find((agent) => agent.circles);
   return (
     <div className="gl-list">
+      {report?.first ? reading : null}
       {urgent ? ask : null}
       {task.can_resume && !urgent && first.length === 0 ? <Paused task={task} fresh={fresh} /> : null}
       <Questions task={task.id} questions={first} fresh={fresh} />
+      {report?.first || working ? null : reading}
       {review ? <ReviewBand task={task.id} entry={review} beside={asking !== null} fresh={fresh} /> : null}
       {task.circles ? (
         <Circles key={task.circles.alert} circles={task.circles} write={write} agent={circling ? agentHref(task.id, circling.place) : null} />
@@ -116,9 +127,10 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
       {task.request_standing ? <RequestStanding key={task.id} task={task.id} view={task.request_standing} /> : <AtWork task={task.id} agents={task.agents} />}
       {task.standing ? (
         <Told standing={task.standing} measure={beyond} task={task.id}
-          factsOnly={task.standing.title === task.request_standing?.title} />
+          factsOnly={toldBefore || task.standing.title === task.request_standing?.title} />
       ) : <Stands stands={task.request_standing ? { ...task.stands, sentence: null } : task.stands} measure={beyond} />}
-      {task.result ? <Report report={task.result} task={task.id} changes={href('tasks', task.id, 'diff')} /> : null}
+      {working && !report?.first ? reading : null}
+      {result ? <Report report={result} task={task.id} changes={href('tasks', task.id, 'diff')} /> : null}
       <Questions task={task.id} questions={task.questions.filter((question) => question.answered)} fresh={fresh} />
     </div>
   );

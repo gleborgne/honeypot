@@ -112,11 +112,16 @@ pub struct RunResult {
     failure: Option<ResultFailure>,
 }
 
+/// The files that are not Markdown a run wrote for sure: their place, and when.
+pub fn code_written(state: &ExecutionState) -> impl Iterator<Item = (&String, Timestamp)> {
+    let written = state.work.written.iter();
+    let code = written.filter(|(_, written)| !is_markdown(&written.path));
+    code.map(|(place, written)| (place, written.at))
+}
+
 impl RunResult {
     pub fn of(execution: &ExecutionId, state: &ExecutionState) -> Self {
         let chiefs = state.agents.iter().filter(|(_, a)| a.parent.is_none());
-        let code = state.work.written.iter();
-        let code = code.filter(|(_, written)| !is_markdown(&written.path));
         let blocked = matches!(
             state.lifecycle,
             ExecutionStatus::Failed | ExecutionStatus::Interrupted
@@ -131,7 +136,9 @@ impl RunResult {
             glance: RunGlance::of(execution, state),
             status: state.lifecycle,
             chiefs: chiefs.map(|(id, _)| id.clone()).collect(),
-            code: code.map(|(key, w)| (key.clone(), w.at)).collect(),
+            code: (code_written(state))
+                .map(|(place, at)| (place.clone(), at))
+                .collect(),
             failure: blocked.then(|| ResultFailure {
                 step: failed_step(),
                 reason: state.status_reason.clone(),
@@ -283,7 +290,10 @@ impl ResultFacts {
 }
 
 /// A run and those below it.
-fn family(record: Option<&TaskRecord>, execution: Option<&ExecutionId>) -> BTreeSet<ExecutionId> {
+pub(super) fn family(
+    record: Option<&TaskRecord>,
+    execution: Option<&ExecutionId>,
+) -> BTreeSet<ExecutionId> {
     let Some(execution) = execution else {
         return BTreeSet::new();
     };
@@ -340,7 +350,24 @@ fn stale(
     family: &BTreeSet<ExecutionId>,
     since: Timestamp,
 ) -> u32 {
-    let mut counted = family.clone();
+    let counted = runs_since(record, family.clone(), since);
+    let files: BTreeSet<&String> = runs
+        .iter()
+        .filter(|r| counted.contains(r.execution()))
+        .flat_map(|r| &r.code)
+        .filter(|(_, at)| *at > since)
+        .map(|(place, _)| place)
+        .collect();
+    files.len() as u32
+}
+
+/// `family`, and the runs the human started after `since`, with those below them.
+pub(super) fn runs_since(
+    record: Option<&TaskRecord>,
+    family: BTreeSet<ExecutionId>,
+    since: Timestamp,
+) -> BTreeSet<ExecutionId> {
+    let mut counted = family;
     if let Some(record) = record {
         let later = record
             .executions
@@ -350,14 +377,7 @@ fn stale(
             counted.extend(self::family(Some(record), Some(&run.execution)));
         }
     }
-    let files: BTreeSet<&String> = runs
-        .iter()
-        .filter(|r| counted.contains(r.execution()))
-        .flat_map(|r| &r.code)
-        .filter(|(_, at)| *at > since)
-        .map(|(place, _)| place)
-        .collect();
-    files.len() as u32
+    counted
 }
 
 #[cfg(test)]

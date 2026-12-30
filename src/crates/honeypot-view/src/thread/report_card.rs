@@ -1,7 +1,7 @@
 //! The last report of a task, as a card: the first thing to read when coming back to it.
 
 use honeypot_client::board::DocumentSummary;
-use honeypot_i18n::{tr, trf};
+use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
 use super::{asked_attention, attention_preview, one_line, stamp, summary_document};
@@ -19,6 +19,13 @@ pub struct ReportCard {
     pub text: Option<String>,
     /// What the report asks of the human, or warns them of.
     pub attention: Option<String>,
+    /// "3 files changed since": it no longer tells everything.
+    pub changed: Option<String>,
+}
+
+/// `None` when nothing changed since the report.
+pub fn report_changed(files: u32) -> Option<String> {
+    (files > 0).then(|| trn("ui.report.changed", files))
 }
 
 /// `text`: the report itself, once it is read. `None` while no agent wrote one.
@@ -54,6 +61,7 @@ pub fn report_card(
             .is_none_or(|read| read < document.version),
         attention: attention.filter(|words| said.as_ref() != Some(words)),
         text: said.filter(|said| !said.is_empty()),
+        changed: report_changed(document.changes_since),
     })
 }
 
@@ -85,6 +93,13 @@ mod tests {
         let read = |version| card(|d| (d.version, d.read_version) = (2, Some(version)), None);
         assert!(read(1).unwrap().unread);
         assert!(!read(2).unwrap().unread);
+    }
+
+    #[test]
+    fn a_report_older_than_the_code_says_it() {
+        assert_eq!(card(|_| (), None).unwrap().changed, None);
+        let changed = card(|d| d.changes_since = 3, None).unwrap().changed;
+        assert!(changed.unwrap().contains('3'));
     }
 
     #[test]

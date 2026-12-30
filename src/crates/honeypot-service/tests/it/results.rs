@@ -38,14 +38,32 @@ async fn the_last_report_of_the_agent_in_charge_is_the_one_to_read() {
     helper
         .ok("publish_document", report("part", "A part."))
         .await;
-    let read = |all: &Value| -> Vec<Value> {
+    let one = |all: Value, said: fn(&Value) -> bool| -> Value {
         let all = all.as_array().unwrap().iter();
-        let all = all.filter(|d| d["latest_report"] == true);
-        all.map(|d| d["name"].clone()).collect()
+        let mut found = all.filter(|d| said(d));
+        let one = found.next().unwrap().clone();
+        assert_eq!((&one["name"], found.next()), (&json!("bilan"), None));
+        one
     };
-    assert_eq!(read(&s.service.get(&s.documents).await), ["bilan"]);
-    let task = s.service.get(&format!("/tasks/{}", s.task)).await;
-    assert_eq!(read(&task["document_names"]), ["bilan"]);
+    let listed = s.service.get(&s.documents).await;
+    assert_eq!(
+        one(listed, |d| d["latest_report"] == true)["changes_since"],
+        0
+    );
+    let path = format!("/tasks/{}", s.task);
+    let names = s.service.get(&path).await["document_names"].clone();
+    assert_eq!(
+        one(names, |d| d["report"].is_object())["report"]["unread"],
+        true
+    );
+
+    let read = format!("{}/bilan/read", s.documents);
+    s.service.post(&read, json!({ "version": 1 })).await;
+    let names = s.service.get(&path).await["document_names"].clone();
+    assert_eq!(
+        one(names, |d| d["report"].is_object())["report"]["unread"],
+        false
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

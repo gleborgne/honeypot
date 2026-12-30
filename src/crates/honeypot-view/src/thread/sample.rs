@@ -175,6 +175,7 @@ pub fn document(name: &str, title: &str, version: u32) -> DocumentSummary {
         open_questions: 0,
         read_version: None,
         latest_report: false,
+        changes_since: 0,
     }
 }
 

@@ -77,6 +77,7 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         request_standing: request_standing.map(Into::into),
         standing,
         result,
+        latest_report: logbook::latest_report(pc, page)?,
         agent_review: super::agent_review::entry(pc, task, scene.inbox)?,
         team: super::team::entry(pc, task)?,
         logbook: logbook::logbook_view(page),

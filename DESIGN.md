@@ -481,8 +481,10 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   - **Latest report** is a card of its own: its title, its conclusion, what it asks of the user, and
     **Read the report**, dark until the last version is read. It comes before everything else of the column,
     except while an agent works: then it goes under what happens now. In one column it is one line above the
-    conversation. The documents under it are the "Other documents". On the Board, a task to review has
-    **Read the report** beside **Review**.
+    conversation. The documents under it are the "Other documents". It says
+    how many files changed since. On the Board, a task to review has **Read the report** beside **Review**: before
+    it, and dark, until it is read. One dark button at a time: **Review** is then light, there and in the task.
+    The phone has the same card, before the request to review.
     Without a summary it gives the last words of an agent, when known.
 - **An agent at work** has two layers. What it announced itself (its step) comes
   first. Under it, smaller, what its events show: up to 5 running actions with

@@ -17,7 +17,7 @@ use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::RequestHead;
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{self as model, question_parts, result_document};
+use honeypot_view::thread::{self as model, question_parts, report_offer, result_document};
 use honeypot_view::viewmodel::{self, Choice, decision_choices, quick_review_of};
 
 /// A question of the conversation.
@@ -402,8 +402,11 @@ fn review_buttons(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>) -
     let card = shell.store.board_task(&decision.task);
     let reads = card.is_some_and(|task| result_document(task).is_some());
     let choices = choices.filter(|choice| reads || *choice != Choice::ReadResult);
+    // The card of the report has the dark button until it is read.
+    let report = card.and_then(|task| report_offer(task, Some(decision)));
+    let reads_first = report.is_some_and(|report| report.first);
     for (ix, choice) in choices.enumerate() {
-        let kind = if ix == 0 {
+        let kind = if ix == 0 && !reads_first {
             BtnKind::Primary
         } else {
             BtnKind::Secondary

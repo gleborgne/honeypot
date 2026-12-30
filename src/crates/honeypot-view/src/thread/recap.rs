@@ -35,7 +35,7 @@ pub fn summary_document(documents: &[DocumentSummary]) -> Option<&DocumentSummar
 /// The same document, from what the board knows of the task.
 pub fn report_name(task: &BoardTask) -> Option<&str> {
     let documents = &task.document_names;
-    let said = documents.iter().find(|d| d.latest_report);
+    let said = documents.iter().find(|d| d.report.is_some());
     let said = said.or_else(|| {
         let named = documents.iter().filter(|d| is_summary(&d.name).is_some());
         named.max_by_key(|d| (is_summary(&d.name), d.published_at))

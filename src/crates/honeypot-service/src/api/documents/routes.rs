@@ -1,7 +1,7 @@
 //! The HTTP routes of documents and notes.
 
 use crate::AppState;
-use crate::api::task_search::report_of;
+use crate::api::task_search::{report_changes, report_of};
 use crate::api::{ApiJson, ApiQuery, task_id};
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
@@ -36,7 +36,10 @@ pub async fn list(
             .iter()
             .map(|(name, d)| {
                 let mut view = DocumentView::new(&mut names, &task, name, d);
-                view.latest_report = report == Some(name);
+                if report == Some(name) {
+                    view.latest_report = true;
+                    view.changes_since = report_changes(core, state, d);
+                }
                 view
             })
             .collect();

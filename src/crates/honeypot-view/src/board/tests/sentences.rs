@@ -1,5 +1,6 @@
 //! Each case of the one sentence of a task, in French and in English.
 
+use honeypot_client::board::{DocumentName, ReportBrief};
 use honeypot_client::{CirclesCause, DecisionBody, StallDetails, StallRule, VerdictKind};
 use honeypot_core::projection::{Activity, FactKind, FileCount, PlanKind, WaitReason};
 use honeypot_core::{AgentRunStatus, ExecutionStatus, KanbanColumn};
@@ -551,4 +552,61 @@ fn a_check_does_not_speak_of_a_change_when_no_file_changed() {
     // Not sure that nothing changed: the usual words.
     one.glance().files = None;
     assert!(said(&one)[1].ends_with("after the last change."));
+}
+
+const DONE: &str = "Le menu répond au clavier";
+
+fn report(minutes: i64, changes_since: u32) -> DocumentName {
+    DocumentName {
+        name: "bilan".into(),
+        title: "Bilan".into(),
+        published_at: Some(ago(minutes)),
+        report: Some(ReportBrief {
+            summary: DONE.into(),
+            unread: true,
+            changes_since,
+        }),
+    }
+}
+
+#[test]
+fn the_report_speaks_for_the_agent_once_nobody_works() {
+    let mut one = full().idle(ExecutionStatus::Succeeded);
+    one.glance().said = Some(said("Voilà.", 95));
+    one.task.document_names = vec![report(96, 0)];
+    assert_eq!(one.says(), [format!("{DONE}."), format!("{DONE}.")]);
+    let by = |one: &One| one.both(|row, scene| sentence(row, scene).quoted.unwrap().words);
+    assert_eq!(by(&one), ["Bilan, à 10 h 24", "Report, at 10:24"]);
+    one.task.document_names = vec![report(96, 3)];
+    assert!(by(&one)[1].ends_with("3 files changed since"));
+    // It answered something else since: that is what is new.
+    one.glance().said = Some(said("Voilà.", 40));
+    assert!(one.says()[0].contains("Voilà"));
+}
+
+#[test]
+fn the_report_does_not_speak_for_an_agent_at_work() {
+    let mut one = full();
+    one.glance().tests = None;
+    one.task.document_names = vec![report(2, 0)];
+    assert!(one.says()[0].contains(LEFT));
+}
+
+#[test]
+fn a_review_gives_the_conclusion_of_the_report_once() {
+    let body = DecisionBody::DiffReview {
+        summary: "Voilà.".into(),
+        files: 2,
+        last_step: true,
+        unchanged: false,
+        verdict: None,
+    };
+    let mut one = full().idle(ExecutionStatus::WaitingReview).asks(body);
+    one.task.document_names = vec![report(2, 0)];
+    let say = one.say().whole();
+    assert!(say.contains(DONE) && !say.contains("Voilà"), "{say}");
+    assert_eq!(
+        one.on(|row, scene| crate::board::phone::stands(row, scene).say),
+        None
+    );
 }

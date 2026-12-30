@@ -10,10 +10,12 @@ mod agents;
 mod deletion;
 mod document;
 mod glance;
+mod latest_report;
 mod logbook;
 mod points;
 mod request_standing;
 mod review;
+mod steps;
 mod team;
 mod turns;
 
@@ -23,10 +25,12 @@ pub use agents::*;
 pub use deletion::*;
 pub use document::*;
 pub use glance::*;
+pub use latest_report::*;
 pub use logbook::*;
 pub use points::*;
 pub use request_standing::*;
 pub use review::*;
+pub use steps::*;
 pub use team::*;
 pub use turns::*;
 
@@ -398,6 +402,8 @@ pub struct TaskView {
     pub standing: Option<StandingView>,
     /// What the last run gave, once nobody works and unless `standing` says it.
     pub result: Option<ReportView>,
+    /// Its text is not said again by `standing` nor `result` when they are about this document.
+    pub latest_report: Option<LatestReportView>,
     /// The review by an agent: one that runs, what the last one says, or how to ask for one.
     pub agent_review: Option<ReviewEntryView>,
     /// The line that opens the team.
@@ -433,28 +439,6 @@ pub struct TaskView {
 pub struct BranchesView {
     /// "3 branches, 5 files not committed"; empty when there is nothing.
     pub text: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum StepState {
-    Done,
-    Running,
-    /// Nothing happens there before the human answers.
-    Waiting,
-    /// Started, and left there: the run was paused or cut short.
-    Stopped,
-    Todo,
-    Failed,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[ts(export)]
-pub struct StepRow {
-    pub title: String,
-    pub detail: String,
-    pub state: StepState,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

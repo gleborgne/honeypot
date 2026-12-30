@@ -210,7 +210,12 @@ pub(super) fn board_task(
                 name: doc.summary.name.clone(),
                 title: doc.summary.title.clone(),
                 published_at: Some(doc.summary.updated_at),
-                latest_report: doc.summary.latest_report,
+                report: doc.summary.latest_report.then(|| ReportBrief {
+                    summary: doc.summary.summary.clone(),
+                    unread: (doc.summary.read_version)
+                        .is_none_or(|read| read < doc.summary.version),
+                    changes_since: doc.summary.changes_since,
+                }),
             })
             .collect(),
         branches: branches(card),

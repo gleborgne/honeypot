@@ -14,7 +14,7 @@ use honeypot_view::board::{Row, changed_nothing};
 use honeypot_view::request_summary::irreversible;
 use honeypot_view::tabs::Tab;
 use honeypot_view::team::team_sentence;
-use honeypot_view::thread::report_name;
+use honeypot_view::thread::{ReportOffer, report_offer};
 use honeypot_view::viewmodel::{Choice, TaskState, decision_choices};
 
 /// The longest option of a question that still fits a button of a card.
@@ -105,18 +105,23 @@ pub(super) fn of(shell: &Shell, row: &Row, look: Look, cx: &mut Context<Shell>) 
         };
     }
     let cut = shell.store.cut_for(id).is_some();
-    let (mut answers, opens) = match &row.decision {
-        Some(decision) => to_request(row, decision, look, cut, cx),
-        None => (without_request(row, look, cut, cx), false),
+    // Read before the review: nobody approves a work they know nothing of.
+    let report = report_offer(&row.task, row.decision.as_ref());
+    let first = report.is_some_and(|report| report.first);
+    let answers_look = Look {
+        main: if first { look.other } else { look.main },
+        ..look
     };
+    let (mut answers, opens) = match &row.decision {
+        Some(decision) => to_request(row, decision, answers_look, cut, cx),
+        None => (without_request(row, answers_look, cut, cx), false),
+    };
+    if let Some(report) = report {
+        let place = if first { 0 } else { answers.len() };
+        answers.insert(place, read_report(row, report, look, cx));
+    }
     if let Some(line) = sending::failed_line(shell, sent) {
         answers.insert(0, line.w_full().into_any_element());
-    }
-    // An answer may open it already; a request in the middle of the work comes before it.
-    let reads = !changed_nothing(&row.task)
-        && TaskState::of_status(row.task.status, false) == TaskState::Review;
-    if reads && let Some(name) = report_name(&row.task) {
-        answers.push(read_report(row, name, look, cx));
     }
     Actions {
         answers,
@@ -125,9 +130,15 @@ pub(super) fn of(shell: &Shell, row: &Row, look: Look, cx: &mut Context<Shell>) 
 }
 
 /// The report of the work the human is asked to review: reading it may be all they need.
-fn read_report(row: &Row, name: &str, look: Look, cx: &mut Context<Shell>) -> AnyElement {
-    let (task, name) = (row.task.id.clone(), name.to_owned());
-    let button = button(format!("report-{task}"), tr("ui.report.read"), look.other);
+fn read_report(
+    row: &Row,
+    report: ReportOffer<'_>,
+    look: Look,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let (task, name) = (row.task.id.clone(), report.document.to_owned());
+    let kind = if report.first { look.main } else { look.other };
+    let button = button(format!("report-{task}"), tr("ui.report.read"), kind);
     card_button(button)
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();

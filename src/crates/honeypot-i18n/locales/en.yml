@@ -4376,6 +4376,11 @@ mobile:
     version: "HoneyPot %{version}"
     forget: "Forget this phone"
   # --- phone, lot 2 ---
+  report:
+    title: "Latest report"
+    read: "Read the report"
+    unread: "Not read yet"
+    attention: "To look at:"
   logbook:
     title: "Logbook"
     read_document: "Read the document"
@@ -4597,6 +4602,9 @@ mobile_gateway:
 "ui.report.unread": "Not read yet"
 "ui.report.attention": "To look at"
 "ui.report.others": "Other documents"
+"ui.report.from": "Report, %{when}"
+"ui.report.changed.one": "%{n} file changed since"
+"ui.report.changed.other": "%{n} files changed since"
 "ui.home.document.open.one": "%{n} to handle"
 "ui.home.document.open.other": "%{n} to handle"
 "ui.home.document.unread": "version %{version}, not read yet"

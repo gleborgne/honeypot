@@ -4,6 +4,7 @@ import type { AskView } from "./AskView";
 import type { CirclesView } from "./CirclesView";
 import type { CrewSection } from "./CrewSection";
 import type { DocumentLink } from "./DocumentLink";
+import type { LatestReportView } from "./LatestReportView";
 import type { LogbookPage } from "./LogbookPage";
 import type { PointsEntryView } from "./PointsEntryView";
 import type { QuestionView } from "./QuestionView";
@@ -40,6 +41,10 @@ standing: StandingView | null,
  * What the last run gave, once nobody works and unless `standing` says it.
  */
 result: ReportView | null, 
+/**
+ * Its text is not said again by `standing` nor `result` when they are about this document.
+ */
+latest_report: LatestReportView | null, 
 /**
  * The review by an agent: one that runs, what the last one says, or how to ask for one.
  */

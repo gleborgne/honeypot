@@ -164,9 +164,20 @@ pub struct DocumentName {
     /// When its last version was published (older services: nothing).
     #[serde(default)]
     pub published_at: Option<Timestamp>,
-    /// The report to read first (older services: never said).
+    /// Only for the report to read first (older services: never said).
     #[serde(default)]
-    pub latest_report: bool,
+    pub report: Option<ReportBrief>,
+}
+
+/// What the Board says of the report to read first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct ReportBrief {
+    /// The conclusion its author wrote.
+    pub summary: String,
+    /// The human has not opened its last version.
+    pub unread: bool,
+    /// The files of code written after it.
+    pub changes_since: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -393,6 +404,9 @@ pub struct DocumentSummary {
     /// The report to read first, in the list of a task (older services: never said).
     #[serde(default)]
     pub latest_report: bool,
+    /// The files of code written after it, when it is the report to read first.
+    #[serde(default)]
+    pub changes_since: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

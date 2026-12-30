@@ -1,11 +1,17 @@
 //! The report the human reads first to know what was done on a task.
 
+use std::collections::BTreeSet;
+
+use jiff::Timestamp;
+
 use super::TaskState;
-use crate::{AgentRef, DocumentKind, DocumentRecord, is_summary};
+use super::result_facts::{family, runs_since};
+use crate::{AgentRef, DocumentKind, DocumentRecord, ExecutionId, is_summary};
 
 /// The name of the last report of the task: a document of kind `report`, or one named as a
 /// summary, whatever run wrote it. Those of the agents in charge come before those of their
-/// helpers. `created_by_agent`: whether another agent created this one in its run.
+/// helpers. A task that only looked at something has no report: its last audit is then the one to
+/// read. `created_by_agent`: whether another agent created this one in its run.
 pub fn latest_report(
     state: &TaskState,
     created_by_agent: impl Fn(&AgentRef) -> bool,
@@ -19,20 +25,38 @@ pub fn latest_report(
         let mut below = runs.filter(|run| run.origin.is_some());
         below.any(|run| run.execution == author.execution) || created_by_agent(author)
     };
+    let reports = |name: &str, d: &DocumentRecord| {
+        d.kind == DocumentKind::Report || is_summary(name).is_some()
+    };
     (state.documents.iter())
-        .filter(|(name, d)| d.kind == DocumentKind::Report || is_summary(name).is_some())
-        .max_by_key(|(_, document)| (!helps(document), document.updated_at))
+        .filter(|(name, d)| reports(name, d) || d.kind == DocumentKind::Audit)
+        .max_by_key(|(name, d)| (reports(name, d), !helps(d), d.updated_at))
         .map(|(name, _)| name.as_str())
+}
+
+/// How many files of code were written for sure after this document: by the run that wrote it, and
+/// by those that came later. `written`: the files a run wrote after that time.
+pub fn changes_since(
+    state: &TaskState,
+    document: &DocumentRecord,
+    written: impl Fn(&ExecutionId, Timestamp) -> Vec<String>,
+) -> u32 {
+    let since = document.updated_at;
+    let author = document.updated_by.agent().or(document.author.agent());
+    let record = state.record.as_ref();
+    let own = family(record, author.map(|author| &author.execution));
+    let runs = runs_since(record, own, since);
+    let files: BTreeSet<String> = runs.iter().flat_map(|run| written(run, since)).collect();
+    files.len() as u32
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Actor;
     use crate::event::{EventEnvelope, RunOrigin, TaskEvent};
     use crate::projection::Projection;
     use crate::projection::test_util::envelopes;
-    use crate::{Actor, ExecutionId};
-    use jiff::Timestamp;
 
     fn created() -> TaskEvent {
         TaskEvent::TaskCreated {
@@ -98,13 +122,53 @@ mod tests {
     fn the_last_report_wins_whatever_its_name() {
         let mut events = vec![created(), launched("a", None), launched("b", None)];
         events.push(written("audit", Audit, "a", "dev-1"));
-        assert_eq!(found(events.clone()), None);
+        // Better than nothing, until a report is there.
+        assert_eq!(found(events.clone()).as_deref(), Some("audit"));
         events.push(written("summary", Report, "a", "dev-1"));
         events.push(written("bilan-suppression", Report, "b", "dev-1"));
         events.push(written("plan", Plan, "b", "dev-1"));
         assert_eq!(found(events.clone()).as_deref(), Some("bilan-suppression"));
         events.push(written("fix-summary", Other, "b", "dev-1"));
         assert_eq!(found(events).as_deref(), Some("fix-summary"));
+    }
+
+    #[test]
+    fn a_later_audit_does_not_hide_the_report() {
+        let mut events = vec![created(), launched("a", None)];
+        events.push(written("plan", Plan, "a", "dev-1"));
+        assert_eq!(found(events.clone()), None);
+        events.push(written("bilan", Report, "a", "helper"));
+        events.push(written("audit", Audit, "a", "dev-1"));
+        assert_eq!(found(events).as_deref(), Some("bilan"));
+    }
+
+    #[test]
+    fn the_code_written_after_the_report_is_counted_once_per_file() {
+        let events = vec![
+            created(),
+            launched("variant", None),
+            launched("a", None),
+            launched("below", Some("a")),
+            written("bilan", Report, "a", "dev-1"),
+            launched("later", None),
+        ];
+        let mut events: Vec<EventEnvelope<TaskEvent>> = envelopes(events);
+        for (minute, event) in events.iter_mut().enumerate() {
+            event.ts = Timestamp::from_second(1_800_000_000 + minute as i64 * 60).unwrap();
+        }
+        let state = TaskState::replay(&events);
+        let document = &state.documents["bilan"];
+        let changes = changes_since(&state, document, |run, since| {
+            assert_eq!(since, document.updated_at);
+            match run.as_str() {
+                "a" => vec!["src/a.rs".into()],
+                "below" => vec!["src/b.rs".into()],
+                "later" => vec!["src/a.rs".into(), "src/c.rs".into()],
+                // It changed its own copy of the code, at the same time.
+                other => panic!("{other} does not count"),
+            }
+        });
+        assert_eq!(changes, 3);
     }
 
     #[test]

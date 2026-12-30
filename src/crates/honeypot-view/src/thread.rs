@@ -17,6 +17,7 @@ mod progress;
 mod pulse;
 mod recap;
 mod report_card;
+mod report_offer;
 pub mod request_standing;
 mod result;
 pub mod session;
@@ -59,7 +60,8 @@ pub use recap::{
     Recap, asked_attention, attention_preview, recap, report_name, result_document,
     summary_document, without_title,
 };
-pub use report_card::{ReportCard, report_card};
+pub use report_card::{ReportCard, report_card, report_changed};
+pub use report_offer::{ReportOffer, report_offer};
 pub use result::{Depth, Failed, Report, report};
 pub use session::Note;
 pub use side::{Side, fit, fit_files};
@@ -104,7 +106,7 @@ fn age(at: Timestamp, now: Timestamp) -> String {
 }
 
 /// The first line that says something.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.lines()
         .map(str::trim)
         .find(|l| !l.is_empty())

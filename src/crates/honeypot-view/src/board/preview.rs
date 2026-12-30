@@ -59,7 +59,7 @@ pub struct Preview {
     /// For the pinned one only: over a card, the sentence and the bar are already on it.
     pub say: Say,
     pub measure: Option<Measure>,
-    /// The last words of the agent, when the sentence is something else.
+    /// The last words of the agent, or its report, when the sentence is something else.
     pub quote: Option<Say>,
     /// "In progress: screen reader".
     pub current: Option<Led>,
@@ -80,7 +80,7 @@ pub fn preview(row: &Row, scene: &Scene<'_>) -> Preview {
     let glance = &task.glance;
     let say = sentence(row, scene);
     let works = super::at_work(task) > 0;
-    let quote = super::sentence::said(glance, works, scene.now);
+    let quote = super::sentence::last_words(task, works, scene.now);
     let current = glance.plans.first().and_then(|plan| plan.current.as_ref());
     let current = current.map(|text| text.trim()).filter(|t| !t.is_empty());
     let asked = row.decision.as_ref().filter(|_| !is_held_by_you(row));
@@ -88,7 +88,7 @@ pub fn preview(row: &Row, scene: &Scene<'_>) -> Preview {
         title: task.title.clone(),
         place: viewmodel::join_meta([linked_text(task), row.when.clone()]),
         measure: measure(row),
-        quote: quote.filter(|_| say.kind != SayKind::Said),
+        quote: quote.filter(|q| say.kind != SayKind::Said && !say.text.contains(&q.text)),
         say,
         current: current.map(|what| Led {
             lead: trf("ui.glance.current", &[("what", String::new())])

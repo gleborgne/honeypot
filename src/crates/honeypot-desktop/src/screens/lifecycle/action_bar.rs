@@ -16,7 +16,7 @@ use honeypot_view::board;
 use honeypot_view::pull_request;
 use honeypot_view::tabs::Tab;
 use honeypot_view::team::Leads;
-use honeypot_view::thread::result_document;
+use honeypot_view::thread::{report_offer, result_document};
 use honeypot_view::viewmodel::{self, PrimaryAction};
 
 /// Where the actions are shown.
@@ -209,6 +209,13 @@ pub fn action_bar(
         }
         Some(PrimaryAction::OpenReview) => {
             let task = task.clone();
+            // Over the page, the card of the report has the dark button until it is read.
+            let asked = shell.store.inbox.iter().find(|d| d.execution == exec.id);
+            let report = (shell.store.board_task(&task)).and_then(|t| report_offer(t, asked));
+            let main = match report {
+                Some(report) if compact && report.first => BtnKind::Secondary,
+                _ => main,
+            };
             // In the head of the task, the word of its card.
             let label = match compact {
                 true => "ui.board.act.review",

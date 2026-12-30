@@ -100,6 +100,23 @@ describe('what a task did', () => {
     within(older).getByText('Keep Alt + M?');
   });
 
+  it('shows the last report once, before the review it is for', async () => {
+    const report = {
+      document: 'bilan', title: 'Menu', when: '10:24', unread: true, text: 'The menu is done.',
+      attention: 'The colours.', changed: '2 files changed since', first: true,
+    };
+    const standing = { ...told.standing!, text: 'The whole report.', document: { name: 'bilan', title: 'Read it' } };
+    const task = { ...told, questions: [], standing, latest_report: report };
+    open('#/tasks/t1', { 'GET /api/tasks/t1': task });
+    const read = await screen.findByRole('link', { name: 'Read the report' });
+    expect(read.getAttribute('href')).toBe('#/tasks/t1/documents/bilan');
+    expect(read.className).toContain('btn-primary');
+    screen.getByText('Not read yet · 2 files changed since');
+    expect(document.querySelector('.gl-list > section')!.textContent).toContain('The menu is done.');
+    expect(screen.queryByText('The whole report.')).toBeNull();
+    screen.getByText('23 files in the task');
+  });
+
   it('says what a failed run gave', async () => {
     const result = {
       title: 'Failed',

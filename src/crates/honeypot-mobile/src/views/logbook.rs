@@ -19,8 +19,8 @@ use super::links::document_text;
 use crate::caller::{Pc, is_name};
 use crate::dto::{
     AnsweredView, BatchLineView, BatchRowView, BatchView, CurrentBatchView, DocumentLink,
-    DocumentPlace, FactKind, FactView, LogbookPage, QuestionChoice, QuestionView, ReportView,
-    StandingView,
+    DocumentPlace, FactKind, FactView, LatestReportView, LogbookPage, QuestionChoice, QuestionView,
+    ReportView, StandingView,
 };
 use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
@@ -205,6 +205,32 @@ pub(super) fn standing_view(
             .map(|fact| fact_view(fact, true, passed))
             .collect(),
         before: standing.before.map(|before| without_folders(&before)),
+    }))
+}
+
+/// `None`: no agent wrote one.
+pub(super) fn latest_report(pc: &Pc<'_>, page: &Page<'_>) -> Answer<Option<LatestReportView>> {
+    let task = &page.row.task;
+    let Some(document) = model::summary_document(page.documents) else {
+        return Ok(None);
+    };
+    if !is_name(&document.name) {
+        return Ok(None);
+    }
+    let text = or_nothing(pc.document(&task.id, &document.name).map(|d| Some(d.text)))?;
+    let Some(report) = model::report_card(page.documents, |_| text, pc.now) else {
+        return Ok(None);
+    };
+    let offer = model::report_offer(task, page.row.decision.as_ref());
+    Ok(Some(LatestReportView {
+        document: report.document,
+        title: report.title,
+        when: report.when,
+        unread: report.unread,
+        text: report.text.map(|text| without_folders(&text)),
+        attention: report.attention.map(|words| without_folders(&words)),
+        changed: report.changed,
+        first: offer.is_some_and(|offer| offer.first),
     }))
 }
 

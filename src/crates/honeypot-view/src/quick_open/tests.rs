@@ -80,7 +80,7 @@ fn every_kind_is_found_with_its_scope() {
         name: "plan.md".into(),
         title: "Alpha plan".into(),
         published_at: None,
-        latest_report: false,
+        report: None,
     }];
     let group = |name: &str, parent: Option<&str>| ProjectGroup {
         name: name.into(),

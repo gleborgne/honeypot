@@ -61,6 +61,18 @@ fn when(report: &ReportCard) -> Div {
         .child(report.when.clone())
 }
 
+/// The work went on after it.
+fn changed(report: &ReportCard) -> Option<Div> {
+    let words = report.changed.clone()?;
+    Some(
+        div()
+            .flex_none()
+            .text_size(theme::text_meta())
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(words),
+    )
+}
+
 pub(super) fn card(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
     let report = shown(shell)?;
     let head = div()
@@ -70,7 +82,8 @@ pub(super) fn card(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
         .gap_x_2()
         .child(column_title(tr("ui.report.title")).flex_1())
         .children(unread(&report))
-        .child(when(&report));
+        .child(when(&report))
+        .children(changed(&report));
     let attention = report.attention.clone().map(|words| {
         div()
             .flex()
@@ -153,6 +166,7 @@ pub(super) fn line(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
                     .children(report.text.clone()),
             )
             .child(when(&report))
+            .children(changed(&report))
             .child(read_button(&report, cx)),
     )
 }

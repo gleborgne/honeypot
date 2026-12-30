@@ -33,7 +33,7 @@ export function Told({ standing, measure, task, factsOnly = false }: {
       <Facts facts={standing.facts} task={task} changes={href('tasks', task, 'diff')} />
       {!factsOnly && standing.author ? <span className="gl-small">{standing.author}</span> : null}
       {!factsOnly && standing.before ? <span className="gl-small">{standing.before}</span> : null}
-      {standing.document ? (
+      {!factsOnly && standing.document ? (
         <a className="gl-link lb-link" href={documentHref(task, standing.document.name)}>
           {standing.document.title}
         </a>
