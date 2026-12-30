@@ -17,7 +17,6 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::catalog_draft::HARNESSES;
 use honeypot_view::safety_mode::{SAFETY_MODES, SafetyMode};
-use honeypot_view::thread::{harness_title, session};
 
 pub struct Fields {
     agent: Agent,
@@ -131,15 +130,7 @@ impl Fields {
             .update(cx, |input, cx| input.set_value(model, window, cx));
     }
 
-    /// Those the agent can run on for this launch, its own first.
-    fn harnesses(&self) -> Vec<String> {
-        let own = self.agent.harness.clone();
-        let others = HARNESSES.into_iter().filter(|h| *h != HarnessKind::Acp);
-        let others = others.map(|h| h.to_string()).filter(|h| *h != own);
-        std::iter::once(own.clone()).chain(others).collect()
-    }
-
-    fn pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Shell>) {
+    pub(super) fn pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Shell>) {
         match pick {
             Pick::Effort(effort) => self.effort = effort,
             Pick::Model { harness, model } => {
@@ -171,20 +162,12 @@ impl Fields {
             }),
         }
     }
-
-    pub fn summary(&self, cx: &App) -> Vec<String> {
-        let mut said = Vec::new();
-        said.push(harness_title(&self.harness()));
-        let model = self.model.read(cx).value();
-        said.push(match model.trim() {
-            "" => tr("ui.new.options.default_model").to_string(),
-            model => model.to_owned(),
-        });
-        said.extend(self.effort.as_deref().map(session::effort_line));
-
-        said.push(tr(safety_label(self.safety)).to_string());
-        said
-    }
+}
+/// The current harness first. ACP requires an agent with its own command.
+pub(super) fn harnesses(own: &str) -> Vec<String> {
+    let others = HARNESSES.into_iter().filter(|h| *h != HarnessKind::Acp);
+    let others = others.map(|h| h.to_string()).filter(|h| h != own);
+    std::iter::once(own.to_owned()).chain(others).collect()
 }
 
 fn safety_label(mode: Option<SafetyMode>) -> &'static str {
@@ -215,7 +198,7 @@ pub fn engine(
         id: "launch-engine",
         menu,
         look,
-        harnesses: st.harnesses(),
+        harnesses: harnesses(&st.agent.harness),
         harness: st.harness(),
         model: st.model.read(cx).value().to_string(),
         effort: st.effort.clone(),
@@ -330,7 +313,22 @@ pub fn render(
 
 #[cfg(test)]
 mod tests {
-    use super::{EngineChoice, engine_of_launch};
+    use super::{EngineChoice, engine_of_launch, harnesses};
+
+    #[test]
+    fn the_picker_keeps_the_current_harness_first_and_only_once() {
+        for current in ["claude", "codex", "acp"] {
+            let choices = harnesses(current);
+            assert_eq!(choices[0], current);
+            assert!(choices.iter().any(|name| name == "claude"));
+            assert!(choices.iter().any(|name| name == "codex"));
+            assert!(
+                choices[1..]
+                    .iter()
+                    .all(|name| name != current && name != "acp")
+            );
+        }
+    }
 
     #[test]
     fn a_launch_names_the_engine_only_when_it_is_another_one() {

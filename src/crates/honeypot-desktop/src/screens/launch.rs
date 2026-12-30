@@ -51,6 +51,7 @@ pub struct LaunchDialog {
     pub ask_projects: bool,
     pub options: LaunchOptions,
     engine: Option<super::launch_engine::Fields>,
+    pub(super) initial_model: Option<super::engine_picker::Pick>,
     /// Repos of the projects.
     repos: Vec<String>,
     /// Those left out of the run.
@@ -104,6 +105,7 @@ impl LaunchDialog {
             projects: vec![],
             ask_projects: false,
             engine: None,
+            initial_model: None,
             options: LaunchOptions {
                 points: vec![],
                 orchestration: recipe.unwrap_or_default(),
@@ -313,6 +315,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     if let Some(d) = &shell.launch {
         let (scope, id) = (d.projects.clone(), d.options.orchestration.clone());
         super::launch_engine::sync(shell, Place::Launch, &scope, Some(&id), access, window, cx);
+        if let Some(dialog) = &mut shell.launch
+            && let Some(fields) = &mut dialog.engine
+            && let Some(pick) = dialog.initial_model.take()
+        {
+            fields.pick(pick, window, cx);
+        }
     }
     let Some(dialog) = shell.launch.as_ref() else {
         return div().into_any_element();

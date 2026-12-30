@@ -211,14 +211,11 @@ fn agent_item(
     };
     let reviewer = row.reviewer;
     let naming = agent_name::field(shell, &agent, Spot::List, cx);
-    // The review of the work is not a conversation: its row keeps its title. The pencil shows
-    // under the pointer, over the end of the row, so that it takes no room from the names.
+    // Reserve a slot next to archive/restore so hovering never moves or covers another action.
     let group = SharedString::from(format!("agent-row-{}-{}", agent.execution, agent.agent));
     let pencil = (!reviewer && naming.is_none()).then(|| {
         agent_name::pencil(&agent, Spot::List, SIGN, cx)
-            .absolute()
-            .right_1()
-            .bottom_1()
+            .flex_none()
             .bg(c(theme::SURFACE))
             .text_color(c(theme::TEXT))
             .opacity(0.)
