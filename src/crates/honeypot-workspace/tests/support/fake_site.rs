@@ -109,6 +109,8 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
         .args(["-c", "user.name=HoneyPot Test"])
         .args(["-c", "user.email=test@example.com"])
         .args(["-c", "commit.gpgsign=false"])
+        // No housekeeping behind our back: its files vanish while a template is copied.
+        .args(["-c", "maintenance.auto=false"])
         .args(args)
         .current_dir(dir)
         .output()

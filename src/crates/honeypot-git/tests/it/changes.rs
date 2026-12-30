@@ -17,6 +17,8 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .arg(dir)
         .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
         .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+        // No housekeeping behind our back: its files vanish while a template is copied.
+        .args(["-c", "maintenance.auto=false"])
         .args(args)
         .output()
         .expect("git runs");

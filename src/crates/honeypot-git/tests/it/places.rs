@@ -14,6 +14,8 @@ fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
+        // No housekeeping behind our back: its files vanish while a template is copied.
+        .args(["-c", "maintenance.auto=false"])
         .args(args)
         .output()
         .expect("git runs");
