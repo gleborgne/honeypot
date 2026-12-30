@@ -1,14 +1,9 @@
 //! The live event stream: `GET /api/v1/events` (WebSocket), with reconnection and backoff.
 //!
-//! Every durable change (journal line, project event, catalog reload...) becomes a
-//! [`ServiceEvent::Changed`]: the cache refetches what the screens show. The ephemeral `delta`
-//! frames (text being typed) are not shown yet.
-//!
-//! Catch-up: the stream is opened without filters, so it carries the `chat_event` frames of every
-//! free chat. Nothing is replayed after a reconnection; instead each connection starts with a
-//! `Changed`, and a `Changed` invalidates the cache, so the open chat is read again whole
-//! (`GET /chats/{c}` returns the full transcript): no frame can be missed. Execution journals
-//! are read incrementally with `?from=` (see `HttpClient::read_journal`).
+//! Compact live frames carry a task ID when known. Older services may still send
+//! full frames. Ignore ephemeral text and treat unknown changes as global.
+//! Each connection starts with a refresh. Execution journals are read incrementally
+//! with `?from=`; the open free chat is fetched in full from the service.
 //!
 //! A cut can be silent: a computer that sleeps, a tunnel that hangs. The client pings, and
 //! gives up a connection that says nothing for too long ([`Heartbeat`]).

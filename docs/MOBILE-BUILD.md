@@ -102,6 +102,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `POST /api/chats/{id}/requests/{request}/answer` | `AnswerBody` (`allow` or `deny`) → 204 |
 | `POST /api/chats/{id}/stop` | → 204 |
 | `GET /api/images/{task,execution,chat}/…` | An image named by an `ImageLink` |
+| `GET /api/attention` | paired snapshot of request and chat counts |
 | `GET /api/events` | WebSocket of `LiveMessage` |
 
 Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 413, 429, or 503 `service_down`.
@@ -370,6 +371,12 @@ phone sees "page not built"; the release scripts build it first and stop if it i
 never builds it: after a change to the page, `npm run build` is enough, then reload the page on the phone.
 
 ## Foreground updates and native notification contract
+
+The board, task, task thread and request return an ETag over their authorized
+JSON. A matching If-None-Match returns 304 after the access and view checks.
+The web app keeps up to six validated responses in memory and clears them
+on unpairing. API responses still use no-store. During a full outage, mounted
+readers share one session probe with exponential backoff capped at 30 seconds.
 
 A paired client can open `/api/events?task=<encoded task id>` while viewing a task.
 The gateway filters unrelated task changes before sending anything. A `revision`

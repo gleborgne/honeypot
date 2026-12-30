@@ -677,6 +677,7 @@ is not there.
 ### Free chats (§9)
 | Method | Path | Notes |
 |---|---|---|
+| GET | `/chat-count/waiting` | number of live free chats waiting for a permission across added projects |
 | GET | `/projects/{p}/chats` | chats of the project, most recent activity first |
 | POST | `/projects/{p}/chats` | `{harness?, model?, agent?, title?}` -> 201 chat view; harness and model default to the `chat` agent's, 422 `harness_required` without one |
 | GET | `/chats/{c}` | chat view plus `home` (the project's home folder) and `entries` (transcript) |
@@ -830,7 +831,19 @@ about the same facts comes from memory, without a job (but for `again`).
 
 In a digest, a task is linked by `task:{project}/{task}`; the project is `-` for a task without project.
 
+## Machine identity
+
+Clients following a remote service can send `X-HoneyPot-Machine` with the expected
+machine ID on API calls and WebSocket upgrades. After authentication the service
+rejects mismatches with 409 and echoes a matching header. A missing echo on older
+services keeps the frequent /info check. This supplements bearer authentication.
+
 ## WebSocket `GET /api/v1/events`
+
+With `?compact=true`, live changes are `{"type":"changed","task":id_or_null}`
+instead of full journal frames. Null means refresh all active views. Text deltas
+are omitted. Greeting, lag reports and explicit journal replay stay unchanged.
+Use a full refresh on reconnect or lag.
 
 Query: `execution=<id>`, `task=<id>` and/or `project=<id>` filter the stream, `chat=<id>` keeps
 only that chat's events; `since=<seq>` (with `execution`)
