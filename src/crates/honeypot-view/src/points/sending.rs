@@ -192,6 +192,13 @@ fn gets(task: &BoardTask, count: usize, route: Option<&PointsRoute>) -> String {
     trf(key, &[("n", count.to_string()), ("who", who)])
 }
 
+/// The button that sends a point as it is written, and what happens then: "Send to Dev", "Dev
+/// gets it when its current action ends."
+pub fn send_note(task: &BoardTask, route: &PointsRoute) -> (String, String) {
+    let label = trf("ui.points.send.to", &[("who", reader(route))]);
+    (label, gets(task, 1, Some(route)))
+}
+
 fn choices(count: usize, gets: &str, route: Option<&PointsRoute>) -> Vec<Choice> {
     let now = tr(match route {
         Some(_) => "ui.points.choice.now",

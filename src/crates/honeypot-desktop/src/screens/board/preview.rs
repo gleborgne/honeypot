@@ -12,6 +12,7 @@ use honeypot_core::TaskId;
 use super::Drawn;
 use crate::app::{Route, Shell};
 use crate::focus::overlay_open;
+use crate::screens::row_actions;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row};
 use honeypot_view::board_preview::{BoardPreview, CLOSE_AFTER, OPEN_AFTER};
@@ -193,6 +194,11 @@ pub(super) fn moved(
     };
     state.timer = Some(cx.spawn_in(window, async move |this, cx| {
         cx.background_executor().timer(after).await;
+        while open.is_none()
+            && let Ok(true) = this.update(cx, |shell, _| row_actions::is_snoozing(shell))
+        {
+            cx.background_executor().timer(after).await;
+        }
         let _ = this.update_in(cx, |shell, window, cx| {
             let busy = shell.route != Route::Board || overlay_open(shell, window, cx);
             let model = &mut shell.board.preview.model;

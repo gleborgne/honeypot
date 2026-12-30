@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::*;
-use honeypot_core::{PointPlace, TaskId};
+use honeypot_client::ClientError;
+use honeypot_client::points::PointsRoute;
+use honeypot_core::{AgentRef, PointPlace, TaskId};
 
 use super::field::{self, Act, Field, Hold};
 use super::notice::{Told, tell};
@@ -39,10 +41,19 @@ const IDS: PageIds = PageIds {
 /// From the edges of the window.
 const MARGIN: f32 = 16.;
 
+/// What became of a point once it is kept.
+enum Leaving {
+    Stays,
+    Sent,
+    Refused(ClientError),
+}
+
 pub struct Note {
     task: Option<TaskId>,
     place: Option<PointPlace>,
     keep: For,
+    /// Who would get it at once. `None`: no agent of the task can, or it is not known yet.
+    route: Option<PointsRoute>,
     field: Field,
     /// Where the mouse was: the card opens beside what was selected.
     at: Option<Point<Pixels>>,
@@ -108,16 +119,45 @@ pub fn note_at(
     if pick.is_none() {
         field.focus(window, cx);
     }
+    let read = task.as_ref().and_then(|id| shell.points.read.get(id));
+    let route = read.and_then(|read| read.route.clone());
     shell.points.note = Some(Note {
         task,
         place,
         keep,
+        route,
         field,
         at,
         large: false,
         pick,
     });
+    ask_route(shell, cx);
     cx.notify();
+}
+
+/// Reads who would get a point of the task of the note: the note may open far from its page.
+fn ask_route(shell: &Shell, cx: &mut Context<Shell>) {
+    let task = shell
+        .points
+        .note
+        .as_ref()
+        .and_then(|note| note.task.clone());
+    let Some(task) = task else { return };
+    let client = Arc::clone(&shell.store.at(&task).client);
+    let of = task.clone();
+    let asked = (cx.background_executor()).spawn(async move { client.points_route(&of) });
+    cx.spawn(async move |this, cx| {
+        let Ok(route) = asked.await else { return };
+        let _ = this.update(cx, |shell, cx| {
+            // Another task may be chosen by now.
+            let note = shell.points.note.as_mut();
+            if let Some(note) = note.filter(|note| note.task.as_ref() == Some(&task)) {
+                note.route = route;
+                cx.notify();
+            }
+        });
+    })
+    .detach();
 }
 
 /// The task was chosen.
@@ -127,10 +167,12 @@ pub(super) fn into(shell: &mut Shell, task: TaskId, window: &mut Window, cx: &mu
         // What was selected belongs to the page of the first task.
         if note.task.as_ref() != Some(&task) {
             note.place = None;
+            note.route = None;
         }
         note.task = Some(task);
         note.pick = None;
         note.field.focus(window, cx);
+        ask_route(shell, cx);
         cx.notify();
     }
 }
@@ -168,6 +210,11 @@ fn draft(note: &Note, cx: &App) -> PointDraft {
 }
 
 fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    store(shell, None, window, cx);
+}
+
+/// `to`: the agent that gets the point as soon as it is kept.
+fn store(shell: &mut Shell, to: Option<AgentRef>, window: &mut Window, cx: &mut Context<Shell>) {
     if shell.points.busy {
         return;
     }
@@ -203,14 +250,29 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         Arc::clone(&shell.store.at(&task).client),
         window,
         cx,
-        move |client| field::store_note(client, (&project, &of), written, noting),
+        move |client| {
+            let done = field::store_note(client, (&project, &of), written, noting)?;
+            let (Some(agent), Some(Undoing::Delete(id))) =
+                (to, done.undo.as_ref().map(|undo| &undo.call))
+            else {
+                return Ok((done, Leaving::Stays));
+            };
+            // The point is kept from here on: a refusal never brings its words back, they would
+            // be saved twice.
+            let id = [*id];
+            Ok(match client.send_points(&of, &id, Some(&agent)) {
+                Ok(route) => (model::sent(&id, &route), Leaving::Sent),
+                Err(error) => (done, Leaving::Refused(error)),
+            })
+        },
         move |shell, result, window, cx| {
             shell.points.busy = false;
             match result {
-                Ok(done) => {
+                Ok((done, leaving)) => {
                     shell.points.note = None;
                     prefs::set_point_task(task.as_str());
                     if has_recipient
+                        && !matches!(leaving, Leaving::Sent)
                         && let Some(Undoing::Delete(id)) = done.undo.as_ref().map(|one| &one.call)
                     {
                         shell
@@ -221,6 +283,9 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                             .insert(*id);
                     }
                     tell(shell, Told::new(&task, done), window, cx);
+                    if let Leaving::Refused(error) = leaving {
+                        shell.store.error = Some(error.into());
+                    }
                 }
                 Err(error) => {
                     if let Some(note) = shell.points.note.as_mut() {
@@ -436,6 +501,21 @@ fn foot(shell: &Shell, form: &NoteForm, note: &Note, cx: &mut Context<Shell>) ->
     } else {
         save.on_click(cx.listener(|shell, _, window, cx| self::save(shell, window, cx)))
     };
+    // A point kept for the human goes to nobody.
+    let route = note.route.as_ref().filter(|_| note.keep == For::Task);
+    let card = note.task.as_ref().and_then(|id| shell.store.board_task(id));
+    let send = route.zip(card).map(|(route, card)| {
+        let (label, detail) = model::send_note(card, route);
+        let send = button_with_icon("point-send", AppIcon::Send, label, BtnKind::Secondary);
+        let agent = route.to.agent.clone();
+        if shell.points.busy || note.field.is_empty(cx) {
+            disabled(send)
+        } else {
+            with_tooltip(send, detail.into()).on_click(cx.listener(move |shell, _, window, cx| {
+                store(shell, Some(agent.clone()), window, cx);
+            }))
+        }
+    });
     div()
         .flex()
         .flex_col()
@@ -448,6 +528,7 @@ fn foot(shell: &Shell, form: &NoteForm, note: &Note, cx: &mut Context<Shell>) ->
                 .gap_2()
                 .child(choice)
                 .child(div().flex_1())
+                .children(send)
                 .child(row::meta(form.save_key.clone()))
                 .child(save),
         )

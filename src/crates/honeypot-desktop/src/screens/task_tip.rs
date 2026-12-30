@@ -1,31 +1,31 @@
 //! The card shown when the pointer rests on a task, in the list and the rail of the Thread. It
-//! opens beside the task, so that it never covers the buttons of the list. The pointer can go to
-//! it: when the task waits for the human, it takes the answer. The Board has its own preview.
+//! opens beside the task. The pointer can go to it: its head has the actions, as the preview of
+//! the Board does (`task_tools`), and stays in place while the text scrolls.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use crate::app::Shell;
-use crate::screens::board::card_actions;
 use crate::screens::decisions::{kind_colors, kind_icon};
-use crate::screens::project_sheet;
+use crate::screens::{project_sheet, row_actions, task_tools};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch::segmented_with;
-use honeypot_view::board::{Group, Row, is_finished};
+use honeypot_view::board::{Row, is_finished};
 use honeypot_view::hover_card::{HoverCard, Spot, Timer};
 use honeypot_view::task_preview::{Ending, Part, TaskPreview, ending_of, task_preview};
 use honeypot_view::thread::without_title;
 
 const WIDTH: f32 = 400.;
 /// The text of a finished task; what is longer scrolls.
-const TALLEST: f32 = 280.;
+const TEXT_TALLEST: f32 = 210.;
+/// Everything under the head; what is longer scrolls.
+const TALLEST: f32 = 400.;
 /// Between the task and the card.
 pub const GAP: f32 = 8.;
 /// How long the pointer rests on a task before its card opens.
@@ -95,6 +95,11 @@ fn moved(
     };
     tip.timer = Some(cx.spawn_in(window, async move |this, cx| {
         cx.background_executor().timer(after).await;
+        while open.is_none()
+            && let Ok(true) = this.update(cx, |shell, _| row_actions::is_snoozing(shell))
+        {
+            cx.background_executor().timer(after).await;
+        }
         let _ = this.update(cx, |shell, cx| {
             let tip = &mut shell.thread.tip;
             match open {
@@ -180,32 +185,34 @@ fn watched(element: Stateful<Div>, row: &Row, cx: &mut Context<Shell>) -> Statef
 fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let id = row.task.id.clone();
     let preview = task_preview(row, |id| shell.store.at(&row.task.id).project_name(id));
-    let point = crate::screens::points::entry(&row.task, cx);
-    let actions = (row.group == Group::YourTurn || point.is_some()).then(|| {
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .pt_1()
-            .when(row.group == Group::YourTurn, |bar| {
-                bar.children(card_actions(shell, row, cx))
-            })
-            .children(point)
-    });
     let ending = (preview.ending.as_ref()).map(|ending| finished(shell, &id, &preview, ending, cx));
     let links = links(shell, row, &preview, cx);
-    let card = body(&preview, links, ending)
+    let head = task_tools::head(shell, row, None, None, cx);
+    let text = div()
+        .id(SharedString::from(format!("task-tip-body-{id}")))
+        .max_h(px(TALLEST))
+        .overflow_y_scroll()
+        .child(body(&preview, links, ending).children(head.said));
+    let card = div()
         .id(SharedString::from(format!("task-tip-{id}")))
         .occlude()
+        .flex()
+        .flex_col()
+        .w(px(WIDTH))
+        .rounded(theme::radius())
+        .bg(c(theme::SURFACE))
+        .border_1()
+        .border_color(c(theme::BORDER_STRONG))
+        .shadow(theme::shadow_floating())
         .font_family(theme::sans())
+        .text_size(theme::text_secondary())
+        .text_color(c(theme::TEXT))
+        .cursor_default()
         .on_hover(cx.listener(move |this, on: &bool, window, cx| {
             moved(this, &id, Spot::Card, *on, window, cx);
         }))
-        .children(actions.map(|actions| {
-            // Before the button gets its click, which goes no further.
-            actions.capture_any_mouse_up(cx.listener(|this, _, _, cx| hide(this, cx)))
-        }));
+        .child(head.bar)
+        .child(text);
     div()
         .absolute()
         .top_0()
@@ -298,7 +305,7 @@ fn finished(
         .child(
             div()
                 .id(SharedString::from(format!("task-tip-{:?}", tip.tab)))
-                .max_h(px(TALLEST))
+                .max_h(px(TEXT_TALLEST))
                 .overflow_y_scroll()
                 .child(text),
         )
@@ -341,15 +348,7 @@ fn body(preview: &TaskPreview, links: Div, ending: Option<Div>) -> Div {
         .flex()
         .flex_col()
         .gap_2()
-        .w(px(WIDTH))
         .p_3()
-        .rounded(theme::radius())
-        .bg(c(theme::SURFACE))
-        .border_1()
-        .border_color(c(theme::BORDER_STRONG))
-        .shadow(theme::shadow_floating())
-        .text_size(theme::text_secondary())
-        .text_color(c(theme::TEXT))
         .child(head)
         .child(links)
         .child(

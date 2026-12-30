@@ -1,11 +1,11 @@
-//! The small icons at the end of a task, in the list of the Thread and on the rows of the Board:
-//! what can be done without opening it. Which ones is worked out in `honeypot_view::row_actions`.
+//! The small icons of a task, in the head of its preview: what can be done without opening it.
+//! Which ones is worked out in `honeypot_view::row_actions`.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use gpui_kit::*;
 
-use super::{close_task, delete_task};
+use super::{close_task, delete_task, task_tools};
 use crate::app::Shell;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::pickers::{Menu, below, menu_box, menu_row, menu_title, toggle};
@@ -13,62 +13,11 @@ use honeypot_client::{ClientResult, ControlAction, ServiceClient};
 use honeypot_core::TaskId;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
-use honeypot_ui::theme;
 use honeypot_view::board::Row;
-use honeypot_view::row_actions::{
-    RowAction, SNOOZE_HOURS, actions_of_row, aside_action, pin_action,
-};
+use honeypot_view::row_actions::{RowAction, SNOOZE_HOURS, aside_action, pin_action};
 
-/// Nothing can be asked of a machine that does not answer.
-fn actions_of(shell: &Shell, row: &Row) -> Vec<RowAction> {
-    if shell.store.silent_place(&row.task.id).is_some() {
-        return Vec::new();
-    }
-    actions_of_row(row)
-}
-
-/// The icons of a line that shows them only under the pointer (`group` is the hover group of the
-/// line), and how many there are. They stay in the tab order: the one that takes the focus shows.
-pub fn hover_icons(
-    shell: &Shell,
-    row: &Row,
-    group: &SharedString,
-    cx: &mut Context<Shell>,
-) -> (Div, usize) {
-    let actions = actions_of(shell, row);
-    let count = actions.len() + 1;
-    let mut bar = div().flex().flex_none().items_center();
-    bar = bar.child(
-        point(row, cx)
-            .opacity(0.)
-            .group_hover(group.clone(), |s| s.opacity(1.))
-            .focus_visible(|s| theme::focus_ring(s).opacity(1.)),
-    );
-    for action in actions {
-        if action == RowAction::Snooze {
-            let icon = small(row, "aside", AppIcon::Snooze, "ui.icons.snooze")
-                .focus_visible(theme::focus_ring);
-            let open = shell.open_menu == Some(snooze_menu(&row.task.id, false));
-            // Its menu keeps it in view once the pointer has left the line.
-            let shown = if open { 1. } else { 0. };
-            bar = bar.child(
-                snooze(shell, &row.task.id, false, icon, cx)
-                    .opacity(shown)
-                    .group_hover(group.clone(), |s| s.opacity(1.)),
-            );
-            continue;
-        }
-        bar = bar.child(
-            action_icon(row, action, cx)
-                .opacity(0.)
-                .group_hover(group.clone(), |s| s.opacity(1.))
-                .focus_visible(|s| theme::focus_ring(s).opacity(1.)),
-        );
-    }
-    (bar, count)
-}
-
-fn point(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+/// Adds a point to the task.
+pub fn point(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     let id = row.task.id.clone();
     small(row, "point", AppIcon::AddPoint, "ui.points.add").on_click(cx.listener(
         move |this, _, w, cx| {
@@ -78,22 +27,26 @@ fn point(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     ))
 }
 
-/// The pin of a card that shows no other icon: always there once pinned, else under the pointer.
-pub fn pin_icon(
-    shell: &Shell,
-    row: &Row,
-    group: &SharedString,
-    cx: &mut Context<Shell>,
-) -> Option<Stateful<Div>> {
-    let action = pin_action(row).filter(|_| shell.store.silent_place(&row.task.id).is_none())?;
-    let icon = action_icon(row, action, cx);
-    Some(match action {
-        RowAction::Unpin => icon,
-        _ => icon
-            .opacity(0.)
-            .group_hover(group.clone(), |s| s.opacity(1.))
-            .focus_visible(|s| theme::focus_ring(s).opacity(1.)),
-    })
+/// An action in the head of the preview of a task.
+pub fn in_head(shell: &Shell, row: &Row, action: RowAction, cx: &mut Context<Shell>) -> AnyElement {
+    if action == RowAction::Snooze {
+        // The preview stays for its menu.
+        let icon = small(row, "aside", AppIcon::Snooze, "ui.icons.snooze");
+        return snooze(shell, &row.task.id, false, icon, cx).into_any_element();
+    }
+    task_tools::closing(action_icon(row, action, cx), cx).into_any_element()
+}
+
+/// The menu of "put aside" goes over the edge of the preview: the preview waits for its end.
+pub fn is_snoozing(shell: &Shell) -> bool {
+    matches!(shell.open_menu, Some(Menu::Snooze(_)))
+}
+
+/// Says on its card that a task is pinned, and lets it go.
+pub fn unpin_icon(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
+    let action = pin_action(row).filter(|action| *action == RowAction::Unpin)?;
+    let answers = shell.store.silent_place(&row.task.id).is_none();
+    answers.then(|| action_icon(row, action, cx))
 }
 
 fn action_icon(row: &Row, action: RowAction, cx: &mut Context<Shell>) -> Stateful<Div> {
@@ -187,6 +140,7 @@ fn snooze(
             list = list.child(row.on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.open_menu = None;
+                task_tools::hide(this, cx);
                 set_aside(this, task.clone(), Some(hours), window, cx);
                 cx.notify();
             })));

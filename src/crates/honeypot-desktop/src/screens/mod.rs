@@ -62,4 +62,5 @@ pub mod sign_in;
 mod startup_switch;
 pub mod task_filter;
 pub mod task_tip;
+pub mod task_tools;
 pub mod thread;

@@ -161,6 +161,11 @@ impl BoardState {
         self.preview.hovered = None;
     }
 
+    /// Returns whether a preview was floating.
+    pub fn hide_preview(&mut self) -> bool {
+        self.preview.hide()
+    }
+
     /// Esc: the preview that floats, then the one kept on the right.
     pub fn close_preview(&mut self) -> bool {
         self.preview.escape(can_pin(self.width))

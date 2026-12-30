@@ -141,6 +141,9 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 - Alt+N, or the list-plus icon, from anywhere. It opens near the pointer when there is a place, else in the
   middle, with the keyboard in the field. Enter saves, Shift+Enter breaks the line, Esc closes. A
   click beside it closes it only while it is empty. Saving starts no agent, and the note says so.
+- **Send to …**, beside the save button, saves the point and gives it at once to the agent named. It shows for a
+  point shared with the task, when an agent can receive it. When the sending is refused, the point stays saved and the
+  reason shows.
 - The place is filled from what is selected: lines in the changes, passage of a document, text of a message,
   text of a terminal. "Remove the place" takes it off. A pasted picture is added to the point.
 - The task is the one on screen, and can be changed: this drops the place. With no task on screen, the
@@ -226,15 +229,16 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 - **Waiting**, **Snoozed** and **Finished** are small cards: the icon of the state, title,
   since when, project, documents, worktrees kept. Only a task that waits or was cancelled has a
   sentence: "finished" is already the name of the group. **Closed** (the last closed first) has the
-  same columns, as grey lines without a card. The action icons (see below) take the place of the
-  time under the pointer, or when the keyboard reaches them. Empty groups are hidden. A click opens
-  the task.
-- **Actions on a task**, in the task list of the Thread and on the small cards of the Board: small grey icons
-  with a tooltip, never text buttons. Only what the task allows now is there: launch, pause, resume,
+  same columns, as grey lines without a card. Empty groups are hidden. A click opens the task.
+- **Actions on a task** are in the head of its preview, the same on the Board and in the Thread, whatever the
+  state of the task: one bar of small icons with a tooltip, never over the name of the task. The bar does not scroll.
+  In order: open, the answers to what the task asks, a line, add a point, then the actions. The options of
+  a question keep their words, under the text. The rules are in `honeypot_view::task_tools`.
+  Only what the task allows now is there: launch, pause, resume,
   relaunch, close, reopen, delete. Close and delete still ask first. Deleting keeps the user on the
   same screen: when the open task goes, its neighbour in the list opens in its place.
-- **Pin** keeps a task in the **Pinned** group, right after **Your turn**. On a large card the pin shows under
-  the pointer, and always once the task is pinned.
+- **Pin** keeps a task in the **Pinned** group, right after **Your turn**. A pinned large card shows its pin,
+  which releases it.
 - **Snooze** (`AppIcon::Snooze`) opens a menu, 4 to 72 hours, and puts aside a task that waits for the user or
   is finished until then. It goes to its own
   group, **Snoozed**, and calls for nobody: no amber, not in the counts of what waits. **Cancel the snooze**
@@ -244,12 +248,13 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 - **The preview.** Resting the pointer 500 ms on any task, or Space on the card that has the
   keyboard, shows more of it: the step in progress, the last words of an agent, what is to decide
   and to do, who works on what, the last facts. It never repeats the sentence of the card.
-  - It opens under its card, else beside it, else above, and never over a card of **Your turn**. A
-    card of **Your turn** with no free place around it shows its preview with Space only.
+  - It opens under its card, else beside it, else above, over a card of **Your turn** only when no
+    other place is free. When it would hide the answers of its own card, only Space shows it.
+  - It is 360px high at most (400px in the Thread): its body scrolls under the bar of actions.
   - The pointer can go onto it. It closes 200 ms after the pointer left the card and the preview, on
     a click or on Esc; one opened by Space stays. Tab goes from the card into it.
-  - **The pin** keeps it on the right, 380px wide, up to date, one at a time; the columns are counted
-    on what is left. Esc or the pin closes it. A window under 1100px has no pin.
+  - **The panel icon**, at the end of the bar, keeps it on the right, 380px wide, up to date, one at a time; the columns are counted
+    on what is left. Esc or its button closes it. A window under 1100px has no such icon.
   - The rules are in `honeypot_view::{board_preview, preview_place}`.
 - **The compact list** is the same Board with one line for each task: the switch *Cards / List* at the end
   of the title line, remembered. A line holds the sign, the title, "New" as a dot, the sentence, the measure
@@ -257,7 +262,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   - **The filters** are at the top, none ever hidden, each with its count: all, your turn, blocked, points to
     review, new. One at zero is in the placeholder colour. A filtered group says "1 of 4".
   - **Keyboard**: Up and Down go from line to line, Enter opens the task, Space its preview, Esc
-    closes it. The line chosen by the keyboard or the pointer shows its two answers or its icons.
+    closes it. The line chosen by the keyboard or the pointer shows its two answers.
   - "Work through N tasks" stays a light button here: the lines lead, not the button.
   - Only the lines in view are drawn, so that 120 tasks scroll as well as 40. All plain lines have the same
     height. `--screen board-list-120 --frames <file>` measures the frames of a scroll.
@@ -376,7 +381,7 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   Resting the pointer on any task opens a light card beside it, in the rail too: its projects and
   groups, the whole title, the start of the description, then where it stands. When it waits for
   you, the request comes last instead (commands, question and answers, steps of the plan, error),
-  with the same buttons as on the Board: the pointer can go to the card, which stays open under it.
+  with the same bar of actions as on the Board: the pointer can go to the card, which stays open under it.
 - **Titles of the groups, in the task list**: in Funnel Display, with their count in a pill: yellow for
   "Your turn", blue for the tasks that go on alone, grey for the others.
 - **Marks of the task list**: a dot in the colour of the group before the title of a card, `accent` or

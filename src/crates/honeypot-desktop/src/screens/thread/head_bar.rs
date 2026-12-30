@@ -36,11 +36,15 @@ const LETTER: f32 = 8.;
 /// Under this width, the project is not shown.
 const WITH_PROJECT: f32 = 1150.;
 /// Under this width, a tooltip says what is beside the status.
-const WITH_BESIDE: f32 = 1250.;
+const WITH_BESIDE: f32 = 1400.;
 /// Under this width, "Ask for a review" is an icon.
 const WITH_REVIEW: f32 = 1000.;
 /// Under this width, the squares alone say where the task stands.
 const WITH_WORDS: f32 = 800.;
+/// Under this width, the squares leave their room to the buttons: the page says where it stands.
+const WITH_SQUARES: f32 = 720.;
+/// The least room of the project beside the name.
+const PROJECT_MIN: f32 = 48.;
 
 /// `room`: the width of the head.
 pub(super) fn head_bar(shell: &Shell, row: &Row, room: f32, cx: &mut Context<Shell>) -> Div {
@@ -101,7 +105,16 @@ fn told(shell: &Shell, row: &Row) -> TaskHead {
 fn name(shell: &Shell, row: &Row, room: f32, muted: Color, cx: &mut Context<Shell>) -> Div {
     let narrow = room < WITH_WORDS;
     let least = if narrow { NAME_MIN_NARROW } else { NAME_MIN };
-    let line = div().flex().items_center().gap(px(10.)).min_w(px(least));
+    // What finds no room is cut at its edge, and never drawn over the status. The padding keeps
+    // the focus ring of the pencil whole.
+    let line = div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .min_w(px(least))
+        .h_full()
+        .pr(px(4.))
+        .overflow_hidden();
     if let Some(input) = prepare::name_input(shell, &row.task, cx) {
         return line
             .w(px(NAME_FIELD))
@@ -120,13 +133,18 @@ fn name(shell: &Shell, row: &Row, room: f32, muted: Color, cx: &mut Context<Shel
         .filter(|project| !project.is_empty() && room >= WITH_PROJECT)
         .map(|project| {
             let words = div()
-                .flex_none()
                 .max_w(px(200.))
                 .truncate()
                 .text_size(theme::text_secondary())
                 .text_color(c(muted))
                 .child(project);
-            project_sheet::project_label(shell, &row.task, "thread", words, cx)
+            let label = project_sheet::project_label(shell, &row.task, "thread", words, cx);
+            // It gives way with the name; the pencil stays.
+            div()
+                .flex()
+                .min_w(px(PROJECT_MIN))
+                .overflow_hidden()
+                .child(label)
         });
     // Without the room for its name, its icon opens the same sheet. The buttons come before it.
     let sign =
@@ -190,14 +208,23 @@ fn standing(
     });
     let added = head.added.clone().filter(|_| room >= WITH_BESIDE);
     let added = added.map(|text| div().flex_none().text_color(c(muted)).child(text));
+    // As much of each as is kept: the status before what is beside it.
+    let least_of = |text: &Option<String>, most: usize| match text {
+        Some(text) if room >= WITH_BESIDE => text.chars().count().min(most) as f32 * LETTER + 8.,
+        _ => 0.,
+    };
+    let title_least = head.title.chars().count().min(24) as f32 * LETTER;
+    let (beside_least, added_least) = (least_of(&head.beside, 14), least_of(&head.added, 24));
     let words = div()
         .id("task-standing")
         .flex()
         .min_w_0()
+        .overflow_hidden()
         .items_center()
         .gap_2()
         .child(
             div()
+                .when(head.title.chars().count() <= 24, |s| s.flex_none())
                 .min_w_0()
                 .truncate()
                 .font_weight(FontWeight::BOLD)
@@ -209,15 +236,27 @@ fn standing(
     let words = (room >= WITH_WORDS).then(|| with_tooltip(words, whole.join(", ").into()));
     // The name gives way before the status and the squares do.
     let least = match &words {
-        Some(_) => head.title.chars().count().min(24) as f32 * LETTER,
+        Some(_) => [
+            title_least,
+            if head.alert { ICON + 8. } else { 0. },
+            beside_least,
+            added_least,
+        ]
+        .iter()
+        .sum(),
         None => 0.,
     };
-    let of_squares = (head.measure.as_ref()).map_or(0., step_squares::width);
-    let squares = (head.measure.as_ref()).map(|measure| step_squares(row, measure, tone, faded));
+    let measure = head.measure.as_ref().filter(|_| room >= WITH_SQUARES);
+    let of_squares = measure.map_or(0., step_squares::width);
+    let squares = measure.map(|measure| step_squares(row, measure, tone, faded));
     div()
         .flex()
         .flex_1()
-        .min_w(px(least + of_squares + 28.))
+        .min_w(px(match least + of_squares {
+            0. => 0.,
+            wide => wide + 28.,
+        }))
+        .overflow_hidden()
         .items_center()
         .justify_end()
         .gap(px(14.))

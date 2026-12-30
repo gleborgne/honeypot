@@ -1,23 +1,24 @@
 //! The preview beside a card includes the whole decision, even over a truncated line.
 
 use gpui_kit::*;
-use honeypot_core::TaskId;
 
 use super::preview::{keys, moved, pin, rect_of};
 use super::{Drawn, meta, preview_body};
 use crate::app::Shell;
-use crate::screens::task_filter;
+use crate::screens::{task_filter, task_tools};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{Group, preview as told};
+use honeypot_view::board::{Group, Row, preview as told};
 use honeypot_view::board_layout::can_pin;
 use honeypot_view::hover_card::Spot;
 use honeypot_view::preview_place::{Rect, place};
 
 const WIDTH: f32 = 400.;
+/// What is longer scrolls, under the head.
+const TALLEST: f32 = 360.;
 
-/// What stays free above and under one that is as high as the Board.
+/// What stays free above and under it in a low window.
 const MARGIN: f32 = 60.;
 
 /// Laid over the whole Board: where the card is comes from the page, already laid out.
@@ -31,14 +32,14 @@ pub(super) fn preview(
     let state = &drawn.shell.board.preview;
     let id = state.floating()?;
     let board = task_filter::board_of(drawn.shell, None);
-    let preview = told(board.find(id)?, &drawn.scene);
-    let panel = panel(drawn, id, &preview, width, height, cx);
+    let row = board.find(id)?;
+    let preview = told(row, &drawn.scene);
+    let panel = panel(drawn, row, &preview, width, height, cx);
     let spots = state.spots.clone();
     let page = drawn.page;
     let list = drawn.shell.board.list;
     let x = state.anchor_x;
     let shell = cx.weak_entity();
-    let row = board.find(id)?;
     let (yours, by_key) = (row.group == Group::YourTurn, state.is_by_key());
     let layer = canvas(
         move |bounds, window, cx| {
@@ -68,11 +69,14 @@ pub(super) fn preview(
             } else {
                 (card, spots.avoid.as_slice())
             };
-            let Some(place) = place(card, size, view, avoid) else {
+            // The actions of the task are in its preview: it shows, over another card if it must.
+            let found = place(card, size, view, avoid);
+            let found = found.filter(|place| !(yours && place.on_card));
+            let Some(place) = found.or_else(|| place(card, size, view, &[])) else {
                 return;
             };
-            // It would cover the buttons the pointer goes to. Space still shows it.
-            if yours && !by_key && !place.free && !list {
+            // It would cover the answers on its own card. Space still shows it.
+            if yours && !by_key && place.on_card && !list {
                 cx.defer(move |cx| {
                     let _ = shell.update(cx, |shell, cx| {
                         if shell.board.preview.hide_from_pointer() {
@@ -91,36 +95,49 @@ pub(super) fn preview(
 
 fn panel(
     drawn: &Drawn,
-    id: &TaskId,
+    row: &Row,
     preview: &honeypot_view::board::Preview,
     width: f32,
     height: f32,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let state = &drawn.shell.board.preview;
+    let id = &row.task.id;
     let first = match &preview.current {
         Some(current) => div().child(preview_body::led_text(current, false)),
         None => meta(preview.place.clone()),
     };
-    let task = id.clone();
-    let open = icon_button(
-        "preview-open",
-        AppIcon::OpenTask,
-        tr("ui.board.act.open"),
-        IconBtnKind::Ghost,
-    )
-    .track_focus(&state.inside)
-    .on_click(cx.listener(move |this, _, window, cx| this.open_task(&task, window, cx)));
     let keep = can_pin(width).then(|| {
         let task = id.clone();
         icon_button(
             "preview-pin",
-            AppIcon::Pin,
+            AppIcon::PanelDetails,
             tr("ui.board.preview.pin"),
             IconBtnKind::Ghost,
         )
         .on_click(cx.listener(move |this, _, window, cx| pin(this, &task, window, cx)))
+        .into_any_element()
     });
+    let head = task_tools::head(drawn.shell, row, Some(&state.inside), keep, cx);
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .px_4()
+        .py_3()
+        .child(
+            div()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(preview.title.clone()),
+                )
+                .child(first),
+        )
+        .children((!state.reading.active(id)).then(|| div().flex_none().child(preview.say.whole())))
+        .children(preview_body::attention(preview))
+        .children(head.said)
+        .children(super::reading::contents(drawn, id, preview, cx));
     let over = id.clone();
     keys(div(), cx)
         .id("board-preview")
@@ -133,13 +150,7 @@ fn panel(
         .aria_label(preview.title.clone())
         .flex()
         .flex_col()
-        .gap_3()
         .w(px(WIDTH))
-        .max_h(px(height - 2. * MARGIN))
-        .overflow_y_scroll()
-        .track_scroll(&state.scroll)
-        .px_4()
-        .py(px(14.))
         .rounded(theme::radius_section())
         .bg(c(theme::SURFACE))
         .border_1()
@@ -148,32 +159,13 @@ fn panel(
         .font_family(theme::sans())
         .text_size(theme::text_secondary())
         .text_color(c(theme::TEXT))
+        .child(head.bar)
         .child(
             div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_1()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(preview.title.clone()),
-                        )
-                        .child(first),
-                )
-                .child(open)
-                .children(keep),
+                .id("board-preview-body")
+                .max_h(px(TALLEST.min(height - 2. * MARGIN)))
+                .overflow_y_scroll()
+                .track_scroll(&state.scroll)
+                .child(body),
         )
-        .children((!state.reading.active(id)).then(|| div().flex_none().child(preview.say.whole())))
-        .child(preview_body::attention(
-            id,
-            preview,
-            state.reading.active(id),
-            cx,
-        ))
-        .children(super::reading::contents(drawn, id, preview, cx))
 }

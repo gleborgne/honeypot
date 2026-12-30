@@ -335,7 +335,10 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         .id("shortcuts")
         .size_full()
         .overflow_y_scroll()
-        .child(page)
+        .flex()
+        .flex_col()
+        .items_center()
+        .child(page.flex_none())
         .into_any_element()
 }
 

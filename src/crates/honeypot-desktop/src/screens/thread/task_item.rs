@@ -10,7 +10,7 @@ use super::head_bar;
 use super::task_ring::ring;
 use crate::app::Shell;
 use crate::screens::task_tip::with_task_tip;
-use crate::screens::{cut_notice, decisions, machine_notice, row_actions};
+use crate::screens::{cut_notice, decisions, machine_notice};
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -165,8 +165,6 @@ fn card(
         Mood::Alert => theme::DANGER,
         _ => theme::TEXT,
     };
-    let group = SharedString::from(format!("task-card-{}", row.task.id));
-    let (icons, _) = row_actions::hover_icons(shell, row, &group, cx);
     let title = div()
         .relative()
         .flex()
@@ -180,16 +178,6 @@ fn card(
                 .truncate()
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(row.task.title.clone()),
-        )
-        // Over the end of the title, under the pointer only.
-        .child(
-            icons
-                .absolute()
-                .top(px(-4.))
-                .right(px(-6.))
-                .rounded(theme::radius_small())
-                .text_color(c(theme::TEXT))
-                .group_hover(group.clone(), |s| s.bg(c(theme::SURFACE))),
         );
     // What waits for the human stays short: its page counts.
     let count = (!yours && !over).then(|| measure(row)).flatten();
@@ -236,7 +224,6 @@ fn card(
     let open_ink = (look.strong && yours).then_some(theme::ON_ACCENT);
     let item = base(row, cx)
         .text_color(c(look.text))
-        .group(group)
         .gap(px(10.))
         .py(px(10.))
         .children(ringed.then(|| ring(row, circles, stale || cut, open_ink, "card")))
@@ -365,17 +352,14 @@ fn permission_actions(row: &Row, cut: bool, cx: &mut Context<Shell>) -> Option<D
 
 // ---------------------------------------------------------------- one line
 
-/// One line: the action icons take the place of the time while the pointer is on it. The card
-/// beside it says what the line leaves out. `selected`: only a quiet background says so.
+/// One line. The card beside it says what the line leaves out, and has the actions. `selected`: only a quiet background says so.
 fn line(shell: &Shell, row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let waiting = row.group == Group::Waiting;
-    let group = SharedString::from(format!("task-line-{}", row.task.id));
     let end: SharedString = if waiting {
         waiting_hint(row).into()
     } else {
         row.when.clone().into()
     };
-    let (icons, count) = row_actions::hover_icons(shell, row, &group, cx);
     let sign = if is_stale(shell, row) {
         silent_sign()
     } else {
@@ -383,7 +367,6 @@ fn line(shell: &Shell, row: &Row, selected: bool, cx: &mut Context<Shell>) -> St
         icon_colored(mark.icon, ICON, mark.color)
     };
     base(row, cx)
-        .group(group.clone())
         .items_center()
         .gap_2()
         .h(px(LINE))
@@ -407,17 +390,5 @@ fn line(shell: &Shell, row: &Row, selected: bool, cx: &mut Context<Shell>) -> St
                 .child(row.task.title.clone()),
         )
         .children(machine_notice::sign(&shell.store, &row.task.id))
-        .child(
-            div()
-                .relative()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_end()
-                .h_full()
-                // Room for the icons, which are drawn over the time.
-                .min_w(px(count as f32 * ICON_BUTTON - 6.).max(px(0.)))
-                .child(meta_text(end).group_hover(group, |s| s.opacity(0.)))
-                .child(icons.absolute().top_0().bottom_0().right(px(-6.))),
-        )
+        .child(div().flex_none().child(meta_text(end)))
 }

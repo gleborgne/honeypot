@@ -75,6 +75,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .overflow_y_scroll()
         .flex()
         .flex_col()
+        .items_center()
         .child(page)
         .into_any_element()
 }

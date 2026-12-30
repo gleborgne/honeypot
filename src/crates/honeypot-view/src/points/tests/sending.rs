@@ -51,6 +51,16 @@ fn the_band_names_the_points_who_gets_them_and_when() {
 }
 
 #[test]
+fn a_new_point_says_who_would_get_it() {
+    let task = every_state();
+    let [fr, en] = both(|| send_note(&task, &route(When::EndOfTurn)));
+    assert_eq!((&*fr.0, &*en.0), ("Envoyer à Dev", "Send to Dev"));
+    // The same words as in the list of the points.
+    let band = both(|| band(&task, &checked(&[12]), Some(&route(When::EndOfTurn))).unwrap());
+    assert!(band[0].full_detail.ends_with(&fr.1) && band[1].full_detail.ends_with(&en.1));
+}
+
+#[test]
 fn the_moment_follows_the_agent() {
     let mut task = every_state();
     let detail = |task: &_, when| {

@@ -56,6 +56,8 @@ pub struct Place {
     pub y: f32,
     /// It covers neither its card nor one that waits for the human.
     pub free: bool,
+    /// It covers its own card, in part.
+    pub on_card: bool,
 }
 
 /// The place of a preview of `size`; `None` when its card was scrolled away. `view`: what it may
@@ -96,6 +98,7 @@ pub fn place(card: Rect, size: (f32, f32), view: Rect, avoid: &[Rect]) -> Option
         x: best.x,
         y: best.y,
         free: found.is_some(),
+        on_card: best.shared(&card) > 0.,
     })
 }
 
@@ -121,7 +124,12 @@ mod tests {
     }
 
     fn at(x: f32, y: f32) -> Option<Place> {
-        Some(Place { x, y, free: true })
+        Some(Place {
+            x,
+            y,
+            free: true,
+            on_card: false,
+        })
     }
 
     #[test]
@@ -161,7 +169,7 @@ mod tests {
             h: 220.,
         };
         // Under is too low, above covers "your turn": the place that covers the least.
-        let Place { x, y, free } = place(wide, SIZE, view, &[yours]).unwrap();
+        let Place { x, y, free, .. } = place(wide, SIZE, view, &[yours]).unwrap();
         let preview = Rect {
             x,
             y,

@@ -67,6 +67,7 @@ pub mod task_filter;
 pub mod task_mark;
 pub mod task_preview;
 pub mod task_title;
+pub mod task_tools;
 pub mod team;
 pub mod text_search;
 pub mod theme;

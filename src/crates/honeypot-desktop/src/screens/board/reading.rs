@@ -187,6 +187,9 @@ pub(super) fn contents(
                     .into_any_element(),
             );
         }
+        // Whole under the head of the one that floats, which is lower.
+        let floats = drawn.shell.board.preview.pinned() != Some(id);
+        let tallest = if floats { 220. } else { 320. };
         let actions = div()
             .flex()
             .flex_wrap()
@@ -226,7 +229,7 @@ pub(super) fn contents(
         parts.push(
             div()
                 .id(format!("body-{id}-{}-{:?}", source.id, source.version))
-                .max_h(px(320.))
+                .max_h(px(tallest))
                 .overflow_y_scroll()
                 .child(body)
                 .into_any_element(),

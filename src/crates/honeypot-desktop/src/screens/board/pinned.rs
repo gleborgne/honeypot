@@ -7,7 +7,7 @@ use super::card_head::sentence;
 use super::preview::unpin;
 use super::{Drawn, measure, meta, preview_body};
 use crate::app::Shell;
-use crate::screens::task_filter;
+use crate::screens::{task_filter, task_tools};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -18,16 +18,9 @@ pub(super) fn panel(drawn: &Drawn, cx: &mut Context<Shell>) -> Option<Stateful<D
     let state = &drawn.shell.board.preview;
     let id = state.pinned()?;
     let board = task_filter::board_of(drawn.shell, None);
-    let preview = told(board.find(id)?, &drawn.scene);
+    let row = board.find(id)?;
+    let preview = told(row, &drawn.scene);
     let faded = drawn.cut_for(id).is_some();
-    let task = id.clone();
-    let open = icon_button(
-        "pinned-open",
-        AppIcon::OpenTask,
-        tr("ui.board.act.open"),
-        IconBtnKind::Ghost,
-    )
-    .on_click(cx.listener(move |this, _, window, cx| this.open_task(&task, window, cx)));
     let away = icon_button(
         "pinned-unpin",
         AppIcon::Unpin,
@@ -38,30 +31,21 @@ pub(super) fn panel(drawn: &Drawn, cx: &mut Context<Shell>) -> Option<Stateful<D
     .text_color(c(theme::TEXT))
     .track_focus(&state.unpin_focus)
     .on_click(cx.listener(|this, _, _, cx| unpin(this, cx)));
-    let head = div()
+    let head = task_tools::head(drawn.shell, row, None, Some(away.into_any_element()), cx);
+    let name = div()
         .flex()
+        .flex_col()
         .flex_none()
-        .items_start()
-        .gap_1()
+        .gap_0p5()
         .child(
             div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    div()
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .text_size(theme::text_lead())
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(preview.title.clone()),
-                )
-                .child(meta(preview.place.clone())),
+                .line_clamp(2)
+                .text_ellipsis()
+                .text_size(theme::text_lead())
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(preview.title.clone()),
         )
-        .child(open)
-        .child(away);
+        .child(meta(preview.place.clone()));
     let far = preview.measure.as_ref().map(|measure| {
         div()
             .flex()
@@ -73,6 +57,22 @@ pub(super) fn panel(drawn: &Drawn, cx: &mut Context<Shell>) -> Option<Stateful<D
     });
     let current = preview.current.as_ref();
     let current = current.map(|led| div().flex_none().child(preview_body::led_text(led, false)));
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .p_5()
+        .child(name)
+        .child(
+            sentence(&preview.say)
+                .flex_none()
+                .text_size(theme::text_body()),
+        )
+        .children(far)
+        .children(current)
+        .children(preview_body::attention(&preview))
+        .children(head.said)
+        .children(super::reading::contents(drawn, id, &preview, cx));
     Some(
         div()
             .id("board-pinned")
@@ -81,30 +81,21 @@ pub(super) fn panel(drawn: &Drawn, cx: &mut Context<Shell>) -> Option<Stateful<D
             .flex()
             .flex_col()
             .flex_none()
-            .gap_3()
             .w(px(PINNED))
             .h_full()
-            .p_5()
-            .overflow_y_scroll()
-            .track_scroll(&state.pinned_scroll)
             .bg(c(theme::SURFACE))
             .border_l_1()
             .border_color(c(theme::BORDER))
             .text_size(theme::text_secondary())
-            .child(head)
+            .child(head.bar.px_3())
             .child(
-                sentence(&preview.say)
-                    .flex_none()
-                    .text_size(theme::text_body()),
-            )
-            .children(far)
-            .children(current)
-            .child(preview_body::attention(
-                id,
-                &preview,
-                state.reading.active(id),
-                cx,
-            ))
-            .children(super::reading::contents(drawn, id, &preview, cx)),
+                div()
+                    .id("board-pinned-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&state.pinned_scroll)
+                    .child(body),
+            ),
     )
 }

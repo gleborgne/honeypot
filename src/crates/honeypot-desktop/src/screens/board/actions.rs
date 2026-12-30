@@ -1,5 +1,5 @@
 //! The buttons of a card that waits for the human: the answers it takes on the spot, and the one
-//! that opens the task. The card of the task list shows them too.
+//! that opens the task. The passage through the requests shows them too.
 
 use gpui_kit::*;
 
@@ -11,14 +11,11 @@ use honeypot_client::{Decision, DecisionBody, TaskCard};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_view::board::{Row, changed_nothing};
-use honeypot_view::request_summary::irreversible;
 use honeypot_view::tabs::Tab;
+use honeypot_view::task_tools::{are_short, cannot_be_undone};
 use honeypot_view::team::team_sentence;
 use honeypot_view::thread::{ReportOffer, report_offer};
 use honeypot_view::viewmodel::{Choice, TaskState, decision_choices};
-
-/// The longest option of a question that still fits a button of a card.
-const SHORT_OPTION: usize = 28;
 
 /// The words of the button when the answer has to be written.
 const ANSWER: &str = "ui.board.act.answer";
@@ -314,16 +311,6 @@ fn to_request(
             (vec![open_to(row, ANSWER, card_button, look, cut, cx)], !cut)
         }
     }
-}
-
-fn are_short(options: &[String]) -> bool {
-    let short = |o: &String| o.chars().count() <= SHORT_OPTION && !o.contains('\n');
-    !options.is_empty() && options.iter().all(short)
-}
-
-/// No checkpoint brings back what this request would do.
-fn cannot_be_undone(body: &DecisionBody) -> bool {
-    matches!(body, DecisionBody::Permission { tool, input, .. } if irreversible(tool, input))
 }
 
 /// The answer is given in the task. `cut`: nobody can answer now; to read is always possible.

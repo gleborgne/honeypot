@@ -1,14 +1,13 @@
 //! The small cards of the Board: the tasks that wait by themselves, the finished ones, and the
 //! closed ones. A title, and one line that says why, or what came out of it.
 
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::card_head::told;
 use super::preview::previewed;
 use super::{Drawn, meta};
 use crate::app::Shell;
-use crate::screens::{machine_notice, row_actions};
+use crate::screens::machine_notice;
 use honeypot_core::KanbanColumn;
 use honeypot_ui::components::*;
 use honeypot_ui::theme::{self, c};
@@ -16,13 +15,13 @@ use honeypot_view::board::{Group, Row, SayKind, chips, sentence};
 use honeypot_view::board_layout::small_columns;
 use honeypot_view::task_mark::mark;
 
-/// The line of the title: as high as the icons that come over its end.
+/// The line of the title: as high as its sign.
 const TITLE_LINE: f32 = 24.;
 
 pub(super) fn grid(drawn: &Drawn, rows: &[Row], cx: &mut Context<Shell>) -> Div {
     let cards = rows
         .iter()
-        .map(|row| previewed(card(drawn, row, cx), drawn, row, cx));
+        .map(|row| previewed(card(drawn, row), drawn, row, cx));
     div()
         .grid()
         .grid_cols(small_columns(drawn.page))
@@ -30,11 +29,7 @@ pub(super) fn grid(drawn: &Drawn, rows: &[Row], cx: &mut Context<Shell>) -> Div 
         .children(cards.collect::<Vec<_>>())
 }
 
-fn hover_group(row: &Row) -> SharedString {
-    format!("board-row-{}", row.task.id).into()
-}
-
-fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn card(drawn: &Drawn, row: &Row) -> Stateful<Div> {
     let shell = drawn.shell;
     let task = &row.task;
     // What is over stays true, whether its machine answers or not.
@@ -42,7 +37,6 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     let silent = shell.store.silent_place(&task.id).filter(|_| waiting);
     let shape = div()
         .id(format!("row-{}", task.id))
-        .group(hover_group(row))
         .flex()
         .min_w_0()
         .gap(px(9.))
@@ -96,7 +90,12 @@ fn card(drawn: &Drawn, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
                                 .child(task.title.clone()),
                         )
                         .children(machine_notice::badge(&shell.store, &task.id))
-                        .child(end(shell, row, cx)),
+                        .child(
+                            meta(row.when.clone())
+                                .flex_none()
+                                .whitespace_nowrap()
+                                .line_height(px(TITLE_LINE)),
+                        ),
                 )
                 .children(silent.and_then(machine_notice::last_news))
                 .children(second_line(drawn, row)),
@@ -133,33 +132,4 @@ fn second_line(drawn: &Drawn, row: &Row) -> Option<Div> {
             .text_color(c(theme::TEXT_SUBTLE))
             .child(text),
     )
-}
-
-/// Since when. Under the pointer, or for the keyboard, the action icons take its place.
-fn end(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
-    let group = hover_group(row);
-    let (icons, count) = row_actions::hover_icons(shell, row, &group, cx);
-    div()
-        .relative()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_end()
-        .h(px(TITLE_LINE))
-        .child(
-            meta(row.when.clone())
-                .whitespace_nowrap()
-                .group_hover(group.clone(), |s| s.opacity(0.)),
-        )
-        .when(count > 0, |end| {
-            end.child(
-                icons
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .right(px(-6.))
-                    .rounded(theme::radius_small())
-                    .group_hover(group, |s| s.bg(c(theme::SURFACE_SOFT))),
-            )
-        })
 }
