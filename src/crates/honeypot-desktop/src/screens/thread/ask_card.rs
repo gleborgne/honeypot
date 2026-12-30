@@ -20,6 +20,13 @@ use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, question_parts, report_offer, result_document};
 use honeypot_view::viewmodel::{self, Choice, decision_choices, quick_review_of};
 
+/// Only the waiting list offers a way to hide a non-blocking request.
+#[derive(Default)]
+pub(super) struct Layout {
+    pub(super) on_lines: bool,
+    pub(super) close: Option<Stateful<Div>>,
+}
+
 /// A question of the conversation.
 pub(super) struct Ask {
     pub(super) id: String,
@@ -35,10 +42,10 @@ pub(super) struct Ask {
 
 /// The card of what waits, with its title: "Your turn", or "To decide".
 pub(super) fn frame(held: bool) -> Div {
-    request_frame(held, None)
+    request_frame(held, None, None)
 }
 
-fn request_frame(held: bool, by: Option<Div>) -> Div {
+fn request_frame(held: bool, by: Option<Div>, close: Option<Stateful<Div>>) -> Div {
     let head = RequestHead::of(held);
     div()
         .flex()
@@ -55,12 +62,21 @@ fn request_frame(held: bool, by: Option<Div>) -> Div {
         .child(
             div()
                 .flex()
-                .flex_wrap()
-                .items_baseline()
-                .justify_between()
-                .gap_x_3()
-                .child(by.unwrap_or_else(|| small().child(head.title)))
-                .child(small().font_weight(FontWeight::SEMIBOLD).child(head.detail)),
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .flex_wrap()
+                        .items_baseline()
+                        .justify_between()
+                        .gap_x_3()
+                        .child(by.unwrap_or_else(|| small().child(head.title)))
+                        .child(small().font_weight(FontWeight::SEMIBOLD).child(head.detail)),
+                )
+                .children(close),
         )
 }
 
@@ -127,7 +143,7 @@ pub(super) fn one_line(
 pub(super) fn question(
     shell: &Shell,
     ask: Ask,
-    on_lines: bool,
+    layout: Layout,
     alerts: &[Decision],
     cx: &mut Context<Shell>,
 ) -> Div {
@@ -135,7 +151,7 @@ pub(super) fn question(
     let held = ask.held && ask.concierge.is_none();
     let key = ask.request.to_string();
     let field = reply_field(shell, &ask.request, cx);
-    if on_lines
+    if layout.on_lines
         && alerts.is_empty()
         && !held
         && ask.concierge.is_none()
@@ -147,7 +163,12 @@ pub(super) fn question(
         return one_line(
             icon(AppIcon::Asking, ICON),
             head,
-            answers(shell, &ask, cx),
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(answers(shell, &ask, cx))
+                .children(layout.close),
             why,
         )
         .children(sending::failed_line(shell, &key))
@@ -160,7 +181,7 @@ pub(super) fn question(
     let (lines, actions) = decisions::alert_lines(alerts, false, cx);
     let mut by = by;
     let heading = if alerts.is_empty() { None } else { by.take() };
-    request_frame(held, heading)
+    request_frame(held, heading, layout.close)
         .child(asked(selectable(format!("ask-head-{}", ask.id), head)))
         .children((!rest.is_empty()).then(|| {
             div()
@@ -317,6 +338,7 @@ pub(super) fn decision_view(
     shell: &mut Shell,
     decision: &Decision,
     held: bool,
+    close: Option<Stateful<Div>>,
     alerts: &[Decision],
     window: &mut Window,
     cx: &mut Context<Shell>,
@@ -327,7 +349,12 @@ pub(super) fn decision_view(
             .flex()
             .flex_col()
             .gap_3()
-            .child(decisions::decision_card(shell, decision, window, cx))
+            .child(
+                decisions::decision_card(shell, decision, window, cx)
+                    .flex_row()
+                    .items_start()
+                    .children(close),
+            )
             .children((!alerts.is_empty()).then(|| decisions::alerts_card(alerts, cx)))
             .into_any_element();
     }
@@ -358,7 +385,7 @@ pub(super) fn decision_view(
         };
         let card = match rule {
             Some(viewmodel::QuickReview::Blocked { sentence }) if !alerts.is_empty() => {
-                request_frame(held, Some(small().child(title)))
+                request_frame(held, Some(small().child(title)), close)
                     .gap_3()
                     .p_5()
                     .child(
@@ -369,7 +396,7 @@ pub(super) fn decision_view(
                             .child(sentence),
                     )
             }
-            _ => frame(held)
+            _ => request_frame(held, None, close)
                 .child(asked(selectable(
                     format!("review-text-{}", decision.id),
                     title,
@@ -394,7 +421,7 @@ pub(super) fn decision_view(
     );
     meta.extend(Some(decision.step.to_string()).filter(|step| !step.trim().is_empty()));
     let body = decisions::decision_body(shell, decision, lines, window, cx);
-    frame(held)
+    request_frame(held, None, close)
         .child(small().child(meta.join(" · ")))
         .child(body)
         .children(actions)
