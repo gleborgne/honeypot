@@ -61,15 +61,16 @@ pub(super) fn top_bar(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) 
         .flex()
         .items_center()
         .gap(px(10.))
-        .child(
+        // The window of the task has nowhere to go back to.
+        .children(shell.only.is_none().then(|| {
             square_button(
                 "prepare-back",
                 AppIcon::Back,
                 vec![tr("ui.prepare.back")],
                 SquareKind::Outline,
             )
-            .on_click(cx.listener(|this, _, window, cx| this.go(Route::Board, window, cx))),
-        )
+            .on_click(cx.listener(|this, _, window, cx| this.go(Route::Board, window, cx)))
+        }))
         .child(
             div()
                 .flex_1()

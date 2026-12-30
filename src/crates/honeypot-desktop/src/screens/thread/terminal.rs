@@ -16,6 +16,7 @@ use super::terminal_search;
 use crate::app::Shell;
 use crate::screens::machine_notice;
 use crate::screens::pickers::{Menu, below, menu_box, menu_title, toggle};
+use crate::task_windows;
 use honeypot_client::{PlaceKind, TaskPlace};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -466,15 +467,29 @@ pub fn let_go(shell: &mut Shell, window: &mut Window, cx: &mut App) {
 
 /// A command runs in a terminal of this task.
 pub fn runs_in(shell: &Shell, task: &TaskId, cx: &App) -> bool {
-    shell
-        .thread
-        .terminals_of(task)
-        .any(|(_, screen)| screen.read(cx).is_running())
+    let runs = |shell: &Shell| {
+        let mut screens = shell.thread.terminals_of(task);
+        screens.any(|(_, screen)| screen.read(cx).is_running())
+    };
+    runs(shell) || (task_windows::others(shell, cx).iter()).any(|(_, other)| runs(other.read(cx)))
 }
 
-/// Closes the terminals of a task whose folders go away. The answer waits until the folders are
+/// Closes the terminals of a task whose folders go away, in every window. The answer waits until the folders are
 /// free: call it away from the window thread.
 pub fn stop_all(shell: &mut Shell, task: &TaskId, cx: &mut App) -> impl FnOnce() + Send + use<> {
+    let mut waits = stop_here(shell, task, cx);
+    for (_, other) in task_windows::others(shell, cx) {
+        waits.extend(other.update(cx, |other, cx| {
+            cx.notify();
+            stop_here(other, task, cx)
+        }));
+    }
+    move || waits.into_iter().for_each(|wait| wait())
+}
+
+type Wait = Box<dyn FnOnce() + Send>;
+
+fn stop_here(shell: &mut Shell, task: &TaskId, cx: &mut App) -> Vec<Wait> {
     let open: Vec<_> = shell
         .thread
         .terminals_of(task)
@@ -482,10 +497,11 @@ pub fn stop_all(shell: &mut Shell, task: &TaskId, cx: &mut App) -> impl FnOnce()
         .collect();
     let mut waits = Vec::new();
     for (tab, screen) in open {
-        waits.extend(screen.update(cx, |screen, _| screen.stop()));
+        let wait = screen.update(cx, |screen, _| screen.stop());
+        waits.extend(wait.map(|wait| Box::new(wait) as Wait));
         shell.thread.close_in(task, &tab);
     }
-    move || waits.into_iter().for_each(|wait| wait())
+    waits
 }
 
 /// Whether the window may close, or the app quit, now. Else the question comes on screen.
@@ -547,6 +563,21 @@ pub fn quit_dialog(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement>
                 ),
         );
     Some(modal("terminal-quit", panel))
+}
+
+/// A terminal of the open task where a command runs, or no more: no shell is started.
+#[cfg(test)]
+pub fn pretend_command(shell: &mut Shell, runs: bool, cx: &mut Context<Shell>) {
+    let tab = Tab::Terminal {
+        place: "p".into(),
+        folder: String::new(),
+        number: 1,
+    };
+    let page = shell.thread.page_mut(&tab);
+    let screen = page
+        .terminal
+        .get_or_insert_with(|| cx.new(|cx| TerminalScreen::new("nowhere".into(), cx)));
+    screen.update(cx, |screen, _| screen.pretends = runs);
 }
 
 /// `--screen thread-terminal…` (mock).

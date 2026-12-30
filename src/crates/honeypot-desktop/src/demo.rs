@@ -376,7 +376,7 @@ pub fn route(name: &str) -> Option<Route> {
 /// A running task of the mock (the cockpit confirmations act on it).
 const RUNNING: &str = "t-azure";
 /// A finished task of the mock (closed by "Close the task").
-const FINISHED: &str = "t-journal";
+pub const FINISHED: &str = "t-journal";
 /// A task of the mock not started yet (launched by the launch dialog).
 const TO_DO: &str = "t-sort";
 

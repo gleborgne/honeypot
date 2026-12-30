@@ -1874,7 +1874,6 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 "ui.board.open_source": "Ouvrir le document"
 "ui.board.missing_source": "Version indisponible"
 "ui.board.open_task": "Ouvrir la tâche"
-"ui.board.see_request": "Répondre dans la tâche"
 "ui.board.since_report": "le bilan"
 "ui.board.source_images": "Images à consulter dans le document"
 "ui.board.variant": "Autre exécution"
@@ -5600,3 +5599,7 @@ mobile.standing.evidence_failed: "Le détail n’a pas pu être chargé. Rouvre 
 "ui.tickets.accounts.login_hint": "Seulement si gh connaît plusieurs utilisateurs"
 "ui.tickets.accounts.save": "Enregistrer"
 "ui.tickets.accounts.cancel": "Annuler"
+
+# The window of one task.
+"ui.task_window.open": "Ouvrir dans une fenêtre"
+"ui.task_window.main": "Aller à la fenêtre principale"

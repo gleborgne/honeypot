@@ -11,7 +11,7 @@ use honeypot_core::TaskId;
 use super::page_parts::PAGE_SIDE;
 use super::panes::change;
 use super::terminal;
-use crate::app::{Shell, primary};
+use crate::app::{Route, Shell, primary};
 use crate::screens::description::{spawn_on, unsaved_dot};
 use honeypot_client::{ClientError, DocumentEdit, FileContent};
 use honeypot_ui::components::*;
@@ -312,6 +312,21 @@ fn ask_leave(shell: &mut Shell, tab: &Tab, close: bool, cx: &mut Context<Shell>)
         close,
     });
     cx.notify();
+}
+
+/// Whether the window may close without losing what is written in a file. Else its tab comes on
+/// screen, with the question.
+pub fn may_drop_files(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> bool {
+    let mut tabs = shell.thread.tabs().open();
+    let written = tabs.find(|tab| is_dirty(shell, tab, cx)).cloned();
+    drop(tabs);
+    let Some(tab) = written else {
+        return true;
+    };
+    shell.go(Route::Thread, window, cx);
+    change(shell, |tabs| tabs.show(tab.clone()), cx);
+    ask_leave(shell, &tab, true, cx);
+    false
 }
 
 /// Closes a tab, whatever it shows.

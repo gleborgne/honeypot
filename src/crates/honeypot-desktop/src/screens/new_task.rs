@@ -195,6 +195,9 @@ pub const LAYER: &str = "new-task-scrim";
 /// Opens the dialog over the current screen, the cursor in its box. Not before the first run is
 /// over: the start-up screens have no tasks.
 pub fn open(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    if shell.hand_over(cx, open) {
+        return;
+    }
     let running = matches!(shell.service.state(), ServiceState::Running { .. });
     if !running || shell.startup.ready {
         return;

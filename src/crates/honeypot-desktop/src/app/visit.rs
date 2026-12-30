@@ -9,14 +9,13 @@ use honeypot_core::TaskId;
 
 use super::{Route, Shell};
 use honeypot_client::{ClientResult, ServiceClient};
+use honeypot_view::presence::Windows;
 
-/// What the app last said.
+/// What the windows of the app last said, together.
 #[derive(Default)]
-pub(super) struct VisitWatch {
-    presence: honeypot_view::presence::Presence,
-    /// The task whose page is on screen.
-    page: Option<TaskId>,
-}
+struct Visits(Windows<WindowId>);
+
+impl Global for Visits {}
 
 impl Shell {
     pub(super) fn follow_visit(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -25,7 +24,9 @@ impl Shell {
             return;
         }
         let (visible, active) = (window.is_visible(), window.is_window_active());
-        if (self.visit.presence).is_due(visible, active, Instant::now()) {
+        let id = window.window_handle().window_id();
+        let visits = &mut cx.default_global::<Visits>().0;
+        if visits.is_due(id, visible, active, Instant::now()) {
             // Each machine keeps its own mark.
             for (_, client) in self.store.answering() {
                 tell(&client, cx, |client| client.present());
@@ -36,7 +37,7 @@ impl Shell {
             Route::Review(task) => Some(task.clone()),
             _ => None,
         };
-        if page == self.visit.page {
+        if page == self.page_seen {
             return;
         }
         // Where a note written from another program goes.
@@ -44,13 +45,26 @@ impl Shell {
             crate::prefs::set_last_task(task.as_str());
         }
         // The one that closes too: what came while it was on screen was seen.
-        let closed = std::mem::replace(&mut self.visit.page, page.clone());
-        for task in closed.into_iter().chain(page) {
-            self.store.opened(&task);
-            let client = Arc::clone(&self.store.at(&task).client);
-            tell(&client, cx, move |client| client.task_opened(&task));
+        let closed = std::mem::replace(&mut self.page_seen, page.clone());
+        for task in closed.iter().chain(&page) {
+            self.store.opened(task);
+        }
+        for task in cx.default_global::<Visits>().0.turn_to(id, page) {
+            self.tell_opened(task, cx);
         }
         cx.notify();
+    }
+
+    /// The window is closed.
+    pub(super) fn end_visit(&mut self, window: WindowId, cx: &mut App) {
+        if let Some(task) = cx.default_global::<Visits>().0.close(&window) {
+            self.tell_opened(task, cx);
+        }
+    }
+
+    fn tell_opened(&self, task: TaskId, cx: &App) {
+        let client = Arc::clone(&self.store.at(&task).client);
+        tell(&client, cx, move |client| client.task_opened(&task));
     }
 }
 

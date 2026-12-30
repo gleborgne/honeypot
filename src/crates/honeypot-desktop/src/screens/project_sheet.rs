@@ -386,8 +386,7 @@ fn head(shell: &Shell, open: &Open, named: bool, cx: &mut Context<Shell>) -> Div
         let Some(project) = this.sheets.open.as_ref().map(|open| open.project.clone()) else {
             return;
         };
-        new_task::open(this, window, cx);
-        this.new_task.link_to(vec![project].into());
+        new_task_in(this, project, window, cx);
     });
     let new = if named {
         let label = tr("ui.sheet.new_task");
@@ -565,4 +564,20 @@ fn loading() -> Div {
 /// Why the service did not take what was typed, for the field itself.
 fn words_of(error: ClientError) -> String {
     error.to_string()
+}
+
+fn new_task_in(
+    shell: &mut Shell,
+    project: ProjectId,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let there = project.clone();
+    if shell.hand_over(cx, move |main, window, cx| {
+        new_task_in(main, there, window, cx)
+    }) {
+        return;
+    }
+    new_task::open(shell, window, cx);
+    shell.new_task.link_to(vec![project].into());
 }

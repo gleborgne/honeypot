@@ -104,6 +104,9 @@ pub struct TerminalScreen {
     pub(super) search: Option<TerminalSearch>,
     /// The text changed since the matches of the search were counted.
     pub(super) stale: bool,
+    /// A command runs, for the tests: they start no shell.
+    #[cfg(test)]
+    pub(super) pretends: bool,
     changed: Arc<Notify>,
     _tasks: [Task<()>; 2],
 }
@@ -162,6 +165,8 @@ impl TerminalScreen {
             pointer: Pointer::default(),
             search: None,
             stale: false,
+            #[cfg(test)]
+            pretends: false,
             changed,
             _tasks: [redraw, look],
         }
@@ -191,6 +196,10 @@ impl TerminalScreen {
 
     /// Asks the system now: before stopping the shell.
     pub(super) fn runs_now(&self) -> bool {
+        #[cfg(test)]
+        if self.pretends {
+            return true;
+        }
         self.watch().is_some_and(|w| w.is_running())
     }
 

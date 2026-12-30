@@ -9,6 +9,7 @@ use crate::app::{Route, Shell};
 use crate::screens::cut_notice::{named, writing, writing_icon};
 use crate::screens::decisions::{self, sending};
 use crate::screens::{decision_queue, machine_notice, points, row_actions, thread};
+use crate::task_windows;
 use honeypot_client::Decision;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -57,7 +58,7 @@ pub fn head(
         .py_1()
         .border_b_1()
         .border_color(c(theme::BORDER))
-        .child(closing(open(row, first, cx), cx));
+        .child(closing(own_window(row, first, cx), cx));
     for answer in &tools.answers {
         // Darker than the others: what moves the work on.
         let icon = answer_icon(row, answer, cut, cx).text_color(c(theme::TEXT));
@@ -124,29 +125,19 @@ pub fn hide(shell: &mut Shell, cx: &mut Context<Shell>) {
     }
 }
 
-/// The task, on its request when it has one.
-fn open(row: &Row, first: Option<&FocusHandle>, cx: &mut Context<Shell>) -> Stateful<Div> {
-    let (task, request) = (
-        row.task.id.clone(),
-        row.decision.as_ref().map(|d| d.id.clone()),
-    );
-    let label = match request {
-        Some(_) => "ui.board.see_request",
-        None => "ui.board.act.open",
-    };
+/// The task in its own window: a click on what the preview is about opens it in this one.
+fn own_window(row: &Row, first: Option<&FocusHandle>, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let task = row.task.id.clone();
     icon_button(
-        format!("tool-open-{task}"),
-        AppIcon::OpenTask,
-        tr(label),
+        format!("tool-window-{task}"),
+        AppIcon::OwnWindow,
+        tr("ui.task_window.open"),
         IconBtnKind::Ghost,
     )
     .when_some(first, |button, first| button.track_focus(first))
     .on_click(cx.listener(move |this, _, window, cx| {
         cx.stop_propagation();
-        this.open_task(&task, window, cx);
-        // It may be answered since the preview opened.
-        let waits = |id| this.store.inbox.iter().any(|d| d.id == id);
-        this.board.selected_request = request.clone().filter(|id| waits(id.clone()));
+        task_windows::show(this, &task, window, cx);
     }))
 }
 

@@ -66,8 +66,11 @@ pub fn refresh_button(shell: &Shell, id: &'static str, cx: &mut Context<Shell>) 
 /// Always there, even while no harness says anything: what was just done with a point shows in it,
 /// and the page must not move for that.
 pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let view = &shell.store.accounts;
-    let items = gauge::bar_items(view, Timestamp::now(), &TimeZone::system());
+    // The window of a task does not follow the accounts: the main one shows them.
+    let items = match shell.only {
+        Some(_) => Vec::new(),
+        None => gauge::bar_items(&shell.store.accounts, Timestamp::now(), &TimeZone::system()),
+    };
     let items: Vec<_> = items.into_iter().map(|it| item(shell, it, cx)).collect();
     let refresh =
         (!items.is_empty()).then(|| refresh_button(shell, "gauge-refresh", cx).size(px(24.)));

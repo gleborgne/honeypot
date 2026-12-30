@@ -25,10 +25,7 @@ pub(super) fn cards(
 ) -> Vec<AnyElement> {
     let mut cards = Vec::new();
     let documents = waits.take_documents();
-    let mut grouped = waits.take_cards();
-    if let Some(id) = &shell.board.selected_request {
-        grouped.sort_by_key(|(wait, _)| !wait.concerns(id));
-    }
+    let grouped = waits.take_cards();
     let count = grouped.len() + documents.len();
     let asked = count > 0;
     // One card says by itself what it is.
