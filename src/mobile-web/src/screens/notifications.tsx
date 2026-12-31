@@ -15,7 +15,7 @@ export function Notifications({ secure }: { secure: boolean }) {
   const can = secure && pushSupport() === 'yes';
   return (
     <section className="section">
-      <h2 className="themes-title">{t('notify.title')}</h2>
+      <h2 className="nt-title">{t('notify.title')}</h2>
       {can ? <Toggle /> : <p className="subtle">{t(secure ? 'notify.needs_install' : 'notify.needs_https')}</p>}
     </section>
   );

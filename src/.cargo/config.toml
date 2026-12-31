@@ -1,3 +1,8 @@
 # Where `cargo test -p honeypot-mobile` writes the TypeScript types of the phone page.
 [env]
 TS_RS_EXPORT_DIR = { value = "mobile-web/src/api/types", relative = true }
+
+# The linker that comes with Rust: a small change of the app links faster than with the one of
+# Visual Studio. The installer keeps the latter (scripts/build-installer.ps1).
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"

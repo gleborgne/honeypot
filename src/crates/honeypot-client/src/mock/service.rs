@@ -525,15 +525,15 @@ impl ServiceClient for MockClient {
     }
 
     fn global_settings(&self) -> ClientResult<GlobalSettings> {
-        Ok(crate::settings::mock_settings())
+        Ok(crate::mock::settings::mock_settings())
     }
 
     fn save_global_settings(&self, settings: MachineSettings) -> ClientResult<GlobalSettings> {
-        crate::settings::mock_save(settings)
+        crate::mock::settings::mock_save(settings)
     }
 
     fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
-        Ok(crate::settings::mock_health())
+        Ok(crate::mock::settings::mock_health())
     }
 
     fn concierge(&self) -> ClientResult<Option<crate::concierge::ConciergeView>> {

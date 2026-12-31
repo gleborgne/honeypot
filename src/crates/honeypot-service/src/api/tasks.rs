@@ -1,5 +1,6 @@
 //! Tasks, dependencies and the kanban (spec §8).
 
+pub use honeypot_api::tasks::DocumentsBrief;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -11,8 +12,8 @@ use honeypot_core::projection::{
     Coordination, ExecutionRef, ScheduledLaunch, TaskGlance, TaskRecord,
 };
 use honeypot_core::{
-    ExecutionId, ExecutionStatus, GroupId, ItemCounts, KanbanColumn, PlanStatus, PlanStep,
-    ProjectId, ProjectTree, TaskBoard, TaskEvent, TaskId,
+    ExecutionId, ExecutionStatus, GroupId, KanbanColumn, PlanStatus, PlanStep, ProjectId,
+    ProjectTree, TaskBoard, TaskEvent, TaskId,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -138,13 +139,6 @@ pub struct TaskView {
     glance: TaskGlance,
     #[serde(skip_serializing_if = "Option::is_none")]
     executions: Option<Vec<ExecutionSummary>>,
-}
-
-#[derive(Default, Serialize)]
-pub struct DocumentsBrief {
-    count: usize,
-    /// The items of all of them.
-    items: ItemCounts,
 }
 
 fn progress(

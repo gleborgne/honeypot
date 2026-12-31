@@ -3,7 +3,8 @@
 Desktop UI for HoneyPot, built with GPUI. It is a thin layer: it shows what the service says and sends
 the user's answers. No business logic lives here.
 
-This crate is its own Cargo workspace (excluded from `src/Cargo.toml`). Build it from this folder:
+This crate is not a default member of the workspace of `src/`: a plain `cargo build` there leaves it out.
+From this folder:
 
 ```sh
 cargo run              # against the local service (`honeypot serve`)
@@ -15,10 +16,7 @@ cargo test
 ## Pins
 
 `gpui-kit =0.12.0`, `gpui-pre =0.3.15`, `tray-icon =0.27.0` (exact crates.io versions, never mixed with a
-GPUI Git revision). Path dependencies on `honeypot-core`, `honeypot-i18n` and `honeypot-store`. The HTTP
-stack uses the same versions as the CLI and the service: `reqwest =0.13.5`, `tokio =1.54.1`,
-`tokio-tungstenite =0.28.0`. Dev-dependencies on `honeypot-service`, `honeypot-engine` and
-`honeypot-harness` for the in-process service test (fake harness only).
+GPUI Git revision). The other libraries follow the versions of the workspace (`src/Cargo.toml`).
 
 ## Run flags
 
@@ -73,8 +71,8 @@ project is a label and a filter. See `DESIGN.md` at the repository root.
 
 ## Architecture
 
-Four crates, from the data to the drawing. The first two know nothing of GPUI: they build and test
-with the main workspace (`src/`).
+Four crates, from the data to the drawing. The first two know nothing of GPUI: they are default members
+of the workspace (`src/`).
 
 - `honeypot-client`: `ServiceClient` trait and DTOs, one module per domain.
   - `http`: `HttpClient` (REST, Bearer, blocking calls on its own tokio runtime) and

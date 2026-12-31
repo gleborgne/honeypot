@@ -3,7 +3,7 @@ use honeypot_core::roles::{FallbackReason, TeamRole};
 
 use super::*;
 use crate::RolesClient;
-use crate::visit::tests::serve;
+use crate::visit::tests::{body_of, serve};
 
 const REVIEW: &str = r#"{"execution":"r9","project":"p","reviewed":"r1","state":{"kind":"done"},
     "scope":"all","started_at":"2026-12-24T17:00:00Z","ended_at":"2026-12-24T17:06:00Z",
@@ -95,7 +95,7 @@ fn a_review_starts_stops_and_its_remarks_are_decided() {
     let asked = server.join().unwrap();
     assert!(asked.starts_with("POST /api/v1/tasks/t%201/agent-review/remarks "));
     let body = r#"{"action":"fix","ids":[1],"review":"r9"}"#;
-    assert!(asked.ends_with(body), "{asked}");
+    assert_eq!(body_of(&asked), body_of(body));
 
     let dismissed = json!(RemarkAction::Dismiss { reason: None });
     assert_eq!(dismissed, json!({ "action": "dismiss" }));

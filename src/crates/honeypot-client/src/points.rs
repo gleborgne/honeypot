@@ -7,6 +7,7 @@
 //! implementations live in `points/`, the demo one in `mock/board/points/`. The defaults answer
 //! "not found" (test clients). Routes: `honeypot-service/API.md`, "Points of a task".
 
+pub use honeypot_api::points::{PointsRoute, Recipient, When};
 use honeypot_core::projection::PointView;
 use honeypot_core::{AgentRef, PointPlace, PointPromise, PrivatePoint, ReviewDraft, TaskId};
 use serde::{Deserialize, Serialize};
@@ -47,29 +48,6 @@ pub struct Judgement {
     /// The version of the work they had before them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seen: Option<String>,
-}
-
-/// Who gets the points, and when.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct PointsRoute {
-    pub to: Recipient,
-    pub when: When,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Recipient {
-    #[serde(flatten)]
-    pub agent: AgentRef,
-    /// What the human calls it.
-    pub label: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum When {
-    /// In the middle of its turn, or at once when it waits for a message.
-    Now,
-    EndOfTurn,
 }
 
 /// What became of a draft of a review.

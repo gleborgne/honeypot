@@ -5,10 +5,9 @@
 //! implementations live in `results/`, the demo one in `mock/board/results.rs`. The defaults
 //! answer "not found": a service older than these routes has none of it.
 
+pub use honeypot_api::documents::{AnswerState, Made, ReactionKind};
 use honeypot_core::projection::{ResultFacts, ResultTarget};
-use honeypot_core::{
-    AgentRef, DocumentKind, DocumentQuestion, ExecutionId, PrivateNote, StepId, TaskId,
-};
+use honeypot_core::{DocumentKind, DocumentQuestion, ExecutionId, PrivateNote, StepId, TaskId};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -93,17 +92,6 @@ pub struct GivenAnswer {
     pub can_change: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AnswerState {
-    /// Nobody could take it yet: it goes to the next agent that works on it.
-    Kept,
-    Waiting,
-    Delivered,
-    /// The human took its message back.
-    Removed,
-}
-
 /// A question among those of all the documents of a task.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct TaskQuestion {
@@ -137,18 +125,6 @@ pub struct DocumentEdit {
     pub based_on: Option<u32>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReactionKind {
-    /// For the human only: no agent ever gets it.
-    Note,
-    /// A question to the author.
-    Ask,
-    /// Kept for the next review.
-    Review,
-    Point,
-}
-
 /// What the human does with a passage of a document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Reaction {
@@ -158,23 +134,6 @@ pub struct Reaction {
     /// Required for [`ReactionKind::Ask`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-}
-
-/// What a reaction made. Sent back as it is to take it back.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Made {
-    Note {
-        id: String,
-    },
-    Message {
-        #[serde(flatten)]
-        to: AgentRef,
-        id: String,
-    },
-    Point {
-        id: u64,
-    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

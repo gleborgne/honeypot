@@ -5,6 +5,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse as _, Response};
+pub use honeypot_api::places::FoundFile;
 use honeypot_workspace::place_files::{self, Content, PlaceFileError};
 use serde::{Deserialize, Serialize};
 
@@ -56,12 +57,6 @@ struct EntryView {
 #[derive(Serialize)]
 pub struct Found {
     files: Vec<FoundFile>,
-}
-
-#[derive(Serialize)]
-struct FoundFile {
-    place: String,
-    path: String,
 }
 
 #[derive(Serialize)]

@@ -5,11 +5,12 @@
 //! implementations live here, the demo one in `mock/logbook.rs`. When the concierge cannot write,
 //! the calls answer [`ClientError::ConciergeUnavailable`]: the facts are still there to show.
 
+pub use honeypot_api::logbook::{Logbook, PullRequestText};
 use std::time::Duration;
 
 use honeypot_core::TaskId;
 use honeypot_core::batch::{BatchId, BatchNote};
-use honeypot_core::projection::{BatchEntry, Standing};
+use honeypot_core::projection::BatchEntry;
 use jiff::Timestamp;
 use reqwest::Method;
 use serde::de::DeserializeOwned;
@@ -22,25 +23,6 @@ use super::{ClientError, ClientResult, api};
 
 /// Longest wait for a text of the concierge: its slot, its session, and that of its fallback.
 const WRITING_MAX: Duration = Duration::from_secs(100);
-
-/// The latest batches of a task.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct Logbook {
-    /// Latest last.
-    pub entries: Vec<BatchEntry>,
-    /// Older ones, not given.
-    #[serde(default)]
-    pub more: u32,
-    /// Where the task stands, in the words of the last note.
-    #[serde(default)]
-    pub standing: Option<Standing>,
-    /// The batches whose note is being written.
-    #[serde(default)]
-    pub writing: Vec<BatchId>,
-    /// Why the concierge writes no note now: a reason of [`ClientError::ConciergeUnavailable`].
-    #[serde(default)]
-    pub note_unavailable: Option<String>,
-}
 
 /// What happened since a moment, over all the tasks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,12 +44,6 @@ pub struct SplitText {
     /// Points that were refused: to read the text again.
     #[serde(default)]
     pub dropped: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PullRequestText {
-    pub title: String,
-    pub body: String,
 }
 
 pub trait LogbookClient {

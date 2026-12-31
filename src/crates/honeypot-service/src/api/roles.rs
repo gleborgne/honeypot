@@ -1,13 +1,13 @@
 //! The model of each role of a team (spec §4 "A model per role").
 
+pub use honeypot_api::roles::{RoleView, RolesView};
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use honeypot_core::HarnessKind;
-use honeypot_core::roles::{RoleFallback, RoleModel, TeamRole, recommended};
-use serde::Serialize;
+use honeypot_core::roles::{RoleModel, TeamRole, recommended};
 
 use super::{ApiJson, settings};
 use crate::AppState;
@@ -19,24 +19,6 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/roles", get(list))
         .route("/roles/{role}", put(choose))
-}
-
-#[derive(Debug, Serialize)]
-pub struct RolesView {
-    roles: Vec<RoleView>,
-    /// What the agents of the root folder and of its projects run on.
-    models: Vec<RoleModel>,
-}
-
-#[derive(Debug, Serialize)]
-struct RoleView {
-    role: TeamRole,
-    /// `null`: like the agent, its file decides.
-    choice: Option<RoleModel>,
-    /// The choice cannot work now: the role runs as if there were none.
-    fallback: Option<RoleFallback>,
-    /// `null`: HoneyPot recommends nothing for the accounts it can use.
-    recommended: Option<RoleModel>,
 }
 
 /// What the agents run on, each once.

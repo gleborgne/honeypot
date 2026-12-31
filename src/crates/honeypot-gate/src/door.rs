@@ -46,16 +46,16 @@ impl Door {
         self.channel == MobileChannel::Tailscale
     }
 
-    pub(crate) fn is_host(&self, host: &str) -> bool {
+    pub fn is_host(&self, host: &str) -> bool {
         host.eq_ignore_ascii_case(&self.authority)
     }
 
-    pub(crate) fn is_origin(&self, origin: &str) -> bool {
+    pub fn is_origin(&self, origin: &str) -> bool {
         origin.eq_ignore_ascii_case(&self.origin)
     }
 
     /// `__Host-`: the browser itself then refuses the cookie without HTTPS, or from another host.
-    pub(crate) fn cookie_name(&self) -> &'static str {
+    pub fn cookie_name(&self) -> &'static str {
         if self.is_secure() { "__Host-hp" } else { "hp" }
     }
 }

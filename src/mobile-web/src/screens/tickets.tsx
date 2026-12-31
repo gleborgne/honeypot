@@ -30,7 +30,6 @@ export function TicketEntry({ store, disabled }: { store: Store<Draft>; disabled
           {ticket.reference || ticket.url}
           <Icon name="external-link" size={16} />
         </a>
-        <span className="spacer" />
         <IconButton icon="x" label={t('tickets.unlink')} disabled={disabled} onClick={unlink} />
       </p>
     );

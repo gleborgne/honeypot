@@ -10,14 +10,14 @@ dist=$repo/dist
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Builds one package of the workspace in folder $1, and prints its version and its program folder.
+# Builds the package $1, and prints its version and its program folder.
 build() {
-  echo "Building $2..." >&2
-  (cd "$1" && cargo build --release --locked -p "$2" >&2 &&
+  echo "Building $1..." >&2
+  (cd "$repo/src" && cargo build --release --locked -p "$1" >&2 &&
     cargo metadata --no-deps --locked --format-version 1 |
     python3 -c 'import json, sys
 m = json.load(sys.stdin)
-print(next(p["version"] for p in m["packages"] if p["name"] == sys.argv[1]), m["target_directory"] + "/release")' "$2")
+print(next(p["version"] for p in m["packages"] if p["name"] == sys.argv[1]), m["target_directory"] + "/release")' "$1")
 }
 
 # The service embeds the phone page: it is built first.
@@ -25,14 +25,10 @@ echo "Building the phone page..." >&2
 (cd "$repo/src/mobile-web" && npm ci >&2 && npm run build >&2 && test -f dist/index.html)
 
 desktop=$repo/src/crates/honeypot-desktop
-cli=$(build "$repo/src" honeypot-cli)
-app=$(build "$desktop" honeypot-desktop)
-listener=$(build "$desktop" honeypot-listener)
+cli=$(build honeypot-cli)
+app=$(build honeypot-desktop)
+listener=$(build honeypot-listener)
 version=${app%% *}
-if [ "${cli%% *}" != "$version" ]; then
-  echo "The service is ${cli%% *} and the app $version: use scripts/release.ps1 to change the version." >&2
-  exit 1
-fi
 
 # The programs stay in one folder: the app looks for the service and the listener next to itself.
 name=HoneyPot-$version-linux-x64

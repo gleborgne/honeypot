@@ -16,18 +16,23 @@ The Rust code lives in `src/` (Cargo workspace). Run every Cargo command from `s
 | `honeypot-core` | Domain types: ids, statuses, events, harness kinds. No I/O. |
 | `honeypot-config` | YAML root folder loading, validation, JSON schemas. |
 | `honeypot-store` | Data folder layout, append-only JSONL event journals. |
+| `honeypot-git` | Git plumbing through the git CLI: checkpoints, worktrees, branches. |
+| `honeypot-process` | Supervised child processes: no orphan process. |
 | `honeypot-harness` | Harness contract (ACP-inspired) + fake harness for tests. |
+| `honeypot-mcp` | The internal MCP server given to every agent HoneyPot launches. |
 | `honeypot-scheduler` | Which agent may start now: slots, quotas, limits. |
 | `honeypot-permissions` | What an agent may do: rules, command parsing. |
 | `honeypot-workspace` | Where a run works: worktrees, checkpoints, release, git host. |
 | `honeypot-engine` | Orchestration engine: runs the steps and the agents. |
 | `honeypot-i18n` | FR + EN string catalogs. |
 | `honeypot-service` | Local service: HTTP API on 127.0.0.1 with a Bearer token. |
+| `honeypot-api` | What the service answers and its clients read, written once. |
+| `honeypot-gate` | What the service asks of the door of the phones, as traits: the service never depends on what the screens show. |
 | `honeypot-mobile` | The door of the phones: their own listeners, a closed list of routes, pairing. A client of the local API. |
 | `honeypot-cli` | `honeypot` command line (validate, schema, paths…). |
 | `honeypot-download` | Big files from the network: resumed after a cut, checked by their SHA-256. |
 | `honeypot-update` | A new version of the app: which release to offer, its download, its installation once the app is closed. |
-| `honeypot-client` | What the app knows of the service: DTOs, HTTP client, cache, mock data. |
+| `honeypot-client` | What the app knows of the service: DTOs, HTTP client, cache; the mock data behind its `mock` feature. |
 | `honeypot-view` | What the screens show, worked out without drawing (no GPUI). |
 | `honeypot-ui` | Visual toolbox: theme, icons, buttons, fonts (GPUI). |
 | `honeypot-mermaid` | Mermaid diagram source to PNG (no GPUI). |
@@ -37,8 +42,9 @@ The Rust code lives in `src/` (Cargo workspace). Run every Cargo command from `s
 | `honeypot-listener` | The program next to the app that opens the microphone, runs the speech model and downloads models (sherpa-onnx, no GPUI). |
 | `honeypot-desktop` | The app and its screens (GPUI). |
 
-`honeypot-ui`, `honeypot-mermaid`, `honeypot-syntax`, `honeypot-terminal`, `honeypot-listener` and `honeypot-desktop` form their **own workspace** (`honeypot-desktop/Cargo.toml`),
-excluded from `src/Cargo.toml`: run Cargo for them from `src/crates/honeypot-desktop`.
+`honeypot-ui`, `honeypot-mermaid`, `honeypot-syntax`, `honeypot-terminal`, `honeypot-listener` and `honeypot-desktop` are used by the app only and take long to build:
+they are not **default members** of the workspace. A plain `cargo build`, `clippy` or `test` leaves them out; name
+them (`-p honeypot-desktop`) or add `--workspace`.
 
 The page of the phones is `src/mobile-web/` (TypeScript, React, Vite): `npm ci`, `npm run build`, `npm test`.
 Its types in `src/api/types/` are written by `cargo test -p honeypot-mobile`; its texts are the `mobile.*` keys
@@ -50,12 +56,12 @@ Examples of a root folder: `src/examples/root/`. Generated JSON schemas: `src/sc
 
 ```sh
 cargo fmt --all
-cargo clippy --workspace --all-targets   # zero warnings (CI uses -D warnings)
-cargo test --workspace
+cargo clippy --all-targets   # zero warnings (CI uses -D warnings)
+cargo test
 ```
 
-Run the three again from `src/crates/honeypot-desktop` when the app, `honeypot-client` or
-`honeypot-view` changed.
+Add `--workspace` to the last two when the app, `honeypot-client` or `honeypot-view` changed. Tests must not rely on
+the order of the keys of a JSON text: GPUI asks `serde_json` to keep the order of insertion, so it changes with what is built.
 
 If you change the types in `honeypot-config/src/model.rs`, regenerate the schemas:
 `cargo run -p honeypot-cli -- schema --out schemas` (a test fails otherwise).
@@ -67,7 +73,7 @@ with `scripts/drive-hidden.ps1` (Windows), which puts it on an invisible desktop
 pictures there. The steps (`click:`, `set:`, `wait:`, `shot:`…) are listed at the top of `scripts/drive.ps1`.
 
 ```powershell
-scripts\drive-hidden.ps1 -Exe src\crates\honeypot-desktop\target\debug\honeypot-desktop.exe -Shot C:\tmp\check.png `
+scripts\drive-hidden.ps1 -Exe src\target\debug\honeypot-desktop.exe -Shot C:\tmp\check.png `
   -AppArgs '--mock','--lang','fr','--screen','thread-git' -Steps 'size:1440x1000','sleep:1','shot:git'
 ```
 
@@ -101,6 +107,10 @@ scripts\drive-hidden.ps1 -Exe src\crates\honeypot-desktop\target\debug\honeypot-
   work starts or is scheduled successfully. Keep edits possible without moving the task.
   Check actual prerequisites such as dependencies, available files and live processes.
 
+- A type that travels as it is between the service and its clients goes in `honeypot-api`. A client keeps its own type
+  only when it reads a part of an answer, or in another shape.
+- `honeypot-service` never depends on `honeypot-client`, `honeypot-view` or `honeypot-mobile` (its tests may): each
+  change of a screen would compile it again.
 - `honeypot-core` depends on no other HoneyPot crate, no UI, no tokio.
 - The UI (GPUI) is a thin layer over the core crates. No business logic in the UI.
 - GPUI: use the crates.io `gpui-kit` / `gpui-pre` snapshots with **exact** versions (`=x.y.z`),

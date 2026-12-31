@@ -1,5 +1,6 @@
 //! Configuration of the service process.
 
+pub use honeypot_api::settings::RootSource;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -148,16 +149,6 @@ impl Default for Clock {
     fn default() -> Self {
         Self::system()
     }
-}
-
-/// Where the root folder of a running service comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RootSource {
-    /// `--root` or `HONEYPOT_ROOT`: the settings file cannot change it.
-    Override,
-    /// The machine settings file (`settings.json` in the data folder).
-    Settings,
 }
 
 /// The root folder to load: `--root` / `HONEYPOT_ROOT` (`explicit`), else the machine

@@ -23,6 +23,7 @@ mod places;
 mod project_sheet;
 mod remote;
 mod review;
+mod settings;
 pub mod task_attachments;
 mod team;
 

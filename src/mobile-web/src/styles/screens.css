@@ -729,6 +729,9 @@ label.labelled:has(:focus-visible),
   min-height: 2.75rem;
   overflow-wrap: anywhere;
 }
+.tk-linked .icon-btn {
+  margin-inline-start: auto;
+}
 .tk-account {
   padding-inline: 0;
 }

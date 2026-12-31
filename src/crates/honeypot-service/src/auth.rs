@@ -8,7 +8,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::Response;
-use honeypot_mobile::private_file;
+use honeypot_store::private_file;
 
 use crate::AppState;
 use crate::error::ApiError;

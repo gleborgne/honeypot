@@ -181,6 +181,11 @@
   margin-bottom: 0.625rem;
   font-weight: 600;
 }
+.nt-title {
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+}
 .themes-hint {
   margin-top: 0.625rem;
 }

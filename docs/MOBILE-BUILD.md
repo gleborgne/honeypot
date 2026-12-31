@@ -10,7 +10,7 @@ Data types: `src/crates/honeypot-mobile/src/dto.rs` and `dto/*.rs` (phone) and `
 |---|---|---|
 | Phone gateway | `honeypot-mobile` | Phone listeners, closed route list, pairing, page files. Depends on `honeypot-client` and `honeypot-view`, never on `honeypot-service` |
 | Page | `src/mobile-web/` | TypeScript, React, Vite. Draws and sends, computes nothing |
-| Service | `honeypot-service` | Starts the gateway, serves `/api/v1/mobile` to the desktop app |
+| Service | `honeypot-service` | Starts the gateway through the traits of `honeypot-gate`, serves `/api/v1/mobile` to the desktop app. `honeypot-cli` plugs the real gateway in |
 | Desktop page | `honeypot-desktop`, Settings › Phones | Switches, pairing, list of phones |
 
 The gateway is a client of the local API, like the desktop app: it uses `honeypot_client::http::HttpClient`

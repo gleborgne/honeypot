@@ -168,6 +168,7 @@ details.lb-batch::details-content {
 }
 
 /* Correct a card, or have it written again */
-.lb-tools {
-  flex-wrap: wrap;
+.lb-tools .btn {
+  padding-inline: 0.5rem;
+  font-size: 0.875rem;
 }

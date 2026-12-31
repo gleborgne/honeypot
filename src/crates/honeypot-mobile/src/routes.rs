@@ -17,7 +17,6 @@ use tokio::sync::watch;
 
 use crate::caller::{Body, Caller, Keyed, Names, bytes_of, parsed};
 use crate::connections::Place;
-use crate::door::Door;
 use crate::dto::{
     AccountRow, AnswerBody, BranchesView, CloseBody, CompareView, ControlBody, DeleteTaskBody,
     DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView, MessageBody,
@@ -32,6 +31,7 @@ use crate::views::{
     task, thread, visit,
 };
 use crate::{entry, images, live, page, theme_css};
+use honeypot_gate::Door;
 
 /// A write without pictures.
 const SMALL: usize = 64 * 1024;

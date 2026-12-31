@@ -14,7 +14,7 @@ use serde_json::json;
 use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig};
 
-use crate::secret::NoRandom;
+use honeypot_store::secret::NoRandom;
 
 /// Longest address a browser gives.
 const MAX_ENDPOINT: usize = 2048;

@@ -23,7 +23,7 @@ pub(crate) use crate::pc::Pc;
 use crate::pc::no_longer_paired;
 use crate::refusal::{Answer, Refusal};
 use crate::routes::Phone;
-use crate::secret;
+use honeypot_store::secret;
 
 /// A paired phone. Only the routes behind `guard::paired` can extract it.
 #[derive(Clone)]
@@ -243,7 +243,7 @@ mod tests {
     use honeypot_core::mobile::MobileChannel;
 
     use crate::devices::Devices;
-    use crate::gateway::DeviceLog;
+    use honeypot_gate::DeviceLog;
 
     struct NoLog;
 

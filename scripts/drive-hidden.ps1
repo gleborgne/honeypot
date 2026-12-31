@@ -7,7 +7,7 @@
 # The clipboard is shared with the person's desktop: do not press a "copy" button.
 #
 # Example (demo data, picture written to C:\tmp\check-git.png):
-#   scripts\drive-hidden.ps1 -Exe src\crates\honeypot-desktop\target\debug\honeypot-desktop.exe -Shot C:\tmp\check.png `
+#   scripts\drive-hidden.ps1 -Exe src\target\debug\honeypot-desktop.exe -Shot C:\tmp\check.png `
 #     -AppArgs '--mock','--lang','fr','--screen','thread-git' -Steps 'size:1440x1000','sleep:1','shot:git'
 param([string]$Exe, [string]$Shot, [string[]]$Steps, [string[]]$AppArgs, [string]$Err, [ValidateRange(1, 2147483647)][int]$TimeoutSeconds = 120, [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Desktop = 'honeypot-check', [switch]$KeepGoing)
 $ErrorActionPreference = 'Stop'

@@ -1,22 +1,22 @@
-# The program that listens to the microphone and writes what it hears. Member of the desktop
-# workspace, not of `src/`: only the app starts it, and the service must not wait for the speech
+# The program that listens to the microphone and writes what it hears. Not a default member
+# of the workspace: only the app starts it, and the service must not wait for the speech
 # library to compile. A program of its own: see `honeypot-dictation`.
 [package]
 name = "honeypot-listener"
-version = "0.1.0"
-edition = "2024"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 description = "Listens to the microphone and writes what it hears, for the HoneyPot app"
-license = "MIT OR Apache-2.0"
-workspace = "../honeypot-desktop"
+license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
-honeypot-dictation = { path = "../honeypot-dictation" }
+honeypot-dictation.workspace = true
 # The microphone.
 cpal = "=0.18.2"
-serde_json = "=1.0.154"
+serde_json.workspace = true
 # The download of a model.
-honeypot-download = { path = "../honeypot-download" }
+honeypot-download.workspace = true
 
 # The speech models. Linux and macOS: inside the program. Windows: two DLLs next to it, because the
 # static library is built for another C runtime than ours.
@@ -27,4 +27,7 @@ sherpa-onnx = "=2.0.4"
 sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["shared"] }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
+
+# Not those of the workspace: these crates come from a workspace that had none.
+[lints]

@@ -1,5 +1,6 @@
 //! The questions of the documents: which ones a version may ask, and how the API shows them.
 
+pub use honeypot_api::documents::AnswerState;
 use std::collections::BTreeSet;
 
 use axum::Json;
@@ -173,17 +174,6 @@ struct AnswerView {
     to: Option<ActorView>,
     /// No agent read it: another answer may take its place.
     can_change: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "snake_case")]
-enum AnswerState {
-    /// Nobody could take it yet: it goes to the next agent that works on it.
-    Kept,
-    Waiting,
-    Delivered,
-    /// The human took its message back.
-    Removed,
 }
 
 impl QuestionView {

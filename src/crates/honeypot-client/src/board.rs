@@ -5,6 +5,7 @@
 //! [`super::ServiceClient`]; the HTTP and cached implementations live here, the demo one in
 //! `mock/board.rs`.
 
+pub use honeypot_api::tasks::{DocumentName, DocumentsBrief, Doing, ReportBrief, WorktreeAgent};
 use std::collections::BTreeMap;
 
 use honeypot_core::projection::{AccountsInUse, ThreadEntry};
@@ -146,13 +147,6 @@ pub struct TaskWorktree {
     pub agents: Vec<WorktreeAgent>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-pub struct WorktreeAgent {
-    pub id: String,
-    #[serde(default)]
-    pub label: Option<String>,
-}
-
 impl TaskWorktree {
     /// What the screens call its agents.
     pub fn agent_titles(&self) -> Vec<String> {
@@ -166,42 +160,6 @@ pub struct Scheduled {
     pub at: Timestamp,
 }
 
-/// A document of a task, to find it and open it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct DocumentName {
-    #[serde(default)]
-    pub version: u32,
-    #[serde(default)]
-    pub execution: Option<honeypot_core::ExecutionId>,
-    #[serde(default)]
-    pub conclusion: String,
-    pub name: String,
-    pub title: String,
-    /// When its last version was published (older services: nothing).
-    #[serde(default)]
-    pub published_at: Option<Timestamp>,
-    /// Only for the report to read first (older services: never said).
-    #[serde(default)]
-    pub report: Option<ReportBrief>,
-}
-
-/// What the Board says of the report to read first.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-pub struct ReportBrief {
-    /// The conclusion its author wrote.
-    pub summary: String,
-    /// The human has not opened its last version.
-    pub unread: bool,
-    /// The files of code written after it.
-    pub changes_since: u32,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-pub struct DocumentsBrief {
-    pub count: usize,
-    pub items: ItemCounts,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct TaskProgress {
     pub done: usize,
@@ -212,13 +170,6 @@ pub struct TaskProgress {
     /// All of them by name; empty when only their number is known.
     #[serde(default)]
     pub steps: Vec<PlanStep>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Doing {
-    pub execution: ExecutionId,
-    pub agent: String,
-    pub text: String,
 }
 
 /// A run of a task, oldest first in [`BoardTask::executions`].

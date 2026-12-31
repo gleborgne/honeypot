@@ -6,6 +6,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+pub use honeypot_api::documents::{Made, ReactionKind};
 use honeypot_core::projection::TaskState;
 use honeypot_core::{Actor, AgentRef, MessageDelivery, PointPlace, PrivateNote, TaskId};
 use honeypot_harness::UserMessage;
@@ -25,17 +26,6 @@ use crate::error::{ApiError, ApiResult};
 const MAX_QUOTE_CHARS: usize = 2000;
 const MAX_WORDS_CHARS: usize = 4000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum ReactionKind {
-    /// For the human only. No agent ever gets it.
-    Note,
-    Ask,
-    /// A point that leaves with the next review.
-    Review,
-    Point,
-}
-
 #[derive(Debug, Deserialize)]
 pub struct ReactionBody {
     kind: ReactionKind,
@@ -43,23 +33,6 @@ pub struct ReactionBody {
     quote: String,
     #[serde(default)]
     text: Option<String>,
-}
-
-/// What a reaction made.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Made {
-    Note {
-        id: String,
-    },
-    Message {
-        #[serde(flatten)]
-        to: AgentRef,
-        id: String,
-    },
-    Point {
-        id: u64,
-    },
 }
 
 #[derive(Serialize)]

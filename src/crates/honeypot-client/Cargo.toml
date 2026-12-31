@@ -7,9 +7,14 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The demo data (`--mock`), also used by the tests. The service never needs them.
+mock = []
+
 [dependencies]
 base64.workspace = true
 futures-util.workspace = true
+honeypot-api.workspace = true
 honeypot-config.workspace = true
 honeypot-core.workspace = true
 honeypot-i18n.workspace = true

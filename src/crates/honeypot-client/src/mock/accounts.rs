@@ -216,7 +216,9 @@ impl State {
         }
         AccountsView {
             harnesses,
-            warn_from: crate::settings::mock_settings().settings.limits_warn_from,
+            warn_from: crate::mock::settings::mock_settings()
+                .settings
+                .limits_warn_from,
             ..AccountsView::default()
         }
     }

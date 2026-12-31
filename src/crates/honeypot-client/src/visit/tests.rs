@@ -8,6 +8,17 @@ use std::time::Duration;
 use super::*;
 use crate::http::ServiceAddress;
 
+/// The JSON at the end of a request. Its keys have no order to rely on: `serde_json` sorts them or
+/// not depending on what else is built (GPUI asks it to keep the order of insertion).
+pub(crate) fn body_of(request: &str) -> serde_json::Value {
+    // After the request line, which `serve` puts first; a body alone is read as it is.
+    let body = match request.split_once('\n') {
+        Some((line, body)) if line.contains(" HTTP/") || line.contains(" /api/") => body,
+        _ => request,
+    };
+    serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {request}"))
+}
+
 /// Answers one request on loopback and returns what was asked: request line and body.
 pub(crate) fn serve(status: &str, body: &str) -> (HttpClient, thread::JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

@@ -52,7 +52,7 @@ What follows from them:
 | `summary.md` as the main review view | SPEC L382 | **Yes**: execution artifacts, `api/mod.rs:141-147` |
 | Daily digest as the first view | SPEC L1068 | **Yes**: `last_digest` of `GET /concierge` |
 | Disabled by default | SPEC L792 | **No**: no setting (`honeypot-store/src/settings.rs:190`) |
-| LAN access | SPEC L791 | **No**: loopback only (`honeypot-service/src/main.rs:53`) |
+| LAN access | SPEC L791 | **No**: loopback only (`honeypot-cli/src/local.rs`) |
 | QR pairing, revocable devices | SPEC L793 | **Partly**: `DevicePaired` / `DeviceRevoked` and the list of devices exist (`honeypot-core/src/event/global.rs:32-40`, `projection/global.rs:16`). No route, no token |
 | Origin check on WebSockets | SPEC L790 | **Yes**, for localhost only (`honeypot-service/src/auth.rs:97-121`) |
 | ntfy notifications | SPEC L798 | **No** |
@@ -134,7 +134,7 @@ documents, without the detail of each tool call.
 
 ### Today (facts)
 
-- One listener on `127.0.0.1` (`honeypot-service/src/main.rs:53`, `lib.rs:122`).
+- One listener on `127.0.0.1` (`honeypot-cli/src/local.rs`, `lib.rs:122`).
 - One token, with every right and no identity (`lib.rs:40`, `auth.rs:51-79`).
 - The Origin check is called on the WebSocket route only (`api/ws.rs:51`). We found no `Host` check and no
   CORS layer.

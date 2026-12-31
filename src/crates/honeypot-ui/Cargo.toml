@@ -1,25 +1,29 @@
-# The visual toolbox of the desktop app. Member of the desktop workspace (GPUI), not of `src/`.
+# The visual toolbox of the desktop app (GPUI). Not a default member of the workspace.
 [package]
 name = "honeypot-ui"
-version = "0.1.0"
-edition = "2024"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 description = "The look of HoneyPot: theme, icons, buttons, fonts, layout helpers (GPUI)"
-license = "MIT OR Apache-2.0"
-workspace = "../honeypot-desktop"
+license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 gpui-kit.workspace = true
-honeypot-client = { path = "../honeypot-client" }
-honeypot-core = { path = "../honeypot-core" }
-honeypot-i18n = { path = "../honeypot-i18n" }
-honeypot-mermaid = { path = "../honeypot-mermaid" }
-honeypot-syntax = { path = "../honeypot-syntax" }
-honeypot-view = { path = "../honeypot-view" }
+honeypot-client.workspace = true
+honeypot-core.workspace = true
+honeypot-i18n.workspace = true
+honeypot-mermaid.workspace = true
+honeypot-syntax.workspace = true
+honeypot-view.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-raw-window-handle = "=0.6.2"
-windows-sys = { version = "=0.61.2", features = ["Win32_Graphics_Gdi"] }
+raw-window-handle.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Graphics_Gdi"] }
 
 [dev-dependencies]
+honeypot-client = { workspace = true, features = ["mock"] }
 gpui-kit = { workspace = true, features = ["test-support"] }
+
+# Not those of the workspace: these crates come from a workspace that had none.
+[lints]

@@ -1,4 +1,4 @@
-//! The phones: opens and closes the doors of `honeypot-mobile` as the settings say, and follows
+//! The phones: opens and closes the doors of `honeypot-gate` as the settings say, and follows
 //! what moves under them (the address on the network, Tailscale).
 //!
 //! The gateway is a client of the local API like any other: it never sees [`crate::AppState`].
@@ -12,14 +12,11 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard as StdMutexGuard};
 use std::time::{Duration, Instant};
 
-use honeypot_client::http::{HttpClient, ServiceAddress};
 use honeypot_core::mobile::{
     MobileChannel, MobileChannelState, MobileDevice, MobilePairing, MobileProblem, MobileStatus,
 };
 use honeypot_core::{DeviceId, GlobalEvent};
-use honeypot_mobile::devices::Devices;
-use honeypot_mobile::door::Door;
-use honeypot_mobile::gateway::{DeviceLog, Gateway, Listening};
+use honeypot_gate::{DeviceLog, Door, GateMaker, OpenDoor, Opening, PhoneGate};
 use honeypot_store::MachineSettings;
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, watch};
@@ -43,6 +40,8 @@ pub struct MobileSetup {
     pub lan_port: u16,
     pub network: Arc<dyn Network>,
     pub tailscale: Arc<dyn Tailscale>,
+    /// What makes the doors: `honeypot_mobile::PhoneGates`. `None`: no phone can come in.
+    pub gates: Option<Arc<dyn GateMaker>>,
     /// This build holds the page of the phones.
     pub has_page: bool,
     /// How often the network is looked at while a door should be open.
@@ -59,9 +58,21 @@ impl Default for MobileSetup {
             lan_port: 7422,
             network: Arc::new(network::Cards),
             tailscale: Arc::new(tailscale::Installed),
-            has_page: honeypot_mobile::page::is_built(),
+            gates: None,
+            has_page: false,
             follow: Duration::from_secs(10),
             follow_tailscale: Duration::from_secs(30),
+        }
+    }
+}
+
+impl MobileSetup {
+    /// The usual ways in, with these doors.
+    pub fn with_gates(gates: impl GateMaker) -> Self {
+        Self {
+            has_page: gates.has_page(),
+            gates: Some(Arc::new(gates)),
+            ..Self::default()
         }
     }
 }
@@ -70,7 +81,7 @@ impl Default for MobileSetup {
 #[derive(Default)]
 struct Way {
     /// The door that is open, and the address it is for.
-    open: Option<(Listening, String)>,
+    open: Option<(Box<dyn OpenDoor>, String)>,
     /// When Tailscale was last asked.
     asked: Option<Instant>,
     stopped: bool,
@@ -103,7 +114,7 @@ impl Shown {
 #[derive(Default)]
 struct Made {
     /// Made at the first need: it holds connections to the local API.
-    gateway: Option<Gateway>,
+    gateway: Option<Arc<dyn PhoneGate>>,
     stopped: bool,
 }
 
@@ -113,7 +124,8 @@ pub struct Phones {
     core: Arc<Core>,
     setup: MobileSetup,
     /// The local API, as the gateway reaches it.
-    api: ServiceAddress,
+    base_url: String,
+    token: String,
     owned: Owned,
     made: Mutex<Made>,
     shown: StdMutex<Shown>,
@@ -161,11 +173,8 @@ impl Phones {
         Arc::new(Self {
             core,
             setup,
-            api: ServiceAddress {
-                base_url: format!("http://{api}"),
-                token: Some(token.to_owned()),
-                token_file: None,
-            },
+            base_url: format!("http://{api}"),
+            token: token.to_owned(),
             owned: Owned::at(owned),
             made: Mutex::default(),
             shown: StdMutex::default(),
@@ -242,8 +251,14 @@ impl Phones {
                 Some(gateway) => (gateway.pairing(), gateway.devices()),
                 // Nobody else holds the file while `made` is locked.
                 None => {
-                    let path = self.devices_file();
-                    (None, blocking(move || Devices::load(path).all()).await?)
+                    let devices = match self.setup.gates.clone() {
+                        Some(gates) => {
+                            let path = self.devices_file();
+                            blocking(move || gates.devices(&path)).await?
+                        }
+                        None => Vec::new(),
+                    };
+                    (None, devices)
                 }
             }
         };
@@ -307,7 +322,7 @@ impl Phones {
         self.core.layout.global_dir().join(PHONES_FILE)
     }
 
-    async fn gateway(&self) -> ApiResult<Gateway> {
+    async fn gateway(&self) -> ApiResult<Arc<dyn PhoneGate>> {
         let mut made = self.made.lock().await;
         if made.stopped {
             return Err(stopping());
@@ -315,12 +330,20 @@ impl Phones {
         if let Some(gateway) = &made.gateway {
             return Ok(gateway.clone());
         }
-        let (api, path) = (self.api.clone(), self.devices_file());
-        // The client holds a runtime of its own: it is not made on a thread of this one.
-        let (client, devices) =
-            blocking(move || (Arc::new(HttpClient::new(api)), Devices::load(path))).await?;
-        let journal = Box::new(Journal(Arc::clone(&self.core)));
-        let gateway = Gateway::new(client, devices, journal, env!("CARGO_PKG_VERSION"));
+        let Some(gates) = self.setup.gates.clone() else {
+            return Err(ApiError::internal(io::Error::other(
+                "this program has no door for the phones",
+            )));
+        };
+        let opening = Opening {
+            base_url: self.base_url.clone(),
+            token: self.token.clone(),
+            phones: self.devices_file(),
+            log: Box::new(Journal(Arc::clone(&self.core))),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+        };
+        // The gate may hold a runtime of its own: it is not made on a thread of this one.
+        let gateway = blocking(move || gates.make(opening)).await?;
         Ok(made.gateway.insert(gateway).clone())
     }
 
@@ -505,7 +528,7 @@ impl Phones {
         address: Ipv4Addr,
         port: u16,
         door: impl FnOnce(SocketAddr) -> Door,
-    ) -> Result<(Listening, String), Trouble> {
+    ) -> Result<(Box<dyn OpenDoor>, String), Trouble> {
         let trouble = |error: io::Error| {
             let problem = match error.kind() {
                 io::ErrorKind::AddrNotAvailable => MobileProblem::NoNetwork,
