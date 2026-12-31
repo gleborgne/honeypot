@@ -11,6 +11,8 @@ fn account(address: &str, login: Option<&str>) -> TicketAccount {
         site: TicketPlace::of(address).map_or(TicketSite::Github, |place| place.site()),
         address: address.into(),
         login: login.map(str::to_owned),
+        found: false,
+        projects: Vec::new(),
     }
 }
 

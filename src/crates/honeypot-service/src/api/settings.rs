@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use honeypot_core::ProjectId;
 use honeypot_core::mobile::MobileChange;
 use honeypot_core::roles::{RoleModel, TeamRole};
-use honeypot_core::{ProjectId, TicketAccount};
 use honeypot_engine::scheduler::QuotaKey;
 use honeypot_harness::doctor::{self, HarnessHealth};
 use honeypot_store::{MachineSettings, SettingsError, parse_quota_key};
@@ -125,11 +125,11 @@ pub fn change_role(core: &Core, role: TeamRole, model: Option<RoleModel>) -> Api
 /// The accounts the tickets are read with: only the routes of `/tickets/accounts` change them.
 pub fn change_ticket_accounts<T>(
     core: &Core,
-    change: impl FnOnce(&mut Vec<TicketAccount>) -> ApiResult<T>,
+    change: impl FnOnce(&mut MachineSettings) -> ApiResult<T>,
 ) -> ApiResult<T> {
     let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let mut settings = MachineSettings::load(&core.layout).map_err(settings_error)?;
-    let done = change(&mut settings.ticket_accounts)?;
+    let done = change(&mut settings)?;
     settings.save(&core.layout).map_err(settings_error)?;
     Ok(done)
 }
@@ -191,6 +191,7 @@ pub async fn put(
         settings.agent_review = kept.agent_review;
         settings.resume_on_reset = kept.resume_on_reset;
         settings.ticket_accounts = kept.ticket_accounts;
+        settings.hidden_ticket_accounts = kept.hidden_ticket_accounts;
         settings.save(&state.core.layout).map_err(settings_error)?;
     }
     apply_limits(&state.core, &settings);

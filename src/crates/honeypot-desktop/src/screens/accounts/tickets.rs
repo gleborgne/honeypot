@@ -143,7 +143,7 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let add = div().flex().child(add(BtnKind::Secondary));
     let rows: Vec<_> = (all.iter().enumerate())
         .map(|(n, account)| {
-            let line = row(st, account, cx).px_4().py_3();
+            let line = row(st, account, from(shell, account), cx).px_4().py_3();
             match n {
                 0 => line,
                 _ => line.border_t_1().border_color(c(theme::BORDER)),
@@ -153,7 +153,25 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     page.child(card().children(rows)).child(add)
 }
 
-fn row(st: &TicketAccounts, account: &TicketAccount, cx: &mut Context<Shell>) -> Div {
+/// Where an account nobody typed comes from.
+fn from(shell: &Shell, account: &TicketAccount) -> Option<SharedString> {
+    let names = account.projects.iter();
+    let names: Vec<_> = names.map(|id| shell.store.project_name(id)).collect();
+    let said = || {
+        trf(
+            "ui.tickets.accounts.found",
+            &[("projects", names.join(", "))],
+        )
+    };
+    account.found.then(said)
+}
+
+fn row(
+    st: &TicketAccounts,
+    account: &TicketAccount,
+    from: Option<SharedString>,
+    cx: &mut Context<Shell>,
+) -> Div {
     let name = ticket_account_label(account);
     if st.removing.as_ref() == Some(&account.id) {
         return confirm(name, account.id.clone(), st.busy, cx);
@@ -213,6 +231,7 @@ fn row(st: &TicketAccounts, account: &TicketAccount, cx: &mut Context<Shell>) ->
                 .flex_1()
                 .min_w_0()
                 .child(div().font_weight(FontWeight::MEDIUM).child(name.clone()))
+                .children(from.map(muted))
                 .children(said),
         )
         .child(

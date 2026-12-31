@@ -1,6 +1,6 @@
 //! The demo's ticket accounts and their tickets.
 
-use honeypot_core::{Ticket, TicketAccount, TicketAccountDraft, TicketLine, TicketSite};
+use honeypot_core::{ProjectId, Ticket, TicketAccount, TicketAccountDraft, TicketLine, TicketSite};
 
 use super::MockClient;
 use crate::tickets::TicketsClient;
@@ -16,16 +16,21 @@ pub(super) struct Tickets {
 
 impl Default for Tickets {
     fn default() -> Self {
-        let account = |id: &str, site, address: &str| TicketAccount {
+        let account = |id: &str, site, address: &str, found| TicketAccount {
             id: id.into(),
             site,
             address: address.into(),
             login: None,
+            found,
+            projects: found
+                .then(|| ProjectId::from("honeypot"))
+                .into_iter()
+                .collect(),
         };
         Self {
             accounts: vec![
-                account("tickets-1", TicketSite::Github, GITHUB),
-                account("tickets-2", TicketSite::AzureDevops, AZURE),
+                account("tickets-1", TicketSite::Github, GITHUB, false),
+                account("tickets-2", TicketSite::AzureDevops, AZURE, true),
             ],
             next: 3,
         }
@@ -100,6 +105,8 @@ impl TicketsClient for MockClient {
             site,
             address,
             login: draft.login.clone().filter(|l| !l.trim().is_empty()),
+            found: false,
+            projects: Vec::new(),
         };
         match id {
             Some(id) => {

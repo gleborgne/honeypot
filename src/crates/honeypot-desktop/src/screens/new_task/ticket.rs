@@ -91,12 +91,17 @@ pub(super) fn open(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
         cx,
         |client| client.ticket_accounts(),
         |shell, accounts, window, cx| {
+            let side = shell.new_task.side(&shell.store);
+            let scope = shell.new_task.links.scope(&side.tree);
             let Some(pick) = shell.new_task.ticket.pick.as_mut() else {
                 return;
             };
             match accounts {
                 Some(accounts) => {
-                    pick.account = accounts.first().map(|account| account.id.clone());
+                    // The tickets of the project of the task come first.
+                    let near = |a: &&TicketAccount| a.projects.iter().any(|p| scope.contains(p));
+                    let first = accounts.iter().find(near).or(accounts.first());
+                    pick.account = first.map(|account| account.id.clone());
                     pick.accounts = Some(accounts);
                     if pick.account.is_some() {
                         search(shell, window, cx);
