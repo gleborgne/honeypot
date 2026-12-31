@@ -198,6 +198,7 @@ api:
     invalid_snooze: "choisis une durée entre 1 heure et 31 jours"
     unknown_document: "document inconnu"
     unknown_document_version: "cette version du document n'existe pas"
+    unknown_picture: "cette image n'est plus dans le dossier de la tâche"
     unknown_question: "cette question n'est plus dans le document"
     invalid_answer: "choisis une réponse, ou écris la tienne en 4 000 caractères au plus"
     answer_delivered: "trop tard : l'agent a déjà lu ta réponse. Écris-lui un message pour la corriger"
