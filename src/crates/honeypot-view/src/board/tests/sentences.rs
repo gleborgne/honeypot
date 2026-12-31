@@ -648,6 +648,59 @@ fn unchanged_review_uses_the_matching_audit_even_when_another_run_published_late
 }
 
 #[test]
+fn an_empty_report_description_keeps_the_report_first_and_the_audit_as_evidence() {
+    let mut one = full()
+        .idle(ExecutionStatus::WaitingReview)
+        .asks(DecisionBody::DiffReview {
+            summary: String::new(),
+            files: 0,
+            last_step: true,
+            unchanged: true,
+            verdict: None,
+        });
+    let run = one.inbox[0].execution.clone();
+    one.task.latest_execution = Some(run.clone());
+    one.task.glance.files = None;
+    let mut summary = report(1, 0);
+    summary.execution = Some(run.clone());
+    summary.report.as_mut().unwrap().summary.clear();
+    let mut audit = report(2, 0);
+    audit.name = "audit".into();
+    audit.execution = Some(run);
+    audit.report = None;
+    audit.conclusion = DONE.into();
+    one.task.document_names = vec![audit, summary];
+    assert_eq!(one.say().short, DONE);
+    let reading =
+        |one: &One| crate::board::synthesis::reading(&one.task, one.inbox.first()).is_some();
+    assert!(reading(&one));
+    one.task.glance.questions.count = 2;
+    one.on(|row, _| {
+        assert_eq!(row.to_decide(), 2);
+        assert!(!is_held_by_you(row));
+    });
+    let changes = |one: &mut One, n| {
+        one.task.document_names[1]
+            .report
+            .as_mut()
+            .unwrap()
+            .changes_since = n
+    };
+    changes(&mut one, 1);
+    assert!(!reading(&one));
+    changes(&mut one, 0);
+    assert_eq!(
+        crate::board::synthesis::sources(&one.task, one.inbox.first())[0].document,
+        "bilan"
+    );
+    one.task.document_names[1].execution = Some("old".into());
+    assert!(!reading(&one));
+    one.task.document_names[1].execution = one.task.latest_execution.clone();
+    one.inbox[0].agent_at_work = true;
+    assert!(!reading(&one));
+}
+
+#[test]
 fn ten_tasks_with_and_without_a_concierge() {
     let mut tasks = Vec::new();
     for index in 0..10 {

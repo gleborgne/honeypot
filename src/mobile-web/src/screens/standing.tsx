@@ -29,6 +29,9 @@ function Ask({ ask, fresh, review, second }: { ask: AskView; fresh: boolean; rev
   const guard = useShiftGuard([ask.card.id]);
   const here = answersHere(ask.card, ask.options);
   const { command } = ask.card;
+  if (second && ask.card.kind === 'review' && ask.mood === 'plain' && !here) {
+    return <SeeRequest card={ask.card} tone="secondary">{review}</SeeRequest>;
+  }
   return (
     <section className={`card gl-card${ask.mood === 'yours' ? ' waiting' : ''}`}>
       <div className="gl-head">

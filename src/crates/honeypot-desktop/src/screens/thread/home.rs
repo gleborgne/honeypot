@@ -236,6 +236,10 @@ pub(super) fn summary(
     } else {
         waits
     };
+    let mut waits = waits;
+    let reading = honeypot_view::board::synthesis::reading(&row.task, row.decision.as_ref())
+        .filter(|_| row.more == 0 && !row.landed)
+        .and_then(|doc| Some((doc, waits.after_reading(&row.decision.as_ref()?.id)?)));
     let cards = waits::cards(shell, row, waits, false, window, cx);
     let offer = team::is_offered_beside(&row.task, shell.thread.team().proposal.as_ref())
         .then(|| team_offer::card(shell, false, window, cx))
@@ -256,11 +260,22 @@ pub(super) fn summary(
     };
     shell.thread.summary_visible = true;
     let changes = shell.observe_summary(row, window);
-    let body = super::live_summary::body(shell, row, changes, has_cards, cx);
-    let content = scrolled("task-synthesis", &scroll)
-        .child(super::live_summary::request(shell, row, window, cx))
-        .children(above)
-        .child(body);
+    let body = super::live_summary::body(shell, row, changes, has_cards, reading.is_some(), cx);
+    let request = super::live_summary::request(shell, row, window, cx);
+    let content = scrolled("task-synthesis", &scroll);
+    let content = if let Some((doc, decision)) = reading {
+        content
+            .child(super::live_summary::reading(shell, row, doc, &decision, cx))
+            .children(above)
+            .child(
+                super::live_summary::align(super::ask_card::review_buttons(shell, &decision, cx))
+                    .py_2(),
+            )
+            .child(request)
+            .child(body)
+    } else {
+        content.child(request).children(above).child(body)
+    };
     side_column(width)
         .border_r_1()
         .child(super::live_summary::header(shell, cx))

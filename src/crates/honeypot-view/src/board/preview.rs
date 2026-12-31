@@ -134,7 +134,9 @@ pub fn preview(row: &Row, scene: &Scene<'_>) -> Preview {
         .filter(|_| !row.landed)
         .and_then(|plan| plan.current.as_ref());
     let current = current.map(|text| text.trim()).filter(|t| !t.is_empty());
-    let asked = row.decision.as_ref().filter(|_| !is_held_by_you(row));
+    let asked = row.decision.as_ref().filter(|_| {
+        !is_held_by_you(row) && super::synthesis::reading(task, row.decision.as_ref()).is_none()
+    });
     let recap = recap_lines(task, &say);
     Preview {
         recap_when: task.recap.as_ref().map(|r| at_words(r.ended_at, scene.now)),

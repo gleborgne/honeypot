@@ -295,7 +295,11 @@ fn to_request(
             (vec![read], true)
         }
         DecisionBody::DiffReview { .. } => {
-            let choices = decision_choices(&decision.body).into_iter();
+            let reading =
+                honeypot_view::board::synthesis::reading(&row.task, Some(decision)).is_some();
+            let choices = decision_choices(&decision.body)
+                .into_iter()
+                .filter(|choice| !reading || *choice != Choice::ReadResult);
             answers(
                 choices
                     .map(|choice| (decisions::review_label(decision, choice), choice))

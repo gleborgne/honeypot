@@ -222,15 +222,22 @@ pub(super) fn latest_report(pc: &Pc<'_>, page: &Page<'_>) -> Answer<Option<Lates
         return Ok(None);
     };
     let offer = model::report_offer(task, page.row.decision.as_ref());
+    let reading = honeypot_view::board::synthesis::reading(task, page.row.decision.as_ref())
+        .filter(|doc| doc.name == report.document && doc.version == document.version);
     Ok(Some(LatestReportView {
         document: report.document,
         title: report.title,
         when: report.when,
         unread: report.unread,
-        text: report.text.map(|text| without_folders(&text)),
+        text: reading
+            .and(page.row.decision.as_ref())
+            .map(|decision| honeypot_view::board::synthesis::review(task, decision))
+            .or(report.text)
+            .map(|text| without_folders(&text)),
         attention: report.attention.map(|words| without_folders(&words)),
         changed: report.changed,
-        first: offer.is_some_and(|offer| offer.first),
+        first: offer.is_some_and(|offer| offer.first && offer.document == document.name)
+            && page.row.more == 0,
     }))
 }
 
