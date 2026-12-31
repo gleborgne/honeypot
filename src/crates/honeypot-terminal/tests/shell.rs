@@ -112,8 +112,24 @@ fn a_command_is_seen_stopped_and_the_shell_ends() {
         "sleep 100\r"
     });
     wait(&session, "command", || watch.is_running());
+    if cfg!(windows) {
+        // The process exists before the console is its own: until it writes, the key may reach
+        // nobody. The line typed and the title of `ping` name the address too.
+        let answers = || text(&session).matches("127.0.0.1").count() > 2;
+        wait(&session, "answer of the command", answers);
+    }
     session.interrupt();
     wait(&session, "stopped command", || !watch.is_running());
+    if cfg!(windows) {
+        // PowerShell forgets what is typed between the stop and its next prompt.
+        wait(&session, "new prompt", || {
+            let text = text(&session);
+            text.trim_end()
+                .lines()
+                .last()
+                .is_some_and(|line| line.starts_with("PS "))
+        });
+    }
 
     session.resize(Size {
         columns: 60,
