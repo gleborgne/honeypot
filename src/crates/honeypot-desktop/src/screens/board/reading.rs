@@ -3,9 +3,11 @@ use super::{Drawn, meta, preview_body};
 use crate::{app::Shell, screens::thread};
 use gpui_kit::*;
 use honeypot_core::TaskId;
+use honeypot_core::pictures::{kept_file, picture_links};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown::markdown;
+use honeypot_ui::markdown_pictures::DocumentPictures;
 use honeypot_ui::theme;
 use honeypot_view::board::{Preview, synthesis::Block};
 use std::sync::Arc;
@@ -200,7 +202,14 @@ pub(super) fn contents(
         if let Some(version) = source.version {
             parts.push(meta(format!("{} · v{version}", source.title)).into_any_element());
         }
-        if matches!(value, Some(Ok(text)) if text.contains("![")) {
+        // Those kept with the documents show here too.
+        let elsewhere = |text: &str| {
+            let links = picture_links(text);
+            links
+                .iter()
+                .any(|link| kept_file(link.address(text)).is_none())
+        };
+        if matches!(value, Some(Ok(text)) if elsewhere(text)) {
             parts.push(meta(tr("ui.board.source_images")).into_any_element());
         }
         let body = match value {
@@ -215,13 +224,20 @@ pub(super) fn contents(
                         }
                     },
                 };
-                markdown(
+                let pictures = DocumentPictures::new(&drawn.shell.store.at(id).thumbs, id);
+                let text = markdown(
                     format!("read-{id}-{}-{:?}", source.id, source.version),
                     shown,
-                )
-                .selectable(true)
-                .text_size(theme::text_body())
-                .into_any_element()
+                );
+                pictures
+                    .dress(text)
+                    .image_source(move |uri: &SharedUri| {
+                        let kept = pictures.image_source(uri);
+                        kept.unwrap_or_else(|| ImageSource::from(uri.clone()))
+                    })
+                    .selectable(true)
+                    .text_size(theme::text_body())
+                    .into_any_element()
             }
             None if cached.is_some() => spinner("loading-source").into_any_element(),
             _ => meta(tr("ui.board.missing_source")).into_any_element(),

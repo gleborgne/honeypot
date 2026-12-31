@@ -15,22 +15,23 @@ use honeypot_view::theme::active;
 
 use crate::components::{focusable, mono_block, muted, with_tooltip};
 use crate::i18n::{tr, trf};
+use crate::markdown_diff::Changes;
 use crate::theme::{self, c};
 
 /// Tallest diagram in a page; a click shows it whole.
-const TALLEST: f32 = 560.;
+pub(crate) const TALLEST: f32 = 560.;
 /// Diagrams kept drawn. A text being written leaves one behind at each change.
 const KEPT: usize = 200;
 
 /// A Markdown text, its Mermaid diagrams drawn.
 pub fn markdown(id: impl Into<ElementId>, text: impl Into<SharedString>) -> TextView {
-    TextView::markdown(id, text).plugin(Mermaid)
+    TextView::markdown(id, text).plugin(Mermaid).plugin(Changes)
 }
 
 /// A Markdown text whose state the screen keeps: it reads what is selected in it, and marks a part
 /// of it.
 pub fn markdown_state(state: &Entity<TextViewState>) -> TextView {
-    TextView::new(state).plugin(Mermaid)
+    TextView::new(state).plugin(Mermaid).plugin(Changes)
 }
 
 /// The text of a Markdown file: the YAML header it may start with shows as a list.
@@ -39,6 +40,7 @@ pub fn markdown_file(id: impl Into<ElementId>, text: impl Into<SharedString>) ->
         .markdown_extensions(MarkdownExtensions::default().frontmatter())
         .plugin(FrontmatterPlugin)
         .plugin(Mermaid)
+        .plugin(Changes)
 }
 
 /// How each window shows a picture over itself.

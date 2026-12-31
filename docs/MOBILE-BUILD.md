@@ -126,7 +126,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET`, `POST /api/chats/{id}/engine`; `POST …/credit`; `POST …/messages/{message}/{edit,remove,now}` | The same for a chat |
 | `POST /api/chats/{id}/afresh` | → `Created`, a new chat with the same settings |
 | `POST /api/chats/{id}/delete` | `confirmed` → 204 |
-| `GET /api/images/{task,execution,chat}/…` | An image named by an `ImageLink` |
+| `GET /api/images/{task,document,execution,chat}/…` | An image named by an `ImageLink`, or shown by the text of a document (`document`) |
 | `GET /api/attention` | paired snapshot of request and chat counts |
 | `GET /api/events` | WebSocket of `LiveMessage` |
 
@@ -145,6 +145,8 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
   - The `key`, given once by `POST /api/pair`. The page keeps it in `localStorage` (bound to the origin) and sends
     it as `X-HP-Key`. On the WebSocket it offers the subprotocols `hp` and `key.<key>`; the gateway selects `hp`.
   - Images are fetched with the header and shown as `blob:` URLs.
+  - Mermaid diagrams are drawn on the phone, for its width, and shown as images too. The library is loaded by the first
+    text that holds one; the service worker does not keep it (`vite.config.ts`).
 - A phone paired on a channel is refused on the other one.
 - Pairing: 6 digits from a secure random source, 2 minutes on a clock that cannot be set back, one use, dead after
   5 wrong tries in all, constant-time comparison. No window open: `pairing_closed`, and nothing is counted.

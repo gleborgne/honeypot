@@ -5,7 +5,7 @@ use crate::error::{ApiError, ApiResult};
 use honeypot_core::projection::TaskState;
 use honeypot_core::{Actor, DocumentRecord, TaskEvent, TaskId};
 use honeypot_engine::NewDocument;
-use honeypot_engine::documents::MAX_DOCUMENT_BYTES;
+use honeypot_engine::documents::{DocumentPicture, MAX_DOCUMENT_BYTES};
 use std::path::Path as FsPath;
 
 use super::still_open;
@@ -18,6 +18,21 @@ fn write_file(path: &FsPath, text: &str) -> ApiResult<()> {
     let temp = path.with_extension("md.tmp");
     std::fs::write(&temp, text).map_err(ApiError::internal)?;
     std::fs::rename(&temp, path).map_err(ApiError::internal)
+}
+
+/// Named after their content: one already there is the same.
+fn keep_pictures(runtime: &TaskRuntime, pictures: &[DocumentPicture]) -> ApiResult<()> {
+    let folder = runtime.folder.document_pictures();
+    for picture in pictures {
+        let path = folder.join(&picture.file);
+        if !path.is_file() {
+            std::fs::create_dir_all(&folder).map_err(ApiError::internal)?;
+            let temp = path.with_extension("tmp");
+            std::fs::write(&temp, &picture.bytes).map_err(ApiError::internal)?;
+            std::fs::rename(&temp, &path).map_err(ApiError::internal)?;
+        }
+    }
+    Ok(())
 }
 
 /// An editor that only changed the line endings changed nothing.
@@ -34,6 +49,7 @@ pub(super) fn store_version(
     version: u32,
     new: NewDocument,
 ) -> ApiResult<()> {
+    keep_pictures(runtime, &new.pictures)?;
     write_file(
         &runtime.folder.document_version(&new.name, version),
         &new.text,

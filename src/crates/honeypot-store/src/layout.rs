@@ -198,6 +198,7 @@ impl DataLayout {
 ///   files/                   what the human brings: specs, screenshots
 ///   documents/               what is published: `<name>.md`, the latest version
 ///     .versions/<name>/<n>.md
+///     pictures/              what they show, named after its content
 ///   notes/                   working notes between agents, one file per topic
 ///   private-notes.json       what the human noted for themselves
 ///   private/                 what they prepare alone, never read by an agent
@@ -260,6 +261,11 @@ impl TaskLayout {
 
     pub fn document(&self, name: &str) -> PathBuf {
         self.documents().join(format!("{name}.md"))
+    }
+
+    /// The pictures of the documents, named after their content: all the versions share them.
+    pub fn document_pictures(&self) -> PathBuf {
+        self.documents().join("pictures")
     }
 
     pub fn document_version(&self, name: &str, version: u32) -> PathBuf {
