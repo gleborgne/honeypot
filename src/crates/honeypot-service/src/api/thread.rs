@@ -21,6 +21,7 @@ use honeypot_engine::tools::AgentInfo;
 use honeypot_harness::UserMessage;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
 
 use super::afterword::{last_in_charge, write_to};
 use super::control::{AgentsView, project_agents};
@@ -50,7 +51,7 @@ fn run_entries(core: &Core, execution: &ExecutionId) -> ApiResult<Arc<Vec<Thread
     if let Some((_, entries)) = cached.as_ref().filter(|(known, _)| Some(*known) == size) {
         return Ok(Arc::clone(entries));
     }
-    let events = core.run_events(&path)?;
+    let events = core.transcript.outline(execution, &path)?;
     let entries = Arc::new(run_thread(execution, &events));
     *cached = size.map(|size| (size, Arc::clone(&entries)));
     Ok(entries)
@@ -147,8 +148,23 @@ pub async fn get(
 pub(super) async fn journal_read<T: Send + 'static>(
     read: impl FnOnce() -> ApiResult<T> + Send + 'static,
 ) -> ApiResult<T> {
-    static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-    let permit = READS.acquire().await.map_err(ApiError::internal)?;
+    static READS: Semaphore = Semaphore::const_new(4);
+    read_within(&READS, read).await
+}
+
+/// [`journal_read`] for the conversation someone looks at: it never waits behind the other reads.
+pub(super) async fn conversation_read<T: Send + 'static>(
+    read: impl FnOnce() -> ApiResult<T> + Send + 'static,
+) -> ApiResult<T> {
+    static READS: Semaphore = Semaphore::const_new(2);
+    read_within(&READS, read).await
+}
+
+async fn read_within<T: Send + 'static>(
+    places: &'static Semaphore,
+    read: impl FnOnce() -> ApiResult<T> + Send + 'static,
+) -> ApiResult<T> {
+    let permit = places.acquire().await.map_err(ApiError::internal)?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         read()

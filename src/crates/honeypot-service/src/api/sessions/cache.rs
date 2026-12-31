@@ -110,6 +110,17 @@ impl TranscriptCache {
         });
     }
 
+    /// The events of a run for what never looks into the calls of the tools: their content is
+    /// left out. Only what was added since the last read is decoded, however long the journal is.
+    pub(in crate::api) fn outline(&self, id: &ExecutionId, path: &Path) -> ApiResult<Arc<Events>> {
+        let slot = self.slot(id);
+        let mut run = lock(&slot);
+        run.follow(path)?;
+        let events = run.journal.metadata().clone();
+        self.account(&slot, run.bytes());
+        Ok(events)
+    }
+
     pub(super) fn open(
         &self,
         core: &Core,
@@ -180,6 +191,17 @@ impl Run {
         self.journal.bytes() + self.pages.iter().map(|p| p.bytes).sum::<usize>()
     }
 
+    fn follow(&mut self, path: &Path) -> ApiResult<()> {
+        if self.path.as_deref() != Some(path) {
+            *self = Self {
+                path: Some(path.into()),
+                ..Self::default()
+            };
+        }
+        self.journal.refresh(path)?;
+        Ok(())
+    }
+
     fn page(
         &mut self,
         id: &ExecutionId,
@@ -189,13 +211,7 @@ impl Run {
         limit: Option<usize>,
     ) -> ApiResult<Answer> {
         let events = if let Some(path) = path {
-            if self.path.as_deref() != Some(path) {
-                *self = Self {
-                    path: Some(path.into()),
-                    ..Self::default()
-                };
-            }
-            self.journal.refresh(path)?;
+            self.follow(path)?;
             self.journal.metadata().clone()
         } else {
             events

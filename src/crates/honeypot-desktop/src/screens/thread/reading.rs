@@ -14,10 +14,13 @@ use super::state::Page;
 use crate::app::Shell;
 use crate::code_colors::CodeColors;
 use crate::prefs;
-use honeypot_client::DiffLine;
+use honeypot_client::{AgentTranscript, DiffLine};
 use honeypot_ui::images;
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, Fold, Hit, Picture, Talk};
+
+/// Up to this many entries, the first look at a conversation is not left to another thread.
+const AT_ONCE: usize = 200;
 
 /// Where the page scrolls at the next draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +77,11 @@ impl Reading {
         self.talk = None;
         self.preparing = None;
         self.history = Default::default();
+    }
+
+    /// What was read last is not cut in turns yet.
+    pub(super) fn is_preparing(&self) -> bool {
+        self.dirty || self.preparing.is_some()
     }
 
     pub(super) fn changed(&mut self) {
@@ -153,6 +161,29 @@ impl Reading {
 }
 
 impl Page {
+    /// The conversation as it was just cut.
+    fn shows(&mut self, (talk, turns): Cut) {
+        let r = &mut self.reading;
+        r.preparing = None;
+        if !r.dirty {
+            r.history.prepared();
+        }
+        r.turns = turns;
+        r.talk = Some(Rc::new(talk));
+        let hit = r.hit();
+        r.find();
+        if let Some(search) = &mut r.search
+            && !search.words.is_empty()
+        {
+            search.at = hit
+                .and_then(|h| search.hits.iter().position(|v| *v == h))
+                .unwrap_or_else(|| search.hits.len().saturating_sub(1));
+            if hit.is_none() {
+                self.show_hit();
+            }
+        }
+    }
+
     /// Looks for these words, and goes to the last place which has them: the end of a
     /// conversation is what the human was reading.
     pub(super) fn look_for(&mut self, words: String) {
@@ -193,6 +224,16 @@ impl Page {
     }
 }
 
+/// The conversation cut in turns, and where each turn is.
+type Cut = (Talk, HashMap<u64, usize>);
+
+fn cut(transcript: &AgentTranscript, roots: &[String], working: bool) -> Cut {
+    let talk = model::talk(&transcript.entries, roots, working);
+    let turns = talk.turns.iter().enumerate();
+    let turns = turns.map(|(i, t)| (t.seq, i)).collect();
+    (talk, turns)
+}
+
 /// The conversation of the tab, cut again only when something changed. `None`: not read yet.
 pub(super) fn read(
     shell: &mut Shell,
@@ -215,46 +256,27 @@ pub(super) fn read(
         reading.dirty = false;
         reading.cut_with = cut_with;
         let roots = reading.cut_with.1.clone();
-        let build = cx.background_executor().spawn(async move {
-            let talk = model::talk(&transcript.entries, &roots, working);
-            let turns = talk
-                .turns
-                .iter()
-                .enumerate()
-                .map(|(i, t)| (t.seq, i))
-                .collect::<HashMap<_, _>>();
-            (talk, turns)
-        });
-        reading.preparing = Some(cx.spawn(async move |this, cx| {
-            let (talk, turns) = build.await;
-            let _ = this.update(cx, |shell, cx| {
-                if shell.cockpit.selected != task {
-                    return;
-                }
-                let page = shell.thread.page_mut(&tab);
-                let r = &mut page.reading;
-                r.preparing = None;
-                if !r.dirty {
-                    r.history.prepared();
-                }
-                r.turns = turns;
-                r.talk = Some(Rc::new(talk));
-                let hit = r.hit();
-                r.find();
-                if let Some(search) = &mut r.search
-                    && !search.words.is_empty()
-                {
-                    search.at = hit
-                        .and_then(|h| search.hits.iter().position(|v| *v == h))
-                        .unwrap_or_else(|| search.hits.len().saturating_sub(1));
-                    if hit.is_none() {
-                        page.show_hit();
+        // The first look at a conversation shows at once: the end of it is quick to cut.
+        if reading.talk.is_none() && transcript.entries.len() <= AT_ONCE {
+            page.shows(cut(&transcript, &roots, working));
+        } else {
+            let build = cx
+                .background_executor()
+                .spawn(async move { cut(&transcript, &roots, working) });
+            reading.preparing = Some(cx.spawn(async move |this, cx| {
+                let made = build.await;
+                let _ = this.update(cx, |shell, cx| {
+                    if shell.cockpit.selected != task {
+                        return;
                     }
-                }
-                cx.notify();
-            });
-        }));
+                    shell.thread.page_mut(&tab).shows(made);
+                    cx.notify();
+                });
+            }));
+        }
     }
+    let page = shell.thread.page_mut(tab);
+    let reading = &mut page.reading;
     let talk = reading.talk.clone()?;
     let complete = !reading.dirty && reading.preparing.is_none();
     let wants_history =

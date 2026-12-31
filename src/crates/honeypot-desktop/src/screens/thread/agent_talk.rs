@@ -142,8 +142,15 @@ fn new_line() -> Div {
 
 /// "Worked 9 min   5 actions, 1 failed", over a line.
 fn summary(reader: &Reader, turn: &Turn, open: bool, cx: &mut Context<Shell>) -> Div {
-    let (worked, detail) = turn.summary();
-    let name = format!("{worked}, {detail}");
+    // Its start is not read: what is counted here would be wrong.
+    let reading = &reader.page().reading;
+    let first = reading.turns.get(&turn.seq) == Some(&0);
+    let (worked, detail) = match reading.history.older && first && turn.ask.is_none() {
+        true => (tr("ui.talk.turn.earlier").to_string(), String::new()),
+        false => turn.summary(),
+    };
+    let name = [worked.as_str(), &detail].join(", ");
+    let name = name.trim_end_matches(", ").to_owned();
     div()
         .pb_1()
         .border_b_1()

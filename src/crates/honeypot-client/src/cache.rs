@@ -29,6 +29,9 @@ mod worker;
 /// How long a value is shown without being fetched again (events refresh it sooner).
 pub const TTL: Duration = Duration::from_secs(5);
 const WORKERS: usize = 4;
+/// Besides them, one thread only reads the conversations on screen: a slow Git read never holds
+/// them back.
+const TALKS: usize = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum Key {
@@ -217,12 +220,12 @@ impl CachedClient {
             keeps,
             ..Shared::default()
         });
-        for index in 0..WORKERS {
+        for index in 0..WORKERS + TALKS {
             let shared = Arc::clone(&shared);
             let inner = Arc::clone(&inner);
             thread::Builder::new()
                 .name(format!("honeypot-fetch-{index}"))
-                .spawn(move || worker::work(&shared, inner.as_ref()))
+                .spawn(move || worker::work(&shared, inner.as_ref(), index >= WORKERS))
                 .expect("fetch thread");
         }
         // Service events: invalidate, then tell the screens.
@@ -283,7 +286,8 @@ impl CachedClient {
             let new = state.queued.insert(key.clone());
             state.schedule(key, new);
             if new {
-                self.shared.work.notify_one();
+                // Only one woken could be the one that leaves this read to the others.
+                self.shared.work.notify_all();
             }
         }
         // Large transcripts and diffs must not block readers of unrelated keys.
@@ -308,7 +312,7 @@ impl CachedClient {
     pub(super) fn wrote_only<T>(&self, key: Key, result: ClientResult<T>) -> ClientResult<T> {
         if result.is_ok() {
             self.shared.state().read_again(key);
-            self.shared.work.notify_one();
+            self.shared.work.notify_all();
         }
         result
     }

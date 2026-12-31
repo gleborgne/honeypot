@@ -2,12 +2,15 @@
 use crate::app::Shell;
 use gpui_kit::{Context, ScrollEvent, ScrollHandle, px};
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::Piece;
+use honeypot_view::thread::{Piece, Talk, pieces};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 const FIRST: usize = 30;
+/// The page fills itself up to this many entries. More only comes when the reader asks: a turn of
+/// a thousand actions is one folded line, and would bring the whole conversation at each opening.
+const FILL: usize = 120;
 
 #[derive(Default)]
 pub(super) struct History {
@@ -16,6 +19,12 @@ pub(super) struct History {
     count: usize,
     pub(super) older: bool,
     expanding: bool,
+    /// The rows there were when the page last filled itself.
+    filled: Option<usize>,
+    /// The reader wants older messages: they are looked for until one shows.
+    wanted: bool,
+    /// The page is short, older messages exist, and they wait for the reader to ask.
+    pub(super) waits: bool,
     pub(super) opened: Option<(u64, Instant)>,
     pub(super) painted: bool,
     pub(super) viewport: std::cell::RefCell<Viewport>,
@@ -29,10 +38,40 @@ impl History {
         }
     }
 
+    /// Whether a page of `rows` rows, too short to scroll, brings older messages now.
+    fn fill(&mut self, rows: usize) -> bool {
+        if self.loaded != self.requested {
+            return false;
+        }
+        let grew = self.filled.is_none_or(|before| rows > before);
+        let go = match self.wanted {
+            true => !grew,
+            false => grew && self.requested < FILL,
+        };
+        self.waits = !go;
+        self.wanted &= go;
+        if go {
+            self.filled = Some(rows);
+        }
+        go && self.expand()
+    }
+
+    /// The reader asks for older messages, on a page of `rows` rows.
+    fn want(&mut self, rows: usize) -> bool {
+        let asked = self.expand();
+        if asked {
+            self.wanted = true;
+            self.filled = Some(rows);
+            self.waits = false;
+        }
+        asked
+    }
+
     pub(super) fn expand(&mut self) -> bool {
         if !self.older || self.loaded != self.requested {
             return false;
         }
+        self.waits = false;
         self.requested = self
             .loaded
             .saturating_mul(2)
@@ -41,10 +80,13 @@ impl History {
     }
 }
 
-pub(super) fn fetch(shell: &mut Shell, tab: &Tab) {
-    let Tab::Agent(agent) = tab else { return };
+/// Says whether something new came.
+pub(super) fn fetch(shell: &mut Shell, tab: &Tab) -> bool {
+    let Tab::Agent(agent) = tab else {
+        return false;
+    };
     let Some(task) = &shell.cockpit.selected else {
-        return;
+        return false;
     };
     let focused = shell.thread.tabs().active() == tab;
     let page = shell.thread.page_mut(tab);
@@ -74,8 +116,10 @@ pub(super) fn fetch(shell: &mut Shell, tab: &Tab) {
         {
             page.transcript = Some(snapshot);
             page.reading.changed();
+            return true;
         }
     }
+    false
 }
 
 // Keep overlap on both sides when crossing the edge of a window of variable-height rows.
@@ -194,7 +238,7 @@ impl Viewport {
 
 /// Brings what comes next where the reader is, however they came there: the wheel, the bar, the
 /// keys, the map. Called before each draw.
-pub(super) fn follow_reader(shell: &mut Shell, tab: &Tab, cx: &mut Context<Shell>) {
+pub(super) fn follow_reader(shell: &mut Shell, tab: &Tab, talk: &Talk, cx: &mut Context<Shell>) {
     let page = shell.thread.page_mut(tab);
     let scroll = &page.scroll;
     if page.reading.only_pictures || scroll.bounds().size.height <= px(0.) {
@@ -211,11 +255,28 @@ pub(super) fn follow_reader(shell: &mut Shell, tab: &Tab, cx: &mut Context<Shell
             h.viewport.get_mut().shift = true;
             return;
         }
-        Some(need) => {
+        Some(Need::Fill) => {
+            if page.reading.is_preparing() {
+                return;
+            }
+            let reading = &page.reading;
+            let rows = pieces(talk, &reading.opened, reading.since).len();
+            let h = &mut page.reading.history;
+            // How far the page scrolls is known once these rows are drawn.
+            if h.viewport.get_mut().rows.len() != rows.min(ROWS) {
+                cx.notify();
+                return;
+            }
+            if !h.fill(rows) {
+                return;
+            }
+            h.expanding = false;
+        }
+        Some(Need::Older) => {
             if !h.expand() {
                 return;
             }
-            h.expanding = need == Need::Older;
+            h.expanding = true;
         }
     }
     fetch(shell, tab);
@@ -226,7 +287,8 @@ pub(super) fn advance(shell: &mut Shell, tab: &Tab, back: bool, cx: &mut Context
     let h = &mut shell.thread.page_mut(tab).reading.history;
     let v = h.viewport.get_mut();
     if back && v.first == 0 {
-        if h.expand() {
+        let rows = v.rows.len();
+        if h.want(rows) {
             h.expanding = true;
             fetch(shell, tab);
         }
@@ -292,6 +354,42 @@ mod tests {
         assert_eq!(v.needs(MARGIN + 1, 700., 900., true), None);
         v.later = true;
         assert_eq!(v.needs(25, 50., 900., true), Some(Need::Rows));
+    }
+
+    #[test]
+    fn a_page_of_folded_turns_does_not_bring_the_whole_conversation() {
+        let mut h = History {
+            requested: FIRST,
+            loaded: FIRST,
+            count: FIRST,
+            older: true,
+            ..Default::default()
+        };
+        let arrive = |h: &mut History| {
+            h.loaded = h.requested;
+            h.count = h.requested;
+        };
+        // Two rows whatever comes: one look further, then the page waits for the reader.
+        assert!(h.fill(2));
+        assert!(!h.fill(2), "one at a time");
+        arrive(&mut h);
+        assert!(!h.fill(2));
+        assert!(h.waits);
+        assert_eq!(h.requested, 60);
+        // New messages add rows: still bounded.
+        assert!(h.fill(3));
+        arrive(&mut h);
+        assert!(!h.fill(4));
+        assert_eq!(h.requested, FILL);
+        // The reader asks: it goes on until something shows, then waits again.
+        assert!(h.want(4));
+        assert!(!h.waits);
+        arrive(&mut h);
+        assert!(h.fill(4));
+        arrive(&mut h);
+        assert!(!h.fill(5));
+        assert!(h.waits);
+        assert_eq!(h.requested, 480);
     }
 
     #[test]

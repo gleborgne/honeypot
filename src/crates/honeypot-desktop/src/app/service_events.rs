@@ -10,7 +10,7 @@ use super::{Route, Shell};
 use crate::screens::decisions::sending;
 use crate::screens::{
     agents, board, concierge, decision_queue, global_settings, orchestrations, points, review,
-    settings,
+    settings, thread,
 };
 use crate::service_process::ServiceState;
 use crate::store::Side;
@@ -26,7 +26,8 @@ pub(super) struct LiveRefresh {
     close: Option<Instant>,
 }
 
-/// Between two looks at the events of the service.
+/// Between two looks at the events of the service. While a conversation with an agent is on screen,
+/// it is looked at every [`CLOSE_BEAT`], and the rest of the screen still at this pace.
 const BEAT: Duration = Duration::from_millis(250);
 /// The same just after a message was sent, and for how long.
 const CLOSE_BEAT: Duration = Duration::from_millis(50);
@@ -46,9 +47,10 @@ impl LiveRefresh {
         !editing || !typing || now.duration_since(since) >= Duration::from_secs(2)
     }
 
-    fn beat(&mut self, now: Instant) -> Duration {
+    /// `talk`: a conversation is on screen.
+    fn beat(&mut self, now: Instant, talk: bool) -> Duration {
         self.close.take_if(|until| *until <= now);
-        if self.close.is_some() {
+        if talk || self.close.is_some() {
             CLOSE_BEAT
         } else {
             BEAT
@@ -80,7 +82,8 @@ impl Shell {
                     } else {
                         shell.catch_up(window, cx);
                     }
-                    shell.live.beat(Instant::now())
+                    let talk = window.is_visible() && shell.shows_talk();
+                    shell.live.beat(Instant::now(), talk)
                 });
                 match next {
                     Ok(next) => beat = next,
@@ -93,12 +96,25 @@ impl Shell {
 
     /// Between two [`Self::pump`]: only what the service just said.
     fn catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (dirty, changed) = self.hear();
-        if changed && (self.live).due(Instant::now(), true, self.covered_page.is_some()) {
-            self.reload_live(window, cx);
-        } else if dirty {
+        let (mut dirty, changed) = self.hear();
+        let now = Instant::now();
+        if changed && self.live.close.is_some() {
+            if self.live.due(now, true, self.covered_page.is_some()) {
+                return self.reload_live(window, cx);
+            }
+        } else if changed {
+            // The next `pump` reads the rest.
+            self.live.pending.get_or_insert(now);
+            dirty |= thread::reload_talks(self);
+        }
+        if dirty {
             cx.notify();
         }
+    }
+
+    /// A conversation with an agent is on screen.
+    fn shows_talk(&self) -> bool {
+        self.route == Route::Thread && thread::shows_talk(self)
     }
 
     pub(crate) fn typed_in_editor(&mut self) {
@@ -332,10 +348,11 @@ mod tests {
     fn a_sent_message_is_followed_closely_for_a_moment() {
         let now = Instant::now();
         let mut live = LiveRefresh::default();
-        assert_eq!(live.beat(now), BEAT);
+        assert_eq!(live.beat(now, false), BEAT);
+        assert_eq!(live.beat(now, true), CLOSE_BEAT);
         live.close = Some(now + CLOSE_FOR);
-        assert_eq!(live.beat(now), CLOSE_BEAT);
-        assert_eq!(live.beat(now + CLOSE_FOR), BEAT);
+        assert_eq!(live.beat(now, false), CLOSE_BEAT);
+        assert_eq!(live.beat(now + CLOSE_FOR, false), BEAT);
     }
 
     #[test]

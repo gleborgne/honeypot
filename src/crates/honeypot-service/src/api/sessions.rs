@@ -201,12 +201,12 @@ pub struct TranscriptQuery {
 mod cache;
 pub(crate) use cache::TranscriptCache;
 
+/// Without the content of the tool calls: see [`TranscriptCache::outline`].
 fn journal(core: &Core, id: &ExecutionId) -> ApiResult<Arc<Events>> {
     let exec = core
         .exec_ref(id)
         .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
-    let path = exec.folder.run_events(id);
-    Ok(core.run_events(&path)?)
+    core.transcript.outline(id, &exec.folder.run_events(id))
 }
 
 /// The agents of an execution that had a session, in start order.
@@ -245,7 +245,7 @@ pub async fn get_transcript(
     ApiQuery(query): ApiQuery<TranscriptQuery>,
 ) -> ApiResult<Response> {
     let requested = std::time::Instant::now();
-    super::thread::journal_read(move || {
+    super::thread::conversation_read(move || {
         let started = std::time::Instant::now();
         let core = &state.core;
         let id = execution_id(execution);

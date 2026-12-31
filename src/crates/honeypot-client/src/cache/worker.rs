@@ -14,6 +14,16 @@ impl State {
         self.asked
     }
 
+    /// What a thread reads now.
+    pub(super) fn next(&mut self, talks: bool) -> Option<Key> {
+        if !talks {
+            return self.queue.pop_front();
+        }
+        let talk = |key: &Key| matches!(key, Key::Recent(..));
+        let at = self.queue.iter().position(talk)?;
+        self.queue.remove(at)
+    }
+
     /// Whether what is known comes from a read that started after this one.
     pub(super) fn knows_newer(&self, key: &Key, asked: u64) -> bool {
         self.entries.get(key).is_some_and(|e| e.asked > asked)
@@ -136,7 +146,8 @@ impl Shared {
     }
 }
 
-pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
+/// `talks`: this thread only reads the conversations on screen.
+pub(super) fn work(shared: &Shared, client: &dyn ServiceClient, talks: bool) {
     loop {
         let (key, generation, asked, queued) = {
             let mut state = shared.state();
@@ -144,7 +155,7 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
                 if state.stop {
                     return;
                 }
-                if let Some(key) = state.queue.pop_front() {
+                if let Some(key) = state.next(talks) {
                     let asked = state.asks();
                     let queued = state.timed.remove(&key);
                     break (key, state.generation, asked, queued);
@@ -194,7 +205,7 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient) {
             let mut state = shared.state();
             if state.written.remove(&key) {
                 state.queue.push_back(key);
-                shared.work.notify_one();
+                shared.work.notify_all();
                 continue;
             }
             state.queued.remove(&key);

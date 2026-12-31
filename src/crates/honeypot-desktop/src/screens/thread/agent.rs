@@ -75,8 +75,10 @@ pub fn render(
     };
 
     // A jump says itself where to be.
-    if jump.is_none() && talk.is_some() {
-        history::follow_reader(shell, &tab, cx);
+    if jump.is_none()
+        && let Some(talk) = &talk
+    {
+        history::follow_reader(shell, &tab, talk, cx);
     }
     let reading = &mut shell.thread.page_mut(&tab).reading;
 
@@ -280,7 +282,13 @@ fn conversation_of(
     }
     shown.later = viewport.later;
     // They come by themselves as the reader goes up (`history::follow_reader`).
-    if range.start > 0 || h.older {
+    if range.start == 0 && h.older && h.waits {
+        let tab = reader.tab.clone();
+        let more = button("show-older", tr("ui.talk.show_older"), BtnKind::Secondary)
+            .on_click(cx.listener(move |shell, _, _, cx| history::advance(shell, &tab, true, cx)));
+        let more = div().flex().justify_center().child(more);
+        shown.push(None, more.into_any_element());
+    } else if range.start > 0 || h.older {
         let coming = div()
             .flex()
             .items_center()

@@ -550,6 +550,18 @@ fn a_sent_message_is_in_the_conversation_as_soon_as_the_call_returns() {
 }
 
 #[test]
+fn a_conversation_does_not_wait_for_the_slow_reads() {
+    let mut state = State::default();
+    let talk = Key::Recent(ExecutionId::from("run"), "a".into(), 30);
+    state
+        .queue
+        .extend([Key::Projects, talk.clone(), Key::Board]);
+    assert_eq!(state.next(true), Some(talk));
+    assert_eq!(state.next(true), None, "the rest is for the others");
+    assert_eq!(state.next(false), Some(Key::Projects));
+}
+
+#[test]
 fn active_suffix_overtakes_background_reads_without_duplicating_work() {
     let cached = CachedClient {
         inner: Arc::new(MockClient::new()),

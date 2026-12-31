@@ -133,6 +133,22 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     keys
 }
 
+/// A conversation with an agent is on screen.
+pub(crate) fn shows_talk(shell: &Shell) -> bool {
+    let mut tabs = shell.thread.tabs().visible();
+    tabs.any(|tab| matches!(tab, Tab::Agent(_)))
+}
+
+/// Reads only the conversations on screen again. Says whether one has something new.
+pub(crate) fn reload_talks(shell: &mut Shell) -> bool {
+    if shell.thread.task.is_none() || shell.thread.task != shell.cockpit.selected {
+        return false;
+    }
+    let tabs: Vec<Tab> = shell.thread.tabs().visible().cloned().collect();
+    tabs.iter()
+        .fold(false, |news, tab| history::fetch(shell, tab) | news)
+}
+
 /// Reads what the open task shows. Through the cache: it never waits.
 pub fn reload(shell: &mut Shell) {
     let Some(task) = shell.cockpit.selected.clone() else {
@@ -174,7 +190,9 @@ pub fn reload(shell: &mut Shell) {
                     shell.thread.page_mut(&tab).document = Some(document);
                 }
             }
-            Tab::Agent(_) if tab != active => history::fetch(shell, &tab),
+            Tab::Agent(_) if tab != active => {
+                history::fetch(shell, &tab);
+            }
             Tab::Agent(_) => {}
             Tab::Document(name) => document_state::read(shell, &task, &tab, name),
             Tab::File { place, path } => file_page::read(shell, &task, &tab, place, path),
