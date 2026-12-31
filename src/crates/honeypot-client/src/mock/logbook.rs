@@ -104,23 +104,21 @@ fn logbook(entries: Vec<BatchEntry>) -> Logbook {
         entries,
         ..Logbook::default()
     };
-    logbook.stand();
+    stand(&mut logbook);
     logbook
 }
 
-impl Logbook {
-    /// Where the task stands: the latest batch whose note says it.
-    fn stand(&mut self) {
-        self.standing = self.entries.iter().rev().find_map(|entry| {
-            let record = entry.note.as_ref()?;
-            Some(Standing {
-                text: record.note.now.clone()?,
-                by: record.by.clone(),
-                at: record.at,
-                batch: entry.batch.clone(),
-            })
-        });
-    }
+/// Where the task stands: the latest batch whose note says it.
+fn stand(logbook: &mut Logbook) {
+    logbook.standing = logbook.entries.iter().rev().find_map(|entry| {
+        let record = entry.note.as_ref()?;
+        Some(Standing {
+            text: record.note.now.clone()?,
+            by: record.by.clone(),
+            at: record.at,
+            batch: entry.batch.clone(),
+        })
+    });
 }
 
 /// Notes of the concierge, and one the human wrote again.
@@ -484,7 +482,7 @@ impl MockClient {
         entry.note = Some(write(entry)?);
         let entry = entry.clone();
         logbook.writing.retain(|b| b != batch);
-        logbook.stand();
+        stand(logbook);
         state.changed();
         Ok(entry)
     }

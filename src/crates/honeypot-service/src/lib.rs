@@ -256,7 +256,7 @@ impl Service {
             tracing::warn!(error = %e, "cannot watch the root folder (use POST /api/v1/catalog/reload)");
         }
 
-        let gateway_token = honeypot_mobile::secret::token().context("the token of the phones")?;
+        let gateway_token = honeypot_store::secret::token().context("the token of the phones")?;
         let phones = Phones::new(Arc::clone(&core), mobile, addr, &gateway_token);
         let state = AppState {
             core: Arc::clone(&core),

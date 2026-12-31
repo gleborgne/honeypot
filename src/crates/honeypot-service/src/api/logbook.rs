@@ -3,8 +3,9 @@
 use axum::extract::{Path, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+pub use honeypot_api::logbook::Logbook;
 use honeypot_core::batch::{BatchId, BatchNote};
-use honeypot_core::projection::{BatchEntry, Standing};
+use honeypot_core::projection::BatchEntry;
 use honeypot_core::{Actor, BatchNoted, TaskEvent, TaskId};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -32,19 +33,6 @@ pub fn routes() -> Router<AppState> {
         .route("/tasks/{task}/pull-request-text", post(pull_request_text))
 }
 
-#[derive(Serialize)]
-struct Logbook {
-    /// Latest last.
-    entries: Vec<BatchEntry>,
-    /// Older ones, not given.
-    more: u32,
-    standing: Option<Standing>,
-    /// The batches whose note is being written.
-    writing: Vec<BatchId>,
-    /// Why the concierge writes no note now.
-    note_unavailable: Option<&'static str>,
-}
-
 /// `GET /tasks/{t}/logbook`.
 async fn read(State(state): State<AppState>, Path(task): Path<String>) -> ApiResult<Json<Logbook>> {
     let core = &state.core;
@@ -61,7 +49,7 @@ async fn read(State(state): State<AppState>, Path(task): Path<String>) -> ApiRes
         entries,
         more,
         standing,
-        note_unavailable: jobs::reason_now(core, Some(&task)).map(|why| why.code()),
+        note_unavailable: jobs::reason_now(core, Some(&task)).map(|why| why.code().to_owned()),
     }))
 }
 

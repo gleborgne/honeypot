@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use honeypot_client::RemoteClient;
 use honeypot_core::mobile::{MobileChannel, MobileDevice, MobilePairing};
+use honeypot_gate::{DeviceLog, Door};
+use honeypot_store::secret;
 use jiff::Timestamp;
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, watch};
@@ -15,20 +17,13 @@ use tokio::task::JoinHandle;
 
 use crate::connections::{self, Limits};
 use crate::devices::{Credential, Devices, DevicesError};
-use crate::door::Door;
 use crate::live::{self, Signal};
 use crate::once::Once;
 use crate::pairing::{Now, Pairing};
-use crate::{routes, secret};
+use crate::routes;
 
 /// How long the open requests have to end when a door closes.
 pub(crate) const CLOSING: Duration = Duration::from_secs(2);
-
-/// Where the comings and goings of the phones are written: the global journal of the service.
-pub trait DeviceLog: Send + Sync + 'static {
-    fn paired(&self, device: &MobileDevice);
-    fn revoked(&self, device: &MobileDevice);
-}
 
 /// Cheap to clone.
 #[derive(Clone)]

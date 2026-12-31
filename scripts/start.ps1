@@ -9,7 +9,7 @@ $src = Join-Path (Split-Path $PSScriptRoot) 'src'
 $desktop = Join-Path $src 'crates\honeypot-desktop'
 
 # The build folder depends on the machine (CARGO_TARGET_DIR, Cargo config): Cargo knows it.
-Push-Location -LiteralPath $desktop
+Push-Location -LiteralPath $src
 try { $metadata = cargo metadata --no-deps --format-version 1 } finally { Pop-Location }
 if ($LASTEXITCODE) { exit 1 }
 $exe = Join-Path ($metadata | ConvertFrom-Json).target_directory 'debug\honeypot-desktop.exe'
@@ -42,14 +42,11 @@ if (Get-Command npm -ErrorAction SilentlyContinue) {
   Write-Host 'Node.js is not installed: the phone page is not built again, and a phone may show an old one.' -ForegroundColor Yellow
 }
 
-foreach ($build in @{ Name = 'service'; Dir = $src; Package = 'honeypot-cli' },
-                   @{ Name = 'dictation'; Dir = $desktop; Package = 'honeypot-listener' },
-                   @{ Name = 'app'; Dir = $desktop; Package = 'honeypot-desktop' }) {
-  Write-Host "Building the $($build.Name)..." -ForegroundColor Cyan
-  Push-Location -LiteralPath $build.Dir
-  try { cargo build -p $build.Package } finally { Pop-Location }
-  if ($LASTEXITCODE) { Write-Host "The build of the $($build.Name) failed: see above." -ForegroundColor Red; exit 1 }
-}
+# In one command: what they share is built once.
+Write-Host 'Building the service, the dictation and the app...' -ForegroundColor Cyan
+Push-Location -LiteralPath $src
+try { cargo build -p honeypot-cli -p honeypot-listener -p honeypot-desktop } finally { Pop-Location }
+if ($LASTEXITCODE) { Write-Host 'The build failed: see above.' -ForegroundColor Red; exit 1 }
 
 # No console of its own, and not tied to this one: closing this terminal leaves the app open.
 $info = New-Object Diagnostics.ProcessStartInfo $exe

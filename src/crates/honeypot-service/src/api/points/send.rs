@@ -3,12 +3,13 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
+pub use honeypot_api::points::{PointsRoute, Recipient, When};
 use honeypot_core::projection::{TaskPoint, TaskRecord, points_for_agent};
 use honeypot_core::{AgentRef, PointPromise, PointsTo, TaskId};
 use honeypot_engine::EngineError;
 use honeypot_engine::messages::new_message_id;
 use honeypot_store::TaskLayout;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::sending::{announce, closed, settle};
 use super::{can_leave, chosen, locked};
@@ -18,29 +19,6 @@ use crate::api::thread::{reachable, recipient};
 use crate::api::{ApiJson, task_id};
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum When {
-    /// In the middle of its turn, or at once when it waits for a message.
-    Now,
-    EndOfTurn,
-}
-
-#[derive(Debug, Serialize)]
-struct Recipient {
-    #[serde(flatten)]
-    agent: AgentRef,
-    /// What the human calls it.
-    label: String,
-}
-
-/// Who gets the points, and when.
-#[derive(Debug, Serialize)]
-pub struct PointsRoute {
-    to: Recipient,
-    when: When,
-}
 
 fn route_to(core: &Core, to: AgentRef) -> Option<PointsRoute> {
     let session = core.engine.agent_session(&to.execution, &to.agent)?;

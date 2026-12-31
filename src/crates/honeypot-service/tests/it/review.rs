@@ -192,10 +192,14 @@ async fn a_rebased_branch_or_a_lost_snapshot_shows_all_the_changes() {
         .service
         .get(&format!("/executions/{}/events", lab.execution))
         .await;
-    let text = events.to_string();
-    let at = text.rfind("gate_answered").expect("journaled");
-    // The keys come in alphabetical order: `repos` before `type`.
-    let refs = text[..at].rfind("refs/honeypot/").expect("a mark");
+    let answered = (events["events"].as_array().or(events.as_array()))
+        .expect("a list")
+        .iter()
+        .rev()
+        .map(Value::to_string)
+        .find(|event| event.contains("gate_answered"));
+    let text = answered.expect("journaled");
+    let refs = text.rfind("refs/honeypot/").expect("a mark");
     let name = text[refs..].split('"').next().unwrap();
     lab.git(&["update-ref", "-d", name]);
     let last = lab.review().await["last_review"].clone();

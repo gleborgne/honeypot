@@ -1,19 +1,13 @@
 //! What happens in a task now, read from memory: its agents, its worktrees, what is being done.
 
+pub use honeypot_api::tasks::{Doing, WorktreeAgent};
 use std::path::PathBuf;
 
+use honeypot_core::WorkMode;
 use honeypot_core::projection::TaskRecord;
-use honeypot_core::{ExecutionId, WorkMode};
 use serde::Serialize;
 
 use crate::core::Core;
-
-#[derive(Serialize)]
-pub struct Doing {
-    execution: ExecutionId,
-    agent: String,
-    text: String,
-}
 
 /// A worktree the task still holds, for one repository.
 #[derive(Serialize)]
@@ -25,12 +19,6 @@ pub struct WorktreeView {
     path: PathBuf,
     /// The agents at work in it.
     agents: Vec<WorktreeAgent>,
-}
-
-#[derive(Serialize)]
-pub struct WorktreeAgent {
-    id: String,
-    label: Option<String>,
 }
 
 #[derive(Default)]

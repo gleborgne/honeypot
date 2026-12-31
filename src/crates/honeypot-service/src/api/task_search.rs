@@ -1,41 +1,14 @@
 //! What the app finds a task by, besides its title and its ticket: its branches, its documents.
 
+pub use honeypot_api::tasks::{DocumentName, ReportBrief};
 use std::collections::BTreeSet;
 
 use honeypot_core::projection::{
     TaskRecord, TaskState, changes_since, code_written, latest_report,
 };
 use honeypot_core::{DocumentRecord, TaskId};
-use jiff::Timestamp;
-use serde::Serialize;
 
 use crate::core::{Core, TaskRuntime, lock};
-
-#[derive(Debug, Serialize)]
-pub struct DocumentName {
-    pub version: u32,
-    pub execution: Option<honeypot_core::ExecutionId>,
-    pub conclusion: String,
-    /// What `/tasks/{task}/documents/{name}` takes.
-    pub name: String,
-    pub title: String,
-    /// When it was last published: its cards show it as new after the visit mark.
-    pub published_at: Timestamp,
-    /// Only for the report to read first: one at most in a task.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub report: Option<ReportBrief>,
-}
-
-/// What the Board says of the report to read first.
-#[derive(Debug, Serialize)]
-pub struct ReportBrief {
-    /// The conclusion its author wrote.
-    pub summary: String,
-    /// The human has not opened its last version.
-    pub unread: bool,
-    /// The files of code written after it.
-    pub changes_since: u32,
-}
 
 /// The branches the runs of the task worked on, also those of a closed task, whose worktrees are
 /// gone. In alphabetical order. Read from the journals kept in memory: git is not asked.
@@ -71,7 +44,7 @@ pub fn document_names(core: &Core, id: &TaskId, task: &TaskRuntime) -> Vec<Docum
             },
             name: name.clone(),
             title: document.title.clone(),
-            published_at: document.updated_at,
+            published_at: Some(document.updated_at),
             report: (report == Some(name)).then(|| ReportBrief {
                 summary: document.summary.clone(),
                 unread: lock(&core.visit)

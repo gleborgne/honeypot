@@ -27,10 +27,12 @@ pub const PERMISSION_CATEGORIES: &[&str] = &[
 ];
 
 mod http;
+#[cfg(any(test, feature = "mock"))]
 mod mock;
 mod types;
 mod unavailable;
 
+#[cfg(any(test, feature = "mock"))]
 pub use mock::{MockConfig, SharedMockConfig};
 pub use types::{
     AgentDraft, AgentFile, AgentLearned, ConfigDiagnostic, ConfigItem, ConfigScope, DeleteOutcome,

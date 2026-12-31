@@ -1,13 +1,13 @@
-# Mermaid diagrams as pictures. Member of the desktop workspace, not of `src/`: only the app draws
+# Mermaid diagrams as pictures. Not a default member of the workspace: only the app draws
 # them, and the service must not wait for this library to compile.
 [package]
 name = "honeypot-mermaid"
-version = "0.1.0"
-edition = "2024"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 description = "Mermaid diagrams drawn to PNG, without JavaScript"
-license = "MIT OR Apache-2.0"
-workspace = "../honeypot-desktop"
+license.workspace = true
+rust-version.workspace = true
 
 [lib]
 doctest = false
@@ -15,4 +15,7 @@ doctest = false
 [dependencies]
 # Exact pin (pre-1.0). Without the ELK layout (EPL license) nor the fonts for formulas.
 merman = { version = "=0.9.3", default-features = false, features = ["all-diagrams", "svg", "layout-cytoscape", "png", "native-fonts"] }
-serde_json = "=1.0.154"
+serde_json.workspace = true
+
+# Not those of the workspace: these crates come from a workspace that had none.
+[lints]

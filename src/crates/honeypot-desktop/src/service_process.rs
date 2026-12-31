@@ -617,8 +617,8 @@ fn binary_name() -> &'static str {
     }
 }
 
-/// The `honeypot` binary: next to the desktop exe, then on the `PATH`, then the dev build of
-/// the main workspace (`src/target/{debug,release}`).
+/// The `honeypot` binary: next to the desktop exe, then on the `PATH`, then the dev build
+/// (`src/target/{debug,release}`).
 pub fn find_service_binary() -> Option<PathBuf> {
     let beside = std::env::current_exe()
         .ok()
@@ -676,7 +676,7 @@ mod tests {
         assert_eq!(Failure::KeyRefused.cause(), Cause::Attached);
     }
 
-    /// The real `honeypot serve` (dev build of the main workspace), started, then stopped on
+    /// The real `honeypot serve` (dev build), started, then stopped on
     /// quit. Skipped when that binary is not built.
     #[test]
     fn starts_and_stops_the_real_service() {

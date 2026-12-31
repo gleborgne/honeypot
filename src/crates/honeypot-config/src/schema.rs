@@ -38,8 +38,10 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas");
         for (name, schema) in all() {
             let on_disk = std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+            // Not the text: the order of the keys depends on what else is built (the app asks
+            // `serde_json` to keep the order of insertion).
             assert!(
-                on_disk.replace("\r\n", "\n") == render(&schema),
+                serde_json::from_str(&on_disk).ok() == Some(serde_json::json!(schema)),
                 "schemas/{name} is out of date. Run: cargo run -p honeypot-cli -- schema --out schemas"
             );
         }

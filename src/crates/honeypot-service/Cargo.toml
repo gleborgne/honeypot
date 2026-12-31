@@ -11,23 +11,18 @@ publish.workspace = true
 name = "honeypot_service"
 path = "src/lib.rs"
 
-[[bin]]
-name = "honeypot-service"
-path = "src/main.rs"
-
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true
-clap.workspace = true
-honeypot-client.workspace = true
+honeypot-api.workspace = true
 honeypot-config.workspace = true
 honeypot-core.workspace = true
 honeypot-engine.workspace = true
+honeypot-gate.workspace = true
 honeypot-git.workspace = true
 honeypot-harness.workspace = true
 honeypot-i18n.workspace = true
-honeypot-mobile.workspace = true
 honeypot-process.workspace = true
 honeypot-store.workspace = true
 honeypot-workspace.workspace = true
@@ -41,12 +36,13 @@ sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true
 honeypot-mcp.workspace = true
+# The real door of the phones: the service itself only knows `honeypot-gate`.
+honeypot-mobile.workspace = true
 reqwest.workspace = true
 tempfile.workspace = true
 tokio-tungstenite.workspace = true

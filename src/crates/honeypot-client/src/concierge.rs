@@ -462,9 +462,6 @@ pub(super) const MOCK_AGENT_PATH: &str = r"C:\Users\camille\HoneyPot\agents\conc
 /// The digest text of the mock: bold, a short list and three task links of the mock tasks.
 pub(super) const MOCK_DIGEST: &str = "Depuis hier soir : **3 tâches finies**, dont [Documenter l'API v1](task:honeypot/t-docs) (la PR est prête). **2 décisions** t'attendent :\n\n- [Migrer l'API dates](task:api-events/t-dates) demande une permission depuis 6 h ;\n- [Vider le cache des projections](task:honeypot/t-cache) a échoué à l'étape de tests.\n\nCodex est en pause jusqu'à 14 h : [Connecteur Codex en ACP](task:honeypot/t-codex) attend le retour du quota.";
 
-/// The digest the mock publishes when "Faire le point" is clicked.
-pub(super) const MOCK_DIGEST_FRESH: &str = "À l'instant : rien de nouveau depuis le dernier point, sauf que [Import des tickets Azure DevOps](task:honeypot/t-azure) avance bien (étape 4 sur 7). **Aucune** décision ne devrait te bloquer d'ici ce soir.";
-
 /// The state of the mock concierge.
 pub struct MockState {
     pub view: ConciergeView,

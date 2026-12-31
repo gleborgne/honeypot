@@ -1,6 +1,7 @@
 //! The team HoneyPot offers for a plan. It is offered while nobody works, once for each version
 //! of the plan, and starts only when the human says so.
 
+use honeypot_api::team::Started;
 use std::sync::Arc;
 
 use axum::Json;
@@ -16,7 +17,7 @@ use honeypot_core::{
     DocumentKind, ExecutionId, ExecutionStatus, HumanAnswer, HumanRequestKind, ProjectId,
     RequestId, RunsOn, TaskEvent, TaskId,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::recipe::{self, Models, Plan, team_agent};
 use crate::AppState;
@@ -220,12 +221,6 @@ struct Pick {
     /// `null`: the one that was proposed.
     #[serde(default)]
     model: Option<String>,
-}
-
-#[derive(Serialize)]
-pub struct Started {
-    /// The run that carries out the plan.
-    execution: ExecutionId,
 }
 
 /// `POST /tasks/{t}/team-proposal`.

@@ -1,9 +1,32 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# The GPUI desktop app has its own workspace while the framework is being evaluated
-# (milestone 1): its heavy build stays separate from the core crates.
-exclude = ["crates/honeypot-desktop", "crates/honeypot-ui", "crates/honeypot-mermaid", "crates/honeypot-syntax", "crates/honeypot-terminal", "crates/honeypot-listener"]
+# What a plain `cargo build`, `cargo clippy` or `cargo test` works on: everything but the app, which
+# pulls GPUI in and takes much longer. `--workspace` adds the app and the crates only it uses.
+default-members = [
+    "crates/honeypot-api",
+    "crates/honeypot-cli",
+    "crates/honeypot-client",
+    "crates/honeypot-config",
+    "crates/honeypot-core",
+    "crates/honeypot-dictation",
+    "crates/honeypot-download",
+    "crates/honeypot-engine",
+    "crates/honeypot-gate",
+    "crates/honeypot-git",
+    "crates/honeypot-harness",
+    "crates/honeypot-i18n",
+    "crates/honeypot-mcp",
+    "crates/honeypot-mobile",
+    "crates/honeypot-permissions",
+    "crates/honeypot-process",
+    "crates/honeypot-scheduler",
+    "crates/honeypot-service",
+    "crates/honeypot-store",
+    "crates/honeypot-update",
+    "crates/honeypot-view",
+    "crates/honeypot-workspace",
+]
 
 [workspace.package]
 version = "0.2.0-beta.1"
@@ -15,11 +38,13 @@ publish = false
 [workspace.dependencies]
 # Internal crates
 honeypot-core = { path = "crates/honeypot-core" }
+honeypot-api = { path = "crates/honeypot-api" }
 honeypot-config = { path = "crates/honeypot-config" }
 honeypot-store = { path = "crates/honeypot-store" }
 honeypot-i18n = { path = "crates/honeypot-i18n" }
 honeypot-git = { path = "crates/honeypot-git" }
 honeypot-mcp = { path = "crates/honeypot-mcp" }
+honeypot-gate = { path = "crates/honeypot-gate" }
 honeypot-process = { path = "crates/honeypot-process" }
 honeypot-harness = { path = "crates/honeypot-harness" }
 honeypot-scheduler = { path = "crates/honeypot-scheduler" }
@@ -32,6 +57,12 @@ honeypot-view = { path = "crates/honeypot-view" }
 honeypot-mobile = { path = "crates/honeypot-mobile" }
 honeypot-download = { path = "crates/honeypot-download" }
 honeypot-update = { path = "crates/honeypot-update" }
+honeypot-dictation = { path = "crates/honeypot-dictation" }
+# Only the app uses these.
+honeypot-ui = { path = "crates/honeypot-ui" }
+honeypot-mermaid = { path = "crates/honeypot-mermaid" }
+honeypot-syntax = { path = "crates/honeypot-syntax" }
+honeypot-terminal = { path = "crates/honeypot-terminal" }
 
 # External
 anyhow = "1.0.105"
@@ -73,6 +104,13 @@ uuid = { version = "1.29.3", features = ["v4", "v7", "serde"] }
 
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
 
+# The app. Exact pins, on purpose (see crates/honeypot-desktop/README.md): gpui-kit re-exports GPUI
+# (gpui-pre snapshot). `syntect`: colours in the editors (Markdown, YAML) and in the code blocks of
+# Markdown texts. It only works without any `tree-sitter` feature. Same library as
+# `honeypot-syntax` (code files).
+gpui-kit = { version = "=0.12.0", features = ["syntect"] }
+raw-window-handle = "=0.6.2"
+
 [workspace.lints.rust]
 # Windows Job Objects (§14) will lift this rule locally, in a dedicated module.
 unsafe_code = "deny"
@@ -87,6 +125,21 @@ unwrap_used = "warn"
 [profile.dev]
 # Faster incremental builds (milestone 1 Go/No-Go criterion).
 debug = "line-tables-only"
+
+# No line numbers for the libraries of others: the linker has half as much to write.
+[profile.dev.package."*"]
+debug = false
+
+# The colours of code run thousands of regexes: too slow without optimization, even in a debug build.
+[profile.dev.package.syntect]
+opt-level = 3
+[profile.dev.package.fancy-regex]
+opt-level = 3
+[profile.dev.package.regex-automata]
+opt-level = 3
+# Checks a downloaded model of 670 MB.
+[profile.dev.package.sha2]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

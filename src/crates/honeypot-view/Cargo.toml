@@ -20,6 +20,7 @@ serde_json.workspace = true
 serde_yaml_ng.workspace = true
 
 [dev-dependencies]
+honeypot-client = { workspace = true, features = ["mock"] }
 # The client against the real service, in-process, with the fake harness only.
 honeypot-engine.workspace = true
 honeypot-harness.workspace = true

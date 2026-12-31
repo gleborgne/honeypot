@@ -1,6 +1,9 @@
 //! What the demo does when the concierge is asked or set up.
 
 use super::*;
+
+/// The digest published when "Faire le point" is clicked.
+const MOCK_DIGEST_FRESH: &str = "À l'instant : rien de nouveau depuis le dernier point, sauf que [Import des tickets Azure DevOps](task:honeypot/t-azure) avance bien (étape 4 sur 7). **Aucune** décision ne devrait te bloquer d'ici ce soir.";
 use jiff::Timestamp;
 use std::sync::Arc;
 #[cfg(not(test))]
@@ -8,7 +11,7 @@ use std::time::Duration;
 
 impl MockClient {
     pub(super) fn demo_request_digest(&self) -> ClientResult<()> {
-        use crate::concierge::{ConciergeStatus, Digest, MOCK_DIGEST_FRESH};
+        use crate::concierge::{ConciergeStatus, Digest};
         let mut s = self.lock();
         let api = |code: &str| ClientError::Api {
             code: code.into(),

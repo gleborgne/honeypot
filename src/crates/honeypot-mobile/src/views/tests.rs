@@ -14,8 +14,9 @@ use tokio::sync::watch;
 use tower::ServiceExt;
 
 use crate::devices::Devices;
-use crate::door::Door;
-use crate::gateway::{DeviceLog, Gateway};
+use crate::gateway::Gateway;
+use honeypot_gate::DeviceLog;
+use honeypot_gate::Door;
 
 mod another_review;
 mod counts;

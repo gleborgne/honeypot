@@ -22,9 +22,9 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use honeypot_client::mock::{MockAgentReview, MockClient, MockGuide, MockReview, MockTeam};
 use honeypot_core::mobile::{MobileChannel, MobileDevice};
+use honeypot_gate::{DeviceLog, Door};
 use honeypot_mobile::devices::Devices;
-use honeypot_mobile::door::Door;
-use honeypot_mobile::gateway::{DeviceLog, Gateway};
+use honeypot_mobile::gateway::Gateway;
 use serde_json::Value;
 use tokio::net::TcpListener;
 

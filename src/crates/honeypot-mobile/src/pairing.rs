@@ -8,7 +8,7 @@ use honeypot_core::mobile::{MobileChannel, MobilePairing};
 use jiff::Timestamp;
 use subtle::ConstantTimeEq;
 
-use crate::secret;
+use honeypot_store::secret;
 
 /// How long a code works.
 pub const LIFETIME: Duration = Duration::from_secs(120);

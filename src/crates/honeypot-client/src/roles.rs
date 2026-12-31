@@ -1,44 +1,14 @@
 //! The model of each role of a team (`GET /roles`, `PUT /roles/{role}`), a part of the machine
 //! settings (spec §4 "A model per role"). Like the other settings, the cache does not keep them.
 
-use honeypot_core::roles::{RoleFallback, RoleModel, TeamRole};
+pub use honeypot_api::roles::{RoleView, RolesView};
+use honeypot_core::roles::{RoleModel, TeamRole};
 use reqwest::Method;
-use serde::Deserialize;
 use serde_json::json;
 
 use super::cache::CachedClient;
 use super::http::HttpClient;
 use super::{ClientError, ClientResult};
-
-/// One role, as the settings show it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct RoleView {
-    pub role: TeamRole,
-    /// `None`: like the agent, its file decides.
-    #[serde(default)]
-    pub choice: Option<RoleModel>,
-    /// The choice cannot work now: the role runs as if there were none.
-    #[serde(default)]
-    pub fallback: Option<RoleFallback>,
-    /// `None`: HoneyPot recommends nothing for the accounts of this machine.
-    #[serde(default)]
-    pub recommended: Option<RoleModel>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-pub struct RolesView {
-    /// Every role, in the order of the screen.
-    pub roles: Vec<RoleView>,
-    /// What the agents already set run on: the models to offer.
-    #[serde(default)]
-    pub models: Vec<RoleModel>,
-}
-
-impl RolesView {
-    pub fn role(&self, role: TeamRole) -> Option<&RoleView> {
-        self.roles.iter().find(|r| r.role == role)
-    }
-}
 
 pub trait RolesClient {
     /// `None` when the service is older than the roles.

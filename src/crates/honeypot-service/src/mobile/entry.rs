@@ -5,7 +5,7 @@
 use std::io;
 use std::path::PathBuf;
 
-use honeypot_mobile::private_file;
+use honeypot_store::private_file;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

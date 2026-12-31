@@ -1,4 +1,4 @@
-# Publishes a version: writes its number in the two workspaces, commits, tags `v<version>` and pushes.
+# Publishes a version: writes its number in the workspace, commits, tags `v<version>` and pushes.
 # GitHub then builds the installer and creates the release (.github/workflows/release.yml).
 #
 #   scripts\release.ps1 0.2.0
@@ -18,20 +18,17 @@ Invoke-Git fetch --quiet --tags origin
 if (git tag --list "v$Version") { throw "Version $Version already exists." }
 if ([int](git rev-list --count 'HEAD..origin/main')) { throw 'GitHub has commits you do not have: run git pull first.' }
 
-# The first `version = "..."` line of each file is the one of the product.
-$manifests = 'src\Cargo.toml', 'src\crates\honeypot-desktop\Cargo.toml'
-foreach ($manifest in $manifests) {
-  $path = Join-Path $repo $manifest
-  $text = [IO.File]::ReadAllText($path)
-  [IO.File]::WriteAllText($path, ([regex]'(?m)^version = "[^"]*"').Replace($text, "version = `"$Version`"", 1))
-  # Cargo writes the new version in the lock file, and changes nothing else in it.
-  cargo metadata --format-version 1 --manifest-path $path | Out-Null
-  if ($LASTEXITCODE) { throw "Cargo refuses $manifest." }
-}
+# The first `version = "..."` line of the file is the one of the product: every crate takes it from there.
+$path = Join-Path $repo 'src\Cargo.toml'
+$text = [IO.File]::ReadAllText($path)
+[IO.File]::WriteAllText($path, ([regex]'(?m)^version = "[^"]*"').Replace($text, "version = `"$Version`"", 1))
+# Cargo writes the new version in the lock file, and changes nothing else in it.
+cargo metadata --format-version 1 --manifest-path $path | Out-Null
+if ($LASTEXITCODE) { throw 'Cargo refuses src\Cargo.toml.' }
 
 # Nothing to commit when the files already hold this version (the first release).
 if (git status --porcelain) {
-  Invoke-Git add src/Cargo.toml src/Cargo.lock src/crates/honeypot-desktop/Cargo.toml src/crates/honeypot-desktop/Cargo.lock
+  Invoke-Git add src/Cargo.toml src/Cargo.lock
   Invoke-Git commit --quiet -m "Release $Version"
 }
 Invoke-Git tag -a "v$Version" -m "HoneyPot $Version"

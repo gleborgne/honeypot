@@ -32,6 +32,7 @@ pub mod lifecycle;
 pub mod link;
 pub mod logbook;
 pub mod machine;
+#[cfg(any(test, feature = "mock"))]
 pub mod mock;
 pub mod phones;
 pub mod places;
@@ -60,6 +61,8 @@ pub mod review_guide;
 mod service;
 mod tasks;
 
+// The demo data take their names from here.
+#[cfg(any(test, feature = "mock"))]
 use honeypot_core::{ExecutionId, ExecutionStatus, RequestId};
 
 pub use catalog::{

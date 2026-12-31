@@ -1,7 +1,7 @@
 //! [`TeamClient`] over the local API.
 
+use honeypot_api::team::Started;
 use reqwest::Method;
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -47,11 +47,6 @@ fn about(execution: &ExecutionId, request: Option<&RequestId>) -> Value {
         body["request"] = json!(request);
     }
     body
-}
-
-#[derive(Deserialize)]
-struct Started {
-    execution: ExecutionId,
 }
 
 impl HttpClient {

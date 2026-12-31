@@ -13,8 +13,7 @@ On Windows, double-click `start.cmd` at the top of the repository, or run it fro
 builds both and opens the app, which starts the service itself. Run `.\start.cmd --mock` for the demo.
 This version has a blue bee and a "DEV" tag; the installed app has a yellow bee. Both use the same data.
 
-For the demo alone, run `cargo run -- --mock` from
-[`src/crates/honeypot-desktop`](../src/crates/honeypot-desktop).
+For the demo alone, run `cargo run -p honeypot-desktop -- --mock` from [`src/`](../src).
 
 ## Run the service separately
 
@@ -30,11 +29,11 @@ cargo build -p honeypot-cli
 ./target/debug/honeypot serve --root "$HOME/HoneyPot"     # Ctrl+C stops it
 ```
 
-In the second terminal, start the app from its own Cargo workspace.
+In the second terminal, start the app.
 
 ```sh
-cd src/crates/honeypot-desktop
-cargo run
+cd src
+cargo run -p honeypot-desktop
 ```
 
 The app finds the service on its own (port and token from the data folder). The service listens
@@ -43,7 +42,8 @@ on `http://127.0.0.1:7420`. Its API token is created on first launch in the data
 
 ## Code layout
 
-All Rust code lives in [`src/`](../src), split across two Cargo workspaces.
+All Rust code lives in [`src/`](../src), in one Cargo workspace. The crates that only the app uses are not
+default members: a plain `cargo build` or `cargo test` leaves them out.
 
 | Crate | Role |
 |---|---|
@@ -59,10 +59,12 @@ All Rust code lives in [`src/`](../src), split across two Cargo workspaces.
 | `honeypot-scheduler`, `honeypot-permissions` | Agent slots, quotas and permission rules. |
 | `honeypot-workspace` | Worktrees, checkpoints and Git hosting. |
 | `honeypot-service` | Local service: HTTP and WebSocket API on 127.0.0.1, Bearer token. |
+| `honeypot-api` | What the service answers and its clients read, written once. |
+| `honeypot-gate` | What the service asks of the door of the phones, without knowing how it is made. |
 | `honeypot-mobile` | The door of the phones: their own listeners, pairing, and the page of `src/mobile-web/`. |
 | `honeypot-cli` | The `honeypot` command. |
 | `honeypot-client`, `honeypot-view` | Service client, demo data and screen logic. |
-| `honeypot-desktop`, `honeypot-ui` | GPUI desktop app and components in the desktop workspace. |
+| `honeypot-desktop`, `honeypot-ui` | GPUI desktop app and its components. |
 | `honeypot-mermaid`, `honeypot-syntax`, `honeypot-terminal` | Diagrams, syntax highlighting and terminal support. |
 | `honeypot-dictation`, `honeypot-listener` | Dictation: the speech models and the text, and the program that listens. |
 
@@ -76,17 +78,15 @@ See also the [generated schemas](../src/schemas/) and [example configuration](..
 ```sh
 cd src
 cargo fmt --all
-cargo clippy --workspace --all-targets   # zero warnings
-cargo test --workspace
+cargo clippy --all-targets   # zero warnings
+cargo test
 
-# the desktop app is checked from its own folder
-cd crates/honeypot-desktop
-cargo fmt --all
+# with the desktop app
 cargo clippy --workspace --all-targets
 cargo test --workspace
 
 # the page of the phones (Node 24); without it, a phone sees "page not built"
-cd ../../mobile-web
+cd mobile-web
 npm ci
 npm run build
 npm test

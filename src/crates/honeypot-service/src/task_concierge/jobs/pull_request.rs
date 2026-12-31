@@ -1,5 +1,6 @@
 //! The text of a pull request, from the logbook of the task.
 
+pub use honeypot_api::logbook::PullRequestText;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -7,7 +8,7 @@ use honeypot_core::TaskId;
 use honeypot_core::batch::BatchOutcome;
 use honeypot_core::concierge::SmallJob;
 use honeypot_core::projection::{BatchEntry, TaskState};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::{Ask, Unavailable, again, chars, once, reading, reason_now};
 use crate::core::Core;
@@ -74,12 +75,6 @@ struct Answer {
     title: String,
     changes: Vec<String>,
     left: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct PullRequestText {
-    title: String,
-    body: String,
 }
 
 pub(crate) async fn write(

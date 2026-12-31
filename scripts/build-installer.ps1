@@ -7,7 +7,6 @@ param([string]$Iscc)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $src = Join-Path $repo 'src'
-$desktop = Join-Path $src 'crates\honeypot-desktop'
 $dist = Join-Path $repo 'dist'
 
 if (-not $Iscc) {
@@ -29,11 +28,14 @@ try {
 # The Visual C++ runtime goes inside the programs: a new PC does not have it.
 $flagsBefore = $env:RUSTFLAGS
 $env:RUSTFLAGS = "$flagsBefore -C target-feature=+crt-static".Trim()
+# What people install is linked by Visual Studio, not by the fast linker of src\.cargo\config.toml.
+$linkerBefore = $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
 
 # Builds one package and returns its description by Cargo (version, build folder).
-function Build-Package([string]$Folder, [string]$Package) {
+function Build-Package([string]$Package) {
   Write-Host "Building $Package..." -ForegroundColor Cyan
-  Push-Location -LiteralPath $Folder
+  Push-Location -LiteralPath $src
   try {
     cargo build --release --locked -p $Package | Out-Host
     if ($LASTEXITCODE) { throw "The build of $Package failed: see above." }
@@ -45,12 +47,12 @@ function Build-Package([string]$Folder, [string]$Package) {
 }
 
 try {
-  $cli = Build-Package $src 'honeypot-cli'
-  $app = Build-Package $desktop 'honeypot-desktop'
-  $listener = Build-Package $desktop 'honeypot-listener'
-} finally { $env:RUSTFLAGS = $flagsBefore }
-if ($cli.Version -ne $app.Version) {
-  throw "The service is $($cli.Version) and the app $($app.Version): use scripts\release.ps1 to change the version."
+  $cli = Build-Package 'honeypot-cli'
+  $app = Build-Package 'honeypot-desktop'
+  $listener = Build-Package 'honeypot-listener'
+} finally {
+  $env:RUSTFLAGS = $flagsBefore
+  $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $linkerBefore
 }
 
 New-Item -ItemType Directory -Force $dist | Out-Null

@@ -14,9 +14,9 @@ use honeypot_core::mobile::MobileDevice;
 use jiff::Timestamp;
 use serde_json::json;
 
-use crate::door::Door;
 use crate::refusal::{Answer, Refusal};
 use crate::routes::Phone;
+use honeypot_gate::Door;
 
 /// Own files only, and no inline script: a text of an agent that ends up in the page as HTML does
 /// nothing.

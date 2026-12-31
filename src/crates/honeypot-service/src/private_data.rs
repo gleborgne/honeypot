@@ -2,8 +2,8 @@
 //! machine could have put there (a token of the API, a phone, an entry of Tailscale) is not
 //! believed.
 
-use honeypot_mobile::private_file::{self, Others, claim};
 use honeypot_store::DataLayout;
+use honeypot_store::private_file::{self, Others, claim};
 
 use crate::mobile::{ENTRY_FILE, PHONES_FILE};
 

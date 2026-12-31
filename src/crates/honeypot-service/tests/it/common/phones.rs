@@ -70,6 +70,7 @@ impl Outside {
             lan_port: 0,
             network: Arc::new(self.clone()),
             tailscale: Arc::new(self.clone()),
+            gates: Some(Arc::new(honeypot_mobile::PhoneGates)),
             has_page: true,
             follow: Duration::from_millis(100),
             follow_tailscale: Duration::from_millis(100),

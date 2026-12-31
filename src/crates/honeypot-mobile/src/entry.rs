@@ -7,13 +7,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 
 use crate::caller::{Body, Caller};
-use crate::door::Door;
 use crate::dto::{PairBody, Paired, Session};
 use crate::guard::tokens;
 use crate::pairing::{Now, Wrong};
 use crate::refusal::{Answer, Refusal};
 use crate::routes::Phone;
 use crate::visible::is_hidden;
+use honeypot_gate::Door;
 
 const ONE_YEAR: u32 = 365 * 24 * 60 * 60;
 const MAX_NAME: usize = 60;

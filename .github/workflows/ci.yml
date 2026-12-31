@@ -28,13 +28,30 @@ jobs:
         with:
           workspaces: src
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets
-      - run: cargo test --workspace --no-fail-fast
+      # Without the app, which has a job of its own: only the default members of the workspace.
+      - run: cargo clippy --all-targets
+      - run: cargo test --no-fail-fast
       - run: cargo run -q -p honeypot-cli -- validate --root examples/root
       # The tests of honeypot-mobile write the types of the phone page: they must be the committed ones.
       - name: The types of the phone page are up to date
         shell: bash
         run: test -z "$(git status --porcelain -- mobile-web/src/api/types)" || { git status --porcelain -- mobile-web/src/api/types; exit 1; }
+
+  app:
+    name: desktop app
+    # Windows only: GPUI is long to build, and most people run the app there.
+    runs-on: windows-latest
+    env:
+      APP: -p honeypot-desktop -p honeypot-ui -p honeypot-mermaid -p honeypot-syntax -p honeypot-terminal -p honeypot-listener
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+      - shell: bash
+        run: cargo clippy $APP --all-targets --locked
+      - shell: bash
+        run: cargo test $APP --locked --no-fail-fast
 
   phone-page:
     name: phone page

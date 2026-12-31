@@ -11,7 +11,7 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 
-use crate::{private_file, secret};
+use honeypot_store::{private_file, secret};
 
 /// The last sign of life is written at most this often.
 const SEEN_EVERY: SignedDuration = SignedDuration::from_mins(5);

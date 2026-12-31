@@ -1,5 +1,5 @@
 use super::*;
-use crate::visit::tests::serve;
+use crate::visit::tests::{body_of, serve};
 
 fn task() -> TaskId {
     "t 1".into()
@@ -66,7 +66,7 @@ fn an_answer_holds_only_what_was_changed() {
     assert!(asked.starts_with("POST /api/v1/tasks/t%201/team-proposal "));
     let body =
         r#"{"document":"plan-b","parts":[{"id":"4","model":"haiku"}],"start":true,"version":3}"#;
-    assert!(asked.ends_with(body), "{asked}");
+    assert_eq!(body_of(&asked), body_of(body));
 }
 
 #[test]
@@ -125,10 +125,10 @@ fn a_choice_has_no_answer_to_read() {
     let asked = choose(Some(&failure));
     assert!(asked.starts_with("POST /api/v1/tasks/t%201/team/dev-3 "));
     let body = r#"{"action":"let_supervisor","execution":"r1","request":"q1"}"#;
-    assert!(asked.ends_with(body), "{asked}");
+    assert_eq!(body_of(&asked), body_of(body));
     // A service that does not name the failure is not told an empty one.
     let body = r#"{"action":"let_supervisor","execution":"r1"}"#;
-    assert!(choose(None).ends_with(body));
+    assert_eq!(body_of(&choose(None)), body_of(body));
     let (client, server) = serve("204 No Content", "");
     client
         .restart_supervisor(&task(), &run, Some(&failure))
@@ -162,7 +162,7 @@ fn versions_are_settled_by_their_request() {
     assert_eq!(client.settle_versions(&task(), &request, &say), Ok(None));
     let asked = server.join().unwrap();
     let body = r#"{"action":"say","request":"q1","text":"Both"}"#;
-    assert!(asked.ends_with(body), "{asked}");
+    assert_eq!(body_of(&asked), body_of(body));
     let (client, _server) = serve("200 OK", r#"{"file":"C:/x/a.txt"}"#);
     let file = client.settle_versions(&task(), &request, &VersionAction::Unite);
     assert_eq!(file.unwrap().unwrap().file.to_str(), Some("C:/x/a.txt"));

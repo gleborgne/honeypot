@@ -5,6 +5,7 @@
 //! [`super::ServiceClient`]; the HTTP and cached implementations live here, the demo one in
 //! `mock/places.rs`.
 
+pub use honeypot_api::places::FoundFile;
 use std::time::Duration;
 
 use honeypot_core::{AgentRef, ProjectId, TaskId};
@@ -117,14 +118,6 @@ pub struct FolderEntry {
     /// Git ignores it.
     #[serde(default)]
     pub ignored: bool,
-}
-
-/// A file found by its path.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FoundFile {
-    /// Id of the place.
-    pub place: String,
-    pub path: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
