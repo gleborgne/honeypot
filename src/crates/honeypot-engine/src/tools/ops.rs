@@ -121,17 +121,21 @@ async fn run(
             questions,
         } => {
             let host = document_host(ctx)?;
+            let draft = path.as_ref().map(|path| caller.workdir.join(path));
             let text = match (content, path) {
                 (Some(content), None) => content,
                 (None, Some(path)) => read_own_file(ctx, &me.id, &caller.workdir, &path)?,
                 _ => return Err(ToolError::invalid(ONE_SOURCE)),
             };
+            let folders = ctx.picture_folders(&me.id, draft.as_deref());
+            let (text, pictures) = documents::gather_pictures(ctx, &me.id, &folders, &text)?;
             let new = NewDocument {
                 name,
                 kind,
                 title,
                 summary,
                 text,
+                pictures,
                 items,
                 based_on,
                 artifact: false,

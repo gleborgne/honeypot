@@ -3,6 +3,7 @@
 //! words and opens nothing.
 
 use honeypot_core::TaskId;
+use honeypot_core::pictures::{kept_file, with_addresses};
 use honeypot_view::documents::{Target, link_passages, target};
 
 use super::task::phone_images;
@@ -17,6 +18,10 @@ pub(super) fn document_text(
 ) -> String {
     let linked = link_passages(text, document, &[], documents);
     let safe = rewritten(&linked, &|url| address(task, documents, url));
+    // A picture of the documents comes from the gateway.
+    let safe = with_addresses(&safe, &|address| {
+        kept_file(address).map(|file| format!("/api/images/document/{task}/{file}"))
+    });
     phone_images(task, &safe)
 }
 
@@ -183,6 +188,13 @@ mod tests {
         assert_eq!(
             shown("![before](attachments/a.png)"),
             "![before](/api/images/task/t-1/a.png)"
+        );
+        let file = format!("{}.png", "0a".repeat(16));
+        assert_eq!(
+            shown(&format!(
+                "![after](pictures/{file}) `![a](pictures/{file})`"
+            )),
+            format!("![after](/api/images/document/t-1/{file}) `![a](pictures/{file})`")
         );
     }
 }

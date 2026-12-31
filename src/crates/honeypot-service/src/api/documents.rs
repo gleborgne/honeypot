@@ -53,6 +53,7 @@ use crate::error::ApiResult;
 pub fn reading_routes() -> Router<AppState> {
     Router::new()
         .route("/tasks/{task}/questions", reading(questions::list))
+        .route("/tasks/{task}/pictures/{file}", reading(routes::picture))
         .nest(
             "/tasks/{task}/documents/{name}",
             Router::new()
