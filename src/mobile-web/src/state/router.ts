@@ -31,6 +31,8 @@ export type Route =
   | { name: 'diff'; id: string }
   /** What was asked of a task, to change it. */
   | { name: 'request-edit'; id: string }
+  /** A start for later. */
+  | { name: 'plan'; id: string }
   | { name: 'point'; id: string; point: number }
   | { name: 'private-point'; id: string; point: string }
   /** The review of a task by an agent, and the form that asks for it. */
@@ -85,6 +87,7 @@ export function parseRoute(hash: string): Route {
   if (head === 'tasks' && id) {
     if (sub === 'diff') return { name: 'diff', id };
     if (sub === 'request') return { name: 'request-edit', id };
+    if (sub === 'plan') return { name: 'plan', id };
     if (sub === 'team') return { name: 'team', id, of: rest ?? null };
     if (sub === 'versions' && rest) return { name: 'versions', id, which: rest };
     if (sub === 'review') {

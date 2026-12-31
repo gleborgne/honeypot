@@ -16,6 +16,7 @@ use honeypot_i18n::{trf, trn};
 use honeypot_view::launch_checks::{Gate, gate};
 use honeypot_view::task_title::title_of;
 use honeypot_view::thread::harness_title;
+use jiff::Timestamp;
 
 use super::task::can_start;
 use super::{agent_review, effects, labelled};
@@ -259,6 +260,31 @@ pub(super) fn launch(
     runner: &RunnerChoice,
     options: LaunchOptions,
 ) -> Answer<ExecutionId> {
+    let options = checked(pc, task, project, runner, options)?;
+    Ok(pc.start_shown(task, options, &runner.revision)?)
+}
+
+/// The same start, later. The recipe that starts then is the one of that day, as on the PC.
+pub(super) fn plan_launch(
+    pc: &Pc<'_>,
+    task: &TaskId,
+    project: &ProjectId,
+    runner: &RunnerChoice,
+    options: LaunchOptions,
+    at: Timestamp,
+) -> Answer<()> {
+    let options = checked(pc, task, project, runner, options)?;
+    Ok(pc.schedule_task(task, &at.to_string(), options)?)
+}
+
+/// Refuses what could not go to its end.
+fn checked(
+    pc: &Pc<'_>,
+    task: &TaskId,
+    project: &ProjectId,
+    runner: &RunnerChoice,
+    options: LaunchOptions,
+) -> Answer<LaunchOptions> {
     let projects = match pc.board_task(task) {
         Ok(task) if !task.projects.is_empty() => task.projects,
         _ => vec![project.clone()],
@@ -278,9 +304,8 @@ pub(super) fn launch(
             .join("\n");
         return Err(Refusal::said(StatusCode::CONFLICT, "cannot_start", why));
     }
-    let options = LaunchOptions {
+    Ok(LaunchOptions {
         orchestration: runner.id.clone(),
         ..options
-    };
-    Ok(pc.start_shown(task, options, &runner.revision)?)
+    })
 }

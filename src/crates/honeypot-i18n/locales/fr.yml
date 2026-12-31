@@ -4243,6 +4243,20 @@ mobile:
       one: "et %{n} autre demande"
       other: "et %{n} autres demandes"
   # the menu of a task, and what it does to its place
+  plan:
+    title: "Lancer plus tard"
+    when: "Quand"
+    go: "Planifier"
+    change: "Changer le départ prévu"
+    cancel: "Annuler"
+    cancelled: "Le départ prévu est annulé"
+    saved: "C'est planifié"
+    note: "Le PC doit être allumé, avec HoneyPot ouvert, à l'heure du départ."
+    not_now: "Cette tâche a déjà un travail en cours, ou n'a pas de projet : rien ne peut être planifié."
+    waits: "Attendre la fin d'une autre tâche"
+    waits_note: "Sans départ prévu, la tâche ne démarre pas toute seule quand l'autre finit."
+    add_wait: "Choisir une tâche…"
+    no_wait: "Ne plus attendre « %{title} »"
   shelf:
     snooze: "Mettre en veille"
     snooze_hint: "Revient toute seule plus tard"
@@ -4786,6 +4800,7 @@ mobile_gateway:
     attachment_in_point: "Ce fichier reste : un texte de la tâche le montre encore."
     request_changed: "La demande a changé entre-temps. Ferme cet écran et rouvre-le pour partir de la nouvelle."
     state_changed: "La tâche a avancé entre-temps. Regarde où elle en est."
+    past_date: "Cette date est déjà passée."
     recipe_changed: "Ce qui serait lancé a changé depuis que tu l'as vu. Regarde à nouveau avant de démarrer."
     only_on_pc: "Cela s'autorise seulement sur le PC."
     too_many_images: "%{max} images au plus par message."

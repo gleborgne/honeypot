@@ -82,7 +82,15 @@ execution: string | null,
 /**
  * It waits for an account that has nothing left.
  */
-credit: CreditView | null, can_start: boolean, can_pause: boolean, can_resume: boolean, can_cancel: boolean, 
+credit: CreditView | null, can_start: boolean, 
+/**
+ * It can be told to start later, even while it waits for another task.
+ */
+can_plan: boolean, 
+/**
+ * "Planned start: tomorrow 9:00".
+ */
+planned: string | null, can_pause: boolean, can_resume: boolean, can_cancel: boolean, 
 /**
  * Its last run is over, and it is not closed yet.
  */

@@ -59,6 +59,9 @@ import type { Paired } from './types/Paired';
 import type { CloseBody } from './types/CloseBody';
 import type { PinBody } from './types/PinBody';
 import type { SnoozeBody } from './types/SnoozeBody';
+import type { PlanBody } from './types/PlanBody';
+import type { PlanView } from './types/PlanView';
+import type { WaitsBody } from './types/WaitsBody';
 import type { PointBandAnswer } from './types/PointBandAnswer';
 import type { PointDoneView } from './types/PointDoneView';
 import type { PointPageView } from './types/PointPageView';
@@ -205,6 +208,10 @@ export const api = {
   newTaskChoices: () => get<NewTaskChoices>('/api/new-task'),
   createTask: (body: NewTaskBody) => post<Created>('/api/tasks', body),
   taskRunners: (id: string) => get<RunnerChoice[]>(`/api/tasks/${enc(id)}/runners`),
+  plan: (id: string) => get<PlanView>(`/api/tasks/${enc(id)}/plan`),
+  setPlan: (id: string, body: PlanBody) => post(`/api/tasks/${enc(id)}/plan`, body),
+  unplan: (id: string) => post(`/api/tasks/${enc(id)}/unplan`),
+  waits: (id: string, body: WaitsBody) => post(`/api/tasks/${enc(id)}/waits`, body),
   startTask: (id: string, body: StartBody) => post(`/api/tasks/${enc(id)}/start`, body),
   addAgent: (id: string, body: NewAgentBody) => post<NewAgentView>(`/api/tasks/${enc(id)}/agents`, body),
   accounts: () => get<AccountRow[]>('/api/accounts'),

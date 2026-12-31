@@ -65,6 +65,8 @@ export const menu: TaskMenu = {
   execution: 'run-a',
   credit: null,
   can_start: true,
+  can_plan: true,
+  planned: null,
   can_pause: true,
   can_resume: false,
   can_cancel: true,

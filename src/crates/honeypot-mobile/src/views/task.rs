@@ -130,6 +130,11 @@ pub(super) fn can_start(task: &BoardTask, status: Option<ExecutionStatus>) -> bo
     can_start_run(status) && can_add_agent(task)
 }
 
+/// Later is another matter: what it waits for may have ended by then.
+pub(super) fn can_plan(task: &BoardTask, status: Option<ExecutionStatus>) -> bool {
+    can_start_run(status) && task.project().is_some()
+}
+
 /// Like the "+" of the agents on the PC.
 pub(super) fn can_add_agent(task: &BoardTask) -> bool {
     launch_blocker(task).is_none() && task.project().is_some()

@@ -19,6 +19,7 @@ mod menu;
 pub(crate) mod new_agent;
 pub(crate) mod new_task;
 pub(crate) mod permission;
+pub(crate) mod planning;
 mod point_pictures;
 pub(crate) mod points;
 pub(crate) mod points_writes;

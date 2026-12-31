@@ -227,6 +227,7 @@ function useTaskMenu(task: Named & TaskMenu, fresh: boolean, { first, heading, w
                 (task.execution === null
                   ? { icon: 'play', label: t('task.start'), more: true, act: () => setMenu('start') }
                   : { icon: 'rotate-ccw', label: t('task.restart'), hint: t('task.restart_hint'), more: true, act: () => setMenu('start') }),
+              task.can_plan && { icon: 'clock', label: t('plan.title'), hint: task.planned, more: true, act: () => put(() => go(href('tasks', task.id, 'plan'))) },
               withPause && task.can_pause && { icon: 'pause', label: t('task.pause'), act: () => void control('pause') },
               withPause && task.can_resume && { icon: 'play', label: t('task.resume'), act: () => void control('resume') },
             ],

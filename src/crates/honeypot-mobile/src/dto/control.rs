@@ -16,6 +16,10 @@ pub struct TaskMenu {
     /// It waits for an account that has nothing left.
     pub credit: Option<CreditView>,
     pub can_start: bool,
+    /// It can be told to start later, even while it waits for another task.
+    pub can_plan: bool,
+    /// "Planned start: tomorrow 9:00".
+    pub planned: Option<String>,
     pub can_pause: bool,
     pub can_resume: bool,
     pub can_cancel: bool,

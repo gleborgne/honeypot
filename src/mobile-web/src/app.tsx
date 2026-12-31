@@ -28,6 +28,7 @@ import { Document } from './screens/document';
 import { NewAgent } from './screens/new-agent';
 import { NewTask } from './screens/new-task';
 import { Pairing, Revoked } from './screens/pairing';
+import { Plan } from './screens/plan';
 import { Point, PrivatePoint } from './screens/point';
 import { Diff, RequestDiff } from './screens/reading';
 import { Request } from './screens/request';
@@ -158,6 +159,8 @@ export function screenFor(route: Route) {
       return <RequestDiff key={route.id} id={route.id} />;
     case 'request-edit':
       return <RequestEdit key={route.id} id={route.id} />;
+    case 'plan':
+      return <Plan key={route.id} id={route.id} />;
     case 'diff':
       return <Diff id={route.id} />;
     case 'point':

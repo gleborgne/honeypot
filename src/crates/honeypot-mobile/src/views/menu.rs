@@ -4,8 +4,8 @@
 use honeypot_core::ExecutionStatus;
 use honeypot_view::board::Row;
 
-use super::task::{allows, can_start};
-use super::{credit, shelf};
+use super::task::{allows, can_plan, can_start};
+use super::{credit, planning, shelf};
 use crate::caller::Pc;
 use crate::dto::{ControlKind, TaskMenu};
 
@@ -20,6 +20,8 @@ pub(super) fn of(pc: &Pc<'_>, row: &Row, run: Option<(String, ExecutionStatus)>)
         execution,
         credit: credit::of_task(pc, row),
         can_start: can_start(task, status),
+        can_plan: can_plan(task, status),
+        planned: planning::planned(task),
         can_pause: can(ControlKind::Pause),
         can_resume: can(ControlKind::Resume),
         can_cancel: can(ControlKind::Cancel),

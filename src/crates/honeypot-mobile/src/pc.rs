@@ -176,6 +176,7 @@ reads! {
 // Everything else, and what has the concierge write: it costs.
 writes! {
     fn accept_proposal(proposal: &RequestId) -> TaskId;
+    fn add_dependency(task: &TaskId, on: &TaskId) -> ();
     fn add_private_point(task: &TaskId, text: &str, place: Option<&PointPlace>) -> PrivatePoint;
     fn add_task(new: NewTask) -> TaskId;
     fn answer_chat_from(device: &DeviceRef, chat: &ChatId, request: &RequestId, allow: bool) -> ();
@@ -233,11 +234,13 @@ writes! {
     fn promise_points(task: &TaskId, ids: &[u64], to: Option<PointPromise>) -> ();
     fn put_visit(mark: Timestamp) -> ();
     fn react(task: &TaskId, document: &str, reaction: &Reaction) -> Reacted;
+    fn remove_dependency(task: &TaskId, on: &TaskId) -> ();
     fn remove_message(conversation: &ConversationRef, message: &str) -> ();
     fn rename_agent(agent: &AgentRef, name: &str) -> ();
     fn reopen_task(project: &ProjectId, task: &TaskId) -> ();
     fn restore_point(task: &TaskId, id: u64) -> PointView;
     fn retry_quota(quota: &str) -> ();
+    fn schedule_task(task: &TaskId, at: &str, options: LaunchOptions) -> ();
     fn seen() -> Option<Timestamp>;
     fn send_chat(chat: &ChatId, message: OutgoingMessage) -> MessageDelivery;
     fn send_message(
@@ -261,6 +264,7 @@ writes! {
     fn summary_seen(task: &TaskId, mark: Timestamp) -> ();
     fn task_opened(task: &TaskId) -> ();
     fn undo_reaction(task: &TaskId, made: &Made) -> ();
+    fn unschedule_task(task: &TaskId) -> ();
     fn unsnooze_task(task: &TaskId) -> ();
     fn upload_task_attachment(
         project: &ProjectId, task: &TaskId, name: &str, media_type: &str, bytes: Vec<u8>
@@ -451,6 +455,11 @@ mod tests {
             pc.reopen_task(&project, &task).err(),
             pc.snooze_task(&task, 4).err(),
             pc.unsnooze_task(&task).err(),
+            pc.schedule_task(&task, "18:00", LaunchOptions::default())
+                .err(),
+            pc.unschedule_task(&task).err(),
+            pc.add_dependency(&task, &task).err(),
+            pc.remove_dependency(&task, &task).err(),
             pc.present().err(),
             pc.put_visit(pc.now).err(),
             pc.seen().err(),

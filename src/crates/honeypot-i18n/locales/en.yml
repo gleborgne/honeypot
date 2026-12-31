@@ -4243,6 +4243,20 @@ mobile:
       one: "and %{n} other request"
       other: "and %{n} other requests"
   # the menu of a task, and what it does to its place
+  plan:
+    title: "Launch later"
+    when: "When"
+    go: "Plan"
+    change: "Change the planned start"
+    cancel: "Cancel"
+    cancelled: "The planned start is cancelled"
+    saved: "It is planned"
+    note: "The PC must be on, with HoneyPot open, when it starts."
+    not_now: "This task already has work going on, or has no project: nothing can be planned."
+    waits: "Wait for another task to finish"
+    waits_note: "Without a planned start, the task does not start by itself when the other one ends."
+    add_wait: "Choose a task…"
+    no_wait: "Stop waiting for “%{title}”"
   shelf:
     snooze: "Snooze"
     snooze_hint: "Comes back by itself later"
@@ -4786,6 +4800,7 @@ mobile_gateway:
     attachment_in_point: "This file stays: something written on the task still shows it."
     request_changed: "The request changed in the meantime. Close this screen and open it again to start from the new one."
     state_changed: "The task moved on in the meantime. Look at where it stands."
+    past_date: "This date is already past."
     recipe_changed: "What would run changed since it was shown to you. Look at it again before you start."
     only_on_pc: "This can only be allowed on the PC."
     too_many_images: "%{max} images at most for each message."

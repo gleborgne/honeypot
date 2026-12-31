@@ -18,6 +18,7 @@ pub mod page;
 mod pairing;
 mod paths;
 mod pc;
+mod planning_routes;
 mod point_routes;
 pub mod private_file;
 mod refusal;
