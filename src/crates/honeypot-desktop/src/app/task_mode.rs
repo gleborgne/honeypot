@@ -4,7 +4,7 @@
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
-use super::{Route, Shell};
+use super::{Route, Shell, project_mode};
 use crate::screens::account_choice;
 use crate::service_process::Supervisor;
 use crate::store::Store;
@@ -31,7 +31,8 @@ impl Shell {
     /// The window can show this page. The main one shows them all.
     pub(super) fn keeps(&self, route: &Route) -> bool {
         match (&self.only, route) {
-            (None, _) | (_, Route::Thread | Route::Cockpit) => true,
+            (None, route) => self.within.is_none() || project_mode::shows(route),
+            (_, Route::Thread | Route::Cockpit) => true,
             (Some(only), Route::Review(task)) => only == task,
             _ => false,
         }

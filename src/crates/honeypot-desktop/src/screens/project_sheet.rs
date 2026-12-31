@@ -12,6 +12,7 @@ use crate::app::{Route, Shell};
 use crate::screens::conversation::{Composer, WriteTo};
 use crate::screens::{new_task, projects, settings};
 use crate::store::{Problem, Store};
+use crate::task_windows;
 use honeypot_client::config::ProjectConfigFile;
 use honeypot_client::project_sheet::{LaunchError, SheetChange, SheetChanged};
 use honeypot_client::{ChatDetail, ClientError, ClientResult};
@@ -408,6 +409,18 @@ fn head(shell: &Shell, open: &Open, named: bool, cx: &mut Context<Shell>) -> Div
         ghost("sheet-folder", AppIcon::FolderOpen, "ui.sheet.folder").on_click(cx.listener(
             move |this, _, window, cx| projects::open_folder(this, folder.clone(), window, cx),
         ));
+    let terminal = projects::terminal_button(shell, &open.project, cx);
+    let own_window = (shell.within.as_ref() != Some(&open.project)).then(|| {
+        let project = open.project.clone();
+        ghost("sheet-window", AppIcon::OwnWindow, "ui.task_window.open").on_click(cx.listener(
+            move |this, _, window, cx| {
+                if leave(this, cx) {
+                    task_windows::show_project(this, &project, window, cx);
+                }
+                cx.notify();
+            },
+        ))
+    });
     let edit = ghost("sheet-edit", AppIcon::Edit, "ui.sheet.edit")
         .on_click(cx.listener(|this, _, window, cx| edit_project(this, window, cx)));
     let close = ghost("sheet-close", AppIcon::Close, "ui.icons.close").on_click(cx.listener(
@@ -428,7 +441,9 @@ fn head(shell: &Shell, open: &Open, named: bool, cx: &mut Context<Shell>) -> Div
         .border_color(c(theme::BORDER))
         .child(words)
         .child(new.on_click(create))
+        .children(own_window)
         .child(folder)
+        .children(terminal)
         .child(edit)
         .child(close)
 }

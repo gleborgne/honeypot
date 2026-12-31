@@ -1,17 +1,18 @@
 //! New task: a dialog over any screen, to write a task down without leaving what one was doing.
-//! One box to say what to do, the files that go with it, the projects, who does it and how
+//! A name when the human wants one, a box to say what to do, the files that go with it, the projects, who does it and how
 //! ([`options`]). "Create" keeps it for later, "Create and launch" starts it at once; both close the dialog and stay on
 //! the screen, where a card says what was done ([`created`]). Closed before that, the dialog keeps
-//! what was written. Everything else (name, criteria, planning) is on the page of the task
+//! what was written. Everything else (criteria, planning) is on the page of the task
 //! ([`super::prepare`]).
 
 use std::sync::Arc;
 
-use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_core::{MachineId, ProjectId, TaskId};
 
 use crate::app::Shell;
+use crate::dictation;
 use crate::screens::description::{self, Incoming};
 use crate::screens::launch;
 use crate::screens::launch_checks;
@@ -54,6 +55,8 @@ pub struct NewTaskState {
     /// The dialog is on screen.
     open: bool,
     said: created::Said,
+    /// The name the human gives; empty, the task takes the first words of the text.
+    name: Entity<InputState>,
     text: MarkdownBox,
     /// Where the task goes; `None`: this computer. Its links, its agents and its repos are of
     /// that machine.
@@ -91,22 +94,27 @@ impl Pending {
 impl NewTaskState {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
         let text = MarkdownBox::new(tr("ui.new.placeholder"), window, cx);
-        cx.subscribe_in(
-            text.editor(),
-            window,
-            |shell: &mut Shell, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    shell.typed_in_editor();
-                    if shell.new_task.notice.take().is_some() {
-                        cx.notify();
-                    }
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(tr("ui.new.name_hint")));
+        let typed = |shell: &mut Shell, event: &InputEvent, cx: &mut Context<Shell>| {
+            if matches!(event, InputEvent::Change) {
+                shell.typed_in_editor();
+                if shell.new_task.notice.take().is_some() {
+                    cx.notify();
                 }
-            },
-        )
+            }
+        };
+        cx.subscribe_in(text.editor(), window, move |shell, _, event, _, cx| {
+            typed(shell, event, cx)
+        })
+        .detach();
+        cx.subscribe_in(&name, window, move |shell, _, event, _, cx| {
+            typed(shell, event, cx)
+        })
         .detach();
         Self {
             open: false,
             said: created::Said::default(),
+            name,
             text,
             machine: None,
             links: Links::default(),
@@ -128,7 +136,9 @@ impl NewTaskState {
     /// its links.
     fn prepare(&mut self, filter: Links, store: &Store, cx: &App) {
         self.notice = None;
-        let written = !self.text.value(cx).trim().is_empty() || !self.pending.is_empty();
+        let written = !self.text.value(cx).trim().is_empty()
+            || !self.name.read(cx).value().trim().is_empty()
+            || !self.pending.is_empty();
         if written && (self.links_chosen || !self.links.is_empty()) {
             return;
         }
@@ -180,6 +190,12 @@ impl NewTaskState {
         };
         self.ticket.forget();
         self.text.set_value(text, window, cx);
+        self.set_name(draft.title.clone(), window, cx);
+    }
+
+    fn set_name(&self, name: String, window: &mut Window, cx: &mut Context<Shell>) {
+        self.name
+            .update(cx, |input, cx| input.set_value(name, window, cx));
     }
 
     /// The human asked for a task there: the filter no longer says where.
@@ -421,6 +437,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         busy: false,
     };
     let text = st.text.view(view, window, cx);
+    let name = Input::new(&st.name).aria_label(tr("ui.prepare.title"));
+    let name = dictation::beside(&st.name, name, cx);
     let notice = st.notice.clone().map(|text| {
         div()
             .flex()
@@ -501,6 +519,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         }))
         .child(dialog_title(tr("ui.new.title"), close).flex_none())
         .child(ticket::row(shell, cx))
+        .child(div().flex_none().child(name))
         .child(writing)
         .child(div().h(px(1.)).flex_none().bg(c(theme::BORDER)))
         .children(who)

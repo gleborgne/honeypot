@@ -142,7 +142,7 @@ impl Shell {
             let up = matches!(service, ServiceState::Running { .. });
             self.service_seen = service;
             if up {
-                if self.only.is_none() {
+                if self.is_main() {
                     self.global.view = None;
                     global_settings::load(self, window, cx);
                 }
@@ -183,8 +183,9 @@ impl Shell {
         self.say_needs();
         self.store.refresh();
         self.follow_task(window);
+        self.follow_project(window);
         // The number on the icon of the app is on its main window.
-        if self.only.is_none() {
+        if self.is_main() {
             let waiting = honeypot_view::board::list::badge(&self.store.scene().board(None));
             self.badge.show(waiting, window);
         }

@@ -14,7 +14,7 @@ use honeypot_view::tabs::Tab;
 impl Shell {
     pub fn go(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
         if !self.keeps(&route) {
-            self.hand_over(cx, move |main, window, cx| main.go(route, window, cx));
+            self.hand_to_main(cx, move |main, window, cx| main.go(route, window, cx));
             return;
         }
         // Leaving a project page with unsaved changes asks first.

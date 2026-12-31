@@ -70,7 +70,10 @@ pub(super) fn submit(
         return;
     }
     let text = st.text.value(cx).trim().to_owned();
-    let title = title_of(&text);
+    let title = match st.name.read(cx).value().trim() {
+        "" => title_of(&text),
+        named => named.to_owned(),
+    };
     if title.is_empty() {
         st.notice = Some(tr("ui.new.need_text"));
         cx.notify();
@@ -164,6 +167,7 @@ pub fn create_from_guide(
     shell.new_task.link_to(links);
     shell.new_task.ticket.forget();
     shell.new_task.text.set_value(text, window, cx);
+    shell.new_task.set_name(String::new(), window, cx);
     submit(shell, launch, window, cx);
     if !shell.new_task.busy {
         let notice = shell.new_task.notice.take();
@@ -206,6 +210,7 @@ fn finish(
     st.options.reset();
     st.ticket.forget();
     st.text.set_value("", window, cx);
+    st.set_name(String::new(), window, cx);
     for pending in std::mem::take(&mut st.pending) {
         if let Some(image) = pending.preview {
             description::remember(shell, &outcome.task, &pending.name, image);

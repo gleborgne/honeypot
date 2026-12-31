@@ -34,7 +34,7 @@ pub(super) fn row(
     drawn: &Drawn,
     (title, of): (String, Option<String>),
     board: &Board,
-    projects: Div,
+    projects: Option<Div>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
@@ -89,7 +89,7 @@ pub(super) fn row(
                 })),
         )
         .child(search(drawn, board, window, cx))
-        .child(projects)
+        .children(projects)
         .children(machine_filter::button(shell, false, cx))
         .children(everything)
         .children(nothing_waits(drawn, board).then(calm))

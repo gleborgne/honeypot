@@ -46,6 +46,16 @@ fn a_note_opens_on_the_last_task_while_work_goes_on_there() {
 }
 
 #[test]
+fn a_note_does_not_open_on_a_task_already_in_the_main_branch() {
+    let mut landed = One::running().idle(honeypot_core::ExecutionStatus::WaitingReview);
+    landed.task.id = "a".into();
+    let wanted = || [Some("a".to_owned())];
+    assert!(super::offered(std::slice::from_ref(&landed.task), wanted()).is_some());
+    landed.glance().landed = Some("main".into());
+    assert!(super::offered(std::slice::from_ref(&landed.task), wanted()).is_none());
+}
+
+#[test]
 fn keys_need_two_modifiers_or_a_function_key() {
     let ok = |held, key| Combo::from_press(held, key).map(|c| c.name());
     let ctrl = held(true, false, false, false);

@@ -13,6 +13,7 @@ use super::{
     document_text, document_top, open_tab, reload,
 };
 use crate::app::Shell;
+use crate::screens::context_menu::{by_right_click, placed};
 use crate::screens::cut_notice::{named, open_is_quiet, writing_icon};
 use crate::screens::menu_keys::MenuFocus;
 use crate::screens::pickers::{DocumentMenu, Menu, below, menu_box, menu_row, menu_title, toggle};
@@ -201,6 +202,7 @@ fn head(shell: &Shell, tab: &Tab, name: &str, cx: &mut Context<Shell>) -> Div {
             file_editor::start(shell, &tab, window, cx);
         })
     });
+    let view = by_right_click(view, menu_of(tab, DocumentMenu::More), cx);
     view.child(heading.child(facts)).child(
         tools
             .child(other_version(shell, tab, detail, cx))
@@ -390,7 +392,8 @@ fn more(shell: &Shell, tab: &Tab, detail: &DocumentDetail, cx: &mut Context<Shel
                 open_tab(shell, Tab::Agent(agent.clone()), cx);
             })));
         }
-        below(menu_keys(shell, tab, list, cx), true).top(px(38.))
+        let list = menu_keys(shell, tab, list, cx);
+        placed(shell, menu, list, Some(px(38.)))
     });
     div().relative().flex_none().child(button).children(list)
 }

@@ -9,6 +9,7 @@ use super::screen::{Shown, small_words};
 use super::select;
 use crate::app::Shell;
 use crate::screens::close_task::project_of;
+use crate::screens::context_menu::{by_right_click, placed};
 use crate::screens::cut_notice;
 use crate::screens::pickers::{self, Menu};
 use crate::screens::points::{self, field::Field};
@@ -163,8 +164,17 @@ fn row(
     }));
     let id = SharedString::from(format!("guided-row-{point}"));
     let spot = row.selected.then(|| spot(shell, cx)).flatten();
-    line(id, edge, on)
-        .children(spot)
+    // As its button "…", which a note being written takes away.
+    let has_menu = shown.can_answer
+        && !shown.cut
+        && open.is_some_and(|request| request.form.is_none() && !request.menu.is_empty());
+    let line = line(id, edge, on);
+    let line = if has_menu {
+        by_right_click(line, Menu::ReviewRequest, cx)
+    } else {
+        line
+    };
+    line.children(spot)
         .child(head)
         .children(open.map(|request| body(shell, shown, request, cx)))
 }
@@ -434,7 +444,8 @@ fn menu(shell: &Shell, point: u64, menu: &[RequestGesture], cx: &mut Context<She
             })
             .collect();
         let list = pickers::menu_box("guided-request-menu").role(Role::Menu);
-        pickers::below(list.children(rows), true).top(px(ICON_BUTTON + 4.))
+        let top = px(ICON_BUTTON + 4.);
+        placed(shell, Menu::ReviewRequest, list.children(rows), Some(top))
     });
     div().relative().child(button).children(list)
 }

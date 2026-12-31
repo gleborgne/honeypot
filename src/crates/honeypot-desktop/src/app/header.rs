@@ -2,9 +2,10 @@
 
 use gpui_kit::*;
 
+use super::project_mode::main_window;
 use super::{NavTarget, Route, Shell};
 use crate::identity::IS_DEV;
-use crate::screens::{app_update, new_task, onboarding};
+use crate::screens::{app_update, new_task, onboarding, project_sheet};
 use crate::service_process::ServiceState;
 use crate::window_bar::{HEADER, bar, still};
 use honeypot_ui::components::*;
@@ -62,6 +63,9 @@ impl Shell {
             .rounded(theme::radius())
             .bg(c(theme::SURFACE_MUTED));
         for (id, key, name, target, shortcut) in NAV {
+            if self.within.is_some() && target == NavTarget::Projects {
+                continue;
+            }
             let label = tr(key);
             let mut item = div()
                 .id(id)
@@ -168,7 +172,12 @@ impl Shell {
     }
 
     pub(super) fn header(&mut self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
-        let update = app_update::chip(self, width < CHIP_WORDS, cx);
+        // The window of a project leaves the rest of the app to the main one.
+        let within = self.within.clone();
+        let update = match within {
+            Some(_) => None,
+            None => app_update::chip(self, width < CHIP_WORDS, cx),
+        };
         let width = if update.is_some() {
             width - CHIP
         } else {
@@ -212,6 +221,8 @@ impl Shell {
         // The click leaves the keyboard where it is: the dialog gives it back there.
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .on_click(cx.listener(|this, _, window, cx| new_task::open(this, window, cx)));
+        let sheet = (within.as_ref())
+            .map(|project| project_sheet::sheet_button(self, project, "header", cx));
         let actions = div()
             .flex()
             .flex_none()
@@ -232,7 +243,8 @@ impl Shell {
                     crate::screens::command_palette::open(this, window, cx)
                 })),
             )
-            .child(chats)
+            .children(within.is_none().then_some(chats))
+            .children(sheet)
             .child(
                 square_button(
                     "add-point",
@@ -246,7 +258,10 @@ impl Shell {
                 })),
             )
             .child(add)
-            .child(settings);
+            .child(match within {
+                Some(_) => main_window(cx),
+                None => settings,
+            });
         let content = div()
             .flex()
             .items_center()
@@ -261,7 +276,15 @@ impl Shell {
                     .gap_2p5()
                     .mr(if width < TIGHT { px(0.) } else { px(12.) })
                     .child(img(honeypot_ui::logo::header_logo()).size(px(26.)))
-                    .children((width >= NO_NAME).then(|| {
+                    .children(within.is_some().then(|| {
+                        div()
+                            .max_w(px(if width < NO_NAME { 120. } else { 280. }))
+                            .truncate()
+                            .text_size(theme::text_heading())
+                            .font_weight(FontWeight::BOLD)
+                            .child(self.titled.clone())
+                    }))
+                    .children((within.is_none() && width >= NO_NAME).then(|| {
                         div()
                             .text_size(theme::text_heading())
                             .font_weight(FontWeight::BOLD)

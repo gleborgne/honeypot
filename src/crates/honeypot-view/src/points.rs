@@ -7,7 +7,7 @@
 use honeypot_client::board::BoardTask;
 use honeypot_core::TaskId;
 
-use crate::board::is_finished;
+use crate::board::is_over;
 
 mod drop;
 mod gestures;
@@ -85,14 +85,13 @@ pub fn destinations<'a>(
             q.split_whitespace().all(|word| names.contains(word))
         })
         .collect();
-    let over = |t: &BoardTask| t.closed_at.is_some() || is_finished(t);
-    let finished = matches.iter().filter(|t| over(t)).count();
+    let finished = matches.iter().filter(|t| is_over(t)).count();
     if !with_finished {
-        matches.retain(|t| !over(t));
+        matches.retain(|t| !is_over(t));
     }
     matches.sort_by_key(|t| {
         (
-            over(t),
+            is_over(t),
             Some(&t.id) != last,
             Some(t.id.as_str()) != pin,
             std::cmp::Reverse(t.updated_at),

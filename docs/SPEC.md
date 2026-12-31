@@ -742,7 +742,7 @@ Both start from a message the user picks in the conversation of an agent, or in 
 **Implemented.** A shortcut that works in any program opens a small window: write a note, then choose what it becomes, a **point** of a task or a **new task**.
 
 - No keys are taken until the user chooses them (Shortcuts page). At least two of Ctrl, Alt, Shift and Win, or an F key. It works while HoneyPot is in the tray, not once it has quit.
-- The point is offered on the last task opened, else the pinned one, if still open. It can be kept private. A new task can have no project.
+- The point is offered on the last task opened, else the pinned one, if work still goes on there: neither closed, finished nor already in the main branch. It can be kept private. A new task can have no project.
 - **Known limit**: not on Linux, where nothing gives a program the keys of the whole desktop under Wayland.
 
 ### Text for a pull request

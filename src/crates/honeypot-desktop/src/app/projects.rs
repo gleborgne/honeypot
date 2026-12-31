@@ -49,6 +49,9 @@ impl Shell {
 
     /// Shows the tasks of a group, and of all it holds.
     pub fn set_group(&mut self, group: GroupId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.within.is_some() {
+            return;
+        }
         self.project = None;
         self.group = Some(group);
         self.project_menu = false;
@@ -113,6 +116,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The window of a project keeps to it.
+        if self.within.is_some() {
+            return;
+        }
         if project != self.project
             && settings::hold(self, settings::Pending::Project(project.clone()), cx)
         {
@@ -226,6 +233,9 @@ impl Shell {
 
     /// The project or the group that hides the others, with a cross that takes it off.
     pub fn project_chosen(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.within.is_some() {
+            return None;
+        }
         let name = self.filter_name()?;
         let clear = icon_button(
             "project-clear",

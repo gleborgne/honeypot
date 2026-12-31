@@ -21,6 +21,7 @@
 #                            that point is the title bar of the window, so the element cannot be clicked
 #   clickat:<x>,<y>          post a left click at that point of the window's client area, in screen pixels as the
 #                            shot: pictures are (their top-left corner is 0,0), for what has no accessible name
+#   rightclickat:<x>,<y>     the same with the right button: the menu of what is there opens
 #   hover:<pattern>          move the pointer over the first element whose name matches, as a message to the
 #                            application's window, and leave it there: a tooltip opens after half a second. The
 #                            real mouse does not move; <pattern>#2 the second
@@ -191,7 +192,7 @@ try {
   # A left click at a point of the window's client area, posted as messages to the window: the real mouse does not move.
   # Before a real click, Windows asks the window what is under the pointer, and moves the window when the answer is its
   # title bar. The same question is asked here: without it, a button that a person cannot press would seem to work.
-  function PostClick($x, $y) {
+  function PostClick($x, $y, [switch]$Right) {
     $at = [IntPtr](($y -shl 16) -bor ($x -band 0xFFFF))
     [void][WinF]::PostMessage($main, 0x0200, [IntPtr]::Zero, $at)   # WM_MOUSEMOVE
     Start-Sleep -Milliseconds 150
@@ -199,9 +200,10 @@ try {
     [void][WinF]::ClientToScreen($main, [ref]$on)
     $area = [WinF]::SendMessage($main, 0x0084, [IntPtr]::Zero, [IntPtr](($on.Y -shl 16) -bor ($on.X -band 0xFFFF)))   # WM_NCHITTEST
     if ([int]$area -eq 2) { return "MOVES THE WINDOW: a real click at $x,$y does not reach the application" }   # HTCAPTION
-    [void][WinF]::PostMessage($main, 0x0201, [IntPtr]1, $at)        # WM_LBUTTONDOWN
+    $down, $up, $held = if ($Right) { 0x0204, 0x0205, 2 } else { 0x0201, 0x0202, 1 }   # WM_RBUTTON…, WM_LBUTTON…
+    [void][WinF]::PostMessage($main, $down, [IntPtr]$held, $at)
     Start-Sleep -Milliseconds 80
-    [void][WinF]::PostMessage($main, 0x0202, [IntPtr]::Zero, $at)   # WM_LBUTTONUP
+    [void][WinF]::PostMessage($main, $up, [IntPtr]::Zero, $at)
   }
   # A drag of the left button between two points of the client area, posted like the click, in a few moves.
   function PostDrag($x, $y, $x2, $y2) {
@@ -285,6 +287,12 @@ try {
         $refused = PostClick ([int]$Matches[1]) ([int]$Matches[2])
         if ($refused) { $refused; break }
         "clicked at $rest"
+      }
+      'rightclickat' {
+        if ($rest -notmatch '^(\d+),(\d+)$') { "BAD POINT: $rest (rightclickat:<x>,<y>)"; break }
+        $refused = PostClick ([int]$Matches[1]) ([int]$Matches[2]) -Right
+        if ($refused) { $refused; break }
+        "right-clicked at $rest"
       }
       'drag' {
         if ($rest -notmatch '^(\d+),(\d+),(\d+),(\d+)$') { "BAD DRAG: $rest (drag:<x>,<y>,<x2>,<y2>)"; break }

@@ -25,11 +25,13 @@ mod menu;
 mod moving;
 mod naming;
 mod tasks;
+mod terminal;
 mod worktrees;
 
 pub use demos::demo;
 pub use menu::open_folder;
 pub use moving::{show_added, show_changed};
+pub use terminal::terminal_button;
 
 /// How long the last action stays said at the bottom of the screen.
 const SAID_FOR: Duration = Duration::from_secs(10);

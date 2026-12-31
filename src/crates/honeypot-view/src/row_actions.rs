@@ -1,6 +1,6 @@
 //! What can be done on a task from its row, without opening it.
 
-use crate::board::{Group, Row};
+use crate::board::{Group, Row, is_landed};
 use honeypot_client::api;
 use honeypot_client::board::BoardTask;
 use honeypot_core::ExecutionStatus;
@@ -69,6 +69,11 @@ pub fn row_actions(task: &BoardTask) -> Vec<RowAction> {
     let Some(status) = task.status.filter(|_| task.latest_execution.is_some()) else {
         return vec![RowAction::Launch, RowAction::Delete];
     };
+    // Its run waits for a review nobody needs any more: the service stops it before it deletes.
+    // It refuses to close the task until then.
+    if status == ExecutionStatus::WaitingReview && is_landed(task) {
+        return vec![RowAction::Delete];
+    }
     let mut actions = match status {
         ExecutionStatus::Running
         | ExecutionStatus::WaitingAnswer

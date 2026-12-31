@@ -71,7 +71,7 @@ impl Render for Shell {
                 .children(window_bar::controls(window_bar::SLIM, theme::TEXT, window));
         }
         // A folder dropped there becomes a project: that is for the main window.
-        if self.only.is_none() {
+        if self.is_main() {
             root = add_folder::target(root, cx);
         }
         // The service came back while another root folder was being chosen.
@@ -359,6 +359,13 @@ impl Shell {
                     this.open_menu = None;
                     cx.notify();
                 }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, _, _, cx| {
+                        this.open_menu = None;
+                        cx.notify();
+                    }),
+                )
         })
     }
 }

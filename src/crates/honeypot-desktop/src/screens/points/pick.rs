@@ -13,7 +13,7 @@ use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::is_finished;
+use honeypot_view::board::{is_finished, is_landed};
 use honeypot_view::points::Destinations;
 use honeypot_view::quick_note::{ProjectRow, Spot};
 
@@ -303,7 +303,7 @@ fn line<V: Chooser>(
     if pinned {
         words.push(tr("ui.points.pinned").to_string());
     }
-    if is_finished(task) {
+    if is_finished(task) || is_landed(task) {
         words.push(tr("ui.board.say.done").to_string());
     }
     if last == Some(id.as_str()) {
