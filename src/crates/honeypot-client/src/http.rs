@@ -427,6 +427,13 @@ fn attachment_path(source: &AttachmentSource, file: &str) -> String {
                 segment(file)
             )
         }
+        AttachmentSource::Documents(task) => {
+            format!(
+                "/tasks/{}/pictures/{}",
+                segment(task.as_str()),
+                segment(file)
+            )
+        }
     }
 }
 

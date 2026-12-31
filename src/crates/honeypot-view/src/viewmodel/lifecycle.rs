@@ -31,6 +31,14 @@ pub fn primary_action(status: ExecutionStatus, waiting: usize) -> Option<Primary
     }
 }
 
+/// It asked something, or its work is to review.
+pub fn waits_for_human(status: ExecutionStatus) -> bool {
+    matches!(
+        status,
+        ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
+    )
+}
+
 /// The engine holds the execution in memory (pause, cancel the step): it runs or waits.
 pub fn is_live(status: ExecutionStatus) -> bool {
     matches!(

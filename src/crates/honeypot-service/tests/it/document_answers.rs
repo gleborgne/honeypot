@@ -348,6 +348,34 @@ async fn an_answer_that_was_accepted_is_kept_whatever_is_published() {
     s.service.shutdown();
 }
 
+/// The task is done again only when the human says so: the screens read `glance.resumed_at`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_finished_task_remembers_that_an_agent_took_it_up_again() {
+    let env = Env::no_repo();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    lead.ok("complete_step", json!({ "summary": "All good." }))
+        .await;
+    lead.end_turn();
+    s.service.wait_for_status(&s.run, "succeeded").await;
+    let task = format!("/tasks/{}", s.task);
+    let card = s.service.get(&task).await;
+    assert_eq!(card["column"], "done");
+    assert_eq!(card["glance"].get("resumed_at"), None, "{card}");
+
+    let messages = format!("/executions/{}/sessions/lead-1/messages", s.run);
+    s.service
+        .post(&messages, json!({ "text": "One more" }))
+        .await;
+    let again = s.puppets.wait("lead", 1).await;
+    again.end_turn();
+    wait_for("the task done again, and known as taken up", || async {
+        let card = s.service.get(&task).await;
+        (card["column"] == "done" && card["glance"]["resumed_at"].is_string()).then_some(())
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answer_nobody_can_take_waits_for_the_next_agent() {
     let env = Env::no_repo();

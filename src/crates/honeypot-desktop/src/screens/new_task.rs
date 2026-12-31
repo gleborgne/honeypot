@@ -1,7 +1,8 @@
 //! New task: a dialog over any screen, to write a task down without leaving what one was doing.
 //! A name when the human wants one, a box to say what to do, the files that go with it, the projects, who does it and how
-//! ([`options`]). "Create" keeps it for later, "Create and launch" starts it at once; both close the dialog and stay on
-//! the screen, where a card says what was done ([`created`]). Closed before that, the dialog keeps
+//! ([`options`]). "Create" keeps it for later, "Create and launch" starts it at once; both close the dialog as soon as
+//! the task exists and stay on the screen, where a card says what was done ([`created`]) and how the launch goes
+//! ([`launching`]). Closed before that, the dialog keeps
 //! what was written. Everything else (criteria, planning) is on the page of the task
 //! ([`super::prepare`]).
 
@@ -31,6 +32,7 @@ use honeypot_view::viewmodel;
 
 mod created;
 mod creation;
+mod launching;
 mod options;
 mod place;
 mod ticket;
@@ -39,6 +41,7 @@ pub use created::render as said;
 pub(crate) use creation::create;
 pub use creation::create_from_guide;
 use creation::submit;
+pub use launching::is_launching;
 pub use place::{demo as demo_machine, demo_code};
 pub(crate) use ticket::label as ticket_account_label;
 pub use ticket::{back, demo as demo_ticket};
@@ -74,6 +77,8 @@ pub struct NewTaskState {
     notice: Option<SharedString>,
     /// The creation is on its way.
     busy: bool,
+    /// The tasks just created whose run is being prepared.
+    launching: Vec<TaskId>,
 }
 
 struct Pending {
@@ -125,6 +130,7 @@ impl NewTaskState {
             ticket: ticket::TicketState::default(),
             notice: None,
             busy: false,
+            launching: Vec::new(),
         }
     }
 

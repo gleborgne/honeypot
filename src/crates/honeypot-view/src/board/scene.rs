@@ -8,7 +8,7 @@ use honeypot_i18n::trf;
 use jiff::Timestamp;
 
 use super::groups::{Turn, board_by};
-use super::{Board, Row};
+use super::{Board, Group, Row};
 use crate::agent_review::is_reviewing;
 use crate::viewmodel;
 
@@ -105,6 +105,18 @@ fn known_workers(task: &BoardTask) -> Option<usize> {
     }
     let workers = task.glance.agents.iter().filter(|a| is_working(a));
     Some(workers.count() + reviewing)
+}
+
+/// The task was over, an agent worked again since and stopped: nobody but the human says that it is
+/// over again.
+pub(super) fn came_back(task: &BoardTask) -> bool {
+    task.closed_at.is_none() && task.glance.resumed_at.is_some() && super::is_finished(task)
+}
+
+/// The work is there and nothing is left to answer but one thing: is the task over?
+pub(super) fn waits_to_be_closed(row: &Row) -> bool {
+    let came_back = row.decision.is_none() && came_back(&row.task);
+    row.group == Group::YourTurn && (row.landed || came_back)
 }
 
 /// Agents that work now, as far as HoneyPot knows.

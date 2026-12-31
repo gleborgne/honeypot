@@ -8,7 +8,6 @@ use jiff::Timestamp;
 use super::drawers;
 use crate::app::Shell;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::trn;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
@@ -144,31 +143,38 @@ pub(super) fn follow(scroll: &ScrollHandle) {
     }
 }
 
-/// Blocks drawn at once; the older ones come with "Show what came before".
+/// Blocks drawn at once; the older ones come when the reader goes up.
 const SHOWN_BLOCKS: usize = 120;
 
-/// How many blocks to skip, and the button that brings them back.
-pub(super) fn older(
-    shell: &Shell,
+/// How many blocks to skip. They are drawn once the reader comes near the first one shown, who
+/// stays on the words they were reading.
+pub(super) fn skipped(
+    shell: &mut Shell,
     tab: &Tab,
     total: usize,
+    window: &mut Window,
     cx: &mut Context<Shell>,
-) -> (usize, Option<Div>) {
+) -> usize {
     let hidden = total.saturating_sub(SHOWN_BLOCKS);
-    if hidden == 0 || shell.thread.page(tab).show_all {
-        return (0, None);
+    let page = shell.thread.page_mut(tab);
+    if hidden == 0 || page.show_all {
+        return 0;
     }
-    let tab = tab.clone();
-    let more = div().flex().justify_center().child(
-        button(
-            "show-older",
-            trn("ui.thread.older", hidden),
-            BtnKind::Secondary,
-        )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.thread.page_mut(&tab).show_all = true;
-            cx.notify();
-        })),
-    );
-    (hidden, Some(more))
+    let scroll = page.scroll.clone();
+    let (reach, above) = (scroll.max_offset().y, -scroll.offset().y);
+    // The first draw has not gone to the end yet.
+    let drawn = page.seen > 0 && reach > px(0.);
+    let left = reach - above;
+    if !drawn || left < px(60.) || above > scroll.bounds().size.height {
+        return hidden;
+    }
+    page.show_all = true;
+    // Their height is known once they are drawn.
+    let shell = cx.weak_entity();
+    window.on_next_frame(move |_, cx| {
+        let at = scroll.offset();
+        scroll.set_offset(point(at.x, left - scroll.max_offset().y));
+        let _ = shell.update(cx, |_, cx| cx.notify());
+    });
+    0
 }

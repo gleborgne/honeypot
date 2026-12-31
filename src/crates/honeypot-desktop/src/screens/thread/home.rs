@@ -9,7 +9,7 @@ use gpui_kit::*;
 
 use super::home_state::{self, Told};
 use super::home_status::{self, Place};
-use super::page_parts::{PAGE_SIDE, SIDE, column, older};
+use super::page_parts::{PAGE_SIDE, SIDE, column, skipped};
 use super::points_places::message_place;
 use super::state::message_box;
 use super::{
@@ -227,10 +227,9 @@ pub(super) fn summary(
 ) -> Div {
     let scroll = shell.thread.page_mut(&Tab::Home).summary_scroll.clone();
     let waits = home_state::summary_waits(shell, row);
-    let waits = if row.landed
-        || agent_review::pane(shell, &row.task).is_some()
-            && !agent_review::shows_talk(shell, &row.task.id)
-            && shell.thread.tabs().visible().any(|tab| *tab == Tab::Home)
+    let waits = if agent_review::pane(shell, &row.task).is_some()
+        && !agent_review::shows_talk(shell, &row.task.id)
+        && shell.thread.tabs().visible().any(|tab| *tab == Tab::Home)
     {
         waits.beside_the_review(&shell.store.inbox)
     } else {
@@ -452,8 +451,7 @@ fn talk_column(
         column = column.child(muted(tr("ui.project.loading")));
     }
     let only = shell.thread.home().only;
-    let (skip, more) = older(shell, &Tab::Home, lines.len(), cx);
-    column = column.children(more);
+    let skip = skipped(shell, &Tab::Home, lines.len(), window, cx);
     for line in lines.into_iter().skip(skip) {
         column = column.child(match line {
             Line::Block(block) => {

@@ -1,5 +1,5 @@
-//! A work that is already in the main branch: nobody waits for the human to read it any more. The
-//! task stays open, and its review can still be answered from the task.
+//! A work that is already in the main branch: there is nothing left to merge, and the task waits
+//! for the human to say that it is over.
 
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody, VerdictKind};

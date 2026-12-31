@@ -31,6 +31,7 @@ pub mod limits;
 pub mod mobile;
 pub mod models;
 pub mod orphans;
+pub mod pictures;
 pub mod plan;
 pub mod point_place;
 pub mod private_draft;

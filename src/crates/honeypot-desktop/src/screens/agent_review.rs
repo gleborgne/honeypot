@@ -144,6 +144,12 @@ fn offer(shell: &Shell, task: &TaskId) -> Option<ReviewOffer> {
         .flatten()
 }
 
+/// Whether a review can be asked for is still on its way, for the first time.
+pub fn is_loading(shell: &Shell, task: &TaskId) -> bool {
+    let read = shell.store.at(task).client.review_offer(task);
+    matches!(read, Err(ClientError::Loading))
+}
+
 /// What the task shows of its review, in place of its conversation. `None`: its usual page.
 pub fn pane(shell: &Shell, task: &BoardTask) -> Option<ReviewPane> {
     let offer = offer(shell, &task.id);

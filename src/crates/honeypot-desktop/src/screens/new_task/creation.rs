@@ -1,7 +1,9 @@
-//! From what was written to a task: its name, its files, then its run when it is asked for.
+//! From what was written to a task: its name and its files. Its run is for [`launching`].
 
+use super::created::News;
+use super::launching::NewLaunch;
 use super::*;
-use crate::screens::launch::LaunchDialog;
+use crate::screens::launch_checks::Start;
 use honeypot_client::board::NewTask;
 use honeypot_view::task_title::title_of;
 
@@ -10,8 +12,6 @@ pub(crate) struct Outcome {
     pub task: TaskId,
     /// `(file, reason key)` of those that did not go through.
     pub failed: Vec<(String, &'static str)>,
-    /// `None`: no launch asked.
-    launched: Option<ClientResult<()>>,
 }
 
 /// `project`: the main one, whose folder keeps the files. Also what the small note window
@@ -21,7 +21,6 @@ pub(crate) fn create(
     new: NewTask,
     project: Option<ProjectId>,
     files: Vec<(String, Incoming)>,
-    launch: Option<LaunchOptions>,
 ) -> ClientResult<Outcome> {
     let project = project.unwrap_or_else(|| ProjectId::from(api::NO_PROJECT));
     let written = new.description.clone();
@@ -48,15 +47,7 @@ pub(crate) fn create(
         let reason = "ui.description.error.upload";
         failed.extend(renamed.into_iter().map(|name| (name, reason)));
     }
-    // A run copies the files when it starts: they go first. One is missing: the human decides.
-    let launched = launch
-        .filter(|_| failed.is_empty())
-        .map(|options| client.start_execution(&task, options).map(|_| ()));
-    Ok(Outcome {
-        task,
-        failed,
-        launched,
-    })
+    Ok(Outcome { task, failed })
 }
 
 pub(super) fn submit(
@@ -131,24 +122,18 @@ pub(super) fn submit(
         links: st.links.clone(),
         ticket_url: st.ticket.url(),
     };
-    let wanted = launch.as_ref().map(|(options, _)| options.clone());
     let machine = st.machine.clone();
     description::spawn_on(
         Arc::clone(&shell.store.side(machine.as_ref()).client),
         window,
         cx,
-        move |client| match launch {
-            Some((options, start)) => start.leave(client, || {
-                create(client, new, project, files, Some(options))
-            }),
-            None => create(client, new, project, files, None),
-        },
+        move |client| create(client, new, project, files),
         move |shell, result, window, cx| {
             // The dialog cannot change meanwhile.
             if let Ok(outcome) = &result {
                 shell.store.settle(&outcome.task, machine.as_ref());
             }
-            finish(shell, title, wanted, result, window, cx)
+            finish(shell, title, launch, result, window, cx)
         },
     );
     cx.notify();
@@ -176,11 +161,11 @@ pub fn create_from_guide(
     }
 }
 
-/// `wanted`: the launch the human asked for.
+/// The task exists, or not. `launch`: the one the human asked for, which leaves now.
 fn finish(
     shell: &mut Shell,
     title: String,
-    wanted: Option<LaunchOptions>,
+    launch: Option<(LaunchOptions, Start)>,
     result: ClientResult<Outcome>,
     window: &mut Window,
     cx: &mut Context<Shell>,
@@ -222,33 +207,34 @@ fn finish(
     shell.store.refresh();
     // The human stays where they were, and is told what was done.
     close(shell);
-    let asked = wanted.is_some();
-    // The task exists: the next try starts that one, with the same choices.
-    if let (Some(options), Some(Err(error))) = (wanted, &outcome.launched) {
-        let recipe = Some(options.orchestration.clone());
-        let task = outcome.task.clone();
-        let dialog = LaunchDialog::new(task, title.clone(), links, recipe, &shell.store);
-        shell.launch = Some(dialog.refused(options, error));
-        shell.checks.retry(&outcome.task);
-    } else {
-        shell.checks.done();
-    }
-    let done = created::Done {
-        files_missing: !outcome.failed.is_empty(),
-        wanted: asked,
-        launched: matches!(outcome.launched, Some(Ok(()))),
+    let files_missing = !outcome.failed.is_empty();
+    let news = match launch {
+        // A run copies the files when it starts. One is missing: the human decides.
+        Some((options, start)) if !files_missing => {
+            let task = NewLaunch {
+                task: outcome.task,
+                title,
+                links,
+            };
+            launching::leave(shell, task, options, start, window, cx);
+            return;
+        }
+        Some(_) => News::FilesNotLaunched,
+        None if files_missing => News::Files,
+        None => News::Created,
     };
-    created::say(shell, outcome.task, title, done, window, cx);
+    shell.checks.done();
+    created::say(shell, outcome.task, title, news, window, cx);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Incoming, LaunchOptions, NewTask, ProjectId, create, mock};
+    use super::{Incoming, NewTask, ProjectId, create, mock};
     use honeypot_client::ServiceClient;
     use honeypot_client::task_attachments::TaskAttachmentClient;
 
     #[test]
-    fn a_task_is_created_then_gets_its_files_then_starts() {
+    fn a_task_is_created_then_gets_its_files() {
         let client = mock::MockClient::new();
         let new = |title: &str| NewTask {
             title: title.into(),
@@ -261,25 +247,17 @@ mod tests {
             media_type: "image/png".into(),
             bytes: vec![1, 2, 3],
         };
-        let launch = || {
-            Some(LaunchOptions {
-                orchestration: "feature-standard".into(),
-                ..Default::default()
-            })
-        };
         let files = vec![("capture-1.png".to_owned(), png)];
-        let done = create(&client, new("a"), main(), files, launch()).unwrap();
+        let done = create(&client, new("a"), main(), files).unwrap();
         assert!(done.failed.is_empty());
-        assert!(matches!(done.launched, Some(Ok(()))));
         let project = ProjectId::from("inwink-front");
         let stored = client.task_attachments(&project, &done.task).unwrap();
         assert_eq!(stored[0].file, "capture-1.png");
 
-        // A file that cannot be read: the task is there, not started.
+        // A file that cannot be read: the task is there all the same.
         let files = vec![("x.md".to_owned(), Incoming::File("no/such/x.md".into()))];
-        let done = create(&client, new("b"), main(), files, launch()).unwrap();
+        let done = create(&client, new("b"), main(), files).unwrap();
         assert_eq!(done.failed.len(), 1);
-        assert!(done.launched.is_none());
 
         // A picture that cannot be read leaves no link behind.
         let link = honeypot_client::description::image_link("x.png");
@@ -288,11 +266,8 @@ mod tests {
             ..new("d")
         };
         let files = vec![("x.png".to_owned(), Incoming::File("no/such/x.png".into()))];
-        let done = create(&client, task, main(), files, None).unwrap();
+        let done = create(&client, task, main(), files).unwrap();
         let text = client.task_fields(&done.task).unwrap().description;
         assert_eq!(text, "avant\naprès");
-
-        let done = create(&client, new("c"), main(), vec![], None).unwrap();
-        assert!(done.launched.is_none());
     }
 }

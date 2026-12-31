@@ -38,6 +38,9 @@ impl Engine {
         model.num_threads = threads();
         match joiner {
             Some(joiner) => {
+                // Compares several ways to write a sentence: fewer broken words than the default
+                // search, for about the same time. Whisper has no such choice.
+                config.decoding_method = Some("modified_beam_search".into());
                 model.transducer = OfflineTransducerModelConfig {
                     encoder: path(encoder),
                     decoder: path(decoder),
@@ -100,8 +103,11 @@ pub fn detector(data: &Path) -> Result<VoiceActivityDetector, Failure> {
     let config = VadModelConfig {
         silero_vad: SileroVadModelConfig {
             model: file.into_os_string().into_string().ok(),
-            threshold: 0.5,
-            min_silence_duration: 0.5,
+            // A quiet microphone loses the first words with the usual 0.5.
+            threshold: 0.35,
+            // The model writes a whole sentence much better than its pieces: a hesitation does
+            // not cut it. The text shows meanwhile, so nobody waits for this silence.
+            min_silence_duration: 1.0,
             min_speech_duration: 0.1,
             window_size: FRAME as i32,
             // Later, a shorter silence is enough to cut: better there than in a word.

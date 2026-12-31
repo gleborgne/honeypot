@@ -21,9 +21,12 @@ use crate::execution::ctx::{ExecutionCtx, Scope};
 use crate::tools::{AgentId, ToolError};
 
 mod code;
+mod pictures;
 mod reading;
 
 pub(crate) use code::code_of;
+pub use pictures::DocumentPicture;
+pub(crate) use pictures::gather as gather_pictures;
 use reading::document_text;
 pub use reading::{describe, excerpt, item_section};
 
@@ -58,6 +61,8 @@ pub struct NewDocument {
     pub step: Option<StepId>,
     /// The code its author works on: a commit, or the id of a tree.
     pub code: Option<String>,
+    /// What its text shows, not kept yet.
+    pub pictures: Vec<DocumentPicture>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,6 +277,19 @@ of the drafts (below), then give its `path` and a summary of one or two sentence
 `report`, whatever its name: the last report is what the user reads first when they come back to \
 the task. Its `summary` alone must tell them the result, and what is left for them to do. For a \
 follow-up on the same subject, publish the same name again: it makes a new version.
+- The purpose of a document gives its kind, not all that it contains: written to sum up work that \
+was done, it is a `report`, even when it also holds a procedure, next steps or open questions.
+- The user often reads your documents on a phone, about 390 px wide. A table: 3 columns at most, \
+a few words per cell; otherwise one heading and a short list per entry. Keep lines of code short.
+- Show rather than tell: the smallest visual that makes the point clear, next to the text it \
+supports. A Mermaid diagram for a flow (`flowchart TD`, about 8 boxes, no gantt), a short `diff` \
+block for a change, a file tree for a layout, a table for figures. None that only decorates.
+- Prove what you produced. A screen you changed: a screenshot after, and before when you can, \
+cropped to what matters. Anything else: the command and the end of its output. No proof possible: \
+say why, and never make one up. No password or private data in a picture.
+- A picture (PNG, JPEG, GIF, WebP): save it next to the draft and write `![what it \
+shows](name.png)` on its own line. HoneyPot keeps it with the document and shows it there. \
+Never write base64.
 - A decision your document leaves to the user goes in its `questions`, not only in the text: they \
 answer there, and you get the answer as a message. Give `recommended` only when you have an opinion.
 - Items you handle: `update_items` (several in one call; `update_item` for one) to `doing` when \
@@ -383,6 +401,23 @@ impl ExecutionCtx {
         out
     }
 
+    /// Where an agent may have left a picture: beside `draft`, in the drafts, where it works, and
+    /// beside its `task.md`.
+    pub(crate) fn picture_folders(&self, agent: &AgentId, draft: Option<&Path>) -> Vec<PathBuf> {
+        let places = self.with_agent(agent, |e| {
+            [
+                e.workdir.clone(),
+                e.scope.artifacts.root_dir().to_path_buf(),
+            ]
+        });
+        let beside = draft.and_then(Path::parent).map(Path::to_path_buf);
+        beside
+            .into_iter()
+            .chain([self.folder.run_drafts(&self.id)])
+            .chain(places.into_iter().flatten())
+            .collect()
+    }
+
     /// Publishes an artifact the human can read as a document of the task; the error says why
     /// it is not one. `None`: there is nothing to publish to.
     pub(crate) fn publish_artifact(
@@ -400,12 +435,17 @@ impl ExecutionCtx {
             Err(why) => return Some(Err(ToolError::invalid(why))),
         };
         let (title, summary, kind) = describe(name, text);
+        // The step needs the artifact, with or without its pictures.
+        let folders = self.picture_folders(agent, None);
+        let (text, pictures) = pictures::gather(self, agent, &folders, text)
+            .unwrap_or_else(|_| (text.to_owned(), Vec::new()));
         let new = NewDocument {
             name: scope.artifacts.journal_name(name),
             kind,
             title,
             summary,
-            text: text.to_owned(),
+            text,
+            pictures,
             artifact: true,
             step: Some(step.clone()),
             code,
@@ -524,6 +564,18 @@ pub(crate) fn read_own_file(
     let path = workdir.join(path);
     let cannot =
         |e: &dyn fmt::Display| ToolError::invalid(format!("cannot read {}: {e}", path.display()));
+    let real = own_file(ctx, agent, &path)?;
+    let size = real.metadata().map_err(|e| cannot(&e))?.len();
+    if size > MAX_DOCUMENT_BYTES as u64 {
+        return Err(cannot(&"it is too long for a document"));
+    }
+    std::fs::read_to_string(&real).map_err(|e| cannot(&e))
+}
+
+/// The real path of a file an agent names, when it is in its folders.
+fn own_file(ctx: &ExecutionCtx, agent: &AgentId, path: &Path) -> Result<PathBuf, ToolError> {
+    let cannot =
+        |e: &dyn fmt::Display| ToolError::invalid(format!("cannot read {}: {e}", path.display()));
     let real = path.canonicalize().map_err(|e| cannot(&e))?;
     let (write, read) = ctx.dirs_of(agent).unwrap_or_default();
     let session = ctx.folder.run_sessions(&ctx.id).join(agent.as_str());
@@ -540,11 +592,7 @@ pub(crate) fn read_own_file(
             ctx.folder.run_drafts(&ctx.id).display()
         )));
     }
-    let size = real.metadata().map_err(|e| cannot(&e))?.len();
-    if size > MAX_DOCUMENT_BYTES as u64 {
-        return Err(cannot(&"it is too long for a document"));
-    }
-    std::fs::read_to_string(&real).map_err(|e| cannot(&e))
+    Ok(real)
 }
 
 #[cfg(test)]

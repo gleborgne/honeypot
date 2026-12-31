@@ -7,17 +7,21 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
 
 use honeypot_dictation::{Command, Cut, Event, FRAME, SAMPLE_RATE, Segmenter};
 use sherpa_onnx::{LinearResampler, VoiceActivityDetector};
 
 use crate::engine::{self, Engine};
 use crate::microphone::{self, Heard, Microphone};
+use crate::watch::{Next, Watch};
 use crate::{Failure, say};
 
 /// A level is told every this many frames (about 0.1 s).
 const LEVEL_EVERY: usize = 3;
+/// How often the microphone is looked after when it gives nothing.
+const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 /// What the main thread waits for.
 enum Input {
@@ -62,52 +66,110 @@ pub fn run(model: &Path, data: &Path, device: Option<&str>) -> Result<(), Failur
         loudest: 0.0,
         frames: 0,
     };
-    let mut open: Option<(Microphone, Option<LinearResampler>)> = None;
+    // The microphone is `None` while it is lost: the dictation goes on.
+    let mut open: Option<(Option<Line>, Watch)> = None;
     let mut number = 0;
-    for input in inputs {
+    let mut connect = || {
+        number += 1;
+        let (send, from) = (send.clone(), number);
+        let line = Line::open(device, move |heard| {
+            let _ = send.send(Input::Heard(from, heard));
+        });
+        line.map(|line| Line { number, ..line })
+    };
+    loop {
+        let input = match inputs.recv_timeout(LOOK_EVERY) {
+            Ok(input) => Some(input),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+        };
         match input {
-            Input::Command(Command::Start) if open.is_none() => {
-                number += 1;
-                let (send, from) = (send.clone(), number);
-                let microphone = microphone::open(device, move |heard| {
-                    let _ = send.send(Input::Heard(from, heard));
-                })?;
-                let resampler = (microphone.rate != SAMPLE_RATE as i32)
-                    .then(|| LinearResampler::create(microphone.rate, SAMPLE_RATE as i32))
-                    .flatten();
-                open = Some((microphone, resampler));
+            Some(Input::Command(Command::Start)) if open.is_none() => {
+                open = Some((Some(connect()?), Watch::new(Instant::now())));
                 say(&Event::Listening);
             }
-            Input::Command(Command::Start) => {}
-            Input::Command(Command::Stop) => {
-                if let Some((microphone, resampler)) = open.take() {
-                    drop(microphone);
-                    if let Some(resampler) = resampler {
-                        ear.hear(&resampler.resample(&[], true));
-                    }
+            Some(Input::Command(Command::Start)) | None => {}
+            Some(Input::Command(Command::Stop)) => {
+                if let Some((line, _)) = open.take() {
+                    ear.close(line);
                     ear.end();
                 }
                 ear.job(Job::Stopped);
             }
-            Input::Heard(from, heard) => {
-                let Some((_, resampler)) = open.as_ref().filter(|_| from == number) else {
-                    continue;
-                };
-                match heard {
-                    Ok(sound) => match resampler {
-                        Some(resampler) => ear.hear(&resampler.resample(&sound, false)),
-                        None => ear.hear(&sound),
-                    },
-                    Err(failure) => {
-                        open = None;
-                        ear.end();
-                        ear.job(Job::Fail(failure));
+            Some(Input::Heard(from, heard)) => {
+                if let Some((line, watch)) = &mut open
+                    && let Some(current) = line.as_ref().filter(|line| line.number == from)
+                {
+                    match heard {
+                        Ok(sound) => {
+                            watch.heard(Instant::now());
+                            ear.hear(&current.resampled(&sound));
+                        }
+                        Err(failure) => {
+                            ear.close(line.take());
+                            watch.lost(failure);
+                        }
                     }
                 }
             }
         }
+        let Some((line, watch)) = &mut open else {
+            continue;
+        };
+        let now = Instant::now();
+        match watch.next(now) {
+            Next::Wait => {}
+            Next::Reopen => {
+                // The old one first: some microphones open only once.
+                ear.close(line.take());
+                let new = connect();
+                // Opening may take a while: it has its time to give a first sound after that.
+                watch.reopening(Instant::now());
+                match new {
+                    Ok(new) => *line = Some(new),
+                    Err(failure) => watch.lost(failure),
+                }
+            }
+            Next::GiveUp(failure) => {
+                ear.close(line.take());
+                open = None;
+                ear.end();
+                ear.job(Job::Fail(failure));
+            }
+        }
     }
-    Ok(())
+}
+
+/// An open microphone, heard at the rate of the models.
+struct Line {
+    /// Which opening it is.
+    number: u32,
+    microphone: Microphone,
+    resampler: Option<LinearResampler>,
+}
+
+impl Line {
+    fn open(
+        device: Option<&str>,
+        heard: impl Fn(Heard) + Clone + Send + 'static,
+    ) -> Result<Self, Failure> {
+        let microphone = microphone::open(device, heard)?;
+        let resampler = (microphone.rate != SAMPLE_RATE as i32)
+            .then(|| LinearResampler::create(microphone.rate, SAMPLE_RATE as i32))
+            .flatten();
+        Ok(Self {
+            number: 0,
+            microphone,
+            resampler,
+        })
+    }
+
+    fn resampled(&self, sound: &[f32]) -> Vec<f32> {
+        match &self.resampler {
+            Some(resampler) => resampler.resample(sound, false),
+            None => sound.to_vec(),
+        }
+    }
 }
 
 /// Cuts the sound.
@@ -127,6 +189,16 @@ impl Ear {
     fn job(&self, job: Job) {
         self.waiting.fetch_add(1, Ordering::Relaxed);
         let _ = self.jobs.send(job);
+    }
+
+    /// Closes the microphone, and hears the last sounds it gave.
+    fn close(&mut self, line: Option<Line>) {
+        let Some(line) = line else { return };
+        drop(line.microphone);
+        if let Some(resampler) = line.resampler {
+            self.hear(&resampler.resample(&[], true));
+        }
+        say(&Event::Level { value: 0.0 });
     }
 
     fn hear(&mut self, sound: &[f32]) {

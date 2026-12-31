@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 pub struct PublishDocumentRequest {
     /// Short name, unique in the task: lowercase letters, digits and `-` (e.g. `cache-audit`).
     pub name: String,
-    /// `audit`, `plan` (what will be done), `report` (what was done) or `other`.
+    /// What the document was written for, whatever else it contains. `report`: to sum up work that
+    /// was done, even with instructions or next steps in it. `plan`: what will be done. `audit`:
+    /// what an examination found. `other`: none of these (ideas, a guide on its own).
     #[serde(default)]
     pub kind: DocumentKind,
     pub title: String,

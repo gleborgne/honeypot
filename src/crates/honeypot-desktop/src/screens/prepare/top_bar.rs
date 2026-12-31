@@ -6,6 +6,7 @@ use super::launching::{launch, launcher, may_launch, pick};
 use crate::app::{Route, Shell};
 use crate::screens::delete_task;
 use crate::screens::launch_checks;
+use crate::screens::new_task;
 use crate::screens::pickers::{self, Place};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
@@ -16,7 +17,7 @@ use honeypot_view::viewmodel;
 /// "Saved", "saving…", "starts tomorrow at 9:00": the line at the top of the page.
 fn status(shell: &Shell, task: &BoardTask) -> SharedString {
     let st = &shell.prepare;
-    if st.starting {
+    if st.starting || new_task::is_launching(shell, &task.id) {
         return tr("ui.prepare.starting");
     }
     if st.saving {
@@ -50,7 +51,8 @@ pub(super) fn top_bar(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) 
         tr("ui.cockpit.launch"),
         BtnKind::Primary,
     ));
-    let go = if task.blocked || shell.prepare.starting || !may_launch(shell, task) {
+    let starting = shell.prepare.starting || new_task::is_launching(shell, &task.id);
+    let go = if task.blocked || starting || !may_launch(shell, task) {
         disabled(go)
     } else {
         let task = task.clone();

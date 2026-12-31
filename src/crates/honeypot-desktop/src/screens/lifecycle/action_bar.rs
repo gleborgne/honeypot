@@ -5,6 +5,7 @@ use honeypot_core::{ExecutionId, ExecutionStatus, MachineId, TaskId};
 
 use super::{Confirm, open_result, run, show_error};
 use crate::app::{Route, Shell};
+use crate::screens::cockpit::ShownRun;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::pull_request::copy_square;
 use crate::screens::{close_task, delete_task, row_actions, thread};
@@ -139,7 +140,7 @@ fn relaunch(task: &TaskId, kind: BtnKind, small: bool, cx: &mut Context<Shell>) 
 pub fn action_bar(
     shell: &Shell,
     card: &TaskCard,
-    exec: &ExecutionView,
+    exec: &ShownRun,
     look: BarLook,
     cx: &mut Context<Shell>,
 ) -> Div {
@@ -246,10 +247,7 @@ pub fn action_bar(
     }
     // Nothing to pause while the task only waits for the human.
     let works = (shell.store.board_task(&card.id)).is_none_or(|task| board::at_work(task) > 0);
-    let waits = matches!(
-        status,
-        ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
-    );
+    let waits = viewmodel::waits_for_human(status);
     if status == ExecutionStatus::Running || (waits && works) {
         let id = exec.id.clone();
         bar = bar.child(
@@ -312,7 +310,8 @@ pub fn action_bar(
         }
         bar = bar.children(row_actions::page_buttons(shell, &card.id, true, cx));
         bar = bar.children(close_task::close_button(card, status, true, cx));
-        let over = close_task::can_close(Some(status));
+        // Nobody works: it goes without being stopped first.
+        let over = close_task::can_close(Some(status)) || (waits && !works);
         return bar.children(over.then(|| delete_task::delete_square(&card.id, &card.title, cx)));
     }
     // Opening, as icons: edit, IDE, terminal, folder; "Close" last.
@@ -333,7 +332,7 @@ pub fn action_bar(
         );
     }
     let here = shell.store.is_here(&card.id);
-    if let Some(dir) = exec.workdirs.first().cloned().filter(|_| here) {
+    if let Some(dir) = exec.workdir.clone().filter(|_| here) {
         let terminal = dir.clone();
         let folder = dir.clone();
         tools = tools

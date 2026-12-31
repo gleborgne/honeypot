@@ -10,6 +10,7 @@ use crate::screens::description::{self, Incoming, LinkIn};
 use crate::screens::launch;
 use crate::screens::launch_checks::{self, Start, Subject};
 use crate::screens::link_picker;
+use crate::screens::new_task;
 use crate::screens::pickers::{self, Place};
 use crate::screens::points;
 use honeypot_client::board::BoardTask;
@@ -93,6 +94,10 @@ fn options(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Option<(LaunchOptions, Start)> {
+    // Created and launched a moment ago: its run is on its way.
+    if new_task::is_launching(shell, &task.id) {
+        return None;
+    }
     if task.projects.is_empty() {
         shell.prepare.notice = Some("ui.new.need_project");
         link_picker::open(shell, Place::Prepare, window, cx);

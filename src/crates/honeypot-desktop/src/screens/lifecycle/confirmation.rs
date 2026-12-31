@@ -50,7 +50,10 @@ fn confirmed(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(confirm) = shell.cockpit.life.confirm.take() else {
         return;
     };
-    let shown = shell.cockpit.exec.as_ref().map(|e| e.id.clone());
+    let task = (shell.cockpit.selected.as_ref()).and_then(|id| shell.store.board_task(id));
+    let shown = task.and_then(|task| shell.cockpit.shown_run(task));
+    let read = || shell.cockpit.exec.as_ref().map(|e| e.id.clone());
+    let shown = shown.map(|run| run.id).or_else(read);
     // What was asked about, not what is on screen by now.
     let of_team = match &confirm {
         Confirm::StopTeam { run } => Some(run.clone()),

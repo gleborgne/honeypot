@@ -155,6 +155,30 @@ describe('markdown', () => {
     expect([...box.querySelectorAll('img')].map((image) => [image.getAttribute('src'), image.dataset.private])).toEqual([[null, '/api/images/task/t-1/a.png']]);
   });
 
+  it('scrolls a table alone, and marks the lines of a change', () => {
+    const box = document.createElement('div');
+    box.innerHTML = renderMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n\n```diff\n@@ x\n-old <b>\n+new\n same\n```');
+    expect(box.querySelector('.table-scroll > table')).not.toBeNull();
+    expect([...box.querySelectorAll('.diff span')].map((line) => [line.className, line.textContent])).toEqual([
+      ['line-hunk', '@@ x\n'],
+      ['line-removed', '-old <b>\n'],
+      ['line-added', '+new\n'],
+      ['line-context', ' same\n'],
+    ]);
+  });
+
+  it('draws a diagram only once its block is closed', () => {
+    const diagrams = (text: string) => {
+      const box = document.createElement('div');
+      box.innerHTML = renderMarkdown(text);
+      return box.querySelectorAll('.diagram').length;
+    };
+    expect(diagrams('```mermaid\nflowchart TD\n A --> B\n```')).toBe(1);
+    expect(diagrams('- point\n\n  ```mermaid\n  pie\n  ```')).toBe(1);
+    expect(diagrams('```mermaid\nflowchart TD\n A -->')).toBe(0);
+    expect(diagrams('```ts\nlet a\n```')).toBe(0);
+  });
+
   it('opens web links apart and keeps links to a screen', () => {
     const box = document.createElement('div');
     box.innerHTML = renderMarkdown('[web](https://example.test) [task](#/tasks/1)');

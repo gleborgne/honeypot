@@ -29,6 +29,20 @@ fn first_read_loads_in_the_background_then_answers_from_the_snapshot() {
 }
 
 #[test]
+fn the_record_of_a_run_does_not_wait_for_its_details() {
+    let cached = CachedClient::new(Arc::new(MockClient::new()));
+    let events = cached.subscribe();
+    let task = TaskId::from("t-theme");
+    assert_eq!(cached.execution_record(&task), Err(ClientError::Loading));
+    wait_changed(&events);
+    assert!(cached.execution_record(&task).unwrap().is_some());
+    // The details are another read, that nobody asked for.
+    let state = cached.shared.state();
+    assert!(!state.entries.contains_key(&Key::Execution(task.clone())));
+    assert!(!state.queued.contains(&Key::Execution(task)));
+}
+
+#[test]
 fn copying_a_snapshot_leaves_the_cache_unlocked() {
     let cached = CachedClient {
         inner: Arc::new(MockClient::new()),

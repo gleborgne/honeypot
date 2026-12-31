@@ -407,16 +407,46 @@
   border-radius: 0.25rem;
   background: var(--hp-surface-muted);
 }
-.md table {
-  display: block;
+/* Whole words and columns wide enough to read: a table too wide for the screen scrolls. The shadow
+   of an edge shows as long as there is more behind it: what covers it moves with the table. */
+.md .table-scroll {
+  --under: var(--table-under, var(--hp-surface));
+  --edge: color-mix(in srgb, var(--hp-text) 22%, transparent);
+  max-width: 100%;
   overflow-x: auto;
+  overflow-wrap: break-word;
+  background:
+    linear-gradient(to right, var(--under) 30%, transparent) 0 0 / 2.5rem 100% no-repeat local,
+    linear-gradient(to left, var(--under) 30%, transparent) 100% 0 / 2.5rem 100% no-repeat local,
+    linear-gradient(to right, var(--edge), transparent) 0 0 / 0.75rem 100% no-repeat scroll,
+    linear-gradient(to left, var(--edge), transparent) 100% 0 / 0.75rem 100% no-repeat scroll;
+}
+.md table {
   border-collapse: collapse;
 }
 .md th,
 .md td {
+  min-width: 6.5rem;
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--hp-border);
   text-align: left;
+  vertical-align: top;
+}
+/* Two columns always fit: the first one, often a name, takes only what it needs. */
+.md tr > :first-child:nth-last-child(2) {
+  min-width: 4rem;
+}
+.md .diff {
+  padding-inline: 0;
+}
+.md .diff span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 0.75rem;
+}
+.md .diagram img {
+  border-radius: 0;
 }
 .md blockquote {
   margin: 0;

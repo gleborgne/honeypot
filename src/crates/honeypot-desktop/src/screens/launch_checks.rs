@@ -82,6 +82,9 @@ pub struct ChecksState {
     asking: bool,
 }
 
+/// What was chosen of the code of a launch that is on its way.
+pub struct KeptCode(code_start::Kept<start::About>);
+
 impl ChecksState {
     /// The launch went through: the next one asks again.
     pub fn done(&mut self) {
@@ -89,14 +92,23 @@ impl ChecksState {
         self.code = code_start::Kept::default();
     }
 
-    /// The new task exists but did not start: the launch dialog goes on with the same choices.
-    pub fn retry(&mut self, task: &TaskId) {
+    /// The new task exists and its launch leaves: the choices go with it, no other form sees
+    /// them. They are for the launch dialog, if it did not start.
+    pub fn leave_with(&mut self, task: &TaskId) -> KeptCode {
         self.accepted = None;
-        self.code.move_to(|about| start::About {
+        let mut code = std::mem::take(&mut self.code);
+        code.move_to(|about| start::About {
             place: Place::Launch,
             task: Some(task.clone()),
             ..about
         });
+        KeptCode(code)
+    }
+
+    /// The launch did not start: the launch dialog goes on with the same choices.
+    pub fn go_on_with(&mut self, code: KeptCode) {
+        self.accepted = None;
+        self.code = code.0;
     }
 }
 

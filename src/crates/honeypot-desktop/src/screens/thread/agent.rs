@@ -74,6 +74,12 @@ pub fn render(
         None
     };
 
+    // A jump says itself where to be.
+    if jump.is_none() && talk.is_some() {
+        history::follow_reader(shell, &tab, cx);
+    }
+    let reading = &mut shell.thread.page_mut(&tab).reading;
+
     let timing = reading
         .history
         .opened
@@ -123,7 +129,12 @@ pub fn render(
             scroll.scroll_to_top_of_item(ix);
             // The map and the button to the end read where this draw scrolled.
             let shell = cx.weak_entity();
+            let (within, moved) = (shown.within, scroll.clone());
             window.on_next_frame(move |_, cx| {
+                if within != px(0.) {
+                    let at = moved.offset();
+                    moved.set_offset(point(at.x, at.y - within));
+                }
                 let _ = shell.update(cx, |_, cx| cx.notify());
             });
         }
@@ -205,6 +216,8 @@ struct Shown {
     turns: Vec<Option<u64>>,
     /// The block to go to.
     target: Option<usize>,
+    /// How much of it is above the page: the reader was in the middle of it.
+    within: Pixels,
     later: bool,
 }
 
@@ -258,28 +271,25 @@ fn conversation_of(
     });
     let h = &reading.history;
     let mut viewport = h.viewport.borrow_mut();
-    let (range, restore) = viewport.select(&pieces, target, &reader.page().scroll, h.older);
+    let scroll = &reader.page().scroll;
+    let first = scroll.bounds_for_item(viewport.anchor(scroll.top_item()));
+    let (range, restore) = viewport.select(&pieces, target, scroll, h.older);
     shown.target = restore;
+    if let Some(first) = first.filter(|_| restore.is_some()) {
+        shown.within = scroll.bounds().top() - scroll.offset().y - first.top();
+    }
     shown.later = viewport.later;
-    let more = |back, cx: &mut Context<Shell>| {
-        let tab = reader.tab.clone();
-        div()
-            .flex()
-            .justify_center()
-            .child(
-                button(
-                    if back { "show-older" } else { "show-newer" },
-                    tr("ui.catalog.agent.section_more"),
-                    BtnKind::Secondary,
-                )
-                .on_click(
-                    cx.listener(move |shell, _, _, cx| history::advance(shell, &tab, back, cx)),
-                ),
-            )
-            .into_any_element()
-    };
+    // They come by themselves as the reader goes up (`history::follow_reader`).
     if range.start > 0 || h.older {
-        shown.push(None, more(true, cx));
+        let coming = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(spinner("older-coming"))
+            .child(tr("ui.thread.older_coming"));
+        shown.push(None, coming.into_any_element());
     }
     for ix in range {
         let (seq, piece) = &pieces[ix];
@@ -309,7 +319,6 @@ fn conversation_of(
         shown.push(Some(*seq), view);
     }
     if shown.later {
-        shown.push(None, more(false, cx));
         return;
     }
     if let Some(files) = agent_talk::files_card(reader, talk, cx) {

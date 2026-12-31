@@ -7,6 +7,9 @@ use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::header;
+use axum::response::{IntoResponse as _, Response};
+use honeypot_core::pictures::{is_kept_name, media_type};
 use honeypot_core::projection::TaskState;
 use honeypot_core::{Actor, AgentRef, DocumentKind, ItemStatus, TaskEvent, TaskId};
 use honeypot_engine::documents::MAX_DOCUMENT_BYTES;
@@ -65,6 +68,26 @@ pub async fn get(
     with_documents(core, &task, |runtime, state| {
         detail(core, &task, runtime, state, &name_of(&name)?, query.version).map(Json)
     })
+}
+
+/// `GET /tasks/{t}/pictures/{file}`: a picture its documents show.
+pub async fn picture(
+    State(state): State<AppState>,
+    Path((task, file)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let unknown = || ApiError::not_found("unknown_picture", format!("no picture {file}"));
+    if !is_kept_name(&file) {
+        return Err(unknown());
+    }
+    let runtime = state.core.task(&task_id(task))?;
+    let bytes = tokio::fs::read(runtime.folder.document_pictures().join(&file))
+        .await
+        .map_err(|_| unknown())?;
+    let headers = [
+        (header::CONTENT_TYPE, media_type(&file)),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ];
+    Ok((headers, bytes).into_response())
 }
 
 /// Largest body of `PUT /tasks/{t}/documents/{name}`: the text, escaped as JSON.

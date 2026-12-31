@@ -22,6 +22,7 @@ mod control;
 mod conversation;
 mod deletion;
 mod document_answers;
+mod document_pictures;
 mod document_reactions;
 mod documents;
 mod error_codes;

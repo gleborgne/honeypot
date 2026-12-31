@@ -58,27 +58,7 @@ fn read_one(image: ImageBody) -> Answer<ImageAttachment> {
 
 /// The type its first bytes tell, among those every harness reads.
 fn media_type_of(bytes: &[u8]) -> Option<&'static str> {
-    match bytes {
-        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
-        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
-        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some("image/gif"),
-        [
-            b'R',
-            b'I',
-            b'F',
-            b'F',
-            _,
-            _,
-            _,
-            _,
-            b'W',
-            b'E',
-            b'B',
-            b'P',
-            ..,
-        ] => Some("image/webp"),
-        _ => None,
-    }
+    honeypot_core::pictures::kind_of(bytes).map(|(_, media_type)| media_type)
 }
 
 /// Whether a file of a message may be shown as a picture, by its name.
@@ -120,6 +100,11 @@ pub(crate) async fn of_task(
         Ok(AttachmentSource::Task(project, id))
     };
     serve(caller, find, file).await
+}
+
+pub(crate) async fn of_document(caller: Caller, Names([id, file]): Names<2>) -> Answer<Response> {
+    let source = AttachmentSource::Documents(id.as_str().into());
+    serve(caller, move |_| Ok(source), file).await
 }
 
 pub(crate) async fn of_run(caller: Caller, Names([id, file]): Names<2>) -> Answer<Response> {

@@ -141,7 +141,7 @@ export function Agent({ id, place: { execution, agent } }: { id: string; place: 
       <Loaded resource={page}>
         {(view) => (
           <Thread thread={view.thread} scope={scope} task={id} here={place} write={() => field.current?.focus()}
-            older={() => history ? full.reload() : setHistory(true)}>
+            older={() => history ? full.reload() : setHistory(true)} olderFailed={!!full.error}>
             {full.error ? <p role="alert">{t('common.failed')}</p> : null}
             {circles ? (
               <Circles key={circles.alert} circles={circles} write={view.thread.can_write ? () => field.current?.focus() : null} />
