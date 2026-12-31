@@ -48,9 +48,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src
-      # The speech library is downloaded into target/, in a folder the cache empties before it is saved,
-      # while the build script that downloads it is kept as done: make it run again.
-      - run: cargo clean -p sherpa-onnx-sys --locked
+      # The speech library is downloaded into a folder of target/. The cache keeps that folder without its
+      # files, and the build script that fills it is content with the folder: take both away.
+      - name: Download the speech library again
+        shell: bash
+        run: rm -rf target/sherpa-onnx-prebuilt && cargo clean -p sherpa-onnx-sys --locked
       - shell: bash
         run: cargo clippy $APP --all-targets --locked
       - shell: bash
