@@ -198,6 +198,7 @@ api:
     invalid_snooze: "pick a time between 1 hour and 31 days"
     unknown_document: "unknown document"
     unknown_document_version: "this version of the document does not exist"
+    unknown_picture: "this picture is no longer in the folder of the task"
     unknown_question: "this question is no longer in the document"
     invalid_answer: "choose an answer, or write your own in 4,000 characters at most"
     answer_delivered: "too late: the agent already read your answer. Write it a message to correct it"
@@ -2380,6 +2381,9 @@ api.error.invalid_stall_alerts: "the stall alert settings are out of range"
 "ui.markdown.drawing": "Drawing the diagram…"
 "ui.markdown.not_drawn": "This diagram cannot be drawn: %{why}"
 "ui.markdown.enlarge": "Enlarge the diagram"
+"ui.markdown.enlarge_picture": "Enlarge the picture"
+"ui.markdown.picture_loading": "Loading the picture…"
+"ui.markdown.no_picture": "Picture not found: %{name}"
 "ui.thread.file.read": "Read"
 "ui.thread.file.text": "Text"
 "ui.thread.file.edit": "Edit"
@@ -4152,6 +4156,11 @@ phones:
     asked: "Windows asks for your permission. The rule is added only if you accept."
     no_program: "The honeypot program was not found."
 mobile:
+  # What a text of an agent shows: diagrams and pictures.
+  text:
+    diagram: "Diagram"
+    not_drawn: "This diagram could not be drawn. Here is its text."
+    real_size: "Actual size"
   engine:
     model: "Model"
     effort: "Effort"

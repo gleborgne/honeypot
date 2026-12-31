@@ -116,7 +116,7 @@ Each task has **one folder** that holds everything about it. The folder is the t
     events.jsonl                            ← the task (creation, change, runs, status)
     snapshots/                              ← regular snapshots of the task state
     files/                                  ← screenshots and files given by the user
-    documents/                              ← latest version of each document (<name>.md), older ones in .versions/
+    documents/                              ← latest version of each document (<name>.md), older ones in .versions/, their pictures in pictures/
     notes/                                  ← notes of the agents, one file per topic
     private-notes.json                      ← private notes of the user on passages; never read by an agent
     ignored-files.json                      ← unpublished files the user chose to ignore
@@ -880,6 +880,8 @@ it with the same button, the key or Esc. What is written changes while a sentenc
 - **Local**: the sound never leaves the computer and is never written on the disk.
 - **Never unseen**: a sign shows while the microphone is open. It closes when the message is sent or
   when the field leaves the screen.
+- **Goes on when the microphone changes**: a microphone that goes away or gives no more sound (another
+  default one, a headset that connects) is opened again. After 15 seconds without any, the app says why it stops.
 - **A program of its own**: `honeypot-listener` opens the microphone and runs the speech model
   (sherpa-onnx, on the processor). A crash of the model leaves the app open, and the memory of the
   model is given back five minutes after the last dictation.
@@ -904,7 +906,7 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `ask_human` | Ask the user a question (→ inbox, notification). |
 | `request_permission` | Target of `--permission-prompt-tool` for Claude, and equivalents. |
 | `run_check` | Runs a build/test command declared in `project.yaml` behind the scheduler's lock (guard on the current branch). Shown only when the project declares a check. |
-| `publish_document` | Publishes an audit, a plan or a report in the task (§8, "Documents"). Parameters: `name`, `kind`, `title`, `summary`, `path` (preferred: a file in the agent's own folders) or `content`, `items` (each may have `waits_for` and `files` in a plan), `questions` (5 at most, each with `text`, `why`, `options` (6 at most) and `recommended`), `based_on`. |
+| `publish_document` | Publishes an audit, a plan or a report in the task (§8, "Documents"). Parameters: `name`, `kind`, `title`, `summary`, `path` (preferred: a file in the agent's own folders) or `content`, `items` (each may have `waits_for` and `files` in a plan), `questions` (5 at most, each with `text`, `why`, `options` (6 at most) and `recommended`), `based_on`. The pictures its text links (`![menu](menu.png)`, beside the draft or in the agent's folders; PNG, JPEG, GIF or WebP, 5 MB at most each) are copied to `documents/pictures/` of the task, named after their content, and the links follow. A picture that cannot be kept refuses the publication. |
 | `read_document` | Without `name`: the list. With `section` or `item`: only that part. |
 | `update_item` | `item` (`audit#F1`), `status`, `note`. |
 | `update_items` | `items`: `[{ id, status, note? }]`, 50 at most, each with the rules of `update_item` and its own journal event. The answer lists what was `updated` and what was `refused`, with the reason; a refusal stops nothing else. An empty list is an error. |

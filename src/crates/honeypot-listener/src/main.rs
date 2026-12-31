@@ -13,6 +13,7 @@ mod download;
 mod engine;
 mod listen;
 mod microphone;
+mod watch;
 
 use std::ffi::OsString;
 use std::io::Write as _;
@@ -22,7 +23,7 @@ use std::process::ExitCode;
 use honeypot_dictation::{Event, Problem, known};
 
 /// Why the program stops.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Failure {
     problem: Problem,
     detail: String,

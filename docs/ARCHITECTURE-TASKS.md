@@ -57,7 +57,7 @@ cross-project index, and makes deletion simple: there is only one task to delete
     events.jsonl                 journal of the task: structure, decisions, messages
     task.md                      readable copy of the description, generated
     files/                       what the user brings: specs, screenshots
-    documents/                   what agents publish: audit.md, plan.md, report.md
+    documents/                   what agents publish: audit.md, plan.md, report.md, and their pictures/
       .versions/<name>/<n>.md    every version
     notes/                       working notes between agents
     private-notes.json           private notes of the user, never given to an agent

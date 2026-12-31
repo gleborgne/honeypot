@@ -8,8 +8,8 @@ pub const SAMPLE_RATE: usize = 16_000;
 /// The samples the voice detector takes at once (32 ms).
 pub const FRAME: usize = 512;
 
-/// Frames kept before the voice is detected: a word starts a little before.
-const BEFORE: usize = 10;
+/// Frames kept before the voice is detected (0.6 s): a word starts before, more so a quiet one.
+const BEFORE: usize = 20;
 /// New sound needed before the text is worked out again: 0.6 s.
 const PARTIAL_EVERY: usize = SAMPLE_RATE * 6 / 10;
 /// A longer segment is cut: some models take 30 s at most.

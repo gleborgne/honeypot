@@ -12,6 +12,7 @@ use crate::app::Shell;
 use honeypot_client::{ClientError, FileContent};
 use honeypot_ui::components::tooltip_body;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::markdown_pictures::DocumentPictures;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::documents::{Target, target};
 use honeypot_view::markdown_file::image_here;
@@ -40,6 +41,11 @@ pub(super) fn dressed(view: TextView, shell: &Shell, cx: &mut Context<Shell>) ->
     let (kept, said) = (Arc::clone(&names), Arc::clone(&names));
     let weak = cx.entity().downgrade();
     let folders = folders(shell);
+    let pictures = pictures(shell);
+    let view = match &pictures {
+        Some(pictures) => pictures.dress(view),
+        None => view,
+    };
     let style = TextViewStyle::default()
         .paragraph_gap(rems(0.6))
         .heading_font_size(|level, _| match level {
@@ -67,12 +73,22 @@ pub(super) fn dressed(view: TextView, shell: &Shell, cx: &mut Context<Shell>) ->
             });
         })
         .image_source(move |uri: &SharedUri| {
+            let kept = pictures.as_ref().and_then(|p| p.image_source(uri));
+            if let Some(kept) = kept {
+                return kept;
+            }
             let mut files = folders.iter();
             match files.find_map(|dir| image_here(dir, "", uri.as_ref())) {
                 Some(file) => ImageSource::from(file),
                 None => ImageSource::from(uri.clone()),
             }
         })
+}
+
+/// The pictures kept with the documents of the task, on its machine.
+fn pictures(shell: &Shell) -> Option<DocumentPictures> {
+    let task = shell.thread.task.as_ref()?;
+    Some(DocumentPictures::new(&shell.store.at(task).thumbs, task))
 }
 
 /// The folders of the task on this computer. None for a task of another machine: the same path here
@@ -132,8 +148,15 @@ pub(super) fn open(
     }
 }
 
-/// Shows a picture of the folders of the task over the window.
+/// Shows a picture of the documents or of the folders of the task over the window.
 fn enlarge(shell: &mut Shell, path: &str, cx: &mut Context<Shell>) {
+    if let Some(image) = pictures(shell).and_then(|p| p.image(path)) {
+        if image.is_some() {
+            shell.lightbox = image;
+            cx.notify();
+        }
+        return;
+    }
     if shell.open_machine().is_some() {
         shell.store.error = Some(tr("ui.document.image_away").to_string().into());
         cx.notify();

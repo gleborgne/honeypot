@@ -666,10 +666,25 @@ label.labelled:has(:focus-visible),
   border: 0;
   background: none;
 }
-.picture-large {
+.picture-zoom {
+  flex: none;
   max-width: 100%;
-  height: auto;
-  margin-bottom: 0.75rem;
+  max-height: 70dvh;
+  padding: 0;
+  border: 0;
+  overflow: auto;
+  background: none;
+}
+.picture-zoom img {
+  display: block;
+  max-width: 100%;
+  /* Whole, with the button that closes it still on the screen. */
+  max-height: 70dvh;
+  margin-inline: auto;
+}
+.picture-zoom[aria-pressed='true'] img {
+  max-width: none;
+  max-height: none;
 }
 
 /* The subscriptions: gray like the gauge of the PC, only what is empty has a color */

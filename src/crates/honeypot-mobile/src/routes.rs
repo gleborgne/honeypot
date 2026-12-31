@@ -131,6 +131,7 @@ pub(crate) fn router(phone: Phone) -> Router {
             post(answer_chat),
         )
         .route("/api/images/task/{id}/{file}", get(images::of_task))
+        .route("/api/images/document/{id}/{file}", get(images::of_document))
         .route("/api/images/execution/{id}/{file}", get(images::of_run))
         .route("/api/images/chat/{id}/{file}", get(images::of_chat))
         .route(EVENTS, get(events))

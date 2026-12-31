@@ -30,6 +30,8 @@ pub enum AttachmentSource {
     Chat(ChatId),
     /// The images of a task's description (`attachments/` next to the task).
     Task(ProjectId, TaskId),
+    /// The pictures the documents of a task show.
+    Documents(TaskId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
