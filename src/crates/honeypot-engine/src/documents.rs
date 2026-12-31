@@ -272,6 +272,8 @@ of the drafts (below), then give its `path` and a summary of one or two sentence
 `report`, whatever its name: the last report is what the user reads first when they come back to \
 the task. Its `summary` alone must tell them the result, and what is left for them to do. For a \
 follow-up on the same subject, publish the same name again: it makes a new version.
+- The purpose of a document gives its kind, not all that it contains: written to sum up work that \
+was done, it is a `report`, even when it also holds a procedure, next steps or open questions.
 - A decision your document leaves to the user goes in its `questions`, not only in the text: they \
 answer there, and you get the answer as a message. Give `recommended` only when you have an opinion.
 - Items you handle: `update_items` (several in one call; `update_item` for one) to `doing` when \
