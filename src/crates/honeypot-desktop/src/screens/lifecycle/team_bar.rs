@@ -4,6 +4,7 @@ use gpui_kit::*;
 
 use super::{Confirm, run, show_error, square};
 use crate::app::Shell;
+use crate::screens::cockpit::ShownRun;
 use honeypot_client::*;
 use honeypot_core::team_view::TeamView;
 use honeypot_ui::components::*;
@@ -17,7 +18,7 @@ pub fn team_bar(
     shell: &Shell,
     card: &TaskCard,
     team: &TeamView,
-    exec: &ExecutionView,
+    exec: &ShownRun,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
     let Steer::Team { run: id, can_pause } = steer(team, &exec.id, exec.status) else {

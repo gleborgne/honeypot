@@ -648,7 +648,7 @@ Problem: a task often needs a second piece of work done with a full recipe (a pl
 Problem: an audit written in the middle of a conversation is lost, and nobody can tell whether each of its points was handled. Rule: **what matters is in a document of the task**, not in a chat.
 
 - **Document**: Markdown, with a kind (`audit`, `plan`, `report`, `other`), a title and a summary of one or two sentences. Each change is a **version**; earlier ones are kept. `documents/<name>.md` in the folder of the task is the latest one: the user may edit it with any editor, HoneyPot sees it and makes it a version of the user.
-- **Work already in the main branch**: Git is asked after the actions of the agents and of the human, and every minute for a work to review. When all the changes of the task are committed and the main branch has them, the task no longer waits for its review (`glance.landed`), unless a reviewer asks for corrections. It stays open: only the human closes it.
+- **Work already in the main branch**: Git is asked after the actions of the agents and of the human, and every minute for a work to review. When all the changes of the task are committed and the main branch has them, there is nothing left to merge (`glance.landed`), unless a reviewer asks for corrections. The task stays in “Your turn”, says that its work is already there, and can be closed from its card: only the human says that it is over.
 - **Last report**: the last document of kind `report`, or named `summary` or `…-summary`, whatever its run. The reports of the agents in charge come before those of their helpers. Without any, it is the last audit. The service marks it (`latest_report`) in the documents of a task; the app and the phone show it first in the task and offer it on the Board. On a work to review, reading it is the main button until its last version is read, unless a reviewer asks for corrections. Once nobody works, the Board shows its conclusion instead of the last words of the agent, unless the agent spoke more than ten minutes after it. It says how many files of code changed since. Agents are told to publish one when they finish a request.
 - **Items**: a document may track points (`F1`, `F2`…): `todo → doing → done → verified`, or `dropped`. `done` needs a note (a short proof), `dropped` needs a reason. An item a new version leaves out stays. An earlier version is read with its items as they were when it was published; where they stand today is given apart.
 - **Points of the user**: what the user adds to a task reads like a document named `task-points`, whose items are the points (`task-points#30`). Agents follow them with `update_items` or `update_item`, with the same rules. An agent sees only the points its run was given: a short list first, then the full text of each. The name is reserved, and the general routes of the documents do not know it. A point keeps one number for life, also when its text or its place in the list changes. HoneyPot journals the points it is about to send before the launch or the answer: a stop in between never sends them twice, and gives them back when they did not go out.
@@ -710,8 +710,9 @@ with the same rights, and answers; it may work again if the message asks for it.
   finished, and its next steps are not run again.
 - When its run waits for a review, the review is held while the agent works: the task is in
   progress, then it asks for the review again, with a notification.
-- When its run is finished, the task shows as in progress while the agent works, then as finished
-  again.
+- When its run is finished, the task shows as in progress while the agent works, then as “Your
+  turn” (`glance.resumed_at`): only the human says that it is over again, by closing it. Tasks
+  that depend on it are not held meanwhile.
 - When nobody works, a message to the task goes to the agent in charge of the latest run.
 - When its harness lost the conversation, a new session starts with what the agent had been asked
   and its last message.

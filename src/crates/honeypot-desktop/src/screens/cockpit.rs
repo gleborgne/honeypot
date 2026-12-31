@@ -3,7 +3,7 @@
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use honeypot_core::{AgentRef, ExecutionId, RequestId, TaskId};
+use honeypot_core::{AgentRef, ExecutionId, ExecutionStatus, RequestId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::code_colors::CodeColors;
@@ -11,6 +11,7 @@ use crate::screens::conversation::{Composer, WriteTo, deliver};
 use crate::screens::decisions;
 use crate::screens::lifecycle::LifecycleState;
 use crate::store::Store;
+use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -47,6 +48,25 @@ pub enum Tab {
     Artifacts,
     /// The conversation of one agent (`CockpitState::chat_agent`).
     Chat,
+}
+
+/// A run, as far as the actions on it need to know.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownRun {
+    pub id: ExecutionId,
+    pub status: ExecutionStatus,
+    /// The first folder its agents work in.
+    pub workdir: Option<String>,
+}
+
+impl ShownRun {
+    pub fn of(exec: &ExecutionView) -> Self {
+        Self {
+            id: exec.id.clone(),
+            status: exec.status,
+            workdir: exec.workdirs.first().cloned(),
+        }
+    }
 }
 
 pub struct CockpitState {
@@ -177,6 +197,12 @@ impl CockpitState {
     ) {
         if self.selected.as_ref() != Some(task) {
             self.life.reset();
+            self.exec = None;
+            self.entries.clear();
+            self.rows.clear();
+            self.diff_lines.clear();
+            self.sessions.clear();
+            self.transcript = None;
             self.target = 0;
             self.target_menu = false;
             self.page_scroll.set_offset(Point::default());
@@ -189,7 +215,26 @@ impl CockpitState {
         self.reveal_step = true;
         self.artifact = None;
         self.follow = true;
-        self.reload(store);
+        // The page of the technical details reads the rest when it opens.
+        self.refresh(store, false);
+    }
+
+    /// The run the actions of `task` are about, and where it stands. The Board already knows the
+    /// latest one: nothing to wait for. `None`: an older one is asked for, and still on its way.
+    pub fn shown_run(&self, task: &BoardTask) -> Option<ShownRun> {
+        let read = self.exec.as_ref().filter(|exec| exec.task == task.id);
+        if let Some(older) = &self.life.viewing {
+            let exec = read.filter(|exec| exec.id == *older)?;
+            return Some(ShownRun::of(exec));
+        }
+        match (&task.latest_execution, task.status) {
+            (Some(id), Some(status)) => Some(ShownRun {
+                id: id.clone(),
+                status,
+                workdir: None,
+            }),
+            _ => read.map(ShownRun::of),
+        }
     }
 
     /// Reloads the execution of the selected task and its heavy parts (log, diff).
@@ -211,8 +256,17 @@ impl CockpitState {
                     .or_else(|| self.exec.take().filter(|e| e.id == older))
             }
             None => {
-                let exec = store.at(&task).client.execution(&task);
-                store.keep(exec).flatten()
+                let client = &store.at(&task).client;
+                // Its diff and its lanes take long, and only the details show them.
+                let exec = match details {
+                    true => client.execution(&task),
+                    false => client.execution_record(&task),
+                };
+                match exec {
+                    // On its way: what is known of this task stays on screen.
+                    Err(ClientError::Loading) => self.exec.take().filter(|e| e.task == task),
+                    read => store.keep(read).flatten(),
+                }
             }
         };
         self.life.reload(&task, store);

@@ -104,6 +104,11 @@ pub trait ServiceClient:
 
     /// Latest execution of a task, `None` if it never started.
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>>;
+    /// [`ServiceClient::execution`] without what takes long to work out: its `diff_stats` and its
+    /// `lanes` are empty.
+    fn execution_record(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
+        self.execution(task)
+    }
     fn control(&self, execution: &ExecutionId, action: ControlAction) -> ClientResult<()>;
     /// Message to one running agent (`dev-1`), without stopping it. Says whether the agent
     /// reads it now or at the end of its turn.

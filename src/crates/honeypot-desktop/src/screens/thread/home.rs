@@ -227,10 +227,9 @@ pub(super) fn summary(
 ) -> Div {
     let scroll = shell.thread.page_mut(&Tab::Home).summary_scroll.clone();
     let waits = home_state::summary_waits(shell, row);
-    let waits = if row.landed
-        || agent_review::pane(shell, &row.task).is_some()
-            && !agent_review::shows_talk(shell, &row.task.id)
-            && shell.thread.tabs().visible().any(|tab| *tab == Tab::Home)
+    let waits = if agent_review::pane(shell, &row.task).is_some()
+        && !agent_review::shows_talk(shell, &row.task.id)
+        && shell.thread.tabs().visible().any(|tab| *tab == Tab::Home)
     {
         waits.beside_the_review(&shell.store.inbox)
     } else {

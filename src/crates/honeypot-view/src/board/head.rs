@@ -3,7 +3,7 @@
 use honeypot_core::{ExecutionStatus, KanbanColumn};
 use honeypot_i18n::{tr, trf};
 
-use super::scene::{at_words, over_at};
+use super::scene::{at_words, over_at, waits_to_be_closed};
 use super::sentence::{Mood, upper_first};
 use super::{Group, Measure, Row, Scene, at_work, is_held_by_you, measure, sentence};
 use crate::agent_review;
@@ -53,6 +53,9 @@ impl RequestHead {
 /// "Screen reader in progress". Else it goes on after a comma: "stopped yesterday at 18:12".
 pub fn standing(row: &Row, scene: &Scene<'_>) -> Option<String> {
     let task = &row.task;
+    if row.landed || waits_to_be_closed(row) {
+        return Some(row.sentence.clone());
+    }
     if is_held_by_you(row) {
         return Some(tr("ui.talk.state.asks"));
     }
@@ -61,9 +64,6 @@ pub fn standing(row: &Row, scene: &Scene<'_>) -> Option<String> {
     }
     if row.group == Group::Closed {
         return Some(tr("ui.board.say.closed"));
-    }
-    if row.landed {
-        return Some(row.sentence.clone());
     }
     if row.is_over() && row.group != Group::Closed {
         return Some(tr("ui.glance.head.finished"));
@@ -121,7 +121,7 @@ pub fn task_head(row: &Row, scene: &Scene<'_>) -> TaskHead {
     };
     let over = row.is_over();
     let read = agent_review::head(&row.task, row.decision.as_ref(), scene.now);
-    if let Some(read) = read.filter(|_| !over) {
+    if let Some(read) = read.filter(|_| !over && !waits_to_be_closed(row)) {
         let (title, beside, added) = state(read.title, read.beside);
         return TaskHead {
             title,

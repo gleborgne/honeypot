@@ -5,7 +5,7 @@ use jiff::Timestamp;
 
 use super::groups::Turn;
 use super::progress::progress;
-use super::scene::{days_before, holds, over_at, somebody_works};
+use super::scene::{came_back, days_before, holds, over_at, somebody_works};
 use super::{Group, Row, Scene, Tone, decision_text, landed};
 use crate::agent_review;
 use crate::agent_review::Standing;
@@ -40,11 +40,12 @@ pub(super) fn row(
     }
     let review = |d: &&Decision| matches!(d.body, DecisionBody::DiffReview { .. });
     let landed = landed::branch(task, yours.iter().copied().find(review));
-    if landed.is_some() {
+    // Another request comes first, and the work is no longer to read.
+    let asks_more = !yours.iter().all(review);
+    if landed.is_some() && asks_more {
         yours.retain(|d| !review(d));
     }
-    // Another request comes first.
-    let landed = landed.filter(|_| yours.is_empty());
+    let landed = landed.filter(|_| !asks_more);
     let your_turn = yours
         .first()
         .filter(|first| turn == Turn::Asked || holds(task, first));
@@ -56,11 +57,15 @@ pub(super) fn row(
     let reason = card
         .and_then(|c| c.activity.reason.clone())
         .filter(|r| !r.trim().is_empty());
-    let finished = is_finished(task);
+    let came_back = came_back(task);
+    let finished = is_finished(task) && !came_back;
     let reviewed = agent_review::told(task, yours.first().copied());
 
     let (group, sentence, tone) = if task.closed_at.is_some() {
         (Group::Closed, tr("ui.board.say.closed"), Tone::Plain)
+    } else if let Some(branch) = &landed {
+        let said = trf("ui.board.say.landed", &[("branch", branch.clone())]);
+        (Group::YourTurn, said, Tone::Plain)
     } else if let Some(first) = your_turn {
         let tone = match &first.body {
             DecisionBody::StepFailure { .. } => Tone::Alert,
@@ -78,15 +83,14 @@ pub(super) fn row(
             }
         });
         (Group::YourTurn, said, tone)
-    } else if let Some(branch) = &landed {
-        let said = trf("ui.board.say.landed", &[("branch", branch.clone())]);
-        (Group::Finished, said, Tone::Plain)
     } else if let Some((standing, phrase)) = reviewed.filter(|_| !finished) {
         let group = match standing {
             Standing::Running => Group::Moving,
             _ => Group::YourTurn,
         };
         (group, phrase, Tone::Plain)
+    } else if came_back {
+        (Group::YourTurn, tr("ui.board.say.came_back"), Tone::Plain)
     } else if finished {
         let key = match state {
             TaskState::Cancelled => "ui.board.say.cancelled",

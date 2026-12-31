@@ -18,7 +18,7 @@ use jiff::Timestamp;
 use super::action::action_sentence;
 use super::request::decision_text;
 use super::results::{last_result, tests_text};
-use super::scene::{agent_name, at_words, forgotten_points};
+use super::scene::{agent_name, at_words, forgotten_points, waits_to_be_closed};
 use super::{Group, Row, Scene, Tone, at_work};
 use crate::agent_review::{self, Standing};
 use crate::request_summary::{irreversible, permission_question};
@@ -117,7 +117,8 @@ fn words(row: &Row, scene: &Scene<'_>) -> Say {
     if task.closed_at.is_some() || task.status.is_none() || cancelled {
         return unstarted_or_closed(row);
     }
-    if row.landed {
+    // Its work is there: only the human can say that the task is over.
+    if row.landed || waits_to_be_closed(row) {
         let outcome = super::synthesis::outcome(task).or_else(|| {
             let (text, _, changes) = conclusion(task)?;
             (changes == 0).then_some(text)

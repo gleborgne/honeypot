@@ -41,6 +41,7 @@ pub(super) enum Key {
     Inbox,
     Concierge,
     Execution(TaskId),
+    ExecutionRecord(TaskId),
     Log(ExecutionId),
     Diff(ExecutionId),
     Review(TaskId),
@@ -517,6 +518,13 @@ impl ServiceClient for CachedClient {
 
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
         self.read(Key::Execution(task.clone()), |v| match v {
+            Value::Execution(x) => Some(x.as_deref().cloned()),
+            _ => None,
+        })
+    }
+
+    fn execution_record(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
+        self.read(Key::ExecutionRecord(task.clone()), |v| match v {
             Value::Execution(x) => Some(x.as_deref().cloned()),
             _ => None,
         })

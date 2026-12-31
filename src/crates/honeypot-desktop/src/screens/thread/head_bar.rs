@@ -24,6 +24,7 @@ use honeypot_view::board::{
 };
 use honeypot_view::tabs::Tab;
 use honeypot_view::team;
+use honeypot_view::viewmodel;
 
 const HEIGHT: f32 = 60.;
 /// The least the name of the task keeps.
@@ -48,8 +49,13 @@ const WITH_SQUARES: f32 = 720.;
 const WITH_SIGN: f32 = 900.;
 /// What the buttons of a finished task take more than those of a run: start again, close, delete.
 const OVER_MORE: f32 = 180.;
+/// The same for a task that only waits for the human: delete, beside the button with words that
+/// opens the review.
+const DELETE: f32 = 92.;
 /// The button of the own window, with the gap before it.
 const OWN_WINDOW: f32 = 44.;
+/// The spinner that says that some buttons are still to come: as wide as one of them.
+const LOADING: f32 = 36.;
 /// The least room of the project beside the name.
 const PROJECT_MIN: f32 = 48.;
 
@@ -59,7 +65,14 @@ pub(super) fn head_bar(shell: &Shell, row: &Row, room: f32, cx: &mut Context<She
     let own_window = own_window(shell, row, cx);
     let room = room - own_window.as_ref().map_or(0., |_| OWN_WINDOW);
     let over = close_task::can_close(row.task.status);
-    let room = room - if over { OVER_MORE } else { 0. };
+    let waits = row.task.status.is_some_and(viewmodel::waits_for_human);
+    let room = room
+        - match (over, waits) {
+            (true, _) => OVER_MORE,
+            // It can be deleted from here too.
+            (_, true) => DELETE,
+            _ => 0.,
+        };
     let started = row.task.latest_execution.is_some();
     let closed = row.task.closed_at.is_some();
     let fills = team_page::fills(shell, row);
@@ -365,8 +378,9 @@ fn actions(
             )),
         );
     }
-    let card = shell.store.task(&row.task.id)?;
-    if let Some(exec) = &shell.cockpit.exec {
+    let card = shell.store.task(&row.task.id);
+    let run = shell.cockpit.shown_run(&row.task);
+    if let (Some(card), Some(exec)) = (card, &run) {
         bar = bar.children(agent_review::head_buttons(
             shell,
             &row.task,
@@ -388,6 +402,22 @@ fn actions(
         };
         let steer = steer.unwrap_or_else(|| lifecycle::action_bar(shell, card, exec, look, cx));
         bar = bar.child(cut_notice::still("steer-cut", steer, cut));
+    }
+    // Nothing comes from a machine that does not answer.
+    let silent = shell.store.silent_place(&row.task.id).is_some();
+    let missing = card.is_none() || run.is_none();
+    if !silent && (missing || agent_review::is_loading(shell, &row.task.id)) {
+        bar = bar.child(with_tooltip(
+            div()
+                .id("actions-loading")
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(LOADING))
+                .child(spinner("actions-spinner")),
+            tr("ui.thread.actions_loading"),
+        ));
     }
     Some(
         bar.child(

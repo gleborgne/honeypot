@@ -175,6 +175,15 @@ impl ServiceClient for HttpClient {
         self.view_of(&detail.project, &id).map(Some)
     }
 
+    fn execution_record(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
+        let detail = self.task_detail(task)?;
+        let Some(id) = detail.latest_execution else {
+            return Ok(None);
+        };
+        self.recorded_view(&detail.project, &id)
+            .map(|(_, view)| Some(view))
+    }
+
     fn control(&self, execution: &ExecutionId, action: ControlAction) -> ClientResult<()> {
         let base = format!("/executions/{}", segment(execution.as_str()));
         let path = match action {

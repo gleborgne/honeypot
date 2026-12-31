@@ -57,6 +57,9 @@ impl TaskGlance {
             // Only the service knows who could do the parts.
             team_offered: None,
             landed: None,
+            resumed_at: (runs.iter())
+                .find(|run| Some(&run.execution) == leading)
+                .and_then(|run| run.resumed_at),
             last_agent_end: runs.iter().filter_map(|run| run.last_agent_end).max(),
         }
     }
