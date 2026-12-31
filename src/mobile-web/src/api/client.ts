@@ -59,6 +59,13 @@ import type { Paired } from './types/Paired';
 import type { CloseBody } from './types/CloseBody';
 import type { PinBody } from './types/PinBody';
 import type { SnoozeBody } from './types/SnoozeBody';
+import type { MemoryPage } from './types/MemoryPage';
+import type { PlannedPage } from './types/PlannedPage';
+import type { ProjectChangeBody } from './types/ProjectChangeBody';
+import type { ProjectChanged } from './types/ProjectChanged';
+import type { ProjectPage } from './types/ProjectPage';
+import type { ProjectRow } from './types/ProjectRow';
+import type { PullsPage } from './types/PullsPage';
 import type { PlanBody } from './types/PlanBody';
 import type { PlanView } from './types/PlanView';
 import type { WaitsBody } from './types/WaitsBody';
@@ -96,6 +103,7 @@ const reviewPath = (id: string) => `/api/requests/${enc(id)}/review`;
 const agentReviewPath = (id: string) => `/api/tasks/${enc(id)}/review`;
 const teamPath = (id: string) => `/api/tasks/${enc(id)}/team`;
 const versionsPath = (id: string, which: string) => `/api/tasks/${enc(id)}/versions/${enc(which)}`;
+const projectPath = (id: string) => `/api/projects/${enc(id)}`;
 const documentPath = (id: string, name: string) => `/api/tasks/${enc(id)}/documents/${enc(name)}`;
 
 export const api = {
@@ -215,7 +223,13 @@ export const api = {
   startTask: (id: string, body: StartBody) => post(`/api/tasks/${enc(id)}/start`, body),
   addAgent: (id: string, body: NewAgentBody) => post<NewAgentView>(`/api/tasks/${enc(id)}/agents`, body),
   accounts: () => get<AccountRow[]>('/api/accounts'),
-  chats: () => get<ChatRow[]>('/api/chats'),
+  projects: () => get<ProjectRow[]>('/api/projects'),
+  project: (id: string) => get<ProjectPage>(projectPath(id)),
+  projectChats: (id: string) => get<ChatRow[]>(`${projectPath(id)}/chats`),
+  projectMemory: (id: string) => get<MemoryPage>(`${projectPath(id)}/memory`),
+  projectPulls: (id: string) => get<PullsPage>(`${projectPath(id)}/pulls`),
+  projectPlanned: (id: string) => get<PlannedPage>(`${projectPath(id)}/planned`),
+  changeProject: (id: string, body: ProjectChangeBody) => post<ProjectChanged>(`${projectPath(id)}/change`, body),
   createChat: (body: NewChatBody) => post<Created>('/api/chats', body),
   chat: (id: string, cursor?: string, older = false) => {
     const query = cursor ? `?cursor=${enc(cursor)}&older=${older}` : '';

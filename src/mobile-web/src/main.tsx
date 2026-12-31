@@ -16,6 +16,7 @@ import './styles/points.css';
 import './styles/review.css';
 import './styles/team.css';
 import './styles/menu.css';
+import './styles/project.css';
 import './state/theme';
 
 language.set(detectLang());

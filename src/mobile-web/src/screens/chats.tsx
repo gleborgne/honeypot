@@ -1,4 +1,4 @@
-// The chats: the list, one chat, and a new one.
+// The chats: a line of the list of a project, one chat, and a new one.
 
 import { useEffect, useRef, useState } from 'react';
 import { answer } from '../api/answer';
@@ -13,10 +13,9 @@ import { refresh, useResource } from '../state/resource';
 import { go, href } from '../state/router';
 import { useStore } from '../state/store';
 import { confirmSpec } from '../ui/confirm-answer';
-import { Button, Empty, IconButton, IconLink, Notice } from '../ui/controls';
+import { Button, IconButton, IconLink, Notice } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { Foot, Loaded, Screen, Title, useOnline } from '../ui/layout';
-import { Nav } from './nav';
 import { PickPictures, PictureList } from '../ui/pictures';
 import { useConfirm } from '../ui/sheet';
 import { ChatMenu } from './chat-menu';
@@ -25,7 +24,8 @@ import { CreditCard } from './credit';
 import { failure } from './failure';
 import { Thread, type AnswerHere } from './thread';
 
-function Row({ chat, onMenu }: { chat: ChatRow; onMenu: () => void }) {
+/** In the list of its project. */
+export function ChatLine({ chat, onMenu }: { chat: ChatRow; onMenu: () => void }) {
   const { t } = useWords();
   const online = useOnline();
   return (
@@ -35,7 +35,6 @@ function Row({ chat, onMenu }: { chat: ChatRow; onMenu: () => void }) {
           <strong>{chat.title}</strong>
           {chat.waiting ? <span className="alert">{t('chats.waiting')}</span> : null}
           <span className="chips">
-            <code className="chip">{chat.project}</code>
             <span className="meta">{chat.agent}</span>
           </span>
         </span>
@@ -52,47 +51,6 @@ function Row({ chat, onMenu }: { chat: ChatRow; onMenu: () => void }) {
       </a>
       <IconButton icon="ellipsis-vertical" label={t('chats.actions_of', { title: chat.title })} aria-haspopup="dialog" disabled={!online} onClick={onMenu} />
     </li>
-  );
-}
-
-export function Chats() {
-  const { t } = useWords();
-  const chats = useResource('chats', api.chats);
-  const board = useResource('board', api.board);
-  const [menu, setMenu] = useState<ChatRow | null>(null);
-  return (
-    <Screen
-      header={
-        <header className="home-head">
-          <Title>{t('chats.title')}</Title>
-          <IconLink icon="plus" label={t('chats.new')} to="#/chats/new" />
-        </header>
-      }
-      foot={
-        <Nav
-          on="chats"
-          waiting={{
-            tasks: (board.data?.turns.length ?? 0) > 0,
-            chats: chats.data?.some((chat) => chat.waiting) ?? false,
-          }}
-        />
-      }
-    >
-      <Loaded resource={chats}>
-        {(rows) =>
-          rows.length === 0 ? (
-            <Empty title={t('chats.empty_title')} text={t('chats.empty_text')} />
-          ) : (
-            <ul className="card chat-list">
-              {rows.map((chat) => (
-                <Row key={chat.id} chat={chat} onMenu={() => setMenu(chat)} />
-              ))}
-            </ul>
-          )
-        }
-      </Loaded>
-      {menu ? <ChatMenu key={menu.id} chat={menu} gone={() => undefined} onClose={() => setMenu(null)} /> : null}
-    </Screen>
   );
 }
 
@@ -120,6 +78,7 @@ export function Chat({ id }: { id: string }) {
   const [stopping, setStopping] = useState(false);
   const [menu, setMenu] = useState(false);
   const data = chat.data;
+  const back = data?.row.project_id ? href('projects', data.row.project_id, 'chats') : '#/projects';
   // The answer the open sheet is about: answered, withdrawn or refused since, the sheet closes.
   const asking = useRef<{ request: string; kind: Choice['kind'] } | null>(null);
   useEffect(() => {
@@ -170,7 +129,7 @@ export function Chat({ id }: { id: string }) {
       header={
         <header className="task-head">
           <div className="task-head-row">
-            <IconLink icon="chevron-left" label={t('chats.back')} to="#/chats" />
+            <IconLink icon="chevron-left" label={t('chats.back')} to={back} />
             <div className="grow">
               <Title>{data?.row.title ?? ''}</Title>
               {data ? (
@@ -205,13 +164,14 @@ export function Chat({ id }: { id: string }) {
           </Thread>
         )}
       </Loaded>
-      {menu && data ? <ChatMenu chat={data.row} session={data.session} gone={() => go('#/chats', true)} onClose={() => setMenu(false)} /> : null}
+      {menu && data ? <ChatMenu chat={data.row} session={data.session} gone={() => go(back, true)} onClose={() => setMenu(false)} /> : null}
       {sheet}
     </Screen>
   );
 }
 
-export function NewChat() {
+/** `project`: the one it is opened from. */
+export function NewChat({ project }: { project: string | null }) {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
@@ -221,7 +181,7 @@ export function NewChat() {
   const current = useStore(store);
   const projects = choices.data?.projects ?? [];
   // A chat whose answer never came is asked again for the same project.
-  const chosen = current.uncertain || (current.target.project ?? lastOr(projects, last.project)?.id ?? '');
+  const chosen = current.uncertain || (current.target.project ?? lastOr(projects, project ?? last.project)?.id ?? '');
   const offered = projects.some((other) => other.id === chosen);
   const ready = online && !current.sending && current.pending === 0 && offered && current.text.trim() !== '';
 
@@ -244,7 +204,7 @@ export function NewChat() {
     <Screen
       header={
         <header className="page-head">
-          <IconLink icon="x" label={t('common.close')} to="#/chats" />
+          <IconLink icon="x" label={t('common.close')} to={project === null ? '#/projects' : href('projects', project, 'chats')} />
           <Title>{t('chats.new')}</Title>
           <span className="spacer" />
         </header>

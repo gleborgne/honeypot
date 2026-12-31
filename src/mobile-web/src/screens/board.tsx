@@ -382,7 +382,7 @@ function Tasks({ only }: { only: FilterView | null }) {
           {listed && data ? <FilterChips filters={data.filters} on={found} /> : null}
         </>
       }
-      foot={<Nav on="tasks" waiting={{ tasks: (data?.turns.length ?? 0) > 0, chats: (data?.chats_waiting ?? 0) > 0 }} />}
+      foot={<Nav on="tasks" waiting={{ tasks: (data?.turns.length ?? 0) > 0, projects: (data?.chats_waiting ?? 0) > 0 }} />}
     >
       {search === null ? null : (
         <input

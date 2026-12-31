@@ -22,13 +22,15 @@ import { Accounts } from './screens/accounts';
 import { Agent } from './screens/agent';
 import { AgentReview, AskReview, RemarkCode } from './screens/agent-review';
 import { Board } from './screens/board';
-import { Chat, Chats, NewChat } from './screens/chats';
+import { Chat, NewChat } from './screens/chats';
 import { Compare } from './screens/compare';
 import { Document } from './screens/document';
 import { NewAgent } from './screens/new-agent';
 import { NewTask } from './screens/new-task';
 import { Pairing, Revoked } from './screens/pairing';
 import { Plan } from './screens/plan';
+import { Repeat } from './screens/project-planned';
+import { Project, Projects } from './screens/projects';
 import { Point, PrivatePoint } from './screens/point';
 import { Diff, RequestDiff } from './screens/reading';
 import { Request } from './screens/request';
@@ -179,12 +181,16 @@ export function screenFor(route: Route) {
       return <Team key={`${route.id}/${route.of ?? ''}`} id={route.id} of={route.of} />;
     case 'versions':
       return <Versions key={`${route.id}/${route.which}`} id={route.id} which={route.which} />;
-    case 'chats':
-      return <Chats />;
+    case 'projects':
+      return <Projects />;
+    case 'project':
+      return <Project key={route.id} id={route.id} tab={route.tab} />;
+    case 'repeat':
+      return <Repeat key={`${route.id}/${route.repeat ?? ''}`} id={route.id} repeat={route.repeat} />;
     case 'chat':
       return <Chat key={route.id} id={route.id} />;
     case 'new-chat':
-      return <NewChat />;
+      return <NewChat key={route.project ?? ''} project={route.project} />;
     case 'accounts':
       return <Accounts />;
     case 'new-task':

@@ -186,7 +186,7 @@ describe('catalogs', () => {
     const used = new Set<string>();
     for (const file of sources(resolve(process.cwd(), 'src'))) {
       const code = readFileSync(file, 'utf8');
-      for (const found of code.matchAll(/['"]((?:common|offline|nav|board|request|answered|confirm|task|step|thread|write|diff|chats|accounts|new|pair|revoked|settings|logbook|question|document|compare|story)\.[a-z_]+)['"]/g)) {
+      for (const found of code.matchAll(/['"]((?:common|offline|nav|board|request|answered|confirm|task|step|thread|write|diff|chats|projects|plan|accounts|new|pair|revoked|settings|logbook|question|document|compare|story)\.[a-z_]+)['"]/g)) {
         used.add(found[1]!);
       }
     }

@@ -11,11 +11,11 @@ import { AddPoint } from './add-point';
 const TABS = [
   { id: 'tasks', icon: 'list-todo', label: 'nav.tasks', to: '#/' },
   { id: 'add', icon: 'square-plus', label: 'nav.add', to: null },
-  { id: 'chats', icon: 'messages-square', label: 'nav.chats', to: '#/chats' },
+  { id: 'projects', icon: 'folder', label: 'nav.projects', to: '#/projects' },
   { id: 'accounts', icon: 'gauge', label: 'nav.accounts', to: '#/accounts' },
 ] as const satisfies readonly { id: string; icon: IconName; label: string; to: string | null }[];
 
-export function Nav({ on, waiting }: { on: 'tasks' | 'chats' | 'accounts'; waiting: { tasks?: boolean; chats?: boolean } }) {
+export function Nav({ on, waiting }: { on: 'tasks' | 'projects' | 'accounts'; waiting: { tasks?: boolean; projects?: boolean } }) {
   const { t } = useWords();
   const [open, setOpen] = useState<'add' | 'point' | null>(null);
   return (

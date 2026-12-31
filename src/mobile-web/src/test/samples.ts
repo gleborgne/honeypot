@@ -330,6 +330,7 @@ export const chatRow: ChatRow = {
   id: 'c1',
   title: 'About the build',
   project: 'website',
+  project_id: 'p1',
   agent: 'Claude',
   when: '09:40',
   busy: false,

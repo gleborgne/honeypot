@@ -1,0 +1,75 @@
+/* The sheet of a project. */
+
+.pj-facts {
+  margin: 0;
+}
+.pj-facts > div {
+  display: flex;
+  flex-direction: column;
+}
+.pj-facts dt {
+  color: var(--hp-text-subtle);
+  font-size: 0.8125rem;
+}
+.pj-facts dd {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+.pj-route {
+  overflow-wrap: anywhere;
+  color: var(--hp-text-strong-muted);
+  font-size: 0.75rem;
+}
+.pj-signs {
+  flex-wrap: wrap;
+}
+.pj-sign {
+  padding: 0.125rem 0.625rem;
+  border-radius: 1rem;
+  background: var(--hp-surface-muted);
+  font-size: 0.8125rem;
+}
+.pj-good {
+  background: var(--hp-success-bg);
+  color: var(--hp-success);
+}
+.pj-bad {
+  background: var(--hp-danger-bg);
+  color: var(--hp-danger);
+}
+.pj-going {
+  background: var(--hp-running-bg);
+  color: var(--hp-running-text);
+}
+.pj-remark {
+  margin: 0;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--hp-accent);
+  overflow-wrap: anywhere;
+}
+.pj-remark code {
+  display: block;
+  font-size: 0.75rem;
+}
+.pj-remark p {
+  margin: 0.125rem 0 0;
+}
+.pj-remark .pj-stranger {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+}
+.pj-stranger .icon {
+  flex: none;
+  margin-top: 0.1875rem;
+}
+.pj-tabs {
+  position: relative;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pj-tabs a {
+  flex-shrink: 0;
+  padding-inline: 0.375rem;
+}

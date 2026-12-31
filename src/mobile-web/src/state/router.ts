@@ -7,6 +7,8 @@ import type { RequestCard } from '../api/types/RequestCard';
 
 export type TaskTab = 'summary' | 'thread' | 'agents' | 'points' | 'file';
 
+export type ProjectTab = 'overview' | 'chats' | 'memory' | 'pulls' | 'planned';
+
 export type Route =
   | { name: 'board'; only?: FilterView }
   | { name: 'request'; id: string }
@@ -46,9 +48,13 @@ export type Route =
    */
   | { name: 'team'; id: string; of: string | null }
   | { name: 'versions'; id: string; which: string }
-  | { name: 'chats' }
+  | { name: 'projects' }
+  | { name: 'project'; id: string; tab: ProjectTab }
+  /** A task that comes back, to write or to change; `repeat` null: a new one. */
+  | { name: 'repeat'; id: string; repeat: string | null }
   | { name: 'chat'; id: string }
-  | { name: 'new-chat' }
+  /** `project` null: the last one chosen. */
+  | { name: 'new-chat'; project: string | null }
   /** What is left of the subscriptions. */
   | { name: 'accounts' }
   | { name: 'new-task' }
@@ -110,8 +116,15 @@ export function parseRoute(hash: string): Route {
     return { name: 'task', id, tab: sub === 'thread' || sub === 'agents' || sub === 'file' ? sub : 'summary' };
   }
   if (head === 'chats') {
-    if (id === 'new') return { name: 'new-chat' };
-    return id ? { name: 'chat', id } : { name: 'chats' };
+    if (id === 'new') return { name: 'new-chat', project: sub ?? null };
+    // The chats are in their projects.
+    return id ? { name: 'chat', id } : { name: 'projects' };
+  }
+  if (head === 'projects') {
+    if (!id) return { name: 'projects' };
+    if (sub === 'planned' && rest) return { name: 'repeat', id, repeat: rest === 'new' ? null : rest };
+    const tab = sub === 'chats' || sub === 'memory' || sub === 'pulls' || sub === 'planned' ? sub : 'overview';
+    return { name: 'project', id, tab };
   }
   if (head === 'accounts') return { name: 'accounts' };
   if (head === 'new') return { name: 'new-task' };

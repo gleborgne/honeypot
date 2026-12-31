@@ -13,6 +13,7 @@ use honeypot_client::board::{
 use honeypot_client::concierge::ConciergeView;
 use honeypot_client::logbook::{Logbook, WhatHappened};
 use honeypot_client::points::{DraftSaved, Judgement, NewPoint, PointEdit, PointsRoute};
+use honeypot_client::project_sheet::{SheetChange, SheetChanged};
 use honeypot_client::results::{
     DocumentVersion, Made, QuestionReply, Reacted, Reaction, TaskQuestion, TaskResult,
 };
@@ -30,12 +31,16 @@ use honeypot_core::agent_review::AgentReview;
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
 use honeypot_core::document::AgentRef;
 use honeypot_core::models::HarnessModels;
+use honeypot_core::project_memory::ProjectMemory;
+use honeypot_core::project_overview::ProjectOverview;
 use honeypot_core::projection::{PointView, ResultTarget};
+use honeypot_core::pull_request::ProjectPulls;
+use honeypot_core::repeat::ProjectRepeats;
 use honeypot_core::review_guide::{RequestCode, ReviewGuide};
 use honeypot_core::team_view::{MarkedFile, TeamProposal, TeamView, VersionAction, VersionsView};
 use honeypot_core::{
-    ChatId, ExecutionId, PointPlace, PointPromise, PrivatePoint, ProjectId, RequestId, ReviewDraft,
-    TaskId, TeamChoice, Visit,
+    ChatId, ExecutionId, PointPlace, PointPromise, PrivatePoint, ProjectId, ProjectTree, RequestId,
+    ReviewDraft, TaskId, TeamChoice, Visit,
 };
 use honeypot_core::{SessionSettings, SettingsChange};
 use jiff::Timestamp;
@@ -147,6 +152,11 @@ reads! {
     fn places(task: &TaskId) -> Vec<TaskPlace>;
     fn points_route(task: &TaskId) -> Option<PointsRoute>;
     fn private_points(task: &TaskId) -> Vec<PrivatePoint>;
+    fn project_memory(project: &ProjectId) -> ProjectMemory;
+    fn project_overview(project: &ProjectId) -> ProjectOverview;
+    fn project_pulls(project: &ProjectId) -> ProjectPulls;
+    fn project_repeats(project: &ProjectId) -> ProjectRepeats;
+    fn project_tree() -> ProjectTree;
     fn projects() -> Vec<ProjectSummary>;
     fn result(target: &ResultTarget) -> TaskResult;
     fn review(task: &TaskId) -> ReviewView;
@@ -199,6 +209,7 @@ writes! {
     fn change_settings(
         conversation: &ConversationRef, change: &SettingsChange
     ) -> SessionSettings;
+    fn change_sheet(project: &ProjectId, change: SheetChange) -> SheetChanged;
     fn change_task(task: &TaskId, change: TaskChange) -> ();
     fn choose_for_agent_from(
         device: &DeviceRef, task: &TaskId, of: (&ExecutionId, &str), request: &RequestId,
@@ -455,6 +466,8 @@ mod tests {
             pc.reopen_task(&project, &task).err(),
             pc.snooze_task(&task, 4).err(),
             pc.unsnooze_task(&task).err(),
+            pc.change_sheet(&"honeypot".into(), SheetChange::RefreshPulls)
+                .err(),
             pc.schedule_task(&task, "18:00", LaunchOptions::default())
                 .err(),
             pc.unschedule_task(&task).err(),

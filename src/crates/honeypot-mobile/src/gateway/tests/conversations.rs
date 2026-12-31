@@ -141,9 +141,18 @@ async fn a_message_nobody_read_is_changed_sent_now_or_taken_back() {
 async fn a_message_of_a_chat_is_taken_back() {
     let site = Site::new();
     let pass = site.phone("Phone").await;
-    let chats = site.read("/api/chats", &pass).await.json();
-    let mut chats = chats.as_array().expect("chats").iter();
-    let busy = chats.find(|chat| chat["busy"] == true).expect("a busy one");
+    let mut all: Vec<Value> = Vec::new();
+    let projects = site.read("/api/projects", &pass).await.json();
+    for project in projects.as_array().expect("projects") {
+        let id = project["id"].as_str().expect("an id");
+        let path = format!("/api/projects/{id}/chats");
+        let chats = site.read(&path, &pass).await.json();
+        let chats = chats.as_array().expect("chats");
+        assert!(chats.iter().all(|chat| chat["project_id"] == id));
+        all.extend(chats.iter().cloned());
+    }
+    let busy = all.iter().find(|chat| chat["busy"] == true);
+    let busy = busy.expect("a busy one");
     let id = busy["id"].as_str().expect("an id");
     (site.client.send_chat(&id.into(), held("One more thing"))).expect("sent");
     let path = format!("/api/chats/{id}");

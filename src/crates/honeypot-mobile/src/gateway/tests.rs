@@ -134,7 +134,7 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
-const READS: [&str; 31] = [
+const READS: [&str; 36] = [
     "/api/session",
     "/api/attention",
     "/api/board",
@@ -150,7 +150,12 @@ const READS: [&str; 31] = [
     "/api/tasks/t-vague/diff",
     "/api/new-task",
     "/api/accounts",
-    "/api/chats",
+    "/api/projects",
+    "/api/projects/honeypot",
+    "/api/projects/honeypot/chats",
+    "/api/projects/honeypot/memory",
+    "/api/projects/honeypot/pulls",
+    "/api/projects/honeypot/planned",
     "/api/chats/chat-quotas",
     "/api/images/task/t-azure/capture-1.png",
     "/api/images/execution/exec-t-azure/a.png",
@@ -167,7 +172,7 @@ const READS: [&str; 31] = [
     "/api/tasks/t-vague/versions/shared-0",
     "/api/tasks/t-vague/plan",
 ];
-const WRITES: [&str; 66] = [
+const WRITES: [&str; 67] = [
     "/api/unpair",
     "/api/requests/req-perm/answer",
     "/api/requests/req-diff/review/draft",
@@ -234,6 +239,7 @@ const WRITES: [&str; 66] = [
     "/api/chats/chat-quotas/messages/m/edit",
     "/api/chats/chat-quotas/messages/m/remove",
     "/api/chats/chat-quotas/messages/m/now",
+    "/api/projects/honeypot/change",
 ];
 
 impl Site {

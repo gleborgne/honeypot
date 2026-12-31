@@ -25,7 +25,7 @@ const routes: Record<string, Route> = {
   'GET /api/requests/r3/diff': sample.diff,
   'GET /api/tasks/t1': sample.task,
   'GET /api/tasks/t1/thread': sample.thread,
-  'GET /api/chats': [sample.chat.row],
+  'GET /api/projects/p1/chats': [sample.chat.row],
   'GET /api/chats/c1': sample.chat,
   'GET /api/new-task': sample.newTaskChoices,
   'GET /api/tasks/t1/runners': sample.newTaskChoices.projects[0]!.runners,

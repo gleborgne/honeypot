@@ -21,7 +21,7 @@ const routes: Record<string, Route> = {
   'GET /api/tasks/t1/diff': sample.diff,
   'GET /api/tasks/t1/documents/plan.md': { ...sample.document, text: '# Steps' },
   'GET /api/accounts': sample.accounts,
-  'GET /api/chats': [sample.chatRow],
+  'GET /api/projects/p1/chats': [sample.chatRow],
   'GET /api/chats/c1': sample.chat,
   'GET /api/new-task': sample.newTaskChoices,
   'GET /api/tasks/t1/runners': sample.newTaskChoices.projects[0]!.runners,
@@ -194,8 +194,8 @@ describe('screens', () => {
     screen.getByText('The rest is on the PC.');
   });
 
-  it('lists chats and answers inside one', async () => {
-    open('#/chats');
+  it('lists the chats of a project', async () => {
+    open('#/projects/p1/chats');
     await screen.findByText('About the build');
     screen.getByText('Waits for your answer');
   });
@@ -210,7 +210,7 @@ describe('screens', () => {
     expect([...claude.getByRole('list').querySelectorAll('.ac-bar')]).toHaveLength(1);
     screen.getByText('This account gives no limit.');
     const tabs = within(screen.getByRole('navigation')).getAllByRole('link');
-    expect(tabs.map((tab) => tab.getAttribute('href'))).toEqual(['#/', '#/chats', '#/accounts']);
+    expect(tabs.map((tab) => tab.getAttribute('href'))).toEqual(['#/', '#/projects', '#/accounts']);
     expect(tabs[2]!.getAttribute('aria-current')).toBe('page');
   });
 
@@ -255,7 +255,7 @@ describe('screens', () => {
     gateway(routes);
     draw(screenFor(parseRoute('#/')), 'fr');
     await screen.findByRole('link', { name: /Tout traiter/ });
-    screen.getByRole('link', { name: /Discussions/ });
+    screen.getByRole('link', { name: /Projets/ });
   });
 });
 

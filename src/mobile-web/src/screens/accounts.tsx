@@ -57,7 +57,7 @@ export function Accounts() {
       foot={
         <Nav
           on="accounts"
-          waiting={{ tasks: (board.data?.turns.length ?? 0) > 0, chats: (board.data?.chats_waiting ?? 0) > 0 }}
+          waiting={{ tasks: (board.data?.turns.length ?? 0) > 0, projects: (board.data?.chats_waiting ?? 0) > 0 }}
         />
       }
     >

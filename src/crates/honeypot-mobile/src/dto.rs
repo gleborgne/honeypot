@@ -16,6 +16,7 @@ mod latest_report;
 mod logbook;
 mod planning;
 mod points;
+mod projects;
 mod request_edit;
 mod request_standing;
 mod review;
@@ -35,6 +36,7 @@ pub use latest_report::*;
 pub use logbook::*;
 pub use planning::*;
 pub use points::*;
+pub use projects::*;
 pub use request_edit::*;
 pub use request_standing::*;
 pub use review::*;
@@ -638,13 +640,15 @@ pub struct MessageBody {
     pub images: Vec<ImageBody>,
 }
 
-/// `GET /api/chats`.
+/// `GET /api/projects/{id}/chats`.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct ChatRow {
     pub id: String,
     pub title: String,
     pub project: String,
+    /// Its page has the other chats. Empty: the project is gone.
+    pub project_id: String,
     /// "claude, sonnet".
     pub agent: String,
     pub when: String,

@@ -61,7 +61,7 @@ fn offered(known: ClientResult<Launches>) -> ClientResult<Vec<RunnerChoice>> {
 
 /// The recipes, then the agents. All that is said of one comes from the same reading of the
 /// configuration as its revision.
-fn runners(known: Launches) -> Vec<RunnerChoice> {
+pub(super) fn runners(known: Launches) -> Vec<RunnerChoice> {
     let (agents, recipes): (Vec<_>, Vec<_>) = known
         .into_iter()
         .partition(|(id, _)| id.starts_with(SINGLE_AGENT_PREFIX));
@@ -234,7 +234,7 @@ impl Shown<'_> {
 
 /// Only what the form offers, as it was shown, and only with the yes of the human when it sends
 /// something outside before it asks them again.
-fn allowed_runner(
+pub(super) fn allowed_runner(
     offered: Vec<RunnerChoice>,
     runner: &str,
     shown: Option<&str>,

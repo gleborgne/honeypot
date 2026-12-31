@@ -19,11 +19,10 @@ use crate::caller::{Body, Caller, Keyed, Names, bytes_of, parsed};
 use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
-    AccountRow, AnswerBody, BranchesView, ChatRow, CloseBody, CompareView, ControlBody,
-    DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView,
-    MessageBody, NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, PinBody,
-    QuestionAnswerBody, ReactBody, RunnerChoice, SeenView, SnoozeBody, StartBody, StoryView,
-    UndoSeenBody,
+    AccountRow, AnswerBody, BranchesView, CloseBody, CompareView, ControlBody, DeleteTaskBody,
+    DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView, MessageBody,
+    NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, PinBody, QuestionAnswerBody, ReactBody,
+    RunnerChoice, SeenView, SnoozeBody, StartBody, StoryView, UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
@@ -58,7 +57,7 @@ pub(crate) fn router(phone: Phone) -> Router {
             "/api/tasks/{id}/agents/{execution}/{agent}/messages",
             post(write_to_agent),
         )
-        .route("/api/chats", get(chats).post(create_chat))
+        .route("/api/chats", post(create_chat))
         .route("/api/chats/{id}/messages", post(write_to_chat))
         .route("/api/requests/{id}/answer", post(answer_request))
         .merge(crate::point_routes::with_pictures())
@@ -142,6 +141,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .merge(crate::review_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::agent_review_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::planning_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
+        .merge(crate::project_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::team_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .route_layer(from_fn_with_state(phone.clone(), paired));
     let routes = Router::new()
@@ -381,10 +381,6 @@ async fn new_task_choices(caller: Caller) -> Answer<Json<NewTaskChoices>> {
 
 async fn read_accounts(caller: Caller) -> Answer<Json<Vec<AccountRow>>> {
     caller.ask(accounts::list).await.map(Json)
-}
-
-async fn chats(caller: Caller) -> Answer<Json<Vec<ChatRow>>> {
-    caller.ask(chat::list).await.map(Json)
 }
 
 async fn read_chat(

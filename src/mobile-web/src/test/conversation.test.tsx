@@ -60,7 +60,7 @@ function open(hash: string, routes: Record<string, Route> = {}) {
     'GET /api/tasks/t1': sample.task,
     [`GET ${BUILDER}`]: agent,
     [`GET ${BUILDER}/engine`]: engine,
-    'GET /api/chats': [{ ...sample.chatRow, waiting: false }],
+    'GET /api/projects/p1/chats': [{ ...sample.chatRow, waiting: false }],
     'GET /api/chats/c1': sample.chat,
     'GET /api/chats/c1/engine': engine,
     ...routes,
@@ -233,7 +233,7 @@ describe('the request of a task', () => {
 
 describe('the menu of a chat', () => {
   it('starts another one like it', async () => {
-    const posted = open('#/chats', { 'POST /api/chats/c1/afresh': { id: 'c2', warning: null } });
+    const posted = open('#/projects/p1/chats', { 'POST /api/chats/c1/afresh': { id: 'c2', warning: null } });
     await press('Actions on “About the build”');
     await press('Start afresh');
     await waitFor(() => expect(location.hash).toBe('#/chats/c2'));
@@ -250,12 +250,12 @@ describe('the menu of a chat', () => {
     await press('Delete the chat');
     await act(() => new Promise((resolve) => setTimeout(resolve, ARM_MS + 50)));
     await press('Delete');
-    await waitFor(() => expect(location.hash).toBe('#/chats'));
+    await waitFor(() => expect(location.hash).toBe('#/projects/p1/chats'));
     expect(posted()).toEqual([['/api/chats/c1/delete', { confirmed: true }]]);
   });
 
   it('changes its model', async () => {
-    const posted = open('#/chats');
+    const posted = open('#/projects/p1/chats');
     await press('Actions on “About the build”');
     await press('Change the model');
     await press('Sonnet');

@@ -21,6 +21,7 @@ mod pc;
 mod planning_routes;
 mod point_routes;
 pub mod private_file;
+mod project_routes;
 mod refusal;
 mod review_routes;
 mod routes;

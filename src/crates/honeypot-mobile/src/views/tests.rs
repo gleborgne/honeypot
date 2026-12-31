@@ -22,6 +22,7 @@ mod counts;
 mod glance;
 mod menu;
 mod planning;
+mod projects;
 mod reading;
 mod said_alike;
 mod turns;

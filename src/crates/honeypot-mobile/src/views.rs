@@ -23,6 +23,8 @@ pub(crate) mod planning;
 mod point_pictures;
 pub(crate) mod points;
 pub(crate) mod points_writes;
+pub(crate) mod project_writes;
+pub(crate) mod projects;
 pub(crate) mod proposal;
 pub(crate) mod request;
 pub(crate) mod request_edit;

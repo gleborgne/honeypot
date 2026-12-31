@@ -1,7 +1,5 @@
 //! The free chats: the list, one of them, and what the human writes, allows and stops there.
 
-use std::collections::HashSet;
-
 use honeypot_client::{
     ChatActivity, ChatDetail, ClientError, ConversationRef, ProjectSummary, TranscriptEntry,
     TranscriptItem,
@@ -19,6 +17,7 @@ use jiff::Timestamp;
 use super::accept;
 use super::conversation::session_view;
 use super::permission::Asked;
+use super::projects::known;
 use super::request::{taken, unknown_or_answered};
 use super::thread::message;
 use crate::caller::{Pc, is_name};
@@ -30,42 +29,25 @@ use crate::images;
 use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
 
-/// The latest chats a phone is given, all projects together.
+/// The latest chats a phone is given.
 const CHATS: usize = 100;
 
-pub(crate) fn list(pc: &Pc<'_>) -> Answer<Vec<ChatRow>> {
-    let mut rows: Vec<(u32, ChatRow)> = Vec::new();
-    for project in pc.projects()? {
-        // One project whose folder is gone must not hide the chats of the others.
-        let chats = match pc.chat_activity(&project.id) {
-            Ok(chats) => chats,
-            Err(error @ (ClientError::Unavailable(_) | ClientError::Unauthorized)) => {
-                return Err(error.into());
-            }
-            Err(error) => {
-                tracing::warn!(%error, project = %project.id, "the chats of a project are left out");
-                continue;
-            }
-        };
-        let name = project.label();
-        rows.extend(
-            chats
-                .iter()
-                .map(|chat| (chat.summary.minutes_ago, row(chat, &name))),
-        );
-    }
-    let mut seen = HashSet::new();
-    rows.retain(|(_, row)| seen.insert(row.id.clone()));
-    rows.sort_by_key(|(minutes, _)| *minutes);
-    rows.truncate(CHATS);
-    Ok(rows.into_iter().map(|(_, row)| row).collect())
+/// The latest chats of a project.
+pub(crate) fn list(pc: &Pc<'_>, project: &ProjectId) -> Answer<Vec<ChatRow>> {
+    let project = known(pc, project)?;
+    let mut chats = pc.chat_activity(&project.id)?;
+    chats.sort_by_key(|chat| chat.summary.minutes_ago);
+    chats.truncate(CHATS);
+    let rows = chats.iter().map(|chat| row(chat, Some(&project)));
+    Ok(rows.collect())
 }
 
-fn row(chat: &ChatActivity, project: &str) -> ChatRow {
+fn row(chat: &ChatActivity, project: Option<&ProjectSummary>) -> ChatRow {
     ChatRow {
         id: chat.summary.id.to_string(),
         title: chat.summary.title.clone(),
-        project: project.to_owned(),
+        project: project.map(ProjectSummary::label).unwrap_or_default(),
+        project_id: project.map(|p| p.id.to_string()).unwrap_or_default(),
         agent: chat.summary.agent.clone(),
         when: format_age(chat.summary.minutes_ago),
         busy: chat.busy,
@@ -131,7 +113,7 @@ impl Window {
 
 pub(crate) fn view(pc: &Pc<'_>, id: &ChatId, window: Window) -> Answer<Page> {
     let chat = pc.chat(id)?;
-    let project = project_of(pc, id)?.map_or_else(String::new, |project| project.label());
+    let project = project_of(pc, id)?;
     let mut blocks = blocks(id, &chat, pc.now);
     let busy = chat.live.is_some_and(|live| live.busy);
     let activity = ChatActivity {
@@ -144,7 +126,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &ChatId, window: Window) -> Answer<Page> {
         cursor,
         reuse,
         view: ChatView {
-            row: row(&activity, &project),
+            row: row(&activity, project.as_ref()),
             session: session_view(&chat.conversation, busy),
             credit: super::credit::of_chat(pc, &chat),
             thread: ThreadView {
