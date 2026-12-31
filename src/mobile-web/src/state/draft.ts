@@ -8,6 +8,7 @@ import { ApiError, pairingId, Unreachable } from '../api/http';
 import { newKey } from '../api/key';
 import { Store } from './store';
 import type { ImageBody } from '../api/types/ImageBody';
+import type { ImportedTicket } from '../api/types/ImportedTicket';
 
 export interface Picture {
   body: ImageBody;
@@ -35,6 +36,8 @@ export interface Draft {
   by: string | null;
   /** Where it goes and who does it, as chosen or as last sent. `null`: the first one offered. */
   target: Target;
+  /** The ticket a new task comes from. */
+  ticket: Pick<ImportedTicket, 'url' | 'reference' | 'own'> | null;
 }
 
 export interface Target {
@@ -42,7 +45,7 @@ export interface Target {
   runner: string | null;
 }
 
-const EMPTY: Draft = { text: '', images: [], key: null, sending: false, error: null, pending: 0, pictureError: null, uncertain: null, by: null, target: { project: null, runner: null } };
+const EMPTY: Draft = { text: '', images: [], key: null, sending: false, error: null, pending: 0, pictureError: null, uncertain: null, by: null, target: { project: null, runner: null }, ticket: null };
 
 const drafts = new Map<string, Store<Draft>>();
 
@@ -64,7 +67,7 @@ export function forgetDrafts(): void {
   drafts.clear();
 }
 
-export function edit(store: Store<Draft>, change: Partial<Pick<Draft, 'text' | 'images' | 'target'>>): void {
+export function edit(store: Store<Draft>, change: Partial<Pick<Draft, 'text' | 'images' | 'target' | 'ticket'>>): void {
   store.set({ ...store.get(), ...change, key: null, error: null, pictureError: null, uncertain: null });
 }
 

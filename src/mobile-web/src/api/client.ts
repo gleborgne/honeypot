@@ -1,6 +1,13 @@
 // The routes of the gateway (docs/MOBILE-BUILD.md), typed.
 
-import { type ReadTiming, ask, get, post, setDeviceKey, tell } from './http';
+import { type ReadTiming, ask, get, post, setDeviceKey, tell, patience } from './http';
+import type { ImportedTicket } from './types/ImportedTicket';
+import type { NoteBody } from './types/NoteBody';
+import type { NoteDraftView } from './types/NoteDraftView';
+import type { TicketAccountView } from './types/TicketAccountView';
+import type { TicketImportBody } from './types/TicketImportBody';
+import type { TicketSearchBody } from './types/TicketSearchBody';
+import type { TicketsFound } from './types/TicketsFound';
 import type { GuidedAnswer } from './types/GuidedAnswer';
 import type { GuidedApproveBody } from './types/GuidedApproveBody';
 import type { GuidedCorrectionsBody } from './types/GuidedCorrectionsBody';
@@ -216,6 +223,12 @@ export const api = {
   newTaskChoices: () => get<NewTaskChoices>('/api/new-task'),
   createTask: (body: NewTaskBody) => post<Created>('/api/tasks', body),
   taskRunners: (id: string) => get<RunnerChoice[]>(`/api/tasks/${enc(id)}/runners`),
+  noteDraft: (id: string, batch: string) => get<NoteDraftView>(`/api/tasks/${enc(id)}/logbook/${enc(batch)}`),
+  writeNote: (id: string, batch: string, body: NoteBody) => post(`/api/tasks/${enc(id)}/logbook/${enc(batch)}`, body),
+  redoNote: (id: string, batch: string, erase: boolean) => post(`/api/tasks/${enc(id)}/logbook/${enc(batch)}/redo`, { erase }),
+  ticketAccounts: () => get<TicketAccountView[]>('/api/tickets'),
+  tickets: (body: TicketSearchBody) => ask<TicketsFound>('/api/tickets/search', body, patience.site),
+  importTicket: (body: TicketImportBody) => ask<ImportedTicket>('/api/tickets/import', body, patience.site),
   plan: (id: string) => get<PlanView>(`/api/tasks/${enc(id)}/plan`),
   setPlan: (id: string, body: PlanBody) => post(`/api/tasks/${enc(id)}/plan`, body),
   unplan: (id: string) => post(`/api/tasks/${enc(id)}/unplan`),

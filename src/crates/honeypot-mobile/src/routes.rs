@@ -140,6 +140,8 @@ pub(crate) fn router(phone: Phone) -> Router {
         .merge(crate::conversation_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::review_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::agent_review_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
+        .merge(crate::logbook_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
+        .merge(crate::ticket_routes::routes())
         .merge(crate::planning_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::project_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::team_routes::routes().layer(DefaultBodyLimit::max(SMALL)))

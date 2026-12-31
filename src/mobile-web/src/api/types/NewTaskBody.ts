@@ -29,4 +29,8 @@ confirmed: boolean,
 /**
  * With `start`: `ReviewAtLaunchView::ticked` as the human left it. `None`: not asked.
  */
-agent_review: boolean | null, };
+agent_review: boolean | null, 
+/**
+ * `ImportedTicket::url`: the ticket the task comes from.
+ */
+ticket: string | null, };

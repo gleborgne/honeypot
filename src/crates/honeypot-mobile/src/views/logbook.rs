@@ -19,8 +19,8 @@ use super::links::document_text;
 use crate::caller::{Pc, is_name};
 use crate::dto::{
     AnsweredView, BatchLineView, BatchRowView, BatchView, CurrentBatchView, DocumentLink,
-    DocumentPlace, FactKind, FactView, LatestReportView, LogbookPage, QuestionChoice, QuestionView,
-    ReportView, StandingView,
+    DocumentPlace, ErasesView, FactKind, FactView, LatestReportView, LogbookPage, QuestionChoice,
+    QuestionView, RedoView, ReportView, StandingView,
 };
 use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
@@ -259,6 +259,7 @@ fn batch_view(card: BatchCard, page: &Page<'_>) -> BatchView {
     let tests = entry.and_then(|entry| entry.facts.tests.as_ref());
     let passed = tests.is_some_and(|tests| tests.passed);
     BatchView {
+        id: card.batch.as_str().to_owned(),
         number: card.number,
         title: card.title,
         when: card.when,
@@ -285,6 +286,15 @@ fn batch_view(card: BatchCard, page: &Page<'_>) -> BatchView {
             .map(|fact| fact_view(fact, true, passed))
             .collect(),
         writing: card.writing,
+        write: card.tools.write,
+        redo: card.tools.redo.map(|title| RedoView {
+            title,
+            erases: card.tools.confirm_redo.map(|asks| ErasesView {
+                text: asks.text,
+                redo: asks.redo,
+                keep: asks.keep,
+            }),
+        }),
     }
 }
 

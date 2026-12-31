@@ -60,6 +60,8 @@ export function setRequestLanguage(lang: string): void {
 /** In milliseconds. The tests have less of it. */
 export const patience = {
   read: 20_000,
+  /** What the PC asks another site for. */
+  site: 120_000,
   probe: 5000,
   /** Before each new try of a read the network lost. */
   retries: [300, 1200],
@@ -218,19 +220,19 @@ export function get<T>(path: string, timing?: ReadTiming): Promise<T> {
 }
 
 /** Reads what needs a body to be asked: nothing is done on the PC, so it is tried again like any read. */
-export function ask<T>(path: string, body: unknown): Promise<T> {
+export function ask<T>(path: string, body: unknown, limit = patience.read): Promise<T> {
   return read(path, () => ({
     method: 'POST',
     headers: authorised({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
-  }));
+  }), undefined, limit);
 }
 
-async function read<T>(path: string, init: () => RequestInit, timing?: ReadTiming): Promise<T> {
+async function read<T>(path: string, init: () => RequestInit, timing?: ReadTiming, limit = patience.read): Promise<T> {
   const before = answers;
   for (let tries = 0; ; tries += 1) {
     try {
-      return (await exchange(path, { ...init(), signal: AbortSignal.timeout(patience.read) }, timing)) as T;
+      return (await exchange(path, { ...init(), signal: AbortSignal.timeout(limit) }, timing)) as T;
     } catch (error) {
       if (!(error instanceof Lost)) throw error;
       if (document.visibilityState === 'hidden') throw new Busy();

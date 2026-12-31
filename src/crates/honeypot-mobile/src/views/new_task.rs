@@ -98,6 +98,9 @@ pub(crate) fn create(pc: &Pc<'_>, body: NewTaskBody) -> Answer<Created> {
     if title.is_empty() {
         return Err(Refusal::new(StatusCode::BAD_REQUEST, "words_needed"));
     }
+    if (body.ticket.as_deref()).is_some_and(|link| !super::tickets::may_be_kept(link)) {
+        return Err(Refusal::bad_request());
+    }
     let project = match &body.project {
         Some(wanted) => {
             let known = pc.projects()?.into_iter().find(|p| p.id.as_str() == wanted);
@@ -118,7 +121,7 @@ pub(crate) fn create(pc: &Pc<'_>, body: NewTaskBody) -> Answer<Created> {
         title,
         description: text.to_owned(),
         links: Links::from(project.iter().cloned().collect::<Vec<_>>()),
-        ticket_url: None,
+        ticket_url: body.ticket,
     })?;
     // From here on the task exists: what fails is a warning, not a refusal, unless the whole call
     // broke off.

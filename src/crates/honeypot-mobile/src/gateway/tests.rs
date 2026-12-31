@@ -134,7 +134,7 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
-const READS: [&str; 36] = [
+const READS: [&str; 38] = [
     "/api/session",
     "/api/attention",
     "/api/board",
@@ -171,8 +171,14 @@ const READS: [&str; 36] = [
     "/api/tasks/t-vague/team/requests/req-diff",
     "/api/tasks/t-vague/versions/shared-0",
     "/api/tasks/t-vague/plan",
+    "/api/tasks/t-vague/logbook/e-1",
+    "/api/tickets",
 ];
-const WRITES: [&str; 67] = [
+const WRITES: [&str; 71] = [
+    "/api/tickets/search",
+    "/api/tickets/import",
+    "/api/tasks/t-vague/logbook/e-1",
+    "/api/tasks/t-vague/logbook/e-1/redo",
     "/api/unpair",
     "/api/requests/req-perm/answer",
     "/api/requests/req-diff/review/draft",

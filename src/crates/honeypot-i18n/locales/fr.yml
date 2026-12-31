@@ -4691,6 +4691,21 @@ mobile:
   logbook:
     title: "Carnet de bord"
     read_document: "Lire le document"
+    redoing: "Le concierge refait la fiche. Cela peut prendre une minute ou deux."
+    redone: "Fiche refaite"
+    saved: "Fiche corrigée"
+    one_line: "Une ligne par chose."
+  tickets:
+    import: "Importer un ticket"
+    linked: "Ticket lié"
+    unlink: "Retirer le lien vers le ticket"
+    title: "Quel ticket importer ?"
+    account: "Compte"
+    search: "Des mots, un numéro, ou le lien d'un ticket"
+    go: "Chercher"
+    loading: "Lecture des tickets…"
+    none: "Aucun ticket ouvert ne correspond."
+    no_account: "Aucun compte sur le PC. Colle le lien d'un ticket, ou ajoute un compte dans la configuration du PC."
   question:
     answered: "Déjà répondu"
     reply: "Répondre"

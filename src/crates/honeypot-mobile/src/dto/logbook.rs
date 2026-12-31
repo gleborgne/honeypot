@@ -133,6 +133,8 @@ pub struct CurrentBatchView {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct BatchView {
+    /// For the routes that change it.
+    pub id: String,
     pub number: u32,
     pub title: String,
     pub when: String,
@@ -148,6 +150,82 @@ pub struct BatchView {
     pub facts: Vec<FactView>,
     /// "The note is being written".
     pub writing: Option<String>,
+    /// "Correct this card", or "Write this card" when nobody did.
+    pub write: String,
+    pub redo: Option<RedoView>,
+}
+
+/// Has the concierge write the card again.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct RedoView {
+    pub title: String,
+    /// The human wrote this one: asked before it is lost.
+    pub erases: Option<ErasesView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct ErasesView {
+    pub text: String,
+    pub redo: String,
+    pub keep: String,
+}
+
+/// `GET /api/tasks/{id}/logbook/{batch}`: the card as it is corrected, one line of a field being
+/// one line of the card.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct NoteDraftView {
+    pub done: NoteFieldView,
+    pub left: NoteFieldView,
+    /// Only the newest batch says where the task stands.
+    pub now: Option<NoteFieldView>,
+    /// The questions: shown, never edited.
+    pub decide: Option<KeptQuestionsView>,
+    pub save: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct NoteFieldView {
+    pub label: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct KeptQuestionsView {
+    pub label: String,
+    pub questions: Vec<KeptQuestionView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct KeptQuestionView {
+    pub text: String,
+    /// "Question of Dev: its text does not change".
+    pub why: String,
+}
+
+/// `POST /api/tasks/{id}/logbook/{batch}`.
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct NoteBody {
+    pub done: String,
+    pub left: String,
+    /// `None`: it was not on the screen.
+    pub now: Option<String>,
+}
+
+/// `POST /api/tasks/{id}/logbook/{batch}/redo`.
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RedoBody {
+    /// The human said yes to [`ErasesView`].
+    pub erase: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

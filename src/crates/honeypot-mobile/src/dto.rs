@@ -22,6 +22,7 @@ mod request_standing;
 mod review;
 mod steps;
 mod team;
+mod tickets;
 mod turns;
 
 pub use accounts::*;
@@ -42,6 +43,7 @@ pub use request_standing::*;
 pub use review::*;
 pub use steps::*;
 pub use team::*;
+pub use tickets::*;
 pub use turns::*;
 
 use serde::{Deserialize, Serialize};
@@ -736,6 +738,9 @@ pub struct NewTaskBody {
     /// With `start`: `ReviewAtLaunchView::ticked` as the human left it. `None`: not asked.
     #[serde(default)]
     pub agent_review: Option<bool>,
+    /// `ImportedTicket::url`: the ticket the task comes from.
+    #[serde(default)]
+    pub ticket: Option<String>,
 }
 
 /// `POST /api/tasks/{id}/start`.

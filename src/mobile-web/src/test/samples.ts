@@ -461,21 +461,24 @@ export const reacted: ReactedView = {
   made: { kind: 'message', execution: 'run-a', agent: 'dev', id: 'm1' },
 };
 
-const batch = { when: 'at 10:24', took: '42 min', stopped: null, author: '', facts: [], writing: null };
+const batch = { when: 'at 10:24', took: '42 min', stopped: null, author: '', facts: [], writing: null, write: 'Correct this card', redo: null };
 
 export const logbook: LogbookPage = {
   current: { text: 'Batch 3 under way. 1 agent at work.', asked: null, turns: true },
   batches: [
     {
       ...batch,
+      id: 'run-2',
       number: 2,
       title: 'Batch 2: the menu',
+      redo: { title: 'Write this card again', erases: { text: 'Your correction will be lost.', redo: 'Write it again', keep: 'Keep mine' } },
       folded: null,
       open: true,
       rows: [{ label: 'Done', lines: [{ text: 'The menu answers the keyboard.', answer: null, when: null }] }],
     },
     {
       ...batch,
+      id: 'run-1',
       number: 1,
       title: 'Batch 1: the plan',
       folded: 'The plan is ready.',

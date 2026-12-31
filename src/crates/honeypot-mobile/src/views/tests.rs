@@ -20,11 +20,13 @@ use crate::gateway::{DeviceLog, Gateway};
 mod another_review;
 mod counts;
 mod glance;
+mod logbook;
 mod menu;
 mod planning;
 mod projects;
 mod reading;
 mod said_alike;
+mod tickets;
 mod turns;
 
 const HOST: &str = "192.168.1.20:7422";
@@ -110,6 +112,13 @@ impl Phone {
     async fn write(&self, path: &str, body: Value) {
         let (status, body) = self.send("POST", path, Some(body)).await;
         assert!(status < 300, "{path}: {status} {body}");
+    }
+
+    /// What the PC answers to something it accepts.
+    async fn told(&self, path: &str, body: Value) -> Value {
+        let (status, body) = self.send("POST", path, Some(body)).await;
+        assert!(status < 300, "{path}: {status} {body}");
+        body
     }
 
     /// The status and the code of a write that must be refused.

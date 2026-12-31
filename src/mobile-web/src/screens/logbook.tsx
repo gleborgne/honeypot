@@ -12,6 +12,7 @@ import { Facts } from '../ui/facts';
 import { GroupTitle, Measure } from '../ui/glance';
 import { Icon } from '../ui/icons';
 import { Markdown } from '../ui/markdown';
+import { NoteTools } from './note';
 
 /** "Where it stands", or "What was done" once the task is over. */
 export function Told({ standing, measure, task, factsOnly = false }: {
@@ -96,6 +97,7 @@ function BatchBody({ batch, task }: { batch: BatchView; task: string }) {
       {batch.stopped ? <span className="gl-small gl-alert">{batch.stopped}</span> : null}
       {batch.author ? <span className="gl-small">{batch.author}</span> : null}
       <Facts facts={batch.facts} task={task} changes={href('tasks', task, 'diff')} />
+      <NoteTools batch={batch} task={task} />
     </>
   );
 }

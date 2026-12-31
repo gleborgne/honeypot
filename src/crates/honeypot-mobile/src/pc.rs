@@ -29,18 +29,19 @@ use honeypot_client::{
 use honeypot_core::accounts::AccountsView;
 use honeypot_core::agent_review::AgentReview;
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
+use honeypot_core::batch::{BatchId, BatchNote};
 use honeypot_core::document::AgentRef;
 use honeypot_core::models::HarnessModels;
 use honeypot_core::project_memory::ProjectMemory;
 use honeypot_core::project_overview::ProjectOverview;
-use honeypot_core::projection::{PointView, ResultTarget};
+use honeypot_core::projection::{BatchEntry, PointView, ResultTarget};
 use honeypot_core::pull_request::ProjectPulls;
 use honeypot_core::repeat::ProjectRepeats;
 use honeypot_core::review_guide::{RequestCode, ReviewGuide};
 use honeypot_core::team_view::{MarkedFile, TeamProposal, TeamView, VersionAction, VersionsView};
 use honeypot_core::{
     ChatId, ExecutionId, PointPlace, PointPromise, PrivatePoint, ProjectId, ProjectTree, RequestId,
-    ReviewDraft, TaskId, TeamChoice, Visit,
+    ReviewDraft, TaskId, TeamChoice, Ticket, TicketAccount, TicketLine, Visit,
 };
 use honeypot_core::{SessionSettings, SettingsChange};
 use jiff::Timestamp;
@@ -178,6 +179,9 @@ reads! {
     fn thread(task: &TaskId) -> TaskThread;
     fn request_step(task: &TaskId, agent: &AgentRef, seq: u64) -> Vec<honeypot_core::projection::requests::Evidence>;
     fn recent_transcript(execution: &ExecutionId, agent: &str, limit: usize) -> AgentTranscript;
+    fn ticket(link: &str) -> Ticket;
+    fn ticket_accounts() -> Option<Vec<TicketAccount>>;
+    fn tickets(account: &str, words: &str) -> Vec<TicketLine>;
     fn transcript(execution: &ExecutionId, agent: &str) -> AgentTranscript;
     fn versions(task: &TaskId, which: &WhichVersions) -> VersionsView;
     fn visit() -> Option<Visit>;
@@ -244,6 +248,7 @@ writes! {
     fn present() -> ();
     fn promise_points(task: &TaskId, ids: &[u64], to: Option<PointPromise>) -> ();
     fn put_visit(mark: Timestamp) -> ();
+    fn redo_note(task: &TaskId, batch: &BatchId, force: bool) -> BatchEntry;
     fn react(task: &TaskId, document: &str, reaction: &Reaction) -> Reacted;
     fn remove_dependency(task: &TaskId, on: &TaskId) -> ();
     fn remove_message(conversation: &ConversationRef, message: &str) -> ();
@@ -282,6 +287,7 @@ writes! {
     ) -> UploadedAttachment;
     fn what_happened(since: Option<Timestamp>) -> WhatHappened;
     fn write_to_task_from(device: &DeviceRef, task: &TaskId, message: OutgoingMessage) -> Written;
+    fn write_note(task: &TaskId, batch: &BatchId, note: &BatchNote) -> BatchEntry;
 }
 
 #[cfg(test)]
@@ -408,6 +414,7 @@ mod tests {
         let (project, task) = (ProjectId::from("p"), TaskId::from("t-vague"));
         let (execution, chat) = (ExecutionId::from("e"), ChatId::from("chat-quotas"));
         let request = RequestId::from("req-perm");
+        let batch = BatchId::new(&execution, 1);
         let turn = ConversationRef::Chat(chat.clone());
         let reply = QuestionReply::Text("too late".into());
         let reaction = Reaction {
@@ -471,6 +478,8 @@ mod tests {
             pc.schedule_task(&task, "18:00", LaunchOptions::default())
                 .err(),
             pc.unschedule_task(&task).err(),
+            pc.write_note(&task, &batch, &BatchNote::default()).err(),
+            pc.redo_note(&task, &batch, true).err(),
             pc.add_dependency(&task, &task).err(),
             pc.remove_dependency(&task, &task).err(),
             pc.present().err(),

@@ -4691,6 +4691,21 @@ mobile:
   logbook:
     title: "Logbook"
     read_document: "Read the document"
+    redoing: "The concierge is writing the card again. It can take a minute or two."
+    redone: "Card written again"
+    saved: "Card corrected"
+    one_line: "One line for each thing."
+  tickets:
+    import: "Import a ticket"
+    linked: "Linked ticket"
+    unlink: "Remove the link to the ticket"
+    title: "Which ticket to import?"
+    account: "Account"
+    search: "Words, a number, or the link of a ticket"
+    go: "Search"
+    loading: "Reading the tickets…"
+    none: "No open ticket matches."
+    no_account: "No account on the PC. Paste the link of a ticket, or add an account in the settings of the PC."
   question:
     answered: "Already answered"
     reply: "Answer"

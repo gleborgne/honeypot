@@ -18,9 +18,10 @@ import { PickPictures, PictureList } from '../ui/pictures';
 import { useConfirm } from '../ui/sheet';
 import { ReviewAtLaunch } from './agent-review-entry';
 import { failure } from './failure';
+import { TicketEntry } from './tickets';
 
 /** What a creation asks for besides the words and the pictures. */
-type Asked = { project: NewTaskBody['project']; start: NewTaskBody['start']; revision: NewTaskBody['revision']; confirmed: boolean; agent_review: NewTaskBody['agent_review'] };
+type Asked = { project: NewTaskBody['project']; start: NewTaskBody['start']; revision: NewTaskBody['revision']; confirmed: boolean; agent_review: NewTaskBody['agent_review']; ticket: NewTaskBody['ticket'] };
 
 export function NewTask() {
   const words = useWords();
@@ -49,6 +50,8 @@ export function NewTask() {
   const launch = chosen?.agent_review ?? null;
   const own = reviewed !== null && reviewed.project === chosen?.id ? reviewed.on : null;
   const review = launch === null || launch.problem !== null ? null : (own ?? launch.ticked);
+
+  const ticket = current.ticket?.url ?? null;
 
   const create = async (wanted: Asked) => {
     let asked = wanted;
@@ -121,14 +124,14 @@ export function NewTask() {
               </Button>
             ) : (
               <>
-                <Button disabled={!ready} onClick={() => void create({ project: chosen?.id ?? null, start: null, revision: null, confirmed: false, agent_review: null })}>
+                <Button disabled={!ready} onClick={() => void create({ project: chosen?.id ?? null, start: null, revision: null, confirmed: false, agent_review: null, ticket })}>
                   {t('new.create')}
                 </Button>
                 <Button
                   tone="primary"
                   className="wide"
                   disabled={!ready || !who}
-                  onClick={() => void create({ project: chosen?.id ?? null, start: who?.id ?? null, revision: who?.revision ?? null, confirmed: false, agent_review: review })}
+                  onClick={() => void create({ project: chosen?.id ?? null, start: who?.id ?? null, revision: who?.revision ?? null, confirmed: false, agent_review: review, ticket })}
                 >
                   {current.sending ? t('write.sending') : t('new.create_start')}
                 </Button>
@@ -140,6 +143,7 @@ export function NewTask() {
       }
     >
       <div className="stacked">
+        <TicketEntry store={store} disabled={current.sending || lost !== null} />
         <label className="labelled big-label">
           {t('new.what')}
           <textarea

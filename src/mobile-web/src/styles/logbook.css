@@ -166,3 +166,8 @@ details.lb-batch::details-content {
   flex-basis: auto;
   padding-inline: 0.75rem;
 }
+
+/* Correct a card, or have it written again */
+.lb-tools {
+  flex-wrap: wrap;
+}
