@@ -308,6 +308,26 @@ impl Waits {
         Self::of(self.list)
     }
 
+    /// Keep a final acknowledgement available, after the document questions.
+    pub fn after_reading(&mut self, request: &RequestId) -> Option<Decision> {
+        if self.list.iter().any(|wait| match wait {
+            Wait::Question(_) => false,
+            Wait::Card(WaitingCard::Request { decision, .. }) => decision.id != *request,
+            _ => true,
+        }) {
+            return None;
+        }
+        let index = self
+            .list
+            .iter()
+            .position(|wait| matches!(wait, Wait::Card(_)))?;
+        let Wait::Card(WaitingCard::Request { decision, .. }) = self.list.remove(index) else {
+            return None;
+        };
+        *self = Self::of(std::mem::take(&mut self.list));
+        Some(decision)
+    }
+
     /// Without the work to review: the page already shows it, beside what the reviewer says.
     pub fn beside_the_review(self, inbox: &[Decision]) -> Self {
         let review = |decision: &Decision| matches!(decision.body, DecisionBody::DiffReview { .. });
@@ -454,6 +474,12 @@ mod tests {
             Wait::Card(WaitingCard::Request { decision, held })
         };
         let work = inbox.iter().find(work).cloned().unwrap();
+        let mut alone = Waits::of(vec![card(work.clone())]);
+        assert_eq!(alone.after_reading(&work.id), Some(work.clone()));
+        assert!(alone.title.is_none());
+        let mut blocked = Waits::of(vec![card(work.clone()), card(question.clone())]);
+        assert_eq!(blocked.after_reading(&work.id), None);
+        assert_eq!(blocked.list.len(), 2);
         let said = Wait::Card(WaitingCard::Ask {
             block: ask(&work),
             held: true,

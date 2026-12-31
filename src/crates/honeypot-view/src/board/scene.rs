@@ -121,7 +121,8 @@ pub(crate) fn maybe_more_at_work(task: &BoardTask) -> bool {
 /// agent waits for a choice. Any other request is only "1 to decide".
 pub fn is_held_by_you(row: &Row) -> bool {
     let decision = row.decision.as_ref();
-    decision.is_some_and(|decision| holds(&row.task, decision))
+    super::synthesis::reading(&row.task, decision).is_none()
+        && decision.is_some_and(|decision| holds(&row.task, decision))
 }
 
 /// Nothing goes on in the task without the answer to this request.

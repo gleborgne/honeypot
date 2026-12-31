@@ -118,9 +118,44 @@ pub(super) fn outcome(task: &BoardTask) -> Option<String> {
         .cloned()
 }
 
+/// A final review without a diff is a reading opportunity. The document may
+/// have a Markdown body even when the publication has no short description.
+pub fn reading<'a>(task: &'a BoardTask, decision: Option<&Decision>) -> Option<&'a DocumentName> {
+    let decision = decision?;
+    if !matches!(
+        decision.body,
+        honeypot_client::DecisionBody::DiffReview {
+            unchanged: true,
+            last_step: true,
+            verdict: None,
+            ..
+        }
+    ) || decision.agent_at_work
+        || super::at_work(task) > 0
+        || task.latest_execution.as_ref() != Some(&decision.execution)
+        || task.glance.files.is_some_and(|files| files.count > 0)
+    {
+        return None;
+    }
+    task.document_names.iter().find(|doc| {
+        doc.execution.as_ref() == Some(&decision.execution)
+            && doc
+                .report
+                .as_ref()
+                .is_some_and(|report| report.changes_since == 0)
+    })
+}
+
 pub fn review(task: &BoardTask, decision: &Decision) -> String {
     if let Some(text) = editorial(task, Some(decision)) {
         return crate::thread::one_line(text);
+    }
+    if reading(task, Some(decision)).is_some()
+        && let Some(note) = current_note(task)
+        && note.focus.is_some()
+        && let Some(line) = note.done.first()
+    {
+        return crate::thread::one_line(line);
     }
     result(task, Some(decision))
         .map(|d| crate::thread::one_line(words(d)))
@@ -136,10 +171,12 @@ pub fn sources(task: &BoardTask, decision: Option<&Decision>) -> Vec<Block> {
     let run = decision
         .map(|d| &d.execution)
         .or(task.latest_execution.as_ref());
+    let lead = reading(task, decision);
     let featured = featured(task).filter(|doc| matches_run(doc, run));
     let mut docs = task.document_names.iter().collect::<Vec<_>>();
     docs.sort_by_key(|d| {
         std::cmp::Reverse((
+            lead.is_some_and(|doc| doc.name == d.name),
             featured.is_some_and(|doc| doc.name == d.name),
             matches_run(d, run),
             !words(d).is_empty(),

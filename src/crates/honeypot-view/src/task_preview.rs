@@ -104,17 +104,22 @@ pub fn task_preview(row: &Row, project_name: impl Fn(&ProjectId) -> String) -> T
     if parts.is_empty() && !told {
         parts = standing(row);
     }
+    let reading = crate::board::synthesis::reading(&row.task, row.decision.as_ref()).is_some();
     let others = row.others_to_decide();
     if others > 0 {
         let key = match row.decision {
-            Some(_) => "ui.board.more",
-            None => "ui.glance.to_decide",
+            Some(_) if !reading => "ui.board.more",
+            _ => "ui.glance.to_decide",
         };
         parts.push(Part::Note(trn(key, others)));
     }
     TaskPreview {
         kind,
-        heading: tr(kind.map_or(row.group.title_key(), DecisionKind::label_key)),
+        heading: tr(if reading {
+            "ui.report.title"
+        } else {
+            kind.map_or(row.group.title_key(), DecisionKind::label_key)
+        }),
         when: row.when.clone(),
         links: links(&row.task, project_name),
         title: row.task.title.clone(),
