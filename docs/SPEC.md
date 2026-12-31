@@ -880,6 +880,8 @@ it with the same button, the key or Esc. What is written changes while a sentenc
 - **Local**: the sound never leaves the computer and is never written on the disk.
 - **Never unseen**: a sign shows while the microphone is open. It closes when the message is sent or
   when the field leaves the screen.
+- **Goes on when the microphone changes**: a microphone that goes away or gives no more sound (another
+  default one, a headset that connects) is opened again. After 15 seconds without any, the app says why it stops.
 - **A program of its own**: `honeypot-listener` opens the microphone and runs the speech model
   (sherpa-onnx, on the processor). A crash of the model leaves the app open, and the memory of the
   model is given back five minutes after the last dictation.
