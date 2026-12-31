@@ -289,6 +289,7 @@ const OWN: &[(&str, &str)] = &[
     ("document-edit", "thread"),
     ("document-edit-conflict", "thread"),
     ("document-notes", "thread"),
+    ("document-remarks", "thread"),
     // The points of a task: the list, one open, one being sent back or dropped, some ticked, the
     // ways to hand them over, the handled ones, a task with private ones, one with none.
     ("thread-points", "thread"),

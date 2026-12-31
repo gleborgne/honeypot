@@ -13,7 +13,7 @@
 //! | no document yet, only what an agent said | `t-azure`… |
 
 use honeypot_core::event::DocumentQuestion;
-use honeypot_core::{DocumentKind, PrivateNote};
+use honeypot_core::{DocumentKind, PrivateNote, Remark};
 use serde_json::{Value, json};
 
 use super::*;
@@ -22,6 +22,7 @@ use crate::results::{AskedQuestion, DocumentVersion};
 
 mod asked_twice;
 mod client;
+mod remarks;
 
 /// A version another one replaced.
 pub(super) struct OldVersion {
@@ -39,6 +40,7 @@ pub(super) struct Results {
     notes: Vec<(TaskId, PrivateNote)>,
     orphans: Vec<(TaskId, String)>,
     next_note: u32,
+    remarks: Vec<(TaskId, Remark)>,
 }
 
 /// The work the code did since the audit was written.
@@ -242,6 +244,7 @@ impl Results {
                 .map(|path| ("t-webhook".into(), path.into()))
                 .into(),
             next_note: 1,
+            remarks: Vec::new(),
         }
     }
 }

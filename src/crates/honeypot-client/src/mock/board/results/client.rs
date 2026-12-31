@@ -510,6 +510,36 @@ impl ResultsClient for MockClient {
         Ok(())
     }
 
+    fn remarks(&self, task: &TaskId) -> ClientResult<Vec<Remark>> {
+        self.kept_remarks(task)
+    }
+
+    fn add_remark(
+        &self,
+        task: &TaskId,
+        document: &str,
+        remark: &NewRemark,
+    ) -> ClientResult<Remark> {
+        self.keep_remark(task, document, remark)
+    }
+
+    fn edit_remark(&self, task: &TaskId, remark: &str, text: &str) -> ClientResult<Remark> {
+        self.change_remark(task, remark, text)
+    }
+
+    fn delete_remark(&self, task: &TaskId, remark: &str) -> ClientResult<()> {
+        self.drop_remarks(task, &[remark.to_owned()]).map(drop)
+    }
+
+    fn send_remarks(
+        &self,
+        task: &TaskId,
+        document: &str,
+        send: &SendRemarks,
+    ) -> ClientResult<SentRemarks> {
+        self.give_remarks(task, document, send)
+    }
+
     fn orphans(&self, task: &TaskId, execution: Option<&ExecutionId>) -> ClientResult<Vec<String>> {
         let target = ResultTarget {
             task: task.clone(),

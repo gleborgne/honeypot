@@ -166,6 +166,40 @@ impl ResultsClient for HttpClient {
         self.send(Method::DELETE, &path, None).map(drop)
     }
 
+    fn remarks(&self, task: &TaskId) -> ClientResult<Vec<Remark>> {
+        self.get(&format!("{}/remarks", task_path(task)))
+    }
+
+    fn add_remark(
+        &self,
+        task: &TaskId,
+        document: &str,
+        remark: &NewRemark,
+    ) -> ClientResult<Remark> {
+        let path = format!("{}/remarks", document_path(task, document));
+        parse(&self.send(Method::POST, &path, Some(&body(remark)?))?)
+    }
+
+    fn edit_remark(&self, task: &TaskId, remark: &str, text: &str) -> ClientResult<Remark> {
+        let path = format!("{}/remarks/{}", task_path(task), segment(remark));
+        parse(&self.send(Method::PUT, &path, Some(&json!({ "text": text })))?)
+    }
+
+    fn delete_remark(&self, task: &TaskId, remark: &str) -> ClientResult<()> {
+        let path = format!("{}/remarks/{}", task_path(task), segment(remark));
+        self.send(Method::DELETE, &path, None).map(drop)
+    }
+
+    fn send_remarks(
+        &self,
+        task: &TaskId,
+        document: &str,
+        send: &SendRemarks,
+    ) -> ClientResult<SentRemarks> {
+        let path = format!("{}/remarks/send", document_path(task, document));
+        parse(&self.send_within(Method::POST, &path, Some(&body(send)?), ASK_TIMEOUT)?)
+    }
+
     fn orphans(&self, task: &TaskId, execution: Option<&ExecutionId>) -> ClientResult<Vec<String>> {
         let path = format!("{}/orphans", task_path(task));
         match execution {

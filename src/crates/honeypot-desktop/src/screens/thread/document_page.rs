@@ -9,8 +9,8 @@ use jiff::Timestamp;
 use super::file_editor;
 use super::page_parts::PAGE_SIDE;
 use super::{
-    document_compare, document_items, document_notes, document_popup, document_state,
-    document_text, document_top, open_tab, reload,
+    document_compare, document_items, document_notes, document_popup, document_remarks_view,
+    document_state, document_text, document_top, open_tab, reload,
 };
 use crate::app::Shell;
 use crate::screens::context_menu::{by_right_click, placed};
@@ -60,8 +60,18 @@ pub(super) fn document(
         }
         .into_any_element();
     }
-    view.child(body(shell, row, &tab, width, window, cx))
-        .children(document_popup::said(shell, &tab, cx))
+    let said = document_popup::said(shell, &tab, cx);
+    let said = said.or_else(|| document_remarks_view::said(shell, &tab, cx));
+    let text = div()
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .child(body(shell, row, &tab, width, window, cx))
+        .children(said);
+    view.child(text)
+        .children(document_remarks_view::bar(shell, &tab, cx))
         .into_any_element()
 }
 
@@ -437,6 +447,7 @@ fn body(
         .min_w_0()
         .max_w(px(ARTICLE))
         .gap(px(26.));
+    let remarks = paper.compare.is_none() && !paper.remarks.list.is_empty();
     let titles = if let Some(with) = paper.compare {
         let Some(compared) = paper.compared() else {
             return of(with);
@@ -451,7 +462,14 @@ fn body(
         article = article
             .children(document_top::top(shell, tab, detail, cx))
             .children(document_items::items(shell, tab, &row.task.id, detail, cx))
-            .child(document_text::text(shell, tab, window, cx));
+            .children(document_remarks_view::start(shell, tab))
+            .child(document_text::text(
+                shell,
+                tab,
+                remarks && width < WIDE,
+                window,
+                cx,
+            ));
         paper
             .sheet
             .as_ref()
@@ -459,19 +477,36 @@ fn body(
             .unwrap_or_default()
     };
     let titles: Vec<String> = titles.into_iter().map(|title| title.text).collect();
-    let wide = width >= WIDE && !titles.is_empty();
+    let wide = width >= WIDE && (remarks || !titles.is_empty());
+    let cards = wide && remarks && (titles.is_empty() || !paper.remarks.outline);
+    let aside = if remarks {
+        document_remarks_view::CARDS
+    } else {
+        OUTLINE
+    };
     let side = wide.then(|| {
-        let room = width - 2. * PAGE_SIDE - OUTLINE - APART;
+        let room = width - 2. * PAGE_SIDE - aside - APART;
         let article = room.min(ARTICLE);
         // The whole is centred; the outline stays while the text scrolls.
         let left = PAGE_SIDE + (room - article) / 2. + article + APART;
-        let outline = document_text::outline(shell, tab, &titles, cx);
-        div()
+        let choice =
+            remarks.then(|| document_remarks_view::choice(shell, tab, !titles.is_empty(), cx));
+        let outline = (!cards).then(|| document_text::outline(shell, tab, &titles, cx));
+        let side = div()
             .absolute()
-            .top(px(PAGE_SIDE))
-            .bottom(px(PAGE_SIDE))
+            .top(px(if remarks { 0. } else { PAGE_SIDE }))
             .left(px(left))
-            .children(outline)
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .children(choice);
+        // Over the cards, only the choice: the rest of the column takes the clicks.
+        match outline.flatten() {
+            Some(outline) => side
+                .bottom(px(PAGE_SIDE))
+                .child(div().flex_1().min_h_0().child(outline)),
+            None => side,
+        }
     });
     let scroll = div()
         .id("document-scroll")
@@ -490,7 +525,10 @@ fn body(
                 // The last line stays readable above what a gesture says.
                 .pb(px(72.))
                 .child(article)
-                .children(wide.then(|| div().flex_none().w(px(OUTLINE)))),
+                .children(wide.then(|| match cards {
+                    true => document_remarks_view::column(shell, tab, cx),
+                    false => div().flex_none().w(px(aside)),
+                })),
         );
     div()
         .relative()

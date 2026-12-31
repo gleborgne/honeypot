@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 pub use honeypot_api::documents::{Made, ReactionKind};
 use honeypot_core::projection::TaskState;
 use honeypot_core::{Actor, AgentRef, MessageDelivery, PointPlace, PrivateNote, TaskId};
+use honeypot_engine::messages::SentMessage;
 use honeypot_harness::UserMessage;
 use serde::{Deserialize, Serialize};
 
@@ -136,7 +137,7 @@ fn check(kind: ReactionKind, quote: &str, words: Option<&str>) -> ApiResult<()> 
 
 /// The agent that wrote this version; for a version of the human, the last one that wrote the
 /// document.
-fn author_of(state: &TaskState, name: &str, version: u32) -> Option<AgentRef> {
+pub(super) fn author_of(state: &TaskState, name: &str, version: u32) -> Option<AgentRef> {
     let record = state.documents.get(name)?;
     let up_to = record
         .versions
@@ -151,13 +152,31 @@ fn author_of(state: &TaskState, name: &str, version: u32) -> Option<AgentRef> {
         .cloned()
 }
 
-/// The question leaves at once: an author that has finished takes its conversation up again.
+/// The question leaves at once.
 async fn ask(
     core: &Core,
     task: &TaskId,
     author: Option<AgentRef>,
     message: String,
 ) -> ApiResult<Reacted> {
+    let (to, sent) = deliver(core, task, author, message).await?;
+    Ok(Reacted {
+        to: Some(Names::new(core).view(&Actor::Agent(to.clone()))),
+        ..Reacted::new(
+            Made::Message { to, id: sent.id },
+            sent.delivery == MessageDelivery::NextTurn,
+        )
+    })
+}
+
+/// To the author, else to the agent in charge. One that has finished takes its conversation up
+/// again.
+pub(super) async fn deliver(
+    core: &Core,
+    task: &TaskId,
+    author: Option<AgentRef>,
+    message: String,
+) -> ApiResult<(AgentRef, SentMessage)> {
     let nobody = || {
         let board = core.board();
         let record = board.tasks.get(task)?;
@@ -168,13 +187,7 @@ async fn ask(
         .ok_or_else(|| ApiError::conflict("nobody_to_write_to", "no agent worked on the task"))?;
     let message = UserMessage::text(message);
     let sent = write_to(core, &to.execution, &to.agent, message, false).await?;
-    Ok(Reacted {
-        to: Some(Names::new(core).view(&Actor::Agent(to.clone()))),
-        ..Reacted::new(
-            Made::Message { to, id: sent.id },
-            sent.delivery == MessageDelivery::NextTurn,
-        )
-    })
+    Ok((to, sent))
 }
 
 async fn add_point(

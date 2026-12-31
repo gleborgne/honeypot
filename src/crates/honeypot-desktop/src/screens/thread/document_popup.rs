@@ -1,4 +1,4 @@
-//! What opens at a passage of a document: the four gestures, then the words that go with one. And
+//! What opens at a passage of a document: the gestures, then the words that go with one. And
 //! the message that says what a gesture did, with its "Undo".
 
 use gpui_kit::*;
@@ -15,7 +15,7 @@ use honeypot_client::ReactionKind;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::documents::gesture_form;
+use honeypot_view::documents::{gesture_form, remark_form};
 use honeypot_view::tabs::Tab;
 
 const MENU: f32 = 330.;
@@ -43,7 +43,7 @@ pub(super) fn place(shell: &Shell, tab: &Tab, cx: &App) -> Option<Place> {
     let first = sheet.views.get(picked.first())?.read(cx).bounds();
     let (width, height) = match step {
         Step::Menu => (MENU, 44. * lines(shell, tab).len() as f32 + 14.),
-        Step::Words(_) => (WORDS, 190.),
+        Step::Words(_) | Step::Remark => (WORDS, 190.),
     };
     let width = px(width).min(first.size.width);
     let left = picked.left.min(first.size.width - width).max(px(0.));
@@ -62,7 +62,8 @@ impl Place {
     pub(super) fn view(&self, shell: &Shell, tab: &Tab, cx: &mut Context<Shell>) -> Div {
         let popup = match self.step {
             Step::Menu => menu(shell, tab, cx),
-            Step::Words(kind) => words(shell, tab, kind, cx),
+            Step::Words(kind) => words(shell, tab, Some(kind), cx),
+            Step::Remark => words(shell, tab, None, cx),
         };
         let (anchor, top) = if self.above {
             (Anchor::BottomLeft, self.top - px(GAP))
@@ -115,6 +116,12 @@ fn menu(shell: &Shell, tab: &Tab, cx: &mut Context<Shell>) -> Stateful<Div> {
         .on_mouse_down_out(cx.listener(move |shell, _, _, cx| click_out(shell, &out, cx)));
     for (ix, line) in lines(shell, tab).into_iter().enumerate() {
         let (name, label, detail, writes) = match line {
+            Line::Remark => (
+                AppIcon::Edit,
+                tr("ui.remarks.add").to_string(),
+                tr("ui.remarks.add.detail").to_string(),
+                true,
+            ),
             Line::Gesture(gesture) => (
                 gesture_icon(gesture.kind),
                 gesture.label,
@@ -174,13 +181,22 @@ fn menu(shell: &Shell, tab: &Tab, cx: &mut Context<Shell>) -> Stateful<Div> {
     menu
 }
 
-fn words(shell: &Shell, tab: &Tab, kind: ReactionKind, cx: &mut Context<Shell>) -> Stateful<Div> {
+/// `kind`: `None` for a remark, that waits for the others.
+fn words(
+    shell: &Shell,
+    tab: &Tab,
+    kind: Option<ReactionKind>,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let passage = &shell.thread.page(tab).paper.passage;
     let view = popup("passage-words").px(px(16.)).py(px(14.)).gap(px(10.));
     let (Some(detail), Some(field)) = (document_state::shown(shell, tab), &passage.words) else {
         return view;
     };
-    let form = gesture_form(kind, &detail.summary.updated_by);
+    let form = match kind {
+        Some(kind) => gesture_form(kind, &detail.summary.updated_by),
+        None => remark_form(),
+    };
     let (crossed, sent, changed) = (tab.clone(), tab.clone(), tab.clone());
     let close = icon_button(
         "passage-close",
@@ -261,14 +277,17 @@ pub(super) fn said(shell: &Shell, tab: &Tab, cx: &mut Context<Shell>) -> Option<
         _ => icon_colored(AppIcon::Check, ICON, theme::ON_INVERSE).into_any_element(),
     };
     let card = said_card_signed("passage-said", Some(sign), text, actions);
-    Some(
-        div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .bottom(px(18.))
-            .flex()
-            .justify_center()
-            .child(deferred(card).with_priority(1)),
-    )
+    Some(over_page(card))
+}
+
+/// At the bottom of the page, over its text.
+pub(super) fn over_page(card: Stateful<Div>) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(px(18.))
+        .flex()
+        .justify_center()
+        .child(deferred(card).with_priority(1))
 }

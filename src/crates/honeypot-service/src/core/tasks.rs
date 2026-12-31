@@ -33,6 +33,8 @@ pub struct TaskRuntime {
     pub gate: tokio::sync::Mutex<()>,
     /// Held while the documents are read or written: their files and the journal agree.
     pub documents: Mutex<()>,
+    /// Held while the remarks on a document leave: they leave once.
+    pub remarks: tokio::sync::Mutex<()>,
     pub(crate) places: crate::api::PlaceReads,
     pub(super) journal: Mutex<Journal<TaskState>>,
 }
@@ -157,6 +159,7 @@ impl Core {
                 folder,
                 gate: tokio::sync::Mutex::default(),
                 documents: Mutex::default(),
+                remarks: tokio::sync::Mutex::default(),
                 places: Default::default(),
                 journal: Mutex::new(journal),
             }),

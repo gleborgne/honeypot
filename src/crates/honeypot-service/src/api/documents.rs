@@ -17,6 +17,7 @@ mod host;
 mod passage;
 mod questions;
 mod reactions;
+mod remarks;
 mod routes;
 mod rules;
 mod store;
@@ -62,6 +63,7 @@ pub fn reading_routes() -> Router<AppState> {
                 .route("/reactions", post(reactions::post)),
         )
         .route("/tasks/{task}/reactions/undo", post(reactions::undo))
+        .merge(remarks::routes())
 }
 
 /// Publishes for `by`, as if it had called the tool.

@@ -11,6 +11,7 @@ pub(crate) enum ResultsKey {
     Versions(TaskId, String),
     Questions(TaskId),
     PrivateNotes(TaskId),
+    Remarks(TaskId),
     Orphans(TaskId, Option<ExecutionId>),
 }
 
@@ -21,6 +22,7 @@ pub(crate) enum ResultsValue {
     Versions(Vec<DocumentVersion>),
     Questions(Vec<TaskQuestion>),
     PrivateNotes(Vec<PrivateNote>),
+    Remarks(Vec<Remark>),
     Orphans(Vec<String>),
 }
 
@@ -42,6 +44,7 @@ pub(crate) fn fetch(client: &dyn ServiceClient, key: &ResultsKey) -> ClientResul
         }
         ResultsKey::Questions(task) => ResultsValue::Questions(client.task_questions(task)?),
         ResultsKey::PrivateNotes(task) => ResultsValue::PrivateNotes(client.private_notes(task)?),
+        ResultsKey::Remarks(task) => ResultsValue::Remarks(client.remarks(task)?),
         ResultsKey::Orphans(task, execution) => {
             ResultsValue::Orphans(client.orphans(task, execution.as_ref())?)
         }
@@ -56,6 +59,14 @@ macro_rules! cached {
             _ => None,
         })
     };
+}
+
+impl CachedClient {
+    /// The remarks are read again before it answers: the screen never shows those of before.
+    fn wrote_remarks<T>(&self, task: &TaskId, result: ClientResult<T>) -> ClientResult<T> {
+        let key = Key::Results(ResultsKey::Remarks(task.clone()));
+        self.wrote_message(result, |_| vec![key])
+    }
 }
 
 impl ResultsClient for CachedClient {
@@ -141,6 +152,36 @@ impl ResultsClient for CachedClient {
 
     fn delete_private_note(&self, task: &TaskId, note: &str) -> ClientResult<()> {
         self.wrote(self.inner().delete_private_note(task, note))
+    }
+
+    fn remarks(&self, task: &TaskId) -> ClientResult<Vec<Remark>> {
+        cached!(self, Remarks(task.clone()))
+    }
+
+    fn add_remark(
+        &self,
+        task: &TaskId,
+        document: &str,
+        remark: &NewRemark,
+    ) -> ClientResult<Remark> {
+        self.wrote_remarks(task, self.inner().add_remark(task, document, remark))
+    }
+
+    fn edit_remark(&self, task: &TaskId, remark: &str, text: &str) -> ClientResult<Remark> {
+        self.wrote_remarks(task, self.inner().edit_remark(task, remark, text))
+    }
+
+    fn delete_remark(&self, task: &TaskId, remark: &str) -> ClientResult<()> {
+        self.wrote_remarks(task, self.inner().delete_remark(task, remark))
+    }
+
+    fn send_remarks(
+        &self,
+        task: &TaskId,
+        document: &str,
+        send: &SendRemarks,
+    ) -> ClientResult<SentRemarks> {
+        self.wrote_remarks(task, self.inner().send_remarks(task, document, send))
     }
 
     fn orphans(&self, task: &TaskId, execution: Option<&ExecutionId>) -> ClientResult<Vec<String>> {

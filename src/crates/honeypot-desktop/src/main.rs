@@ -75,9 +75,9 @@
 //!   `new-task-machines-menu` (where a task goes), `new-task-machines-code`, `new-task-machines-branch`,
 //!   `new-task-machines-refused`, `new-task-machines-repos` (the commit it starts from),
 //!   `projects-machines`, `thread-machine`, `thread-machine-silent`.
-//! - A document of a task: `document`, `document-passage` (the four gestures), `document-write` (a
+//! - A document of a task: `document`, `document-passage` (its gestures), `document-write` (a
 //!   question about the passage), `document-compare`, `document-old`, `document-edit`,
-//!   `document-edit-conflict`, `document-notes`.
+//!   `document-edit-conflict`, `document-notes`, `document-remarks` (three, not sent yet).
 //! - Points of a task: `thread-points`, `thread-points-open` (one unfolded), `thread-points-redo`,
 //!   `thread-points-drop`, `thread-points-send` (two ticked), `thread-points-ways` (its menu),
 //!   `thread-points-handled`, `thread-points-private`, `thread-points-empty`; the quick note:

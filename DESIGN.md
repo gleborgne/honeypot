@@ -573,8 +573,14 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   - Points to review have a pale yellow pill, and so has their filter.
   - Then the points to handle, then the text, with its outline at the side when there is room.
   - Passage: select text with the mouse, or walk the paragraphs, points and table rows with the
-    arrows and Enter. Four gestures: ask, add to my review, follow as a point, note for me. What
+    arrows and Enter. Four gestures: add a remark, note for me, ask, follow as a point. What
     was done is said over the page, with "Undo" when it can be undone.
+  - Remarks: the passage keeps a pale blue mark. Its card is beside it, in a column that shares its
+    place with the outline ("3 remarks | Outline"); without room beside, the card goes under the
+    passage. A click on a card makes its passage stand out. When the version on screen no longer has
+    the passage, the card goes first, with the words it was about.
+  - While remarks wait, a bar stays under the text: how many, a word for the whole, and the dark
+    **Send to Dev**. Approving the work says how many are not sent.
   - Comparing: added words on green, removed ones struck on red, unchanged parts folded.
   - Old version: says so, has no pencil, and shows its points "as published" or "as followed now".
   - Writing: a newer version never replaces the words being written. The conflict is shown, and the

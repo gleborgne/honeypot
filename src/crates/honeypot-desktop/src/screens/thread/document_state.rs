@@ -14,6 +14,7 @@ use honeypot_core::projection::ResultTarget;
 
 use super::document_answers::Answering;
 use super::document_passage::{Passage, Said};
+use super::document_remarks::{self, Remarks};
 use crate::app::Shell;
 use crate::screens::cut_notice;
 use crate::screens::description::spawn_on;
@@ -54,6 +55,8 @@ pub struct Paper {
     pub(super) passage: Passage,
     /// What a gesture just did, over the page.
     pub(super) said: Option<Said>,
+    /// The remarks that wait to be sent.
+    pub(super) remarks: Remarks,
     /// The answers being given, by question.
     pub(super) answers: HashMap<String, Answering>,
     /// The unchanged parts of a comparison, unfolded.
@@ -113,6 +116,7 @@ impl Paper {
             tracking: self.tracking,
             answers: std::mem::take(&mut self.answers),
             passage: self.passage.left(),
+            remarks: self.remarks.left(),
             written: self.written,
             ..Self::default()
         };
@@ -120,7 +124,9 @@ impl Paper {
 
     /// Something is written there and not sent.
     pub(super) fn has_words(&self, cx: &App) -> bool {
-        self.passage.has_words(cx) || self.answers.values().any(|answer| answer.has_words(cx))
+        self.passage.has_words(cx)
+            || self.remarks.has_words(cx)
+            || self.answers.values().any(|answer| answer.has_words(cx))
     }
 
     /// Only the versions and the comparisons the page needs now: the others are read again.
@@ -203,6 +209,7 @@ pub(super) fn read(shell: &mut Shell, task: &TaskId, tab: &Tab, name: &str) {
         version: None,
     };
     let result = client.result(&target).ok();
+    document_remarks::read(shell, task, tab, name);
     let page = shell.thread.page_mut(tab);
     let paper = &mut page.paper;
     if let Some(detail) = detail {
@@ -283,6 +290,7 @@ pub(super) fn settle(
     cx: &mut Context<Shell>,
 ) {
     follow_text(shell, tab, name, cx);
+    document_remarks::settle(shell, tab, window, cx);
     super::document_passage::settle(shell, tab, window, cx);
     go(shell, tab, window, cx);
     let cut = cut_notice::open_is_quiet(shell);
@@ -384,6 +392,7 @@ fn follow_text(shell: &mut Shell, tab: &Tab, name: &str, cx: &mut Context<Shell>
         )
         .collect();
     paper.passage.drop_selection();
+    paper.remarks.text_changed();
     paper.sheet = Some(Sheet {
         key,
         outline: outline(&cut),

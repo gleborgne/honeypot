@@ -8,6 +8,7 @@ mod groups;
 mod passage;
 mod questions;
 mod reading;
+mod remarks;
 
 pub use blocks::{Block, BlockKind, OutlineTitle, blocks, outline, untitled};
 pub use diff::{Compared, ComparedPart, WordChange, WordPiece, compare};
@@ -22,6 +23,10 @@ pub(crate) use questions::{answer_words, standing_answer};
 pub use reading::{
     Comparing, Header, OldVersion, SinceRead, ToDecide, TopBox, Tracking, VersionLine, comparing,
     header, stale_words, top_box, tracked_items, tracking_choices, version_lines,
+};
+pub use remarks::{
+    RemarksBar, Spot, again, locate, new_remark, remark_form, remark_words, remarks_bar,
+    remarks_count, remarks_deleted, remarks_sent, remarks_unsent, send_remarks, stack,
 };
 
 #[cfg(test)]

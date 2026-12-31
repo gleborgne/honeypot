@@ -75,8 +75,9 @@ pub enum Frame {
     PrivateNotesChanged {
         task: TaskId,
     },
-    /// The points the human keeps for themselves, or the review they are writing, changed: read
-    /// `GET /tasks/{t}/private-points` and `GET /tasks/{t}/review-draft` again.
+    /// The points the human keeps for themselves, the review they are writing, or their remarks on
+    /// the documents, changed: read `GET /tasks/{t}/private-points`, `GET /tasks/{t}/review-draft`
+    /// and `GET /tasks/{t}/remarks` again.
     PrivateDraftsChanged {
         task: TaskId,
     },

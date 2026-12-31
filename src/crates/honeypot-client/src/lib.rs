@@ -133,8 +133,9 @@ pub use points::{
 pub use project_sheet::{LaunchError, ProjectSheetClient, SheetChange, SheetChanged};
 pub use remote::{ChatActivity, RemoteClient};
 pub use results::{
-    AnswerState, AskedQuestion, DocumentEdit, DocumentVersion, GivenAnswer, Made, PublishedFile,
-    QuestionReply, Reacted, Reaction, ReactionKind, ResultsClient, TaskQuestion, TaskResult,
+    AnswerState, AskedQuestion, DocumentEdit, DocumentVersion, GivenAnswer, Made, NewRemark,
+    PublishedFile, QuestionReply, Reacted, Reaction, ReactionKind, ResultsClient, SendRemarks,
+    SentRemarks, TaskQuestion, TaskResult,
 };
 pub use roles::{RoleView, RolesClient, RolesView};
 pub use sign_in::{ExternalAuth, SignInClient, SignInFlow, SignInState, SignInStatus};

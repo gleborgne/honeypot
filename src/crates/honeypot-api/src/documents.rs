@@ -1,6 +1,6 @@
 //! The answers and the reactions of the human to a document.
 
-use honeypot_core::AgentRef;
+use honeypot_core::{AgentRef, RemarkPlace};
 use serde::{Deserialize, Serialize};
 
 /// Where the answer to a question of a document stands.
@@ -25,6 +25,24 @@ pub enum ReactionKind {
     /// A point that leaves with the next review.
     Review,
     Point,
+}
+
+/// A remark on a passage, kept until the human sends them all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewRemark {
+    pub version: u32,
+    pub quote: String,
+    pub text: String,
+    #[serde(default)]
+    pub places: Vec<RemarkPlace>,
+}
+
+/// The remarks to send, in the order they are read, and a word for all of them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SendRemarks {
+    pub ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// What a reaction made. Sent back as it is to take it back.

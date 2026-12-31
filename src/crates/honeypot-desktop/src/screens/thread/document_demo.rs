@@ -4,11 +4,28 @@ use gpui_kit::*;
 
 use super::{document_notes, document_page, document_passage, file_editor, open_tab, reload};
 use crate::app::Shell;
-use honeypot_client::{Reaction, ReactionKind};
+use honeypot_client::{NewRemark, Reaction, ReactionKind};
+use honeypot_core::RemarkPlace;
 use honeypot_view::tabs::Tab;
 
 const PASSAGE: &str = "deux tiers de la page";
 const QUESTION: &str = "Est-ce que le format AVIF suffit, sans changer la taille des images ?";
+
+/// The last one is on words this version no longer has.
+const REMARKS: [(&str, &str); 3] = [
+    (
+        PASSAGE,
+        "Commence par là. C'est ce que les clients voient en premier.",
+    ),
+    (
+        "Cinq chargements de suite",
+        "Refais la mesure sur un vieux téléphone.",
+    ),
+    (
+        "Le cache du navigateur est désactivé.",
+        "Pourquoi ? Je croyais que c'était réglé.",
+    ),
+];
 
 pub(super) fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
     let tab = Tab::Document("audit-performance".into());
@@ -22,6 +39,26 @@ pub(super) fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut 
         "document-edit-conflict" => {
             file_editor::demo_write(shell, &tab, window, cx);
             file_editor::demo_conflict(shell, &tab, window, cx);
+        }
+        "document-remarks" => {
+            let Some(task) = shell.thread.task.clone() else {
+                return;
+            };
+            let client = shell.store.at(&task).client.clone();
+            for (quote, text) in REMARKS {
+                let new = NewRemark {
+                    version: 2,
+                    quote: quote.into(),
+                    text: text.into(),
+                    places: vec![RemarkPlace {
+                        block: 0,
+                        start: 0,
+                        text: quote.into(),
+                    }],
+                };
+                let _ = client.add_remark(&task, "audit-performance", &new);
+            }
+            reload(shell);
         }
         "document-notes" => {
             let task = shell.thread.task.clone();

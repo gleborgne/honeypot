@@ -6,8 +6,8 @@ use gpui_kit::*;
 
 use super::document_links::dressed;
 use super::document_passage::{Step, key, press, release};
-use super::document_popup;
 use super::document_state::marked;
+use super::{document_popup, document_remarks_view};
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -17,7 +17,15 @@ use honeypot_view::documents::BlockKind;
 use honeypot_view::tabs::Tab;
 
 /// The text, from its first passage to its last.
-pub(super) fn text(shell: &Shell, tab: &Tab, window: &Window, cx: &mut Context<Shell>) -> Div {
+///
+/// `cards`: the remarks go under their passages, there is no room beside.
+pub(super) fn text(
+    shell: &Shell,
+    tab: &Tab,
+    cards: bool,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) -> Div {
     let page = shell.thread.page(tab);
     let paper = &page.paper;
     let Some(sheet) = &paper.sheet else {
@@ -79,8 +87,13 @@ pub(super) fn text(shell: &Shell, tab: &Tab, window: &Window, cx: &mut Context<S
             line = line.child(popup.view(shell, tab, cx));
         }
         column = column.child(line);
+        if cards {
+            column = column.children(document_remarks_view::inline(shell, tab, Some(ix), cx));
+        }
     }
-    div().min_w_0().child(column)
+    let lost = cards.then(|| document_remarks_view::inline(shell, tab, None, cx));
+    let lost = lost.flatten().map(|cards| cards.mt_0().mb(px(18.)));
+    div().min_w_0().children(lost).child(column)
 }
 
 fn passage_view(

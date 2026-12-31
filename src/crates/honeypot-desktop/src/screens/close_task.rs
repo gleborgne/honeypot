@@ -623,6 +623,7 @@ fn question(
                 .child(tr("ui.close_task.moved"))
         }))
         .children(reading.then(|| waits("close-task-reading", tr("ui.close_task.reading"))))
+        .children(thread::unsent_remarks(shell, &dialog.of.task).map(|text| div().child(text)))
         .children(edits.map(|edits| {
             hand_edits::frame()
                 .child(hand_edits::title(edits))

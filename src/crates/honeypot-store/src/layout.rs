@@ -291,6 +291,11 @@ impl TaskLayout {
         self.private_dir().join("review.json")
     }
 
+    /// The remarks on the documents that did not leave yet.
+    pub fn remarks(&self) -> PathBuf {
+        self.private_dir().join("remarks.json")
+    }
+
     /// The unpublished files the human does not want to hear about.
     pub fn ignored_files(&self) -> PathBuf {
         self.dir.join("ignored-files.json")

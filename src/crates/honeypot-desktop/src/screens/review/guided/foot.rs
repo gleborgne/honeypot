@@ -11,7 +11,7 @@ use super::{change, close};
 use crate::app::Shell;
 use crate::screens::decisions::sending;
 use crate::screens::pickers::{self, Menu};
-use crate::screens::{context_menu, cut_notice, pull_request};
+use crate::screens::{context_menu, cut_notice, pull_request, thread};
 use honeypot_core::review_guide::RequestState;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -96,6 +96,8 @@ pub(super) fn render(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) -> D
             .text_color(c(theme::TEXT_SUBTLE))
             .child(text)
     };
+    let task = shell.review.task.as_ref();
+    let remarks = task.and_then(|task| thread::unsent_remarks(shell, task));
     let opinion = foot.notice.clone().map(|text| {
         let whole = text.clone().into();
         with_tooltip(quiet(text).id("review-opinion").line_clamp(3), whole)
@@ -103,6 +105,7 @@ pub(super) fn render(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) -> D
     context_menu::by_right_click(frame, Menu::ReviewMore, cx)
         .children(opinion)
         .children(foot.text.clone().map(quiet))
+        .children(remarks.map(quiet))
         .child(
             div()
                 .flex()

@@ -251,6 +251,7 @@ impl Core {
                 folder: folder.clone(),
                 gate: tokio::sync::Mutex::default(),
                 documents: Mutex::default(),
+                remarks: tokio::sync::Mutex::default(),
                 places: Default::default(),
                 journal: Mutex::new(journal),
             }),

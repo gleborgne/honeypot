@@ -1,6 +1,7 @@
 //! A passage of a document, picked with the mouse or the keyboard, and what the human does with it:
-//! a note, a question, a remark, a point. The words are kept until they leave.
+//! a remark, a question, a note, a point. The words are kept until they leave.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,7 +15,7 @@ use gpui_kit::*;
 use super::document_answers::{not_sent, words_field, written};
 use super::document_state::{self, Sheet};
 use super::state::Page;
-use super::{document_notes, open_tab};
+use super::{document_notes, document_remarks, open_tab};
 use crate::app::Shell;
 use crate::screens::cut_notice::open_is_quiet;
 use crate::screens::description::spawn_on;
@@ -30,6 +31,9 @@ use honeypot_view::tabs::Tab;
 const SAID: Duration = Duration::from_secs(12);
 /// Half a line, around the place where the mouse was pressed or let go.
 const HALF_LINE: f32 = 14.;
+/// How much a passage with a remark is coloured, then the one being handled.
+const SOFT: f32 = 0.18;
+const STRONG: f32 = 0.36;
 
 /// The passage picked in a document, and what is being done with it.
 #[derive(Default)]
@@ -45,16 +49,28 @@ pub struct Passage {
     pressed: Option<Point<Pixels>>,
     /// The keyboard goes back to the text at the next draw.
     refocus: bool,
-    /// The parts of the text marked now.
-    marked: Vec<(usize, Range<usize>)>,
+    /// The parts of the text marked now; `None`: not known, the text changed.
+    marked: Option<Marks>,
 }
+
+/// By block, parts of what is read there. `true`: the one that stands out.
+type Marks = BTreeMap<usize, Vec<(Range<usize>, bool)>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    /// The four gestures.
+    /// The gestures.
     Menu,
+    /// The words of a remark, that waits for the others.
+    Remark,
     /// The words that go with one of them.
     Words(ReactionKind),
+}
+
+impl Step {
+    /// Words are being written about the passage.
+    fn writes(self) -> bool {
+        self != Self::Menu
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -110,11 +126,11 @@ impl Passage {
         self.picked = None;
         self.step = None;
         self.failed = None;
-        self.marked.clear();
+        self.marked = None;
     }
 
     /// One step back; `false`: nothing was open.
-    fn close(&mut self) -> bool {
+    pub(super) fn close(&mut self) -> bool {
         let open = self.step.take().is_some();
         self.failed = None;
         if open {
@@ -151,42 +167,49 @@ pub(super) fn settle(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut
     let passage = &mut paper.passage;
     // While the menu of the mouse is open, the selection itself shows, and Ctrl+C copies it.
     let own = passage.picked.as_ref().filter(|picked| {
-        picked.walk.is_some() || matches!(passage.step, Some(Step::Words(_))) || passage.sending
+        picked.walk.is_some() || passage.step.is_some_and(Step::writes) || passage.sending
     });
-    let wanted = match (own, &paper.said) {
-        (Some(picked), _) => picked.ranges.clone(),
-        (None, Some(said)) if !said.undone && passage.picked.is_none() => said.ranges.clone(),
-        _ => Vec::new(),
+    let picked = match (own, &paper.said) {
+        (Some(picked), _) => picked.ranges.as_slice(),
+        (None, Some(said)) if !said.undone && passage.picked.is_none() => said.ranges.as_slice(),
+        _ => &[],
     };
-    if wanted == passage.marked {
+    paper.remarks.place(sheet, cx);
+    let mut wanted = Marks::new();
+    paper.remarks.marks(&mut wanted);
+    let mut all = true;
+    for (block, range) in picked {
+        let Some(view) = sheet.views.get(*block) else {
+            continue;
+        };
+        let rendered = view.read(cx).rendered_text();
+        // A text not parsed yet is marked at the next draw.
+        all &= !rendered.as_str().is_empty();
+        if let Some(range) = rendered.range_for_source(range.clone()) {
+            wanted.entry(*block).or_default().push((range, true));
+        }
+    }
+    if passage.marked.as_ref() == Some(&wanted) {
         return;
     }
-    for (block, _) in &passage.marked {
-        if let Some(view) = sheet.views.get(*block) {
-            view.update(cx, |view, cx| view.clear_range_highlights(cx));
+    for (block, view) in sheet.views.iter().enumerate() {
+        let before = passage.marked.as_ref().map(|marked| marked.get(&block));
+        if before == Some(wanted.get(&block)) {
+            continue;
         }
+        let parts = wanted.get(&block);
+        view.update(cx, |view, cx| match parts {
+            Some(parts) => mark(view, parts, cx),
+            None => view.clear_range_highlights(cx),
+        });
     }
-    let mut all = true;
-    for (block, range) in &wanted {
-        if let Some(view) = sheet.views.get(*block) {
-            all &= view.update(cx, |view, cx| mark(view, range.clone(), cx));
-        }
-    }
-    // A text not parsed yet is marked at the next draw.
-    passage.marked = if all { wanted } else { Vec::new() };
+    passage.marked = all.then_some(wanted);
 }
 
-fn mark(view: &mut TextViewState, range: Range<usize>, cx: &mut Context<TextViewState>) -> bool {
-    let rendered = view.rendered_text();
-    if rendered.as_str().is_empty() {
-        return false;
-    }
-    let Some(range) = rendered.range_for_source(range) else {
-        return true;
-    };
-    let color = theme::c(theme::RUNNING).opacity(0.18);
-    let _ = view.set_range_highlights([RangeHighlight::new(range, color)], cx);
-    true
+fn mark(view: &mut TextViewState, parts: &[(Range<usize>, bool)], cx: &mut Context<TextViewState>) {
+    let color = |on: bool| theme::c(theme::RUNNING).opacity(if on { STRONG } else { SOFT });
+    let parts = (parts.iter()).map(|(range, on)| RangeHighlight::new(range.clone(), color(*on)));
+    let _ = view.set_range_highlights(parts, cx);
 }
 
 // ---------------------------------------------------------------- with the mouse
@@ -256,7 +279,7 @@ fn pick_selected(
         walk: None,
     });
     // Words being written stay with their gesture: only the passage changes.
-    if !matches!(passage.step, Some(Step::Words(_))) {
+    if !passage.step.is_some_and(Step::writes) {
         passage.step = Some(Step::Menu);
         passage.cursor = 0;
     }
@@ -395,6 +418,8 @@ fn walk(shell: &mut Shell, tab: &Tab, step: isize, cx: &mut Context<Shell>) {
 
 /// A line of the menu: a gesture, the copy of the words, or a link of the passage, for who has no mouse.
 pub(super) enum Line {
+    /// A remark that waits for the others.
+    Remark,
     Gesture(Gesture),
     Copy,
     Open(Target),
@@ -406,7 +431,12 @@ pub(super) fn lines(shell: &Shell, tab: &Tab) -> Vec<Line> {
     };
     let agents = shell.thread.agent_count() > 0;
     let gestures = gestures(&detail.summary.updated_by, agents);
-    let mut lines: Vec<Line> = gestures.into_iter().map(Line::Gesture).collect();
+    // Two lists of remarks would be one too many: those of a document leave from the document.
+    let gestures = gestures
+        .into_iter()
+        .filter(|g| g.kind != ReactionKind::Review);
+    let remark = agents.then_some(Line::Remark).into_iter();
+    let mut lines: Vec<Line> = remark.chain(gestures.map(Line::Gesture)).collect();
     lines.push(Line::Copy);
     let paper = &shell.thread.page(tab).paper;
     let picked = paper.passage.picked.as_ref();
@@ -439,6 +469,11 @@ pub(super) fn run_line(
     cx: &mut Context<Shell>,
 ) {
     match lines(shell, tab).into_iter().nth(line) {
+        Some(Line::Remark) => {
+            if !open_is_quiet(shell) {
+                document_remarks::write(shell, tab, window, cx);
+            }
+        }
         Some(Line::Gesture(gesture)) => {
             if !open_is_quiet(shell) {
                 write(shell, tab, gesture.kind, window, cx);
@@ -474,6 +509,18 @@ pub(super) fn write(
         return;
     };
     let hint = gesture_form(kind, &detail.summary.updated_by).placeholder;
+    open_words(shell, tab, Step::Words(kind), hint.into(), window, cx);
+}
+
+/// The one field of the forms: words stay when another gesture is chosen.
+pub(super) fn open_words(
+    shell: &mut Shell,
+    tab: &Tab,
+    step: Step,
+    hint: SharedString,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
     let known = passage(shell, tab).words.clone();
     let words = match known {
         Some(words) => {
@@ -482,7 +529,7 @@ pub(super) fn write(
         }
         None => {
             let tab = tab.clone();
-            words_field(hint.into(), window, cx, move |shell, window, cx| {
+            words_field(hint, window, cx, move |shell, window, cx| {
                 send(shell, &tab, window, cx);
             })
         }
@@ -494,12 +541,12 @@ pub(super) fn write(
     paper.said = None;
     let passage = &mut paper.passage;
     passage.words = Some(words);
-    passage.step = Some(Step::Words(kind));
+    passage.step = Some(step);
     passage.failed = None;
     cx.notify();
 }
 
-/// Back to the four gestures; the words stay.
+/// Back to the gestures; the words stay.
 pub(super) fn change(shell: &mut Shell, tab: &Tab, cx: &mut Context<Shell>) {
     let passage = passage(shell, tab);
     passage.step = Some(Step::Menu);
@@ -520,6 +567,9 @@ pub(super) fn send(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut C
     };
     if open_is_quiet(shell) {
         return;
+    }
+    if passage(shell, tab).step == Some(Step::Remark) {
+        return document_remarks::add(shell, tab, window, cx);
     }
     let Some(version) = document_state::shown(shell, tab).map(|detail| detail.shown_version) else {
         return;
@@ -570,6 +620,7 @@ pub(super) fn send(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut C
                         passage.close();
                         passage.picked = None;
                     }
+                    page.paper.remarks.said = None;
                     page.paper.said = Some(Said {
                         confirmed: confirmed(kind, &reacted),
                         to: reacted.to,

@@ -5,9 +5,11 @@
 //! implementations live in `results/`, the demo one in `mock/board/results.rs`. The defaults
 //! answer "not found": a service older than these routes has none of it.
 
-pub use honeypot_api::documents::{AnswerState, Made, ReactionKind};
+pub use honeypot_api::documents::{AnswerState, Made, NewRemark, ReactionKind, SendRemarks};
 use honeypot_core::projection::{ResultFacts, ResultTarget};
-use honeypot_core::{DocumentKind, DocumentQuestion, ExecutionId, PrivateNote, StepId, TaskId};
+use honeypot_core::{
+    DocumentKind, DocumentQuestion, ExecutionId, PrivateNote, Remark, StepId, TaskId,
+};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -149,6 +151,13 @@ pub struct Reacted {
     pub to: Option<Author>,
 }
 
+/// The remarks left.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SentRemarks {
+    /// The agent that gets them.
+    pub to: Author,
+}
+
 /// A document made from a file nobody had published.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PublishedFile {
@@ -247,6 +256,39 @@ pub trait ResultsClient {
     }
     fn delete_private_note(&self, task: &TaskId, note: &str) -> ClientResult<()> {
         let _ = (task, note);
+        older_service()
+    }
+
+    /// The remarks not sent yet on the documents of the task, oldest first.
+    fn remarks(&self, task: &TaskId) -> ClientResult<Vec<Remark>> {
+        let _ = task;
+        older_service()
+    }
+    fn add_remark(
+        &self,
+        task: &TaskId,
+        document: &str,
+        remark: &NewRemark,
+    ) -> ClientResult<Remark> {
+        let _ = (task, document, remark);
+        older_service()
+    }
+    fn edit_remark(&self, task: &TaskId, remark: &str, text: &str) -> ClientResult<Remark> {
+        let _ = (task, remark, text);
+        older_service()
+    }
+    fn delete_remark(&self, task: &TaskId, remark: &str) -> ClientResult<()> {
+        let _ = (task, remark);
+        older_service()
+    }
+    /// All of them in one message to the author of the document.
+    fn send_remarks(
+        &self,
+        task: &TaskId,
+        document: &str,
+        send: &SendRemarks,
+    ) -> ClientResult<SentRemarks> {
+        let _ = (task, document, send);
         older_service()
     }
 

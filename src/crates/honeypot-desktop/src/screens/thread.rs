@@ -50,6 +50,8 @@ pub(crate) use document_page::open_at as open_source;
 mod document_passage;
 mod document_popup;
 mod document_question;
+mod document_remarks;
+mod document_remarks_view;
 mod document_state;
 mod document_text;
 mod document_top;
@@ -195,6 +197,7 @@ pub fn reload(shell: &mut Shell) {
 }
 
 /// Opens a part of the task: its tab when it has one, else a new tab.
+pub(in crate::screens) use document_remarks::unsent as unsent_remarks;
 pub(in crate::screens) use logbook::open_changes;
 
 /// The document that sums up the open task.

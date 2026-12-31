@@ -11,7 +11,7 @@
 //!   harness limits).
 //! - [`MachineIdentity`]: the id and the name of this machine.
 //! - [`VisitStore`]: until when the human saw what the tasks did.
-//! - [`private_notes`], [`private_points`], [`review_draft`], [`ignored_files`]: what the human
+//! - [`private_notes`], [`private_points`], [`review_draft`], [`remarks`], [`ignored_files`]: what the human
 //!   keeps beside the journal of a task.
 //! - [`MemoryStore`]: what a project remembers.
 //! - [`AccountBook`]: the accounts added to a harness, without their sign-in.
@@ -29,6 +29,7 @@ mod private_drafts;
 pub mod private_file;
 mod private_notes;
 mod project_memory;
+mod remarks;
 pub mod secret;
 mod settings;
 mod snapshot;
@@ -46,6 +47,7 @@ pub use private_drafts::{
 };
 pub use private_notes::{add_private_note, private_notes, remove_private_note};
 pub use project_memory::{MemoryStore, NewProposal};
+pub use remarks::{remarks, write_remarks};
 pub use settings::{
     ConciergeSettings, HarnessLimits, LANGUAGES, MAX_CONCIERGE_WAKE_MINUTES,
     MAX_CONCIERGE_WAKEUPS_PER_DAY, MAX_HUMAN_WAIT_HOURS, MAX_LONG_WAIT_MINUTES,

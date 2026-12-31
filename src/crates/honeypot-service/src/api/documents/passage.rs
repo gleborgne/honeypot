@@ -19,7 +19,7 @@ impl Passage<'_> {
     }
 }
 
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     let lines: Vec<String> = text
         .lines()
         .map(|line| format!("> {line}").trim_end().to_owned())
