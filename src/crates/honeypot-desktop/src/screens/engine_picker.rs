@@ -31,6 +31,16 @@ pub enum Pick {
     Model { harness: String, model: String },
     /// `None`: the default of the model.
     Effort(Option<String>),
+    /// No model of its own: the one of the agent. Only for a role ([`OfRole`]).
+    AsAgent,
+}
+
+/// The picker chooses for a role of the team, which may keep the model of the agent.
+pub struct OfRole {
+    /// What a screen reader says of the button.
+    pub label: SharedString,
+    /// Nothing else is chosen: `harness` is only the one shown first.
+    pub as_agent: bool,
 }
 
 /// How the button stands.
@@ -84,7 +94,14 @@ pub struct Engine {
     pub defaults: bool,
     /// `None`: another harness takes the place of this one, with nothing to say about it.
     pub opens: Option<Opens>,
+    pub of_role: Option<OfRole>,
     pub busy: bool,
+}
+
+impl Engine {
+    fn as_agent(&self) -> bool {
+        self.of_role.as_ref().is_some_and(|role| role.as_agent)
+    }
 }
 
 /// The logo of a harness, by the name the agent files give it.
@@ -162,6 +179,19 @@ pub fn picker(
 
 /// "Opus 5.5 · High", after the logo.
 fn face(engine: &Engine) -> Div {
+    let name_of = |name: SharedString| {
+        div()
+            .min_w_0()
+            .truncate()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(name)
+    };
+    let face = div().flex().min_w_0().items_center().gap_2();
+    if engine.as_agent() {
+        return face
+            .child(icon_colored(AppIcon::Agent, ICON, theme::TEXT_SUBTLE))
+            .child(name_of(tr("ui.roles.as_agent")));
+    }
     let list = harness_models::list(&engine.harness);
     let name: SharedString = match engine.model.trim() {
         "" if engine.defaults => tr("ui.catalog.models.default"),
@@ -174,19 +204,8 @@ fn face(engine: &Engine) -> Div {
             .text_color(c(theme::TEXT_SUBTLE))
             .child(effort_label(Some(effort)))
     });
-    div()
-        .flex()
-        .min_w_0()
-        .items_center()
-        .gap_2()
-        .child(logo(&engine.harness, ICON))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(name),
-        )
+    face.child(logo(&engine.harness, ICON))
+        .child(name_of(name))
         .children(effort)
 }
 
@@ -196,6 +215,10 @@ fn field(engine: &Engine, is_open: bool) -> Stateful<Div> {
         harness_label(&engine.harness).to_string(),
         engine.model.clone(),
     ];
+    let label = match &engine.of_role {
+        Some(role) => role.label.clone(),
+        None => words.join(" ").trim().to_owned().into(),
+    };
     focusable(
         div()
             .id(engine.id)
@@ -212,7 +235,7 @@ fn field(engine: &Engine, is_open: bool) -> Stateful<Div> {
             .bg(c(theme::SURFACE))
             .cursor_pointer()
             .role(Role::Button)
-            .aria_label(words.join(" ").trim().to_owned())
+            .aria_label(label)
             .aria_expanded(is_open)
             .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
             .child(face(engine))
@@ -243,8 +266,10 @@ fn panel(
         .border_color(c(theme::BORDER_STRONG))
         .rounded(theme::radius_menu())
         .shadow(theme::shadow_floating());
-    let effort =
-        |cx: &mut Context<Shell>| engine.efforts.then(|| effort_bar(engine, pick.clone(), cx));
+    let effort = |cx: &mut Context<Shell>| {
+        let offered = engine.efforts && !engine.as_agent();
+        offered.then(|| effort_bar(engine, pick.clone(), cx))
+    };
     if !engine.models {
         return view.children(effort(cx));
     }
@@ -268,9 +293,16 @@ fn panel(
         .iter()
         .map(|(h, k)| (h.as_str(), k.list.as_deref()))
         .collect();
-    let current = Current {
-        harness: &engine.harness,
-        model: engine.model.trim(),
+    let current = match engine.as_agent() {
+        // None of the lines is the one in use.
+        true => Current {
+            harness: "",
+            model: "",
+        },
+        false => Current {
+            harness: &engine.harness,
+            model: engine.model.trim(),
+        },
     };
     let lines = model::model_lines(&lists, &shown, current, &query);
     let typed = model::typed_model(&lines, &query);
@@ -291,6 +323,28 @@ fn panel(
             },
         )));
     };
+    // First, and above the models of any harness.
+    let as_agent = engine.of_role.as_ref().filter(|_| !searches).map(|role| {
+        let line = ModelLine {
+            harness: "as".to_owned(),
+            id: "agent".to_owned(),
+            name: String::new(),
+            on: role.as_agent,
+        };
+        let pick = pick.clone();
+        let row = row(&line, tr("ui.roles.as_agent"), None, false);
+        let row = row.on_click(cx.listener(move |shell, _, window, cx| {
+            take(shell, &pick, Pick::AsAgent, window, cx);
+        }));
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .p_1()
+            .border_b_1()
+            .border_color(c(theme::BORDER))
+            .child(row)
+    });
     let other_session = !engine.defaults && shown != engine.harness;
     if (engine.defaults || other_session) && !searches {
         let list = lists
@@ -299,7 +353,7 @@ fn panel(
             .and_then(|(_, list)| *list);
         let default = list.and_then(|list| list.default.as_ref());
         let line = ModelLine {
-            on: shown == engine.harness && current.model.is_empty(),
+            on: shown == current.harness && current.model.is_empty(),
             harness: shown.clone(),
             id: String::new(),
             name: String::new(),
@@ -373,6 +427,7 @@ fn panel(
         .children(rows)
         .children(note.map(|note| muted(note).px_2().py_2()));
     view.child(search)
+        .children(as_agent)
         .child(div().flex().h(px(LIST)).children(rail).child(list))
         .children(if other_session {
             (engine.opens).map(|opens| muted(opens.note()).px_3().py_2())

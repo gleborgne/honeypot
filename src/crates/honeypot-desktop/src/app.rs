@@ -270,6 +270,7 @@ pub struct Shell {
     pub sign_in: sign_in::SignInBar,
     /// The dialog of the Accounts page.
     pub accounts: Option<crate::screens::accounts::Dialog>,
+    pub accounts_page: crate::screens::accounts::PageState,
     /// The sheet of a project, over any screen.
     pub sheets: crate::screens::project_sheet::ProjectSheets,
     pub cockpit: cockpit::CockpitState,
@@ -381,6 +382,7 @@ impl Shell {
             engine_shown: None,
             sign_in: sign_in::SignInBar::default(),
             accounts: None,
+            accounts_page: Default::default(),
             sheets: crate::screens::project_sheet::ProjectSheets::new(window, cx),
             cockpit: cockpit::CockpitState::new(window, cx),
             thread: thread::ThreadState::new(cx),
@@ -393,7 +395,7 @@ impl Shell {
             covered_page: None,
             points: crate::screens::points::Points::default(),
             agent_review: agent_review::AgentReviews::new(cx),
-            roles: crate::screens::roles::RolesPage::new(cx),
+            roles: crate::screens::roles::RolesPage::default(),
             shortcuts: crate::screens::shortcuts::Shortcuts::new(window, cx),
             palette: crate::screens::command_palette::Palette::new(window, cx),
             filter: crate::screens::task_filter::TaskFilter::new(window, cx),

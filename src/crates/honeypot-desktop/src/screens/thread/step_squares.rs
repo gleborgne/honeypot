@@ -94,8 +94,10 @@ pub(super) fn step_squares(row: &Row, measure: &Measure, tone: HeadTone, faded: 
         .gap(px(gap))
         .when(faded, |s| s.opacity(FADED));
     for (y, line) in all.chunks(per_line).enumerate() {
-        let line = (line.iter().enumerate())
-            .map(|(x, one)| square(y * per_line + x, one, side, &paint).into_any_element());
+        let line = (line.iter().enumerate()).map(|(x, one)| {
+            let look = one.state.drawn_in(row.group);
+            square(y * per_line + x, one, look, side, &paint).into_any_element()
+        });
         lines = lines.child(div().flex().gap(px(gap)).children(line));
     }
     lines
@@ -107,11 +109,12 @@ pub(super) fn agent_steps(steps: &[StepSquare], tone: HeadTone) -> Div {
         steps
             .iter()
             .enumerate()
-            .map(|(ix, step)| square(ix, step, 14., &paint)),
+            .map(|(ix, step)| square(ix, step, step.state, 14., &paint)),
     )
 }
 
-fn square(ix: usize, one: &StepSquare, side: f32, paint: &Paint) -> Stateful<Div> {
+/// `look`: the state it is drawn with.
+fn square(ix: usize, one: &StepSquare, look: StepState, side: f32, paint: &Paint) -> Stateful<Div> {
     let shape = div()
         .id(("step-square", ix))
         .flex_none()
@@ -124,7 +127,7 @@ fn square(ix: usize, one: &StepSquare, side: f32, paint: &Paint) -> Stateful<Div
             .bg(c(color))
             .when_some(paint.edge, |s, edge| s.border_1().border_color(c(edge)))
     };
-    let shape = match one.state {
+    let shape = match look {
         StepState::Done => shape.bg(c(paint.ink)),
         // A smaller full square in the outline: done, and still to check.
         StepState::ToCheck => shape

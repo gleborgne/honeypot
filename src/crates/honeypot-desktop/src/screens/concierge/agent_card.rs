@@ -126,6 +126,7 @@ pub(super) fn create_card(shell: &Shell, automatic: bool, cx: &mut Context<Shell
         efforts: st.draft_harness.is_some(),
         defaults: true,
         opens: None,
+        of_role: None,
         busy,
     };
     let ready = st.draft_harness.is_some() && !busy;
@@ -154,6 +155,7 @@ pub(super) fn create_card(shell: &Shell, automatic: bool, cx: &mut Context<Shell
             shell,
             engine,
             |shell, pick, window, cx| match pick {
+                Pick::AsAgent => {}
                 Pick::Effort(effort) => shell.concierge_page.draft_effort = effort,
                 Pick::Model { harness, model } => {
                     shell.concierge_page.draft_harness = Some(harness);
@@ -266,11 +268,13 @@ pub(super) fn agent_card(
         efforts: true,
         defaults: true,
         opens: None,
+        of_role: None,
         busy,
     };
     let own = agent.harness.clone();
     let pick =
         move |shell: &mut Shell, pick, window: &mut Window, cx: &mut Context<Shell>| match pick {
+            Pick::AsAgent => {}
             Pick::Effort(effort) => {
                 save_agent(shell, AgentPatch::effort(effort.as_deref()), window, cx);
             }

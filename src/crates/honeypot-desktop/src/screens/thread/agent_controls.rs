@@ -330,6 +330,7 @@ pub(in crate::screens) fn live_engine(
         efforts: state.controls.effort,
         defaults: false,
         opens,
+        of_role: None,
         busy: false,
     };
     let pick = move |shell: &mut Shell, pick, window: &mut Window, cx: &mut Context<Shell>| {
@@ -349,6 +350,7 @@ pub(in crate::screens) fn live_engine(
             }
             Pick::Model { model, .. } => new.model = Some(model),
             Pick::Effort(effort) => new.effort = effort,
+            Pick::AsAgent => return,
         }
         change(shell, &to, new, window, cx);
     };

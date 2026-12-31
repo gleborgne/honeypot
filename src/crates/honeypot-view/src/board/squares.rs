@@ -46,6 +46,17 @@ pub enum StepState {
     Added,
 }
 
+impl StepState {
+    /// The look of its square. Over, a task has nothing more to do about a step that was done: it
+    /// is as full as the others. Its card still says that nobody checked it.
+    pub fn drawn_in(self, group: Group) -> Self {
+        match (self, group) {
+            (Self::ToCheck, Group::Finished | Group::Closed) => Self::Done,
+            (state, _) => state,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepSquare {
     pub state: StepState,

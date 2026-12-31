@@ -6,8 +6,10 @@ use honeypot_core::TeamRole;
 use honeypot_core::roles::RoleModel;
 
 use crate::app::Shell;
-use crate::screens::menu_keys::MenuFocus;
-use crate::screens::pickers::{self, Menu};
+use crate::harness_models;
+use crate::screens::engine_fields::offers;
+use crate::screens::engine_picker::{self, Engine, Look, OfRole, Pick};
+use crate::screens::pickers::Menu;
 use crate::screens::{catalog_kit, config_page};
 use honeypot_client::{ClientError, RolesView};
 use honeypot_ui::components::*;
@@ -17,10 +19,11 @@ use honeypot_view::roles::{Picked, RoleQueue, RoleRow, RolesPage as Words, roles
 
 /// The name of the role, then its model; what is said of the choice takes the rest.
 const NAME: f32 = 230.;
-const FIELD: f32 = 220.;
+const FIELD: f32 = 240.;
 const ROW: f32 = 68.;
 
 /// What the service said of the roles.
+#[derive(Default)]
 pub struct RolesPage {
     /// `None`: not read yet, or see `unknown`.
     view: Option<RolesView>,
@@ -31,26 +34,6 @@ pub struct RolesPage {
     /// Every choice is kept.
     saved: bool,
     failed: Option<SharedString>,
-    /// The keyboard in the list of each role.
-    menus: [(TeamRole, MenuFocus); 4],
-}
-
-impl RolesPage {
-    pub fn new(cx: &App) -> Self {
-        Self {
-            view: None,
-            unknown: false,
-            queue: RoleQueue::default(),
-            saved: false,
-            failed: None,
-            menus: TeamRole::ALL.map(|role| (role, MenuFocus::new(cx))),
-        }
-    }
-
-    fn menu(&self, role: TeamRole) -> &MenuFocus {
-        let found = self.menus.iter().find(|(of, _)| *of == role);
-        &found.unwrap_or(&self.menus[0]).1
-    }
 }
 
 pub fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
@@ -90,9 +73,6 @@ fn choose(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    shell.open_menu = None;
-    let button = shell.roles.menu(role).button.clone();
-    window.focus(&button, cx);
     shell.roles.saved = false;
     shell.roles.failed = None;
     if let Some(picked) = shell.roles.queue.choose(role, model) {
@@ -221,50 +201,64 @@ fn small() -> Div {
         .text_color(c(theme::TEXT_SUBTLE))
 }
 
-/// The model of the role, and the list of the ones that suit it.
+/// The model of the role, in the picker used everywhere else.
 fn field(shell: &Shell, one: &RoleRow, cx: &mut Context<Shell>) -> Div {
     let role = one.role;
-    let menu = Menu::Role(role);
-    let open = shell.open_menu == Some(menu);
-    let keys = shell.roles.menu(role).clone();
-    let (id, list) = match role {
-        TeamRole::Chief => ("role-chief", "role-chief-list"),
-        TeamRole::Developer => ("role-developer", "role-developer-list"),
-        TeamRole::Reviewer => ("role-reviewer", "role-reviewer-list"),
-        TeamRole::SmallJobs => ("role-small-jobs", "role-small-jobs-list"),
+    let chosen = one.choice.as_ref();
+    let harness = chosen.map(|choice| choice.harness);
+    let harness = harness.or_else(|| one.harnesses.first().copied());
+    let engine = Engine {
+        id: match role {
+            TeamRole::Chief => "role-chief",
+            TeamRole::Developer => "role-developer",
+            TeamRole::Reviewer => "role-reviewer",
+            TeamRole::SmallJobs => "role-small-jobs",
+        },
+        menu: Menu::Role(role),
+        look: Look::Field,
+        harnesses: one.harnesses.iter().map(ToString::to_string).collect(),
+        harness: harness.map(|h| h.to_string()).unwrap_or_default(),
+        model: chosen.and_then(|c| c.model.clone()).unwrap_or_default(),
+        effort: chosen.and_then(|c| c.effort.clone()),
+        models: true,
+        efforts: true,
+        defaults: true,
+        opens: None,
+        of_role: Some(OfRole {
+            label: one.label.clone().into(),
+            as_agent: chosen.is_none(),
+        }),
+        busy: false,
     };
-    let select = pickers::select(id, one.label.clone().into(), one.value.clone(), open)
-        .w_full()
-        .track_focus(&keys.button)
-        .on_click(cx.listener(move |shell, _, window, cx| {
-            pickers::toggle(shell, menu, cx);
-            if shell.open_menu.is_some() {
-                let first = shell.roles.menu(role).first.clone();
-                window.focus(&first, cx);
-            }
-        }));
-    let start = one.choices.iter().position(|choice| choice.chosen);
-    let start = start.unwrap_or_default();
-    let list = open.then(|| {
-        let rows = one.choices.iter().enumerate().map(|(n, choice)| {
-            let model = choice.model.clone();
-            let row = pickers::menu_row(
-                format!("{id}-{n}"),
-                choice.name.clone(),
-                String::new(),
-                choice.chosen,
-            );
-            keys.row(n, start, row)
-                .on_click(cx.listener(move |shell, _, window, cx| {
-                    choose(shell, role, model.clone(), window, cx);
-                }))
-        });
-        pickers::below(keys.list(pickers::menu_box(list).children(rows), cx), false)
-    });
+    let before = one.choice.clone();
+    let pick = move |shell: &mut Shell, pick, window: &mut Window, cx: &mut Context<Shell>| {
+        if let Some(model) = picked(before.as_ref(), pick) {
+            choose(shell, role, model, window, cx);
+        }
+    };
     div()
-        .relative()
         .flex_none()
         .w(px(FIELD))
-        .child(select)
-        .children(list)
+        .child(engine_picker::picker(shell, engine, pick, cx))
+}
+
+/// What the role runs on after a choice. The effort stays when the new model has it. The outer
+/// `None`: nothing changes.
+fn picked(before: Option<&RoleModel>, pick: Pick) -> Option<Option<RoleModel>> {
+    match pick {
+        Pick::AsAgent => Some(None),
+        Pick::Effort(effort) => Some(Some(RoleModel {
+            effort,
+            ..before?.clone()
+        })),
+        Pick::Model { harness, model } => {
+            let effort = before.and_then(|b| b.effort.clone());
+            let effort = effort.filter(|effort| offers(&harness, &model, Some(effort)));
+            Some(Some(RoleModel {
+                harness: harness_models::kind(&harness)?,
+                model: (!model.is_empty()).then_some(model),
+                effort,
+            }))
+        }
+    }
 }

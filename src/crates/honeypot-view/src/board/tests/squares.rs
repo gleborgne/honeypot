@@ -149,3 +149,14 @@ fn a_point_to_check_is_neither_done_nor_to_do() {
     assert_eq!(states(&one), [Done, ToCheck, ToCheck, Todo]);
     assert_eq!(shown(&one)[0][1].tip, ["Point 2 sur 4, à vérifier"]);
 }
+
+#[test]
+fn a_task_that_is_over_has_full_squares() {
+    use StepState::{Done, Failed, ToCheck, Todo};
+    for over in [Group::Finished, Group::Closed] {
+        assert_eq!(ToCheck.drawn_in(over), Done);
+        assert_eq!(Todo.drawn_in(over), Todo);
+        assert_eq!(Failed.drawn_in(over), Failed);
+    }
+    assert_eq!(ToCheck.drawn_in(Group::YourTurn), ToCheck);
+}

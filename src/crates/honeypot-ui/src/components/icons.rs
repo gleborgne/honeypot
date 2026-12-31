@@ -237,12 +237,14 @@ app_icons! {
     Unfold => UnfoldVertical,
 }
 
-/// The app's asset source: the logos of the harnesses, the selected Lucide icons, then the default component icons.
+/// The app's asset source: the logos of the harnesses and of the
+/// sites of tickets, the selected Lucide icons, then the default component icons.
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
-        if let Some(bytes) = crate::harness_logo::asset(path) {
+        let logo = crate::harness_logo::asset(path).or_else(|| crate::site_logo::asset(path));
+        if let Some(bytes) = logo {
             return Ok(Some(bytes.into()));
         }
         // `Assets` answers an error for a path it does not hold: ask the selection first.

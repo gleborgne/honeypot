@@ -22,8 +22,27 @@ pub fn tick(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) 
     base(id.into(), label.into(), on)
 }
 
+/// At the head of a group of rows to tick: `None`, some of them are. The caller adds
+/// `.on_click(..)`.
+pub fn tick_all(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: Option<bool>,
+) -> Stateful<Div> {
+    let label = label.into();
+    let view = match on {
+        Some(on) => base(id.into(), label.clone(), on),
+        None => framed(id.into(), label.clone(), Toggled::Mixed).child(mark(true, AppIcon::Less)),
+    };
+    view.child(div().min_w_0().child(label))
+}
+
 fn base(id: ElementId, label: SharedString, on: bool) -> Stateful<Div> {
-    let square = tick_mark(on);
+    let toggled = if on { Toggled::True } else { Toggled::False };
+    framed(id, label, toggled).child(tick_mark(on))
+}
+
+fn framed(id: ElementId, label: SharedString, toggled: Toggled) -> Stateful<Div> {
     focusable(
         div()
             .id(id)
@@ -35,13 +54,16 @@ fn base(id: ElementId, label: SharedString, on: bool) -> Stateful<Div> {
             .cursor_pointer()
             .role(Role::CheckBox)
             .aria_label(label)
-            .aria_toggled(if on { Toggled::True } else { Toggled::False }),
+            .aria_toggled(toggled),
     )
-    .child(square)
 }
 
 /// The square alone, for a row that is itself the box to tick.
 pub fn tick_mark(on: bool) -> Div {
+    mark(on, AppIcon::Check)
+}
+
+fn mark(on: bool, sign: AppIcon) -> Div {
     let (edge, fill) = if on {
         (theme::TEXT, theme::TEXT)
     } else {
@@ -58,5 +80,5 @@ pub fn tick_mark(on: bool) -> Div {
         .border_color(c(edge))
         .bg(c(fill))
         .text_color(c(theme::SURFACE))
-        .children(on.then(|| icon(AppIcon::Check, 12.)))
+        .children(on.then(|| icon(sign, 12.)))
 }

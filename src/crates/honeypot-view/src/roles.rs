@@ -2,9 +2,11 @@
 //! page of the settings.
 
 use honeypot_client::{RoleView, RolesView};
+use honeypot_core::HarnessKind;
 use honeypot_core::roles::{RoleFallback, RoleModel, TeamRole};
 use honeypot_i18n::{tr, trf};
 
+use crate::catalog_draft::HARNESSES;
 use crate::engine_choice::effort_key;
 use crate::gauge::harness_name;
 
@@ -56,15 +58,6 @@ pub fn role_name(role: TeamRole) -> String {
     })
 }
 
-/// One line of the list of a role.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RoleChoice {
-    /// `None`: like the agent.
-    pub model: Option<RoleModel>,
-    pub name: String,
-    pub chosen: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoleRow {
     pub role: TeamRole,
@@ -73,12 +66,15 @@ pub struct RoleRow {
     pub detail: String,
     /// "Like the agent", "Claude, Haiku".
     pub value: String,
-    pub choices: Vec<RoleChoice>,
+    /// `None`: like the agent.
+    pub choice: Option<RoleModel>,
+    /// Those that can do the work of the role. The first one is shown while none is chosen.
+    pub harnesses: Vec<HarnessKind>,
     /// "Recommended with Claude: Opus".
     pub recommended: Option<String>,
     /// The choice cannot work now, and what happens meanwhile.
     pub fallback: Option<String>,
-    /// What a screen reader says of the field: "Model of the role Reviewer".
+    /// What a screen reader says of the field: "Model of the role Reviewer: Claude, Opus".
     pub label: String,
 }
 
@@ -100,31 +96,35 @@ pub fn roles_page(view: &RolesView) -> RolesPage {
         title: tr("ui.roles.title"),
         lead: tr("ui.roles.lead"),
         heading: tr("ui.roles.heading"),
-        rows: view.roles.iter().map(|role| row(role, view)).collect(),
+        rows: view.roles.iter().map(row).collect(),
         foot: tr("ui.roles.foot"),
         saved: tr("ui.catalog.saved"),
     }
 }
 
-fn row(role: &RoleView, view: &RolesView) -> RoleRow {
-    let name = role_name(role.role);
-    let as_agent = tr("ui.roles.as_agent");
-    let mut offered: Vec<&RoleModel> = view.models.iter().collect();
-    offered.retain(|model| model.suits(role.role));
-    // The choice may be a model no agent runs on any more.
-    if let Some(choice) = role.choice.as_ref().filter(|c| !offered.contains(c)) {
-        offered.insert(0, choice);
-    }
-    let of_agent = RoleChoice {
+/// The harnesses a role may run on, and the one of its choice in any case.
+fn harnesses(role: &RoleView) -> Vec<HarnessKind> {
+    let bare = |harness| RoleModel {
+        harness,
         model: None,
-        name: as_agent.clone(),
-        chosen: role.choice.is_none(),
+        effort: None,
     };
-    let models = offered.into_iter().map(|model| RoleChoice {
-        name: model_name(model),
-        chosen: role.choice.as_ref() == Some(model),
-        model: Some(model.clone()),
-    });
+    let mut offered = HARNESSES.to_vec();
+    offered.retain(|harness| bare(*harness).suits(role.role));
+    if let Some(own) = role.choice.as_ref().map(|choice| choice.harness)
+        && !offered.contains(&own)
+    {
+        offered.push(own);
+    }
+    offered
+}
+
+fn row(role: &RoleView) -> RoleRow {
+    let name = role_name(role.role);
+    let value = match &role.choice {
+        Some(choice) => model_name(choice),
+        None => tr("ui.roles.as_agent"),
+    };
     let recommended = role.recommended.as_ref().and_then(|model| {
         let args = [
             ("harness", harness_name(model.harness)),
@@ -134,7 +134,10 @@ fn row(role: &RoleView, view: &RolesView) -> RoleRow {
     });
     RoleRow {
         role: role.role,
-        label: trf("ui.roles.label", &[("role", name.clone())]),
+        label: trf(
+            "ui.roles.label",
+            &[("role", name.clone()), ("model", value.clone())],
+        ),
         detail: tr(match role.role {
             TeamRole::Chief => "ui.roles.chief.detail",
             TeamRole::Developer => "ui.roles.developer.detail",
@@ -142,8 +145,9 @@ fn row(role: &RoleView, view: &RolesView) -> RoleRow {
             TeamRole::SmallJobs => "ui.roles.small_jobs.detail",
         }),
         name,
-        value: role.choice.as_ref().map_or(as_agent, model_name),
-        choices: std::iter::once(of_agent).chain(models).collect(),
+        value,
+        choice: role.choice.clone(),
+        harnesses: harnesses(role),
         recommended,
         fallback: role.fallback.as_ref().map(fallback_words),
     }
