@@ -1,6 +1,6 @@
 // The messages of a task or of a chat.
 
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { AgentPlace } from '../api/types/AgentPlace';
 import type { Choice } from '../api/types/Choice';
 import type { ImageLink } from '../api/types/ImageLink';
@@ -193,19 +193,32 @@ const Shown = memo(Block, (a, b) =>
 );
 
 /** Keeps the latest message in view, unless the reader went up to read older ones. */
-function useFollow(marker: string, sending: boolean) {
+function useFollow(marker: string, first: string | undefined, sending: boolean, older: (() => void) | null) {
   const end = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const anchor = useRef<{ node: Element; top: number } | null>(null);
-  function remember(button: HTMLElement) {
-    const node = button.nextElementSibling;
-    if (node) anchor.current = { node, top: node.getBoundingClientRect().top };
-  }
+  /** The first message, whose place on screen stays when older ones come above it. */
+  const anchor = useRef<{ node: Element; top: number; first: string | undefined } | null>(null);
+  const head = useRef<HTMLElement>(null);
+  const load = useRef(() => {});
+  load.current = () => {
+    const node = head.current?.nextElementSibling;
+    if (!older || !node) return;
+    anchor.current = { node, top: node.getBoundingClientRect().top, first };
+    older();
+  };
   useEffect(() => {
     const box = end.current?.closest<HTMLElement>('[data-scroll]');
     if (!box) return;
+    // The browser would move the page too when messages come above.
+    box.style.setProperty('overflow-anchor', 'none');
+    let before = box.scrollTop;
     const watch = () => {
       following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+      const up = box.scrollTop < before;
+      before = box.scrollTop;
+      // The reader goes on while the older ones are on their way.
+      if (anchor.current) anchor.current.top = anchor.current.node.getBoundingClientRect().top;
+      else if (up && box.scrollTop < box.clientHeight) load.current();
     };
     box.addEventListener('scroll', watch, { passive: true });
     // The header may grow, or a picture arrive, after the messages are drawn.
@@ -218,6 +231,7 @@ function useFollow(marker: string, sending: boolean) {
     resized?.observe(box);
     if (end.current?.parentElement) resized?.observe(end.current.parentElement);
     return () => {
+      box.style.removeProperty('overflow-anchor');
       box.removeEventListener('scroll', watch);
       resized?.disconnect();
     };
@@ -226,21 +240,28 @@ function useFollow(marker: string, sending: boolean) {
     const box = end.current?.closest<HTMLElement>('[data-scroll]');
     // Who sends a message wants to see it, wherever they were reading.
     if (sending) following.current = true;
-    if (box && anchor.current && !sending) {
-      const { node, top } = anchor.current;
-      if (node.isConnected) {
-        box.scrollTop += node.getBoundingClientRect().top - top;
-        following.current = false;
-      }
+    // Something else was said: the older ones are still on their way.
+    const came = anchor.current && anchor.current.first !== first ? anchor.current : null;
+    if (came) anchor.current = null;
+    if (box && came && !sending && !following.current) {
+      if (came.node.isConnected) box.scrollTop += came.node.getBoundingClientRect().top - came.top;
     } else if (box && following.current) box.scrollTop = box.scrollHeight;
+    // Too few to scroll: nobody could go up to ask for the others.
+    if (box && !anchor.current && box.clientHeight > 0 && box.scrollHeight <= box.clientHeight) load.current();
+  }, [marker, first, sending]);
+  /** They did not come: the reader asks again. */
+  function retry() {
     anchor.current = null;
-  }, [marker, sending]);
-  return { end, remember };
+    load.current();
+  }
+  return { end, head, retry };
 }
 
-export function Thread({ thread, older, scope, task, chat = null, here = null, write = null, answer, answering = false, children }: {
+export function Thread({ thread, older, olderFailed = false, scope, task, chat = null, here = null, write = null, answer, answering = false, children }: {
   thread: ThreadView;
+  /** Brings the messages before these ones, when the reader comes near the first. */
   older?: (() => void) | undefined;
+  olderFailed?: boolean;
   /** The draft of this conversation. */
   scope: string;
   task: string | null;
@@ -260,11 +281,22 @@ export function Thread({ thread, older, scope, task, chat = null, here = null, w
   const [editing, setEditing] = useState<Editing | null>(null);
   const talk = chat !== null ? { chat } : task !== null && here ? { task, place: here } : null;
   const last = thread.blocks.at(-1);
-  const { end, remember } = useFollow(`${thread.cut}:${thread.blocks.length}:${last?.id}:${thread.busy}`, current.sending);
+  const { end, head, retry } = useFollow(
+    `${thread.cut}:${thread.blocks.length}:${last?.id}:${thread.busy}`,
+    thread.blocks[0]?.id,
+    current.sending,
+    thread.cut && older ? older : null,
+  );
   return (
     <div className="thread">
       {thread.cut && (older ? (
-        <button type="button" className="btn btn-secondary" onClick={(event) => { remember(event.currentTarget); older(); }}>{t('thread.load_older')}</button>
+        olderFailed ? (
+          <button ref={head as Ref<HTMLButtonElement>} type="button" className="btn btn-secondary" onClick={retry}>{t('thread.load_older')}</button>
+        ) : (
+          <p ref={head as Ref<HTMLParagraphElement>} className="event busy">
+            <Icon name="loader-circle" size={14} /> {t('thread.older_coming')}
+          </p>
+        )
       ) : <p className="event">{t('thread.older')}</p>)}
       {thread.blocks.length === 0 && !current.sending ? <p className="event">{t('thread.empty')}</p> : null}
       {thread.blocks.map((block) => (

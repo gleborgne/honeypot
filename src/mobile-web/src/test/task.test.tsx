@@ -128,8 +128,35 @@ describe('the views of a task', () => {
   });
 });
 
+/** The box that scrolls, with a size: jsdom draws nothing. */
+function pageBox() {
+  const box = document.querySelector<HTMLElement>('[data-scroll]')!;
+  Object.defineProperty(box, 'clientHeight', { value: 600, configurable: true });
+  Object.defineProperty(box, 'scrollHeight', { value: 3000, configurable: true });
+  box.scrollTop = 2400;
+  fireEvent.scroll(box);
+  return box;
+}
+
+function goTo(box: HTMLElement, top: number) {
+  box.scrollTop = top;
+  fireEvent.scroll(box);
+}
+
 describe('the page of an agent', () => {
-  it('opens before reading the task and replaces the suffix on demand, without duplicates', async () => {
+  it('offers to ask again when what came before does not arrive', async () => {
+    const path = '/api/tasks/t1/agents/run-a/builder';
+    const recent = { ...agent, thread: { ...agent.thread, cut: true, blocks: agent.thread.blocks.slice(2) } };
+    let reads = 0;
+    open(BUILDER, { [`GET ${path}`]: () => (++reads === 1 ? recent : reads === 2 ? [500, { error: 'x' }] : agent) });
+    await screen.findByText('I am on it.');
+    const box = pageBox();
+    goTo(box, 300);
+    fireEvent.click(await screen.findByRole('button', { name: 'Load earlier messages' }));
+    await screen.findByText('Order from planner');
+  });
+
+  it('opens before reading the task and reads what came before as the reader goes up, without duplicates', async () => {
     const path = '/api/tasks/t1/agents/run-a/builder';
     const recent = { ...agent, thread: { ...agent.thread, cut: true, blocks: agent.thread.blocks.slice(2) } };
     let reads = 0;
@@ -140,11 +167,16 @@ describe('the page of an agent', () => {
     await screen.findByRole('link', { name: 'planner' });
     const first = screen.getByText('I am on it.');
     const request = vi.spyOn(globalThis, 'fetch');
-    fireEvent.click(screen.getByRole('button', { name: 'Load earlier messages' }));
+    const box = pageBox();
+    goTo(box, 2000);
+    expect(request).not.toHaveBeenCalled();
+    goTo(box, 300);
+    // Asked once, however long they go on.
+    goTo(box, 200);
     await screen.findByText('Order from planner');
     expect(screen.getByText('I am on it.')).toBe(first);
-    expect(screen.queryByText('Load earlier messages')).toBeNull();
-    expect(request.mock.calls.some(([url]) => String(url).startsWith(`${path}?full=true&`))).toBe(true);
+    expect(screen.queryByText(/^Earlier messages/)).toBeNull();
+    expect(request.mock.calls.filter(([url]) => String(url).startsWith(`${path}?full=true&`))).toHaveLength(1);
     request.mockRestore();
   });
 

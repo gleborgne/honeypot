@@ -154,7 +154,7 @@ export function Chat({ id }: { id: string }) {
           <Thread thread={view.thread} older={view.cursor ? () => {
             older.current = true;
             chat.reload();
-          } : undefined} scope={`chat:${id}`} task={null} chat={id} answer={answerHere} answering={answering || !chat.fresh}>
+          } : undefined} olderFailed={!!chat.error} scope={`chat:${id}`} task={null} chat={id} answer={answerHere} answering={answering || !chat.fresh}>
             {view.credit ? <CreditCard title={view.row.title} credit={view.credit} send={(body) => api.chatCredit(id, body)} /> : null}
             {problem ? (
               <Notice tone="danger" icon="triangle-alert">

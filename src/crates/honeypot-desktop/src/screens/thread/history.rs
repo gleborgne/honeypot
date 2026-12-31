@@ -81,6 +81,20 @@ pub(super) fn fetch(shell: &mut Shell, tab: &Tab) {
 // Keep overlap on both sides when crossing the edge of a window of variable-height rows.
 const ROWS: usize = 48;
 const MARGIN: usize = 12;
+/// The reader is about to reach the first row. Less than `MARGIN`: what is brought puts them
+/// further than that.
+const NEAR: usize = 6;
+
+/// What must come for the reader to go on.
+#[derive(Debug, PartialEq, Eq)]
+enum Need {
+    /// Rows already read from the service.
+    Rows,
+    /// Older messages, above the ones on screen.
+    Older,
+    /// Older messages: these do not even fill the page, which cannot scroll.
+    Fill,
+}
 
 #[derive(Default)]
 pub(super) struct Viewport {
@@ -107,6 +121,34 @@ fn row(piece: &Piece) -> Row {
 }
 
 impl Viewport {
+    /// `top`: the first item in sight; `left`: how far the end is; `reach`: how far the page
+    /// scrolls. As the last draw left them.
+    fn needs(&self, top: usize, left: f32, reach: f32, older: bool) -> Option<Need> {
+        if self.rows.is_empty() {
+            return None;
+        }
+        // At the end, the page follows the new words. Nothing comes before the reader goes up,
+        // unless they cannot.
+        if !self.later && left < 60. {
+            return (older && self.first == 0 && reach < 60.).then_some(Need::Fill);
+        }
+        if top.saturating_sub(self.header) < NEAR {
+            if self.first > 0 {
+                return Some(Need::Rows);
+            }
+            if older {
+                return Some(Need::Older);
+            }
+        }
+        (self.later && left < 100.).then_some(Need::Rows)
+    }
+
+    /// The item `select` keeps in place: the first in sight that is a row.
+    pub(super) fn anchor(&self, top: usize) -> usize {
+        let last = self.rows.len().saturating_sub(1);
+        top.saturating_sub(self.header).min(last) + self.header
+    }
+
     pub(super) fn select(
         &mut self,
         pieces: &[(u64, Piece)],
@@ -115,10 +157,7 @@ impl Viewport {
         older: bool,
     ) -> (std::ops::Range<usize>, Option<usize>) {
         let last = pieces.len().saturating_sub(ROWS);
-        let top = scroll
-            .top_item()
-            .saturating_sub(self.header)
-            .min(self.rows.len().saturating_sub(1));
+        let top = self.anchor(scroll.top_item()) - self.header;
         let at_end = !self.later && scroll.max_offset().y + scroll.offset().y < px(60.);
         let anchor = self
             .rows
@@ -151,6 +190,36 @@ impl Viewport {
         self.rows = pieces[range.clone()].iter().map(|(_, p)| row(p)).collect();
         (range, restore)
     }
+}
+
+/// Brings what comes next where the reader is, however they came there: the wheel, the bar, the
+/// keys, the map. Called before each draw.
+pub(super) fn follow_reader(shell: &mut Shell, tab: &Tab, cx: &mut Context<Shell>) {
+    let page = shell.thread.page_mut(tab);
+    let scroll = &page.scroll;
+    if page.reading.only_pictures || scroll.bounds().size.height <= px(0.) {
+        return;
+    }
+    let reach = f32::from(scroll.max_offset().y);
+    let left = reach + f32::from(scroll.offset().y);
+    let top = scroll.top_item();
+    let h = &mut page.reading.history;
+    let need = h.viewport.get_mut().needs(top, left, reach, h.older);
+    match need {
+        None => return,
+        Some(Need::Rows) => {
+            h.viewport.get_mut().shift = true;
+            return;
+        }
+        Some(need) => {
+            if !h.expand() {
+                return;
+            }
+            h.expanding = need == Need::Older;
+        }
+    }
+    fetch(shell, tab);
+    cx.notify();
 }
 
 pub(super) fn advance(shell: &mut Shell, tab: &Tab, back: bool, cx: &mut Context<Shell>) {
@@ -203,6 +272,26 @@ mod tests {
         assert_eq!(range.start + restore.unwrap() - v.header, 170);
         let (range, _) = v.select(&pieces, Some(8), &scroll, false);
         assert!(range.contains(&8) && v.later && range.len() == ROWS);
+    }
+
+    #[test]
+    fn older_messages_come_before_the_reader_reaches_the_first_one() {
+        let mut v = Viewport {
+            rows: vec![Row::New; 30],
+            header: 1,
+            ..Default::default()
+        };
+        assert_eq!(v.needs(25, 0., 900., true), None, "reads the end");
+        assert_eq!(v.needs(0, 0., 0., true), Some(Need::Fill));
+        assert_eq!(v.needs(0, 0., 0., false), None);
+        assert_eq!(v.needs(12, 500., 900., true), None);
+        assert_eq!(v.needs(5, 700., 900., true), Some(Need::Older));
+        assert_eq!(v.needs(5, 700., 900., false), None, "all is there");
+        v.first = 40;
+        assert_eq!(v.needs(5, 700., 900., true), Some(Need::Rows));
+        assert_eq!(v.needs(MARGIN + 1, 700., 900., true), None);
+        v.later = true;
+        assert_eq!(v.needs(25, 50., 900., true), Some(Need::Rows));
     }
 
     #[test]

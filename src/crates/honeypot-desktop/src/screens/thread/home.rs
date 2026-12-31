@@ -9,7 +9,7 @@ use gpui_kit::*;
 
 use super::home_state::{self, Told};
 use super::home_status::{self, Place};
-use super::page_parts::{PAGE_SIDE, SIDE, column, older};
+use super::page_parts::{PAGE_SIDE, SIDE, column, skipped};
 use super::points_places::message_place;
 use super::state::message_box;
 use super::{
@@ -451,8 +451,7 @@ fn talk_column(
         column = column.child(muted(tr("ui.project.loading")));
     }
     let only = shell.thread.home().only;
-    let (skip, more) = older(shell, &Tab::Home, lines.len(), cx);
-    column = column.children(more);
+    let skip = skipped(shell, &Tab::Home, lines.len(), window, cx);
     for line in lines.into_iter().skip(skip) {
         column = column.child(match line {
             Line::Block(block) => {
