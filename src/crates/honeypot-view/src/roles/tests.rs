@@ -39,20 +39,28 @@ fn each_role_says_its_model_and_the_advice() {
     assert!(fr.rows.iter().all(|row| row.fallback.is_none()));
 }
 
-/// One line is chosen, "like the agent" is the first, and a small job takes no big model it
-/// cannot use.
+/// Every harness that can do the work, whether an agent file names it or not.
 #[test]
-fn the_choices_of_a_role() {
-    let view = view("settings-roles");
-    for row in roles_page(&view).rows {
-        assert_eq!(row.choices[0].model, None);
-        assert_eq!(row.choices.iter().filter(|c| c.chosen).count(), 1);
-        let suits = |c: &RoleChoice| c.model.as_ref().is_none_or(|m| m.suits(row.role));
-        assert!(row.choices.iter().all(suits));
+fn a_role_offers_the_harnesses_that_can_do_its_work() {
+    let mut view = view("settings-roles");
+    let page = roles_page(&view);
+    for row in &page.rows {
+        assert_eq!(row.harnesses[0], HarnessKind::Claude);
+        assert!(!row.harnesses.contains(&HarnessKind::Acp));
     }
+    let antigravity = HarnessKind::Antigravity;
+    assert!(page.rows[0].harnesses.contains(&antigravity));
+    assert!(!page.rows[3].harnesses.contains(&antigravity));
+    // A choice of before stays in the list.
+    view.roles[3].choice = Some(RoleModel {
+        harness: antigravity,
+        model: None,
+        effort: None,
+    });
+    assert!(roles_page(&view).rows[3].harnesses.contains(&antigravity));
 }
 
-/// A model no agent runs on any more is still the choice, and stays in the list.
+/// A model no agent runs on any more is still the choice.
 #[test]
 fn a_model_nobody_offers_is_still_shown() {
     let mut view = view("settings-roles");
@@ -65,11 +73,8 @@ fn a_model_nobody_offers_is_still_shown() {
     let [fr, en] = both(|| roles_page(&view).rows[1].clone());
     assert!(fr.value.starts_with("Codex, GPT-4, "), "{}", fr.value);
     assert_ne!(fr.value, en.value);
-    assert!(
-        fr.choices
-            .iter()
-            .any(|c| c.chosen && c.model.as_ref() == Some(&old))
-    );
+    assert_eq!(fr.choice, Some(old));
+    assert!(fr.label.contains(&fr.value), "{}", fr.label);
 }
 
 #[test]

@@ -1,14 +1,16 @@
 //! Configuration → Accounts (spec §14): the accounts of each harness, what is left of them, and
 //! from which share the app warns. An account is added, named, signed in and out, ordered and
-//! removed here. The words are in [`honeypot_view::gauge`] and [`honeypot_view::accounts`].
+//! removed here. A second tab holds the accounts the tickets are read with (§8). The words are in [`honeypot_view::gauge`] and [`honeypot_view::accounts`].
 
 mod dialogs;
+mod ticket_guide;
+mod tickets;
 
 use gpui_kit::*;
 use honeypot_client::{ClientResult, ServiceClient};
 use honeypot_core::accounts::{AccountView, AccountsView, HarnessAccounts};
 
-use crate::app::{Shell, status_bar};
+use crate::app::{Route, Shell, status_bar};
 use crate::screens::gauge as drawn;
 use crate::screens::global_settings::{
     can_step, page_card, save, save_status, setting_row, stepper, toggle,
@@ -18,32 +20,91 @@ use honeypot_ui::components::*;
 use honeypot_ui::harness_logo::harness_logo;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_ui::view_switch::segmented;
 use honeypot_view::accounts::{self, AccountRow};
 use honeypot_view::gauge;
 use honeypot_view::viewmodel::TagKind;
 
-pub use dialogs::{Dialog, close_dialog, render_dialog};
+pub use dialogs::Dialog;
+pub use tickets::load as load_tickets;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tab {
+    /// What the agents work with.
+    #[default]
+    Agents,
+    /// Where the tickets come from.
+    Tickets,
+}
+
+#[derive(Default)]
+pub struct PageState {
+    tab: Tab,
+    tickets: tickets::TicketAccounts,
+}
+
+/// Goes to the page, on this tab.
+pub fn show(shell: &mut Shell, tab: Tab, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.accounts_page.tab = tab;
+    shell.go(Route::Accounts, window, cx);
+    cx.notify();
+}
+
+pub fn render_dialog(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    dialogs::render_dialog(shell, cx).or_else(|| ticket_guide::render(shell, cx))
+}
+
+/// Esc.
+pub fn close_dialog(shell: &mut Shell) -> bool {
+    dialogs::close_dialog(shell) || ticket_guide::close(shell)
+}
 
 /// The threshold moves by this many percents.
 const STEP: u8 = 5;
 
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
+    let tab = shell.accounts_page.tab;
+    let (lead, status, refresh) = match tab {
+        Tab::Agents => (
+            "ui.accounts.subtitle",
+            save_status(shell),
+            Some(status_bar::refresh_button(shell, "accounts-refresh", cx).into_any_element()),
+        ),
+        Tab::Tickets => ("ui.tickets.accounts.help", None, None),
+    };
+    let tabs = segmented(
+        "accounts-tab",
+        tab,
+        &[
+            (Tab::Agents, AppIcon::Agent, tr("ui.accounts.tab.agents")),
+            (Tab::Tickets, AppIcon::Inbox, tr("ui.accounts.tab.tickets")),
+        ],
+        cx,
+        |shell, tab, _, cx| {
+            shell.accounts_page.tab = tab;
+            cx.notify();
+        },
+    );
+    let title = tr("ui.accounts.title");
+    let page = config_page::page()
+        .child(config_page::head(title, Some(tr(lead)), status, refresh))
+        .child(div().flex().child(tabs));
+    let page = match tab {
+        Tab::Agents => agents(shell, page, cx),
+        Tab::Tickets => page.child(tickets::render(shell, cx)),
+    };
+    config_page::scroller("accounts", page)
+}
+
+fn agents(shell: &Shell, mut page: Div, cx: &mut Context<Shell>) -> Div {
     let view = shell.store.accounts.clone();
-    let refresh = status_bar::refresh_button(shell, "accounts-refresh", cx);
-    let mut page = config_page::page().child(config_page::head(
-        tr("ui.accounts.title"),
-        Some(tr("ui.accounts.subtitle")),
-        save_status(shell),
-        Some(refresh.into_any_element()),
-    ));
     if view.harnesses.is_empty() {
         page = page.child(empty_state_icon(AppIcon::Accounts, tr("ui.accounts.empty")));
     }
     let cards: Vec<_> = (view.harnesses.iter())
         .map(|h| harness_card(shell, h, view.warn_from, cx))
         .collect();
-    page = page.children(cards).children(warning_card(shell, cx));
-    config_page::scroller("accounts", page)
+    page.children(cards).children(warning_card(shell, cx))
 }
 
 fn harness_card(

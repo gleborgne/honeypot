@@ -45,6 +45,7 @@ pub(super) fn form_view(
         efforts: true,
         defaults: true,
         opens: None,
+        of_role: None,
         busy: false,
     };
     let engine = engine_picker::picker(
@@ -55,6 +56,7 @@ pub(super) fn form_view(
                 return;
             };
             match pick {
+                Pick::AsAgent => {}
                 Pick::Effort(effort) => f.effort = effort.and_then(|e| Effort::new(&e).ok()),
                 Pick::Model { harness, model } => {
                     if let Some(kind) = harness_models::kind(&harness) {

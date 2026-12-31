@@ -2,7 +2,7 @@
 //! of one, then goes back to the text, filled with it. The task keeps the link.
 
 use super::*;
-use crate::app::Route;
+use crate::screens::accounts::{Tab, show};
 use crate::screens::project_form::set_text;
 use gpui_kit::component::input::{Input, InputState};
 use honeypot_core::{Ticket, TicketAccount, TicketLine};
@@ -326,7 +326,7 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElemen
             tr("ui.tickets.pick.accounts"),
             BtnKind::Secondary,
         )
-        .on_click(cx.listener(|this, _, window, cx| this.go(Route::GlobalSettings, window, cx)))
+        .on_click(cx.listener(|this, _, window, cx| show(this, Tab::Tickets, window, cx)))
     });
     let foot = div()
         .flex()

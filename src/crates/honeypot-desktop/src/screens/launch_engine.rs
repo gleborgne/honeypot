@@ -132,6 +132,7 @@ impl Fields {
 
     pub(super) fn pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Shell>) {
         match pick {
+            Pick::AsAgent => {}
             Pick::Effort(effort) => self.effort = effort,
             Pick::Model { harness, model } => {
                 let other = harness != self.agent.harness;
@@ -206,6 +207,7 @@ pub fn engine(
         efforts: true,
         defaults: true,
         opens: None,
+        of_role: None,
         busy: false,
     };
     let pick = move |shell: &mut Shell, pick, window: &mut Window, cx: &mut Context<Shell>| {

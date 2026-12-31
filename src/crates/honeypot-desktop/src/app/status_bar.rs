@@ -6,7 +6,8 @@ use gpui_kit::*;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use super::{Route, Shell};
+use super::Shell;
+use crate::screens::accounts;
 use crate::screens::gauge as drawn;
 use crate::screens::points;
 use honeypot_core::accounts::HarnessAccounts;
@@ -176,7 +177,7 @@ pub(super) fn details(
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.status_bar.close();
-                this.go(Route::Accounts, window, cx);
+                accounts::show(this, accounts::Tab::Agents, window, cx);
             })),
         )
         .child(

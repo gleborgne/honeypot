@@ -417,7 +417,8 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   place. At right, the state in words ("To review", "4 of 7 done"), one small square per step, then the actions.
   A full square is a step done, a half-full one is at work, an outline is to come, a dashed one was added since
   the plan was agreed. A dot in the outline is a point an agent did and the user has not checked: the words then
-  count those first ("6 points to review, 1 not sent"). A question answered without a new plan keeps the steps of
+  count those first ("6 points to review, 1 not sent"). Once the task is finished or closed, that square is full
+  like the others: its card still says that the point was not checked. A question answered without a new plan keeps the steps of
   before. A work already in the main branch says **"Already in main"** instead of "To review", on a quiet
   background, and goes to the finished tasks: it waits for nobody, but only the user closes it, and its review
   can still be opened. The pointer on a square says which step it is and what it holds. In a
@@ -651,7 +652,8 @@ Several agents share a plan, a supervisor leads them. The words, counts and choi
   **Import a ticket**, above the text, shows the open tickets of an account in the same dialog (a
   search, or the link of a ticket). The one chosen fills the text, after what was already written, and
   its link takes the place of the button. The cross unlinks it. Esc goes back to the text. The accounts
-  are a card of Configuration → This machine: each one is tested as soon as it is saved.
+  are the tab **Tickets and projects** of Configuration → Accounts. **Add an account** is a guide: the site, then how to
+  connect this computer and which address to read, then the result of a first reading, with what to do when it fails.
 - **Prepare** is the page of a task never launched, shown in place of its thread: name, what to do,
   files, links, then folded options (planned launch, dependencies, success criteria, working
   mode, repos, ticket). It saves on its own shortly after you stop typing. The top bar holds back,
@@ -999,7 +1001,11 @@ The values of HoneyPot's own themes; an imported one may change them.
   a circle-alert from the threshold, `danger` only when nothing is left, a clock for an old
   reading. Hover gives the name and the windows; a click opens the
   details above the bar, Escape closes them and gives the keyboard back.
-- **Model picker** (`engine_picker.rs`). One button: the logo of the harness, the model, its effort.
+- **Task disk usage** (the brush of the status bar). A box per finished or closed task, one per group for all of them.
+  Nothing is ticked at first. The foot says how many are ticked and their size; its dark button opens the question that
+  says what would be lost.
+- **Model picker** (`engine_picker.rs`). One button: the logo of the harness, the model, its effort. For a role of the
+  team, "Like the agent" stands above the models.
   A 40px field in a form, flat at the right of a message box. It opens a search over all the models, the
   harnesses at the left (a click only shows their models), and the effort as stops on a line at the
   bottom, which leaves the box open. No separate fields for the harness, the model and the effort.

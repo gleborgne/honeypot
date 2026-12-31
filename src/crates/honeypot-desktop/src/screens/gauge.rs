@@ -7,7 +7,8 @@ use honeypot_core::accounts::{AccountView, AccountsView};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use crate::app::{Route, Shell};
+use crate::app::Shell;
+use crate::screens::accounts::{Tab, show};
 use honeypot_client::LaunchPreview;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -122,7 +123,7 @@ fn notice(warning: Warning, cx: &mut Context<Shell>) -> Div {
         tr("ui.gauge.warning.details"),
         IconBtnKind::Ghost,
     )
-    .on_click(cx.listener(|this, _, window, cx| this.go(Route::Accounts, window, cx)));
+    .on_click(cx.listener(|this, _, window, cx| show(this, Tab::Agents, window, cx)));
     let close = icon_button(
         id("close"),
         AppIcon::Close,

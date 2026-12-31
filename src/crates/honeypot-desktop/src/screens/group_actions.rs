@@ -66,7 +66,7 @@ fn item(
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             this.open_menu = None;
-            ask(this, group, action, &tasks, window, cx);
+            ask(this, &[group], action, &tasks, window, cx);
             cx.notify();
         }));
     match action {
@@ -78,7 +78,7 @@ fn item(
 /// Asks about these tasks, as they are now: one that left the group meanwhile stays out of it.
 fn ask(
     shell: &mut Shell,
-    group: Group,
+    groups: &[Group],
     action: GroupAction,
     tasks: &[TaskId],
     window: &mut Window,
@@ -89,7 +89,10 @@ fn ask(
         return;
     }
     let board = task_filter::board_of(shell, None);
-    let mut rows = board.rows(group).to_vec();
+    let mut rows: Vec<Row> = Vec::new();
+    for group in groups {
+        rows.extend_from_slice(board.rows(*group));
+    }
     rows.retain(|row| tasks.contains(&row.task.id));
     shell.cleanup = None;
     shell.group_batch = Batch::new(action, &rows);

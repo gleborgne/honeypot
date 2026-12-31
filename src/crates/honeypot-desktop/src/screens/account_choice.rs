@@ -9,10 +9,11 @@ use honeypot_core::{AgentRef, ChatId, ExecutionId};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
+use super::accounts::{Tab, show};
 use super::cut_notice;
 use super::pickers::{Menu, below, menu_box, menu_title};
 use super::thread::agent_controls::{above, choice, menu_button};
-use crate::app::{Route, Shell};
+use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
@@ -126,7 +127,7 @@ fn settings(cx: &mut Context<Shell>) -> Stateful<Div> {
 
 fn open_settings(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     shell.open_menu = None;
-    shell.go(Route::Accounts, window, cx);
+    show(shell, Tab::Agents, window, cx);
 }
 
 // ---------------------------------------------------------------- nothing left
