@@ -15,6 +15,9 @@ pub(super) fn fetch(
         Key::Inbox => Value::Inbox(client.inbox()?),
         Key::Concierge => Value::Concierge(client.concierge()?.map(Box::new)),
         Key::Execution(task) => Value::Execution(client.execution(task)?.map(Box::new)),
+        Key::ExecutionRecord(task) => {
+            Value::Execution(client.execution_record(task)?.map(Box::new))
+        }
         Key::Log(execution) => Value::Log(client.log(execution)?),
         Key::Diff(execution) => Value::Diff(client.diff(execution)?),
         Key::Review(task) => Value::Review(Box::new(client.review(task)?)),

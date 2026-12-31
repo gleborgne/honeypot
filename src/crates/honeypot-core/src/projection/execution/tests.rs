@@ -35,6 +35,54 @@ fn column(events: Vec<ExecutionEvent>) -> KanbanColumn {
 }
 
 #[test]
+fn an_agent_that_works_after_the_end_of_its_run_is_remembered() {
+    let agent = |status| ExecutionEvent::AgentStatusChanged {
+        step: "work".into(),
+        agent: "dev-1".into(),
+        status,
+    };
+    let session = || ExecutionEvent::AgentSessionStarted {
+        step: "work".into(),
+        agent: "dev-1".into(),
+        name: "dev".into(),
+        harness: crate::HarnessKind::Claude,
+        model: None,
+        account: None,
+        handover: false,
+    };
+    let ends = || ExecutionEvent::StatusChanged {
+        status: ExecutionStatus::Succeeded,
+        reason: None,
+    };
+    let resumed = |events| {
+        ExecutionState::replay(&envelopes(events))
+            .resumed_at
+            .is_some()
+    };
+    let work = || {
+        vec![
+            started(),
+            running(),
+            session(),
+            agent(AgentRunStatus::Running),
+            agent(AgentRunStatus::Succeeded),
+            ends(),
+        ]
+    };
+    assert!(!resumed(work()));
+    // A late end is not a return to work.
+    let mut late = work();
+    late.push(agent(AgentRunStatus::Succeeded));
+    assert!(!resumed(late));
+    let mut again = work();
+    again.push(session());
+    assert!(resumed(again.clone()));
+    // The run itself ended again since.
+    again.extend([running(), ends()]);
+    assert!(!resumed(again));
+}
+
+#[test]
 fn a_review_is_held_while_an_agent_works_again_after_its_step() {
     let step = |state| ExecutionEvent::StepStateChanged {
         step: "work".into(),

@@ -132,6 +132,9 @@ impl Shell {
         {
             self.cockpit.select(&task, &mut self.store, window, cx);
         }
+        if self.route == Route::Cockpit {
+            self.cockpit.reload(&mut self.store);
+        }
         thread::reload(self);
     }
 

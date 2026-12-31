@@ -1,6 +1,6 @@
 //! What can be done on a task from its row, without opening it.
 
-use crate::board::{Group, Row, is_landed};
+use crate::board::{Group, Row, at_work};
 use honeypot_client::api;
 use honeypot_client::board::BoardTask;
 use honeypot_core::ExecutionStatus;
@@ -69,12 +69,12 @@ pub fn row_actions(task: &BoardTask) -> Vec<RowAction> {
     let Some(status) = task.status.filter(|_| task.latest_execution.is_some()) else {
         return vec![RowAction::Launch, RowAction::Delete];
     };
-    // Its run waits for a review nobody needs any more: the service stops it before it deletes.
-    // It refuses to close the task until then.
-    if status == ExecutionStatus::WaitingReview && is_landed(task) {
-        return vec![RowAction::Delete];
-    }
     let mut actions = match status {
+        // Nobody works: there is nothing to pause, and the human may be done with it. The service
+        // stops the run before it deletes, and refuses to close the task until then.
+        ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview if at_work(task) == 0 => {
+            vec![RowAction::Delete]
+        }
         ExecutionStatus::Running
         | ExecutionStatus::WaitingAnswer
         | ExecutionStatus::WaitingReview => vec![RowAction::Pause],
@@ -157,6 +157,22 @@ mod tests {
     fn a_running_task_is_paused_but_neither_closed_nor_deleted() {
         let task = started(ExecutionStatus::Running);
         assert_eq!(row_actions(&task), [RowAction::Pause]);
+    }
+
+    #[test]
+    fn a_task_that_only_waits_for_the_human_is_deleted_without_being_stopped_first() {
+        for status in [
+            ExecutionStatus::WaitingReview,
+            ExecutionStatus::WaitingAnswer,
+        ] {
+            let mut task = started(status);
+            task.glance.agents.clear();
+            assert_eq!(row_actions(&task), [RowAction::Delete]);
+            // Someone works beside: pausing means something.
+            task.agents = 1;
+            task.glance = Default::default();
+            assert_eq!(row_actions(&task), [RowAction::Pause]);
+        }
     }
 
     #[test]

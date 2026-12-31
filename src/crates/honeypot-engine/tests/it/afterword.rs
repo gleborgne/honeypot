@@ -306,6 +306,7 @@ async fn a_finished_agent_answers_in_the_same_conversation() {
     assert_eq!(after.lifecycle, ExecutionStatus::Succeeded);
     assert_eq!(after.steps, before.steps);
     assert_eq!(lanes(&run.f.journal(&run.id)).len(), 1, "the same agent");
+    assert!(before.resumed_at.is_none() && after.resumed_at.is_some());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

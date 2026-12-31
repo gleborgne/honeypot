@@ -56,6 +56,10 @@ pub struct TaskGlance {
     /// Latest completed agent turn, including work resumed during review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_agent_end: Option<Timestamp>,
+    /// An agent went back to work once the run that says where the task stands was finished: only
+    /// the human says that the task is over again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumed_at: Option<Timestamp>,
 }
 
 /// What the documents of the task ask in their last version and nobody answered. A question that

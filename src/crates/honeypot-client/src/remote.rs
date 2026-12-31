@@ -106,10 +106,9 @@ pub trait RemoteClient: ServiceClient {
         message: OutgoingMessage,
     ) -> ClientResult<Written>;
 
-    /// [`ServiceClient::execution`] without what takes long to work out: its `diff_stats` and its
-    /// `lanes` are empty.
+    /// [`ServiceClient::execution_record`], under the name the phones use.
     fn run(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
-        self.execution(task)
+        self.execution_record(task)
     }
 
     fn chats_waiting(&self) -> ClientResult<usize> {
@@ -265,15 +264,6 @@ impl RemoteClient for HttpClient {
         message: OutgoingMessage,
     ) -> ClientResult<Written> {
         self.write_message(task, &signed(api::message_body(&message), device))
-    }
-
-    fn run(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
-        let detail = self.task_detail(task)?;
-        let Some(id) = detail.latest_execution else {
-            return Ok(None);
-        };
-        self.recorded_view(&detail.project, &id)
-            .map(|(_, view)| Some(view))
     }
 
     fn chats_waiting(&self) -> ClientResult<usize> {

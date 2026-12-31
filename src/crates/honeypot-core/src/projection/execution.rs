@@ -87,6 +87,9 @@ pub struct ExecutionState {
     #[serde(default)]
     pub team: TeamSeen,
     pub requests: BTreeMap<String, super::requests::RequestHistory>,
+    /// An agent went back to work after the end of the run, last at this time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumed_at: Option<Timestamp>,
 }
 
 /// An agent of the execution: its step, definition name and scheduler status.
@@ -275,6 +278,7 @@ impl Default for ExecutionState {
             work: WorkSeen::default(),
             team: TeamSeen::default(),
             requests: BTreeMap::new(),
+            resumed_at: None,
         }
     }
 }
@@ -552,6 +556,10 @@ impl Projection for ExecutionState {
                 );
             }
             ExecutionEvent::AgentSessionStarted { agent, harness, .. } => {
+                // Its own status does not change: it only answers, or works again.
+                if self.is_finished() {
+                    self.resumed_at = Some(ts);
+                }
                 if let Some(track) = self.agents.get_mut(agent) {
                     track.harness = Some(*harness);
                 }
@@ -642,6 +650,7 @@ impl Projection for ExecutionState {
             }
             ExecutionEvent::StatusChanged { status, reason } => {
                 self.lifecycle = *status;
+                self.resumed_at = None;
                 self.status_reason.clone_from(reason);
                 if self.is_finished() {
                     // Nobody will answer requests of a finished execution.

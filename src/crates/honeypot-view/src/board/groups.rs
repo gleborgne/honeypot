@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use super::Scene;
 use super::row::{is_finished, row};
-use super::scene::over_at;
+use super::scene::{came_back, over_at};
 use crate::viewmodel;
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody, Links, TaskCard};
@@ -27,7 +27,7 @@ pub enum Group {
     Later,
     /// Put aside by the human, for some hours or until they act on it.
     Snoozed,
-    /// Done or cancelled, whatever the day.
+    /// Done or cancelled by the human, whatever the day.
     Finished,
     /// Closed by the human (§8): put away, to reopen or to delete.
     Closed,
@@ -93,7 +93,9 @@ impl Row {
     pub fn is_over(&self) -> bool {
         match self.group {
             Group::Finished | Group::Closed => true,
-            Group::Snoozed => (self.landed || is_finished(&self.task)) && self.decision.is_none(),
+            Group::Snoozed => {
+                is_finished(&self.task) && !came_back(&self.task) && self.decision.is_none()
+            }
             _ => false,
         }
     }

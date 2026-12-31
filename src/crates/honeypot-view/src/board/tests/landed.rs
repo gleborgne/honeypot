@@ -1,4 +1,5 @@
-//! A work already in the main branch waits for nobody, and its task stays open.
+//! A work already in the main branch, or taken up again once the task was over: only the human says
+//! that the task is over.
 
 use honeypot_client::{VerdictKind, VerdictView};
 
@@ -28,19 +29,52 @@ fn merged() -> One {
 }
 
 #[test]
-fn a_merged_work_is_no_longer_to_read() {
-    let mut one = merged().asks(review(None));
-    assert_eq!(one.says(), ["Déjà dans main.", "Already in main."]);
+fn a_merged_work_waits_for_the_human_to_close_it() {
+    let one = merged().asks(review(None));
+    assert_eq!(
+        one.says(),
+        [
+            "Déjà dans main : à toi de dire si c'est fini.",
+            "Already in main: you say if it is over."
+        ]
+    );
     let head = one.both(|row, scene| task_head(row, scene).title);
-    assert_eq!(head, ["Déjà dans main", "Already in main"]);
+    assert_eq!(
+        head,
+        [
+            "Déjà dans main : à toi de dire si c'est fini",
+            "Already in main: you say if it is over"
+        ]
+    );
     one.on(|row, _| {
-        assert_eq!(row.group, Group::Finished);
-        assert!(row.decision.is_none() && row.task.closed_at.is_none());
-        assert_eq!(head_tone(row), HeadTone::Quiet);
+        assert_eq!((row.group, row.is_over()), (Group::YourTurn, false));
+        // Its review can still be answered: that is how the human ends it.
+        assert!(row.decision.is_some() && row.task.closed_at.is_none());
+        assert_eq!(head_tone(row), HeadTone::Yours);
     });
-    // The same work, not merged.
-    one.glance().landed = None;
-    one.on(|row, _| assert_eq!(row.group, Group::YourTurn));
+}
+
+#[test]
+fn a_task_taken_up_again_waits_for_the_human_to_say_it_is_over() {
+    let mut one = One::running().idle(ExecutionStatus::Succeeded);
+    one.on(|row, _| assert_eq!(row.group, Group::Finished));
+    one.glance().resumed_at = Some(ago(10));
+    one.on(|row, _| {
+        assert_eq!((row.group, row.is_over()), (Group::YourTurn, false));
+        assert_eq!(head_tone(row), HeadTone::Yours);
+        let actions = crate::row_actions::actions_of_row(row);
+        assert!(actions.contains(&crate::row_actions::RowAction::Close));
+        assert!(actions.contains(&crate::row_actions::RowAction::Delete));
+    });
+    assert_eq!(
+        one.says(),
+        [
+            "Travail repris puis terminé : à toi de dire si c'est fini.",
+            "Resumed, then done: you say if it is over."
+        ]
+    );
+    one.task.closed_at = Some(ago(1));
+    one.on(|row, _| assert_eq!(row.group, Group::Closed));
 }
 
 #[test]
@@ -56,8 +90,7 @@ fn merged_work_uses_the_last_agent_end_even_after_a_rename() {
         one.on(|row, scene| {
             assert!(row.landed);
             let when = at_words(ago(10), scene.now);
-            assert_eq!(stands(row, scene).when, Some(when.clone()));
-            assert!(moment(row, scene).unwrap().ends_with(&when));
+            assert_eq!(stands(row, scene).when, Some(when));
             assert!(measure(row).is_none());
             assert_eq!(over_at(&row.task), ago(10));
         });
@@ -105,7 +138,7 @@ fn merged_card_leads_with_the_outcome_and_the_preview_adds_only_new_information(
     let one = noted().asks(review(None));
     let say = one.say();
     assert!(say.short.contains("80 reads"));
-    assert!(one.says()[1].ends_with("Already in main."));
+    assert!(one.says()[1].ends_with("Already in main: you say if it is over."));
     let peek = one.on(preview);
     let lines: Vec<_> = peek.recap.iter().map(|line| line.text.as_str()).collect();
     assert_eq!(
@@ -116,7 +149,7 @@ fn merged_card_leads_with_the_outcome_and_the_preview_adds_only_new_information(
             "Measure battery use on a phone."
         ]
     );
-    assert!(peek.request.is_none());
+    assert!(peek.request.is_some());
 }
 
 #[test]

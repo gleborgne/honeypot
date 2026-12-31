@@ -40,6 +40,7 @@ impl State {
             matches!(
                 key,
                 Key::Execution(_)
+                    | Key::ExecutionRecord(_)
                     | Key::Log(_)
                     | Key::Diff(_)
                     | Key::Review(_)

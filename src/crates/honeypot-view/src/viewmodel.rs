@@ -43,7 +43,7 @@ pub use lanes::{
 };
 pub use lifecycle::{
     PrimaryAction, can_cancel_execution, can_cancel_step, can_start, is_live, primary_action,
-    reason_keys, resumable,
+    reason_keys, resumable, waits_for_human,
 };
 pub use log::{LogFilter, LogRow, filter_log, log_kind_color, log_kind_key, log_row, log_to_text};
 pub use permissions::{

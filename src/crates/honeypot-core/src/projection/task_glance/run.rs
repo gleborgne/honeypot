@@ -33,6 +33,7 @@ pub struct RunGlance {
     /// None of its agents is at work.
     pub(super) over: bool,
     pub(super) last_agent_end: Option<Timestamp>,
+    pub(super) resumed_at: Option<Timestamp>,
     /// One of its agents may still answer ([`ExecutionState::may_answer`]).
     pub(super) live: bool,
     /// Those that are not over.
@@ -80,6 +81,7 @@ impl RunGlance {
                 .filter(|a| !a.status.is_live())
                 .filter_map(|a| a.pulse.status_since)
                 .max(),
+            resumed_at: state.resumed_at,
             over,
             live: state.may_answer(),
             agents,

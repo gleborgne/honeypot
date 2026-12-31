@@ -277,6 +277,8 @@ of the drafts (below), then give its `path` and a summary of one or two sentence
 `report`, whatever its name: the last report is what the user reads first when they come back to \
 the task. Its `summary` alone must tell them the result, and what is left for them to do. For a \
 follow-up on the same subject, publish the same name again: it makes a new version.
+- The purpose of a document gives its kind, not all that it contains: written to sum up work that \
+was done, it is a `report`, even when it also holds a procedure, next steps or open questions.
 - The user often reads your documents on a phone, about 390 px wide. A table: 3 columns at most, \
 a few words per cell; otherwise one heading and a short list per entry. Keep lines of code short.
 - Show rather than tell: the smallest visual that makes the point clear, next to the text it \
