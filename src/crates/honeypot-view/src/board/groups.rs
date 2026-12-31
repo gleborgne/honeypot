@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use super::Scene;
 use super::row::{is_finished, row};
-use super::scene::{came_back, over_at};
+use super::scene::{came_back, over_at, waits_to_be_closed};
 use crate::viewmodel;
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody, Links, TaskCard};
@@ -118,7 +118,8 @@ impl Row {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Board {
     pub your_turn: Vec<Row>,
-    /// The pinned tasks, but those that wait for the human, are put aside or closed.
+    /// The pinned tasks, but those that ask the human something, are put aside or closed. One that
+    /// only waits to be closed is here.
     pub pinned: Vec<Row>,
     pub moving: Vec<Row>,
     pub waiting: Vec<Row>,
@@ -146,15 +147,13 @@ impl Board {
 
     /// Tasks started and not finished.
     pub fn open(&self) -> usize {
-        let started = |row: &&Row| matches!(row.group, Group::Moving | Group::Waiting);
-        let pinned = self.pinned.iter().filter(started).count();
+        let pinned = self.pinned.iter().filter(|row| is_open(row)).count();
         self.your_turn.len() + pinned + self.moving.len() + self.waiting.len()
     }
 
     /// The tasks counted by [`Board::open`] that cover this project.
     pub fn open_in(&self, project: &ProjectId) -> usize {
-        let pinned =
-            (self.pinned.iter()).filter(|row| matches!(row.group, Group::Moving | Group::Waiting));
+        let pinned = self.pinned.iter().filter(|row| is_open(row));
         let open = self.your_turn.iter().chain(pinned);
         open.chain(&self.moving)
             .chain(&self.waiting)
@@ -167,6 +166,7 @@ impl Board {
     pub fn without_pins(mut self) -> Self {
         for row in std::mem::take(&mut self.pinned).into_iter().rev() {
             match row.group {
+                Group::YourTurn => self.your_turn.insert(0, row),
                 Group::Moving => self.moving.insert(0, row),
                 Group::Waiting => self.waiting.insert(0, row),
                 Group::Later => self.later.insert(0, row),
@@ -216,6 +216,11 @@ impl Board {
             .to_string(),
         }
     }
+}
+
+/// Started and not finished, wherever it is shown.
+fn is_open(row: &Row) -> bool {
+    matches!(row.group, Group::YourTurn | Group::Moving | Group::Waiting)
 }
 
 /// Is the task linked to one of these projects or groups?
@@ -272,9 +277,12 @@ pub(super) fn board_by(scene: &Scene<'_>, turn: Turn, only: Option<&Links>) -> B
         let card = cards.get(&task.id).copied();
         let asked = requests.get(&task.id).map_or(&[][..], Vec::as_slice);
         let row = row(task, scene, turn, card, asked);
+        let pinned = task.pinned_at.is_some();
         let place = match row.group {
+            // Nothing holds it up: the pin says that the human keeps it at hand.
+            Group::YourTurn if pinned && waits_to_be_closed(&row) => Group::Pinned,
             Group::YourTurn | Group::Snoozed | Group::Closed => row.group,
-            _ if task.pinned_at.is_some() => Group::Pinned,
+            _ if pinned => Group::Pinned,
             _ => row.group,
         };
         match place {

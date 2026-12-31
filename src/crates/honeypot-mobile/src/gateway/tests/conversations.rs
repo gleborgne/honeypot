@@ -322,6 +322,49 @@ async fn the_request_of_a_task_is_changed_with_its_pictures() {
 }
 
 #[tokio::test]
+async fn the_projects_of_a_task_are_changed() {
+    let site = Site::new();
+    let pass = site.phone("Phone").await;
+    let path = "/api/tasks/t-vague/request";
+    let view = site.read(path, &pass).await.json();
+    let linked = |view: &Value| -> Vec<Value> {
+        let all = view["links"].as_array().expect("links").iter();
+        let on = all.filter(|link| link["linked"] == true);
+        on.map(|link| json!({ "kind": link["kind"], "id": link["id"] }))
+            .collect()
+    };
+    let before = linked(&view);
+    let other = (view["links"].as_array().expect("links").iter())
+        .find(|link| link["linked"] == false && link["kind"] == "project")
+        .expect("another project");
+    let other = json!({ "kind": "project", "id": other["id"] });
+    let save = |key: &str, links: Value| {
+        let body = json!({ "key": key, "title": view["title"], "text": view["text"], "seen": view["seen"], "links": links });
+        site.write(path, &pass, body)
+    };
+    let odd = json!([{ "kind": "project", "id": "p-nobody" }]);
+    assert_eq!(save("k1", odd).await.status, StatusCode::BAD_REQUEST);
+
+    // The first one becomes the main project.
+    let mut wanted = vec![other.clone()];
+    wanted.extend(before);
+    let done = save("k2", json!(wanted)).await;
+    assert_eq!(done.status, StatusCode::NO_CONTENT);
+    let now = site.read(path, &pass).await.json();
+    assert_eq!(linked(&now), wanted);
+    let task = site.read("/api/tasks/t-vague", &pass).await.json();
+    assert_eq!(task["project_id"], other["id"]);
+
+    // Said nothing: they stay. Said none: the task has none.
+    assert_eq!(save("k3", Value::Null).await.status, StatusCode::NO_CONTENT);
+    let now = site.read(path, &pass).await.json();
+    assert_eq!(linked(&now), wanted);
+    assert_eq!(save("k4", json!([])).await.status, StatusCode::NO_CONTENT);
+    let now = site.read(path, &pass).await.json();
+    assert_eq!(linked(&now), Vec::<Value>::new());
+}
+
+#[tokio::test]
 async fn an_agent_of_another_task_is_out_of_reach() {
     let site = Site::new();
     let pass = site.phone("Phone").await;

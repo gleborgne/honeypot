@@ -128,7 +128,7 @@ export function Changes({ task, fresh }: { task: TaskView; fresh: boolean }) {
   return <div ref={target} style={{ minHeight: 1 }}>
     {lines.length > 0 && <section className="peek-source">
       <h3>{t('board.since_summary')}</h3>
-      {lines.map(line => <p key={line}>{line}</p>)}
+      {lines.map((line, index) => <p key={index}>{line}</p>)}
     </section>}
   </div>;
 }
@@ -166,20 +166,20 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
       {task.credit ? <CreditCard title={task.title} credit={task.credit} send={(body) => api.taskCredit(task.id, body)} /> : null}
       {urgent ? ask : null}
       <Questions task={task.id} questions={first} fresh={fresh} />
-      <Changes key={task.id} task={task} fresh={fresh} />
+      <Changes key={`changes:${task.id}`} task={task} fresh={fresh} />
       {!!task.summary_details?.length && <section className="peek-source">
         <h3>{t('board.latest_recap')}</h3>
-        {task.summary_details.map(([label, text]) => <p key={label + text}><strong>{label}</strong> {text}</p>)}
+        {task.summary_details.map(([label, text], index) => <p key={index}><strong>{label}</strong> {text}</p>)}
       </section>}
       {task.can_resume && !urgent && first.length === 0 ? <Paused task={task} fresh={fresh} /> : null}
       {report?.first || working ? null : reading}
       {review ? <ReviewBand task={task.id} entry={review} beside={asking !== null} fresh={fresh} /> : null}
       {task.circles ? (
-        <Circles key={task.circles.alert} circles={task.circles} write={write} agent={circling ? agentHref(task.id, circling.place) : null} />
+        <Circles key={`circles:${task.circles.alert}`} circles={task.circles} write={write} agent={circling ? agentHref(task.id, circling.place) : null} />
       ) : null}
       {urgent ? null : ask}
       <Questions task={task.id} questions={later} fresh={fresh} />
-      {task.request_standing ? <RequestStanding key={task.id} task={task.id} view={task.request_standing} /> : null}
+      {task.request_standing ? <RequestStanding key={`request:${task.id}`} task={task.id} view={task.request_standing} /> : null}
       {task.standing ? (
         <Told standing={task.standing} measure={beyond} task={task.id}
           factsOnly={toldBefore || task.standing.title === task.request_standing?.title} />

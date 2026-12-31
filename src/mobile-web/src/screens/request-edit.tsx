@@ -1,7 +1,8 @@
-// What was asked of a task: its title, its words, its files.
+// What was asked of a task: its title, its words, its projects, its files.
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
+import type { LinkChoice } from '../api/types/LinkChoice';
 import type { RequestEditView } from '../api/types/RequestEditView';
 import { useWords } from '../i18n/strings';
 import { blank, edit, submit } from '../state/draft';
@@ -40,6 +41,39 @@ export function RequestEdit({ id }: { id: string }) {
   );
 }
 
+/** A project and a group may have the same id. */
+const keyOf = ({ kind, id }: LinkChoice) => `${kind}/${id}`;
+
+/** The projects and the groups of the task: take one out, add one. The first project is the main one. */
+function Links({ all, linked, disabled, set }: { all: LinkChoice[]; linked: string[]; disabled: boolean; set: (linked: string[]) => void }) {
+  const { t } = useWords();
+  const name = (one: LinkChoice) => (one.kind === 'group' ? t('request_edit.group', { name: one.name }) : one.name);
+  const others = all.filter((one) => !linked.includes(keyOf(one)));
+  return (
+    <section className="stacked" aria-label={t('request_edit.projects')}>
+      <h2 className="gl-title">{t('request_edit.projects')}</h2>
+      {linked.flatMap((key) => all.find((one) => keyOf(one) === key) ?? []).map((one) => (
+        <div key={keyOf(one)} className="row-card file-row">
+          <Icon name="folder" size={18} />
+          <span className="grow">{name(one)}</span>
+          <IconButton icon="x" label={t('request_edit.unlink', { name: name(one) })} disabled={disabled} onClick={() => set(linked.filter((key) => key !== keyOf(one)))} />
+        </div>
+      ))}
+      {others.length > 0 ? (
+        <select className="field" aria-label={t('request_edit.link')} value="" disabled={disabled} onChange={(event) => set([...linked, event.target.value])}>
+          <option value="">{t('request_edit.link')}</option>
+          {others.map((one) => (
+            <option key={keyOf(one)} value={keyOf(one)}>
+              {name(one)}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      <p className="gl-small">{t('request_edit.projects_note')}</p>
+    </section>
+  );
+}
+
 function Form({ id, view, header, back }: { id: string; view: RequestEditView; header: ReactNode; back: string }) {
   const words = useWords();
   const { t } = words;
@@ -52,13 +86,22 @@ function Form({ id, view, header, back }: { id: string; view: RequestEditView; h
   const current = useStore(store);
   const [title, setTitle] = useState(view.title);
   const [removed, setRemoved] = useState<string[]>([]);
+  const [linked, setLinked] = useState(() => view.links.filter((one) => one.linked).map(keyOf));
+  // Untouched, they are not sent: what somebody else linked meanwhile stays.
+  const [relinked, setRelinked] = useState(false);
+  const link = (next: string[]) => {
+    setLinked(next);
+    setRelinked(true);
+    edit(store, {});
+  };
   const files = view.files.filter((file) => !removed.includes(file.name));
   const { sending } = current;
   const ready = online && !sending && current.pending === 0 && title.trim() !== '';
   const save = async () => {
+    const links = relinked ? linked.flatMap((key) => view.links.find((one) => keyOf(one) === key) ?? []).map(({ kind, id }) => ({ kind, id })) : null;
     const done = await submit(
       store,
-      (key, text, images) => api.saveRequest(id, { key, title: title.trim(), text, removed, images, seen: view.seen }),
+      (key, text, images) => api.saveRequest(id, { key, title: title.trim(), text, removed, images, links, seen: view.seen }),
       (error) => failure(words, error, true),
     );
     refresh();
@@ -102,6 +145,7 @@ function Form({ id, view, header, back }: { id: string; view: RequestEditView; h
           {t('request_edit.text')}
           <textarea className="field" rows={9} value={current.text} readOnly={sending} onChange={(event) => edit(store, { text: event.target.value })} />
         </label>
+        <Links all={view.links} linked={linked} disabled={sending} set={link} />
         <section className="stacked" aria-label={t('request_edit.files')}>
           <h2 className="gl-title">{t('request_edit.files')}</h2>
           {files.map((file) => (

@@ -66,6 +66,22 @@ describe('the menu of a task', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
+  it('keeps the pinned tasks right after those that wait, and marks one that waits', async () => {
+    const yours = { ...row('t8', 'Mine'), pinned: true };
+    const others = ['a', 'b', 'c', 'd', 'e'].map((id) => row(id, `Asked ${id}`));
+    const groups = [
+      { kind: 'your_turn' as const, title: 'Your turn', closes: [], rows: [...others, yours] },
+      { kind: 'pinned' as const, title: 'Pinned', closes: [], rows: [{ ...row('t9', 'Kept'), pinned: true }] },
+    ];
+    open({ 'GET /api/board': { ...sample.board, requests: [], stopped: [], groups } });
+    await screen.findByText('Kept');
+    const at = (text: RegExp) => document.body.textContent!.search(text);
+    expect(at(/Pinned\d/)).toBeLessThan(at(/Since your last visit/));
+    // Behind "more" with the others, nobody would know that it is pinned.
+    expect(screen.getByRole('link', { name: /Mine.*Task pinned/ })).toBeTruthy();
+    expect(screen.queryByText('Asked e')).toBeNull();
+  });
+
   it('reopens a closed task without starting it', async () => {
     const shelf = { snooze: [], can_wake: false, can_pin: false, can_unpin: false, can_reopen: true };
     const posted = open({ 'GET /api/board': { ...sample.board, groups: [{ ...moving, rows: [{ ...moving.rows[0]!, menu: { ...sample.menu, shelf } }] }] } });

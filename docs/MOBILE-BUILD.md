@@ -120,7 +120,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `POST /api/tasks/{id}/agents/{execution}/{agent}/name` | `NameBody` → 204 |
 | `POST /api/tasks/{id}/agents/{execution}/{agent}/stop` | → 204: stops what it does; the conversation stays |
 | `POST /api/tasks/{id}/agents/{execution}/{agent}/messages/{message}/{edit,remove,now}` | A message it has not read: `EditMessageBody`, or nothing → 204 |
-| `GET`, `POST /api/tasks/{id}/request` | → `RequestEditView`, the title, the text and the files of the task; `RequestEditBody` → 204; 409 `request_changed` when somebody wrote it since |
+| `GET`, `POST /api/tasks/{id}/request` | → `RequestEditView`, the title, the text, the files and the linked projects of the task; `RequestEditBody` → 204; 409 `request_changed` when somebody wrote it since |
 | `POST /api/tasks/{id}/credit` | `CreditBody` → 204: tries the account again (`to` `null`), or goes on with another one of `CreditView.others` |
 | `POST /api/proposals/{id}/accept`, `…/dismiss` | A task an agent proposes → `Created`, or 204 |
 | `GET`, `POST /api/chats/{id}/engine`; `POST …/credit`; `POST …/messages/{message}/{edit,remove,now}` | The same for a chat |
@@ -207,7 +207,7 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
 The sentences, the counts, the measure and the order of the tasks come from `honeypot_view::board`, as on the PC
 (what only the phone shows is in `board/phone.rs`). The page draws them and works out nothing.
 
-- `#/`: the Board. Since the last visit, your turn, the pinned tasks, what goes on without you (the task that goes in circles first),
+- `#/`: the Board. Your turn, the pinned tasks, since the last visit, what goes on without you (the task that goes in circles first),
   finished, then the folds (waiting, later, snoozed, closed).
   - The card of a finished or closed task starts small: its title, its project, its date, and its sentence when it is an
     alert. A chevron shows the rest; the page remembers it until it is closed (`state/open-cards.ts`).
@@ -254,7 +254,7 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
   "Create and start" opens the new task on who takes it (`state/to-start.ts`).
 - An account without credit (`TaskView.credit`, `ChatView.credit`): the sheet tries again, or names the other accounts of
   the same harness with what is used of each.
-- `#/tasks/<id>/request`: the request of the task is written again, its files taken away or added.
+- `#/tasks/<id>/request`: the request of the task is written again, its files and its projects taken away or added.
 - The "⋮" of a chat, in the list and in its header: its model, start afresh, delete.
 - `#/requests/<id>` of a guided review: the start. The report of the batch, the requests (those unchanged since the
   approval folded), the rest of the code, the criteria, and "Corrections" and "Approve". Today, the Board, a task and a

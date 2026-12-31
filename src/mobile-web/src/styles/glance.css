@@ -108,6 +108,11 @@
   font-size: 0.8125rem;
   font-weight: 400;
 }
+.pinned-mark {
+  display: inline-flex;
+  flex: none;
+  vertical-align: middle;
+}
 .gl-kind {
   display: flex;
   align-items: center;

@@ -1,17 +1,21 @@
-//! What was asked of a task, changed from the phone: its title, its words, its pictures. The agents
-//! already at work do not read it again.
+//! What was asked of a task, changed from the phone: its title, its words, its pictures, its
+//! projects. The agents already at work do not read it again.
 
 use axum::http::StatusCode;
+use honeypot_client::Links;
 use honeypot_client::api::NO_PROJECT;
 use honeypot_client::board::TaskChange;
 use honeypot_client::description::{
     extension_for, image_link, next_capture_name, referenced_files, remove_link_lines,
 };
 use honeypot_core::TaskId;
+use honeypot_view::project_picker::{Unfolded, lines, toggle};
+use honeypot_view::project_tree::Node;
 use sha2::{Digest, Sha256};
 
+use super::logbook::or_nothing;
 use crate::caller::{Pc, is_name};
-use crate::dto::{ImageLink, RequestEditBody, RequestEditView};
+use crate::dto::{ImageLink, LinkChoice, LinkKind, LinkRef, RequestEditBody, RequestEditView};
 use crate::images;
 use crate::refusal::{Answer, Refusal};
 
@@ -78,10 +82,77 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<RequestEditView> {
             .filter(|file| is_name(file))
             .map(|file| file_link(id, file))
             .collect(),
+        links: links(pc, id)?,
         title: asked.title,
         text: asked.text,
         seen: asked.seen,
     })
+}
+
+/// The linked ones first, in their order; then the others, as the menu of the PC lists them.
+fn links(pc: &Pc<'_>, id: &TaskId) -> Answer<Vec<LinkChoice>> {
+    let linked = pc.board_task(id)?.links();
+    let tree = or_nothing(pc.project_tree())?;
+    let known = lines(&tree, &pc.projects()?, &linked, "", Unfolded::All);
+    let known = known.into_iter().filter_map(|line| {
+        let (kind, id) = match line.node {
+            Node::Project(id) => (LinkKind::Project, id.to_string()),
+            Node::Group(id) => (LinkKind::Group, id.to_string()),
+            Node::Loose => return None,
+        };
+        let name = line.name;
+        Some(LinkChoice {
+            kind,
+            id,
+            name,
+            linked: false,
+        })
+    });
+    let mut others: Vec<LinkChoice> = known.collect();
+    let projects = linked.projects.iter();
+    let groups = linked.groups.iter();
+    let ids = (projects.map(|id| (LinkKind::Project, id.to_string())))
+        .chain(groups.map(|id| (LinkKind::Group, id.to_string())));
+    let mut all = Vec::new();
+    for (kind, id) in ids {
+        let at = others
+            .iter()
+            .position(|one| one.kind == kind && one.id == id);
+        // A project that left the PC stays linked until somebody takes it out.
+        let name = at.map_or_else(|| id.clone(), |at| others.remove(at).name);
+        all.push(LinkChoice {
+            kind,
+            id,
+            name,
+            linked: true,
+        });
+    }
+    all.extend(others);
+    Ok(all)
+}
+
+/// Links the task to these and no other. A group takes the place of the projects it covers.
+fn link(pc: &Pc<'_>, id: &TaskId, wanted: &[LinkRef]) -> Answer<()> {
+    let offered = links(pc, id)?;
+    let is_offered = |one: &LinkRef| (offered.iter()).any(|o| o.kind == one.kind && o.id == one.id);
+    if !wanted.iter().all(is_offered) {
+        return Err(Refusal::bad_request());
+    }
+    let tree = or_nothing(pc.project_tree())?;
+    let mut chosen = Links::default();
+    for kind in [LinkKind::Project, LinkKind::Group] {
+        for one in wanted.iter().filter(|one| one.kind == kind) {
+            let node = match kind {
+                LinkKind::Project => Node::Project(one.id.as_str().into()),
+                LinkKind::Group => Node::Group(one.id.as_str().into()),
+            };
+            chosen = toggle(&tree, &chosen, &node);
+        }
+    }
+    if chosen != pc.board_task(id)?.links() {
+        pc.link_task(id, chosen)?;
+    }
+    Ok(())
 }
 
 fn file_link(id: &TaskId, file: &str) -> ImageLink {
@@ -100,6 +171,10 @@ pub(crate) fn save(pc: &Pc<'_>, id: &TaskId, body: RequestEditBody) -> Answer<()
     }
     if !body.removed.iter().all(|file| asked.files.contains(file)) {
         return Err(Refusal::bad_request());
+    }
+    // First: the files below are kept under the main project, and a save tried again goes through.
+    if let Some(wanted) = &body.links {
+        link(pc, id, wanted)?;
     }
     let project = pc.board_task(id)?.project().cloned();
     let project = project.unwrap_or_else(|| NO_PROJECT.into());

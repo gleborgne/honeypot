@@ -6,7 +6,7 @@ import type { GroupKind } from '../api/types/GroupKind';
 import type { ListFilter } from '../api/types/ListFilter';
 import type { ListSection } from '../api/types/ListSection';
 import { CloseAll } from './close-all';
-import { Signals } from './signals';
+import { Pinned, Signals } from './signals';
 import { MoreButton, type Actions } from './task-card';
 import type { TaskRow } from '../api/types/TaskRow';
 import { useWords } from '../i18n/strings';
@@ -83,6 +83,7 @@ function Line({ row, kind, board, fresh, guard, onActions }: {
           </span>
           <span className="li-title">
             <strong>{row.title}</strong>
+            {row.pinned && kind !== 'pinned' ? <Pinned /> : null}
             {row.is_new ? (
               <span className="li-new">
                 <span className="sr-only">{t('board.is_new')}</span>

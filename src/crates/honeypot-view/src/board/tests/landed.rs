@@ -55,6 +55,24 @@ fn a_merged_work_waits_for_the_human_to_close_it() {
 }
 
 #[test]
+fn a_pinned_task_that_only_waits_to_be_closed_stays_among_the_pinned_ones() {
+    let mut resumed = One::running().idle(ExecutionStatus::Succeeded);
+    resumed.glance().resumed_at = Some(ago(10));
+    for mut one in [merged().asks(review(None)), resumed] {
+        let id = one.task.id.clone();
+        let place = |one: &One| one.on(|_, scene| scene.board(None).place_of(&id));
+        let open = |one: &One| one.on(|_, scene| scene.board(None).open());
+        let before = open(&one);
+        assert_eq!(place(&one), Some(Group::YourTurn));
+        one.task.pinned_at = Some(ago(1));
+        assert_eq!(place(&one), Some(Group::Pinned));
+        assert_eq!(open(&one), before);
+        let board = one.on(|_, scene| scene.board(None).without_pins());
+        assert_eq!(board.place_of(&id), Some(Group::YourTurn));
+    }
+}
+
+#[test]
 fn a_task_taken_up_again_waits_for_the_human_to_say_it_is_over() {
     let mut one = One::running().idle(ExecutionStatus::Succeeded);
     one.on(|row, _| assert_eq!(row.group, Group::Finished));

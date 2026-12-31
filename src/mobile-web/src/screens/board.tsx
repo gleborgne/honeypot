@@ -11,7 +11,7 @@ import type { StoppedCard } from '../api/types/StoppedCard';
 import { CloseAll } from './close-all';
 import { Preview, PreviewButton, PreviewContext } from './preview';
 import { ProjectBar, ProjectSheet } from './project-choice';
-import { Signals } from './signals';
+import { Pinned, Signals } from './signals';
 import type { TaskRow } from '../api/types/TaskRow';
 import { useWords } from '../i18n/strings';
 import { boardLook, chooseLook } from '../state/board-look';
@@ -68,16 +68,17 @@ interface Mine {
 }
 
 /** What is waited for, and in which project: read before the title. */
-function Kind({ card, stopped, project }: { card: RequestCard | null; stopped: StoppedCard | null; project: string | null }) {
+function Kind({ card, stopped, project, pinned }: { card: RequestCard | null; stopped: StoppedCard | null; project: string | null; pinned: boolean }) {
   const { t } = useWords();
   const icon = card?.team ? 'users' : card ? KIND_ICON[card.kind] : stopped ? STOPPED_ICON[stopped.kind] : null;
   // What a team asks is none of the usual kinds: its sentence says it.
   const word = card ? (card.team ? null : t(`request.kind.${card.kind}`)) : stopped ? t(`stopped.${stopped.kind}`) : null;
   const text = [word, project].filter(Boolean).join(' · ');
-  return text ? (
+  return text || pinned ? (
     <span className="gl-kind">
       {icon ? <Icon name={icon} size={14} /> : null}
       {text}
+      {pinned ? <Pinned /> : null}
     </span>
   ) : null;
 }
@@ -97,7 +98,7 @@ function YourCard({ one: { row, card, stopped }, fresh, guard, skip, onActions }
   return (
     <article className="card gl-card hot">
       <a className="gl-enter" href={row ? href('tasks', row.id) : card ? requestHref(card) : '#/'}>
-        <Kind card={card} stopped={stopped} project={row?.project ?? card?.project ?? null} />
+        <Kind card={card} stopped={stopped} project={row?.project ?? card?.project ?? null} pinned={row?.pinned === true} />
         <strong className="hot-title">{sentence || title}</strong>
         {row && <Signals row={row} />}
         <span className="hot-task">
@@ -144,6 +145,7 @@ function YourLine({ one: { row, card, stopped }, onActions }: { one: Mine; onAct
       say={row?.sentence ?? card?.sentence ?? ''}
       when={row?.when ?? card?.since ?? ''}
       hidden={word}
+      mark={row?.pinned ? <Pinned /> : null}
       detail={row && <Signals row={row} />}
       action={row && <MoreButton row={row} onActions={onActions} />}
     />
@@ -162,7 +164,8 @@ function Yours({ mine, fresh, guard, onActions }: { mine: Mine[]; fresh: boolean
   const [first, ...next] = ordered;
   if (!first) return null;
   // A line for one more takes no more room than the button that hides it.
-  const shown = all || next.length <= NEXT + 1 ? next : next.slice(0, NEXT);
+  // Nor is a pinned task ever hidden.
+  const shown = all || next.length <= NEXT + 1 ? next : next.filter((one, at) => at < NEXT || one.row?.pinned);
   const skip = () => {
     if (guard.open()) setSkipped([...skipped.filter((id) => id !== first.id), first.id]);
   };
@@ -196,7 +199,7 @@ function matching(search: string): (...texts: (string | null)[]) => boolean {
 /** Shown open; the others are folds. */
 const OPEN: GroupKind[] = ['pinned', 'watch', 'moving', 'finished'];
 
-/** `since`: what changed since the last visit, after what waits for the human. */
+/** `since`: what changed since the last visit, after what waits for the human and what they pinned. */
 function Content({ board, search, only, fresh, since, onActions }: {
   board: BoardView;
   search: string;
@@ -271,8 +274,8 @@ function Content({ board, search, only, fresh, since, onActions }: {
           <Yours mine={mine} fresh={fresh} guard={guard} onActions={onActions} />
         </section>
       ) : null}
-      {since}
       {opened('pinned')}
+      {since}
       {opened('watch')}
       {opened('moving')}
       {board.digest && !narrowed ? <Digest title={board.digest.title} text={board.digest.text} /> : null}

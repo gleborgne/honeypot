@@ -21,7 +21,7 @@ use honeypot_client::{
     AgentDetail, AgentSession, AgentTranscript, AnswerRequest, AttachmentSource, ChatActivity,
     ChatDetail, ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters,
     Decided, Decision, DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion,
-    MessageDelivery, NewChat, OutgoingMessage, ProjectSummary, ReleasedLine, RemarkAction,
+    Links, MessageDelivery, NewChat, OutgoingMessage, ProjectSummary, ReleasedLine, RemarkAction,
     RemarksDecided, RemoteClient, ReviewAtLaunch, ReviewCode, ReviewDecision, ReviewOffer,
     ReviewStart, ReviewView, TaskAttachment, TaskCard, TaskFields, TaskPlace, TeamAnswer,
     UploadedAttachment, WhichVersions,
@@ -242,6 +242,7 @@ writes! {
     fn explain_versions(task: &TaskId, document: &str, from: u32, to: u32) -> Option<String>;
     fn judge_point(task: &TaskId, id: u64, says: &Judgement) -> PointView;
     fn mark_read(task: &TaskId, name: &str, version: u32) -> ();
+    fn link_task(task: &TaskId, links: Links) -> ();
     fn new_point(task: &TaskId, new: &NewPoint) -> PointView;
     fn points_to_task(task: &TaskId, ids: &[u64], title: Option<&str>) -> TaskId;
     fn pin_task(task: &TaskId, on: bool) -> ();

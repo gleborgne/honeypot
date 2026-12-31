@@ -202,7 +202,11 @@ describe('a task without credit', () => {
 });
 
 describe('the request of a task', () => {
-  const request = { title: 'Pricing', text: 'A clearer page.', files: [{ name: 'capture-1.png', url: '/api/images/task/t1/capture-1.png' }], seen: 's1' };
+  const request = { title: 'Pricing', text: 'A clearer page.', files: [{ name: 'capture-1.png', url: '/api/images/task/t1/capture-1.png' }], links: [
+    { kind: 'project', id: 'p1', name: 'Front', linked: true },
+    { kind: 'project', id: 'p2', name: 'Back', linked: false },
+    { kind: 'group', id: 'p2', name: 'Shop', linked: false },
+  ], seen: 's1' };
 
   it('is changed, a file taken away, then the file tab is back', async () => {
     const posted = open('#/tasks/t1/request', { 'GET /api/tasks/t1/request': request });
@@ -212,8 +216,20 @@ describe('the request of a task', () => {
     await press('Save');
     await waitFor(() => expect(location.hash).toBe('#/tasks/t1/file'));
     expect(posted()).toEqual([
-      ['/api/tasks/t1/request', { key: expect.any(String), title: 'New pricing', text: 'Three plans.', removed: ['capture-1.png'], images: [], seen: 's1' }],
+      ['/api/tasks/t1/request', { key: expect.any(String), title: 'New pricing', text: 'Three plans.', removed: ['capture-1.png'], images: [], links: null, seen: 's1' }],
     ]);
+  });
+
+  it('is linked to other projects', async () => {
+    const posted = open('#/tasks/t1/request', { 'GET /api/tasks/t1/request': request });
+    const add = (value: string) => fireEvent.change(screen.getByLabelText('Link a project or a group…'), { target: { value } });
+    await screen.findByText('Front');
+    add('group/p2');
+    add('project/p2');
+    await press('Unlink “Front”');
+    await press('Save');
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.[1]).toMatchObject({ links: [{ kind: 'group', id: 'p2' }, { kind: 'project', id: 'p2' }] });
   });
 
   it('keeps the words when the PC says that it changed', async () => {
