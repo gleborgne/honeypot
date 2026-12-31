@@ -105,7 +105,7 @@ task, agent, run?, step?, role
 
 | Tool | Effect |
 |---|---|
-| `spawn_agent` | `key`, `profile`, `prompt`, `items?`, `repo?`, `worktree?` = `same`, `new` or a name. Returns at once. |
+| `spawn_agent` | `key`, `profile`, `prompt`, `items?`, `repo?`, `worktree?` = `same`, `new` or a name, `worker?` (leaves the list once it succeeds). Returns at once. |
 | `create_worktree` | `name`, `repos`, `base?`. |
 | `integrate_worktree` | Merges a child's branch into the caller's worktree (section 6). |
 | `start_run` | Starts a recipe inside the task. Replaces `delegate_task`. |

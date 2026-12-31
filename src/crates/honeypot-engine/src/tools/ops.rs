@@ -383,6 +383,7 @@ async fn run(
             items,
             optional,
             early_result,
+            worker,
             runs_on,
         } => {
             let items = items
@@ -400,6 +401,7 @@ async fn run(
                 needs: Needs {
                     optional,
                     early: early_result,
+                    worker,
                 },
                 runs_on: runs_on.trimmed(),
             };

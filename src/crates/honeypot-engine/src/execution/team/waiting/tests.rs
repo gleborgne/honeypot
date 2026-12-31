@@ -32,6 +32,7 @@ fn team(names: &[&str]) -> Arc<Team> {
             Needs {
                 optional: name.ends_with('?'),
                 early: name.ends_with('!'),
+                worker: false,
             },
         );
     }

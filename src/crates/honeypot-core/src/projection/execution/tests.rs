@@ -98,7 +98,7 @@ fn a_review_is_held_while_an_agent_works_again_after_its_step() {
         step: "work".into(),
         agent: "dev-1".into(),
         name: "dev".into(),
-        role: AgentRole::StepAgent,
+        role: crate::AgentRole::StepAgent,
         repo: None,
         parent: None,
         label: None,
@@ -107,6 +107,7 @@ fn a_review_is_held_while_an_agent_works_again_after_its_step() {
         prompt: None,
         optional: false,
         early_result: false,
+        worker: false,
         runs_on: Default::default(),
     };
     let mut events = vec![

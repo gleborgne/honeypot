@@ -84,6 +84,8 @@ pub(crate) struct Needs {
     pub optional: bool,
     /// It uses its result before the others end.
     pub early: bool,
+    /// One piece of work: once it succeeds, it leaves the lists of the user.
+    pub worker: bool,
 }
 
 #[derive(Debug)]

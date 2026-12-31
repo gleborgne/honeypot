@@ -361,6 +361,7 @@ fn past_agents(st: &ExecutionState) -> Vec<AgentInfo> {
             parent: lane.parent.clone().map(Into::into),
             label: lane.label.clone(),
             worktree: lane.worktree.clone(),
+            worker: lane.worker,
             progress: lane.progress.clone(),
         })
         .collect()

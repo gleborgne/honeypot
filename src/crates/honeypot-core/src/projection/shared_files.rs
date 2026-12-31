@@ -118,6 +118,7 @@ mod tests {
             prompt: None,
             optional: false,
             early_result: false,
+            worker: false,
             runs_on: Default::default(),
         };
         vec![registered, status(id, AgentRunStatus::Running)]

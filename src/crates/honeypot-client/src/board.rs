@@ -289,6 +289,9 @@ pub struct TaskAgent {
     /// Named worktree it works in; `None`: the workspace of the run.
     #[serde(default)]
     pub worktree: Option<String>,
+    /// Created for one piece of work: once it succeeds, it leaves the list.
+    #[serde(default)]
+    pub worker: bool,
     #[serde(default)]
     pub progress: Option<Progress>,
     #[serde(default)]

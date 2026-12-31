@@ -70,6 +70,8 @@ struct Prefs {
     /// The Agents column shows its inbox view, not the tree.
     agents_inbox: bool,
     archived_agents: BTreeSet<AgentRef>,
+    /// The workers the human brought back in the list.
+    kept_agents: BTreeSet<AgentRef>,
     hidden_requests: BTreeSet<RequestId>,
     /// The list of the tasks is folded into its rail; `None`: by the width of the window.
     tasks_folded: Option<bool>,
@@ -128,6 +130,7 @@ impl Default for Prefs {
             last_recipe: None,
             agents_inbox: false,
             archived_agents: BTreeSet::new(),
+            kept_agents: BTreeSet::new(),
             hidden_requests: BTreeSet::new(),
             tasks_folded: None,
             column_folded: None,
@@ -387,15 +390,24 @@ pub fn set_agents_inbox(inbox: bool) {
     save(st);
 }
 
-pub fn with_agent_archive<T>(read: impl FnOnce(&BTreeSet<AgentRef>) -> T) -> T {
+/// `read` gets the archived agents, then the workers brought back.
+pub fn with_agent_archive<T>(
+    read: impl FnOnce(&BTreeSet<AgentRef>, &BTreeSet<AgentRef>) -> T,
+) -> T {
     let mut st = state();
     load(&mut st);
-    read(&st.prefs.archived_agents)
+    read(&st.prefs.archived_agents, &st.prefs.kept_agents)
 }
 
-pub fn set_agent_archived(agent: &AgentRef, archived: bool) {
+/// `worker`: it leaves the list by itself, unless it was brought back.
+pub fn set_agent_archived(agent: &AgentRef, archived: bool, worker: bool) {
     let mut st = state();
     load(&mut st);
+    if worker && !archived {
+        st.prefs.kept_agents.insert(agent.clone());
+    } else {
+        st.prefs.kept_agents.remove(agent);
+    }
     if archived {
         st.prefs.archived_agents.insert(agent.clone());
     } else {
@@ -718,7 +730,7 @@ mod tests {
             execution: "run-1".into(),
             agent: "dev".into(),
         };
-        set_agent_archived(&agent, true);
+        set_agent_archived(&agent, true, false);
         let written = serde_json::to_string(&state().prefs).unwrap();
         let read: Prefs = serde_json::from_str(&written).unwrap();
         assert!(read.archived_agents.contains(&agent));
@@ -726,8 +738,17 @@ mod tests {
             execution: "run-2".into(),
             agent: "dev".into()
         }));
-        set_agent_archived(&agent, false);
-        assert!(with_agent_archive(|archive| !archive.contains(&agent)));
+        set_agent_archived(&agent, false, false);
+        assert!(with_agent_archive(
+            |archive, kept| archive.is_empty() && kept.is_empty()
+        ));
+        // A worker is remembered as brought back, until it is archived again.
+        set_agent_archived(&agent, false, true);
+        assert!(with_agent_archive(|_, kept| kept.contains(&agent)));
+        set_agent_archived(&agent, true, true);
+        assert!(with_agent_archive(
+            |archive, kept| archive.contains(&agent) && kept.is_empty()
+        ));
     }
 
     #[test]

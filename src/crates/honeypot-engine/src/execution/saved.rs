@@ -122,6 +122,7 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                 prompt,
                 optional,
                 early_result,
+                worker,
                 runs_on,
             } => {
                 out.retain(|s| s.id.as_str() != agent);
@@ -139,6 +140,7 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     needs: Needs {
                         optional: *optional,
                         early: *early_result,
+                        worker: *worker,
                     },
                     runs_on: runs_on.clone(),
                     status: AgentStatus::Queued,
@@ -316,6 +318,7 @@ mod tests {
             prompt: None,
             optional: false,
             early_result: false,
+            worker: false,
             runs_on: Default::default(),
         };
         let status = |agent: &str, status| ExecutionEvent::AgentStatusChanged {

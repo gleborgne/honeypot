@@ -185,7 +185,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
              Returns immediately with the agent id. Give a `key` so that calling again never \
              creates a duplicate. Then either go on, or simply end your turn: you are woken up \
              with the results once your agents have finished, or at once when one of them fails \
-             (sooner for one with `early_result`). \
+             (sooner for one with `early_result`). Give `worker` for one piece of work: the \
+             agent leaves the list of the user once it succeeds. \
              It works in the same files as you \
              unless you give it a `worktree`: do so when several agents write at the same \
              time, then merge each one with `integrate_worktree`. It never has more permissions than you. Use it \

@@ -68,6 +68,7 @@ fn spawn(profile: &str, key: Option<&str>) -> ToolRequest {
         items: Vec::new(),
         optional: false,
         early_result: false,
+        worker: false,
         runs_on: Default::default(),
     }
 }
@@ -81,7 +82,7 @@ async fn a_step_agent_sleeps_while_its_agent_works_and_wakes_with_the_result() {
         r#"
 turns:
   - events:
-      - { type: tool_call, id: s1, name: spawn_agent, input: { agent: helper, prompt: "part A", key: a } }
+      - { type: tool_call, id: s1, name: spawn_agent, input: { agent: helper, prompt: "part A", key: a, worker: true } }
       - { type: tool_call, id: s2, name: spawn_agent, input: { agent: helper, prompt: "part A", key: a } }
   - events:
       - { type: message, text: "All done." }
@@ -104,6 +105,9 @@ turns:
     assert_eq!(dev.prompts.len(), 2);
     assert!(dev.prompts[1].contains("helper-2 (succeeded)"));
     assert!(dev.prompts[1].contains("Part A is ready."));
+    // The journal says who leaves the list of the user at its end.
+    assert!(state.agents["helper-2"].worker);
+    assert!(!state.agents["dev-1"].worker);
     assert_eq!(f.replay(&id), state);
 }
 

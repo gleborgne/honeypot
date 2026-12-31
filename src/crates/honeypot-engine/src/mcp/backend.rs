@@ -418,6 +418,7 @@ impl ToolBackend for McpBackend {
             items: req.items,
             optional: req.optional,
             early_result: req.early_result,
+            worker: req.worker,
             runs_on: RunsOn {
                 harness: req.harness,
                 model: req.model,

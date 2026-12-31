@@ -247,6 +247,7 @@ pub(super) fn big_agents() -> Vec<TaskAgent> {
                     parent: parent.map(Into::into),
                     label: Some(label.into()),
                     worktree: worktree.map(Into::into),
+                    worker: id == "decoupage",
                     progress: (!steps.is_empty()).then(|| steps_progress(steps, current)),
                     harness: Some(harness.into()),
                     last_activity_at: Some(mock_ago(minutes * 60)),
@@ -319,6 +320,7 @@ fn lane_agents(status: ExecutionStatus) -> Vec<TaskAgent> {
                     .into(),
                 ),
                 worktree: None,
+                worker: false,
                 progress: (lane.name == "dev-1").then(|| {
                     steps_progress(&["Lire le code", "Écrire l'appel", "Tester", "Ranger"], 2)
                 }),
@@ -366,6 +368,7 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
             parent: None,
             label: is_reviewed.then(|| "Dev".into()),
             worktree: None,
+            worker: false,
             progress: None,
             harness: Some("claude · sonnet".into()),
             last_activity_at: card.activity.last_event_at,

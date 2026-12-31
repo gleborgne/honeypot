@@ -488,6 +488,7 @@ fn task_agent(member: &TeamMember) -> TaskAgent {
         parent: member.parent.clone(),
         label: member.label.clone(),
         worktree: member.worktree.clone(),
+        worker: false,
         progress: None,
         harness: (member.agent.model.as_ref()).map(|model| format!("claude · {model}")),
         last_activity_at: last.map(|span| span.to.unwrap_or(mock_ago(20))),

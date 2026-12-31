@@ -154,6 +154,9 @@ pub enum ToolRequest {
         /// The caller is woken up with its result, before the end of the others.
         #[serde(default)]
         early_result: bool,
+        /// Once it succeeds, it leaves the lists of the user.
+        #[serde(default)]
+        worker: bool,
         /// `harness`, `model` and `effort`, instead of those of the profile.
         #[serde(flatten)]
         runs_on: RunsOn,

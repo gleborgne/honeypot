@@ -84,7 +84,9 @@ fn in_each_group_the_latest_agent_comes_first() {
 #[test]
 fn archived_agents_leave_the_tree_and_inbox_but_live_agents_stay_visible() {
     let (mock, task) = big();
-    let runs = mock.task_agents(&task).unwrap();
+    let mut runs = mock.task_agents(&task).unwrap();
+    // No worker here: only what the human archives leaves.
+    runs[0].agents.iter_mut().for_each(|a| a.worker = false);
     let thread = mock.thread(&task).unwrap();
     let mut groups = agent_groups(&runs, &thread, Timestamp::now());
     let finished = groups.iter().find(|g| g.place == Place::Finished).unwrap();
@@ -95,9 +97,10 @@ fn archived_agents_leave_the_tree_and_inbox_but_live_agents_stay_visible() {
         .filter(|row| row.worktree == *first)
         .map(|row| row.agent.clone())
         .collect();
+    let none = std::collections::BTreeSet::new();
     let asks = agent_inbox(&groups)[0].agent.clone();
     saved.insert(asks.clone());
-    let archive = take_archived(&mut groups, &saved).unwrap();
+    let archive = take_archived(&mut groups, &saved, &none).unwrap();
     assert_eq!(archive.place, Place::Archived);
     assert!(archive.starts_folded());
     assert_eq!(archive.count, saved.len() - 1);
@@ -117,11 +120,45 @@ fn archived_agents_leave_the_tree_and_inbox_but_live_agents_stay_visible() {
     );
     let mut restored = agent_groups(&runs, &thread, Timestamp::now());
     saved.clear();
-    assert!(take_archived(&mut restored, &saved).is_none());
+    assert!(take_archived(&mut restored, &saved, &none).is_none());
     assert_eq!(
         agent_inbox(&restored).len(),
         agent_inbox(&groups).len() + archive.count
     );
+}
+
+#[test]
+fn a_worker_leaves_the_list_once_it_succeeds_and_stays_when_it_fails() {
+    let (mock, task) = big();
+    let mut runs = mock.task_agents(&task).unwrap();
+    runs[0].agents.truncate(5);
+    let states = [
+        (AgentRunStatus::Succeeded, true),
+        (AgentRunStatus::Failed, true),
+        (AgentRunStatus::Running, true),
+        (AgentRunStatus::Succeeded, false),
+        (AgentRunStatus::Succeeded, true),
+    ];
+    for (ix, (agent, (status, worker))) in runs[0].agents.iter_mut().zip(states).enumerate() {
+        agent.id = format!("a{ix}");
+        agent.worktree = None;
+        agent.requests = Default::default();
+        (agent.status, agent.worker) = (status, worker);
+    }
+    let of = |agent: &str| honeypot_core::AgentRef {
+        execution: runs[0].execution.clone(),
+        agent: agent.into(),
+    };
+    let names = |rows: &[AgentRow]| -> std::collections::BTreeSet<String> {
+        rows.iter().map(|row| row.agent.agent.clone()).collect()
+    };
+    let mut groups = agent_groups(&runs, &TaskThread::default(), Timestamp::now());
+    // The human brought the last one back.
+    let kept = [of("a4")].into();
+    let archive = take_archived(&mut groups, &Default::default(), &kept).unwrap();
+    assert_eq!(names(&archive.rows), ["a0".to_owned()].into());
+    let left = ["a1", "a2", "a3", "a4"].map(str::to_owned);
+    assert_eq!(names(&groups[0].rows), left.into());
 }
 
 #[test]

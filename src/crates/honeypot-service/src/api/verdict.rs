@@ -66,6 +66,7 @@ mod tests {
             repo: None,
             parent: None,
             worktree: None,
+            worker: false,
             harness: None,
             status: AgentRunStatus::Succeeded,
             progress: None,

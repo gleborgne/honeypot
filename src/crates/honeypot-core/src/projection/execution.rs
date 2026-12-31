@@ -1,6 +1,8 @@
 //! State of an execution journal.
 
+mod agent;
 mod records;
+pub use agent::AgentTrack;
 pub use records::{ArtifactRecord, CheckpointRecord, RestoreRecord};
 
 use std::collections::BTreeMap;
@@ -17,10 +19,7 @@ use super::{
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
-use crate::{
-    AgentRole, AgentRunStatus, ExecutionStatus, HarnessKind, Progress, RequestId, StepId,
-    StepState, TaskId,
-};
+use crate::{AgentRunStatus, ExecutionStatus, RequestId, StepId, StepState, TaskId};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExecutionState {
@@ -90,39 +89,6 @@ pub struct ExecutionState {
     /// An agent went back to work after the end of the run, last at this time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resumed_at: Option<Timestamp>,
-}
-
-/// An agent of the execution: its step, definition name and scheduler status.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AgentTrack {
-    pub step: StepId,
-    /// Agent definition name (`dev`).
-    pub name: String,
-    /// Short name its parent gave it, else the one it took.
-    #[serde(default)]
-    pub label: Option<String>,
-    pub role: AgentRole,
-    #[serde(default)]
-    pub repo: Option<String>,
-    /// Running id of the agent that created it.
-    #[serde(default)]
-    pub parent: Option<String>,
-    /// Named worktree it works in (`None`: the workspace of the run).
-    #[serde(default)]
-    pub worktree: Option<String>,
-    /// What runs it, once known: a session started, or its parent chose it.
-    #[serde(default)]
-    pub harness: Option<HarnessKind>,
-    pub status: AgentRunStatus,
-    /// Its last report.
-    #[serde(default)]
-    pub progress: Option<Progress>,
-    /// The one of before the last message, until this turn has its own or ends without.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub earlier_plan: Option<Progress>,
-    /// What it does, as its events show it.
-    #[serde(default)]
-    pub pulse: AgentPulse,
 }
 
 /// Most tool calls waiting for their result kept per step run (a result usually follows
@@ -531,6 +497,7 @@ impl Projection for ExecutionState {
                 repo,
                 parent,
                 worktree,
+                worker,
                 runs_on,
                 ..
             } => {
@@ -544,6 +511,7 @@ impl Projection for ExecutionState {
                         repo: repo.clone(),
                         parent: parent.clone(),
                         worktree: worktree.clone(),
+                        worker: *worker,
                         harness: runs_on.harness,
                         status: AgentRunStatus::Queued,
                         progress: None,

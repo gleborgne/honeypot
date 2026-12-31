@@ -63,6 +63,9 @@ pub struct AgentInfo {
     /// Named worktree it works in. Absent: the workspace of the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
+    /// Created for one piece of work: once it succeeds, it leaves the lists.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worker: bool,
     /// Where it is in its work, when it says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<Progress>,

@@ -561,6 +561,9 @@ pub enum ExecutionEvent {
         /// Its parent wants its result before its other agents end.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         early_result: bool,
+        /// Its parent asked for one piece of work: once it succeeds, it leaves the lists.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        worker: bool,
         /// What its parent chose instead of what the profile says.
         #[serde(default, skip_serializing_if = "RunsOn::is_empty")]
         runs_on: RunsOn,

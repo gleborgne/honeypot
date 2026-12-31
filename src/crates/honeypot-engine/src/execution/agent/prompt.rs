@@ -32,7 +32,8 @@ fn other_agents_note(crew: &Crew) -> String {
     out.push_str(
         " An agent you created keeps its conversation after its end: for a report it did not \
          give, a correction or a question about its work, write to it with `send_message` and \
-         `needs_reply` instead of creating another one.",
+         `needs_reply` instead of creating another one. For one piece of work whose result is all \
+         you need, create it with `worker`: it leaves the user's list once it succeeds.",
     );
     out.push_str(
         " Never start one with a command (`codex exec`, `claude -p`…), a skill or another \

@@ -65,6 +65,7 @@ impl Agents {
             prompt: None,
             optional: false,
             early_result: false,
+            worker: false,
             runs_on: Default::default(),
         });
         self.status(agent, AgentRunStatus::Running);

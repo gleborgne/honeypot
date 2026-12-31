@@ -43,7 +43,8 @@ pub(super) fn agents(
     if groups.is_empty() {
         list = list.child(muted(tr("ui.thread.agents.none")).px(px(8.)).py_1());
     }
-    let archive = prefs::with_agent_archive(|saved| model::take_archived(groups, saved));
+    let archive =
+        prefs::with_agent_archive(|saved, kept| model::take_archived(groups, saved, kept));
     if inbox {
         for row in model::agent_inbox(groups) {
             list = list.child(agent_item(shell, &row, true, false, cx));
@@ -296,7 +297,7 @@ fn agent_item(
     );
     item = item.children(pencil);
     if !row.is_live() {
-        let agent = row.agent.clone();
+        let (agent, worker) = (row.agent.clone(), row.worker);
         let (icon, label) = if archived {
             (AppIcon::Reopen, "ui.thread.agents.restore")
         } else {
@@ -308,7 +309,7 @@ fn agent_item(
                 .size(px(SIGN))
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
-                    prefs::set_agent_archived(&agent, !archived);
+                    prefs::set_agent_archived(&agent, !archived, worker);
                     cx.notify();
                 })),
         );

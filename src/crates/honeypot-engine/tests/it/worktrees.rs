@@ -60,6 +60,7 @@ fn spawn_in(worktree: Option<&str>, key: &str) -> ToolRequest {
         items: Vec::new(),
         optional: false,
         early_result: false,
+        worker: false,
         runs_on: Default::default(),
     }
 }

@@ -45,10 +45,18 @@ pub struct AgentRow {
     /// The one that reads the work of the others: see [`add_reviewer`]. Its row opens the review,
     /// not a conversation.
     pub reviewer: bool,
+    /// Created by another agent for one piece of work: see [`AgentRow::is_filed`].
+    pub worker: bool,
     pub(super) at: Option<Timestamp>,
 }
 
 impl AgentRow {
+    /// A worker that did its work leaves the list by itself. One that failed, or that left a
+    /// request without an answer, stays: the human has something to see.
+    fn is_filed(&self) -> bool {
+        self.worker && self.state == AgentState::Done && self.line.is_empty()
+    }
+
     pub fn is_live(&self) -> bool {
         !matches!(
             self.state,
@@ -99,22 +107,21 @@ impl AgentGroup {
 }
 
 /// Separate the archive before drawing either the tree or the inbox. An agent
-/// that resumes always returns to the list while it works or waits for input.
+/// that resumes always returns to the list while it works or waits for input. The workers that
+/// did their work go there too, but for those the human brought back (`kept`).
 pub fn take_archived(
     groups: &mut Vec<AgentGroup>,
     archived: &std::collections::BTreeSet<AgentRef>,
+    kept: &std::collections::BTreeSet<AgentRef>,
 ) -> Option<AgentGroup> {
-    if archived.is_empty() {
-        return None;
-    }
+    let leaves = |row: &AgentRow| {
+        !row.is_live()
+            && (archived.contains(&row.agent) || row.is_filed() && !kept.contains(&row.agent))
+    };
     let mut rows = Vec::new();
     groups.retain_mut(|group| {
         let before = group.rows.len();
-        rows.extend(
-            group
-                .rows
-                .extract_if(.., |row| !row.is_live() && archived.contains(&row.agent)),
-        );
+        rows.extend(group.rows.extract_if(.., |row| leaves(row)));
         if group.rows.len() != before {
             group.count = if group.place == Place::Finished {
                 group
@@ -251,6 +258,7 @@ fn agent_row(
         facts: facts(run, agent, now),
         circles: false,
         reviewer: false,
+        worker: agent.worker,
         at: agent.last_activity_at,
         agent: id,
     }
@@ -373,6 +381,7 @@ pub fn add_reviewer(groups: &mut Vec<AgentGroup>, task: &BoardTask, now: Timesta
             facts: Facts::default(),
             circles: false,
             reviewer: true,
+            worker: false,
             at: Some(review.ended_at.unwrap_or(review.started_at)),
         }
     };

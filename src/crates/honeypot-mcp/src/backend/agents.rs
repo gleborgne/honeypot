@@ -70,6 +70,13 @@ pub struct SpawnAgentRequest {
     /// with it as soon as it ends, instead of when they have all ended.
     #[serde(default)]
     pub early_result: bool,
+    /// True for one piece of work whose result is all you need (a search, a check, a small
+    /// fix): once it succeeds, HoneyPot files it away, out of the list of the user. One that
+    /// fails stays in view. Its conversation is kept, and `send_message` with `needs_reply`
+    /// still puts it back to work. Leave it out when the user will want to follow it or to go
+    /// on talking to it.
+    #[serde(default)]
+    pub worker: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

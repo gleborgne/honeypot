@@ -161,6 +161,7 @@ impl ExecutionCtx {
                 prompt,
                 optional: needs.optional,
                 early_result: needs.early,
+                worker: needs.worker,
                 runs_on,
             })?;
         }
@@ -203,6 +204,7 @@ impl ExecutionCtx {
                         Some(saved) => saved.worktree.clone(),
                         None => place.worktree.clone(),
                     },
+                    worker: needs.worker,
                     progress: saved.and_then(|s| s.progress.clone()),
                 },
                 slot: Arc::clone(&slot),

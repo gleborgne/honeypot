@@ -43,6 +43,7 @@ fn on(harness: HarnessKind, model: &str, key: &str) -> ToolRequest {
         items: Vec::new(),
         optional: false,
         early_result: false,
+        worker: false,
         runs_on: RunsOn {
             harness: Some(harness),
             model: Some(model.into()),

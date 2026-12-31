@@ -40,6 +40,7 @@ impl State {
             repo: None,
             parent: None,
             worktree: None,
+            worker: false,
             progress: None,
             harness: Some(format!(
                 "{} · {}",

@@ -104,6 +104,7 @@ impl Lab {
                     items: Vec::new(),
                     optional: false,
                     early_result: false,
+                    worker: false,
                     runs_on: Default::default(),
                 },
             )
