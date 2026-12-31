@@ -70,7 +70,8 @@ pub fn row_actions(task: &BoardTask) -> Vec<RowAction> {
         return vec![RowAction::Launch, RowAction::Delete];
     };
     let mut actions = match status {
-        // Nobody works: there is nothing to pause, and the human may be done with it.
+        // Nobody works: there is nothing to pause, and the human may be done with it. The service
+        // stops the run before it deletes, and refuses to close the task until then.
         ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview if at_work(task) == 0 => {
             vec![RowAction::Delete]
         }

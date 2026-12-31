@@ -398,7 +398,7 @@ fn heading(drawn: &Drawn, section: &Section, open: bool, cx: &mut Context<Shell>
         let count = div().text_color(c(theme::TEXT_SUBTLE)).child(count.clone());
         count.into_any_element()
     };
-    focusable(
+    let line = focusable(
         div()
             .id(SharedString::from(format!("list-{part:?}")))
             .flex()
@@ -411,8 +411,12 @@ fn heading(drawn: &Drawn, section: &Section, open: bool, cx: &mut Context<Shell>
             .role(Role::Button)
             .aria_label(format!("{title} {}", section.count()))
             .aria_expanded(open),
-    )
-    .on_click(cx.listener(move |this, _, _, cx| {
+    );
+    let line = match part {
+        Part::Of(group) => group_actions::on_title(line, group, cx),
+        Part::Watch => line,
+    };
+    line.on_click(cx.listener(move |this, _, _, cx| {
         set_shown(this, part, !open);
         cx.notify();
     }))

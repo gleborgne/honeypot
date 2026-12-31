@@ -291,6 +291,13 @@ pub fn is_finished(task: &BoardTask) -> bool {
     matches!(task.column, KanbanColumn::Done | KanbanColumn::Cancelled)
 }
 
+/// Closed, finished, or its work is already in the main branch: nobody expects more work there,
+/// also when the Board still asks the human to close it.
+pub fn is_over(task: &BoardTask) -> bool {
+    let finished = is_finished(task) && !came_back(task);
+    task.closed_at.is_some() || finished || landed::branch(task, None).is_some()
+}
+
 /// Git counted, and no file changed: an audit, an answer. No review nor pull request makes sense.
 pub fn changed_nothing(task: &BoardTask) -> bool {
     task.glance

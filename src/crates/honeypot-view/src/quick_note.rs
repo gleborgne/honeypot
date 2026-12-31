@@ -5,7 +5,7 @@
 use honeypot_client::board::BoardTask;
 use honeypot_i18n::{tr, trf};
 
-use crate::board::is_finished;
+use crate::board::is_over;
 
 mod choice;
 mod setting;
@@ -32,7 +32,7 @@ pub fn offered(
 ) -> Option<&BoardTask> {
     let open = |id: &str| {
         let mut all = tasks.iter();
-        all.find(|t| t.id.as_str() == id && t.closed_at.is_none() && !is_finished(t))
+        all.find(|t| t.id.as_str() == id && !is_over(t))
     };
     wanted.into_iter().flatten().find_map(|id| open(&id))
 }

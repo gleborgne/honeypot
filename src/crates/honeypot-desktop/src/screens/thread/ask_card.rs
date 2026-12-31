@@ -428,7 +428,7 @@ pub(super) fn decision_view(
         .into_any_element()
 }
 
-fn review_buttons(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>) -> Div {
+pub(super) fn review_buttons(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>) -> Div {
     if let Some(line) = sending::busy_line(shell, decision.id.as_str()) {
         return line;
     }
@@ -436,7 +436,10 @@ fn review_buttons(shell: &Shell, decision: &Decision, cx: &mut Context<Shell>) -
     let choices = decision_choices(&decision.body).into_iter();
     // Without a document, the result is the conversation on this very page.
     let card = shell.store.board_task(&decision.task);
-    let reads = card.is_some_and(|task| result_document(task).is_some());
+    let reads = card.is_some_and(|task| {
+        result_document(task).is_some()
+            && honeypot_view::board::synthesis::reading(task, Some(decision)).is_none()
+    });
     let choices = choices.filter(|choice| reads || *choice != Choice::ReadResult);
     // The card of the report has the dark button until it is read.
     let report = card.and_then(|task| report_offer(task, Some(decision)));

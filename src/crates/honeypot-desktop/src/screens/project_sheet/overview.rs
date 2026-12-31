@@ -7,6 +7,7 @@ use honeypot_core::{ProjectId, TaskId};
 use super::{Open, edit_project, leave, loading, parts, turn_to};
 use crate::app::{Route, Shell};
 use crate::screens::board::measure;
+use crate::task_windows;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
@@ -113,7 +114,12 @@ fn show_board(
     cx: &mut Context<Shell>,
 ) {
     let there = project.clone();
-    if !shell.hand_over(cx, move |main, window, cx| {
+    let elsewhere = shell.within.is_some() && shell.within != project;
+    if elsewhere {
+        task_windows::in_main(cx, move |main, window, cx| {
+            show_board(main, there, window, cx)
+        });
+    } else if !shell.hand_over(cx, move |main, window, cx| {
         show_board(main, there, window, cx)
     }) {
         shell.go(Route::Board, window, cx);

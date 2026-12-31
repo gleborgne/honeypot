@@ -44,16 +44,64 @@ pub(super) fn align(content: Div) -> Div {
     content.w_full().max_w(px(820.)).mx_auto().px_4()
 }
 
+pub(super) fn reading(
+    shell: &Shell,
+    row: &Row,
+    doc: &honeypot_client::board::DocumentName,
+    decision: &honeypot_client::Decision,
+    cx: &mut Context<Shell>,
+) -> Div {
+    use honeypot_view::board::synthesis;
+    let text = synthesis::review(&row.task, decision);
+    let detail = shell
+        .thread
+        .page(&Tab::Home)
+        .document
+        .as_ref()
+        .filter(|read| read.summary.name == doc.name && read.summary.version == doc.version)
+        .map(|read| read.text.clone())
+        .unwrap_or_else(|| text.clone());
+    let target = DocumentLink {
+        shell: cx.weak_entity(),
+        task: row.task.id.clone(),
+        name: doc.name.clone(),
+        version: doc.version,
+    };
+    let preview = target.clone();
+    let title = doc.title.clone();
+    let read = button(
+        "summary-read-report",
+        tr("ui.report.read"),
+        BtnKind::Primary,
+    )
+    .hoverable_tooltip(move |_, cx| tip(&title, &detail, Some(preview.clone()), cx))
+    .on_click(move |_, _, cx| target.open(cx));
+    let evidence = synthesis::featured(&row.task)
+        .or_else(|| synthesis::result(&row.task, Some(decision)))
+        .filter(|source| source.name != doc.name)
+        .map(|source| document_link(row, source, false, cx));
+    align(
+        section("ui.report.title")
+            .gap_2()
+            .py_4()
+            .child(div().child(text))
+            .child(div().child(read))
+            .children(evidence),
+    )
+}
+
 pub(super) fn body(
     shell: &Shell,
     row: &Row,
     changes: Vec<String>,
     has_cards: bool,
+    reading: bool,
     cx: &mut Context<Shell>,
 ) -> Div {
     let summary = preview(row, &scene(shell));
     let say = summary.say.whole();
-    let show_say = !has_cards || summary.say.kind != honeypot_view::board::SayKind::Decision;
+    let show_say =
+        !reading && (!has_cards || summary.say.kind != honeypot_view::board::SayKind::Decision);
     let current = summary.current.filter(|_| summary.parallel.is_none());
     let mut body = align(div())
         .flex()
@@ -92,7 +140,7 @@ pub(super) fn body(
     let result = honeypot_view::board::synthesis::featured(&row.task)
         .filter(|_| row.decision.is_none())
         .or_else(|| honeypot_view::board::synthesis::result(&row.task, row.decision.as_ref()));
-    if let Some(doc) = result {
+    if let Some(doc) = result.filter(|_| !reading) {
         let detail = doc
             .report
             .as_ref()
@@ -166,9 +214,18 @@ pub(super) fn body(
         &shell.thread.documents,
     );
     let mut groups = groups;
-    if let Some(result) = result {
+    if reading || result.is_some() {
         for group in &mut groups {
-            group.documents.retain(|doc| doc.name != result.name);
+            group.documents.retain(|doc| {
+                if reading {
+                    doc.report.is_none()
+                        && !honeypot_view::board::synthesis::featured(&row.task)
+                            .or(result)
+                            .is_some_and(|shown| doc.name == shown.name)
+                } else {
+                    !result.is_some_and(|shown| doc.name == shown.name)
+                }
+            });
         }
         groups.retain(|group| !group.documents.is_empty());
     }

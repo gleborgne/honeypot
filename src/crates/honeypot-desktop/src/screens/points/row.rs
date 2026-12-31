@@ -10,6 +10,7 @@ use super::gestures::act;
 use super::{menu_of, open, places};
 use crate::app::Shell;
 use crate::screens::close_task::project_of;
+use crate::screens::context_menu::{by_right_click, placed};
 use crate::screens::{cut_notice, description, pickers};
 
 use honeypot_ui::components::*;
@@ -83,6 +84,7 @@ pub fn render(
     // action (share, take back, cancel a promise) can take its entire width.
     let mut icons = Vec::new();
     let mut actions = Vec::new();
+    let mut has_menu = false;
     if asked.is_none() {
         let cut = shell.store.cut_for(task).is_some();
         for gesture in &row.gestures.main {
@@ -94,6 +96,7 @@ pub fn render(
             }
         }
         if !cut && !row.gestures.menu.is_empty() {
+            has_menu = true;
             let item = menu(shell, task, &row.key, &row.gestures.menu, cx).into_any_element();
             if shape.narrow && !icons.is_empty() {
                 icons.push(item);
@@ -135,6 +138,11 @@ pub fn render(
         head.child(text).child(side.min_h(px(28.)))
     };
     let line = div().flex().flex_col().py(px(10.)).child(head);
+    let line = if has_menu && !edits {
+        by_right_click(line, menu_of(task, &row.key), cx)
+    } else {
+        line
+    };
     if !unfolded {
         return line;
     }
@@ -455,7 +463,8 @@ fn menu(
             })
             .collect();
         let list = pickers::menu_box("point-menu").role(Role::Menu);
-        pickers::below(list.children(rows), true).top(px(ICON_BUTTON + 4.))
+        let top = px(ICON_BUTTON + 4.);
+        placed(shell, which, list.children(rows), Some(top))
     });
     div().relative().child(button).children(list)
 }

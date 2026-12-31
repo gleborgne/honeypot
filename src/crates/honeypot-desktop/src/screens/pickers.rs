@@ -67,6 +67,8 @@ pub enum Menu {
     TeamModel(usize),
     /// What can be done on a line of the Projects view.
     Tree,
+    /// The repositories to open a terminal in, from the sheet of a project.
+    ProjectTerminal,
     /// What can be done on all the tasks of a group (`group_actions.rs`).
     Group(Group),
     /// The branch a run starts from on another machine, in the nth repository
@@ -207,6 +209,7 @@ pub fn chosen(store: &Side, projects: &[ProjectId], picked: Option<&str>) -> Opt
 /// Opens or closes a menu.
 pub fn toggle(shell: &mut Shell, menu: Menu, cx: &mut Context<Shell>) {
     shell.open_menu = (shell.open_menu != Some(menu)).then_some(menu);
+    shell.menu_at = None;
     cx.notify();
 }
 

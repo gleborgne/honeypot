@@ -305,7 +305,10 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         list::prepare(shell, sections, &board, window, cx);
     }
     // The menu of the projects is drawn by the shell itself.
-    let projects = shell.project_filter(false, cx);
+    let projects = shell
+        .within
+        .is_none()
+        .then(|| shell.project_filter(false, cx));
     let shell: &Shell = shell;
     let keeps = can_pin(width) && shell.board.preview.pinned().is_some();
     let drawn = &Drawn {

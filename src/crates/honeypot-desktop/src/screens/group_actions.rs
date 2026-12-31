@@ -10,7 +10,8 @@ use gpui_kit::*;
 use honeypot_core::{MachineId, TaskId};
 
 use crate::app::Shell;
-use crate::screens::pickers::{Menu, below, menu_box, toggle};
+use crate::screens::context_menu::{by_right_click, placed};
+use crate::screens::pickers::{Menu, menu_box, toggle};
 use crate::screens::{close_task, delete_task, description, link_picker, task_filter, thread};
 use honeypot_client::board::DeletionPreview;
 use honeypot_client::{ClientError, ClientResult, ReleaseOutcome};
@@ -45,9 +46,18 @@ pub fn more(shell: &Shell, group: Group, rows: &[Row], cx: &mut Context<Shell>) 
         let items = actions
             .iter()
             .map(|action| item(group, *action, tasks.clone(), cx));
-        below(menu_box("group-menu").w(px(220.)).children(items), true)
+        let list = menu_box("group-menu").w(px(220.)).children(items);
+        placed(shell, Menu::Group(group), list, None)
     });
     Some(div().relative().flex_none().child(more).children(menu))
+}
+
+/// A right click on the title of the group opens the same menu.
+pub fn on_title(title: Stateful<Div>, group: Group, cx: &mut Context<Shell>) -> Stateful<Div> {
+    match group_actions(group) {
+        [] => title,
+        _ => by_right_click(title, Menu::Group(group), cx),
+    }
 }
 
 fn item(

@@ -23,6 +23,7 @@ use honeypot_ui::layers::{self, Shade};
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch;
+use honeypot_view::board::is_over;
 use honeypot_view::points::{self as model, For, NoteForm, PointDraft, Undoing};
 use honeypot_view::quick_note::offered;
 
@@ -62,6 +63,18 @@ pub struct Note {
     pub(super) pick: Option<Pick>,
 }
 
+#[cfg(test)]
+impl super::Points {
+    /// The task of the note being written; `None` while it is chosen.
+    pub fn noted(&self) -> Option<&TaskId> {
+        self.note.as_ref()?.task.as_ref()
+    }
+
+    pub fn is_noting(&self) -> bool {
+        self.note.is_some()
+    }
+}
+
 fn new_field(text: &str, placeholder: &str, window: &mut Window, cx: &mut Context<Shell>) -> Field {
     let save: Act = save;
     let field = Field::page(text, placeholder, save, window, cx);
@@ -79,6 +92,14 @@ fn new_field(text: &str, placeholder: &str, window: &mut Window, cx: &mut Contex
 /// Opens it with what is selected on the page on screen.
 pub fn note_here(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let (task, place) = places::here(shell, window, cx);
+    // Nobody works any more in a task that is over: it is offered only for what is selected there.
+    let goes_on = |id: &TaskId| {
+        shell
+            .store
+            .board_task(id)
+            .is_some_and(|task| !is_over(task))
+    };
+    let task = task.filter(|id| place.is_some() || goes_on(id));
     note_at(shell, task, place, window, cx);
     crate::screens::thread::leave_passage(shell, cx);
 }

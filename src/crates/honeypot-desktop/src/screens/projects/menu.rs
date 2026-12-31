@@ -3,14 +3,16 @@
 use gpui_kit::*;
 use honeypot_core::{GroupId, ProjectId};
 
-use super::{compose, moving, naming};
+use super::{compose, moving, naming, terminal};
 use crate::app::{Route, Shell};
 use crate::opener;
+use crate::screens::context_menu;
 use crate::screens::link_picker::tree_row;
-use crate::screens::pickers::{Menu, below, menu_box, menu_title};
+use crate::screens::pickers::{Menu, menu_box, menu_title};
 use crate::screens::project_sheet;
 use crate::screens::remove_project::RemoveProjectDialog;
 use crate::screens::settings;
+use crate::task_windows;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
@@ -25,6 +27,12 @@ pub(super) fn open(shell: &mut Shell, node: Node, moving: bool, cx: &mut Context
     cx.notify();
 }
 
+/// The same at the mouse, after a right click on the line. "Move to…" then opens there too.
+pub(super) fn open_at(shell: &mut Shell, node: Node, at: Point<Pixels>, cx: &mut Context<Shell>) {
+    open(shell, node, false, cx);
+    context_menu::open(shell, Menu::Tree, at, cx);
+}
+
 pub(super) fn button(shell: &Shell, node: &Node, name: &str, cx: &mut Context<Shell>) -> Div {
     let is_open = shell.open_menu == Some(Menu::Tree) && shell.tree.menu.as_ref() == Some(node);
     let clicked = node.clone();
@@ -37,6 +45,7 @@ pub(super) fn button(shell: &Shell, node: &Node, name: &str, cx: &mut Context<Sh
     .size(px(34.))
     .on_click(cx.listener(move |this, _, _, cx| {
         cx.stop_propagation();
+        this.menu_at = None;
         open(this, clicked.clone(), false, cx);
     }));
     let more = if is_open {
@@ -48,14 +57,14 @@ pub(super) fn button(shell: &Shell, node: &Node, name: &str, cx: &mut Context<Sh
         let menu = if shell.tree.moving {
             places(shell, node, name, cx)
         } else {
-            actions(node, cx)
+            actions(shell, node, cx)
         };
-        below(menu, true)
+        context_menu::placed(shell, Menu::Tree, menu, None)
     });
     div().relative().flex_none().child(more).children(menu)
 }
 
-fn actions(node: &Node, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn actions(shell: &Shell, node: &Node, cx: &mut Context<Shell>) -> Stateful<Div> {
     let menu = menu_box("tree-menu");
     let write = {
         let node = node.clone();
@@ -90,6 +99,15 @@ fn actions(node: &Node, cx: &mut Context<Shell>) -> Stateful<Div> {
     match node.clone() {
         Node::Project(id) => {
             let (edited, folder, removed) = (id.clone(), id.clone(), id.clone());
+            let shown = id.clone();
+            let terminals = terminal::lines(shell, &id, cx);
+            let own_window = item(
+                "window",
+                AppIcon::OwnWindow,
+                "ui.task_window.open",
+                cx,
+                move |shell, window, cx| task_windows::show_project(shell, &shown, window, cx),
+            );
             let sheet = item(
                 "sheet",
                 AppIcon::Project,
@@ -98,6 +116,7 @@ fn actions(node: &Node, cx: &mut Context<Shell>) -> Stateful<Div> {
                 move |shell, window, cx| project_sheet::open(shell, id.clone(), window, cx),
             );
             menu.child(sheet)
+                .child(own_window)
                 .child(write)
                 .child(board)
                 .child(elsewhere)
@@ -117,6 +136,7 @@ fn actions(node: &Node, cx: &mut Context<Shell>) -> Stateful<Div> {
                     cx,
                     move |shell, window, cx| open_folder(shell, folder.clone(), window, cx),
                 ))
+                .children(terminals)
                 .child(
                     item(
                         "remove",

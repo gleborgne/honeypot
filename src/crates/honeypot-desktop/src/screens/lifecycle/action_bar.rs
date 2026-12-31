@@ -102,7 +102,10 @@ fn see_result(
     button_with_icon(
         "see-result",
         AppIcon::FileRead,
-        tr("ui.lifecycle.action.see_result"),
+        tr(match result {
+            ResultOf::Document(_) => "ui.report.read",
+            ResultOf::Changes => "ui.lifecycle.action.see_result",
+        }),
         kind,
     )
     .on_click(cx.listener(move |this, _, window, cx| {

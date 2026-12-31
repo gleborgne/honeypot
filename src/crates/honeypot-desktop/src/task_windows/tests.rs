@@ -68,7 +68,7 @@ impl<'a> Played<'a> {
     }
 
     fn of(&mut self, task: &str) -> Option<Shown> {
-        let task = TaskId::from(task);
+        let task = Of::Task(task.into());
         let known = self.cx.update(|cx| {
             let known = cx.default_global::<TaskWindows>().0.get(&task).cloned();
             known.and_then(|(handle, shell)| Some((handle, shell.upgrade()?)))
@@ -94,6 +94,20 @@ impl<'a> Played<'a> {
         self.on(&main, |shell, window, cx| show(shell, &id, window, cx));
         self.settle();
         self.of(task).expect("the window of the task")
+    }
+
+    fn open_project(&mut self, project: &str) -> Shown {
+        let (main, id) = (self.main(), ProjectId::from(project));
+        self.on(&main, |shell, window, cx| {
+            show_project(shell, &id, window, cx)
+        });
+        self.settle();
+        let known = self.cx.update(|cx| {
+            let known = &cx.default_global::<TaskWindows>().0;
+            known.get(&Of::Project(id)).cloned()
+        });
+        let (handle, shell) = known.expect("the window of the project");
+        (handle, shell.upgrade().expect("its shell"))
     }
 
     fn may_close(&mut self, (handle, _): &Shown) -> bool {
@@ -155,7 +169,7 @@ fn alone_the_window_of_a_task_asks_nothing_for_the_main_one(cx: &mut TestAppCont
         let store = shell.store.beside(&task).asking(client);
         let service = shell.service.clone();
         let bounds = Bounds::new(point(px(0.), px(0.)), size(px(1300.), px(800.)));
-        cx.defer(move |cx| super::open(task, store, service, bounds, cx));
+        cx.defer(move |cx| super::open(Of::Task(task), store, service, bounds, cx));
     });
     app.on(&main, |_, window, _| window.remove_window());
     assert_eq!(app.cx.windows().len(), 1);
@@ -270,4 +284,53 @@ fn a_closed_task_keeps_its_window(cx: &mut TestAppContext) {
         shell.store.board_task(&id).unwrap().closed_at.is_some()
     });
     assert!(closed);
+}
+
+#[gpui_kit::test]
+fn a_project_opens_in_a_window_that_keeps_to_it(cx: &mut TestAppContext) {
+    let mut app = Played::new(cx);
+    let main = app.main();
+    let beside = app.open_project("honeypot");
+    assert_eq!(app.cx.windows().len(), 2);
+    let again = app.open_project("honeypot");
+    assert_eq!(beside.0, again.0, "brought back, not opened twice");
+    app.on(&beside, |shell, window, cx| {
+        assert_eq!(shell.route, Route::Board);
+        // Neither another project nor "all the projects" there.
+        shell.set_project(None, window, cx);
+        shell.set_project(Some("inwink-front".into()), window, cx);
+        assert_eq!(shell.project, Some("honeypot".into()));
+        // Its tasks open there.
+        let board = crate::screens::task_filter::scoped(shell);
+        let of_project =
+            |row: &honeypot_view::board::Row| row.task.projects.contains(&"honeypot".into());
+        let mut rows = honeypot_view::board::Group::ALL
+            .into_iter()
+            .flat_map(|group| board.rows(group));
+        assert!(rows.clone().all(of_project));
+        let task = rows.next().expect("a task").task.id.clone();
+        shell.open_task(&task, window, cx);
+        assert_eq!(shell.route, Route::Thread);
+        // The rest of the app is in the main window.
+        shell.go(Route::Projects, window, cx);
+        assert_eq!(shell.route, Route::Thread);
+    });
+    let there = app.on(&main, |shell, _, _| {
+        (shell.route.clone(), shell.project.clone())
+    });
+    assert_eq!(there, (Route::Projects, None));
+    app.on(&beside, |_, window, _| window.remove_window());
+    assert_eq!(app.cx.windows().len(), 1);
+}
+
+#[gpui_kit::test]
+fn a_new_point_is_not_offered_to_the_finished_task_on_screen(cx: &mut TestAppContext) {
+    let mut app = Played::new(cx);
+    let main = app.main();
+    app.on(&main, |shell, window, cx| {
+        shell.open_task(&crate::demo::FINISHED.into(), window, cx);
+        crate::screens::points::note_here(shell, window, cx);
+        assert!(shell.points.is_noting());
+        assert_ne!(shell.points.noted(), Some(&crate::demo::FINISHED.into()));
+    });
 }

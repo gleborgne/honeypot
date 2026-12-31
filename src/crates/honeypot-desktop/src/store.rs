@@ -351,6 +351,18 @@ impl Store {
         store
     }
 
+    /// The store of another window that shows the tasks of every machine, with the clients of this
+    /// one.
+    pub fn beside_whole(&self) -> Self {
+        let mut store = Self::with(self.home.beside(), None);
+        store.away = self.away.iter().map(Away::beside).collect();
+        store.connection.clone_from(&self.connection);
+        store.outage.clone_from(&self.outage);
+        store.heard = self.heard;
+        store.put_together();
+        store
+    }
+
     fn with(home: Side, only: Option<TaskId>) -> Self {
         Self {
             home,

@@ -8,6 +8,7 @@ use super::moving::{self, Lifted};
 use super::{Naming, compose, fold, menu, naming, tasks, worktrees};
 use crate::app::Shell;
 use crate::screens::board::pill;
+use crate::screens::context_menu::on_right_click;
 use crate::screens::project_sheet;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -343,6 +344,10 @@ fn head_row(
     if node == Node::Loose {
         return row;
     }
+    let asked = node.clone();
+    let row = on_right_click(row, cx, move |shell, at, cx| {
+        menu::open_at(shell, asked.clone(), at, cx)
+    });
     let row = row.on_drag(
         Lifted {
             node: node.clone(),

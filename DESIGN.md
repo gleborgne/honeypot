@@ -316,11 +316,16 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 - **Worktrees** are under their task, one line each: a branch icon (blue when an agent is in it),
   its name, its branch, its repository, who works there, and an icon that opens its folder. The line of
   the project says how many its tasks hold.
+- **The name** in the New task dialog is optional, over the text: left empty, the task takes the first words of the
+  text. The keyboard starts in the text.
 - **"+" on a project** opens the New task dialog, already linked to it. The project unfolds, so that
   the new task shows.
 - **"…" menus** hold the rest. Group: new task, its tasks on the Board, new project here, new group
-  inside, rename, move, undo. Project: new task, its tasks, move, edit, open the folder, remove from
-  HoneyPot.
+  inside, rename, move, undo. Project: its sheet, its own window, new task, its tasks, move, edit, open
+  the folder, open a terminal of the system (one line for each repository), remove from HoneyPot.
+- **Right click**, everywhere: what has a "…" opens the same menu where the mouse is (`context_menu.rs`): a group
+  or a project here, the title of a group of tasks, a point, the head of a document, the foot of a review
+  and its open request. A new "…" gets its right click too.
 - **Editing stays on the page**, in a dialog. A project ("Edit the project…" in its menu): name, agents at
   once, repositories; saved with a button, and closing with unsaved changes asks first. "All settings"
   opens its page. A task (the pencil at the end of its line, not on a finished one): name, what to do,
@@ -431,6 +436,9 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   the settings, a new task) opens in the main window, which comes back when it was closed. A closed task keeps
   its window; a deleted one closes it. Closing it asks first when a command runs in one of its terminals, or when
   a file is not saved.
+- **The window of a project** (from its "…" menu or its sheet): its Board and its tasks, with the name of the
+  project beside the logo and no filter of projects. A new task starts linked to it. The other sections open in the
+  main window. It closes when the project leaves HoneyPot.
 - **Home of the task**: the state bar over the whole width, then columns that follow the width of
   the page, not of the window:
 

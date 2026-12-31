@@ -21,6 +21,12 @@ pub fn report_offer<'a>(
     task: &'a BoardTask,
     decision: Option<&Decision>,
 ) -> Option<ReportOffer<'a>> {
+    if let Some(doc) = crate::board::synthesis::reading(task, decision) {
+        return Some(ReportOffer {
+            document: &doc.name,
+            first: true,
+        });
+    }
     if changed_nothing(task) || TaskState::of_status(task.status, false) != TaskState::Review {
         return None;
     }

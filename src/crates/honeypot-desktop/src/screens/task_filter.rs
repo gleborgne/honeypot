@@ -150,7 +150,8 @@ pub fn filtered(shell: &Shell) -> Board {
 
 /// A project, a group or a machine is chosen: tasks are hidden before any word is typed.
 pub fn is_scoped(shell: &Shell) -> bool {
-    shell.only().is_some() || machine_filter::is_on(shell)
+    // The window of a project hides nothing of what it is for.
+    (shell.only().is_some() && shell.within.is_none()) || machine_filter::is_on(shell)
 }
 
 /// Does this group of `board`, the filtered one, show its tasks? While words filter, a group folded

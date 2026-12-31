@@ -148,10 +148,10 @@ fn show(shell: &mut Shell, target: Target, window: &mut Window, cx: &mut Context
     // The window of a task keeps what is about it.
     let here = match &target {
         Target::Task(task) | Target::Document { task, .. } => !shell.is_elsewhere(task),
-        _ => shell.only.is_none(),
+        _ => shell.is_main(),
     };
     if !here {
-        shell.hand_over(cx, move |main, window, cx| show(main, target, window, cx));
+        shell.hand_to_main(cx, move |main, window, cx| show(main, target, window, cx));
         return;
     }
     match target {

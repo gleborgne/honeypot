@@ -22,6 +22,13 @@ pub struct RequestHead {
 /// `None`: the task asks for nothing.
 pub fn request_head(row: &Row) -> Option<RequestHead> {
     row.decision.as_ref()?;
+    if super::synthesis::reading(&row.task, row.decision.as_ref()).is_some() {
+        return Some(RequestHead {
+            title: tr("ui.report.title"),
+            detail: tr("ui.report.read"),
+            mood: Mood::Plain,
+        });
+    }
     Some(RequestHead::of(is_held_by_you(row)))
 }
 

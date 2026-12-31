@@ -103,7 +103,10 @@ impl Row {
     /// All that is asked, as the page of the task counts it: the requests, and the questions only
     /// a document asks.
     pub fn to_decide(&self) -> usize {
-        usize::from(self.decision.is_some()) + self.others_to_decide()
+        usize::from(
+            self.decision.is_some()
+                && super::synthesis::reading(&self.task, self.decision.as_ref()).is_none(),
+        ) + self.others_to_decide()
     }
 
     /// The same without `decision`.

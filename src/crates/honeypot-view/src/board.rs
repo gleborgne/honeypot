@@ -23,7 +23,7 @@ mod progress;
 mod request;
 mod results;
 mod row;
-pub use row::{changed_nothing, is_finished};
+pub use row::{changed_nothing, is_finished, is_over};
 pub mod resume;
 mod scene;
 mod sentence;

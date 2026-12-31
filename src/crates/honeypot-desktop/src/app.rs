@@ -24,6 +24,7 @@ pub(crate) mod banner;
 mod header;
 mod navigation;
 mod outage;
+mod project_mode;
 mod projects;
 mod render;
 mod service_events;
@@ -223,7 +224,9 @@ impl Route {
 pub struct Shell {
     /// Task mode: the window shows this task and nothing else (`task_mode.rs`).
     pub only: Option<TaskId>,
-    /// The title of the window, in task mode.
+    /// Project mode: the window keeps to this project (`project_mode.rs`).
+    pub within: Option<ProjectId>,
+    /// The title of the window, in task mode and in project mode.
     titled: String,
     covered_page: Option<Entity<render::CoveredPage>>,
     pub(crate) focus: FocusHandle,
@@ -261,6 +264,8 @@ pub struct Shell {
     pub group_batch: Option<honeypot_view::group_actions::Batch>,
     /// The menu open in a form (who does the work, projects to add).
     pub open_menu: Option<pickers::Menu>,
+    /// The menu last opened with a right click, and where the mouse was (`context_menu.rs`).
+    pub menu_at: Option<(pickers::Menu, Point<Pixels>)>,
     /// The search of the menus that show the tree of the groups.
     pub picker_search: Entity<InputState>,
     /// The groups unfolded in the menu that shows the tree: none when it opens.
@@ -357,6 +362,7 @@ impl Shell {
         let events = store.client.subscribe();
         let mut shell = Self {
             only,
+            within: None,
             titled: String::new(),
             focus: cx.focus_handle(),
             route,
@@ -377,6 +383,7 @@ impl Shell {
             cleanup: None,
             group_batch: None,
             open_menu: None,
+            menu_at: None,
             picker_search: link_picker::search_box(window, cx),
             picker_unfolded: HashSet::new(),
             engine_shown: None,
@@ -436,7 +443,7 @@ impl Shell {
         shell.enter_route(window, cx);
         let up = matches!(shell.service_seen, ServiceState::Running { .. });
         // The window of a task shows none of the settings of the machine.
-        if up && shell.only.is_none() {
+        if up && shell.is_main() {
             global_settings::load(&mut shell, window, cx);
         }
         // Event pump: the service pushes change notices (and journal lines with the mock).

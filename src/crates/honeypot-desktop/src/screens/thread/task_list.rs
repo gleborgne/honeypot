@@ -186,7 +186,10 @@ fn heading(
 pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) -> Div {
     let board = task_filter::beside(shell);
     reveal(shell, &board);
-    let projects = shell.project_filter_icon(cx);
+    let projects = shell
+        .within
+        .is_none()
+        .then(|| shell.project_filter_icon(cx));
     let shell = &*shell;
     let scene = task_filter::scene(shell);
     let selected = shell.cockpit.selected.clone();
@@ -272,7 +275,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                 .pl_3()
                 .pr_2()
                 .child(task_filter::field(shell, &board, cx).flex_1())
-                .child(projects)
+                .children(projects)
                 .child(
                     square_button(
                         "tasks-fold",

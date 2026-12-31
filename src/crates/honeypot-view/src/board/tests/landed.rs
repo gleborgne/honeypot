@@ -9,6 +9,8 @@ use super::super::{
 };
 use super::sample::*;
 use super::*;
+use crate::group_actions::{Batch, GroupAction};
+use crate::row_actions::{RowAction, row_actions};
 
 fn review(verdict: Option<VerdictView>) -> DecisionBody {
     DecisionBody::DiffReview {
@@ -93,6 +95,22 @@ fn merged_work_uses_the_last_agent_end_even_after_a_rename() {
             assert_eq!(over_at(&row.task), ago(10));
         });
     }
+}
+
+#[test]
+fn a_merged_task_can_be_deleted_at_once() {
+    let one = merged().asks(review(None));
+    one.on(|row, _| {
+        assert_eq!(row_actions(&row.task), [RowAction::Delete]);
+        let rows = std::slice::from_ref(row);
+        let all = Batch::new(GroupAction::Delete, rows).expect("Delete all takes it");
+        assert_eq!(all.tasks.len(), 1);
+        // The service refuses to close it while its review waits.
+        assert!(Batch::new(GroupAction::Close, rows).is_none());
+    });
+    let mut works = One::running();
+    works.glance().landed = Some("main".into());
+    works.on(|row, _| assert_eq!(row_actions(&row.task), [RowAction::Pause]));
 }
 
 fn noted() -> One {

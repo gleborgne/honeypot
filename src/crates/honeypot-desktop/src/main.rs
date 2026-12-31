@@ -379,7 +379,7 @@ fn may_close_window(window: &mut Window, cx: &mut App) -> bool {
     shell.is_none_or(|(_, shell)| {
         shell.update(cx, |shell, cx| {
             screens::thread::may_leave(shell, Leave::Window, cx)
-                && (shell.only.is_none() || screens::thread::may_drop_files(shell, window, cx))
+                && (shell.is_main() || screens::thread::may_drop_files(shell, window, cx))
         })
     })
 }

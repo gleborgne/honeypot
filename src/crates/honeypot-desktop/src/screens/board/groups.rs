@@ -3,7 +3,7 @@
 use gpui_kit::*;
 
 use crate::app::Shell;
-use crate::screens::task_filter;
+use crate::screens::{group_actions, task_filter};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -29,7 +29,8 @@ pub fn group_heading(
     more: Option<Div>,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    folding(group, count, open, cx, super::set_open)
+    let line = folding(group, count, open, cx, super::set_open);
+    group_actions::on_title(line, group, cx)
         .h(px(32.))
         .gap(px(10.))
         .pr_2()
@@ -69,7 +70,8 @@ pub fn list_heading(
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let yours = group == Group::YourTurn;
-    let heading = folding(group, count, open, cx, task_filter::set_open)
+    let line = folding(group, count, open, cx, task_filter::set_open);
+    let heading = group_actions::on_title(line, group, cx)
         .h(px(28.))
         .px_1()
         .child(title(group))

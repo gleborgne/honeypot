@@ -11,7 +11,7 @@ use super::{change, close};
 use crate::app::Shell;
 use crate::screens::decisions::sending;
 use crate::screens::pickers::{self, Menu};
-use crate::screens::{cut_notice, pull_request};
+use crate::screens::{context_menu, cut_notice, pull_request};
 use honeypot_core::review_guide::RequestState;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -100,7 +100,7 @@ pub(super) fn render(shell: &Shell, shown: &Shown, cx: &mut Context<Shell>) -> D
         let whole = text.clone().into();
         with_tooltip(quiet(text).id("review-opinion").line_clamp(3), whole)
     });
-    frame
+    context_menu::by_right_click(frame, Menu::ReviewMore, cx)
         .children(opinion)
         .children(foot.text.clone().map(quiet))
         .child(
@@ -304,6 +304,9 @@ fn more(shell: &Shell, label: &str, menu: &[MenuLine], cx: &mut Context<Shell>) 
         let list = pickers::menu_box("review-more-menu")
             .role(Role::Menu)
             .children(rows);
+        if let Some(at) = context_menu::asked_at(shell, Menu::ReviewMore) {
+            return context_menu::at_mouse(at, list);
+        }
         div().absolute().right_0().top(px(-6.)).child(deferred(
             anchored()
                 .anchor(Anchor::BottomRight)

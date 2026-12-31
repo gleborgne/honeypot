@@ -1,10 +1,10 @@
-//! The windows that show one task each, beside the main one. Each has its own [`Shell`], in "task
-//! mode" ([`Shell::only`]), and the client of the main window: one cache, one stream of events.
+//! The windows that show one task or one project each, beside the main one. Each has its own
+//! [`Shell`], in "task mode" ([`Shell::only`]) or in "project mode" ([`Shell::within`]), and the client of the main window: one cache, one stream of events.
 
 use std::collections::HashMap;
 
 use gpui_kit::*;
-use honeypot_core::TaskId;
+use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::Shell;
 use crate::service_process::Supervisor;
@@ -13,8 +13,23 @@ use crate::{appearance, window_bar};
 
 type Shown = (AnyWindowHandle, Entity<Shell>);
 
+/// What a window is for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Of {
+    Task(TaskId),
+    Project(ProjectId),
+}
+
+impl Of {
+    /// `None`: the main window.
+    fn shell(shell: &Shell) -> Option<Self> {
+        let project = || shell.within.clone().map(Self::Project);
+        shell.only.clone().map(Self::Task).or_else(project)
+    }
+}
+
 #[derive(Default)]
-struct TaskWindows(HashMap<TaskId, (AnyWindowHandle, WeakEntity<Shell>)>);
+struct TaskWindows(HashMap<Of, (AnyWindowHandle, WeakEntity<Shell>)>);
 
 impl Global for TaskWindows {}
 
@@ -24,20 +39,30 @@ const STEP: f32 = 40.;
 /// Opens the window of this task, or brings back the one it has.
 pub fn show(shell: &Shell, task: &TaskId, window: &Window, cx: &mut Context<Shell>) {
     let store = shell.store.beside(task);
-    let (service, task) = (shell.service.clone(), task.clone());
+    show_beside(shell, Of::Task(task.clone()), store, window, cx);
+}
+
+/// The same for a project: its Board and its tasks.
+pub fn show_project(shell: &Shell, project: &ProjectId, window: &Window, cx: &mut Context<Shell>) {
+    let store = shell.store.beside_whole();
+    show_beside(shell, Of::Project(project.clone()), store, window, cx);
+}
+
+fn show_beside(shell: &Shell, of: Of, store: Store, window: &Window, cx: &mut Context<Shell>) {
+    let service = shell.service.clone();
     let mut bounds = window.window_bounds().get_bounds();
     bounds.origin += point(px(STEP), px(STEP));
     // The window that asks is being updated: the other one is opened after.
     cx.defer(move |cx| {
-        if !bring_back(&task, cx) {
-            open(task, store, service, bounds, cx);
+        if !bring_back(&of, cx) {
+            open(of, store, service, bounds, cx);
         }
     });
 }
 
-/// `false`: this task has no window.
-fn bring_back(task: &TaskId, cx: &mut App) -> bool {
-    let known = cx.default_global::<TaskWindows>().0.get(task);
+/// `false`: it has no window.
+fn bring_back(of: &Of, cx: &mut App) -> bool {
+    let known = cx.default_global::<TaskWindows>().0.get(of);
     let Some((handle, _)) = known.cloned() else {
         return false;
     };
@@ -45,34 +70,41 @@ fn bring_back(task: &TaskId, cx: &mut App) -> bool {
     shown.is_ok()
 }
 
-fn open(task: TaskId, store: Store, service: Supervisor, bounds: Bounds<Pixels>, cx: &mut App) {
+fn open(of: Of, store: Store, service: Supervisor, bounds: Bounds<Pixels>, cx: &mut App) {
     let mut options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         app_id: Some("honeypot".to_owned()),
         ..window_bar::window_options()
     };
     // A screen reader says the name the window was made with, until its first picture.
-    if let (Some(bar), Some(known)) = (&mut options.titlebar, store.board_task(&task)) {
-        bar.title = Some(known.title.clone().into());
+    let title = match &of {
+        Of::Task(task) => store.board_task(task).map(|known| known.title.clone()),
+        Of::Project(project) => Some(store.project_name(project)),
+    };
+    if let (Some(bar), Some(title)) = (&mut options.titlebar, title) {
+        bar.title = Some(title.into());
     }
-    let of = task.clone();
+    let shown = of.clone();
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
-        cx.new(|cx| Shell::for_task(of, store, service, window, cx))
+        cx.new(|cx| match shown {
+            Of::Task(task) => Shell::for_task(task, store, service, window, cx),
+            Of::Project(project) => Shell::for_project(project, store, service, window, cx),
+        })
     });
     let (handle, shell) = match opened {
         Ok(opened) => opened,
         Err(error) => {
-            eprintln!("honeypot-desktop: cannot open the window of a task: {error}");
+            eprintln!("honeypot-desktop: cannot open a window: {error}");
             return;
         }
     };
     let known = &mut cx.default_global::<TaskWindows>().0;
-    known.insert(task.clone(), (handle, shell.downgrade()));
+    known.insert(of.clone(), (handle, shell.downgrade()));
     cx.observe_release(&shell, move |_, cx| {
         let known = &mut cx.default_global::<TaskWindows>().0;
         // It may have been opened again meanwhile.
-        if known.get(&task).is_some_and(|(of, _)| *of == handle) {
-            known.remove(&task);
+        if known.get(&of).is_some_and(|(known, _)| *known == handle) {
+            known.remove(&of);
         }
     })
     .detach();
@@ -83,7 +115,7 @@ fn open(task: TaskId, store: Store, service: Supervisor, bounds: Bounds<Pixels>,
     });
 }
 
-/// The windows that show tasks: the main one first.
+/// The windows of the app: the main one first.
 pub fn all(cx: &App) -> Vec<Shown> {
     let tasks = cx.try_global::<TaskWindows>().into_iter();
     let tasks = tasks.flat_map(|known| known.0.values());
@@ -95,9 +127,10 @@ pub fn all(cx: &App) -> Vec<Shown> {
 pub fn others(shell: &Shell, cx: &App) -> Vec<Shown> {
     let tasks = cx.try_global::<TaskWindows>().into_iter();
     let tasks = tasks.flat_map(|known| &known.0);
-    let tasks = tasks.filter(|(task, _)| shell.only.as_ref() != Some(task));
+    let own = Of::shell(shell);
+    let tasks = tasks.filter(|(of, _)| own.as_ref() != Some(of));
     let tasks = tasks.filter_map(|(_, (handle, shell))| Some((*handle, shell.upgrade()?)));
-    let main = crate::main_shell(cx).filter(|_| shell.only.is_some());
+    let main = crate::main_shell(cx).filter(|_| !shell.is_main());
     main.into_iter().chain(tasks).collect()
 }
 
