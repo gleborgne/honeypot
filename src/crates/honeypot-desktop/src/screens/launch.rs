@@ -10,6 +10,7 @@ use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::Shell;
 use crate::screens::launch_checks::{self, Start, Subject};
+use crate::screens::new_task;
 use crate::screens::pickers::{self, Place};
 use crate::screens::{
     agent_review, catalog_kit::field_error, description, link_picker, points, repo_choice,
@@ -205,6 +206,13 @@ fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Co
     let Some(mut dialog) = shell.launch.take() else {
         return;
     };
+    // Created and launched a moment ago: a second run is not what is asked for.
+    if new_task::is_launching(shell, &dialog.task) {
+        dialog.refusal = Some(tr("ui.launch.on_its_way").to_string());
+        shell.launch = Some(dialog);
+        cx.notify();
+        return;
+    }
     shell.store.error = None;
     let mut options = dialog.final_options(&start);
     options.engine = dialog.engine.as_ref().and_then(|e| e.choice(cx));

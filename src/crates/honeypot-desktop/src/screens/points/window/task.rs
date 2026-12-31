@@ -193,7 +193,7 @@ impl NoteWindow {
         self.field.leaves();
         let running = cx
             .background_executor()
-            .spawn(async move { new_task::create(client.as_ref(), new, project, files, None) });
+            .spawn(async move { new_task::create(client.as_ref(), new, project, files) });
         cx.spawn_in(window, async move |this, cx| {
             let result = running.await;
             let _ = this.update_in(cx, |this, window, cx| {
