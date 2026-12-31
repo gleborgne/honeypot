@@ -295,10 +295,3 @@ a.pt-place {
 .pt-remove {
   min-height: 2.75rem;
 }
-/* A tall photo leaves the button that closes it on the screen. */
-.pt-shots .picture-large,
-.pt-photos .picture-large {
-  display: block;
-  max-height: calc(92dvh - 8rem);
-  margin-inline: auto;
-}

@@ -2379,6 +2379,9 @@ api.error.invalid_stall_alerts: "the stall alert settings are out of range"
 "ui.markdown.drawing": "Drawing the diagram…"
 "ui.markdown.not_drawn": "This diagram cannot be drawn: %{why}"
 "ui.markdown.enlarge": "Enlarge the diagram"
+"ui.markdown.enlarge_picture": "Enlarge the picture"
+"ui.markdown.picture_loading": "Loading the picture…"
+"ui.markdown.no_picture": "Picture not found: %{name}"
 "ui.thread.file.read": "Read"
 "ui.thread.file.text": "Text"
 "ui.thread.file.edit": "Edit"
@@ -4148,6 +4151,11 @@ phones:
     asked: "Windows asks for your permission. The rule is added only if you accept."
     no_program: "The honeypot program was not found."
 mobile:
+  # What a text of an agent shows: diagrams and pictures.
+  text:
+    diagram: "Diagram"
+    not_drawn: "This diagram could not be drawn. Here is its text."
+    real_size: "Actual size"
   engine:
     model: "Model"
     effort: "Effort"

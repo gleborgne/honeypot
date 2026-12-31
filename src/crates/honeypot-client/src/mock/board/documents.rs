@@ -237,6 +237,10 @@ pub(super) fn sample_documents() -> Vec<DocumentDetail> {
              - Les requêtes : trois appels pour la même liste, dans `src/sessions/loader.ts:12`.\n\n\
              ```mermaid\npie title Poids de la page (Mo)\n  \"Images\" : 4.2\n  \
              \"Code\" : 1.6\n  \"Reste\" : 0.5\n```\n\n\
+             ![Le menu après le changement](pictures/0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a.png)\n\n\
+             ```diff\n <Page>\n-  <Menu />\n+  <Menu lazy />\n </Page>\n```\n\n\
+             | Lot | Fichier | Avant | Après | Preuve |\n|---|---|---|---|---|\n\
+             | Images | src/images/loader.ts | 4,2 Mo | 0,9 Mo | 12 tests passés |\n\n\
              ## Comment j'ai mesuré\n\n\
              Cinq chargements de suite, cache vidé, et je garde la valeur du milieu.\n",
         ),

@@ -13,6 +13,8 @@ pub mod layout;
 pub mod logo;
 pub mod markdown;
 pub mod markdown_box;
+mod markdown_diff;
+pub mod markdown_pictures;
 pub mod site_logo;
 pub mod theme;
 pub mod view_switch;

@@ -2379,6 +2379,9 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 "ui.markdown.drawing": "Dessin du diagramme…"
 "ui.markdown.not_drawn": "Ce diagramme ne peut pas être dessiné : %{why}"
 "ui.markdown.enlarge": "Agrandir le diagramme"
+"ui.markdown.enlarge_picture": "Agrandir l'image"
+"ui.markdown.picture_loading": "Chargement de l'image…"
+"ui.markdown.no_picture": "Image introuvable : %{name}"
 "ui.thread.file.read": "Lire"
 "ui.thread.file.text": "Texte"
 "ui.thread.file.edit": "Modifier"
@@ -4148,6 +4151,11 @@ phones:
     asked: "Windows te demande la permission. La règle n'est ajoutée que si tu acceptes."
     no_program: "Le programme honeypot est introuvable."
 mobile:
+  # What a text of an agent shows: diagrams and pictures.
+  text:
+    diagram: "Schéma"
+    not_drawn: "Ce schéma n'a pas pu être dessiné. Voici son texte."
+    real_size: "Taille réelle"
   engine:
     model: "Modèle"
     effort: "Effort"
