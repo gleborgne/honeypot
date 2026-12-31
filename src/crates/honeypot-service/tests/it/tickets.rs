@@ -136,3 +136,79 @@ async fn a_task_keeps_the_link_of_its_ticket() {
     assert_eq!(task["ticket_url"], ISSUE);
     assert_eq!(task["external_content"], true);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_repositories_of_the_projects_give_their_accounts() {
+    let env = Env::new();
+    let url = "https://someone:secret@github.com/acme/shop.git";
+    git(&env.repo, &["remote", "add", "origin", url]);
+    let (s, _) = start(&env);
+    assert_eq!(s.get("/tickets/accounts").await, json!([]), "none added");
+    s.post("/projects", json!({ "id": PROJECT })).await;
+
+    let found = json!([{
+        "id": "project:github.com/acme/shop", "site": "github",
+        "address": "https://github.com/acme/shop", "found": true, "projects": [PROJECT],
+    }]);
+    assert_eq!(s.get("/tickets/accounts").await, found);
+    let path = "/tickets/accounts/project:github.com%2Facme%2Fshop";
+    let tickets = s.get(&format!("{path}/tickets?search=sort")).await;
+    assert_eq!(tickets[0]["title"], "github.com/acme/shop sort");
+
+    // Changed, it is an account like the others.
+    let draft = json!({ "address": "github.com/acme/shop", "login": "camille" });
+    let (status, saved) = s.call(Method::PUT, path, Some(draft)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(saved["id"], found[0]["id"]);
+    let all = s.get("/tickets/accounts").await;
+    assert_eq!(all.as_array().unwrap().len(), 1);
+    assert_eq!(all[0]["login"], "camille");
+    assert_eq!(all[0]["found"], json!(null));
+    assert_eq!(all[0]["projects"], json!([PROJECT]));
+
+    // Removed, it stays away, even after the settings page saved the rest.
+    let saved = format!("/tickets/accounts/{}", saved["id"].as_str().unwrap());
+    s.call(Method::DELETE, &saved, None).await;
+    let mut settings = s.get("/settings").await["settings"].clone();
+    let fields = settings.as_object_mut().unwrap();
+    fields.remove("hidden_ticket_accounts");
+    s.call(Method::PUT, "/settings", Some(settings)).await;
+    assert_eq!(s.get("/tickets/accounts").await, json!([]));
+    let (status, _) = s.call(Method::DELETE, path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // An account of the owner covers its repositories.
+    let owner = json!({ "address": "github.com/Acme" });
+    let owner = s.post("/tickets/accounts", owner).await;
+    let all = s.get("/tickets/accounts").await;
+    assert_eq!(all.as_array().unwrap().len(), 1);
+    assert_eq!(all[0]["id"], owner["id"]);
+    assert_eq!(all[0]["projects"], json!([PROJECT]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_repository_of_azure_devops_gives_its_project_until_it_is_removed() {
+    let env = Env::new();
+    let url = "git@ssh.dev.azure.com:v3/acme/My%20project/app";
+    git(&env.repo, &["remote", "add", "origin", url]);
+    let (s, _) = start(&env);
+    s.post("/projects", json!({ "id": PROJECT })).await;
+    let all = s.get("/tickets/accounts").await;
+    assert_eq!(all[0]["site"], "azure_devops");
+    assert_eq!(all[0]["address"], "https://dev.azure.com/acme/My project");
+    s.shutdown();
+    let (s, _) = start(&env);
+    let after = s.get("/tickets/accounts").await;
+    assert_eq!(after, all, "there as soon as the service starts");
+
+    let path = "/tickets/accounts/project:dev.azure.com%2Facme%2FMy%20project";
+    let (status, _) = s.call(Method::DELETE, path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(s.get("/tickets/accounts").await, json!([]));
+
+    // Added by hand, it is back.
+    let again = json!({ "address": "dev.azure.com/acme/My project" });
+    s.post("/tickets/accounts", again).await;
+    let all = s.get("/tickets/accounts").await;
+    assert_eq!(all[0]["projects"], json!([PROJECT]));
+}

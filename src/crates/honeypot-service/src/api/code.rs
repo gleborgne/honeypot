@@ -126,26 +126,27 @@ pub async fn push(
 
 /// `GET /origins`: which online repositories each added project works on.
 pub async fn origins(State(state): State<AppState>) -> ApiResult<Json<Vec<ProjectOrigins>>> {
-    let added = state.core.global_state().projects;
-    let mut copies = all_copies(&state.core.catalog());
+    blocking(&state, |core| added_origins(core).map(Json)).await
+}
+
+/// The online repositories of the added projects. Waits for git: never on an async thread.
+pub(super) fn added_origins(core: &Core) -> ApiResult<Vec<ProjectOrigins>> {
+    let added = core.global_state().projects;
+    let mut copies = all_copies(&core.catalog());
     copies.retain(|copy| added.contains_key(&copy.project));
-    blocking(&state, move |core| {
-        let origins = side_by_side(&copies, |copy| core.online.origin(&copy.path))?;
-        let mut out: BTreeMap<ProjectId, Vec<RepoOrigin>> =
-            added.into_keys().map(|id| (id, Vec::new())).collect();
-        for (copy, origin) in copies.into_iter().zip(origins) {
-            let name = copy.name;
-            out.entry(copy.project)
-                .or_default()
-                .push(RepoOrigin { name, origin });
-        }
-        Ok(Json(
-            out.into_iter()
-                .map(|(project, repos)| ProjectOrigins { project, repos })
-                .collect(),
-        ))
-    })
-    .await
+    let origins = side_by_side(&copies, |copy| core.online.origin(&copy.path))?;
+    let mut out: BTreeMap<ProjectId, Vec<RepoOrigin>> =
+        added.into_keys().map(|id| (id, Vec::new())).collect();
+    for (copy, origin) in copies.into_iter().zip(origins) {
+        let name = copy.name;
+        out.entry(copy.project)
+            .or_default()
+            .push(RepoOrigin { name, origin });
+    }
+    let out = out.into_iter();
+    Ok(out
+        .map(|(project, repos)| ProjectOrigins { project, repos })
+        .collect())
 }
 
 /// Brings the commits a run was asked to start from, from the online repositories. By name of

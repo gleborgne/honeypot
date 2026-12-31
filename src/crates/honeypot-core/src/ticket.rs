@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ProjectId;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TicketSite {
@@ -22,6 +24,12 @@ pub struct TicketAccount {
     /// The GitHub user to read with, when `gh` knows several. `None`: the active one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub login: Option<String>,
+    /// Nobody typed it: it comes from the online repository of a project. Never saved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub found: bool,
+    /// The projects with a repository there. Worked out for each answer, never saved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<ProjectId>,
 }
 
 impl TicketAccount {

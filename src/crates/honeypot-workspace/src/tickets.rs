@@ -124,7 +124,7 @@ impl TicketPlace {
 
     /// How well this place covers `other`: 2 for the same one, 1 for its owner or its
     /// organization. The sites do not look at capitals.
-    fn covers(&self, other: &Self) -> Option<u8> {
+    pub fn covers(&self, other: &Self) -> Option<u8> {
         let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
         let last = |mine: &Option<String>, its: &Option<String>| match (mine, its) {
             (None, _) => Some(1),
@@ -594,6 +594,8 @@ mod tests {
             site: TicketSite::Github,
             address: address.into(),
             login: None,
+            found: false,
+            projects: Vec::new(),
         };
         let accounts = [
             account("shop", "https://github.com/acme/shop"),

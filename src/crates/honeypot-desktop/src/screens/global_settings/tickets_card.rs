@@ -183,7 +183,17 @@ pub(super) fn tickets_card(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     if st.unknown {
         return card.child(muted(tr("ui.tickets.accounts.unknown")));
     }
-    let rows = st.all.iter().flatten().map(|account| row(st, account, cx));
+    let rows = st.all.iter().flatten().map(|account| {
+        let from = account.found.then(|| {
+            let names = account.projects.iter();
+            let names: Vec<_> = names.map(|id| shell.store.project_name(id)).collect();
+            trf(
+                "ui.tickets.accounts.found",
+                &[("projects", names.join(", "))],
+            )
+        });
+        row(st, account, from, cx)
+    });
     let card = card
         .children(rows)
         .children(st.failed.clone().map(|why| alert("tickets-failed", why)));
@@ -203,7 +213,13 @@ pub(super) fn tickets_card(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     }
 }
 
-fn row(st: &TicketAccounts, account: &TicketAccount, cx: &mut Context<Shell>) -> Div {
+/// `from`: where an account nobody typed comes from.
+fn row(
+    st: &TicketAccounts,
+    account: &TicketAccount,
+    from: Option<SharedString>,
+    cx: &mut Context<Shell>,
+) -> Div {
     let name = ticket_account_label(account);
     if st.removing.as_ref() == Some(&account.id) {
         return confirm(name, account.id.clone(), st.busy, cx);
@@ -261,6 +277,7 @@ fn row(st: &TicketAccounts, account: &TicketAccount, cx: &mut Context<Shell>) ->
                 .flex_1()
                 .min_w_0()
                 .child(div().font_weight(FontWeight::MEDIUM).child(name.clone()))
+                .children(from.map(muted))
                 .children(said),
         )
         .child(check)

@@ -235,6 +235,8 @@ pub struct MachineSettings {
     /// The places the tickets are read from (spec §8), without any secret. Only the routes of
     /// `/tickets/accounts` change them.
     pub ticket_accounts: Vec<TicketAccount>,
+    /// The addresses the human removed: the repositories of the projects do not bring them back.
+    pub hidden_ticket_accounts: Vec<String>,
 }
 
 impl Default for MachineSettings {
@@ -254,6 +256,7 @@ impl Default for MachineSettings {
             agent_review: BTreeSet::new(),
             resume_on_reset: true,
             ticket_accounts: Vec::new(),
+            hidden_ticket_accounts: Vec::new(),
         }
     }
 }
