@@ -25,6 +25,7 @@ use crate::dto::{
     BoardGroup, BoardProject, BoardView, DigestCard, GroupKind, RequestCard, RequestKind, TaskRow,
 };
 use crate::paths::without_folders;
+use crate::push_watch::Waiting;
 use crate::refusal::Answer;
 
 /// A native client can reconcile an optional wake notification without
@@ -36,11 +37,21 @@ pub(crate) struct Attention {
 }
 
 pub(crate) fn attention(pc: &Pc<'_>) -> Answer<Attention> {
+    let waiting = waiting(pc)?;
+    Ok(Attention {
+        requests: waiting.requests.len(),
+        chats: waiting.chats,
+    })
+}
+
+/// What waits for the human, and nothing of what it says.
+pub(crate) fn waiting(pc: &Pc<'_>) -> Answer<Waiting> {
     let read = Read::of(pc)?;
     let scene = read.scene(pc);
     let board = scene.board(None);
-    Ok(Attention {
-        requests: turns::of(pc, &board, &scene).requests.len(),
+    let requests = turns::of(pc, &board, &scene).requests;
+    Ok(Waiting {
+        requests: requests.into_iter().map(|card| card.id).collect(),
         chats: pc.chats_waiting()?,
     })
 }

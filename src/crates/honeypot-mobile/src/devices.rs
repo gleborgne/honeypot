@@ -11,7 +11,7 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 
-use crate::{private_file, secret};
+use crate::{private_file, push, secret};
 
 /// The last sign of life is written at most this often.
 const SEEN_EVERY: SignedDuration = SignedDuration::from_mins(5);
@@ -30,9 +30,28 @@ struct Stored {
     device: MobileDevice,
     token_sha256: String,
     key_sha256: String,
+    /// Its notifications, once it asked for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    push: Option<StoredPush>,
     /// Out already, but the file may still name it: a restart would let it in again.
     #[serde(skip)]
     denied: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredPush {
+    /// Signs the calls to this phone, and nothing else.
+    key: String,
+    /// `None`: the browser has not subscribed yet, or no longer does.
+    endpoint: Option<String>,
+}
+
+/// A phone to tell.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct PushTo {
+    pub device: String,
+    pub endpoint: String,
+    pub key: String,
 }
 
 /// What a phone proves itself with. Both halves are needed, everywhere.
@@ -127,6 +146,7 @@ impl Devices {
             device: device.clone(),
             token_sha256: secret::sha256_hex(&token),
             key_sha256: secret::sha256_hex(&key),
+            push: None,
             denied: false,
         });
         self.save(&next)?;
@@ -196,6 +216,75 @@ impl Devices {
         let (gone, kept) = list.drain(..).partition(|stored| stored.denied);
         *list = kept;
         Ok(Vec::into_iter(gone).map(|stored| stored.device).collect())
+    }
+
+    /// Changes the notifications of a phone. `None`: there is no such phone.
+    fn change_push<T>(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Option<StoredPush>) -> T,
+    ) -> io::Result<Option<T>> {
+        let mut list = self.list();
+        let mut next = list.clone();
+        let phone = next.iter_mut().find(|s| s.device.id == id && !s.denied);
+        let Some(phone) = phone else {
+            return Ok(None);
+        };
+        let done = change(&mut phone.push);
+        self.save(&next)?;
+        *list = next;
+        Ok(Some(done))
+    }
+
+    /// The key the calls to this phone are signed with, made the first time.
+    pub(crate) fn push_key(&self, id: &str) -> Result<Option<String>, DevicesError> {
+        let new = push::new_key()?;
+        Ok(self.change_push(id, |push| {
+            let kept = push.get_or_insert(StoredPush {
+                key: new,
+                endpoint: None,
+            });
+            kept.key.clone()
+        })?)
+    }
+
+    /// `false`: there is no such phone, or it has no key.
+    pub(crate) fn start_push(&self, id: &str, endpoint: &str) -> io::Result<bool> {
+        let started = self.change_push(id, |push| {
+            let kept = push.as_mut();
+            kept.map(|push| push.endpoint = Some(endpoint.to_owned()))
+                .is_some()
+        })?;
+        Ok(started.unwrap_or_default())
+    }
+
+    /// `only`: unless the phone gave another address meanwhile.
+    pub(crate) fn stop_push(&self, id: &str, only: Option<&str>) -> io::Result<()> {
+        self.change_push(id, |push| {
+            let there = push.as_ref().and_then(|push| push.endpoint.as_deref());
+            if only.is_none() || only == there {
+                *push = None;
+            }
+        })?;
+        Ok(())
+    }
+
+    pub(crate) fn is_told(&self, id: &str) -> bool {
+        self.push_targets().iter().any(|to| to.device == id)
+    }
+
+    pub(crate) fn push_targets(&self) -> Vec<PushTo> {
+        let list = self.list();
+        let told = list.iter().filter(|stored| !stored.denied);
+        told.filter_map(|stored| {
+            let push = stored.push.as_ref()?;
+            Some(PushTo {
+                device: stored.device.id.clone(),
+                endpoint: push.endpoint.clone()?,
+                key: push.key.clone(),
+            })
+        })
+        .collect()
     }
 
     /// Latest paired first.

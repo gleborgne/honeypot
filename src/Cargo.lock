@@ -805,6 +805,7 @@ dependencies = [
  "hyper-util",
  "jiff",
  "reqwest",
+ "ring",
  "rust-embed",
  "rustix",
  "serde",
@@ -818,6 +819,7 @@ dependencies = [
  "tower",
  "tracing",
  "ts-rs",
+ "ureq",
 ]
 
 [[package]]

@@ -19,6 +19,7 @@ use crate::door::Door;
 use crate::live::{self, Signal};
 use crate::once::Once;
 use crate::pairing::{Now, Pairing};
+use crate::push_watch::{self, Push};
 use crate::{routes, secret};
 
 /// How long the open requests have to end when a door closes.
@@ -41,6 +42,7 @@ pub(crate) struct Inner {
     pub pairing: Pairing,
     pub once: Once,
     pub live: broadcast::Sender<Signal>,
+    pub push: Push,
     pub log: Box<dyn DeviceLog>,
     pub version: String,
     /// Closed once the client is gone.
@@ -75,17 +77,29 @@ impl Gateway {
         log: Box<dyn DeviceLog>,
         version: &str,
     ) -> Self {
+        Self::telling(client, devices, log, version, Push::default())
+    }
+
+    pub(crate) fn telling(
+        client: Arc<dyn RemoteClient>,
+        devices: Devices,
+        log: Box<dyn DeviceLog>,
+        version: &str,
+        push: Push,
+    ) -> Self {
         let inner = Arc::new(Inner {
             client: Some(client),
             devices,
             pairing: Pairing::default(),
             once: Once::default(),
             live: broadcast::channel(live::BUFFER).0,
+            push,
             log,
             version: version.to_owned(),
             gone: Some(watch::channel(()).0),
         });
         live::follow(&inner);
+        push_watch::follow(&inner);
         Self(inner)
     }
 

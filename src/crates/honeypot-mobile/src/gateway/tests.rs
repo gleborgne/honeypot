@@ -21,6 +21,7 @@ mod credential;
 mod late;
 mod point_pictures;
 mod points;
+mod push;
 mod questions;
 mod review;
 mod shelf;
@@ -134,7 +135,8 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
-const READS: [&str; 38] = [
+const READS: [&str; 39] = [
+    "/api/push",
     "/api/session",
     "/api/attention",
     "/api/board",
@@ -174,7 +176,10 @@ const READS: [&str; 38] = [
     "/api/tasks/t-vague/logbook/e-1",
     "/api/tickets",
 ];
-const WRITES: [&str; 71] = [
+const WRITES: [&str; 74] = [
+    "/api/push/key",
+    "/api/push/on",
+    "/api/push/off",
     "/api/tickets/search",
     "/api/tickets/import",
     "/api/tasks/t-vague/logbook/e-1",

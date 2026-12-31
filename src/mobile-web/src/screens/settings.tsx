@@ -6,6 +6,7 @@ import { ApiError, deviceKey } from '../api/http';
 import { chooseLanguage, useWords, type Lang } from '../i18n/strings';
 import { markForgotten } from '../state/connection';
 import { forgetDrafts } from '../state/draft';
+import { unsubscribe } from '../state/push';
 import { forgetData, useResource } from '../state/resource';
 import { go } from '../state/router';
 import { useStore } from '../state/store';
@@ -14,6 +15,7 @@ import { Button, IconLink, Notice } from '../ui/controls';
 import { Screen, Title, useOnline } from '../ui/layout';
 import { useConfirm } from '../ui/sheet';
 import { failure } from './failure';
+import { Notifications } from './notifications';
 
 /** Each language names itself, whatever the page speaks. */
 const LANGUAGES: readonly [Lang, string][] = [
@@ -99,6 +101,7 @@ export function Settings() {
     }
     // Another tab paired again meanwhile: that pairing stays.
     if (deviceKey() !== used && deviceKey() !== null) return;
+    void unsubscribe().catch(() => {});
     forgetData();
     forgetDrafts();
     markForgotten();
@@ -126,6 +129,7 @@ export function Settings() {
             </label>
           ))}
         </fieldset>
+        {session.data ? <Notifications secure={session.data.secure} /> : null}
         {session.data ? (
           <section className="section">
             <p>{t('settings.device', { name: session.data.device_name })}</p>

@@ -3,10 +3,11 @@
 # Use HoneyPot from a phone
 
 The phone shows your tasks and the requests waiting for you. You can answer them, write to the agents,
-chat, and create, start or pause a task. It also shows what is new since your last visit, the logbook
+chat, and create, start, plan or pause a task, also from a GitHub or Azure DevOps ticket. It also shows what is new since your last visit, the logbook (which you can correct)
 and the documents of a task, its points (note, photograph, send, judge) and the review of its work,
 request by request. You can ask another agent for a review, choose the remarks to fix, start a team of
-agents, follow it, and say which version of a file to keep. The PC must be on, with HoneyPot running.
+agents, follow it, and say which version of a file to keep. **Projects** opens the sheet of each project:
+its chats, memory, pull requests and planned work. The PC must be on, with HoneyPot running.
 
 Phone access is off until you open it in **Configuration → Phones**.
 
@@ -16,6 +17,7 @@ Phone access is off until you open it in **Configuration → Phones**.
 |---|---|---|
 | Works | everywhere | on the same network only |
 | Encrypted | yes | **no** |
+| Notifications | yes | no |
 | Installs like an app | yes | no, it stays in the browser |
 | To prepare | [Tailscale](https://tailscale.com/download) on the PC and the phone, with the same account | nothing on the phone |
 
@@ -35,9 +37,17 @@ on the same page: it adds one Windows rule, for private networks only.
 A pairing works on one network. To use the other one too, pair the phone again: it then has two lines in
 the list of paired phones, each with its own access.
 
+## Get notifications
+
+With Tailscale, open the settings of the page on the phone and tap **Turn on notifications**. The phone
+rings when an agent waits for your answer and the page is closed. On an iPhone, first add the page to the
+home screen and open it from there. The notification goes through Apple, Google, Mozilla or Microsoft,
+and is empty: it says nothing about your task. The PC must be on.
+
 ## What a phone cannot do
 
-A phone cannot open a terminal, change the configuration, merge, delete, or allow a command "always".
+A phone cannot open a terminal, change the configuration, edit the instructions or the shared files of a
+project, or allow a command "always".
 It asks for a second yes before what cannot be undone, such as a push. It says which version of a file
 to keep, but the two versions are put together on the PC or by the supervisor.
 

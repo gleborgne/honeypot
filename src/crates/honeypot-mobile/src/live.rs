@@ -133,6 +133,7 @@ async fn listen(
     task: Option<String>,
     mut closing: watch::Receiver<bool>,
 ) {
+    let _listens = gateway.0.push.listens(&device);
     let mut revision = 0u32;
     let mut signals = gateway.0.live.subscribe();
     // The phone was checked before the subscription: a revocation in between was not heard.

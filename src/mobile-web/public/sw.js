@@ -17,7 +17,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((names) => Promise.all(names.filter((name) => name !== CACHE).map((name) => caches.delete(name))))
+      .then((names) => Promise.all(names.filter((name) => name.startsWith('hp-shell-') && name !== CACHE).map((name) => caches.delete(name))))
       .then(() => self.clients.claim()),
   );
 });
@@ -37,5 +37,33 @@ self.addEventListener('fetch', (event) => {
       : fetch(request)
           .then((response) => (response.ok ? response : cached().then((hit) => hit ?? response)))
           .catch(() => cached().then((hit) => hit ?? Response.error())),
+  );
+});
+
+// Something waits on the PC. The message is empty: its words were kept by the page (state/push.ts).
+self.addEventListener('push', (event) => {
+  const show = ({ title, body } = {}) =>
+    // A phone that shows nothing loses its subscription: there is always a notification.
+    self.registration.showNotification(title ?? 'HoneyPot', {
+      ...(body ? { body } : {}),
+      icon: '/icon-192.png',
+      tag: 'waiting',
+      renotify: true,
+    });
+  event.waitUntil(
+    caches
+      .match('/notice.json', { cacheName: 'hp-notice' })
+      .then((kept) => kept?.json())
+      .catch(() => undefined)
+      .then(show),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then(([page]) => (page ? page.focus() : self.clients.openWindow('/'))),
   );
 });

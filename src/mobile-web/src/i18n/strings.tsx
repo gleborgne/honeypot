@@ -4,6 +4,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import { setRequestLanguage } from '../api/http';
+import { keepNotice } from '../state/push';
 import { Store, useStore } from '../state/store';
 
 export type Lang = 'en' | 'fr';
@@ -83,6 +84,7 @@ export function WordsLoader({ children, waiting }: { children: ReactNode; waitin
         if (stale) return;
         localStorage.setItem(`hp.strings.${lang}`, JSON.stringify(map));
         setStrings({ lang, map });
+        void keepNotice(map).catch(() => {});
       },
       () => !stale && setFailed(true),
     );

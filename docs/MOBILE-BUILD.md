@@ -96,11 +96,21 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/deletion` | → `DeletionView`, what deleting the task would lose |
 | `POST /api/tasks/{id}/delete` | `DeleteTaskBody` (what was shown) → `DeletedView`; 409 `deletion_unconfirmed` when more would be lost now: read it again |
 | `GET /api/tasks/{id}/runners` | → `RunnerChoice[]`, what can start this task |
+| `GET`, `POST /api/tasks/{id}/plan`; `POST …/unplan` | → `PlanView`, the date, what can start and the tasks to wait for; `PlanBody` → 204, starts later; `unplan` cancels it |
+| `POST /api/tasks/{id}/waits` | `WaitsBody` → 204: waits for another task, or no longer |
+| `GET`, `POST /api/tasks/{id}/logbook/{batch}` | → `NoteDraftView`, the card of a batch as it is corrected; `NoteBody` → 204, or 400 `bad_note` with the field and why. The questions of the card never change |
+| `POST /api/tasks/{id}/logbook/{batch}/redo` | `RedoBody` → 204: the concierge writes the card again; 409 `edited_by_human` without `erase` |
+| `GET /api/projects`, `GET /api/projects/{id}` | → `ProjectRow[]`, `ProjectPage` |
+| `GET /api/projects/{id}/chats`, `…/memory`, `…/pulls`, `…/planned` | One tab of the sheet of a project each |
+| `POST /api/projects/{id}/change` | `ProjectChangeBody` → `ProjectChanged`; 409 `confirmation_required` before what acts outside |
+| `GET /api/tickets` | → `TicketAccountView[]`, where the PC reads tickets |
+| `POST /api/tickets/search` | `TicketSearchBody` → `TicketsFound`; writes nothing. `link`: the words are the link of a ticket, to import |
+| `POST /api/tickets/import` | `TicketImportBody` → `ImportedTicket`, the text of the new task; writes nothing. Its `url` goes in `NewTaskBody.ticket` |
+| `GET /api/push`; `POST /api/push/key`, `…/on`, `…/off` | The notifications of this phone: `PushState`, `PushKey`, `PushBody` → 204. See "Notifications" |
 | `GET /api/new-task` | → `NewTaskChoices` |
 | `POST /api/tasks` | `NewTaskBody` → `Created` |
 | `POST /api/tasks/{id}/start` | `StartBody` → 204 |
 | `GET /api/accounts` | → `AccountRow[]`, every account and what is used of it, read only |
-| `GET /api/chats` | → `ChatRow[]` |
 | `POST /api/chats` | `NewChatBody` → `Created` |
 | `GET /api/chats/{id}` | → `ChatView` |
 | `POST /api/chats/{id}/messages` | `MessageBody` → 204 |
@@ -437,7 +447,7 @@ do not identify a request. Fetch the board before offering an action. On 401
 clear the badge and paired state. On timeout mark the state unknown and retry
 in the foreground. An unreachable PC does not imply zero requests.
 
-Native delivery is optional. No provider is contacted by the gateway. A future
+Native delivery is optional, and does not exist yet: only the page has notifications (below). A future
 APNs/FCM sender should deliver a generic hint without task content, credentials
 or URLs, after explicit enrollment and with revocation tied to the paired device.
 Reconcile on foreground entry even if notifications are disabled, missed or
@@ -453,3 +463,19 @@ are application calls, not packets. For a device comparison use the same
 workload, brightness, and network for three 15-minute trials per build.
 Record bytes on the device, radio active time, energy and time until a new
 decision appears. Repeat on Wi-Fi, cellular via the tailnet, and idle.
+
+## Notifications
+
+Web push, over HTTPS only (Tailscale), and only for a phone whose owner turned it on in the settings of
+the page. On an iPhone, the page must be on the home screen (iOS 16.4 or later).
+
+- `push.rs`: the PC posts an **empty** message to the push service of the browser, signed with a key
+  (VAPID, ES256) made for that phone alone. Only the services of Apple, Google, Mozilla and Microsoft are
+  called: the address comes from the phone, and must not make the PC call anything else.
+- `push_watch.rs`: after each change, the PC looks at what waits. A phone is called when a request or a
+  chat waits that did not before, and when its page is not open. What waited when it subscribed, or when
+  HoneyPot started, is not news.
+- The key and the address stay in the private file of the phones, and go with the phone. An address the
+  push service no longer knows (404, 410) is dropped.
+- `public/sw.js` shows the notification. Its words are kept by the page, in its language
+  (`src/state/push.ts`), because the message has none. A tap opens the page.

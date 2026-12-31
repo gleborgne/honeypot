@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './app';
 import { BOOTSTRAP } from './i18n/bootstrap';
 import { detectLang, language, WordsLoader } from './i18n/strings';
+import { clearNotices } from './state/push';
 import { Icon } from './ui/icons';
 import './styles/base.css';
 import './styles/parts.css';
@@ -51,4 +52,7 @@ if (root) {
 // Only on a secure origin (Tailscale): over plain Wi-Fi the page works without it.
 if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('/sw.js').catch((error: unknown) => console.warn(error));
+  const clear = () => void clearNotices().catch(() => {});
+  clear();
+  document.addEventListener('visibilitychange', clear);
 }

@@ -1,6 +1,8 @@
 // The routes of the gateway (docs/MOBILE-BUILD.md), typed.
 
 import { type ReadTiming, ask, get, post, setDeviceKey, tell, patience } from './http';
+import type { PushKey } from './types/PushKey';
+import type { PushState } from './types/PushState';
 import type { ImportedTicket } from './types/ImportedTicket';
 import type { NoteBody } from './types/NoteBody';
 import type { NoteDraftView } from './types/NoteDraftView';
@@ -226,6 +228,10 @@ export const api = {
   noteDraft: (id: string, batch: string) => get<NoteDraftView>(`/api/tasks/${enc(id)}/logbook/${enc(batch)}`),
   writeNote: (id: string, batch: string, body: NoteBody) => post(`/api/tasks/${enc(id)}/logbook/${enc(batch)}`, body),
   redoNote: (id: string, batch: string, erase: boolean) => post(`/api/tasks/${enc(id)}/logbook/${enc(batch)}/redo`, { erase }),
+  push: () => get<PushState>('/api/push'),
+  pushKey: () => post<PushKey>('/api/push/key'),
+  pushOn: (endpoint: string) => post('/api/push/on', { endpoint }),
+  pushOff: () => post('/api/push/off'),
   ticketAccounts: () => get<TicketAccountView[]>('/api/tickets'),
   tickets: (body: TicketSearchBody) => ask<TicketsFound>('/api/tickets/search', body, patience.site),
   importTicket: (body: TicketImportBody) => ask<ImportedTicket>('/api/tickets/import', body, patience.site),
