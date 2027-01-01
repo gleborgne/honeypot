@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::common::puppet::Puppets;
 use crate::common::*;
 use honeypot_core::HarnessKind;
-use honeypot_core::pull_request::{FailedTest, PullRemark, PullRequest, PullTests};
+use honeypot_core::pull_request::{FailedTest, PullEnd, PullRemark, PullRequest, PullTests};
 use honeypot_engine::{FakeGitHost, GitHostCall, HarnessRegistry};
 use honeypot_service::HarnessSetup;
 use reqwest::{Method, StatusCode};
@@ -189,11 +189,77 @@ async fn a_failing_test_goes_to_the_agent_and_its_repair_is_sent() {
     assert_eq!(all["pulls"][0]["trouble"], Value::Null);
 
     s.site.set_pulls(vec![]);
-    wait_for("a merged one goes", || async {
+    let all = wait_for("one that is over goes", || async {
         let all = s.service.get(PULLS).await;
-        all["pulls"].as_array().unwrap().is_empty().then_some(())
+        let gone = all["pulls"].as_array().unwrap().is_empty();
+        gone.then_some(all)
     })
     .await;
+    assert_eq!(all["past"][0]["url"], URL, "its task keeps the trace of it");
+    assert_eq!(
+        all["past"][0]["end"],
+        Value::Null,
+        "the site did not say how"
+    );
+    s.site.end_pull(7, PullEnd::Merged);
+    wait_for("how it ended", || async {
+        let all = s.service.get(PULLS).await;
+        (all["past"][0]["end"] == "merged").then_some(())
+    })
+    .await;
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pull_request_stays_on_its_task_once_it_is_over() {
+    let env = Env::new();
+    let s = setup(&env).await;
+    // The agent made a branch of its own in the worktree.
+    git(&s.worktree, &["switch", "-q", "-c", "keys"]);
+    git(
+        &s.worktree,
+        &["update-ref", "refs/remotes/origin/keys", "HEAD"],
+    );
+    let pull = PullRequest {
+        number: 8,
+        url: URL.into(),
+        title: "Keys".into(),
+        branch: "keys".into(),
+        target: "main".into(),
+        head: head(&s.worktree),
+        ..PullRequest::default()
+    };
+    s.site.set_pulls(vec![pull.clone()]);
+    let refresh = format!("{PULLS}/refresh");
+    let all = s.service.post(&refresh, json!({})).await;
+    assert_eq!(all["pulls"][0]["task"], s.task, "{all}");
+
+    // Its remote branch is no longer known here: nobody lists it, but it is open.
+    git(
+        &s.worktree,
+        &["update-ref", "-d", "refs/remotes/origin/keys"],
+    );
+    let all = s.service.post(&refresh, json!({})).await;
+    assert_eq!(all["pulls"][0]["number"], 8, "{all}");
+
+    s.site.end_pull(8, PullEnd::Closed);
+    let all = s.service.post(&refresh, json!({})).await;
+    assert!(all["pulls"].as_array().unwrap().is_empty());
+    let past = &all["past"][0];
+    assert_eq!(
+        (&past["task"], &past["title"], &past["end"]),
+        (&json!(s.task), &json!("Keys"), &json!("closed"))
+    );
+
+    // Open again on the site: it is followed again, and told once.
+    git(
+        &s.worktree,
+        &["update-ref", "refs/remotes/origin/keys", "HEAD"],
+    );
+    s.site.set_pulls(vec![pull]);
+    let all = s.service.post(&refresh, json!({})).await;
+    assert_eq!(all["pulls"][0]["number"], 8);
+    assert!(all["past"].is_null(), "{all}");
     s.service.shutdown();
 }
 

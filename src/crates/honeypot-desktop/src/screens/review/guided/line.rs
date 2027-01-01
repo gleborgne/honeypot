@@ -1,5 +1,5 @@
-//! A line of the code of a request: one number, a sign, the code. The path of a file stands over
-//! its lines, a thin band over the lines that were left out.
+//! A line of the code: one number, a sign, the code, which goes on under itself when it is long. The
+//! path of a file stands over its lines, a thin band over the lines that were left out.
 
 use gpui_kit::*;
 
@@ -10,7 +10,8 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::viewmodel::{diff_colors, diff_sign};
 
 const ROW: f32 = 22.;
-const FILE: f32 = 36.;
+/// How tall the path of a file is. The bar over the code lies on it.
+pub(in crate::screens::review) const FILE_HEAD: f32 = 40.;
 
 pub(in crate::screens::review) fn slim_line(ix: usize, line: &DiffLine, view: &DiffView) -> Div {
     if line.kind == DiffKind::Hunk {
@@ -29,8 +30,6 @@ pub(in crate::screens::review) fn slim_line(ix: usize, line: &DiffLine, view: &D
         .w_full()
         .flex()
         .items_start()
-        .whitespace_nowrap()
-        .overflow_hidden()
         .bg(c(ground))
         .child(
             div()
@@ -50,8 +49,11 @@ pub(in crate::screens::review) fn slim_line(ix: usize, line: &DiffLine, view: &D
         )
         .child(
             div()
+                .flex_1()
+                .min_w_0()
+                .pr_4()
                 .text_color(c(theme::TEXT))
-                .child(view.colors.text(ix, &line.text)),
+                .child(view.code_text(ix, line.kind, &line.text)),
         )
 }
 
@@ -64,7 +66,7 @@ fn file_head(file: usize, line: &DiffLine, view: &DiffView) -> Div {
         _ => line.text.clone(),
     };
     let head = div()
-        .h(px(FILE))
+        .h(px(FILE_HEAD))
         .w_full()
         .flex()
         .items_center()
@@ -73,7 +75,16 @@ fn file_head(file: usize, line: &DiffLine, view: &DiffView) -> Div {
         .whitespace_nowrap()
         .overflow_hidden()
         .bg(c(theme::SURFACE_MUTED))
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(name));
+        .child(
+            div()
+                .min_w(px(90.))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                // The name of the file says more than its first folders.
+                .text_ellipsis_start()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(name),
+        );
     let Some(file) = files.get(file) else {
         return head;
     };

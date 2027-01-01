@@ -213,6 +213,7 @@ fn take(
             code,
             documents: fresh.documents,
             diffs: Vec::new(),
+            places: Vec::new(),
             shown: None,
             notes: HashMap::new(),
             saving: false,

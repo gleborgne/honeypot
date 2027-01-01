@@ -130,6 +130,12 @@ impl ServiceClient for HttpClient {
         Ok(report.resources)
     }
 
+    fn end_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
+        let path = format!("/tasks/{}/close?stop=true", segment(task.as_str()));
+        let report: api::ApiCloseReport = self.post(&path, &json!({}))?;
+        Ok(report.resources)
+    }
+
     fn reopen_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<()> {
         self.send(
             Method::POST,

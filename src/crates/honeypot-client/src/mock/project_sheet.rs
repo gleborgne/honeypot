@@ -9,8 +9,8 @@ use honeypot_core::project_conversation::{
 use honeypot_core::project_memory::{Fact, FactProposal, ProjectMemory, SharedFile};
 use honeypot_core::project_overview::{NextWork, ProjectOverview, RepoGlance, WeekShare};
 use honeypot_core::pull_request::{
-    FailedTest, FollowedPull, ProjectPulls, PullFix, PullRemark, PullRequest, PullReview,
-    PullRules, PullTests,
+    FailedTest, FollowedPull, PastPull, ProjectPulls, PullEnd, PullFix, PullRemark, PullRequest,
+    PullReview, PullRules, PullTests,
 };
 use honeypot_core::repeat::{
     ProjectRepeats, Repeat, RepeatDraft, RepeatTime, RepeatTrouble, RepeatView, Rhythm,
@@ -19,6 +19,7 @@ use honeypot_core::{ChatId, HarnessKind, KanbanColumn, MessageDelivery, ProjectI
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
+use super::board::BIG_TASK;
 use super::{MockClient, mock_ago};
 use crate::board::NewTask;
 use crate::config::ConfigClient;
@@ -140,6 +141,37 @@ fn pull(number: u64, branch: &str, tests: PullTests) -> PullRequest {
         head: format!("{number}aaaaaa"),
         tests,
         ..PullRequest::default()
+    }
+}
+
+/// The pull requests of [`BIG_TASK`]: one open, two that are over.
+fn sample_trace() -> ProjectPulls {
+    let big = |number: u64, branch: &str, title: &str| {
+        let pull = PullRequest {
+            title: title.into(),
+            ..pull(number, branch, PullTests::Passed)
+        };
+        FollowedPull::new(TaskId::from(BIG_TASK), title.into(), pull)
+    };
+    let lots = big(124, "lot-6", "Lot 6 : écran des comptes");
+    let over = |pull: FollowedPull, end, hours: i64| {
+        PastPull::new(&pull, Some(end), mock_ago(hours * 3600))
+    };
+    let first = over(
+        big(119, "lot-4", "Lot 4 : lecture des quotas"),
+        PullEnd::Merged,
+        20,
+    );
+    let dropped = over(
+        big(116, "lot-3", "Lot 3 : premier essai"),
+        PullEnd::Closed,
+        50,
+    );
+    ProjectPulls {
+        pulls: vec![lots],
+        past: vec![first, dropped],
+        read_at: Some(mock_ago(2 * 60)),
+        ..ProjectPulls::default()
     }
 }
 
@@ -368,7 +400,16 @@ impl Demo {
             talk: sample_talk(),
         };
         Self {
-            sheets: HashMap::from([(ProjectId::from("honeypot"), honeypot)]),
+            sheets: HashMap::from([
+                (ProjectId::from("honeypot"), honeypot),
+                (
+                    ProjectId::from("inwink-front"),
+                    Sheet {
+                        pulls: sample_trace(),
+                        ..Sheet::default()
+                    },
+                ),
+            ]),
             resume_on_reset: true,
             next: 1,
         }

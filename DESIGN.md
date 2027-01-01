@@ -419,6 +419,9 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   the black one, and its question opens right under it. A file reads name first, then folder, then
   what changed. Eight lines per list, then "show the others". With several branches, each one folds
   to its name and one line; the branch in conflict, else the first with something to do, is open.
+  Above them, the pull requests of the task: the open ones with their tests and their review, then the trace of those
+  merged or closed. A click opens the site. The heading has a push button while commits wait, even folded. A
+  project folder with nothing to do says that everything is on the server.
 - **Head of the task**: one line of 60px over the whole width of the open task, above its column and its
   tabs, `honey`, `going` or plain. At left, the name, the project and a pencil that changes the name in
   place. At right, the state in words ("To review", "4 of 7 done"), one small square per step, then the actions.
@@ -781,7 +784,13 @@ reviews, the other decisions, and a service too old to give the guide keep the s
   and the decisions, pinned at the bottom. Right: the files, then the changes.
 - **Go back**: a square button before the title returns to the screen the user came from, the task
   when there is none.
-- **Files**: the right edge of the list is dragged like the other columns of the Thread ("Widths"),
+- **The bar of the file** lies over the code and never scrolls away, in the guided review too: the path, what changed,
+  "2 / 10", the previous and the next file (`P`, `N`), **Read** (`L`) and one or two columns. "Read" goes on to the next
+  file left; a file that changes again is to read again. The marks last until the app closes.
+- **The code**: a long line goes on under itself, never cut. Between two lines that face each other, the words that
+  changed are on a stronger ground. Two columns show where the code has 1000 px; the choice is kept between runs.
+  Going back to code already read shows it where the user left it.
+- **Files**: the list marks the file under the eyes and those read. The right edge of the list is dragged like the other columns of the Thread ("Widths"),
   and its width is kept between runs. The changes keep their room in a small window.
 - **All changes / Since my last review**: a switch above the changes, shown when the task was already
   reviewed. A repository whose last review is gone says so and shows all its changes.

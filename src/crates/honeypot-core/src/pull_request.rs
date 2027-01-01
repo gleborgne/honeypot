@@ -230,6 +230,47 @@ impl FollowedPull {
     }
 }
 
+/// How a pull request ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PullEnd {
+    Merged,
+    /// Closed without a merge.
+    Closed,
+}
+
+/// A pull request that is no longer open: its task keeps the trace of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PastPull {
+    pub task: TaskId,
+    pub number: u64,
+    pub url: String,
+    pub title: String,
+    pub branch: String,
+    pub target: String,
+    /// `None`: the site did not say how.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<PullEnd>,
+    /// When HoneyPot saw that it was over.
+    pub at: Timestamp,
+}
+
+impl PastPull {
+    pub fn new(pull: &FollowedPull, end: Option<PullEnd>, at: Timestamp) -> Self {
+        let (task, pull) = (pull.task.clone(), pull.pull.clone());
+        Self {
+            task,
+            number: pull.number,
+            url: pull.url,
+            title: pull.title,
+            branch: pull.branch,
+            target: pull.target,
+            end,
+            at,
+        }
+    }
+}
+
 /// The pull requests of a project, as the user reads them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectPulls {
@@ -238,6 +279,9 @@ pub struct ProjectPulls {
     /// Those that wait for the user first.
     #[serde(default)]
     pub pulls: Vec<FollowedPull>,
+    /// Those that are over, the last one first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub past: Vec<PastPull>,
     /// When the site was last read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_at: Option<Timestamp>,

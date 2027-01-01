@@ -178,7 +178,7 @@ impl ServiceClient for MockClient {
     fn close_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
         let mut s = self.lock();
         let card = s.task_mut(task)?.clone();
-        if !card.status.is_some_and(api::is_final) {
+        if card.status.is_some_and(|status| !api::is_final(status)) {
             return Err(ClientError::Api {
                 code: "execution_active".into(),
                 message: "the task has an execution in progress".into(),
@@ -218,6 +218,14 @@ impl ServiceClient for MockClient {
                 Some("unmerged"),
             ),
         ])
+    }
+
+    fn end_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
+        let live = (self.lock().task_mut(task)?.status).is_some_and(|s| !api::is_final(s));
+        if live {
+            self.cancel_execution(&exec_id(task.as_str()))?;
+        }
+        self.close_task(project, task)
     }
 
     fn reopen_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<()> {

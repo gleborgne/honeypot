@@ -10,8 +10,7 @@ use super::comments::{open, under_row};
 use super::diff_view::DiffView;
 use super::guided::slim_line;
 use crate::app::Shell;
-use crate::screens::cockpit::diff_row_element;
-use crate::screens::diff_split::{SplitRow, split_row_element};
+use crate::screens::diff_split::{SplitCell, SplitRow, pair_element};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -89,7 +88,7 @@ pub(super) fn to_changes(shell: &mut Shell, window: &mut Window, cx: &mut Contex
         return;
     }
     if shell.review.changes.selection.is_none() {
-        shell.review.changes.selection = begin(shell, shell.review.changes.is_split(window));
+        shell.review.changes.selection = begin(shell, shell.review.changes.is_split());
     }
     shell.review.changes.focus.focus(window, cx);
     cx.notify();
@@ -97,14 +96,13 @@ pub(super) fn to_changes(shell: &mut Shell, window: &mut Window, cx: &mut Contex
 
 fn on_key(
     shell: &mut Shell,
-    window: &mut Window,
     cx: &mut Context<Shell>,
     change: impl FnOnce(&mut Selection, &Changes),
 ) {
     if !can_comment(shell) {
         return;
     }
-    let split = shell.review.changes.is_split(window);
+    let split = shell.review.changes.is_split();
     let selection = match shell.review.changes.selection {
         Some(mut selection) => {
             change(&mut selection, shell.review.changes.shown());
@@ -150,23 +148,23 @@ pub(super) fn surface(view: &DiffView, rows: List, cx: &mut Context<Shell>) -> S
         .tab_index(0)
         .role(Role::List)
         .aria_label(tr("ui.review.changes_list"))
-        .on_action(cx.listener(|this, _: &LineUp, window, cx| {
-            on_key(this, window, cx, |s, all| s.step(all, Move::Up, false))
+        .on_action(cx.listener(|this, _: &LineUp, _, cx| {
+            on_key(this, cx, |s, all| s.step(all, Move::Up, false))
         }))
-        .on_action(cx.listener(|this, _: &LineDown, window, cx| {
-            on_key(this, window, cx, |s, all| s.step(all, Move::Down, false))
+        .on_action(cx.listener(|this, _: &LineDown, _, cx| {
+            on_key(this, cx, |s, all| s.step(all, Move::Down, false))
         }))
-        .on_action(cx.listener(|this, _: &MoreUp, window, cx| {
-            on_key(this, window, cx, |s, all| s.step(all, Move::Up, true))
+        .on_action(cx.listener(|this, _: &MoreUp, _, cx| {
+            on_key(this, cx, |s, all| s.step(all, Move::Up, true))
         }))
-        .on_action(cx.listener(|this, _: &MoreDown, window, cx| {
-            on_key(this, window, cx, |s, all| s.step(all, Move::Down, true))
+        .on_action(cx.listener(|this, _: &MoreDown, _, cx| {
+            on_key(this, cx, |s, all| s.step(all, Move::Down, true))
         }))
-        .on_action(cx.listener(|this, _: &OldSide, window, cx| {
-            on_key(this, window, cx, |s, all| s.cross(all, Version::Old))
+        .on_action(cx.listener(|this, _: &OldSide, _, cx| {
+            on_key(this, cx, |s, all| s.cross(all, Version::Old))
         }))
-        .on_action(cx.listener(|this, _: &NewSide, window, cx| {
-            on_key(this, window, cx, |s, all| s.cross(all, Version::New))
+        .on_action(cx.listener(|this, _: &NewSide, _, cx| {
+            on_key(this, cx, |s, all| s.cross(all, Version::New))
         }))
         .on_action(cx.listener(|this, _: &CommentLines, window, cx| {
             // Enter on a button or on the name of a file presses it.
@@ -194,67 +192,89 @@ struct Marks {
     commented: bool,
 }
 
+/// A line that the mouse chooses, when the review can be answered. `newer`: in two columns, on the
+/// side of the new file.
+fn placed(
+    shell: &Shell,
+    view: &Entity<Shell>,
+    split: bool,
+    flat: usize,
+    newer: bool,
+    line: Div,
+) -> AnyElement {
+    let state = &shell.review.changes;
+    let version = if newer { Version::New } else { Version::Old };
+    let side = split.then_some(version);
+    let shown = state.shown();
+    let anchor = Selection::at(shown, flat, side).and_then(|s| s.anchor(shown));
+    let Some((anchor, _)) = anchor.filter(|_| can_comment(shell)) else {
+        return line.into_any_element();
+    };
+    let versions: &[Version] = match side {
+        Some(Version::Old) => &[Version::Old],
+        Some(Version::New) => &[Version::New],
+        None => &[Version::Old, Version::New],
+    };
+    let marks = Marks {
+        selected: versions.iter().any(|version| {
+            let covers = |s: &Selection| s.covers(shown, flat, *version);
+            state.selection.as_ref().is_some_and(covers)
+        }),
+        commented: versions
+            .iter()
+            .any(|version| shell.review.comments.is_about(shown, flat, *version)),
+    };
+    line_element(flat, side, anchor, line, marks, state.one_column, view)
+}
+
+/// A line over the width of the code: in one column, the path of a file, a band between two parts.
+fn whole_row(shell: &Shell, view: &Entity<Shell>, flat: usize, split: bool) -> AnyElement {
+    let state = &shell.review.changes;
+    let Some(line) = state.lines.get(flat) else {
+        return Empty.into_any_element();
+    };
+    let line = slim_line(flat, line, state);
+    placed(shell, view, split, flat, split, line)
+}
+
+/// The path of a file, as in its row.
+pub(super) fn file_row(
+    shell: &Shell,
+    view: &Entity<Shell>,
+    file: usize,
+    split: bool,
+) -> AnyElement {
+    match shell.review.changes.unified_starts.get(file) {
+        Some(flat) => whole_row(shell, view, *flat, split),
+        None => Empty.into_any_element(),
+    }
+}
+
 /// One row of the changes, with the comments and the editor of its lines under it.
 pub(super) fn diff_row(view: &Entity<Shell>, ix: usize, split: bool, cx: &App) -> AnyElement {
     let shell = view.read(cx);
     let state = &shell.review.changes;
-    let can_comment = can_comment(shell);
-    let place = |flat: usize, newer: bool, line: Div| {
-        let version = if newer { Version::New } else { Version::Old };
-        let side = split.then_some(version);
-        let shown = state.shown();
-        let anchor = Selection::at(shown, flat, side).and_then(|s| s.anchor(shown));
-        let Some((anchor, _)) = anchor.filter(|_| can_comment) else {
-            return line.into_any_element();
-        };
-        let versions: &[Version] = match side {
-            Some(Version::Old) => &[Version::Old],
-            Some(Version::New) => &[Version::New],
-            None => &[Version::Old, Version::New],
-        };
-        let marks = Marks {
-            selected: versions.iter().any(|version| {
-                let covers = |s: &Selection| s.covers(shown, flat, *version);
-                state.selection.as_ref().is_some_and(covers)
-            }),
-            commented: versions
-                .iter()
-                .any(|version| shell.review.comments.is_about(shown, flat, *version)),
-        };
-        line_element(flat, side, anchor, line, marks, state.one_column, view)
-    };
     let mut flats = Vec::new();
     let line = if split {
-        let Some(row) = state.split_rows.get(ix) else {
-            return Empty.into_any_element();
-        };
-        let line = split_row_element(row, &state.colors, &place);
-        match row {
-            SplitRow::Header(_) => match state.split_starts.binary_search(&ix) {
-                Ok(file) => {
-                    let flat = state.unified_starts[file];
-                    flats.push(flat);
-                    place(flat, true, line)
-                }
-                Err(_) => line.into_any_element(),
-            },
-            SplitRow::Pair { old, new } => {
+        match state.split_rows.get(ix) {
+            None => return Empty.into_any_element(),
+            Some(SplitRow::Header(flat)) => {
+                flats.push(*flat);
+                whole_row(shell, view, *flat, true)
+            }
+            Some(SplitRow::Pair { old, new }) => {
                 flats.extend([old, new].into_iter().flatten().map(|cell| cell.flat));
                 flats.dedup();
-                line.into_any_element()
+                let text = |cell: &SplitCell| state.code_text(cell.flat, cell.kind, &cell.text);
+                let place = |flat, newer, line| placed(shell, view, true, flat, newer, line);
+                pair_element(old.as_ref(), new.as_ref(), &text, &place).into_any_element()
             }
         }
     } else {
-        let Some(line) = state.lines.get(ix) else {
-            return Empty.into_any_element();
-        };
         flats.push(ix);
-        let line = match state.one_column {
-            true => slim_line(ix, line, state),
-            false => diff_row_element(ix, line, &state.colors),
-        };
-        place(ix, false, line)
+        whole_row(shell, view, ix, false)
     };
+    let can_comment = can_comment(shell);
     let mut row = div().w_full().flex().flex_col().child(line);
     for flat in flats {
         for note in state.under(flat) {

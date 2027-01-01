@@ -90,15 +90,19 @@ fn closing_a_finished_task_moves_it_out_of_the_kanban_until_reopened() {
     let client = MockClient::new();
     let tasks = client.kanban().unwrap();
     // A live task refuses the close, like the service.
-    if let Some(live) = tasks
-        .iter()
+    let live = (tasks.iter())
         .find(|t| t.status.is_some_and(|s| !api::is_final(s)))
+        .expect("a live demo task");
     {
         assert!(matches!(
             client.close_task(&live.project, &live.id),
             Err(ClientError::Api { ref code, .. }) if code == "execution_active"
         ));
     }
+    // Unless the human said that it may stop.
+    client.end_task(&live.project, &live.id).unwrap();
+    assert!(client.kanban().unwrap().iter().all(|t| t.id != live.id));
+    client.reopen_task(&live.project, &live.id).unwrap();
     let done = tasks
         .iter()
         .find(|t| t.status.is_some_and(api::is_final))

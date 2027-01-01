@@ -1,13 +1,14 @@
 //! "Close the task" (spec §8). A finished task closes at once: closing can be undone and never
 //! destroys work, so the status bar says it, with "Reopen". One dialog at most, for what has to be
-//! known first: a command still running in the task, or a review approved on the way, with what
-//! changed since and what becomes of its open points. Closed tasks have their own group on the
+//! known first: an agent that stops or a question that is dropped, a command still running in the
+//! task, or a review approved on the way, with what changed since and what becomes of its open
+//! points. Closed tasks have their own group on the
 //! Board and in the task list, where they can be reopened or deleted.
 //!
 //! The service does the work and decides what is safe to delete: the UI only asks and shows.
 
 use gpui_kit::*;
-use honeypot_core::{ExecutionId, ExecutionStatus, OpenChoice, ProjectId, RequestId, TaskId};
+use honeypot_core::{ExecutionId, OpenChoice, ProjectId, RequestId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::screens::decisions::sending;
@@ -21,6 +22,7 @@ use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::close_task::{CloseLook, has_moved};
 use honeypot_view::review::{OpenLine, is_approved};
+use honeypot_view::row_actions::ends_work;
 
 /// A task to close, or closed: `lines` is what the service freed and kept.
 #[derive(Debug, Clone)]
@@ -92,6 +94,8 @@ impl Approving {
 pub struct CloseTaskDialog {
     pub of: Closed,
     pub approve: Option<Approving>,
+    /// Something runs or waits in the task: it ends first.
+    pub stops: bool,
     /// The request is on its way.
     pub busy: bool,
     /// Shows what the service freed and kept, instead of asking.
@@ -105,6 +109,7 @@ impl CloseTaskDialog {
         Self {
             of,
             approve: None,
+            stops: false,
             busy: false,
             report: false,
             error: None,
@@ -112,22 +117,9 @@ impl CloseTaskDialog {
     }
 }
 
-/// A task can be closed once its latest execution is over (only one runs at a time).
-pub fn can_close(status: Option<ExecutionStatus>) -> bool {
-    status.is_some_and(api::is_final)
-}
-
-/// The "Close the task" button of a finished task's header; `None` while it runs. `square`: with
-/// a border, as its neighbours.
-pub fn close_button(
-    card: &TaskCard,
-    status: ExecutionStatus,
-    square: bool,
-    cx: &mut Context<Shell>,
-) -> Option<Stateful<Div>> {
-    if !can_close(Some(status)) {
-        return None;
-    }
+/// The "Close the task" button of the header, whatever the state of the task. `square`: with a
+/// border, as its neighbours.
+pub fn close_button(card: &TaskCard, square: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let (id, sign, label) = ("close-task", AppIcon::Archive, tr("ui.close_task.button"));
     let button = if square {
         super::lifecycle::square(id, sign, label)
@@ -135,12 +127,13 @@ pub fn close_button(
         icon_button(id, sign, label, IconBtnKind::Ghost)
     };
     let (project, task, title) = (card.project.clone(), card.id.clone(), card.title.clone());
-    Some(button.on_click(cx.listener(move |this, _, window, cx| {
+    button.on_click(cx.listener(move |this, _, window, cx| {
         ask(this, &project, &task, &title, window, cx);
-    })))
+    }))
 }
 
-/// Closes a finished task, at once unless a command still runs in one of its terminals.
+/// Closes a task, at once unless an agent or a command still runs in it, or it waits for an
+/// answer.
 pub fn ask(
     shell: &mut Shell,
     project: &ProjectId,
@@ -155,11 +148,14 @@ pub fn ask(
         title: title.to_owned(),
         lines: Vec::new(),
     };
-    if thread::runs_in(shell, task, cx) {
-        shell.close_task = Some(CloseTaskDialog::new(of));
+    let stops = shell.store.board_task(task).is_some_and(ends_work);
+    if stops || thread::runs_in(shell, task, cx) {
+        let mut dialog = CloseTaskDialog::new(of);
+        dialog.stops = stops;
+        shell.close_task = Some(dialog);
     } else {
         points::say(shell, task, closing(&of), None, window, cx);
-        close(shell, of, window, cx);
+        close(shell, of, false, window, cx);
     }
     cx.notify();
 }
@@ -284,14 +280,21 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         }
         None => {
             (dialog.busy, dialog.error) = (true, None);
-            let of = dialog.of.clone();
-            close(shell, of, window, cx);
+            let (of, stops) = (dialog.of.clone(), dialog.stops);
+            close(shell, of, stops, window, cx);
         }
     }
     cx.notify();
 }
 
-fn close(shell: &mut Shell, mut of: Closed, window: &mut Window, cx: &mut Context<Shell>) {
+/// `stops`: what runs in the task ends first.
+fn close(
+    shell: &mut Shell,
+    mut of: Closed,
+    stops: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
     // Its folders can go only when no shell stands in them.
     let stopped = thread::stop_all(shell, &of.task, cx);
     let (project, task) = (of.project.clone(), of.task.clone());
@@ -302,7 +305,10 @@ fn close(shell: &mut Shell, mut of: Closed, window: &mut Window, cx: &mut Contex
         move |client| {
             stopped();
             // A refusal is said in the dialog: the banner is cleared by the reload.
-            Ok(client.close_task(&project, &task))
+            Ok(match stops {
+                true => client.end_task(&project, &task),
+                false => client.close_task(&project, &task),
+            })
         },
         move |shell, result, window, cx| {
             shell.store.refresh();
@@ -613,6 +619,7 @@ fn question(
 
     let mut panel = panel
         .children(approving.map(|approving| div().child(approving.explained())))
+        .children((dialog.stops).then(|| div().child(tr("ui.close_task.explain_stops"))))
         .children(
             thread::runs_in(shell, &dialog.of.task, cx)
                 .then(|| div().child(tr("ui.terminal.with_task"))),
@@ -687,6 +694,7 @@ fn question(
         let (sign, label) = match approving {
             Some(_) if look.is_none() && !reading => (AppIcon::Refresh, tr("ui.pr.retry")),
             Some(approving) => (AppIcon::Check, approving.confirm()),
+            None if dialog.stops => (AppIcon::Archive, tr("ui.close_task.confirm_stops")),
             None => (AppIcon::Archive, tr("ui.close_task.confirm")),
         };
         let confirm = button_with_icon("close-task-go", sign, label, BtnKind::Primary);
@@ -719,24 +727,4 @@ fn row(line: &OpenLine, off: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
         .on_click(cx.listener(move |this, _, window, cx| {
             approve(this, Some(choice), words.clone(), window, cx);
         }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{ExecutionStatus, can_close};
-
-    #[test]
-    fn only_finished_tasks_close() {
-        assert!(!can_close(None));
-        assert!(!can_close(Some(ExecutionStatus::Running)));
-        assert!(!can_close(Some(ExecutionStatus::WaitingReview)));
-        for status in [
-            ExecutionStatus::Succeeded,
-            ExecutionStatus::Failed,
-            ExecutionStatus::Cancelled,
-            ExecutionStatus::Interrupted,
-        ] {
-            assert!(can_close(Some(status)));
-        }
-    }
 }

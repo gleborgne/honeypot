@@ -94,6 +94,10 @@ pub trait ServiceClient:
     /// Closes a finished task and frees its worktrees, checkpoints and merged branches; returns
     /// what was freed and what was kept. The service refuses while an execution is live.
     fn close_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>>;
+    /// [`ServiceClient::close_task`], after stopping what still runs or waits in the task.
+    fn end_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
+        self.close_task(project, task)
+    }
     /// Puts a closed task back on the Board.
     fn reopen_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<()>;
     /// Puts a task aside for this many hours; it comes back sooner when the human acts on it.

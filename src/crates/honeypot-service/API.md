@@ -97,7 +97,7 @@ Everything is under `/projects/{p}`. A change made here is followed by the frame
 | POST | `/memory/proposals/{id}/refuse`, `/restore` | refuses it, and undoes that |
 | POST | `/memory/files?name=` | the bytes of the file, 20 MB at most -> 201, the file |
 | DELETE | `/memory/files/{file}` | |
-| GET | `/pulls` | `rules`, `pulls`, `read_at`, `error` (the last reading of the site failed) |
+| GET | `/pulls` | `rules`, `pulls` (open), `past` (`[{task, number, url, title, branch, target, end: merged\|closed, at}]`: over, kept as long as their task; no `end` when the site did not say), `read_at`, `error` (the last reading of the site failed) |
 | POST | `/pulls/refresh` | asks the site now -> as `GET` |
 | PUT | `/pulls/rules` | `{fix_tests, fix_remarks}`: what the agents repair without a click |
 | POST | `/pulls/repair` | `{url}`: gives what is wrong to the agent of the task |
@@ -200,6 +200,7 @@ the project of the path, else of the main project: without any (an empty group t
 | GET | `/projects/{p}/tasks/{t}/attachments` | `{attachments: [{id, file, media_type, size, path, referenced}]}`, by file name; `referenced`: the description shows it, or something that keeps it from being deleted. Every regular file of the folder whose name does not start with a dot |
 | GET | `/projects/{p}/tasks/{t}/attachments/{file}` | the file, with its media type; anything but an image also gets `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment`; 404 `unknown_attachment` (also for a name with a path separator, `..` or a leading dot) |
 | DELETE | `/projects/{p}/tasks/{t}/attachments/{file}` | 204; 404 `unknown_attachment`; 409 `attachment_in_point`: a text of the user still shows it (a point, also one taken back; a note on an answer; a private point; the review draft; a private note) |
+| POST | `/tasks/{t}/close` | closes the task and frees its folders. 409 `execution_active` while a run is live, unless `?stop=true`: what runs stops first, and what waits for the user is dropped |
 | POST | `/tasks/{t}/approve-and-close` | `{request}`: approves the review that ends the run (`last_step: true` in the inbox), waits for the end of the run, then answers as `close`. 409 `steps_left` (nothing approved), `execution_active`, or `still_finishing` (approved, not closed yet: send it again). With points still open: "Guided review" |
 | PUT / DELETE | `/projects/{p}/tasks/{t}/dependencies/{d}` | "t waits for d"; cycles refused |
 | GET | `/projects/{p}/kanban` | `{project, columns: [{column, tasks}]}`, the 9 columns in order: `todo, in_progress, waiting_answer, to_review, done, failed, cancelled, paused_quota, interrupted` |

@@ -1,7 +1,7 @@
 //! The end of a task, and its reopening (spec §8).
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use honeypot_config::model::RepoConfig;
 use honeypot_core::{ExecutionId, TaskEvent, TaskId, WorkMode};
 use honeypot_engine::WorkspaceMode;
@@ -42,17 +42,34 @@ pub(in crate::api) fn still_open(
     })
 }
 
+#[derive(Deserialize, Default)]
+pub struct HowToClose {
+    /// What runs in the task stops first, and what waits for the human is dropped.
+    #[serde(default)]
+    stop: bool,
+}
+
 /// `POST /tasks/{t}/close` (§8): only when every execution of the task is
-/// finished and nobody answers the human. Journals `TaskClosed`, then frees the resources of each execution, best
+/// finished and nobody answers the human, unless `?stop=true` ends them first. Journals `TaskClosed`, then frees the resources of each execution, best
 /// effort. Closing a closed task again retries the freeing.
 pub async fn close(
     State(state): State<AppState>,
     Path(path): Path<TaskPath>,
+    Query(how): Query<HowToClose>,
 ) -> ApiResult<Json<CloseReport>> {
     let core = &state.core;
     let runtime = core.task(&path.task)?;
     // No launch, and no message to a finished agent, until the end.
     let _gate = runtime.gate.lock().await;
+    if how.stop {
+        let executions = path.find(&*path.board(core)?)?.executions.clone();
+        let live = core.engine.open_executions();
+        for run in executions.iter().map(|e| &e.execution) {
+            if live.contains(run) || core.exec_status(run).is_some_and(is_active) {
+                core.engine.cancel(run).await?;
+            }
+        }
+    }
     let pstate = path.board(core)?;
     let record = path.find(&pstate)?;
     let task = path.task;

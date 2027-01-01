@@ -34,6 +34,7 @@ mod action_bar;
 mod answers;
 mod comments;
 mod diff_view;
+mod file_bar;
 mod guided;
 pub(super) mod hand_edits;
 mod previous;
@@ -61,6 +62,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     let mut keys = answers::key_bindings();
     keys.extend(selection::key_bindings());
     keys.extend(guided::key_bindings());
+    keys.extend(file_bar::key_bindings());
     keys
 }
 
@@ -373,8 +375,17 @@ fn back_button(shell: &Shell, cx: &mut Context<Shell>, kind: SquareKind) -> Stat
         .on_click(cx.listener(|this, _, window, cx| go_back(this, window, cx)))
 }
 
+/// The widths of what is at the left, and of the code.
+fn columns(window: &Window) -> (f32, f32) {
+    let all = layout::viewport_width(window);
+    let left = layout::clamp_width(all, 380., 34., 560.);
+    (left, all - left)
+}
+
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     crate::focus::claim_focus(shell, &shell.review.focus, window, cx);
+    let (left, room) = columns(window);
+    shell.review.changes.set_room(room);
     remark_place::follow(shell, window, cx);
     let Some(review) = shell.review.review.clone() else {
         return div()
@@ -400,7 +411,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         return root(shell, cx).child(waiting).into_any_element();
     }
     let can_answer = pending_request(shell, &review.task).is_some();
-    let split = shell.review.changes.is_split(window);
+    let split = shell.review.changes.is_split();
 
     let summary = markdown("review-summary", review.summary_md.clone()).selectable(true);
 
@@ -485,13 +496,11 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 cx,
             ));
     }
-    let window_width = layout::viewport_width(window);
-    let width = layout::clamp_width(window_width, 380., 34., 560.);
     let left = div()
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(width))
+        .w(px(left))
         .h_full()
         .border_r_1()
         .border_color(c(theme::BORDER))
@@ -511,7 +520,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .child(content)
         .child(action_bar(shell, &review, can_answer, window, cx));
 
-    let right = diff_view::pane(shell, &review, window_width - width, window, cx);
+    let right = diff_view::pane(shell, &review, room, cx);
     root(shell, cx).child(left).child(right).into_any_element()
 }
 
@@ -556,5 +565,5 @@ fn root(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
         .on_action(cx.listener(|this, _: &RequestChanges, window, cx| {
             on_key(this, Answer::RequestChanges, window, cx)
         }));
-    guided::on_keys(root, cx)
+    file_bar::on_keys(guided::on_keys(root, cx), cx)
 }

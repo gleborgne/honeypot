@@ -79,6 +79,7 @@ pub(in crate::screens::review) fn render(
         true => width,
         false => layout::clamp_width(width, 380., 34., 560.),
     };
+    let room = if single { width } else { width - left };
     let title = shell
         .store
         .board_task(&open.task)
@@ -90,6 +91,7 @@ pub(in crate::screens::review) fn render(
         .as_ref()
         .and_then(|list| list.reading.as_ref())
         .map(|reading| progress(reading.label.clone(), reading.looked, reading.total));
+    shell.review.changes.set_room(room);
     let head = review_head(shell, &title, shown.column.subtitle.clone(), cx).children(meter);
     let panel = (shown.panel.is_some()).then(|| panels::render(shell, &shown, cx));
     let requests = div()
@@ -101,10 +103,9 @@ pub(in crate::screens::review) fn render(
         .border_color(c(theme::BORDER))
         .bg(c(theme::BG))
         .child(head)
-        .child(column::render(shell, &shown, window, cx))
+        .child(column::render(shell, &shown, cx))
         .children((shown.panel.is_none()).then(|| foot::render(shell, &shown, cx)))
         .child(shell.veils.unfolding("review-panel", theme::SURFACE, panel));
-    let room = if single { width } else { width - left };
     let code = code_pane::render(shell, &shown, room, window, cx);
     Some(if single {
         div()

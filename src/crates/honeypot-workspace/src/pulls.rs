@@ -3,11 +3,13 @@
 
 use std::path::Path;
 
-use honeypot_core::pull_request::{FailedTest, PullRemark, PullRequest, PullReview, PullTests};
+use honeypot_core::pull_request::{
+    FailedTest, PullEnd, PullRemark, PullRequest, PullReview, PullTests,
+};
 use serde_json::Value;
 
 use crate::git_host::{CliGitHost, array, json, owned};
-use crate::remote::encoded;
+use crate::remote::{RemoteSite, encoded};
 
 /// Branches asked about in one call.
 const BRANCHES_PER_CALL: usize = 20;
@@ -121,6 +123,44 @@ impl CliGitHost {
             });
         }
         Ok(found)
+    }
+
+    /// How a pull request ended. `None`: it is still open.
+    pub(crate) async fn end_of(
+        &self,
+        site: &RemoteSite,
+        program: &Path,
+        number: u64,
+        dir: &Path,
+    ) -> Result<Option<PullEnd>, String> {
+        let (args, key) = match site {
+            RemoteSite::GitHub { host, owner, repo } => {
+                let mut args = owned(&["pr", "view"]);
+                args.push(number.to_string());
+                args.push(format!("--repo={host}/{owner}/{repo}"));
+                args.push("--json=state".to_owned());
+                (args, "state")
+            }
+            RemoteSite::AzureDevOps { organization, .. } => {
+                let mut args = owned(&["repos", "pr", "show", "--detect=false"]);
+                args.push(format!("--id={number}"));
+                args.push(format!("--organization={organization}"));
+                args.extend(owned(&["--output=json", "--only-show-errors"]));
+                (args, "status")
+            }
+        };
+        let said = json(&self.run(program, args, dir).await?)?;
+        end_named(said[key].as_str().unwrap_or_default())
+    }
+}
+
+/// The words of GitHub, then those of Azure DevOps.
+fn end_named(state: &str) -> Result<Option<PullEnd>, String> {
+    match state {
+        "MERGED" | "completed" => Ok(Some(PullEnd::Merged)),
+        "CLOSED" | "abandoned" => Ok(Some(PullEnd::Closed)),
+        "OPEN" | "active" => Ok(None),
+        other => Err(format!("unknown state of a pull request: {other:?}")),
     }
 }
 
@@ -318,6 +358,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn each_site_says_how_a_pull_request_ended() {
+        for (state, end) in [
+            ("MERGED", Some(PullEnd::Merged)),
+            ("completed", Some(PullEnd::Merged)),
+            ("CLOSED", Some(PullEnd::Closed)),
+            ("abandoned", Some(PullEnd::Closed)),
+            ("OPEN", None),
+            ("active", None),
+        ] {
+            assert_eq!(end_named(state), Ok(end), "{state}");
+        }
+        assert!(end_named("").is_err());
+    }
 
     #[test]
     fn github_says_the_tests_the_review_and_what_is_not_settled() {

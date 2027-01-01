@@ -175,7 +175,7 @@ pub(super) fn open(
         state.comments.editing = Some((anchor, code));
         state.place_notes();
         if let Some(flat) = flat {
-            state.changes.reveal(flat, state.changes.is_split(window));
+            state.changes.reveal(flat, state.changes.is_split());
         }
     }
     let input = state.comments.input.clone();
@@ -394,10 +394,10 @@ pub(super) fn comment_list(
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(place_text(&comment.anchor))
-                .on_click(cx.listener(move |this, _, window, cx| {
+                .on_click(cx.listener(move |this, _, _, cx| {
                     let split = match this.review.changes.shown().line_of(&anchor, &code) {
                         Some(_) => split,
-                        None => guided::whole(this, split, window),
+                        None => guided::whole(this, split),
                     };
                     this.review.go_to(&anchor, Some(&code), split, cx);
                     cx.notify();

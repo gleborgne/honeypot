@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use gpui_kit::*;
 use honeypot_core::TaskId;
+use honeypot_core::pull_request::ProjectPulls;
 
 use super::agent_name::Naming;
 use super::agent_waiting::Editing;
@@ -107,6 +108,8 @@ pub struct ThreadState {
     /// The folders where the task works, with the state of their branch.
     pub(in crate::screens) places: Vec<TaskPlace>,
     pub(super) places_read: bool,
+    /// The pull requests of the projects of the task.
+    pub(super) pulls: Vec<ProjectPulls>,
 
     work: Work,
     /// The tabs of the other tasks.
@@ -162,6 +165,7 @@ impl ThreadState {
             notes: Vec::new(),
             places: Vec::new(),
             places_read: false,
+            pulls: Vec::new(),
             work: Work::default(),
             kept: HashMap::new(),
             blank: Page::default(),
@@ -213,6 +217,7 @@ impl ThreadState {
         self.notes.clear();
         self.places.clear();
         self.places_read = false;
+        self.pulls.clear();
         self.toggled.clear();
         self.leaving = None;
         self.opening = None;

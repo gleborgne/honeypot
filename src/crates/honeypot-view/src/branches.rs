@@ -48,6 +48,8 @@ pub struct Repo<'a> {
     pub open: Vec<Branch<'a>>,
     /// Nothing left to do: `main` has everything.
     pub merged: Vec<&'a TaskPlace>,
+    /// The folder of the project, on `main`, with nothing that waits.
+    pub clean: Vec<Branch<'a>>,
 }
 
 /// A closed section says this; `alert`: something waits and no agent is on it.
@@ -178,6 +180,20 @@ impl Branch<'_> {
         }
     }
 
+    /// Where its commits are, when none of them waits to be sent. `None`: the lists say it.
+    pub fn server_words(&self) -> Option<String> {
+        if self.git.branch.is_none() || self.git.error.is_some() {
+            return None;
+        }
+        match (self.git.has_remote, self.here + self.server) {
+            (false, _) => Some(tr("ui.thread.git.server.none")),
+            // A branch just started has nothing to send.
+            (true, 0) if !self.on_main => None,
+            (true, _) if self.here == 0 => Some(tr("ui.thread.git.server.all_sent")),
+            (true, _) => None,
+        }
+    }
+
     /// What a step asks before it runs: a question, and what will happen.
     pub fn question(&self, step: Step) -> (String, String) {
         let main = ("main", main_name(self.git).to_owned());
@@ -222,8 +238,14 @@ impl Branch<'_> {
     }
 }
 
-/// The branches by project, in the order of the places. The folder of a project that is clean
-/// says nothing.
+/// The first branch with commits the server does not have, and that can be sent now.
+pub fn to_push<'a>(repos: &[Repo<'a>]) -> Option<Branch<'a>> {
+    let open = repos.iter().flat_map(|repo| &repo.open);
+    let mut ready = open.filter(|branch| branch.steps.contains(&Step::Push));
+    ready.next().cloned()
+}
+
+/// The branches by project, in the order of the places.
 pub fn repos(places: &[TaskPlace]) -> Vec<Repo<'_>> {
     let mut repos: Vec<(String, Repo)> = Vec::new();
     for place in places {
@@ -242,6 +264,7 @@ pub fn repos(places: &[TaskPlace]) -> Vec<Repo<'_>> {
                     name: repo_name(places, place, &key),
                     open: Vec::new(),
                     merged: Vec::new(),
+                    clean: Vec::new(),
                 };
                 repos.push((key, repo));
                 repos.len() - 1
@@ -252,13 +275,11 @@ pub fn repos(places: &[TaskPlace]) -> Vec<Repo<'_>> {
             repo.open.push(branch);
         } else if !branch.on_main {
             repo.merged.push(place);
+        } else {
+            repo.clean.push(branch);
         }
     }
-    repos
-        .into_iter()
-        .map(|(_, repo)| repo)
-        .filter(|repo| !repo.open.is_empty() || !repo.merged.is_empty())
-        .collect()
+    repos.into_iter().map(|(_, repo)| repo).collect()
 }
 
 /// The name of the project: the one of its folder, unless it has several.
@@ -289,7 +310,9 @@ fn parts(conflicts: usize, files: u32, here: u32, ready: usize) -> String {
 /// "5 files not committed, 3 commits not sent"; `None`: the task has no branch. `conflicts`:
 /// merges that git refused.
 pub fn note(places: &[TaskPlace], conflicts: usize) -> Option<GitNote> {
-    let repos = repos(places);
+    let mut repos = repos(places);
+    // A folder that is clean is no news.
+    repos.retain(|repo| !repo.open.is_empty() || !repo.merged.is_empty());
     if repos.is_empty() {
         return None;
     }
@@ -461,6 +484,27 @@ mod tests {
         let open: Vec<_> = repos[0].open.iter().map(|b| b.title.as_str()).collect();
         assert_eq!(open, ["lot-2", "lot-3"]);
         assert_eq!(repos[0].merged[0].id, "lot-1");
+    }
+
+    #[test]
+    fn a_branch_says_where_its_commits_are() {
+        let words = |place: &TaskPlace| branch(place).unwrap().server_words();
+        let sent = Some(tr("ui.thread.git.server.all_sent"));
+        let main = place("Demo", "main", |_| {});
+        assert_eq!(words(&main), sent);
+        let lot = place("lot", "lot", |git| (git.pushed, git.to_merge) = (1, 1));
+        assert_eq!(words(&lot), sent);
+        assert_eq!(words(&place("lot", "lot", |_| {})), None, "just started");
+        let waits = place("Demo", "main", |git| git.unpushed = 2);
+        assert_eq!(words(&waits), None, "the list says it");
+        let alone = place("Demo", "main", |git| git.has_remote = false);
+        assert_eq!(words(&alone), Some(tr("ui.thread.git.server.none")));
+
+        let places = [main, waits];
+        let repos = repos(&places);
+        assert_eq!(repos[0].clean.len(), 1);
+        assert_eq!(to_push(&repos).unwrap().here, 2);
+        assert_eq!(note(&places[..1], 0), None, "a clean folder is no news");
     }
 
     #[test]

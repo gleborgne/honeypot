@@ -364,7 +364,18 @@ pub async fn push(
     State(state): State<AppState>,
     Path(path): Path<PlacePath>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    let task = task_id(path.task.clone());
     act(&state, path, Repo::push_branch).await?;
+    // Its pull request has new commits: its tests start again.
+    let projects = record_of(&state.core, &task)?.projects;
+    let core = Arc::clone(&state.core);
+    tokio::spawn(async move {
+        for project in projects {
+            if let Err(e) = crate::pulls::refresh(&core, &project).await {
+                tracing::debug!(%project, error = %e.message, "pull requests after a push");
+            }
+        }
+    });
     Ok(Json(serde_json::json!({})))
 }
 

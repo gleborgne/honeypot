@@ -2,12 +2,13 @@
 //! shell commands (`run_command`, `run_check`, `command` exit conditions) and the
 //! git host operations (`git_push`, `create_pr`) behind the [`GitHost`] trait.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use async_trait::async_trait;
 use honeypot_core::ExecutionId;
-use honeypot_core::pull_request::PullRequest;
+use honeypot_core::pull_request::{PullEnd, PullRequest};
 use honeypot_i18n::{tr, trf};
 use serde::{Deserialize, Serialize};
 
@@ -179,6 +180,10 @@ pub trait GitHost: Send + Sync {
     ) -> Result<Vec<PullRequest>, String> {
         Ok(Vec::new())
     }
+    /// How a pull request of this repository ended. `None`: it is still open.
+    async fn pull_end(&self, _repo: &Path, _number: u64) -> Result<Option<PullEnd>, String> {
+        Err("no git host is configured".into())
+    }
     /// Why this action is certain to fail in `repo`, known before any agent starts.
     /// `own_branch`: the run will work on a branch of its own.
     fn lacks(&self, _action: RemoteAction, _repo: &Path, _own_branch: bool) -> Option<Lack> {
@@ -214,6 +219,7 @@ pub struct FakeGitHost {
     calls: std::sync::Mutex<Vec<GitHostCall>>,
     fail_push: std::sync::Mutex<u32>,
     pulls: std::sync::Mutex<Vec<PullRequest>>,
+    ends: std::sync::Mutex<BTreeMap<u64, PullEnd>>,
 }
 
 impl FakeGitHost {
@@ -229,6 +235,12 @@ impl FakeGitHost {
     /// What the site says of the open pull requests from now on.
     pub fn set_pulls(&self, pulls: Vec<PullRequest>) {
         *lock(&self.pulls) = pulls;
+    }
+
+    /// The site says from now on how this pull request ended.
+    pub fn end_pull(&self, number: u64, end: PullEnd) {
+        lock(&self.pulls).retain(|p| p.number != number);
+        lock(&self.ends).insert(number, end);
     }
 
     pub fn calls(&self) -> Vec<GitHostCall> {
@@ -273,6 +285,14 @@ impl GitHost for FakeGitHost {
         let mut pulls = lock(&self.pulls).clone();
         pulls.retain(|p| branches.contains(&p.branch));
         Ok(pulls)
+    }
+
+    async fn pull_end(&self, _repo: &Path, number: u64) -> Result<Option<PullEnd>, String> {
+        if lock(&self.pulls).iter().any(|p| p.number == number) {
+            return Ok(None);
+        }
+        let end = lock(&self.ends).get(&number).copied();
+        end.map(Some).ok_or_else(|| "fake site failure".into())
     }
 }
 

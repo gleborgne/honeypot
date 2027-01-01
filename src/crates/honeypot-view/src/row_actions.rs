@@ -55,8 +55,7 @@ pub fn actions_of_row(row: &Row) -> Vec<RowAction> {
     actions
 }
 
-/// In the order they are shown, deletion last. Stopping a run is left to the page of the task,
-/// which says what would stop.
+/// In the order they are shown, deletion last. No state of a task holds closing or deleting back.
 pub fn row_actions(task: &BoardTask) -> Vec<RowAction> {
     if task.closed_at.is_some() {
         let start = if task.latest_execution.is_some() {
@@ -67,13 +66,12 @@ pub fn row_actions(task: &BoardTask) -> Vec<RowAction> {
         return vec![start, RowAction::Reopen, RowAction::Delete];
     }
     let Some(status) = task.status.filter(|_| task.latest_execution.is_some()) else {
-        return vec![RowAction::Launch, RowAction::Delete];
+        return vec![RowAction::Launch, RowAction::Close, RowAction::Delete];
     };
     let mut actions = match status {
-        // Nobody works: there is nothing to pause, and the human may be done with it. The service
-        // stops the run before it deletes, and refuses to close the task until then.
+        // Nobody works: there is nothing to pause.
         ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview if at_work(task) == 0 => {
-            vec![RowAction::Delete]
+            Vec::new()
         }
         ExecutionStatus::Running
         | ExecutionStatus::WaitingAnswer
@@ -84,11 +82,15 @@ pub fn row_actions(task: &BoardTask) -> Vec<RowAction> {
         ExecutionStatus::Failed | ExecutionStatus::Cancelled => vec![RowAction::Relaunch],
         ExecutionStatus::Queued | ExecutionStatus::Succeeded => Vec::new(),
     };
-    // Not while an agent works again: closing would be refused, deleting would stop it.
-    if api::is_final(status) && task.agents == 0 {
-        actions.extend([RowAction::Close, RowAction::Delete]);
-    }
+    // Whatever its state: both ask first when something runs or waits ([`ends_work`]).
+    actions.extend([RowAction::Close, RowAction::Delete]);
     actions
+}
+
+/// Closing the task stops someone, or drops what waits for the human: it is asked first.
+pub fn ends_work(task: &BoardTask) -> bool {
+    let live = task.status.is_some_and(|status| !api::is_final(status));
+    task.closed_at.is_none() && (live || task.agents > 0)
 }
 
 /// Why no agent can be launched in a task now.
@@ -154,24 +156,48 @@ mod tests {
     }
 
     #[test]
-    fn a_running_task_is_paused_but_neither_closed_nor_deleted() {
-        let task = started(ExecutionStatus::Running);
-        assert_eq!(row_actions(&task), [RowAction::Pause]);
+    fn a_task_is_closed_or_deleted_in_any_state() {
+        use ExecutionStatus::*;
+        let task = started(Running);
+        assert_eq!(
+            row_actions(&task),
+            [RowAction::Pause, RowAction::Close, RowAction::Delete]
+        );
+        for status in [
+            Queued,
+            Running,
+            Paused,
+            PausedQuota,
+            WaitingAnswer,
+            WaitingReview,
+            Interrupted,
+            Succeeded,
+            Failed,
+            Cancelled,
+        ] {
+            let task = started(status);
+            let actions = row_actions(&task);
+            assert!(
+                actions.ends_with(&[RowAction::Close, RowAction::Delete]),
+                "{status:?}"
+            );
+            assert_eq!(ends_work(&task), !api::is_final(status), "{status:?}");
+        }
     }
 
     #[test]
-    fn a_task_that_only_waits_for_the_human_is_deleted_without_being_stopped_first() {
+    fn a_task_that_only_waits_for_the_human_has_nothing_to_pause() {
         for status in [
             ExecutionStatus::WaitingReview,
             ExecutionStatus::WaitingAnswer,
         ] {
             let mut task = started(status);
             task.glance.agents.clear();
-            assert_eq!(row_actions(&task), [RowAction::Delete]);
+            assert_eq!(row_actions(&task), [RowAction::Close, RowAction::Delete]);
             // Someone works beside: pausing means something.
             task.agents = 1;
             task.glance = Default::default();
-            assert_eq!(row_actions(&task), [RowAction::Pause]);
+            assert_eq!(row_actions(&task)[0], RowAction::Pause);
         }
     }
 
@@ -184,10 +210,11 @@ mod tests {
     }
 
     #[test]
-    fn a_finished_task_whose_agent_works_again_is_neither_closed_nor_deleted() {
+    fn a_finished_task_whose_agent_works_again_asks_before_it_closes() {
         let mut task = started(ExecutionStatus::Succeeded);
+        assert!(!ends_work(&task));
         task.agents = 1;
-        assert_eq!(row_actions(&task), []);
+        assert!(ends_work(&task));
     }
 
     #[test]
@@ -236,8 +263,11 @@ mod tests {
     #[test]
     fn a_task_never_started_is_launched_or_deleted() {
         let mut task = started(ExecutionStatus::Queued);
-        assert_eq!(row_actions(&task), []);
         (task.status, task.latest_execution) = (None, None);
-        assert_eq!(row_actions(&task), [RowAction::Launch, RowAction::Delete]);
+        assert_eq!(
+            row_actions(&task),
+            [RowAction::Launch, RowAction::Close, RowAction::Delete]
+        );
+        assert!(!ends_work(&task), "nothing to stop: it closes at once");
     }
 }

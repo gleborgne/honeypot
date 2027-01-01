@@ -5,6 +5,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::*;
 
 use super::git_actions::{self, Conflict, Form, Solver};
+use super::git_pulls;
 use super::open_tab;
 use crate::app::Shell;
 use crate::dictation;
@@ -37,6 +38,7 @@ pub(super) fn git(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
         .min_h_0()
         .overflow_y_scroll()
         .pb_3();
+    list = list.children(git_pulls::section(shell, cx));
     let repos = branches::repos(&shell.thread.places);
     if repos.is_empty() {
         return list.children(
@@ -58,7 +60,7 @@ pub(super) fn git(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
         .or_else(|| open.iter().find(|branch| !branch.steps.is_empty()))
         .or(open.first())
         .map(|branch| branch.place.id.clone());
-    if open.is_empty() {
+    if open.is_empty() && repos.iter().any(|repo| !repo.merged.is_empty()) {
         list = list.child(
             muted(tr("ui.thread.git.note.all_merged"))
                 .px(px(SIDE))
@@ -84,8 +86,41 @@ pub(super) fn git(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
             list = list.child(branch_view(shell, branch, alone, open, cx));
         }
         list = list.children(merged(shell, repo, cx));
+        list = list.children(repo.clean.iter().map(clean));
     }
     list
+}
+
+/// The folder of the project, when nothing waits there: where its commits are.
+fn clean(branch: &Branch) -> Stateful<Div> {
+    let words = (branch.server_words()).unwrap_or_else(|| tr("ui.thread.git.empty").to_string());
+    with_tooltip_lines(
+        div().id(id("clean", branch)),
+        vec![
+            branch.subtitle.clone().into(),
+            branch.place.path.clone().into(),
+        ],
+    )
+    .flex()
+    .flex_none()
+    .items_center()
+    .gap_2()
+    .min_h(px(36.))
+    .px(px(SIDE))
+    .child(icon_colored(
+        AppIcon::Branch,
+        ICON_SMALL,
+        theme::TEXT_SUBTLE,
+    ))
+    .child(div().flex_none().child(branch.title.clone()))
+    .child(
+        div()
+            .min_w_0()
+            .truncate()
+            .text_size(theme::text_secondary())
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(words),
+    )
 }
 
 fn id(name: &str, branch: &Branch) -> SharedString {
@@ -125,12 +160,14 @@ fn branch_body(shell: &Shell, branch: &Branch, cx: &mut Context<Shell>) -> Div {
     let noticed = conflict.is_none();
     let piles = branch.piles();
     let empty = piles.is_empty() && error.is_none();
+    let server = branch.server_words().filter(|_| !empty);
     let mut view = div()
         .flex()
         .flex_col()
         .children(error)
         .children(conflict.map(|conflict| conflict_panel(shell, branch, &conflict, cx)))
-        .children(empty.then(|| muted(tr("ui.thread.git.empty")).px(px(SIDE)).pb_2()));
+        .children(empty.then(|| muted(tr("ui.thread.git.empty")).px(px(SIDE)).pb_2()))
+        .children(server.map(|words| muted(words).px(px(SIDE)).pb_1()));
     for pile in &piles {
         let first = noticed && branch.steps.first() == Some(&pile.step);
         view = view.child(pile_view(shell, branch, pile, first, cx));

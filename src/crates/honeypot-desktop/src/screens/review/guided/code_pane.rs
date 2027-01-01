@@ -7,7 +7,7 @@ use std::time::Duration;
 use gpui_kit::*;
 use honeypot_core::review_guide::RequestCode;
 
-use super::super::diff_view;
+use super::super::diff_view::{self, DiffView};
 use super::foot::notice;
 use super::screen::{Shown, small_words};
 use super::{Guided, change, decide, reads, show_whole};
@@ -44,7 +44,7 @@ pub(super) fn render(
     };
     let Some(code) = &shown.code else {
         show_run(shell, &old);
-        return pane.child(diff_view::pane(shell, &old, room, window, cx));
+        return pane.child(diff_view::pane(shell, &old, room, cx));
     };
     let bar = head(code, cx);
     let whole = code.scopes.iter().position(|scope| scope.selected);
@@ -91,11 +91,11 @@ fn lines(
                 .child(loader()),
         ),
         Ready::Yes => match &code.reads {
-            Reads::Run => pane.child(diff_view::pane(shell, old, room, window, cx)),
+            Reads::Run => pane.child(diff_view::pane(shell, old, room, cx)),
             Reads::Nothing => pane,
             Reads::Requests(_) | Reads::Files(_) => {
                 seen_after(shell, code, window, cx);
-                pane.child(diff_view::one_column(shell, cx))
+                pane.child(diff_view::code(shell, room, cx))
             }
         },
     }
@@ -197,22 +197,40 @@ fn bands(code: &CodeBlock) -> Vec<Div> {
     mixed.chain(notes).map(band).collect()
 }
 
-fn show_run(shell: &mut Shell, old: &ReviewView) {
+/// Puts other code on screen. Code that was read before comes back where the human left it.
+fn swap(shell: &mut Shell, reads: Reads, put: impl FnOnce(&mut DiffView)) {
+    let pane = &mut shell.review.changes;
+    let left = pane.place();
+    put(pane);
     let Some(open) = shell.review.guided.open.as_mut() else {
+        return;
+    };
+    if let Some(old) = open.shown.replace(reads.clone()) {
+        open.places.retain(|(of, _)| *of != old);
+        open.places.push((old, left));
+    }
+    if let Some((_, place)) = open.places.iter().find(|(of, _)| *of == reads) {
+        pane.go_back(*place);
+    }
+}
+
+fn show_run(shell: &mut Shell, old: &ReviewView) {
+    let Some(open) = shell.review.guided.open.as_ref() else {
         return;
     };
     if open.shown == Some(Reads::Run) {
         return;
     }
-    open.shown = Some(Reads::Run);
     shell.review.changes.one_column = false;
-    shell.review.changes.set(Some(old));
+    swap(shell, Reads::Run, |changes| {
+        changes.set(Some(old));
+    });
     shell.review.place_notes();
 }
 
 /// All the code, now: a comment of the list is about to be shown in it. Gives whether it is in
 /// two columns, `split` without a guide.
-pub(in crate::screens::review) fn whole(shell: &mut Shell, split: bool, window: &Window) -> bool {
+pub(in crate::screens::review) fn whole(shell: &mut Shell, split: bool) -> bool {
     let Some(open) = shell.review.guided.open.as_mut() else {
         return split;
     };
@@ -220,7 +238,7 @@ pub(in crate::screens::review) fn whole(shell: &mut Shell, split: bool, window: 
     if let Some(old) = shell.review.review.clone() {
         show_run(shell, &old);
     }
-    shell.review.changes.is_split(window)
+    shell.review.changes.is_split()
 }
 
 /// Puts the code of the choice in the changes, once it is known.
@@ -269,10 +287,7 @@ fn settle(
         .collect();
     let pane = &mut shell.review.changes;
     (pane.one_column, pane.by_hand) = (true, by_hand);
-    pane.set_changes(changes);
-    if let Some(open) = shell.review.guided.open.as_mut() {
-        open.shown = Some(code.reads.clone());
-    }
+    swap(shell, code.reads.clone(), |pane| pane.set_changes(changes));
     shell.review.keep_lost_comment(cx);
     shell.review.place_notes();
     neighbour(shell, window, cx);

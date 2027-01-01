@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use honeypot_core::pull_request::PullRequest;
+use honeypot_core::pull_request::{PullEnd, PullRequest};
 use honeypot_git::Repo;
 use honeypot_i18n::{trf, trn};
 use honeypot_process::{SpawnSpec, SupervisedChild, find_program};
@@ -316,6 +316,16 @@ impl GitHost for CliGitHost {
                 self.azure_pulls(&program, place, branches, repo).await
             }
         }
+    }
+
+    async fn pull_end(&self, repo: &Path, number: u64) -> Result<Option<PullEnd>, String> {
+        let (host, dir) = (self.clone(), repo.to_owned());
+        let (site, program) = blocking(move || {
+            let repo = open(&dir)?;
+            host.site(&repo, None).map_err(|l| l.text())
+        })
+        .await?;
+        self.end_of(&site, &program, number, repo).await
     }
 
     fn lacks(&self, action: RemoteAction, repo: &Path, own_branch: bool) -> Option<Lack> {
