@@ -15,11 +15,13 @@
 //! Every command is run as `git -C <repo> ...`.
 
 mod actions;
+mod bases;
 mod changes;
 mod cmd;
 mod error;
 mod files;
 mod online;
+mod place_state;
 mod snapshots;
 mod stops;
 mod versions;
@@ -37,6 +39,7 @@ pub use changes::{CommitsSince, PathChange};
 use cmd::Git;
 pub use error::{GitError, Result};
 pub use online::{Asked, Branch, LocalCopy, Online, Tip};
+pub use place_state::{PlaceState, place_state};
 pub use stops::Stages;
 pub use versions::{Keep, has_marks};
 pub use work_state::{Change, ChangedPath, OwnCommit, WorkState};
@@ -124,6 +127,14 @@ impl Repo {
             root: PathBuf::from(top),
             limit: None,
         })
+    }
+
+    /// The repository whose top-level directory is known already: starts no program.
+    fn at(top: &Path) -> Self {
+        Self {
+            root: top.to_owned(),
+            limit: None,
+        }
     }
 
     /// The same repository, where a command that takes longer than `limit` is killed

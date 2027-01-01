@@ -2,6 +2,7 @@
 //! human unfolded, wrote and scrolled in them.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use gpui_kit::*;
 use honeypot_core::TaskId;
@@ -95,6 +96,10 @@ pub struct ThreadState {
     pub(in crate::screens) task: Option<TaskId>,
     /// The thread arrived at least once.
     pub(super) ready: bool,
+    /// Since when its page is on screen: see [`waiting::settle`](super::waiting::settle).
+    pub(super) entered: Instant,
+    /// Its conversation and its documents were read.
+    pub(super) heard: (bool, bool),
     pub(crate) summary_visible: bool,
     pub(super) summary_choice: Option<bool>,
     pub(super) summary_docked: bool,
@@ -153,6 +158,8 @@ impl ThreadState {
         Self {
             task: None,
             ready: false,
+            entered: Instant::now(),
+            heard: (false, false),
             summary_visible: false,
             summary_choice: None,
             summary_docked: false,
@@ -209,6 +216,8 @@ impl ThreadState {
             self.kept.insert(last, left);
         }
         self.ready = false;
+        self.entered = Instant::now();
+        self.heard = (false, false);
         self.reveal = true;
         self.tip.hide();
         self.thread = TaskThread::default();

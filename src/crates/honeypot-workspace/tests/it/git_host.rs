@@ -237,7 +237,10 @@ fn what_is_missing_is_known_before_the_run() {
         if let Some(url) = url {
             git(&place.repo, &["remote", "add", "origin", url]);
         }
-        host.lacks(action, &place.repo, true)
+        let found = host.lacks(action, &place.repo, true);
+        // Read from the repository, or known already.
+        assert_eq!(host.lacks_for(action, url), found);
+        found
     };
     assert_eq!(lacks(None, &gh.host(), push), Some(Lack::NoRemote));
     assert_eq!(lacks(None, &gh.host(), pr), Some(Lack::NoRemote));

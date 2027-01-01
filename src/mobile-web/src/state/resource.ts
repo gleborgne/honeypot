@@ -9,6 +9,8 @@ import { Store, useStore } from './store';
 const cache = new Map<string, unknown>();
 interface Reader {
   read(): void;
+  /** Something changed on the PC: `read`, or a bit later for what is slow to work out. */
+  changed(): void;
   /** Was read, or is being read, since the last cut. */
   fresh(): boolean;
 }
@@ -16,9 +18,19 @@ const readers = new Set<Reader>();
 /** Changes each time what was read can no longer be trusted. */
 const epoch = new Store(0);
 
+/** What was last read under this key, without reading it: for what a screen shows while it waits. */
+export function lastRead<T>(key: string): T | undefined {
+  return cache.get(key) as T | undefined;
+}
+
 /** Reads again everything on screen. */
 export function refresh(): void {
   for (const reader of readers) reader.read();
+}
+
+/** The PC says that something changed. */
+export function changed(): void {
+  for (const reader of readers) reader.changed();
 }
 
 /** The page was away, or the connection was cut: what is on screen may be answered already. */
@@ -92,8 +104,14 @@ interface State {
   readAt: number | null;
 }
 
-/** `keep` false: forgotten once nothing shows it, for keys that never come back. */
-export function useResource<T>(key: string, load: () => Promise<T>, keep = true, enabled = true): Resource<T> {
+/** What Git says: the PC starts programs to know it. Not at each word of an agent. */
+export const GIT_APART_MS = 5000;
+
+/**
+ * `keep` false: forgotten once nothing shows it, for keys that never come back. `apart`: the least
+ * time between two reads, when it is the PC that says that something changed.
+ */
+export function useResource<T>(key: string, load: () => Promise<T>, keep = true, enabled = true, apart = 0): Resource<T> {
   const [state, setState] = useState<State>({ key, error: null, loading: true, readAt: null });
   const [, setVersion] = useState(0);
   const loader = useRef(load);
@@ -111,9 +129,14 @@ export function useResource<T>(key: string, load: () => Promise<T>, keep = true,
     let started = 0;
     let readAt: number | null = null;
     let later: ReturnType<typeof setTimeout> | undefined;
+    let rests: ReturnType<typeof setTimeout> | undefined;
+    let last = 0;
     const read = () => {
       if (document.visibilityState === 'hidden') return;
       clearTimeout(later);
+      clearTimeout(rests);
+      rests = undefined;
+      last = Date.now();
       if (reading) {
         again = true;
         return;
@@ -150,16 +173,22 @@ export function useResource<T>(key: string, load: () => Promise<T>, keep = true,
     reader.current = read;
     setState({ key, error: null, loading: true, readAt: null });
     read();
-    const self: Reader = { read, fresh: () => (reading ? started : readAt) === epoch.get() };
+    const changed = () => {
+      const rest = last + apart - Date.now();
+      if (rest <= 0) read();
+      else rests ??= setTimeout(read, rest);
+    };
+    const self: Reader = { read, changed, fresh: () => (reading ? started : readAt) === epoch.get() };
     readers.add(self);
     return () => {
       readers.delete(self);
       if (!readers.size) cancelProbe();
       clearTimeout(later);
+      clearTimeout(rests);
       gone = true;
       if (!keep) cache.delete(key);
     };
-  }, [key, keep, enabled]);
+  }, [key, keep, enabled, apart]);
 
   const reload = useCallback(() => reader.current(), []);
   const current: State = state.key === key ? state : { key, error: null, loading: true, readAt: null };

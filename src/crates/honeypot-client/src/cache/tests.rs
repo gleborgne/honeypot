@@ -6,10 +6,12 @@ use super::*;
 use crate::board::BoardClient;
 use crate::mock::MockClient;
 
+mod reads;
+
 fn wait_changed(rx: &Receiver<ServiceEvent>) {
     loop {
         match rx.recv_timeout(Duration::from_secs(10)) {
-            Ok(ServiceEvent::Changed) => return,
+            Ok(ServiceEvent::Changed | ServiceEvent::Ready) => return,
             Ok(_) => {}
             Err(e) => panic!("no Changed event: {e}"),
         }
@@ -52,6 +54,7 @@ fn copying_a_snapshot_leaves_the_cache_unlocked() {
         Key::Kanban,
         Entry {
             generation: 0,
+            stale: false,
             asked: 0,
             used: Instant::now(),
             fetched: Instant::now(),
@@ -78,6 +81,7 @@ fn places_ignore_event_bursts_but_refresh_after_explicit_writes() {
         key.clone(),
         Entry {
             generation: 0,
+            stale: false,
             asked: 0,
             used: Instant::now(),
             fetched: Instant::now(),
@@ -255,6 +259,7 @@ fn the_past_versions_of_documents_do_not_pile_up() {
         let value = ResultsValue::DocumentAt(Box::new(document.clone()));
         let entry = Entry {
             generation: 0,
+            stale: false,
             asked: 0,
             used: Instant::now(),
             fetched: start + Duration::from_secs(u64::from(version)),
@@ -492,6 +497,7 @@ fn the_agent_tab_shares_the_cached_transcript() {
         Key::Transcript(id.clone(), "dev".into()),
         Entry {
             generation: 0,
+            stale: false,
             asked: 0,
             used: Instant::now(),
             fetched: Instant::now(),
@@ -516,6 +522,7 @@ fn the_detail_budget_preserves_global_snapshots_and_pending_reads() {
             key,
             Entry {
                 generation: 0,
+                stale: false,
                 asked: 0,
                 fetched: Instant::now(),
                 used: Instant::now() - Duration::from_secs(3),
@@ -557,9 +564,9 @@ fn a_conversation_does_not_wait_for_the_slow_reads() {
     state
         .queue
         .extend([Key::Projects, talk.clone(), Key::Board]);
-    assert_eq!(state.next(true), Some(talk));
-    assert_eq!(state.next(true), None, "the rest is for the others");
-    assert_eq!(state.next(false), Some(Key::Projects));
+    assert_eq!(state.next(Lane::Talks), Some(talk));
+    assert_eq!(state.next(Lane::Talks), None, "the rest is for the others");
+    assert_eq!(state.next(Lane::Rest), Some(Key::Projects));
 }
 
 #[test]

@@ -4,7 +4,7 @@ use gpui_kit::*;
 
 use super::Drawn;
 use crate::app::Shell;
-use crate::screens::{machine_filter, task_filter, to_try};
+use crate::screens::{machine_filter, task_filter, thread, to_try};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -15,6 +15,13 @@ use honeypot_view::board_layout::is_tight;
 /// How many tasks go on and wait; with a filter of the band, what it keeps. `all`: the tasks
 /// before that filter. The second part is written small.
 pub(super) fn title(drawn: &Drawn, all: &Board) -> (String, Option<String>) {
+    let store = &drawn.shell.store;
+    if store.board_on_its_way() {
+        // "No task" would be false. Nothing at first: most of the time it is there at once.
+        let felt = store.since.elapsed() >= thread::waiting::PATIENCE;
+        let title = felt.then(|| tr("ui.project.loading"));
+        return (title.unwrap_or_default().to_string(), None);
+    }
     match drawn.shell.board.filter {
         // A filter with nothing left says so in place of the tasks.
         filter if drawn.shell.board.list => {

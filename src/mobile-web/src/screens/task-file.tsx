@@ -3,7 +3,7 @@
 import { api } from '../api/client';
 import type { TaskView } from '../api/types/TaskView';
 import { useWords } from '../i18n/strings';
-import { useResource } from '../state/resource';
+import { GIT_APART_MS, useResource } from '../state/resource';
 import { documentHref, href } from '../state/router';
 import { GroupTitle } from '../ui/glance';
 import { Line, Lines } from '../ui/lines';
@@ -13,7 +13,7 @@ import { Logbook } from './logbook';
 export function TaskFile({ task }: { task: TaskView }) {
   const { t } = useWords();
   // Read apart: git takes its time, and the rest of the task does not wait for it.
-  const branches = useResource(`branches:${task.id}`, () => api.branches(task.id)).data?.text;
+  const branches = useResource(`branches:${task.id}`, () => api.branches(task.id), true, true, GIT_APART_MS).data?.text;
   return (
     <div className="gl-list">
       <Lines>

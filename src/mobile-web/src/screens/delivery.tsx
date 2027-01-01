@@ -7,7 +7,7 @@ import type { LeaveView } from '../api/types/LeaveView';
 import type { LeaveWay } from '../api/types/LeaveWay';
 import type { WorkLineView } from '../api/types/WorkLineView';
 import { useWords } from '../i18n/strings';
-import { useResource } from '../state/resource';
+import { GIT_APART_MS, useResource } from '../state/resource';
 import { Button, Notice } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { Sheet } from '../ui/sheet';
@@ -150,7 +150,7 @@ function WorkLine({ task, line, calls, fresh }: { task: string; line: WorkLineVi
 /** `calls`: nothing else of the card does. */
 export function Delivery({ task, calls, fresh }: { task: string; calls: boolean; fresh: boolean }) {
   // The same reading as the file of the task: git takes its time.
-  const lines = useResource(`branches:${task}`, () => api.branches(task)).data?.lines ?? [];
+  const lines = useResource(`branches:${task}`, () => api.branches(task), true, true, GIT_APART_MS).data?.lines ?? [];
   if (lines.length === 0) return null;
   return (
     <div className="dl-list">

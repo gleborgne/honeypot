@@ -1,11 +1,11 @@
 // A task and its agents: the header, the four views, the steps, the page of an agent.
 
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentPageView } from '../api/types/AgentPageView';
 import type { TaskView } from '../api/types/TaskView';
 import { screenFor } from '../app';
-import { useRoute } from '../state/router';
+import { go, useRoute } from '../state/router';
 import { draw, gateway, type Route } from './gateway';
 import * as sample from './samples';
 
@@ -62,6 +62,17 @@ const link = (name: string | RegExp) => screen.getByRole('link', { name });
 const task = (over: Partial<TaskView>): Record<string, Route> => ({ 'GET /api/tasks/t1': { ...sample.task, ...over } });
 
 describe('the header of a task', () => {
+  it('has its title at once when the Board already said it', async () => {
+    const routes = { 'GET /api/board': sample.board, 'GET /api/tasks/t1': new Promise<Response>(() => {}) };
+    gateway(routes);
+    location.hash = '#/';
+    draw(<Page />);
+    const [row] = sample.board.groups.flatMap((group) => group.rows);
+    await screen.findByText(sample.board.title);
+    act(() => go(`#/tasks/${row!.id}`));
+    await screen.findByRole('heading', { level: 1, name: row!.title });
+  });
+
   it('says how far it is, and opens the steps', async () => {
     const { container } = open('#/tasks/t1');
     const steps = await screen.findByRole('button', { name: /Step 2 of 3.*Build/ });

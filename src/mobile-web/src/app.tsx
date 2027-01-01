@@ -1,6 +1,6 @@
 // Which screen to draw, and the life of the connection to the PC.
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { api } from './api/client';
 import { Busy, deviceKey, Unreachable } from './api/http';
 import { useWords } from './i18n/strings';
@@ -12,7 +12,7 @@ import { forgetPointWords } from './state/points-done';
 import { forgetTicks } from './state/remark-ticks';
 import { forgetRequests } from './state/request-memory';
 import { forgetReviews } from './state/review-message';
-import { expire, forgetData, invalidate, refresh } from './state/resource';
+import { changed, expire, forgetData, invalidate, refresh } from './state/resource';
 import { readTask } from './state/last-task';
 import { chooseProject } from './state/project';
 import { tell } from './state/told';
@@ -56,19 +56,22 @@ export function eventsSocket(task?: string): SocketLike {
   return new WebSocket(`${scheme}://${location.host}/api/events${scope}`, protocols) as unknown as SocketLike;
 }
 
+/** The one task a screen shows; the others show something of all of them. */
+function followed(route: Route): string | undefined {
+  return route.name === 'task' || route.name === 'agent' || route.name === 'document' ? route.id : undefined;
+}
+
 /** While paired: listens to the PC, and reads again when the page comes back to the front. */
 function useLive(active: boolean, task?: string): void {
+  const follows = useRef<Live | null>(null);
+  const shown = useRef(task);
+  shown.current = task;
   useEffect(() => {
     if (!active) return;
     let pending: ReturnType<typeof setTimeout> | undefined;
-    // Several changes in a row are read once.
-    const soon = (wait: number) => {
-      clearTimeout(pending);
-      pending = setTimeout(refresh, wait);
-    };
     // The key the socket in use was opened with.
     let used: string | null = null;
-    const open = () => {
+    const open = (task?: string) => {
       used = deviceKey();
       return eventsSocket(task);
     };
@@ -76,7 +79,8 @@ function useLive(active: boolean, task?: string): void {
     const live: Live = new Live(open, {
       changed: () => {
         disconnected = false;
-        soon(250);
+        clearTimeout(pending);
+        changed();
       },
       revoked: () => {
         // Another tab paired again since: listen with the new key.
@@ -90,7 +94,9 @@ function useLive(active: boolean, task?: string): void {
         pending = setTimeout(invalidate, 500);
       },
     });
-    if (document.visibilityState === 'visible') live.start();
+    live.watch(shown.current);
+    follows.current = live;
+    if (document.visibilityState === 'visible') live.start(true);
     const back = () => {
       clearTimeout(pending);
       expire();
@@ -108,11 +114,13 @@ function useLive(active: boolean, task?: string): void {
     addEventListener('online', back);
     return () => {
       clearTimeout(pending);
+      follows.current = null;
       live.stop();
       document.removeEventListener('visibilitychange', back);
       removeEventListener('online', back);
     };
-  }, [active, task]);
+  }, [active]);
+  useEffect(() => follows.current?.watch(task), [task]);
 }
 
 /** Once a minute while somebody looks: the PC works out from it when the last visit ended. */
@@ -250,7 +258,7 @@ export function App() {
       tell(null);
     }
   }, [state]);
-  useLive(state === 'paired', route.name === 'task' ? route.id : undefined);
+  useLive(state === 'paired', followed(route));
   usePresence(state === 'paired');
 
   if (state === 'unknown') return <Starting />;

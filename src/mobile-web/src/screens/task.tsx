@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { api } from '../api/client';
 import { useWords } from '../i18n/strings';
 import { readTask } from '../state/last-task';
+import { rowOf } from '../state/project';
 import { useResource } from '../state/resource';
 import { go, href, type TaskTab } from '../state/router';
 import { Foot, Loaded, Screen } from '../ui/layout';
@@ -22,6 +23,7 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
   const task = useResource(`task:${id}`, () => api.task(id));
   const field = useRef<HTMLTextAreaElement>(null);
   const data = task.data;
+  const row = data ? undefined : rowOf(id);
   // Seen when it opens, and when it is left: what came meanwhile was on screen.
   useEffect(() => {
     readTask(id);
@@ -37,8 +39,8 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
           <Head
             tone={!data ? 'quiet' : waitsForYou(data) ? 'yours' : data.tone}
             back={{ label: t('task.back'), to: '#/' }}
-            above={data?.project}
-            title={data?.title ?? ''}
+            above={data?.project ?? row?.project}
+            title={data?.title ?? row?.title ?? ''}
             actions={data ? <TaskActions key={data.id} task={data} fresh={task.fresh} /> : null}
           >
             {data ? <Progress task={data} /> : null}

@@ -65,7 +65,7 @@ pub(super) fn page(
 fn report(shell: &Shell, task: &BoardTask, told: &Told, cx: &mut Context<Shell>) -> Div {
     let card = agent_review::frame().gap_3();
     let card = match (told.logbook.cards.last(), &told.standing) {
-        _ if !shell.thread.ready => card.child(muted(tr("ui.project.loading"))),
+        _ if !shell.thread.ready => card.children(super::waiting::loading(shell)),
         (Some(batch), _) => card
             .child(agent_review::head(batch.title.clone(), batch.when.clone()))
             .children(batch_text(batch))

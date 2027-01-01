@@ -6,6 +6,8 @@ use super::*;
 /// How much text the past versions of documents may hold together. A document rewritten all day
 /// has hundreds of them, and only the last ones opened are looked at again.
 pub(super) const OLD_VERSIONS: usize = 16 * 1024 * 1024;
+/// A value no screen asked for since then is not read again before somebody does.
+const WANTED: Duration = Duration::from_secs(5);
 
 impl State {
     /// The number of a read that starts now.
@@ -14,13 +16,9 @@ impl State {
         self.asked
     }
 
-    /// What a thread reads now.
-    pub(super) fn next(&mut self, talks: bool) -> Option<Key> {
-        if !talks {
-            return self.queue.pop_front();
-        }
-        let talk = |key: &Key| matches!(key, Key::Recent(..));
-        let at = self.queue.iter().position(talk)?;
+    /// What a thread of this lane reads now.
+    pub(super) fn next(&mut self, lane: Lane) -> Option<Key> {
+        let at = self.queue.iter().position(|key| lane.takes(key))?;
         self.queue.remove(at)
     }
 
@@ -129,6 +127,7 @@ impl State {
 }
 
 impl Shared {
+    /// The reads of the lists share the open tasks until one of them changes.
     pub(super) fn board_reads(&self, generation: u64) -> Arc<BoardReads> {
         let mut slot = self.board_reads.lock().unwrap_or_else(|p| p.into_inner());
         if let Some((known, started, batch)) = &*slot {
@@ -146,19 +145,18 @@ impl Shared {
     }
 }
 
-/// `talks`: this thread only reads the conversations on screen.
-pub(super) fn work(shared: &Shared, client: &dyn ServiceClient, talks: bool) {
+pub(super) fn work(shared: &Shared, client: &dyn ServiceClient, lane: Lane) {
     loop {
-        let (key, generation, asked, queued) = {
+        let (key, generation, lists, asked, queued) = {
             let mut state = shared.state();
             loop {
                 if state.stop {
                     return;
                 }
-                if let Some(key) = state.next(talks) {
+                if let Some(key) = state.next(lane) {
                     let asked = state.asks();
                     let queued = state.timed.remove(&key);
-                    break (key, state.generation, asked, queued);
+                    break (key, state.generation, state.lists, asked, queued);
                 }
                 if state.trim_pending {
                     let (guard, timed) = shared
@@ -180,7 +178,7 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient, talks: bool) {
         };
         let start = Instant::now();
         let batch = matches!(key, Key::Projects | Key::Counters | Key::Kanban)
-            .then(|| shared.board_reads(generation));
+            .then(|| shared.board_reads(lists));
         let value = Arc::new(fetch(
             client,
             &key,
@@ -201,7 +199,7 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient, talks: bool) {
         } else {
             value
         };
-        let (previous, evicted, smaller) = {
+        let (previous, evicted, smaller, again) = {
             let mut state = shared.state();
             if state.written.remove(&key) {
                 state.queue.push_back(key);
@@ -221,6 +219,7 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient, talks: bool) {
                 if let Some(old) = state.entries.get_mut(&key) {
                     old.fetched = Instant::now();
                     old.generation = generation;
+                    old.stale = false;
                 }
                 continue;
             }
@@ -242,10 +241,23 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient, talks: bool) {
                     .collect();
                 smaller.extend(old.iter().filter_map(|k| state.entries.remove(k)));
             }
+            // Something happened while it was read: what came may be from before. It is shown, and
+            // read once more, or nobody would ask for it again.
+            let stale = state.touched_since(&key, asked);
+            let old = generation < state.generation;
+            let wanted = state
+                .entries
+                .get(&key)
+                .is_none_or(|e| e.used.elapsed() < WANTED);
+            let again = (stale || old) && wanted && !matches!(key, Key::Places(_));
+            if again && state.queued.insert(key.clone()) {
+                state.queue.push_back(key.clone());
+            }
             let previous = state.entries.insert(
                 key,
                 Entry {
                     generation,
+                    stale,
                     asked,
                     used: Instant::now(),
                     fetched: Instant::now(),
@@ -255,12 +267,15 @@ pub(super) fn work(shared: &Shared, client: &dyn ServiceClient, talks: bool) {
             if version {
                 state.forget_old_versions();
             }
-            (previous, state.trim_details(), smaller)
+            (previous, state.trim_details(), smaller, again)
         };
         drop((evicted, smaller));
+        if again {
+            shared.work.notify_all();
+        }
         // Compare and release the old snapshot outside the cache lock.
         if previous.is_none_or(|old| old.value != value) {
-            shared.broadcast(ServiceEvent::Changed);
+            shared.broadcast(ServiceEvent::Ready);
         }
     }
 }

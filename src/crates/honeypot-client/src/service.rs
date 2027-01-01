@@ -1,6 +1,7 @@
 //! The [`ServiceClient`] trait and the events it streams.
 
 use super::*;
+use honeypot_api::changes::Change;
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 use std::sync::mpsc::Receiver;
 
@@ -11,10 +12,12 @@ pub enum ServiceEvent {
         execution: ExecutionId,
         entry: LogEntry,
     },
-    /// Something changed (task, execution, inbox): refresh.
+    /// Something changed, nobody says what: read everything again.
     Changed,
-    /// A change local to one task.
-    TaskChanged(TaskId),
+    /// A change that says what it touches.
+    Touched(Change),
+    /// What was asked for is here ([`cache::CachedClient`]). Nothing changed in the service.
+    Ready,
     /// The live event stream is up (again): the connection banner can go.
     Connected,
     /// The live event stream dropped (translated reason); the client reconnects on its own.
@@ -253,6 +256,10 @@ pub trait ServiceClient:
         let _ = settings;
         Err(ClientError::NotFound("settings".into()))
     }
+
+    /// The person is back in front of the app: they may have touched the files, or Git, elsewhere.
+    /// Only a client that keeps what it reads has something to do.
+    fn look_at_files(&self) {}
 
     /// Event stream (WebSocket in the real client). Each call returns a new receiver.
     fn subscribe(&self) -> Receiver<ServiceEvent>;

@@ -10,7 +10,7 @@ use tempfile::TempDir;
 
 use crate::common::{copy_dir, relocate_file};
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -33,7 +33,7 @@ fn write(dir: &Path, rel: &str, content: &str) {
     fs::write(path, content).expect("write");
 }
 
-fn commit(dir: &Path, rel: &str, content: &str, title: &str) {
+pub(crate) fn commit(dir: &Path, rel: &str, content: &str, title: &str) {
     write(dir, rel, content);
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", title]);
@@ -86,14 +86,14 @@ fn with_remote_template() -> &'static Path {
 }
 
 /// A bare remote, its clone on `main` with one pushed commit, and a worktree on `topic`.
-struct Lab {
-    dir: TempDir,
-    main: PathBuf,
-    topic: PathBuf,
+pub(crate) struct Lab {
+    pub dir: TempDir,
+    pub main: PathBuf,
+    pub topic: PathBuf,
 }
 
 impl Lab {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let tpl = with_remote_template();
         let dir = tempfile::tempdir().expect("tempdir");
         copy_dir(tpl, dir.path());
@@ -105,7 +105,7 @@ impl Lab {
         Self { dir, main, topic }
     }
 
-    fn without_remote() -> Self {
+    pub fn without_remote() -> Self {
         let tpl = without_remote_template();
         let dir = tempfile::tempdir().expect("tempdir");
         copy_dir(tpl, dir.path());

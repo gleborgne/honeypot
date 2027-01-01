@@ -3,6 +3,9 @@
 
 use std::path::PathBuf;
 
+use honeypot_core::projection::ExecutionState;
+use honeypot_core::team_view::TeamView;
+use honeypot_core::{ExecutionEvent, ExecutionId, Projection};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -297,6 +300,26 @@ async fn a_team_that_was_refused_is_never_offered_again() {
     s.service.shutdown();
 }
 
+/// The team is told from the journal without what the tools said: it must be the one the whole
+/// journal tells.
+fn the_outline_tells_the_same_team(env: &Env, run: &str) {
+    let run = ExecutionId::from(run);
+    let path = env.folder_of(run.as_str()).run_events(&run);
+    let whole = honeypot_store::read_from::<ExecutionEvent>(path.clone(), 1).unwrap();
+    let mut journal = honeypot_store::TranscriptJournal::default();
+    journal.refresh(&path).unwrap();
+    let mut state = ExecutionState::default();
+    whole.iter().for_each(|event| state.apply(event));
+    let now = whole.last().unwrap().ts;
+    let team = |events: &[_]| {
+        TeamView::of(&run, events, &state, &Default::default(), &|_| None, now).unwrap()
+    };
+    let (long, short) = (team(&whole), team(journal.metadata()));
+    assert_eq!(long.agents.len(), 4);
+    assert!(long.agents.iter().all(|agent| !agent.spans.is_empty()));
+    assert_eq!(long, short);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_agent_of_three_fails_and_the_others_go_on() {
     let env = Env::new();
@@ -337,6 +360,7 @@ async fn one_agent_of_three_fails_and_the_others_go_on() {
     assert_ne!(items[3]["status"], "dropped", "the words go on");
     assert_eq!(refused(&s, &route, early).await, "agent_not_down");
     does(&env, &s, &crew, "Words", "words.txt", "x\n").await;
+    the_outline_tells_the_same_team(&env, &crew.run);
     s.service.shutdown();
 }
 

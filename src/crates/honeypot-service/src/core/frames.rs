@@ -92,6 +92,8 @@ pub enum Frame {
     /// What the human has seen changed: read `GET /visit` again.
     VisitChanged {
         mark: Timestamp,
+        /// The documents or the summaries they read, and not only the pages they opened.
+        read: bool,
     },
     /// What the glance of the task shows changed without an event: its files were counted.
     TaskGlanceChanged {

@@ -219,6 +219,58 @@ async fn the_human_commits_pushes_and_merges() {
     service.shutdown();
 }
 
+/// The screens may show what was kept: what leaves the branch is always read again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn work_that_changed_since_it_was_shown_does_not_leave() {
+    let env = Env::new();
+    with_identity(&env.repo);
+    let service = Running::start(env.config_with_script(WAITING));
+    let task = service.new_task("Greet").await;
+    let execution = service.run(&task).await;
+    service.wait_for_inbox().await;
+    let worktree = env.worktree_of(&execution);
+    std::fs::write(worktree.join("hello.txt"), "hello\n").unwrap();
+    git(&worktree, &["add", "-A"]);
+    git(&worktree, &["commit", "-q", "-m", "hello"]);
+
+    let list = format!("/tasks/{task}/places");
+    let shown = |places: &Value| places["places"][1]["git"]["revision"].clone();
+    let places = service.get(&list).await;
+    let at = place(&task, &places, "worktree");
+    let seen = shown(&places);
+    // Nothing moved: the same code, from what was kept.
+    assert_eq!(shown(&service.get(&list).await), seen);
+
+    // A pull request goes through the same question: `publish.rs`.
+    let merge = format!("{at}/merge");
+    let leave = |seen: &Value| json!({ "seen": seen, "title": "Hello" });
+    let changed = (StatusCode::CONFLICT, "work_changed".to_owned());
+    let main = git_out(&env.repo, &["rev-parse", "main"]);
+    let mut seen = seen;
+    for (name, text) in [("hello.txt", "HELLO\n"), ("hello.txt", "Hello\n")] {
+        std::fs::write(worktree.join(name), text).unwrap();
+        let got = refused(&service, Method::POST, &merge, leave(&seen)).await;
+        assert_eq!(got, changed);
+        let now = shown(&service.get(&list).await);
+        assert_ne!(now, seen);
+        seen = now;
+    }
+    // A commit alone is a change too.
+    git(&worktree, &["commit", "-q", "-a", "-m", "louder"]);
+    let got = refused(&service, Method::POST, &merge, leave(&seen)).await;
+    assert_eq!(got, changed);
+    assert_eq!(git_out(&env.repo, &["rev-parse", "main"]), main);
+
+    let seen = shown(&service.get(&list).await);
+    let merged = service.post(&merge, leave(&seen)).await;
+    assert_eq!(merged["kind"], "merged");
+    assert_eq!(
+        service.get(&list).await["places"][1]["git"]["to_merge"],
+        json!(0)
+    );
+    service.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_files_of_a_place_and_nothing_else() {
     let env = Env::new();

@@ -2,6 +2,7 @@
 //! propose it on the site of the repository. Both first commit what is not, when they say so.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::Path as FsPath;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -61,14 +62,14 @@ pub struct PullRequestView {
     url: String,
 }
 
-/// Changes as soon as the code of the place does: its commits, or a file not committed.
-pub(super) fn revision(repo: &Repo, state: &WorkState) -> String {
+/// Changes as soon as the code of the place `root` does: its commits, or a file not committed.
+pub(super) fn revision(root: &FsPath, state: &WorkState) -> String {
     let mut hash = DefaultHasher::new();
-    repo.head().ok().flatten().hash(&mut hash);
+    state.head.hash(&mut hash);
     state.branch.hash(&mut hash);
     for file in &state.files {
         (&file.path, file.added, file.removed).hash(&mut hash);
-        let on_disk = std::fs::metadata(repo.root().join(&file.path)).ok();
+        let on_disk = std::fs::metadata(root.join(&file.path)).ok();
         let written = on_disk.as_ref().and_then(|m| m.modified().ok());
         let written = written.and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok());
         (on_disk.map(|m| m.len()), written).hash(&mut hash);
@@ -76,20 +77,13 @@ pub(super) fn revision(repo: &Repo, state: &WorkState) -> String {
     format!("{:016x}", hash.finish())
 }
 
-/// Whether a pull request may be opened from here. Starts no program.
-pub(super) fn can_propose(core: &Core, place: &Place) -> bool {
-    let lack = core
-        .git_host
-        .lacks(RemoteAction::PullRequest, &place.dir, false);
-    lack.is_none()
-}
-
 impl Before {
     fn prepare(&self, core: &Core, path: &PlacePath, place: &Place, repo: &Repo) -> ApiResult<()> {
         let refused = |e| action_error(&place.shown_dir(), e);
         if let Some(seen) = &self.seen {
+            // Read now: what the screens show may be older than the code.
             let state = repo.work_state().map_err(git_error)?;
-            if *seen != revision(repo, &state) {
+            if *seen != revision(repo.root(), &state) {
                 let why = "the code changed since it was looked at";
                 return Err(ApiError::conflict("work_changed", why));
             }

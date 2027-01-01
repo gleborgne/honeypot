@@ -14,6 +14,7 @@ pub mod accounts;
 pub mod agent_review;
 pub mod api;
 pub mod app_update;
+pub mod bell;
 pub mod beside;
 pub mod board;
 pub mod cache;

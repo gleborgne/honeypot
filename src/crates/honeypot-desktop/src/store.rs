@@ -80,6 +80,8 @@ pub struct Side {
     pub thumbs: Thumbs,
     own_tasks: Vec<TaskCard>,
     own_board: Vec<BoardTask>,
+    /// Its board was read once, or could not be: an empty one has no task.
+    board_known: bool,
     own_inbox: Vec<Decision>,
     /// Since when its things are new; `None` when its service keeps no mark.
     own_visit: Option<Visit>,
@@ -111,6 +113,7 @@ impl Side {
             accounts: AccountsView::default(),
             own_tasks: vec![],
             own_board: vec![],
+            board_known: false,
             own_inbox: vec![],
             own_visit: None,
             own_tries: vec![],
@@ -131,6 +134,7 @@ impl Side {
             thumbs: self.thumbs.shared(),
             own_tasks: self.own_tasks.clone(),
             own_board: self.own_board.clone(),
+            board_known: self.board_known,
             own_inbox: self.own_inbox.clone(),
             own_visit: None,
             own_tries: vec![],
@@ -146,7 +150,9 @@ impl Side {
         take(&mut self.projects, projects, &mut failed);
         take(&mut self.tree, client.project_tree(), &mut failed);
         take(&mut self.own_tasks, client.kanban(), &mut failed);
-        take(&mut self.own_board, client.board(), &mut failed);
+        let board = client.board();
+        self.board_known |= !matches!(board, Err(ClientError::Loading));
+        take(&mut self.own_board, board, &mut failed);
         take(&mut self.own_inbox, client.inbox(), &mut failed);
         if reads.accounts {
             take(&mut self.accounts, client.accounts(), &mut failed);
@@ -309,6 +315,8 @@ pub struct Store {
     pub outage: Option<Outage>,
     /// When it last answered.
     heard: Timestamp,
+    /// Since when it reads.
+    pub since: Instant,
     /// The concierge (spec §17); `None` when this service has none.
     pub concierge: Option<honeypot_client::concierge::ConciergeView>,
     /// Since when things are new, each task by the mark of its own machine; `None` when no
@@ -390,6 +398,7 @@ impl Store {
             connection: None,
             outage: None,
             heard: Timestamp::now(),
+            since: Instant::now(),
             concierge: None,
             visit: None,
             tries: vec![],
@@ -524,7 +533,9 @@ impl Store {
             while let Ok(event) = away.events.try_recv() {
                 match event {
                     ServiceEvent::Log { execution, entry } => news.logs.push((execution, entry)),
-                    ServiceEvent::Changed | ServiceEvent::TaskChanged(_) => news.changed = true,
+                    ServiceEvent::Changed | ServiceEvent::Touched(_) | ServiceEvent::Ready => {
+                        news.changed = true
+                    }
                     // The link says whether the machine answers.
                     ServiceEvent::Connected | ServiceEvent::Disconnected(_) => {}
                 }
@@ -618,6 +629,11 @@ impl Store {
 
     pub fn last_heard(&self) -> Timestamp {
         self.heard
+    }
+
+    /// The tasks are still on their way: an empty board says nothing yet.
+    pub fn board_on_its_way(&self) -> bool {
+        self.board.is_empty() && !self.home.board_known
     }
 
     /// There is something to show without the service.

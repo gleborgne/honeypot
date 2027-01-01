@@ -180,7 +180,7 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
   5 minutes from a paired phone. A connection lives 10 minutes, a WebSocket as long as it likes.
   A connection carries one request: a phone that wakes up never sends one on a connection that is gone.
 - The Board has every task of the PC, also what was done before today and what is closed. Two "changed" signals
-  are at least 1.5 s apart.
+  are at least 1.5 s apart there, 0.5 s on the page of a task. The first one after a pause leaves at once.
 - The page says "your PC does not answer" only when a read failed three times (once if it took 20 s), nothing else
   was answered meanwhile, and `GET /api/session` gets no answer either. When only one read fails, that part of the
   screen tries again by itself every 4 s, and nothing is approved from it. A write is never sent twice by itself.
@@ -435,6 +435,8 @@ on unpairing. API responses still use no-store. During a full outage, mounted
 readers share one session probe with exponential backoff capped at 30 seconds.
 
 A paired client can open `/api/events?task=<encoded task id>` while viewing a task.
+On the same connection it says what it shows next: `{"watch": "<task id>"}`, or `null` for
+every task. What changed in the last 5 s is told again then.
 The gateway filters unrelated task changes before sending anything. A `revision`
 message carries an increasing number local to that subscription. Ignore duplicates.
 A global `changed` or a new connection requires re-reading the visible resources.

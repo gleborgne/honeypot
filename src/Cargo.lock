@@ -4216,6 +4216,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "futures-util",
+ "honeypot-api",
  "honeypot-client",
  "honeypot-config",
  "honeypot-core",

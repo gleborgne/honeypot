@@ -11,6 +11,7 @@ publish.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 base64.workspace = true
+honeypot-api.workspace = true
 honeypot-client.workspace = true
 honeypot-config.workspace = true
 honeypot-core.workspace = true

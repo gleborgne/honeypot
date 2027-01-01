@@ -30,6 +30,7 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use super::{ClientError, ServiceEvent};
+use honeypot_api::changes::Change;
 
 /// Exponential backoff between reconnection attempts, reset after a successful connection.
 #[derive(Debug, Clone)]
@@ -87,17 +88,17 @@ impl Default for Heartbeat {
 /// The event a text frame turns into, if any.
 pub fn frame_event(text: &str) -> Option<ServiceEvent> {
     let frame: Value = serde_json::from_str(text).ok()?;
-    match frame.get("type").and_then(Value::as_str)? {
+    let kind = frame.get("type").and_then(Value::as_str)?.to_owned();
+    match kind.as_str() {
         // Greeting, and streamed text that is not journaled.
         "hello" | "delta" => None,
-        "changed" => Some(
-            frame
-                .get("task")
-                .and_then(Value::as_str)
-                .map_or(ServiceEvent::Changed, |id| {
-                    ServiceEvent::TaskChanged(id.into())
-                }),
-        ),
+        "changed" => Some(match serde_json::from_value::<Change>(frame) {
+            // An older service names the task only: the phones still tell it from the others.
+            Ok(change) if change.task.is_some() || !change.is_everything() => {
+                ServiceEvent::Touched(change)
+            }
+            _ => ServiceEvent::Changed,
+        }),
         // journal, project_event, global_event, catalog_reloaded, notification, task_proposed,
         // permission_learned, and `lagged` (frames were dropped: refetch everything).
         _ => Some(ServiceEvent::Changed),
@@ -137,7 +138,7 @@ pub async fn follow(
     backoff: Backoff,
     heartbeat: Heartbeat,
 ) {
-    follow_peer(base_url, token, events, backoff, heartbeat, None).await;
+    follow_peer(base_url, token, events, backoff, heartbeat, None, |_| {}).await;
 }
 
 pub(crate) async fn follow_peer(
@@ -147,7 +148,13 @@ pub(crate) async fn follow_peer(
     mut backoff: Backoff,
     heartbeat: Heartbeat,
     peer: Option<Peer>,
+    heard_first: impl Fn(&ServiceEvent),
 ) {
+    // What is kept next to the connection is put right before anybody reads again.
+    let tell = |event: ServiceEvent| {
+        heard_first(&event);
+        events.send(event).is_ok()
+    };
     let allowed = || peer.as_ref().is_none_or(|p| p.door.load(Ordering::SeqCst));
     let url = format!("{}?compact=true", events_url(&base_url));
     loop {
@@ -164,9 +171,7 @@ pub(crate) async fn follow_peer(
                     continue;
                 }
                 backoff.reset();
-                if events.send(ServiceEvent::Connected).is_err()
-                    || events.send(ServiceEvent::Changed).is_err()
-                {
+                if !tell(ServiceEvent::Connected) || !tell(ServiceEvent::Changed) {
                     return;
                 }
                 let mut heard = Instant::now();
@@ -195,7 +200,7 @@ pub(crate) async fn follow_peer(
                     match received {
                         Some(Ok(Message::Text(text))) => {
                             if let Some(event) = frame_event(text.as_str())
-                                && events.send(event).is_err()
+                                && !tell(event)
                             {
                                 return;
                             }
@@ -213,10 +218,7 @@ pub(crate) async fn follow_peer(
         if let Some(p) = &peer {
             p.verified.store(false, Ordering::SeqCst);
         }
-        if events
-            .send(ServiceEvent::Disconnected(reason.to_string()))
-            .is_err()
-        {
+        if !tell(ServiceEvent::Disconnected(reason.to_string())) {
             return;
         }
         tokio::time::sleep(backoff.next_delay()).await;

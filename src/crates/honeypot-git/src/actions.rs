@@ -254,28 +254,17 @@ impl Repo {
 
     /// The remote a branch goes to: its own, else `origin`, else the first one.
     fn remote_of(&self, branch: &str) -> ActionResult<Option<String>> {
-        let known = self.git().arg("remote").text()?;
-        let own = self
-            .git()
-            .args(["config", "--get"])
-            .arg(format!("branch.{branch}.remote"))
-            .output()?;
-        let own = String::from_utf8_lossy(&own.stdout).trim().to_owned();
-        Ok([own.as_str(), "origin"]
-            .into_iter()
-            .find(|name| known.lines().any(|r| r == *name))
-            .or_else(|| known.lines().next())
-            .map(str::to_owned))
+        Ok(self.remotes()?.of(branch).map(str::to_owned))
     }
 
     /// The URL of the remote a branch goes to (`None`: a new branch), rewritten as git does
     /// (`insteadOf`). `None` without a remote. It may hold a password: never show it.
     pub fn remote_url(&self, branch: Option<&str>) -> ActionResult<Option<String>> {
-        let Some(remote) = self.remote_of(branch.unwrap_or_default())? else {
+        let remotes = self.remotes()?;
+        let Some(remote) = remotes.of(branch.unwrap_or_default()) else {
             return Ok(None);
         };
-        let url = self.git().args(["remote", "get-url"]).arg(remote).text()?;
-        Ok(Some(url))
+        Ok(Some(self.url_of(&remotes, remote)?))
     }
 
     /// Git would make up an identity from the machine: ask for a real one instead.

@@ -22,16 +22,15 @@ use honeypot_client::*;
 pub(super) struct LiveRefresh {
     typed: Option<Instant>,
     pending: Option<Instant>,
-    /// A message was just sent: what becomes of it shows sooner, until then.
-    close: Option<Instant>,
+    /// When the screen was last read again.
+    read: Option<Instant>,
 }
 
-/// Between two looks at the events of the service. While a conversation with an agent is on screen,
-/// it is looked at every [`CLOSE_BEAT`], and the rest of the screen still at this pace.
+/// Between two looks at what no event says: the service process, the time that passes.
 const BEAT: Duration = Duration::from_millis(250);
-/// The same just after a message was sent, and for how long.
-const CLOSE_BEAT: Duration = Duration::from_millis(50);
-const CLOSE_FOR: Duration = Duration::from_secs(10);
+/// The least time between two readings of the screen: answers come in bursts, and one reading
+/// takes them all.
+const APART: Duration = Duration::from_millis(50);
 
 impl LiveRefresh {
     fn due(&mut self, now: Instant, requested: bool, editing: bool) -> bool {
@@ -47,47 +46,47 @@ impl LiveRefresh {
         !editing || !typing || now.duration_since(since) >= Duration::from_secs(2)
     }
 
-    /// `talk`: a conversation is on screen.
-    fn beat(&mut self, now: Instant, talk: bool) -> Duration {
-        self.close.take_if(|until| *until <= now);
-        if talk || self.close.is_some() {
-            CLOSE_BEAT
-        } else {
-            BEAT
-        }
+    /// How long an event that arrives now waits before the screen is read again.
+    fn rest(&self, now: Instant) -> Duration {
+        let read = self.read.map(|read| now.duration_since(read));
+        read.map_or(Duration::ZERO, |age| APART.saturating_sub(age))
     }
 }
 
 impl Shell {
-    /// Follows what the service says more closely for a moment.
-    pub(crate) fn watch_closely(&mut self) {
-        self.live.close = Some(Instant::now() + CLOSE_FOR);
-    }
-
-    /// Looks at the events of the service as long as the window is open.
-    pub(super) fn follow_service(&self, window: &Window, cx: &mut Context<Self>) {
+    /// Follows the events of the service as long as the window is open.
+    pub(super) fn follow_service(&self, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
-            let mut waited = Duration::ZERO;
-            let mut beat = BEAT;
             loop {
-                cx.background_executor().timer(beat).await;
-                waited += beat;
-                let whole = waited >= BEAT;
-                if whole {
-                    waited = Duration::ZERO;
+                cx.background_executor().timer(BEAT).await;
+                let pumped = this.update_in(cx, |shell, window, cx| shell.pump(window, cx));
+                if pumped.is_err() {
+                    break;
                 }
-                let next = this.update_in(cx, |shell, window, cx| {
-                    if whole {
-                        shell.pump(window, cx);
-                    } else {
-                        shell.catch_up(window, cx);
-                    }
-                    let talk = window.is_visible() && shell.shows_talk();
-                    shell.live.beat(Instant::now(), talk)
-                });
-                match next {
-                    Ok(next) => beat = next,
+            }
+        })
+        .detach();
+        // A branch changed in a terminal or an editor says nothing to the service.
+        cx.observe_window_activation(window, |shell, window, _| {
+            if window.is_window_active() {
+                shell.open_side().client.look_at_files();
+            }
+        })
+        .detach();
+        // An event, or an answer to what the screen asked, is shown as soon as it is here.
+        let mut bell = honeypot_client::bell::listen();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                bell.rung().await;
+                let rest = this.update(cx, |shell, _| shell.live.rest(Instant::now()));
+                match rest {
+                    Ok(Duration::ZERO) => {}
+                    Ok(rest) => cx.background_executor().timer(rest).await,
                     Err(_) => break,
+                }
+                let heard = this.update_in(cx, |shell, window, cx| shell.catch_up(window, cx));
+                if heard.is_err() {
+                    break;
                 }
             }
         })
@@ -97,16 +96,13 @@ impl Shell {
     /// Between two [`Self::pump`]: only what the service just said.
     fn catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (mut dirty, changed) = self.hear();
-        let now = Instant::now();
-        let writes = self.writes_over_page();
-        if changed && self.live.close.is_some() {
-            if self.live.due(now, true, writes) {
+        if changed {
+            let writes = self.writes_over_page();
+            if self.live.due(Instant::now(), true, writes) {
                 return self.reload_live(window, cx);
             }
-        } else if changed {
             // The next `pump` reads the rest.
-            self.live.pending.get_or_insert(now);
-            dirty |= thread::reload_talks(self);
+            dirty |= self.shows_talk() && thread::reload_talks(self);
         }
         if dirty {
             cx.notify();
@@ -131,7 +127,9 @@ impl Shell {
                 ServiceEvent::Log { execution, entry } => {
                     dirty |= self.cockpit.push_log(&execution, entry)
                 }
-                ServiceEvent::Changed | ServiceEvent::TaskChanged(_) => changed = true,
+                ServiceEvent::Changed | ServiceEvent::Touched(_) | ServiceEvent::Ready => {
+                    changed = true
+                }
                 ServiceEvent::Connected => {
                     self.store.connection = None;
                     dirty = true;
@@ -170,6 +168,9 @@ impl Shell {
         self.tick += 1;
         self.turn_page(window, cx);
         dirty |= self.follow_outage();
+        // What still loads says so after a moment.
+        dirty |= self.route == Route::Board && self.store.board_on_its_way();
+        dirty |= self.route == Route::Thread && thread::waiting::follow(self);
         dirty |= crate::screens::app_update::follow(self, cx);
         self.follow_visit(window, cx);
         board::follow(self, window, cx);
@@ -181,7 +182,7 @@ impl Shell {
         dirty |= self.route == Route::Phones
             && self.phones.pairing_open()
             && self.tick.is_multiple_of(4);
-        // Also every 2 s: the snapshot refetches what is older than its TTL.
+        // Also every 2 s: the snapshot fetches again what is too old, or failed.
         let requested = changed || self.tick.is_multiple_of(8);
         let writes = self.writes_over_page();
         if service_changed || self.live.due(Instant::now(), requested, writes) {
@@ -195,6 +196,7 @@ impl Shell {
     /// being typed is kept.
     pub fn reload_live(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.live.pending = None;
+        self.live.read = Some(Instant::now());
         self.say_needs();
         self.store.refresh();
         self.follow_task(window);
@@ -326,7 +328,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{BEAT, CLOSE_BEAT, CLOSE_FOR, Duration, Instant, LiveRefresh};
+    use super::{APART, Duration, Instant, LiveRefresh};
 
     #[test]
     fn pending_background_work_runs_after_a_pause_or_on_close() {
@@ -342,14 +344,17 @@ mod tests {
     }
 
     #[test]
-    fn a_sent_message_is_followed_closely_for_a_moment() {
+    fn a_burst_of_answers_is_read_once_and_the_first_one_at_once() {
         let now = Instant::now();
         let mut live = LiveRefresh::default();
-        assert_eq!(live.beat(now, false), BEAT);
-        assert_eq!(live.beat(now, true), CLOSE_BEAT);
-        live.close = Some(now + CLOSE_FOR);
-        assert_eq!(live.beat(now, false), CLOSE_BEAT);
-        assert_eq!(live.beat(now + CLOSE_FOR, false), BEAT);
+        assert_eq!(live.rest(now), Duration::ZERO);
+        live.read = Some(now);
+        // Forty answers in 10 ms wait for the same moment.
+        for ms in 0..10 {
+            let at = now + Duration::from_millis(ms);
+            assert_eq!(at + live.rest(at), now + APART);
+        }
+        assert_eq!(live.rest(now + APART), Duration::ZERO);
     }
 
     #[test]

@@ -3,8 +3,10 @@
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use honeypot_client::ServiceClient;
+use honeypot_client::cache::CachedClient;
 use honeypot_client::http::{HttpClient, ServiceAddress};
 use honeypot_client::mock::MockClient;
 use honeypot_client::mock::board::BIG_TASK;
@@ -119,4 +121,22 @@ fn a_window_beside_knows_its_task_at_once_and_has_the_same_client() {
     assert!(Arc::ptr_eq(&beside.client, &client));
     assert_eq!(beside.board_task(&task), main.board_task(&task));
     assert!(beside.board_task(&task).is_some());
+}
+
+#[test]
+fn an_empty_board_says_nothing_before_it_is_read() {
+    let (_asked, client) = Asked::listen();
+    let mut store = Store::new(Arc::new(CachedClient::new(client)));
+    assert!(store.board_on_its_way(), "nobody answered yet");
+
+    // A refusal is an answer: the banner of the outage says it, not grey cards for ever.
+    let limit = Instant::now() + Duration::from_secs(10);
+    while store.board_on_its_way() {
+        assert!(Instant::now() < limit, "still on its way");
+        std::thread::sleep(Duration::from_millis(5));
+        store.refresh();
+    }
+
+    let store = Store::new(Arc::new(MockClient::new()));
+    assert!(!store.board_on_its_way(), "there are cards to show");
 }
