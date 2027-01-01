@@ -52,6 +52,7 @@ pub fn excerpt(
         headings: Vec::new(),
         items: Vec::new(),
         questions: Vec::new(),
+        tries: Vec::new(),
     };
     let body = if let Some(id) = item {
         let found = record
@@ -83,6 +84,7 @@ pub fn excerpt(
             .map(|i| ItemBrief::new(i, false))
             .collect();
         out.questions = record.questions.iter().map(QuestionBrief::new).collect();
+        out.tries.clone_from(&record.tries);
         text
     };
     let kept = head(body, MAX_READ_CHARS);

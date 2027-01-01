@@ -15,6 +15,7 @@ import './styles/thread.css';
 import './styles/logbook.css';
 import './styles/document.css';
 import './styles/points.css';
+import './styles/to-try.css';
 import './styles/review.css';
 import './styles/team.css';
 import './styles/menu.css';

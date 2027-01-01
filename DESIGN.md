@@ -190,6 +190,12 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 - **"7 points to review"** is a filter above the groups, there only when a point waits. It turns the Board into
   the points themselves, by task, with "It is good" and "Do again" on each. At the last one the Board comes back and
   the notice says "Everything is reviewed".
+- **"5 to try"** is a quiet entry beside the cards/list switch, there only when something is left to try. It opens one
+  dialog with what only the user can check, over all the tasks, grouped by place: on your phone, on your PC, elsewhere.
+  A row: a box, the text, the title of its task (opens it), and a thumb down that opens one optional field under the row;
+  sending it adds a point to the task. What was answered stays in its place, ticked, until the dialog closes: a second
+  click undoes it. On the phone the entry is a line above the groups, and "Undo" is said at the bottom for 8 s. The rules
+  are in `honeypot_view::tries`.
 - **"Since your last visit"** is one band above the groups. First what is new (decisions, finished
   tasks, documents), then, after a rule, what stays there until it is dealt with (going in circles,
   points to review, forgotten points). A count at zero is left out; with nothing at all, one

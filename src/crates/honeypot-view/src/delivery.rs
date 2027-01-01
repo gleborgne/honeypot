@@ -173,7 +173,7 @@ pub fn work_lines(places: &[TaskPlace], merged_in: Option<&str>) -> Vec<WorkLine
     let Some(main) = merged_in else {
         return Vec::new();
     };
-    let last = own().filter(|(_, git)| !is_main(git)).last();
+    let last = own().rfind(|(_, git)| !is_main(git));
     let last = last.map(|(place, git)| landed(places, place, git, main));
     last.into_iter().collect()
 }

@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use honeypot_core::{
-    AgentRef, DocumentKind, DocumentQuestion, DocumentRecord, ItemCounts, ItemRecord, ItemSpec,
-    ItemStatus, QuestionRecord, StepId, TaskId,
+    AgentRef, DocumentKind, DocumentQuestion, DocumentRecord, DocumentTry, ItemCounts, ItemRecord,
+    ItemSpec, ItemStatus, QuestionRecord, StepId, TaskId, TryRecord,
 };
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +58,8 @@ pub struct NewDocument {
     pub artifact: bool,
     /// Every question it leaves to the human. `None`: those still open stay.
     pub questions: Option<Vec<DocumentQuestion>>,
+    /// Everything it leaves the human to try. `None`: those still open stay.
+    pub tries: Option<Vec<DocumentTry>>,
     pub step: Option<StepId>,
     /// The code its author works on: a commit, or the id of a tree.
     pub code: Option<String>,
@@ -131,6 +133,9 @@ pub struct DocumentExcerpt {
     /// What it asks the human, when the whole document was asked for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<QuestionBrief>,
+    /// What it asks the human to try, and what they saw, when the whole document was asked for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tries: Vec<TryRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -300,6 +305,9 @@ shows](name.png)` on its own line. HoneyPot keeps it with the document and shows
 Never write base64.
 - A decision your document leaves to the user goes in its `questions`, not only in the text: they \
 answer there, and you get the answer as a message. Give `recommended` only when you have an opinion.
+- What only the user can try (a real phone, real agents, their own screen) goes in the `tries` of \
+your report, one gesture and what must be seen each: never write \"not tried on a real phone\" in \
+the text. They find all of them in one list, and what goes wrong comes back as a point.
 - Items you handle: `update_items` (several in one call; `update_item` for one) to `doing` when \
 you start one, then to `done` (with a short proof) or `dropped` (with the reason) before you \
 start the next one. Never all of them at the end: the user follows the work there.

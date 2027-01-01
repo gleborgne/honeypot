@@ -8,7 +8,7 @@ use honeypot_engine::NewDocument;
 use honeypot_engine::documents::{DocumentPicture, MAX_DOCUMENT_BYTES};
 use std::path::Path as FsPath;
 
-use super::still_open;
+use super::{still_open, tries_left};
 
 /// Replaces a file in one go.
 fn write_file(path: &FsPath, text: &str) -> ApiResult<()> {
@@ -65,6 +65,11 @@ pub(super) fn store_version(
                 .unwrap_or_default()
         })
     });
+    let tries = new.tries.unwrap_or_else(|| {
+        runtime
+            .read(|state| state.documents.get(&new.name).map(tries_left))
+            .unwrap_or_default()
+    });
     let event = TaskEvent::DocumentPublished {
         document: new.name,
         kind: new.kind,
@@ -77,6 +82,7 @@ pub(super) fn store_version(
         step: new.step,
         code: new.code,
         questions,
+        tries,
     };
     core.append_task(task, event)?;
     Ok(())

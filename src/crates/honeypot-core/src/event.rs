@@ -30,6 +30,7 @@ mod background;
 mod batches;
 mod delivered;
 mod document_questions;
+mod document_tries;
 mod execution_upgrade;
 mod gate;
 mod global;
@@ -58,6 +59,7 @@ pub use document_questions::{
     AnswerDelivery, DocumentAnswerDelivery, DocumentDiscussed, DocumentQuestion,
     DocumentQuestionAnswered, MAX_OPTIONS, MAX_QUESTIONS, QuestionOption,
 };
+pub use document_tries::{DocumentTry, DocumentTryAnswered, MAX_TRIES, TryPlace, TryVerdict};
 pub use gate::{
     EditedFile, FileChange, GateAnswered, GateOpened, HandCommit, HandEdits, NoteLines, NoteSide,
     RepoEdits, RepoMark, ReviewNote,
@@ -335,10 +337,14 @@ pub enum TaskEvent {
         /// Every question this version leaves open. One answered before keeps its answer.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         questions: Vec<DocumentQuestion>,
+        /// Everything this version leaves to try: see [`DocumentTry`].
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tries: Vec<DocumentTry>,
     },
     DocumentQuestionAnswered(DocumentQuestionAnswered),
     DocumentAnswerDelivery(DocumentAnswerDelivery),
     DocumentDiscussed(DocumentDiscussed),
+    DocumentTryAnswered(DocumentTryAnswered),
     ItemUpdated {
         document: String,
         item: String,
@@ -373,8 +379,9 @@ pub enum TaskEvent {
 
 impl EventPayload for TaskEvent {
     /// Version 2: the logbook ([`BatchClosed`], [`BatchNoted`]). Version 3: the review by an
-    /// agent ([`AgentReviewEvent`]). Version 4 adds SummaryEdited. Earlier lines are unchanged.
-    const SCHEMA_VERSION: u32 = 4;
+    /// agent ([`AgentReviewEvent`]). Version 4 adds SummaryEdited. Version 5: the tries
+    /// ([`DocumentTry`]) and [`WorkDelivered`]. Earlier lines are unchanged.
+    const SCHEMA_VERSION: u32 = 5;
 
     fn upgrade(from: u32, raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
         match from {

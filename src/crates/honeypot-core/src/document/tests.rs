@@ -28,6 +28,7 @@ fn published(by: Actor, version: u32) -> TaskEvent {
         step: None,
         code: None,
         questions: Vec::new(),
+        tries: Vec::new(),
     }
 }
 
@@ -43,6 +44,7 @@ fn with_items(event: TaskEvent, declared: Vec<ItemSpec>) -> TaskEvent {
         step,
         code,
         questions,
+        tries,
         ..
     } = event
     else {
@@ -60,6 +62,7 @@ fn with_items(event: TaskEvent, declared: Vec<ItemSpec>) -> TaskEvent {
         step,
         code,
         questions,
+        tries,
     }
 }
 

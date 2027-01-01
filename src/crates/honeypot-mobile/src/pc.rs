@@ -17,6 +17,7 @@ use honeypot_client::project_sheet::{SheetChange, SheetChanged};
 use honeypot_client::results::{
     DocumentVersion, Made, QuestionReply, Reacted, Reaction, TaskQuestion, TaskResult,
 };
+use honeypot_client::tries::{AnswerTry, OpenTry, TryAnswered};
 use honeypot_client::{
     AgentDetail, AgentSession, AgentTranscript, AnswerRequest, AttachmentSource, ChatActivity,
     ChatDetail, ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters,
@@ -159,6 +160,7 @@ reads! {
     fn project_pulls(project: &ProjectId) -> ProjectPulls;
     fn project_repeats(project: &ProjectId) -> ProjectRepeats;
     fn project_tree() -> ProjectTree;
+    fn tries() -> Vec<OpenTry>;
     fn projects() -> Vec<ProjectSummary>;
     fn result(target: &ResultTarget) -> TaskResult;
     fn review(task: &TaskId) -> ReviewView;
@@ -190,6 +192,7 @@ reads! {
 
 // Everything else, and what has the concierge write: it costs.
 writes! {
+    fn answer_try(task: &TaskId, document: &str, id: &str, answer: &AnswerTry) -> TryAnswered;
     fn accept_proposal(proposal: &RequestId) -> TaskId;
     fn add_dependency(task: &TaskId, on: &TaskId) -> ();
     fn add_private_point(task: &TaskId, text: &str, place: Option<&PointPlace>) -> PrivatePoint;

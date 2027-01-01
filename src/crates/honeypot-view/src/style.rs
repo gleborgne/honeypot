@@ -236,4 +236,6 @@ app_icons! {
     Compare,
     KeepNote,
     Unfold,
+    ToTry,
+    Wrong,
 }

@@ -19,6 +19,7 @@ fn changes_board(event: &TaskEvent) -> bool {
         TaskEvent::DocumentPublished { .. }
         | TaskEvent::DocumentDiscussed(_)
         | TaskEvent::DocumentAnswerDelivery(_)
+        | TaskEvent::DocumentTryAnswered(_)
         | TaskEvent::TeamAnswered { .. }
         | TaskEvent::Retired {}
         | TaskEvent::MessageSettled { .. } => false,

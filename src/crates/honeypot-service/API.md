@@ -35,11 +35,11 @@ adds: 409 `sign_in_running`, `sign_in_external`, `no_sign_in`; 422 `sign_in_unsu
 `invalid_code`; 500 `sign_in_failed`.
 
 Results and documents add: 404 `unknown_execution`, `unknown_document_version`, `unknown_question`,
-`unknown_note`, `unknown_orphan`; 409 `answer_delivered` (the author already has the answer),
-`question_changed` (the question is not the one whose `mark` came with the answer),
+`unknown_try`, `unknown_note`, `unknown_orphan`; 409 `answer_delivered` (the author already has the answer),
+`question_changed` (the question is not the one whose `mark` came with the answer), `try_changed` (the same, by its `text`),
 `answer_message` (a waiting message that carries an answer: change the answer, not the message),
 `nobody_to_write_to`, `message_delivered`, `stale_points`, `too_many_notes` (500 in a task);
-422 `invalid_answer`, `invalid_reaction`.
+422 `invalid_answer`, `invalid_try_answer`, `invalid_reaction`.
 
 The review by an agent and the roles add: 404 `no_review`; 409 `agent_working`, `review_running`,
 `no_review_running`, `nothing_to_review`, `no_last_batch`, `no_reviewer`, `reviewer_tools`, `review_gone`,
@@ -362,6 +362,8 @@ Which document is the result of which run is decided here only (`result_for`), n
 | POST | `/tasks/{t}/documents/{d}/read` | `{version}`: the user read it. 204; never goes back. 404 `unknown_document_version` |
 | GET | `/tasks/{t}/questions` | the questions of all the documents, open ones first: `[{document, title, ...question}]`. `talk: {with, at}`: the user wrote to its agent since, and is no longer asked; it leaves when that message is taken back, or when the author asks again |
 | POST | `/tasks/{t}/documents/{d}/questions/{q}/answer` | `{option, mark?}` or `{text, mark?}`; answers the document. `mark`: the one of the question the user saw; 409 `question_changed` when the question is not that one any more, and nothing is written. Without it, nothing is compared. It goes to the author at its next turn, else it is kept until an agent takes it. Until then the same route changes it; after, 409 `answer_delivered`. 404 `unknown_question`, 422 `invalid_answer` |
+| GET | `/tries` | what only the user can try, still open, over all the tasks, last asked first: `[{task, task_title, document, id, place, text, asked_at}]`. `place`: `phone`, `computer` or `other` |
+| POST | `/tasks/{t}/documents/{d}/tries/{id}/answer` | `{verdict: ok\|ko\|null, note?, text?}` → `{point}`. `ko` adds a point to the task, whose number is `point`; `note` (4,000 characters at most) goes with it. `null` undoes the answer, and takes the point back unless an agent already has it. `text`: the words the user saw; 409 `try_changed` when they are others. 404 `unknown_try`, 422 `invalid_try_answer` |
 | POST | `/tasks/{t}/documents/{d}/reactions` | `{kind: note\|ask\|review\|point, version, quote, text?}`: `quote` 2,000 characters at most, `text` 4,000, needed for `ask`. 201 `{made, can_undo, number?, to?}`; `made`: `{kind: note, id}`, `{kind: message, execution, agent, id}` or `{kind: point, id}` |
 | POST | `/tasks/{t}/reactions/undo` | the `made` of a reaction: removes it while it is unsent. 204; 409 `message_delivered`, `stale_points`; 404 `unknown_note` |
 | GET | `/tasks/{t}/private-notes` | the private notes of the user, last first |

@@ -88,6 +88,10 @@ import type { PointsToTaskBody } from './types/PointsToTaskBody';
 import type { PointsView } from './types/PointsView';
 import type { PointUndoCall } from './types/PointUndoCall';
 import type { SendPointsBody } from './types/SendPointsBody';
+import type { TriesView } from './types/TriesView';
+import type { TryAnswerBody } from './types/TryAnswerBody';
+import type { TryRowView } from './types/TryRowView';
+import type { TryToldView } from './types/TryToldView';
 import type { ToCheckView } from './types/ToCheckView';
 import type { AnswersBody } from './types/AnswersBody';
 import type { ReactBody } from './types/ReactBody';
@@ -184,6 +188,9 @@ export const api = {
   sendAnswers: (id: string, body: AnswersBody) => post(`/api/tasks/${enc(id)}/answers`, body),
   react: (id: string, name: string, body: ReactBody) => post<ReactedView>(`${documentPath(id, name)}/react`, body),
   undoReaction: (id: string, made: MadeView) => post(`/api/tasks/${enc(id)}/reactions/undo`, made),
+  tries: () => get<TriesView>('/api/tries'),
+  answerTry: ({ task, document, id }: TryRowView, body: TryAnswerBody) =>
+    post<TryToldView>(`${documentPath(task, document)}/tries/${enc(id)}/answer`, body),
   toCheck: () => get<ToCheckView>('/api/points'),
   points: (id: string) => get<PointsView>(pointsPath(id)),
   point: (id: string, point: number) => get<PointPageView>(`${pointsPath(id)}/${point}`),
