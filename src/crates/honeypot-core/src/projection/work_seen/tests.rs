@@ -33,7 +33,7 @@ fn a_test_is_kept_with_its_result_and_an_unknown_one_is_not() {
         j.shell("dev-1", "cargo test", OK, false);
         j.shell("dev-1", "cargo test", KO, true);
         j.shell("dev-1", "cargo clippy", "Exit code 101\nerror: x", true);
-        j.shell("dev-1", "cargo test | tail -5", "ok, I think", false);
+        j.shell("dev-1", "npm test | tail -5", "ok, I think", false);
         j.shell("dev-1", "ls", "a.rs", false);
     });
     let tests: Vec<_> = seen
@@ -44,6 +44,19 @@ fn a_test_is_kept_with_its_result_and_an_unknown_one_is_not() {
     assert_eq!(tests, [(true, Some(12), None), (false, Some(5), Some(2))]);
     assert_eq!(seen.tests[0].name.as_deref(), Some("cargo test"));
     assert_eq!(seen.tests[0].source, TestSource::Recognised);
+}
+
+#[test]
+fn a_failure_is_forgotten_once_the_same_tests_ended_nobody_knows_how() {
+    let seen = work(|j| {
+        j.agent("dev-1", None);
+        j.shell("dev-1", "cargo test", OK, false);
+        j.shell("dev-1", "cargo test", KO, true);
+        j.shell("dev-1", "cargo test | tail -5", "ok, I think", false);
+    });
+    // Not the old success either.
+    assert_eq!(seen.tests, []);
+    assert_eq!(seen.agents["dev-1"].tests, None);
 }
 
 #[test]

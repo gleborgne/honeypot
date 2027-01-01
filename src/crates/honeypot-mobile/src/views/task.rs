@@ -1,10 +1,10 @@
 //! One task: where it stands, its documents, its changes, and what the human does to its run.
 
 use honeypot_client::board::BoardTask;
-use honeypot_client::{ControlAction, DiffData, DiffKind, Proof, TaskPlace, api, description};
+use honeypot_client::{ControlAction, DiffData, DiffKind, Proof, api, description};
 use honeypot_core::projection::ResultTarget;
 use honeypot_core::{ExecutionId, ExecutionStatus, TaskId};
-use honeypot_i18n::{tr, trf, trn};
+use honeypot_i18n::tr;
 use honeypot_view::row_actions::launch_blocker;
 use honeypot_view::thread::{Page, Waits};
 use honeypot_view::viewmodel::{
@@ -17,8 +17,8 @@ use super::logbook::{self, Known};
 use super::same_question;
 use crate::caller::{Pc, is_name};
 use crate::dto::{
-    AskView, BranchesView, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind,
-    DiffLineView, DiffView, DocumentLink, TaskView,
+    AskView, ControlBody, ControlKind, Criterion, DiffFileView, DiffLineKind, DiffLineView,
+    DiffView, DocumentLink, TaskView,
 };
 use crate::refusal::{Answer, Refusal};
 
@@ -116,13 +116,6 @@ fn shown(pc: &Pc<'_>, known: &Known, page: &Page<'_>, waits: &Waits) -> Answer<T
         can_write: known.thread.can_write(),
         accepts_images: super::thread::listener(pc, &known.thread, &known.runs).1,
         can_add_agent: can_add_agent(task),
-    })
-}
-
-/// Apart from [`view`]: git takes its time to read every repository, and the rest does not wait.
-pub(crate) fn branches(pc: &Pc<'_>, id: &TaskId) -> Answer<BranchesView> {
-    Ok(BranchesView {
-        text: branches_text(&pc.places(id)?),
     })
 }
 
@@ -238,24 +231,6 @@ pub(super) fn cut_diff(diff: DiffData, mut room: usize) -> DiffView {
         cut,
         seen: None,
     }
-}
-
-/// "3 branches, 5 files not committed. To push or merge them, use the PC."
-fn branches_text(places: &[TaskPlace]) -> String {
-    let git: Vec<_> = places
-        .iter()
-        .filter_map(|place| place.git.as_ref())
-        .collect();
-    let branches = git.iter().filter(|g| g.branch.is_some()).count();
-    let files: usize = git.iter().map(|g| g.files.len()).sum();
-    if branches == 0 {
-        return String::new();
-    }
-    let mut counts = trn("mobile_gateway.task.branches", branches);
-    if files > 0 {
-        counts = format!("{counts}, {}", trn("mobile_gateway.task.files", files));
-    }
-    trf("mobile_gateway.task.on_pc", &[("counts", counts)])
 }
 
 /// The images of a description live next to the task: the phone reads them at its own address.

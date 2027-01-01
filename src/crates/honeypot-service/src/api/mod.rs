@@ -16,6 +16,7 @@ mod config;
 mod control;
 mod conversation;
 mod deletion;
+mod deliver;
 mod documents;
 mod effects;
 mod executions;
@@ -29,7 +30,7 @@ mod mobile;
 mod orphans;
 mod place_files;
 mod places;
-pub(crate) use places::PlaceReads;
+pub(crate) use places::{PlaceReads, task_places as places_of_task};
 mod planning;
 mod points;
 mod preflight;
@@ -312,7 +313,11 @@ fn place_routes() -> Router<AppState> {
         .route("/tasks/{task}/places/{place}/diff", get(place_files::diff))
         .route("/tasks/{task}/places/{place}/commit", post(places::commit))
         .route("/tasks/{task}/places/{place}/push", post(places::push))
-        .route("/tasks/{task}/places/{place}/merge", post(places::merge))
+        .route("/tasks/{task}/places/{place}/merge", post(deliver::merge))
+        .route(
+            "/tasks/{task}/places/{place}/pull-request",
+            post(deliver::pull_request),
+        )
 }
 
 /// What can be done on a task, the same under `/tasks/{task}` and under

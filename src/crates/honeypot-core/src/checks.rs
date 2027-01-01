@@ -70,7 +70,7 @@ enum Printed {
     All,
     /// Its last lines.
     End,
-    /// The lines with one of these words.
+    /// The lines with one of these words; `^word`: those that start with it.
     Lines {
         words: Vec<String>,
         any_case: bool,
@@ -194,7 +194,7 @@ impl SeenCheck {
             Some(false) => false,
             // Stopped in the middle, for a reason that is not known.
             None if failed && code.is_none() => return None,
-            None if read.passed && whole && self.would_show_a_failure() => true,
+            None if read.passed && whole && self.would_show_a_failure(&text) => true,
             None => return None,
         };
         let complete = whole && !matches!(self.printed, Printed::End | Printed::Unknown);
@@ -220,17 +220,27 @@ impl SeenCheck {
         }
     }
 
-    fn would_show_a_failure(&self) -> bool {
+    fn would_show_a_failure(&self, text: &str) -> bool {
         match &self.printed {
             Printed::All => true,
             // It says nothing at the end about a project that failed before.
             Printed::End => self.runner != Runner::Dotnet,
             Printed::Lines { words, any_case } => {
-                let lines = summary::failing_lines(self.runner);
+                // A script does not say its runner; what it printed does.
+                let lines = summary::failing_lines(match self.runner {
+                    Runner::Any => summary::only_runner(text).unwrap_or(Runner::Any),
+                    runner => runner,
+                });
                 let kept = |line: &str| {
-                    words.iter().any(|word| match any_case {
-                        true => line.to_lowercase().contains(&word.to_lowercase()),
-                        false => line.contains(word.as_str()),
+                    words.iter().any(|word| {
+                        let (line, word) = match any_case {
+                            true => (line.to_lowercase(), word.to_lowercase()),
+                            false => (line.to_owned(), word.clone()),
+                        };
+                        match word.strip_prefix('^') {
+                            Some(word) => line.starts_with(word),
+                            None => line.contains(&word),
+                        }
                     })
                 };
                 !lines.is_empty() && lines.iter().all(|line| kept(line))

@@ -8,9 +8,14 @@ use gpui_kit::*;
 use honeypot_core::{AgentRef, TaskId};
 
 use crate::app::Shell;
-use honeypot_client::{ClientError, MergeOutcome, OutgoingMessage, PlaceGit};
-use honeypot_ui::i18n::{tr, trf};
+use crate::prefs;
+use honeypot_client::{
+    BeforeLeaving, ClientError, MergeOutcome, OutgoingMessage, PlaceGit, Proposal,
+};
+use honeypot_ui::i18n::tr;
 use honeypot_view::branches::{self, Branch, Step};
+use honeypot_view::delivery::{self, Question, Way};
+use honeypot_view::pull_request::{self, Known};
 
 /// How the human left the "Git" section, for one task.
 #[derive(Default)]
@@ -30,15 +35,28 @@ pub struct GitWork {
 pub(super) struct Form {
     pub(super) place: String,
     pub(super) step: Step,
+    /// Asked next to the report: it opens there, not in the drawer.
+    pub(super) leaving: Option<Leaving>,
     /// The message of a commit.
     pub(super) message: Option<Entity<InputState>>,
     pub(super) busy: bool,
     pub(super) error: Option<String>,
 }
 
+/// The work leaves its branch, as it was when the human was asked.
+pub(super) struct Leaving {
+    pub(super) question: Question,
+    seen: String,
+    pub(super) beside_report: bool,
+}
+
 impl Form {
     fn is(&self, place: &str, step: Step) -> bool {
         self.place == place && self.step == step
+    }
+
+    pub(super) fn beside_report(&self) -> bool {
+        self.leaving.as_ref().is_some_and(|l| l.beside_report)
     }
 
     fn text(&self, cx: &App) -> String {
@@ -47,7 +65,7 @@ impl Form {
     }
 
     pub(super) fn can_run(&self, cx: &App) -> bool {
-        !self.busy && (self.step != Step::Commit || !self.text(cx).is_empty())
+        !self.busy && (self.message.is_none() || !self.text(cx).is_empty())
     }
 }
 
@@ -130,9 +148,75 @@ pub(super) fn ask(
             return;
         }
     }
-    let message = (step == Step::Commit).then(|| {
-        let input = cx
-            .new(|cx| InputState::new(window, cx).placeholder(tr("ui.thread.git.commit.message")));
+    let message = (step == Step::Commit).then(|| message_input("", window, cx));
+    shell.thread.git_mut().form = Some(Form {
+        place: place.to_owned(),
+        step,
+        leaving: None,
+        message,
+        busy: false,
+        error: None,
+    });
+}
+
+/// A click on "Merge" or "Make a PR": asks, or takes the question back.
+pub(super) fn ask_to_leave(
+    shell: &mut Shell,
+    place: &str,
+    way: Way,
+    beside_report: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    cx.notify();
+    let step = match way {
+        Way::Merge => Step::Merge,
+        Way::PullRequest => Step::PullRequest,
+    };
+    if let Some(form) = &shell.thread.git().form {
+        if form.busy {
+            return;
+        }
+        if form.is(place, step) && form.beside_report() == beside_report {
+            shell.thread.git_mut().form = None;
+            return;
+        }
+    }
+    let Some(task) = shell.thread.task.clone() else {
+        return;
+    };
+    let line = shell.thread.places.iter().find(|p| p.id == place);
+    let Some(line) = line.and_then(|p| Some(delivery::line_of(p, p.git.as_ref()?))) else {
+        return;
+    };
+    // The text of the pull request is made of it: on its way while the question is read.
+    let _ = shell.store.at(&task).client.logbook(&task);
+    let question = line.question(way);
+    let title = shell.store.board_task(&task).map(|row| row.title.clone());
+    let title = title.unwrap_or_default();
+    let message = (question.commits).then(|| message_input(&title, window, cx));
+    shell.thread.git_mut().form = Some(Form {
+        place: place.to_owned(),
+        step,
+        leaving: Some(Leaving {
+            question,
+            seen: line.revision,
+            beside_report,
+        }),
+        message,
+        busy: false,
+        error: None,
+    });
+}
+
+fn message_input(text: &str, window: &mut Window, cx: &mut Context<Shell>) -> Entity<InputState> {
+    let text = text.to_owned();
+    let input = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder(tr("ui.thread.git.commit.message"))
+            .default_value(text)
+    });
+    {
         cx.subscribe_in(
             &input,
             window,
@@ -145,15 +229,24 @@ pub(super) fn ask(
         )
         .detach();
         input.update(cx, |input, cx| input.focus(window, cx));
-        input
-    });
-    shell.thread.git_mut().form = Some(Form {
-        place: place.to_owned(),
-        step,
-        message,
-        busy: false,
-        error: None,
-    });
+    }
+    input
+}
+
+/// The title and the text of the pull request, as the task tells them now.
+fn proposal(shell: &Shell, task: &TaskId, before: BeforeLeaving) -> Proposal {
+    let Some(row) = shell.store.board_task(task) else {
+        return Proposal {
+            before,
+            ..Proposal::default()
+        };
+    };
+    let project = row.projects.first().map_or("", |id| id.as_str());
+    let language = pull_request::language(prefs::pull_request_language(project));
+    let book = shell.store.at(task).client.logbook(task);
+    let known = Known::of(row, &book.unwrap_or_default());
+    let text = pull_request::describe(&known, None, &language);
+    text.proposal(before)
 }
 
 /// Does what the form asks. The answer goes to the task it was asked in: the human may have
@@ -171,12 +264,18 @@ pub(super) fn run(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell
     form.busy = true;
     form.error = None;
     let (place, step, message) = (form.place.clone(), form.step, form.text(cx));
+    let seen = form.leaving.as_ref().map(|leaving| leaving.seen.clone());
     let head = shell
         .thread
         .places
         .iter()
         .find(|p| p.id == place)
         .and_then(|p| head(p.git.as_ref()?));
+    let before = BeforeLeaving {
+        message: (step != Step::Commit && !message.is_empty()).then(|| message.clone()),
+        seen,
+    };
+    let proposal = (step == Step::PullRequest).then(|| proposal(shell, &task, before.clone()));
     cx.notify();
     let (to, at) = (task.clone(), place.clone());
     shell.call_to(
@@ -187,7 +286,11 @@ pub(super) fn run(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell
             Ok(match step {
                 Step::Commit => client.commit_place(&to, &at, &message).map(|_| None),
                 Step::Push => client.push_place(&to, &at).map(|_| None),
-                Step::Merge => client.merge_place(&to, &at).map(Some),
+                Step::Merge => client.merge_place(&to, &at, &before).map(Some),
+                Step::PullRequest => {
+                    let proposal = proposal.unwrap_or_default();
+                    client.propose_place(&to, &at, &proposal).map(|_| None)
+                }
             })
         },
         move |shell, result, _, cx| {
@@ -228,7 +331,11 @@ fn why(error: &ClientError) -> String {
         ClientError::Api { code, message }
             if matches!(
                 code.as_str(),
-                "commit_refused" | "push_rejected" | "push_failed"
+                "commit_refused"
+                    | "push_rejected"
+                    | "push_failed"
+                    | "pull_request_failed"
+                    | "pull_request_unavailable"
             ) =>
         {
             [error.to_string(), message.trim().to_owned()].join("\n")
@@ -279,17 +386,9 @@ pub(super) fn ask_to_solve(
         Solver::Task => None,
         Solver::Nobody => return,
     };
-    let text = trf(
-        "ui.thread.git.conflict.message",
-        &[
-            ("branch", branch.git.branch.clone().unwrap_or_default()),
-            ("path", branch.place.path.clone()),
-            ("main", branches::main_name(branch.git).to_owned()),
-            ("files", conflict.files.join(", ")),
-        ],
-    );
+    let text = delivery::solve_words(branch.place, branch.git, &conflict.files);
     let message = OutgoingMessage {
-        text: text.to_string(),
+        text,
         ..OutgoingMessage::default()
     };
     set_asked(shell, &task, place, conflict.clone(), true);

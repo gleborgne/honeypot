@@ -4,12 +4,16 @@
 use honeypot_client::{PlaceCommit, PlaceFileChange, PlaceGit, PlaceKind, TaskPlace};
 use honeypot_i18n::{tr, trf, trn};
 
+use crate::delivery::{self, Way};
+
 /// What moves the work one place further.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
     Commit,
     Push,
     Merge,
+    /// Another way out than the merge: in no pile, offered beside them.
+    PullRequest,
 }
 
 /// Work that waits at one point of its way, with the step that moves it.
@@ -215,6 +219,10 @@ impl Branch<'_> {
                 }
                 (trn("ui.thread.git.push.title", self.here), why)
             }
+            Step::PullRequest => {
+                let asked = delivery::line_of(self.place, self.git).question(Way::PullRequest);
+                (asked.title, asked.why)
+            }
             Step::Merge => (
                 trf("ui.thread.git.merge.title", std::slice::from_ref(&main)),
                 trf(
@@ -230,6 +238,7 @@ impl Branch<'_> {
         match step {
             Step::Commit => trn("ui.thread.git.commit.go", self.files),
             Step::Push => trn("ui.thread.git.push.go", self.here),
+            Step::PullRequest => delivery::line_of(self.place, self.git).label(Way::PullRequest),
             Step::Merge => trf(
                 "ui.thread.git.merge.go",
                 &[("main", main_name(self.git).to_owned())],

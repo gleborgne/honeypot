@@ -33,6 +33,7 @@ import { answersHere, QuickAnswers, SeeRequest, useShiftGuard, type Guard } from
 import { STOPPED_ICON, StoppedAnswer } from './stopped';
 import { SeenSaid, Since, useAllSeen } from './since';
 import { ToCheck } from './points-to-check';
+import { ToTryEntry } from './to-try';
 import { CardMenu } from './task-actions';
 import { MoreButton, TaskCard, type Actions } from './task-card';
 import { appear, reveal } from '../state/appear';
@@ -400,6 +401,7 @@ function Tasks({ only }: { only: FilterView | null }) {
         />
       )}
       {data?.project ? <ProjectBar name={data.project.name} /> : null}
+      {data?.to_try && !only && search === null ? <ToTryEntry label={data.to_try} /> : null}
       <PreviewContext.Provider value={setSnapshot}>
         <Loaded resource={board}>
           {(view) => listed && found ? (

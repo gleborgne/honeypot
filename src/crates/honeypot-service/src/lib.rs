@@ -14,6 +14,7 @@ mod batches;
 pub mod concierge;
 pub mod config;
 pub mod core;
+mod delivered;
 pub mod error;
 mod file_count;
 mod folder_marks;

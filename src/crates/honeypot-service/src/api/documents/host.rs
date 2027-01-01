@@ -15,8 +15,9 @@ use jiff::Timestamp;
 use std::sync::{Arc, Weak};
 
 use super::{
-    adopt_edits, check_content, check_rewrite, check_status, checked_questions, clean, document,
-    is_same, item, known_to_ask, may_decide, name_of, normalized, refused, store_version, text_of,
+    adopt_edits, check_content, check_rewrite, check_status, checked_questions, checked_tries,
+    clean, document, is_same, item, known_to_ask, may_decide, name_of, normalized, refused,
+    store_version, text_of,
 };
 
 struct Host {
@@ -469,6 +470,7 @@ pub(super) fn publish_for_agent(
         }
         None => None,
     };
+    new.tries = new.tries.map(checked_tries).transpose()?;
     let version = match current {
         None => 1,
         Some(record) => {

@@ -252,3 +252,12 @@ pub struct SourceView {
     pub version: Option<u32>,
     pub markdown: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct DigestCard {
+    /// "The 8:00 update".
+    pub title: String,
+    /// Markdown. A link to a task is `#/tasks/<id>`.
+    pub text: String,
+}

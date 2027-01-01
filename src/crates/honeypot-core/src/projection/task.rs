@@ -10,7 +10,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    BatchEntry, OpenSending, Projection, Standing, TASK_POINTS, TaskPoint, WithdrawnPoint,
+    BatchEntry, Delivered, OpenSending, Projection, Standing, TASK_POINTS, TaskPoint,
+    WithdrawnPoint,
 };
 use crate::agent_review::{AgentReview, PastReview};
 use crate::code::CodeStart;
@@ -157,6 +158,9 @@ pub struct TaskRecord {
     /// The run an agent reviews as soon as its work is ready.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_review_asked: Option<ExecutionId>,
+    /// The merges and the pull requests of its work, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deliveries: Vec<Delivered>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -332,7 +336,8 @@ impl Projection for TaskState {
     /// Version 14: the promise of a point whose mark changed, a point the human judged belongs to
     /// no agent, and a question whose answer was taken back may be asked otherwise.
     /// Version 15: the tasks the human put aside.
-    const STATE_VERSION: u32 = 16;
+    /// Version 17: what the documents ask the human to try.
+    const STATE_VERSION: u32 = 17;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -371,6 +376,7 @@ impl Projection for TaskState {
                     agent_review: None,
                     agent_reviews: Vec::new(),
                     agent_review_asked: None,
+                    deliveries: Vec::new(),
                 });
             }
             TaskEvent::PointAdded {
@@ -611,6 +617,7 @@ impl Projection for TaskState {
                 step,
                 code,
                 questions,
+                tries,
             } => {
                 let record = self
                     .documents
@@ -629,6 +636,7 @@ impl Projection for TaskState {
                         step: step.as_ref(),
                         code: code.as_deref(),
                         questions,
+                        tries,
                     },
                 );
             }
@@ -646,6 +654,11 @@ impl Projection for TaskState {
             TaskEvent::DocumentDiscussed(discussed) => {
                 if let Some(record) = self.documents.get_mut(&discussed.document) {
                     record.discussed(ts, discussed);
+                }
+            }
+            TaskEvent::DocumentTryAnswered(answered) => {
+                if let Some(record) = self.documents.get_mut(&answered.document) {
+                    record.tried(ts, answered);
                 }
             }
             TaskEvent::ItemUpdated {
@@ -682,6 +695,12 @@ impl Projection for TaskState {
             TaskEvent::AgentReview(event) => {
                 if let Some(record) = self.record.as_mut() {
                     record.agent_review_changed(ts, event);
+                }
+            }
+            TaskEvent::WorkDelivered(work) => {
+                if let Some(record) = self.record.as_mut() {
+                    let work = work.clone();
+                    record.deliveries.push(Delivered { at: ts, work });
                 }
             }
             TaskEvent::TeamAnswered {

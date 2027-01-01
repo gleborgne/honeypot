@@ -22,6 +22,7 @@ mod remarks;
 mod routes;
 mod rules;
 mod store;
+mod tries;
 mod versions;
 mod views;
 
@@ -40,6 +41,7 @@ use rules::{
     may_decide, name_of, normalized, refused, stale,
 };
 use store::{adopt_edits, as_published, same_text, store_version, text_of, unknown_version};
+use tries::{checked_tries, same_tries, tries_left};
 pub use views::{ActorView, DocumentDetail, DocumentView};
 use views::{Names, detail};
 
@@ -67,6 +69,7 @@ pub fn reading_routes() -> Router<AppState> {
         )
         .route("/tasks/{task}/reactions/undo", post(reactions::undo))
         .merge(remarks::routes())
+        .merge(tries::routes())
 }
 
 /// Publishes for `by`, as if it had called the tool.

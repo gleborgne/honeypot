@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 
 use super::TaskState;
 use super::result_facts::{family, runs_since};
@@ -11,7 +11,8 @@ use crate::{AgentRef, DocumentKind, DocumentRecord, ExecutionId, is_summary};
 /// The name of the last report of the task: a document of kind `report`, or one named as a
 /// summary, whatever run wrote it. Those of the agents in charge come before those of their
 /// helpers. A task that only looked at something has no report: its last audit is then the one to
-/// read. `created_by_agent`: whether another agent created this one in its run.
+/// read. A document named as the summary that the same run wrote next to a report only says it again:
+/// the report wins. `created_by_agent`: whether another agent created this one in its run.
 pub fn latest_report(
     state: &TaskState,
     created_by_agent: impl Fn(&AgentRef) -> bool,
@@ -28,10 +29,28 @@ pub fn latest_report(
     let reports = |name: &str, d: &DocumentRecord| {
         d.kind == DocumentKind::Report || is_summary(name).is_some()
     };
+    let repeats = |name: &str, d: &DocumentRecord| {
+        is_summary(name) == Some(true)
+            && state.documents.iter().any(|(other, report)| {
+                report.kind == DocumentKind::Report
+                    && is_summary(other).is_none()
+                    && run_of(report) == run_of(d)
+                    && d.updated_at.duration_since(report.updated_at).abs() <= ONE_DELIVERY
+            })
+    };
     (state.documents.iter())
         .filter(|(name, d)| reports(name, d) || d.kind == DocumentKind::Audit)
+        .filter(|(name, d)| !repeats(name, d))
         .max_by_key(|(name, d)| (reports(name, d), !helps(d), d.updated_at))
         .map(|(name, _)| name.as_str())
+}
+
+/// Two documents published within this time end the same work.
+const ONE_DELIVERY: SignedDuration = SignedDuration::from_mins(10);
+
+fn run_of(document: &DocumentRecord) -> Option<&ExecutionId> {
+    let author = document.updated_by.agent().or(document.author.agent());
+    author.map(|author| &author.execution)
 }
 
 /// How many files of code were written for sure after this document: by the run that wrote it, and
@@ -103,6 +122,7 @@ mod tests {
             step: None,
             code: None,
             questions: vec![],
+            tries: vec![],
         }
     }
 
@@ -130,6 +150,23 @@ mod tests {
         assert_eq!(found(events.clone()).as_deref(), Some("bilan-suppression"));
         events.push(written("fix-summary", Other, "b", "dev-1"));
         assert_eq!(found(events).as_deref(), Some("fix-summary"));
+    }
+
+    #[test]
+    fn a_summary_written_next_to_the_report_does_not_hide_it() {
+        let mut events = vec![created(), launched("a", None), launched("b", None)];
+        events.push(written("rapport", Report, "a", "dev-1"));
+        events.push(written("summary", Report, "a", "dev-1"));
+        assert_eq!(found(events.clone()).as_deref(), Some("rapport"));
+        // Another run, or much later: it tells something new.
+        let mut other = events.clone();
+        other.push(written("summary", Report, "b", "dev-1"));
+        assert_eq!(found(other).as_deref(), Some("summary"));
+        for _ in 0..12 {
+            events.push(launched("later", None));
+        }
+        events.push(written("summary", Report, "a", "dev-1"));
+        assert_eq!(found(events).as_deref(), Some("summary"));
     }
 
     #[test]

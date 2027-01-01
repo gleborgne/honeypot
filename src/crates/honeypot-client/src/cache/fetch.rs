@@ -52,6 +52,7 @@ pub(super) fn fetch(
         }
         Key::Board => Value::Board(client.board()?),
         Key::Visit => Value::Visit(client.visit()?),
+        Key::Tries => Value::Tries(client.tries()?),
         Key::Logbook(task) => Value::Logbook(Box::new(client.logbook(task)?)),
         Key::BoardTask(task) => Value::BoardTask(Box::new(client.board_task(task)?)),
         Key::Thread(task) => Value::Thread(Box::new(client.thread(task)?)),

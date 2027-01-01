@@ -119,6 +119,7 @@ async fn run(
             items,
             based_on,
             questions,
+            tries,
         } => {
             let host = document_host(ctx)?;
             let draft = path.as_ref().map(|path| caller.workdir.join(path));
@@ -140,6 +141,7 @@ async fn run(
                 based_on,
                 artifact: false,
                 questions,
+                tries,
                 step: Some(me.step.clone()),
                 code: documents::code_of(&caller.workdir).await,
             };

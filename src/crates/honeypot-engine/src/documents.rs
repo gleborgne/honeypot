@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use honeypot_core::{
-    AgentRef, DocumentKind, DocumentQuestion, DocumentRecord, ItemCounts, ItemRecord, ItemSpec,
-    ItemStatus, QuestionRecord, StepId, TaskId,
+    AgentRef, DocumentKind, DocumentQuestion, DocumentRecord, DocumentTry, ItemCounts, ItemRecord,
+    ItemSpec, ItemStatus, QuestionRecord, StepId, TaskId, TryRecord,
 };
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +58,8 @@ pub struct NewDocument {
     pub artifact: bool,
     /// Every question it leaves to the human. `None`: those still open stay.
     pub questions: Option<Vec<DocumentQuestion>>,
+    /// Everything it leaves the human to try. `None`: those still open stay.
+    pub tries: Option<Vec<DocumentTry>>,
     pub step: Option<StepId>,
     /// The code its author works on: a commit, or the id of a tree.
     pub code: Option<String>,
@@ -131,6 +133,9 @@ pub struct DocumentExcerpt {
     /// What it asks the human, when the whole document was asked for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<QuestionBrief>,
+    /// What it asks the human to try, and what they saw, when the whole document was asked for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tries: Vec<TryRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -277,6 +282,14 @@ of the drafts (below), then give its `path` and a summary of one or two sentence
 `report`, whatever its name: the last report is what the user reads first when they come back to \
 the task. Its `summary` alone must tell them the result, and what is left for them to do. For a \
 follow-up on the same subject, publish the same name again: it makes a new version.
+- One request, one report: never a second document that sums up the first. When your step must give \
+`summary.md`, that file is the report.
+- The parts of a report, in this order, only those with something to say: the result, in two \
+sentences; what is new since the last version, when there was one; what the user has to do, 3 lines \
+at most; the proofs; the details. For a new version, write the whole text again as things stand \
+now: no layer on top of the old one, no story of the corrections.
+- Do not write whether the work is committed, merged or pushed: HoneyPot shows it beside the \
+report, and keeps it up to date.
 - The purpose of a document gives its kind, not all that it contains: written to sum up work that \
 was done, it is a `report`, even when it also holds a procedure, next steps or open questions.
 - The user often reads your documents on a phone, about 390 px wide. A table: 3 columns at most, \
@@ -292,6 +305,9 @@ shows](name.png)` on its own line. HoneyPot keeps it with the document and shows
 Never write base64.
 - A decision your document leaves to the user goes in its `questions`, not only in the text: they \
 answer there, and you get the answer as a message. Give `recommended` only when you have an opinion.
+- What only the user can try (a real phone, real agents, their own screen) goes in the `tries` of \
+your report, one gesture and what must be seen each: never write \"not tried on a real phone\" in \
+the text. They find all of them in one list, and what goes wrong comes back as a point.
 - Items you handle: `update_items` (several in one call; `update_item` for one) to `doing` when \
 you start one, then to `done` (with a short proof) or `dropped` (with the reason) before you \
 start the next one. Never all of them at the end: the user follows the work there.

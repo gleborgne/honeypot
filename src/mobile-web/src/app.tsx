@@ -41,6 +41,7 @@ import { Settings } from './screens/settings';
 import { Stopped, TurnsEnd } from './screens/stopped';
 import { Task } from './screens/task';
 import { Team } from './screens/team';
+import { ToTry } from './screens/to-try';
 import { Versions } from './screens/versions';
 import { Button, Empty } from './ui/controls';
 import { Icon } from './ui/icons';
@@ -193,6 +194,8 @@ export function screenFor(route: Route) {
       return <NewChat key={route.project ?? ''} project={route.project} />;
     case 'accounts':
       return <Accounts />;
+    case 'to-try':
+      return <ToTry />;
     case 'new-task':
       return <NewTask />;
     case 'settings':

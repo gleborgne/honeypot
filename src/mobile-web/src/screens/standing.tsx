@@ -143,7 +143,7 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
   const beside = task.ask?.card.kind === 'review' && !answersHere(task.ask.card, task.ask.options);
   const asking = review?.ask && beside && !review.failed ? <AskReviewButton task={task.id} ask={review.ask} fresh={fresh} /> : null;
   const report = task.latest_report;
-  const reading = report ? <LatestReport report={report} task={task.id} /> : null;
+  const reading = report ? <LatestReport report={report} task={task.id} fresh={fresh} /> : null;
   const told = task.standing?.document?.name;
   // Said once: the card of the report has these words.
   const toldBefore = report != null && told === report.document;

@@ -13,7 +13,7 @@ use honeypot_core::TaskId;
 use super::Store;
 
 /// What only the main window shows. The counters have no path of their own ([`counters`]).
-pub const MAIN_ONLY: [&str; 3] = ["/accounts", "/concierge", "/visit"];
+pub const MAIN_ONLY: [&str; 4] = ["/accounts", "/concierge", "/tries", "/visit"];
 
 /// A service that refuses everything, and the paths it was asked for.
 pub struct Asked(Arc<Mutex<Vec<String>>>);

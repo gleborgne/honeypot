@@ -190,6 +190,12 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
 - **"7 points to review"** is a filter above the groups, there only when a point waits. It turns the Board into
   the points themselves, by task, with "It is good" and "Do again" on each. At the last one the Board comes back and
   the notice says "Everything is reviewed".
+- **"5 to try"** is a quiet entry beside the cards/list switch, there only when something is left to try. It opens one
+  dialog with what only the user can check, over all the tasks, grouped by place: on your phone, on your PC, elsewhere.
+  A row: a box, the text, the title of its task (opens it), and a thumb down that opens one optional field under the row;
+  sending it adds a point to the task. What was answered stays in its place, ticked, until the dialog closes: a second
+  click undoes it. On the phone the entry is a line above the groups, and "Undo" is said at the bottom for 8 s. The rules
+  are in `honeypot_view::tries`.
 - **"Since your last visit"** is one band above the groups. First what is new (decisions, finished
   tasks, documents), then, after a rule, what stays there until it is dealt with (going in circles,
   points to review, forgotten points). A count at zero is left out; with nothing at all, one
@@ -522,6 +528,13 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
     how many files changed since. On the Board, a task to review has **Read the report** beside **Review**: before
     it, and dark, until it is read. One dark button at a time: **Review** is then light, there and in the task.
     The phone has the same card, before the request to review.
+  - **Where the code stands** is under the report and in the summary: short facts read from Git when shown, a green
+    check for what is settled, a clock for what is not (committed, in main, sent). Two buttons follow, **Merge into
+    main** and **Make a PR**. Each one asks first, in place on the PC and in a sheet on the phone: what will
+    happen, and the commit message when files are not committed. A PR already open gives **Open the PR**, and
+    **Update the PR** when there is something new. Merge is dark only once the report is read. Neither shows while an
+    agent works there. A conflict changes nothing and offers **Ask the agent to solve it**. A merge, whoever did it,
+    and a PR each leave one line in the conversation.
     Without a summary it gives the last words of an agent, when known.
 - **An agent at work** has two layers. What it announced itself (its step) comes
   first. Under it, smaller, what its events show: up to 5 running actions with

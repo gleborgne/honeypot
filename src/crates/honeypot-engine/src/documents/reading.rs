@@ -52,6 +52,7 @@ pub fn excerpt(
         headings: Vec::new(),
         items: Vec::new(),
         questions: Vec::new(),
+        tries: Vec::new(),
     };
     let body = if let Some(id) = item {
         let found = record
@@ -83,6 +84,7 @@ pub fn excerpt(
             .map(|i| ItemBrief::new(i, false))
             .collect();
         out.questions = record.questions.iter().map(QuestionBrief::new).collect();
+        out.tries.clone_from(&record.tries);
         text
     };
     let kept = head(body, MAX_READ_CHARS);
@@ -103,17 +105,7 @@ pub fn describe(name: &str, text: &str) -> (String, String, DocumentKind) {
         .map(|(_, _, title)| (*title).to_owned())
         .filter(|title| !title.is_empty())
         .unwrap_or_else(|| name.trim_end_matches(".md").to_owned());
-    let paragraph: Vec<&str> = text
-        .lines()
-        .map(str::trim)
-        .skip_while(|l| l.is_empty() || l.starts_with(['#', '-', '*', '|', '>', '`', '<']))
-        .take_while(|l| !l.is_empty())
-        .collect();
-    let paragraph = paragraph.join(" ");
-    let mut summary = head(&paragraph, MAX_SUMMARY_CHARS).to_owned();
-    if summary.len() < paragraph.len() {
-        summary.push('…');
-    }
+    let summary = conclusion(text);
     let lower = name.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
     let kind = if has(&["plan"]) {
@@ -126,6 +118,82 @@ pub fn describe(name: &str, text: &str) -> (String, String, DocumentKind) {
         DocumentKind::Other
     };
     (title, summary, kind)
+}
+
+/// The part where an author puts the result, in the two languages of the app.
+const IN_SHORT: [&str; 7] = [
+    "en bref",
+    "in short",
+    "résultat",
+    "le résultat",
+    "result",
+    "tl;dr",
+    "l'essentiel",
+];
+
+/// What a text says first: its part "In short", else its beginning.
+fn conclusion(text: &str) -> String {
+    let in_short = headings(text).into_iter().find_map(|(at, _, title)| {
+        let title = title.trim_matches(['*', ':', ' ']).to_lowercase();
+        let body = text[at..].split_once('\n')?.1;
+        IN_SHORT.contains(&title.as_str()).then_some(body)
+    });
+    let said = in_short.map(first_words).filter(|said| !said.is_empty());
+    said.unwrap_or_else(|| first_words(text))
+}
+
+/// The first paragraph, or the first list, whichever comes first: as sentences, the whole ones
+/// that fit. Headings, pictures, tables and code say nothing alone.
+fn first_words(text: &str) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut fenced = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with("```") || line.starts_with("~~~") {
+            if !parts.is_empty() {
+                break;
+            }
+            fenced = !fenced;
+            continue;
+        }
+        let silent = line.starts_with(['#', '|', '>', '<']) || line.starts_with("![");
+        if fenced || line.is_empty() || silent {
+            // A list goes on over its empty lines, a paragraph does not.
+            if parts.is_empty() {
+                continue;
+            }
+            break;
+        }
+        match ["- ", "* ", "+ "].iter().find_map(|m| line.strip_prefix(m)) {
+            Some(item) => parts.push(item.trim().to_owned()),
+            None => match parts.last_mut() {
+                Some(part) => {
+                    part.push(' ');
+                    part.push_str(line);
+                }
+                None => parts.push(line.to_owned()),
+            },
+        }
+    }
+    let listed = parts.len() > 1;
+    let mut out = String::new();
+    for mut part in parts {
+        if listed && !part.ends_with(['.', '!', '?', ':', '…']) {
+            part.push('.');
+        }
+        if !out.is_empty() {
+            if out.len() + part.len() + 1 > MAX_SUMMARY_CHARS {
+                break;
+            }
+            out.push(' ');
+        }
+        out.push_str(&part);
+    }
+    let kept = head(&out, MAX_SUMMARY_CHARS);
+    match kept.len() < out.len() {
+        true => format!("{kept}…"),
+        false => out,
+    }
 }
 
 /// Words of the names of technical outputs, which are no reading for the human.
@@ -184,6 +252,32 @@ mod tests {
         let (title, summary, kind) = describe("plan.md", "1. Print hello");
         assert_eq!((title.as_str(), kind), ("plan", DocumentKind::Plan));
         assert_eq!(summary, "1. Print hello");
+    }
+
+    #[test]
+    fn a_summary_says_the_result_even_in_a_list() {
+        let summary = |text| describe("summary.md", text).1;
+        // The result first, then a detail: the list wins over the paragraph after it.
+        let list = "# Résumé\n\n- **PC** : les menus glissent\n- **Téléphone** : l'appui se voit.\n\n\
+                    Le détail est dans le rapport.\n";
+        assert_eq!(
+            summary(list),
+            "**PC** : les menus glissent. **Téléphone** : l'appui se voit."
+        );
+        let short = "# Fenêtres\n\nUn mot avant.\n\n## En bref\n\n- Elles restent ouvertes.\n\n\
+                     ## La cause\n\nUne réponse en retard.\n";
+        assert_eq!(summary(short), "Elles restent ouvertes.");
+        assert_eq!(
+            summary("# A\n\n- tout est fait\n  et testé\n"),
+            "tout est fait et testé"
+        );
+        assert_eq!(
+            summary("# A\n\n```\ncode\n```\n\n![x](a.png)\n\nVu.\n"),
+            "Vu."
+        );
+        // Whole sentences only, as many as fit.
+        let long = format!("- {}\n- {}\n", "a".repeat(200), "b".repeat(200));
+        assert_eq!(summary(&long).len(), 201);
     }
 
     #[test]

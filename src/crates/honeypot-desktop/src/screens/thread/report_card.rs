@@ -8,6 +8,7 @@ use jiff::Timestamp;
 use super::home_status::column_title;
 use super::open_tab;
 use super::page_parts::PAGE_SIDE;
+use super::report_delivery;
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -16,7 +17,7 @@ use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{ReportCard, report_card};
 
 /// The report to show; its text comes with the first page.
-fn shown(shell: &Shell) -> Option<ReportCard> {
+pub(super) fn shown(shell: &Shell) -> Option<ReportCard> {
     let text = |name: &str| {
         let read = shell.thread.page(&Tab::Home).document.as_ref()?;
         (read.summary.name == name).then(|| read.text.clone())
@@ -121,7 +122,12 @@ pub(super) fn card(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
                 .map(|text| selectable("report-text", text)),
         )
         .children(attention)
-        .child(div().flex().pt_1().child(read_button(&report, cx)));
+        .child(report_delivery::view(
+            shell,
+            read_button(&report, cx),
+            report.unread,
+            cx,
+        ));
     Some(card)
 }
 

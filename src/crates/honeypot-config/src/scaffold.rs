@@ -98,7 +98,7 @@ const DEV_AGENT: &str = "\
 name: dev
 {engine}instructions: |
   You are a developer. Read task.md, implement it in the repositories of the project,
-  run the tests, then write a short summary of what you changed in summary.md.
+  run the tests, then publish one report of what you changed.
 permissions:
   edit_files: workspace
   run_commands: ask

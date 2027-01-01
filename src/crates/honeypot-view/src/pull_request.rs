@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use honeypot_client::board::BoardTask;
 use honeypot_client::logbook::{Logbook, PullRequestText};
+use honeypot_client::{BeforeLeaving, Proposal};
 use honeypot_core::ExecutionStatus;
 use honeypot_core::projection::TestResult;
 use honeypot_i18n::{current_locale, supported_locales, tr, trn, use_locale_here};
@@ -153,8 +154,21 @@ fn lines_of(body: &str) -> (Vec<String>, Vec<String>) {
 
 impl Description {
     pub fn markdown(&self) -> String {
-        let mut blocks = vec![format!("# {}", self.title)];
-        blocks.extend(self.now.clone());
+        format!("# {}\n\n{}", self.title, self.body())
+    }
+
+    /// What is sent to the site.
+    pub fn proposal(&self, before: BeforeLeaving) -> Proposal {
+        Proposal {
+            title: self.title.clone(),
+            body: self.body(),
+            before,
+        }
+    }
+
+    /// The text under the title: a site has another field for that one.
+    pub fn body(&self) -> String {
+        let mut blocks: Vec<String> = self.now.iter().cloned().collect();
         for part in &self.parts {
             let lines: Vec<String> = part.lines.iter().map(|l| format!("- {l}")).collect();
             blocks.push(format!("## {}\n\n{}", part.heading, lines.join("\n")));

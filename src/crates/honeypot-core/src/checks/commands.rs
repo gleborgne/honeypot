@@ -295,23 +295,31 @@ fn printed(commands: &[Command], steps: &[Vec<String>], at: &[usize]) -> Printed
     if at.iter().any(|n| commands[*n].redirected) {
         return Printed::Unknown;
     }
-    let mut out = Printed::All;
-    for n in at {
-        let mut n = *n;
-        while commands[n].link == Some(Link::Pipe) && n + 1 < steps.len() {
-            n += 1;
-            let next = through(&steps[n]);
-            out = match (out, next) {
-                (kept, Printed::All) => kept,
-                (Printed::All, next) => next,
-                // The end of the lines that were kept.
-                (kept @ Printed::Lines { .. }, Printed::End) => kept,
-                _ => Printed::Unknown,
-            };
-        }
+    let mut all = at.iter().map(|n| printed_by(commands, steps, *n));
+    let first = all.next().unwrap_or(Printed::All);
+    // Each one must show its own failures: filters that differ do not say which one hid them, and
+    // the end of an output says nothing of one that printed no end.
+    let same = all.all(|next| next == first);
+    match first {
+        Printed::End if at.len() > 1 => Printed::Unknown,
+        first if same => first,
+        _ => Printed::Unknown,
     }
-    if at.len() > 1 && out != Printed::All {
-        return Printed::Unknown;
+}
+
+fn printed_by(commands: &[Command], steps: &[Vec<String>], at: usize) -> Printed {
+    let mut out = Printed::All;
+    let mut n = at;
+    while commands[n].link == Some(Link::Pipe) && n + 1 < steps.len() {
+        n += 1;
+        let next = through(&steps[n]);
+        out = match (out, next) {
+            (kept, Printed::All) => kept,
+            (Printed::All, next) => next,
+            // The end of the lines that were kept.
+            (kept @ Printed::Lines { .. }, Printed::End) => kept,
+            _ => Printed::Unknown,
+        };
     }
     out
 }
@@ -372,7 +380,11 @@ fn searched(program: &str, arguments: &[String]) -> Printed {
         .unwrap_or_default()
         .replace("\\|", "|")
         .split('|')
-        .filter(|w| !w.is_empty() && !w.contains(['[', '*', '+', '.', '\\', '?', '^', '$', '(']))
+        // `^error`: at the start of a line.
+        .filter(|w| {
+            let word = w.strip_prefix('^').unwrap_or(w);
+            !word.is_empty() && !word.contains(['[', '*', '+', '.', '\\', '?', '^', '$', '('])
+        })
         .map(str::to_owned)
         .collect();
     Printed::Lines { words, any_case }

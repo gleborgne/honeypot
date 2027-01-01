@@ -5,6 +5,7 @@ mod agent_review_routes;
 mod caller;
 mod connections;
 mod conversation_routes;
+mod delivery_routes;
 pub mod devices;
 pub mod dto;
 mod entry;
@@ -31,6 +32,7 @@ mod routes;
 mod team_routes;
 mod theme_css;
 mod ticket_routes;
+mod try_routes;
 mod views;
 mod visible;
 

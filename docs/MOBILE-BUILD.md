@@ -47,7 +47,8 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `POST /api/requests/{id}/review/corrections` | `GuidedCorrectionsBody` → `GuidedAnswer`, the same |
 | `GET /api/tasks/{id}` | → `TaskView` |
 | `POST /api/tasks/{id}/opened` | → 204, what is new in this task was seen |
-| `GET /api/tasks/{id}/branches` | → `BranchesView`, what git says of the task; apart, because git is slow |
+| `GET /api/tasks/{id}/branches` | → `BranchesView`, where the code of the task stands and how it can leave; apart, because git is slow |
+| `POST /api/tasks/{id}/leave` | `LeaveBody` → `LeftView`: merges into the main branch, or opens a pull request. Commits first what the sheet announced. Other code than the one on the screen: 409 `state_changed` |
 | `GET /api/tasks/{id}/thread` | → `ThreadView` |
 | `GET /api/tasks/{id}/request-steps/{execution}/{agent}/{seq}` | → `RequestStepView`, the evidence of a step linked from `TaskView`. Read when its fold opens. |
 | `POST /api/tasks/{id}/messages` | `MessageBody` → 204 |
@@ -63,6 +64,8 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `POST /api/tasks/{id}/answers` | `AnswersBody` → 204, several answers in one message, with those no agent had yet; wakes up the agent that asks. 409 `question_changed`: none left |
 | `POST /api/tasks/{id}/documents/{name}/react` | `ReactBody` → `ReactedView`, a note, a question, a remark or a point about a passage |
 | `POST /api/tasks/{id}/reactions/undo` | `MadeView` → 204, takes that back |
+| `GET /api/tries` | → `TriesView`, what only the human can try over all the tasks, by place |
+| `POST /api/tasks/{id}/documents/{name}/tries/{try}/answer` | `TryAnswerBody` → `TryToldView`; `verdict` null undoes it, `ko` adds a point to the task. 409 `try_changed` when its words are no longer those shown |
 | `GET /api/points` | → `ToCheckView`, the points to check across the tasks |
 | `GET /api/tasks/{id}/points` | → `PointsView`, the points of a task by group, the private ones apart |
 | `POST /api/tasks/{id}/points` | `NewPointBody` → `PointDoneView`, notes a point, shared or private |
@@ -275,6 +278,7 @@ The sentences, the counts, the measure and the order of the tasks come from `hon
     the gestures, and a sheet to write in. What was written stays when the sheet closes or the sending fails, and the
     same `key` is sent again. It can be taken back for 8 s, unless it already left.
   - The concierge is asked to explain a comparison once for each version compared, and to tell what happened only by a button.
+- `#/to-try`: what only the human can try, over all the tasks. The Board leads to it (`BoardView.to_try`).
 - `#/tasks/<id>/points`: the "Points" tab of a task: its points by group, the private ones last. `…/points/<id>`: one point;
   `…/points/private/<id>`: a private one. `#/only/points_to_check`: the points to check, task by task.
   - The words, the groups and the counts are those of `honeypot_view::points`, as on the PC.

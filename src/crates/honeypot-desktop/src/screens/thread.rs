@@ -82,6 +82,7 @@ mod panes;
 mod points_places;
 mod reading;
 mod report_card;
+mod report_delivery;
 mod request_card;
 mod review_page;
 mod search_bar;

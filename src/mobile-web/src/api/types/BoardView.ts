@@ -44,4 +44,8 @@ project: BoardProject | null,
 /**
  * Chats where an agent waits for a permission: the dot of the tab.
  */
-chats_waiting: number, };
+chats_waiting: number, 
+/**
+ * "5 to try", over all the projects: opens `/api/tries`. Nothing at zero.
+ */
+to_try: string | null, };

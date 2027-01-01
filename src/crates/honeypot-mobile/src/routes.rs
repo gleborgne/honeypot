@@ -18,11 +18,10 @@ use tokio::sync::watch;
 use crate::caller::{Body, Caller, Keyed, Names, bytes_of, parsed};
 use crate::connections::Place;
 use crate::dto::{
-    AccountRow, AnswerBody, AnswersBody, BranchesView, CloseBody, CompareView, ControlBody,
-    DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView,
-    MessageBody, NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, PinBody,
-    QuestionAnswerBody, ReactBody, RunnerChoice, SeenView, SnoozeBody, StartBody, StoryView,
-    UndoSeenBody,
+    AccountRow, AnswerBody, AnswersBody, CloseBody, CompareView, ControlBody, DeleteTaskBody,
+    DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView, MessageBody,
+    NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, PinBody, QuestionAnswerBody, ReactBody,
+    RunnerChoice, SeenView, SnoozeBody, StartBody, StoryView, UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
@@ -81,7 +80,6 @@ pub(crate) fn router(phone: Phone) -> Router {
             "/api/tasks/{id}/agents/{execution}/{agent}",
             get(read_agent),
         )
-        .route("/api/tasks/{id}/branches", get(read_branches))
         .route("/api/tasks/{id}/documents/{name}", get(read_document))
         .route(
             "/api/tasks/{id}/documents/{name}/versions/{version}",
@@ -142,9 +140,11 @@ pub(crate) fn router(phone: Phone) -> Router {
         .merge(crate::point_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::conversation_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::review_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
+        .merge(crate::delivery_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::agent_review_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::logbook_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::ticket_routes::routes())
+        .merge(crate::try_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::planning_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::push_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
         .merge(crate::project_routes::routes().layer(DefaultBodyLimit::max(SMALL)))
@@ -332,11 +332,6 @@ async fn read_agent(
         response.headers_mut().insert("server-timing", value);
     }
     Ok(response)
-}
-
-async fn read_branches(caller: Caller, Names([id]): Names<1>) -> Answer<Json<BranchesView>> {
-    let id = id.as_str().into();
-    (caller.ask(move |pc| task::branches(pc, &id)).await).map(Json)
 }
 
 async fn read_document(caller: Caller, Names([id, name]): Names<2>) -> Answer<Json<DocumentView>> {

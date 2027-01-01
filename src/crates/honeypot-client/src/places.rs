@@ -68,6 +68,12 @@ pub struct PlaceGit {
     pub has_remote: bool,
     /// The live agents working here.
     pub agents: Vec<AgentRef>,
+    /// The code as it is now: sent back with an action on what was looked at.
+    pub revision: String,
+    /// The site of the repository takes pull requests from this machine.
+    pub can_propose: bool,
+    /// The address of the one opened from HoneyPot for this branch.
+    pub pull_request: Option<String>,
     /// Git failed here; the other places still answer.
     pub error: Option<String>,
 }
@@ -148,6 +154,26 @@ pub enum MergeOutcome {
     },
 }
 
+/// What comes before the work leaves its branch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct BeforeLeaving {
+    /// Commits every file first, under this message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The `revision` the human looked at; refused when the code is another one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<String>,
+}
+
+/// A pull request to open.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Proposal {
+    pub title: String,
+    pub body: String,
+    #[serde(flatten)]
+    pub before: BeforeLeaving,
+}
+
 /// The calls on the places of a task. Defaults answer "not found" (clients that do not know them).
 pub trait PlacesClient {
     /// The linked projects first, then the worktrees.
@@ -198,8 +224,23 @@ pub trait PlacesClient {
         Err(ClientError::NotFound("places".into()))
     }
     /// Merges the branch into `main`.
-    fn merge_place(&self, task: &TaskId, place: &str) -> ClientResult<MergeOutcome> {
-        let _ = (task, place);
+    fn merge_place(
+        &self,
+        task: &TaskId,
+        place: &str,
+        before: &BeforeLeaving,
+    ) -> ClientResult<MergeOutcome> {
+        let _ = (task, place, before);
+        Err(ClientError::NotFound("places".into()))
+    }
+    /// Pushes the branch and opens a pull request, or gives the one already open. Its address.
+    fn propose_place(
+        &self,
+        task: &TaskId,
+        place: &str,
+        proposal: &Proposal,
+    ) -> ClientResult<String> {
+        let _ = (task, place, proposal);
         Err(ClientError::NotFound("places".into()))
     }
 }
@@ -222,6 +263,11 @@ struct ApiEntries {
 #[derive(Deserialize)]
 struct ApiFound {
     files: Vec<FoundFile>,
+}
+
+#[derive(Deserialize)]
+struct ApiPullRequest {
+    url: String,
 }
 
 fn places_path(task: &TaskId) -> String {
@@ -302,9 +348,26 @@ impl PlacesClient for HttpClient {
         Ok(())
     }
 
-    fn merge_place(&self, task: &TaskId, place: &str) -> ClientResult<MergeOutcome> {
-        let text = self.act(task, place, "merge", &json!({}))?;
+    fn merge_place(
+        &self,
+        task: &TaskId,
+        place: &str,
+        before: &BeforeLeaving,
+    ) -> ClientResult<MergeOutcome> {
+        let text = self.act(task, place, "merge", &json!(before))?;
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
+    }
+
+    fn propose_place(
+        &self,
+        task: &TaskId,
+        place: &str,
+        proposal: &Proposal,
+    ) -> ClientResult<String> {
+        let text = self.act(task, place, "pull-request", &json!(proposal))?;
+        let made: ApiPullRequest =
+            serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))?;
+        Ok(made.url)
     }
 }
 
@@ -376,8 +439,22 @@ impl PlacesClient for CachedClient {
         self.wrote(self.inner().push_place(task, place))
     }
 
-    fn merge_place(&self, task: &TaskId, place: &str) -> ClientResult<MergeOutcome> {
-        self.wrote(self.inner().merge_place(task, place))
+    fn merge_place(
+        &self,
+        task: &TaskId,
+        place: &str,
+        before: &BeforeLeaving,
+    ) -> ClientResult<MergeOutcome> {
+        self.wrote(self.inner().merge_place(task, place, before))
+    }
+
+    fn propose_place(
+        &self,
+        task: &TaskId,
+        place: &str,
+        proposal: &Proposal,
+    ) -> ClientResult<String> {
+        self.wrote(self.inner().propose_place(task, place, proposal))
     }
 }
 

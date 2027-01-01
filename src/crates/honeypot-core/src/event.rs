@@ -28,7 +28,9 @@ mod account;
 mod agent_review;
 mod background;
 mod batches;
+mod delivered;
 mod document_questions;
+mod document_tries;
 mod execution_upgrade;
 mod gate;
 mod global;
@@ -40,6 +42,7 @@ mod points;
 mod project;
 mod repos;
 mod review_seen;
+mod run_origin;
 pub mod team;
 mod update;
 
@@ -51,10 +54,12 @@ pub use background::{
     BackgroundCommand, BackgroundCommandChanged, BackgroundKind, BackgroundStatus,
 };
 pub use batches::{BatchClosed, BatchNoted};
+pub use delivered::{Delivery, WorkDelivered};
 pub use document_questions::{
     AnswerDelivery, DocumentAnswerDelivery, DocumentDiscussed, DocumentQuestion,
     DocumentQuestionAnswered, MAX_OPTIONS, MAX_QUESTIONS, QuestionOption,
 };
+pub use document_tries::{DocumentTry, DocumentTryAnswered, MAX_TRIES, TryPlace, TryVerdict};
 pub use gate::{
     EditedFile, FileChange, GateAnswered, GateOpened, HandCommit, HandEdits, NoteLines, NoteSide,
     RepoEdits, RepoMark, ReviewNote,
@@ -73,6 +78,7 @@ pub use points::{
 pub use project::ProjectEvent;
 pub use repos::{WorkMode, WorkspaceRepo, WorktreeRepo};
 pub use review_seen::{OpenChoice, OpenPoints, ReviewSeen};
+pub use run_origin::RunOrigin;
 pub use update::{TaskUpdate, TaskUpdateKind};
 
 /// Envelope shared by all journal lines.
@@ -331,10 +337,14 @@ pub enum TaskEvent {
         /// Every question this version leaves open. One answered before keeps its answer.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         questions: Vec<DocumentQuestion>,
+        /// Everything this version leaves to try: see [`DocumentTry`].
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tries: Vec<DocumentTry>,
     },
     DocumentQuestionAnswered(DocumentQuestionAnswered),
     DocumentAnswerDelivery(DocumentAnswerDelivery),
     DocumentDiscussed(DocumentDiscussed),
+    DocumentTryAnswered(DocumentTryAnswered),
     ItemUpdated {
         document: String,
         item: String,
@@ -363,26 +373,15 @@ pub enum TaskEvent {
         /// Several agents, or one.
         start: bool,
     },
-}
-
-/// Who started a run that the human did not start: a supervisor, with `start_run`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RunOrigin {
-    /// The run of the agent.
-    pub execution: ExecutionId,
-    /// The agent run (`lead-1`).
-    pub agent: String,
-    /// The name the agent gave it, unique in its run: asking twice never starts two runs.
-    pub key: String,
-    pub title: String,
-    /// What the agent asked for: the statement of the run.
-    pub prompt: String,
+    /// The work of a branch was merged, or proposed as a pull request.
+    WorkDelivered(WorkDelivered),
 }
 
 impl EventPayload for TaskEvent {
     /// Version 2: the logbook ([`BatchClosed`], [`BatchNoted`]). Version 3: the review by an
-    /// agent ([`AgentReviewEvent`]). Version 4 adds SummaryEdited. Earlier lines are unchanged.
-    const SCHEMA_VERSION: u32 = 4;
+    /// agent ([`AgentReviewEvent`]). Version 4 adds SummaryEdited. Version 5: the tries
+    /// ([`DocumentTry`]) and [`WorkDelivered`]. Earlier lines are unchanged.
+    const SCHEMA_VERSION: u32 = 5;
 
     fn upgrade(from: u32, raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
         match from {

@@ -261,7 +261,8 @@ fn count_now(core: &Core, task: &TaskId, runs: &BTreeSet<ExecutionId>) {
         exact: true,
         at: core.now(),
     });
-    let landed = total.and_then(|_| crate::landed::branch(&with_changes(&known, &own)));
+    let changed = with_changes(&known, &own);
+    let landed = total.and_then(|_| crate::landed::branch(&changed));
     let before = {
         let mut tasks = lock(&core.files.tasks);
         let Some(counted) = tasks.get_mut(task) else {
@@ -269,10 +270,14 @@ fn count_now(core: &Core, task: &TaskId, runs: &BTreeSet<ExecutionId>) {
         };
         counted.places = known;
         let moved = counted.landed != landed;
-        counted.landed = landed;
+        counted.landed.clone_from(&landed);
         (std::mem::replace(&mut counted.total, total), moved)
     };
     let (before, moved) = before;
+    // Without an earlier count, it may have been merged long ago.
+    if let Some(main) = landed.filter(|_| moved && before.is_some()) {
+        crate::delivered::seen(core, task, &folders_of(changed), &main);
+    }
     if moved || before.map(|b| b.count) != total.map(|t| t.count) {
         core.publish(Frame::TaskGlanceChanged { task: task.clone() });
     }
@@ -294,6 +299,10 @@ fn with_changes(
         .collect()
 }
 
+fn folders_of(changed: BTreeMap<PathBuf, bool>) -> Vec<PathBuf> {
+    changed.into_keys().collect()
+}
+
 /// Only whether the counted work is in the main branch: the human may have merged it.
 pub(crate) fn look_landed(core: &Core, task: &TaskId) {
     let board = core.board();
@@ -305,16 +314,20 @@ pub(crate) fn look_landed(core: &Core, task: &TaskId) {
         _ => return,
     };
     let own = own_folders(&places(core, record));
-    let landed = crate::landed::branch(&with_changes(&known, &own));
+    let changed = with_changes(&known, &own);
+    let landed = crate::landed::branch(&changed);
     let moved = match lock(&core.files.tasks).get_mut(task) {
         // Counted meanwhile: that is newer.
         Some(counted) if !counted.working && counted.landed != landed => {
-            counted.landed = landed;
+            counted.landed.clone_from(&landed);
             true
         }
         _ => false,
     };
     if moved {
+        if let Some(main) = landed {
+            crate::delivered::seen(core, task, &folders_of(changed), &main);
+        }
         core.publish(Frame::TaskGlanceChanged { task: task.clone() });
     }
 }

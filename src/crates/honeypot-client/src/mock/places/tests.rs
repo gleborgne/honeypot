@@ -67,15 +67,23 @@ fn a_saved_file_is_a_change_to_commit() {
 fn work_goes_from_the_files_to_main() {
     let client = MockClient::new();
     let (task, id) = (big(), "w-lot-6");
-    assert_eq!(code(client.merge_place(&task, "p-front")), "on_main");
-    let merged = client.merge_place(&task, id).unwrap();
+    assert_eq!(
+        code(client.merge_place(&task, "p-front", &BeforeLeaving::default())),
+        "on_main"
+    );
+    let merged = client
+        .merge_place(&task, id, &BeforeLeaving::default())
+        .unwrap();
     assert!(matches!(merged, MergeOutcome::Merged { .. }));
     let lot = git(&client, id);
     assert_eq!((lot.to_merge, lot.unpushed), (0, 0));
     assert_eq!(git(&client, "p-front").unpushed, 5);
     let file = client.file(&task, "p-front", "src/sessions/cache.ts");
     assert!(matches!(file, Ok(FileContent::Text { .. })));
-    assert_eq!(client.merge_place(&task, id), Ok(MergeOutcome::UpToDate));
+    assert_eq!(
+        client.merge_place(&task, id, &BeforeLeaving::default()),
+        Ok(MergeOutcome::UpToDate)
+    );
     client.push_place(&task, "p-front").unwrap();
     assert_eq!(git(&client, "p-front").unpushed, 0);
 }
@@ -84,7 +92,10 @@ fn work_goes_from_the_files_to_main() {
 fn a_commit_empties_the_files_then_the_merge_meets_a_conflict() {
     let client = MockClient::new();
     let (task, id) = (big(), "w-lot-5");
-    assert_eq!(code(client.merge_place(&task, id)), "uncommitted_changes");
+    assert_eq!(
+        code(client.merge_place(&task, id, &BeforeLeaving::default())),
+        "uncommitted_changes"
+    );
     assert_eq!(code(client.commit_place(&task, id, " ")), "empty_message");
     client.commit_place(&task, id, "Range le menu").unwrap();
     let lot = git(&client, id);
@@ -99,7 +110,7 @@ fn a_commit_empties_the_files_then_the_merge_meets_a_conflict() {
     assert_eq!(git(&client, id).unpushed, 0);
     let files = vec![CONFLICT.to_owned()];
     assert_eq!(
-        client.merge_place(&task, id),
+        client.merge_place(&task, id, &BeforeLeaving::default()),
         Ok(MergeOutcome::Conflict { files })
     );
 }

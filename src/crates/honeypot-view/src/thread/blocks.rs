@@ -8,7 +8,8 @@ use honeypot_client::gate_words::review_words;
 use honeypot_core::event::{Attachment, HumanAnswer, HumanRequestKind};
 use honeypot_core::projection::{ProposalResolution, ThreadItem};
 use honeypot_core::{
-    Actor, AgentRef, ExecutionId, ExecutionStatus, RequestId, TaskId, TaskUpdateKind,
+    Actor, AgentRef, Delivery, ExecutionId, ExecutionStatus, RequestId, TaskId, TaskUpdateKind,
+    WorkDelivered,
 };
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
@@ -359,12 +360,27 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                 ThreadItem::TaskClosed => {
                     event(trf("ui.thread.event.closed", &[("time", stamp())]), false)
                 }
+                ThreadItem::Delivered { work } => event(delivered(work, stamp()), false),
                 ThreadItem::TaskReopened => {
                     event(trf("ui.thread.event.reopened", &[("time", stamp())]), false)
                 }
             })
         })
         .collect()
+}
+
+/// "Merged into main, 14:05": said by HoneyPot, whoever did it.
+fn delivered(work: &WorkDelivered, time: String) -> String {
+    match &work.how {
+        Delivery::Merged { into, .. } => trf(
+            "ui.thread.event.merged",
+            &[("main", into.clone()), ("time", time)],
+        ),
+        Delivery::PullRequest { url } => trf(
+            "ui.thread.event.proposed",
+            &[("url", url.clone()), ("time", time)],
+        ),
+    }
 }
 
 /// "14:05": the concierge looks for the answer until then.
