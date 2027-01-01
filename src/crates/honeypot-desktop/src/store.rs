@@ -18,6 +18,7 @@ use jiff::Timestamp;
 
 use honeypot_client::board::BoardTask;
 use honeypot_client::link::LinkView;
+use honeypot_client::tries::OpenTry;
 use honeypot_client::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::images::Thumbs;
@@ -82,6 +83,8 @@ pub struct Side {
     own_inbox: Vec<Decision>,
     /// Since when its things are new; `None` when its service keeps no mark.
     own_visit: Option<Visit>,
+    /// What its tasks leave the human to try.
+    own_tries: Vec<OpenTry>,
 }
 
 /// Puts what was read in its place. On an error the old value stays; `Loading` is not one: the
@@ -110,6 +113,7 @@ impl Side {
             own_board: vec![],
             own_inbox: vec![],
             own_visit: None,
+            own_tries: vec![],
         }
     }
 
@@ -129,6 +133,7 @@ impl Side {
             own_board: self.own_board.clone(),
             own_inbox: self.own_inbox.clone(),
             own_visit: None,
+            own_tries: vec![],
         }
     }
 
@@ -149,6 +154,7 @@ impl Side {
         if reads.app {
             take(&mut self.counters, client.counters(), &mut failed);
             take(&mut self.own_visit, client.visit(), &mut failed);
+            take(&mut self.own_tries, client.tries(), &mut failed);
         }
         self.tell_namesakes_apart();
         failed
@@ -308,6 +314,8 @@ pub struct Store {
     /// Since when things are new, each task by the mark of its own machine; `None` when no
     /// machine keeps a mark.
     pub visit: Option<Visit>,
+    /// What only the human can try, in the tasks of every machine.
+    pub tries: Vec<OpenTry>,
     /// The pages opened since the app started: the service may not have said so yet.
     opened: HashMap<TaskId, Timestamp>,
     /// The alerts the human just hid, before the service is told.
@@ -384,6 +392,7 @@ impl Store {
             heard: Timestamp::now(),
             concierge: None,
             visit: None,
+            tries: vec![],
             opened: HashMap::new(),
             leaving: Vec::new(),
         }
@@ -467,8 +476,10 @@ impl Store {
         self.tasks.clone_from(&self.home.own_tasks);
         self.board.clone_from(&self.home.own_board);
         self.inbox.clone_from(&self.home.own_inbox);
+        self.tries.clone_from(&self.home.own_tries);
         for away in &self.away {
             let side = &away.side;
+            self.tries.extend_from_slice(&side.own_tries);
             let ids = side.own_board.iter().map(|t| &t.id);
             for id in ids.chain(side.own_tasks.iter().map(|t| &t.id)) {
                 self.homes.insert(id.clone(), away.id().clone());

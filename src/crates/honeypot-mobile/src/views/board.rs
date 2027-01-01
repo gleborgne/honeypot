@@ -120,6 +120,8 @@ pub(crate) fn view(pc: &Pc<'_>, only: Option<&ProjectId>) -> Answer<BoardView> {
         groups,
         filters: glance::list_filters(&board, &scene, visit.as_ref()),
         chats_waiting: chats_waiting as u32,
+        // A list that cannot be read hides its entry, not the Board.
+        to_try: honeypot_view::tries::entry(&pc.tries().unwrap_or_default()),
         projects,
         project,
     })

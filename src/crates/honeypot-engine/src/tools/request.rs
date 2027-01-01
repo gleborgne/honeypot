@@ -2,7 +2,8 @@
 
 use honeypot_core::review_guide::PointVerdict;
 use honeypot_core::{
-    DocumentKind, DocumentQuestion, HarnessKind, ItemSpec, ItemStatus, RunsOn, TaskUpdateKind,
+    DocumentKind, DocumentQuestion, DocumentTry, HarnessKind, ItemSpec, ItemStatus, RunsOn,
+    TaskUpdateKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -50,6 +51,9 @@ pub enum ToolRequest {
         /// Every question left to the human. Absent: those still open stay.
         #[serde(default)]
         questions: Option<Vec<DocumentQuestion>>,
+        /// Everything left to the human to try. Absent: those still open stay.
+        #[serde(default)]
+        tries: Option<Vec<DocumentTry>>,
     },
     ReadDocument {
         /// Absent: the list of the documents.

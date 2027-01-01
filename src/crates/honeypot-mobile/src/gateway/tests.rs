@@ -18,6 +18,7 @@ mod agent_review;
 mod agents;
 mod conversations;
 mod credential;
+mod delivery;
 mod late;
 mod point_pictures;
 mod points;
@@ -26,6 +27,7 @@ mod questions;
 mod review;
 mod shelf;
 mod team;
+mod tries;
 
 const LAN: &str = "192.168.1.20:7422";
 const TAILNET: &str = "pc.example.ts.net:7443";
@@ -135,7 +137,8 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
-const READS: [&str; 39] = [
+const READS: [&str; 40] = [
+    "/api/tries",
     "/api/push",
     "/api/session",
     "/api/attention",
@@ -176,7 +179,8 @@ const READS: [&str; 39] = [
     "/api/tasks/t-vague/logbook/e-1",
     "/api/tickets",
 ];
-const WRITES: [&str; 74] = [
+const WRITES: [&str; 75] = [
+    "/api/tasks/t-csv/documents/resume/tries/t3/answer",
     "/api/push/key",
     "/api/push/on",
     "/api/push/off",

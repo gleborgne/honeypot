@@ -62,6 +62,7 @@ fn plan(items: Vec<ItemRecord>) -> DocumentRecord {
         added: 0,
         versions: Vec::new(),
         questions: Vec::new(),
+        tries: Vec::new(),
     }
 }
 

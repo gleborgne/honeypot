@@ -282,6 +282,7 @@ impl Shell {
         if self.remove_project.is_some() {
             root = root.child(remove_project::render(self, cx));
         }
+        root = root.children(crate::screens::to_try::render(self, window, cx));
         if self.close_task.is_some() {
             root = root.child(close_task::render(self, window, cx));
         }

@@ -4,7 +4,7 @@ use gpui_kit::*;
 
 use super::Drawn;
 use crate::app::Shell;
-use crate::screens::{machine_filter, task_filter};
+use crate::screens::{machine_filter, task_filter, to_try};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -94,20 +94,25 @@ pub(super) fn row(
         .children(everything)
         .children(nothing_waits(drawn, board).then(calm))
         .child(
-            segmented_icons(
-                "board-view",
-                as_list,
-                &[
-                    (false, AppIcon::ViewCards, tr("ui.list.cards")),
-                    (true, AppIcon::ViewList, tr("ui.list.list")),
-                ],
-                cx,
-                |this: &mut Shell, list, _, cx| {
-                    this.board.set_list(list);
-                    cx.notify();
-                },
-            )
-            .ml_auto(),
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .ml_auto()
+                .children(to_try::entry(shell, cx))
+                .child(segmented_icons(
+                    "board-view",
+                    as_list,
+                    &[
+                        (false, AppIcon::ViewCards, tr("ui.list.cards")),
+                        (true, AppIcon::ViewList, tr("ui.list.list")),
+                    ],
+                    cx,
+                    |this: &mut Shell, list, _, cx| {
+                        this.board.set_list(list);
+                        cx.notify();
+                    },
+                )),
         )
 }
 

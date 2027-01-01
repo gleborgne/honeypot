@@ -225,6 +225,20 @@ impl WorkSeen {
             .rewrote(key, path, seq, at);
     }
 
+    /// The same tests ran again and nobody knows how they ended: the failure before them is no
+    /// longer what the tests say, and neither is a success older than it.
+    fn failure_in_doubt(&mut self, agent: &str, check: &SeenCheck) {
+        let doubtful = |test: &TestResult| !test.passed && test.name.as_ref() == Some(&check.name);
+        if self.tests.last().is_some_and(doubtful) {
+            self.tests.clear();
+        }
+        if let Some(work) = self.agents.get_mut(agent)
+            && work.tests.as_ref().is_some_and(doubtful)
+        {
+            work.tests = None;
+        }
+    }
+
     fn check_ended(
         &mut self,
         agent: &str,
@@ -449,6 +463,8 @@ impl ExecutionState {
                 let files = self.changed_before(agent);
                 self.work
                     .check_ended(agent, &check, outcome, files, seq, at);
+            } else if check.is_test && !asked && !failed {
+                self.work.failure_in_doubt(agent, &check);
             }
             return;
         }

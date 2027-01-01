@@ -99,6 +99,7 @@ fn published(name: &str, kind: DocumentKind, items: &[&str]) -> TaskEvent {
         step: None,
         code: None,
         questions: vec![],
+        tries: vec![],
     }
 }
 

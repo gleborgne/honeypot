@@ -1,6 +1,7 @@
 //! The end of a recipe that publishes: the push, the pull request, and the refusal to start
 //! what could never finish. No real site: a bare repository and a stand-in for `gh`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use honeypot_service::ServiceConfig;
@@ -131,5 +132,107 @@ async fn a_recipe_with_a_step_certain_to_fail_does_not_start() {
         .await;
     assert_eq!(view["executions"].as_array().map_or(0, Vec::len), 0);
     service.run(&task).await;
+    service.shutdown();
+}
+
+/// The worktree of the run of a task, and its path in the API.
+async fn worktree(service: &Running, env: &Env, task: &str, run: &str) -> (PathBuf, String) {
+    let places = service.get(&format!("/tasks/{task}/places")).await;
+    let places = places["places"].as_array().unwrap();
+    let place = places.iter().find(|p| p["kind"] == "worktree").unwrap();
+    let path = format!("/tasks/{task}/places/{}", place["id"].as_str().unwrap());
+    (env.worktree_of(run), path)
+}
+
+async fn state_of(service: &Running, task: &str) -> Value {
+    let places = service.get(&format!("/tasks/{task}/places")).await;
+    let places = places["places"].as_array().unwrap();
+    let place = places.iter().find(|p| p["kind"] == "worktree").unwrap();
+    place["git"].clone()
+}
+
+fn code(answer: &(StatusCode, Value)) -> &str {
+    answer.1["error"]["code"].as_str().unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_human_proposes_the_work_as_a_pull_request() {
+    let env = env();
+    for (key, value) in [("user.name", "Ada"), ("user.email", "ada@example.com")] {
+        git(&env.repo, &["config", key, value]);
+    }
+    let bare = env.tmp.path().join("remote.git");
+    publish_to(&env.repo, GITHUB, &bare);
+    let all = "+refs/heads/*:refs/remotes/origin/*";
+    git(&env.repo, &["config", "remote.origin.fetch", all]);
+    let gh = Tool::gh();
+    let service = Running::start(config(&env, gh.host()));
+    let task = service.new_task("Say hello").await;
+    let run = service.run(&task).await;
+    service.wait_for_inbox().await;
+    let (dir, at) = worktree(&service, &env, &task, &run).await;
+    std::fs::write(dir.join("hello.txt"), "hello\n").unwrap();
+    let url = format!("{at}/pull-request");
+    let propose = |body: Value| service.call(Method::POST, &url, Some(body));
+
+    let before = state_of(&service, &task).await;
+    assert_eq!(before["can_propose"], true);
+    assert_eq!(before["pull_request"], Value::Null);
+    // Files not committed never stay behind in silence.
+    let got = propose(json!({ "title": "Say hello" })).await;
+    assert_eq!(code(&got), "uncommitted_changes");
+    let got = propose(json!({ "title": " " })).await;
+    assert_eq!(code(&got), "empty_title");
+    // The code moved since the human looked at it: nothing is committed.
+    std::fs::write(dir.join("hello.txt"), "hello you\n").unwrap();
+    let body = json!({ "title": "Say hello", "body": "What changed", "message": "Say hello",
+        "seen": before["revision"] });
+    assert_eq!(code(&propose(body.clone()).await), "work_changed");
+    assert_eq!(gh.read("title.txt"), "");
+
+    let mut body = body;
+    body["seen"] = state_of(&service, &task).await["revision"].clone();
+    let (status, made) = propose(body).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!(made["url"], "https://github.com/acme/shop/pull/7");
+    assert_eq!(gh.read("title.txt"), "Say hello");
+    git(&bare, &["rev-parse", "--verify", &env.branch_of(&run)]);
+    let after = state_of(&service, &task).await;
+    assert_eq!(after["pull_request"], made["url"]);
+    assert_eq!(
+        (&after["files"], &after["unpushed"]),
+        (&json!([]), &json!(0))
+    );
+
+    // More work goes to the same one, written once.
+    std::fs::write(dir.join("more.txt"), "more\n").unwrap();
+    let (status, again) = propose(json!({ "title": "Say hello", "message": "More" })).await;
+    assert_eq!((status, &again["url"]), (StatusCode::OK, &made["url"]));
+    let thread = service.get(&format!("/tasks/{task}/thread")).await;
+    let entries = thread["entries"].as_array().unwrap();
+    let told = entries.iter().filter(|e| e["kind"] == "delivered").count();
+    assert_eq!(told, 1);
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pull_request_that_cannot_be_opened_sends_nothing() {
+    let env = env();
+    let bare = env.tmp.path().join("remote.git");
+    publish_to(&env.repo, GITHUB, &bare);
+    let service = Running::start(config(&env, nothing_installed()));
+    let task = service.new_task("Say hello").await;
+    let run = service.run(&task).await;
+    service.wait_for_inbox().await;
+    let (dir, at) = worktree(&service, &env, &task, &run).await;
+    std::fs::write(dir.join("hello.txt"), "hello\n").unwrap();
+    assert_eq!(state_of(&service, &task).await["can_propose"], false);
+    let body = json!({ "title": "Say hello", "message": "Say hello" });
+    let got = service
+        .call(Method::POST, &format!("{at}/pull-request"), Some(body))
+        .await;
+    assert_eq!(code(&got), "pull_request_unavailable");
+    let files = &state_of(&service, &task).await["files"];
+    assert_eq!(files.as_array().map(Vec::len), Some(1));
     service.shutdown();
 }

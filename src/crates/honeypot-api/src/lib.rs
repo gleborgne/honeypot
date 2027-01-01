@@ -13,6 +13,7 @@ pub mod roles;
 pub mod settings;
 pub mod tasks;
 pub mod team;
+pub mod tries;
 
 #[cfg(test)]
 mod tests;

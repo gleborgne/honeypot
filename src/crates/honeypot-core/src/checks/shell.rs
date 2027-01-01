@@ -1,8 +1,10 @@
 //! A command line cut into the commands it runs, enough to tell whose exit status is seen.
 //!
-//! This is no shell: what it does not follow (groups, blocks, heredocs) gives nothing, and the
-//! command is then not recognised.
+//! This is no shell: what it does not follow (blocks, a group whose output goes elsewhere) gives
+//! nothing, and the command is then not recognised. The text of a heredoc is skipped: it is a
+//! file being written, never a command.
 
+use std::collections::VecDeque;
 use std::iter::Peekable;
 use std::str::Chars;
 
@@ -46,6 +48,8 @@ pub(super) fn split(line: &str, shell: Shell) -> Option<Vec<Command>> {
         command: Command::default(),
         word: None,
         redirecting: false,
+        heredocs: VecDeque::new(),
+        groups: 0,
     }
     .run()
 }
@@ -58,6 +62,17 @@ struct Splitter<'a> {
     word: Option<String>,
     /// The next word is a file, not an argument.
     redirecting: bool,
+    /// The texts that start on the next line.
+    heredocs: VecDeque<Heredoc>,
+    /// `(` not closed yet.
+    groups: u32,
+}
+
+/// `<<'EOF'`: its text ends with a line that holds only this word.
+struct Heredoc {
+    end: String,
+    /// `<<-`: tabs may come before the word.
+    indented: bool,
 }
 
 impl Splitter<'_> {
@@ -75,6 +90,9 @@ impl Splitter<'_> {
                     }
                     next => self.push(next),
                 },
+                // Its commands run one after the other, as without it.
+                '(' if self.opens_group() => self.groups += 1,
+                ')' if self.groups > 0 => self.close_group()?,
                 // A command in the middle of another one.
                 '`' | '(' | ')' | '{' | '}' => return None,
                 '\'' => self.single_quoted()?,
@@ -91,9 +109,10 @@ impl Splitter<'_> {
                     if self.chars.next_if_eq(&'<').is_some()
                         && self.chars.next_if_eq(&'<').is_none()
                     {
-                        return None;
+                        self.heredoc()?;
+                    } else {
+                        self.redirecting = true;
                     }
-                    self.redirecting = true;
                 }
                 '&' => match self.chars.peek() {
                     Some('&') => {
@@ -122,12 +141,19 @@ impl Splitter<'_> {
                     }
                     self.end_command(link);
                 }
-                ';' | '\n' => self.end_command(Link::Then),
+                ';' => self.end_command(Link::Then),
+                '\n' => {
+                    self.end_command(Link::Then);
+                    self.skip_heredocs();
+                }
                 c if c.is_whitespace() => self.end_word(),
                 c => self.push(c),
             }
         }
         self.end_word();
+        if self.groups > 0 {
+            return None;
+        }
         if !self.command.words.is_empty() {
             self.done.push(self.command);
         }
@@ -137,6 +163,78 @@ impl Splitter<'_> {
             last.link = None;
         }
         Some(self.done)
+    }
+
+    /// `(` where a command starts, and not an argument of PowerShell or the `(` of a function.
+    fn opens_group(&self) -> bool {
+        self.shell == Shell::Posix && self.word.is_none() && self.command.words.is_empty()
+    }
+
+    /// What a group prints may go through a pipe or to a file as a whole: its commands, read one
+    /// by one, would not say it.
+    fn close_group(&mut self) -> Option<()> {
+        self.groups -= 1;
+        self.end_word();
+        while self.chars.next_if(|c| matches!(c, ' ' | '\t')).is_some() {}
+        let mut after = self.chars.clone();
+        match after.next() {
+            None | Some('\n' | '\r' | ';' | ')') => {}
+            Some('&') if after.next() != Some('>') => {}
+            Some('|') if after.next() == Some('|') => {}
+            _ => return None,
+        }
+        // `(a; b) && c`: the link that follows belongs to the last command.
+        if self.command.words.is_empty()
+            && let Some(last) = self.done.pop()
+        {
+            // `(cargo test &)` ends before its command does.
+            if last.link == Some(Link::Background) {
+                return None;
+            }
+            self.command = Command { link: None, ..last };
+        }
+        Some(())
+    }
+
+    /// After `<<`: the word that ends the text.
+    fn heredoc(&mut self) -> Option<()> {
+        if self.shell == Shell::PowerShell {
+            return None;
+        }
+        let indented = self.chars.next_if_eq(&'-').is_some();
+        while self.chars.next_if(|c| matches!(c, ' ' | '\t')).is_some() {}
+        let mut end = String::new();
+        while let Some(c) = self
+            .chars
+            .next_if(|c| !c.is_whitespace() && !";|&<>()".contains(*c))
+        {
+            if !matches!(c, '\'' | '"' | '\\') {
+                end.push(c);
+            }
+        }
+        self.heredocs.push_back(Heredoc { end, indented });
+        Some(())
+    }
+
+    /// At the start of a line. A text without its last line goes to the end, as in a shell.
+    fn skip_heredocs(&mut self) {
+        while let Some(text) = self.heredocs.pop_front() {
+            while self.chars.peek().is_some() {
+                let mut line = String::new();
+                while let Some(c) = self.chars.next_if(|c| *c != '\n') {
+                    line.push(c);
+                }
+                self.chars.next();
+                let line = line.trim_end_matches('\r');
+                let line = match text.indented {
+                    true => line.trim_start_matches('\t'),
+                    false => line,
+                };
+                if line == text.end {
+                    break;
+                }
+            }
+        }
     }
 
     fn push(&mut self, c: char) {

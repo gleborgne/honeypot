@@ -23,6 +23,8 @@ use tree::{Body, Tree};
 
 /// Most files a search answers.
 const MAX_FOUND: usize = 200;
+/// A task whose work is over, with a report: what is left is to merge it, or to propose it.
+const FINISHED: &str = "t-webhook";
 /// The file both lot 5 and `main` changed.
 const CONFLICT: &str = "src/app/boot.ts";
 /// Who signs the commits of the demo.
@@ -36,6 +38,8 @@ pub(super) struct Demo {
 
 #[derive(Clone)]
 struct MockPlace {
+    /// The task it is of.
+    task: &'static str,
     id: &'static str,
     kind: PlaceKind,
     name: String,
@@ -52,6 +56,7 @@ struct MockPlace {
     commits: Vec<PlaceCommit>,
     behind_main: u32,
     agents: Vec<&'static str>,
+    pull_request: Option<String>,
 }
 
 fn commit(seed: u64, title: &str, at: Timestamp, pushed: bool) -> PlaceCommit {
@@ -75,6 +80,7 @@ fn commit(seed: u64, title: &str, at: Timestamp, pushed: bool) -> PlaceCommit {
 impl MockPlace {
     fn project(id: &'static str, project: &ProjectId, tree: Tree) -> Self {
         Self {
+            task: BIG_TASK,
             id,
             kind: PlaceKind::Project,
             name: mock_project_name(project.as_str()),
@@ -87,6 +93,7 @@ impl MockPlace {
             commits: Vec::new(),
             behind_main: 0,
             agents: Vec::new(),
+            pull_request: None,
         }
     }
 
@@ -159,6 +166,9 @@ impl MockPlace {
                         agent: (*agent).into(),
                     })
                     .collect(),
+                revision: format!("{total}-{}", self.work.len()),
+                can_propose: !self.on_main(),
+                pull_request: self.pull_request.clone(),
                 error: None,
             }),
         }
@@ -203,6 +213,28 @@ fn refused(code: &str) -> ClientError {
         code: code.into(),
         message: code.replace('_', " "),
     }
+}
+
+/// The places of [`FINISHED`]: one commit, one file not committed, and no agent left.
+fn finished() -> [MockPlace; 2] {
+    let project = ProjectId::from("api-events");
+    let mut home = MockPlace::project("p-webhook", &project, tree::small());
+    home.task = FINISHED;
+    let mut work = MockPlace {
+        task: FINISHED,
+        project,
+        branch: format!("hp/{FINISHED}/run-1"),
+        ..MockPlace::worktree("w-webhook", "run-1", &[])
+    };
+    work.base = tree::small();
+    work.head = tree::small();
+    work.head
+        .insert("README.md", Body::Text("# Démo\n\nLe webhook.\n"));
+    work.work = work.head.clone();
+    work.work
+        .insert("src/app/webhook.ts", Body::Text("export {};\n"));
+    work.commits = vec![commit(71, "Signe les webhooks", mock_ago(26 * 60), false)];
+    [home, work]
 }
 
 impl Demo {
@@ -261,8 +293,10 @@ impl Demo {
 
         let mut lot_4 = MockPlace::worktree("w-lot-4", LOT_4, &[]);
         lot_4.behind_main = 1;
+        let mut places = vec![front, ui, lot_5, lot_6, lot_4];
+        places.extend(finished());
         Self {
-            places: vec![front, ui, lot_5, lot_6, lot_4],
+            places,
             next_commit: 100,
         }
     }
@@ -277,8 +311,10 @@ impl State {
     /// The places of a task: the folders of its projects, then the worktrees of the demo.
     fn task_places(&self, task: &TaskId) -> ClientResult<Vec<MockPlace>> {
         let (card, _) = self.card(task)?;
-        if task.as_str() == BIG_TASK {
-            return Ok(self.places.places.clone());
+        let demo = self.places.places.iter();
+        let demo: Vec<_> = demo.filter(|p| p.task == task.as_str()).cloned().collect();
+        if !demo.is_empty() {
+            return Ok(demo);
         }
         let projects = match self.board.links.get(task) {
             Some(links) => links.scope(&self.tree),
@@ -425,7 +461,47 @@ impl PlacesClient for MockClient {
         Ok(())
     }
 
-    fn merge_place(&self, task: &TaskId, place: &str) -> ClientResult<MergeOutcome> {
+    fn propose_place(
+        &self,
+        task: &TaskId,
+        place: &str,
+        proposal: &Proposal,
+    ) -> ClientResult<String> {
+        if proposal.title.trim().is_empty() {
+            return Err(refused("empty_title"));
+        }
+        if let Some(message) = &proposal.before.message {
+            self.commit_place(task, place, message)?;
+        }
+        let from = self.lock().place(task, place)?;
+        if from.on_main() {
+            return Err(refused("on_main"));
+        }
+        if !from.changed_files().is_empty() {
+            return Err(refused("uncommitted_changes"));
+        }
+        if from.commits.is_empty() {
+            return Err(refused("nothing_to_propose"));
+        }
+        self.push_place(task, place)?;
+        let mut s = self.lock();
+        let url = "https://github.com/demo/front/pull/42";
+        if let Some(index) = s.place_index(place) {
+            s.places.places[index].pull_request = Some(url.into());
+        }
+        s.changed();
+        Ok(url.into())
+    }
+
+    fn merge_place(
+        &self,
+        task: &TaskId,
+        place: &str,
+        before: &BeforeLeaving,
+    ) -> ClientResult<MergeOutcome> {
+        if let Some(message) = &before.message {
+            self.commit_place(task, place, message)?;
+        }
         let mut s = self.lock();
         s.card(task)?;
         let from = s.place(task, place)?;
@@ -442,7 +518,7 @@ impl PlacesClient for MockClient {
             .places
             .places
             .iter()
-            .position(|p| p.on_main() && p.project == from.project)
+            .position(|p| p.on_main() && p.task == from.task && p.project == from.project)
             .ok_or_else(|| refused("no_main"))?;
         if !s.places.places[target].changed_files().is_empty() {
             return Err(refused("target_dirty"));

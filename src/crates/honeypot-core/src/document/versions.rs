@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::{Actor, DocumentKind, DocumentRecord, ItemSpec};
-use crate::event::DocumentQuestion;
+use crate::event::{DocumentQuestion, DocumentTry};
 use crate::{ExecutionId, StepId};
 
 /// Most versions told apart: the latest ones, and the last one of each run, which is its result.
@@ -42,6 +42,7 @@ pub(crate) struct Publication<'a> {
     pub step: Option<&'a StepId>,
     pub code: Option<&'a str>,
     pub questions: &'a [DocumentQuestion],
+    pub tries: &'a [DocumentTry],
 }
 
 impl DocumentRecord {
@@ -61,6 +62,7 @@ impl DocumentRecord {
         self.updated_at = at;
         self.declare(at, new.items);
         self.ask(at, new.version, execution.as_ref(), new.questions);
+        self.declare_tries(at, new.tries);
         self.versions.push(VersionRecord {
             version: new.version,
             at,

@@ -5,7 +5,7 @@ use crate::concierge::{self, excerpt};
 use crate::core::{Core, lock};
 use crate::error::ApiError;
 use honeypot_core::projection::{PendingKind, TaskRecord, ThreadEntry, ThreadItem};
-use honeypot_core::{Actor, AgentRef, DocumentRecord, HumanAnswer, TaskId};
+use honeypot_core::{Actor, AgentRef, Delivery, DocumentRecord, HumanAnswer, TaskId};
 use honeypot_engine::ConciergeToolError;
 use jiff::Timestamp;
 use serde_json::Value;
@@ -190,6 +190,14 @@ fn thread_line(record: &TaskRecord, item: &ThreadItem) -> Option<String> {
         ThreadItem::Permission { agent, tool, .. } => {
             format!("{agent} waits for a permission of the user ({tool})")
         }
+        ThreadItem::Delivered { work } => match &work.how {
+            Delivery::Merged { into, .. } => {
+                format!("the work of `{}` was merged into `{into}`", work.branch)
+            }
+            Delivery::PullRequest { url } => {
+                format!("a pull request was opened for `{}`: {url}", work.branch)
+            }
+        },
         ThreadItem::TaskCreated
         | ThreadItem::RunStarted { .. }
         | ThreadItem::TaskClosed

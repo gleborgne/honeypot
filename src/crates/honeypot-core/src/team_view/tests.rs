@@ -39,6 +39,7 @@ fn plan(items: Vec<ItemRecord>) -> BTreeMap<String, DocumentRecord> {
         added: 0,
         versions: Vec::new(),
         questions: Vec::new(),
+        tries: Vec::new(),
     };
     BTreeMap::from([("plan".to_owned(), record)])
 }

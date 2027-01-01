@@ -17,6 +17,7 @@ use honeypot_client::project_sheet::{SheetChange, SheetChanged};
 use honeypot_client::results::{
     DocumentVersion, Made, QuestionReply, Reacted, Reaction, TaskQuestion, TaskResult,
 };
+use honeypot_client::tries::{AnswerTry, OpenTry, TryAnswered};
 use honeypot_client::{
     AgentDetail, AgentSession, AgentTranscript, AnswerRequest, AttachmentSource, ChatActivity,
     ChatDetail, ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters,
@@ -26,6 +27,7 @@ use honeypot_client::{
     ReviewStart, ReviewView, TaskAttachment, TaskCard, TaskFields, TaskPlace, TeamAnswer,
     UploadedAttachment, WhichVersions,
 };
+use honeypot_client::{BeforeLeaving, MergeOutcome, Proposal};
 use honeypot_core::accounts::AccountsView;
 use honeypot_core::agent_review::AgentReview;
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
@@ -158,6 +160,7 @@ reads! {
     fn project_pulls(project: &ProjectId) -> ProjectPulls;
     fn project_repeats(project: &ProjectId) -> ProjectRepeats;
     fn project_tree() -> ProjectTree;
+    fn tries() -> Vec<OpenTry>;
     fn projects() -> Vec<ProjectSummary>;
     fn result(target: &ResultTarget) -> TaskResult;
     fn review(task: &TaskId) -> ReviewView;
@@ -189,6 +192,7 @@ reads! {
 
 // Everything else, and what has the concierge write: it costs.
 writes! {
+    fn answer_try(task: &TaskId, document: &str, id: &str, answer: &AnswerTry) -> TryAnswered;
     fn accept_proposal(proposal: &RequestId) -> TaskId;
     fn add_dependency(task: &TaskId, on: &TaskId) -> ();
     fn add_private_point(task: &TaskId, text: &str, place: Option<&PointPlace>) -> PrivatePoint;
@@ -242,6 +246,7 @@ writes! {
     ) -> PrivatePoint;
     fn explain_versions(task: &TaskId, document: &str, from: u32, to: u32) -> Option<String>;
     fn judge_point(task: &TaskId, id: u64, says: &Judgement) -> PointView;
+    fn merge_place(task: &TaskId, place: &str, before: &BeforeLeaving) -> MergeOutcome;
     fn mark_read(task: &TaskId, name: &str, version: u32) -> ();
     fn link_task(task: &TaskId, links: Links) -> ();
     fn new_point(task: &TaskId, new: &NewPoint) -> PointView;
@@ -249,6 +254,7 @@ writes! {
     fn pin_task(task: &TaskId, on: bool) -> ();
     fn present() -> ();
     fn promise_points(task: &TaskId, ids: &[u64], to: Option<PointPromise>) -> ();
+    fn propose_place(task: &TaskId, place: &str, proposal: &Proposal) -> String;
     fn put_visit(mark: Timestamp) -> ();
     fn redo_note(task: &TaskId, batch: &BatchId, force: bool) -> BatchEntry;
     fn react(task: &TaskId, document: &str, reaction: &Reaction) -> Reacted;
@@ -531,6 +537,8 @@ mod tests {
             .err(),
             pc.settle_versions_from(&pc.device, &task, &request, &VersionAction::Left)
                 .err(),
+            pc.merge_place(&task, "p", &BeforeLeaving::default()).err(),
+            pc.propose_place(&task, "p", &Proposal::default()).err(),
             pc.start_agent_review(&task, &ReviewStart::default()).err(),
             pc.stop_agent_review(&task, &execution).err(),
             pc.decide_remarks(&task, &execution, &[1], &RemarkAction::Fix)

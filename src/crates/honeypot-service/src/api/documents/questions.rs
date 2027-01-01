@@ -123,7 +123,7 @@ fn check(question: &DocumentQuestion) -> Result<(), String> {
 }
 
 /// It goes in an address.
-fn check_id(id: &str) -> Result<(), String> {
+pub(super) fn check_id(id: &str) -> Result<(), String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
     if id.is_empty() || id.len() > MAX_ID_CHARS || !id.chars().all(plain) || id.starts_with('.') {
         return Err(format!("{id:?} cannot be an id: use something like `q1`"));
@@ -131,7 +131,7 @@ fn check_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn check_words(what: &str, text: &str, max: usize) -> Result<(), String> {
+pub(super) fn check_words(what: &str, text: &str, max: usize) -> Result<(), String> {
     match text.chars().count() {
         0 => Err(format!("{what} is empty")),
         n if n > max => Err(format!("{what} is too long: {max} characters at most")),

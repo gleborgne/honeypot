@@ -380,3 +380,69 @@ fn the_checks_of_every_repository_are_read() {
     assert_eq!(declared_checks(&config), [("test", "npm test")]);
     assert!(declared_checks(&json!(null)).is_empty());
 }
+
+#[test]
+fn a_file_written_before_the_tests_does_not_hide_them() {
+    let line =
+        "cat > a.rs <<'EOF'\nfn a() { (b) `c` }\ncargo clippy\nEOF\ncd src && cargo test 2>&1";
+    assert_eq!(name(line).as_deref(), Some("cargo test"));
+    assert_eq!(ended(line, CARGO_OK, 0), Some((true, Some(7), None)));
+    assert_eq!(ended(line, CARGO_FAILED, 101).map(|o| o.0), Some(false));
+    // Another command stands before it: its status is not the one of the tests.
+    assert_eq!(ended(line, "", 101), None);
+    // What is written is no command.
+    assert_eq!(
+        name("cat > report.md <<'E'\n- `cargo test` passes\ncargo test\nE"),
+        None
+    );
+    assert_eq!(
+        name("python - <<-E\ncargo test\n\tE\nnpm test").as_deref(),
+        Some("npm test")
+    );
+    assert_eq!(
+        name("cat <<A <<B\ncargo test\nA\nnpm test\nB\ngo test").as_deref(),
+        Some("go test")
+    );
+    assert_eq!(name("cat <<E\ncargo test"), None);
+}
+
+#[test]
+fn a_group_of_commands_is_read_unless_its_output_goes_elsewhere() {
+    let line = "(cd web && npm test); cargo fmt";
+    assert_eq!(name(line).as_deref(), Some("npm test"));
+    assert_eq!(
+        name("(cargo test && echo ok) || echo no").as_deref(),
+        Some("cargo test")
+    );
+    assert_eq!(ended("(cargo test) || true", "", 0), None);
+    for hidden in [
+        "(cargo test; npm test) | tail -5",
+        "(cargo test) > log.txt",
+        "(cargo test &)",
+        "(cargo test",
+    ] {
+        assert_eq!(name(hidden), None, "{hidden}");
+    }
+}
+
+#[test]
+fn a_filter_on_the_start_of_the_lines_shows_the_failures_too() {
+    let ok = "test result: ok. 4 passed; 0 failed; 0 ignored\n";
+    let line = "cargo test 2>&1 | grep -E \"^test result|FAILED|panicked|^error\"";
+    assert_eq!(ended(line, ok, 0), Some((true, Some(4), None)));
+    let broken = "error: could not compile `core` (lib test) due to 1 previous error";
+    assert_eq!(ended(line, broken, 0).map(|o| o.0), Some(false));
+    // The same filter twice, for two groups of tests.
+    let twice = format!("{line}; {line}");
+    assert_eq!(ended(&twice, &ok.repeat(2), 0), Some((true, Some(8), None)));
+    // The second one would hide a crash.
+    let other = format!("{line}; cargo test -p b | grep '^test result'");
+    assert_eq!(ended(&other, &ok.repeat(2), 0), None);
+
+    // A script: what it printed says which runner it starts.
+    let web = "npm test 2>&1 | grep -E \"Tests|Test Files|FAIL\"";
+    let vitest = " Test Files  30 passed (30)\n      Tests  357 passed (357)\n";
+    assert_eq!(ended(web, vitest, 0), Some((true, Some(357), None)));
+    assert_eq!(ended("npm test | grep Tests", vitest, 0), None);
+    assert_eq!(ended(web, "", 0), None);
+}

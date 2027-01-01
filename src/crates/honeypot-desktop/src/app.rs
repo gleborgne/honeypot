@@ -254,6 +254,8 @@ pub struct Shell {
     pub remove_project: Option<remove_project::RemoveProjectDialog>,
     /// "Close the task" dialog, with its report once closed.
     pub close_task: Option<close_task::CloseTaskDialog>,
+    /// "To try": what only the human can check, over all the tasks.
+    pub to_try: Option<crate::screens::to_try::ToTry>,
     /// An answer held back because the code changed.
     pub code_changed: Option<code_changed::CodeChanged>,
     /// "Delete the task" dialog: what would be lost, then the deletion.
@@ -380,6 +382,7 @@ impl Shell {
             add_folder: add_folder::AddFolderState::default(),
             remove_project: None,
             close_task: None,
+            to_try: None,
             code_changed: None,
             delete_task: None,
             pull_request: None,
@@ -554,6 +557,9 @@ impl Shell {
             return true;
         }
         if crate::screens::group_actions::close(self) {
+            return true;
+        }
+        if crate::screens::to_try::close(self) {
             return true;
         }
         if let Some(dialog) = &self.close_task {

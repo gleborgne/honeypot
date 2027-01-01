@@ -49,6 +49,7 @@ mod sample;
 mod service;
 mod sign_in;
 mod tickets;
+mod tries;
 mod visit;
 
 use executions::{demo_reason, execution_view};
@@ -125,6 +126,7 @@ struct State {
     phones: phones::Demo,
     /// Until when the human saw what the tasks did.
     visit: honeypot_core::Visit,
+    tries: Vec<tries::Tried>,
     /// The sheets of the projects.
     sheets: project_sheet::Demo,
     code: code::Demo,
@@ -311,6 +313,7 @@ impl MockClient {
             places: places::Demo::new(),
             phones: phones::Demo::new(),
             visit: visit::sample_visit(),
+            tries: tries::sample_tries(),
             sheets: project_sheet::Demo::new(),
             code: code::Demo::default(),
             logbooks: logbook::sample_logbooks(),

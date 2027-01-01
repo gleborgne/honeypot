@@ -9,7 +9,7 @@ use honeypot_ui::zones::Zone;
 use honeypot_view::board::{Row, preview};
 use honeypot_view::tabs::Tab;
 
-use super::{home_request, home_status, open_source, open_tab, scene};
+use super::{home_request, home_status, open_source, open_tab, report_delivery, scene};
 use crate::app::Shell;
 
 pub(super) fn header(shell: &Shell, cx: &mut Context<Shell>) -> Div {
@@ -87,7 +87,7 @@ pub(super) fn reading(
             .gap_2()
             .py_4()
             .child(div().child(text))
-            .child(div().child(read))
+            .child(report_delivery::view(shell, read, true, cx))
             .children(evidence),
     )
 }
@@ -160,6 +160,9 @@ pub(super) fn body(
             body = body.child(div().line_clamp(3).text_ellipsis().child(detail.to_owned()));
         }
         body = body.child(document_link(row, doc, false, cx));
+    }
+    if !reading {
+        body = body.children(report_delivery::alone(shell, cx));
     }
     if let Some(entry) = &row.task.recap
         && let Some(when) = summary.recap_when

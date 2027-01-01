@@ -2,8 +2,7 @@
 //! so every overlay can be looked at and captured without clicking. Each hook only sets the
 //! state a click would set; the screens draw it as usual.
 //!
-//! The names are listed in the module doc of `main.rs`. Some are aliases of the demos of the
-//! screens themselves (`project-delete`, `orch-new`…), under a `dialog-` name.
+//! The names are in the module doc of `main.rs`; some alias a demo of a screen (`dialog-…`).
 
 use std::collections::BTreeMap;
 
@@ -584,6 +583,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 shell.open_task(&task, window, cx);
             }
         }
+        "to-try" | "to-try-wrong" => crate::screens::to_try::demo(shell, name, window, cx),
         "palette" => crate::screens::command_palette::demo(shell, "", window, cx),
         "palette-search" => crate::screens::command_palette::demo(shell, "a", window, cx),
         "palette-long" => crate::screens::command_palette::demo(shell, "4812", window, cx),

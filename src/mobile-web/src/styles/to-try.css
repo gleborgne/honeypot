@@ -1,0 +1,24 @@
+/* What only the human can try: its entry on the Board, and its rows. */
+
+.to-try-entry {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  color: var(--hp-text-strong-muted);
+}
+.pt.to-try {
+  grid-template-columns: 1.5rem minmax(0, 1fr) 44px;
+}
+.to-try-words {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0.75rem;
+  overflow-wrap: anywhere;
+}
+/* The room of a finger. */
+.to-try-words a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+}

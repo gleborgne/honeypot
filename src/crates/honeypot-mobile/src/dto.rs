@@ -10,6 +10,7 @@ mod agents;
 mod control;
 mod conversation;
 mod deletion;
+mod delivery;
 mod document;
 mod glance;
 mod latest_report;
@@ -24,6 +25,7 @@ mod review;
 mod steps;
 mod team;
 mod tickets;
+mod tries;
 mod turns;
 
 pub use accounts::*;
@@ -32,6 +34,7 @@ pub use agents::*;
 pub use control::*;
 pub use conversation::*;
 pub use deletion::*;
+pub use delivery::*;
 pub use document::*;
 pub use glance::*;
 pub use latest_report::*;
@@ -46,6 +49,7 @@ pub use review::*;
 pub use steps::*;
 pub use team::*;
 pub use tickets::*;
+pub use tries::*;
 pub use turns::*;
 
 use serde::{Deserialize, Serialize};
@@ -131,15 +135,8 @@ pub struct BoardView {
     pub project: Option<BoardProject>,
     /// Chats where an agent waits for a permission: the dot of the tab.
     pub chats_waiting: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[ts(export)]
-pub struct DigestCard {
-    /// "The 8:00 update".
-    pub title: String,
-    /// Markdown. A link to a task is `#/tasks/<id>`.
-    pub text: String,
+    /// "5 to try", over all the projects: opens `/api/tries`. Nothing at zero.
+    pub to_try: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -458,13 +455,6 @@ pub struct TaskView {
     pub accepts_images: bool,
     /// One more agent can join, whatever already runs.
     pub can_add_agent: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[ts(export)]
-pub struct BranchesView {
-    /// "3 branches, 5 files not committed"; empty when there is nothing.
-    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

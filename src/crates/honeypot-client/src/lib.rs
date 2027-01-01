@@ -46,6 +46,7 @@ pub mod sign_in;
 pub mod task_attachments;
 pub mod team;
 pub mod tickets;
+pub mod tries;
 pub mod visit;
 pub mod ws;
 
@@ -124,8 +125,8 @@ pub use lifecycle::{
 pub use logbook::{Logbook, LogbookClient, PullRequestText, SplitText, WhatHappened};
 pub use phones::PhonesClient;
 pub use places::{
-    ChangedFile, FileChange as PlaceFileChange, FileContent, FolderEntry, FoundFile, MergeOutcome,
-    PlaceCommit, PlaceGit, PlaceKind, PlacesClient, TaskPlace,
+    BeforeLeaving, ChangedFile, FileChange as PlaceFileChange, FileContent, FolderEntry, FoundFile,
+    MergeOutcome, PlaceCommit, PlaceGit, PlaceKind, PlacesClient, Proposal, TaskPlace,
 };
 pub use points::{
     DraftSaved, Judgement, NewPoint, PointEdit, PointsClient, PointsRoute, Recipient, When,
@@ -141,4 +142,5 @@ pub use roles::{RoleView, RolesClient, RolesView};
 pub use sign_in::{ExternalAuth, SignInClient, SignInFlow, SignInState, SignInStatus};
 pub use task_attachments::{TaskAttachment, TaskAttachmentClient, UploadedAttachment};
 pub use tickets::TicketsClient;
+pub use tries::TriesClient;
 pub use visit::VisitClient;

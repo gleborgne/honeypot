@@ -28,7 +28,7 @@ use crate::tools::{AgentId, AgentMail, ItemChange, RepoMerge, ToolRequest, ToolR
 use super::chat_tasks::chat_request;
 use super::mapping::{
     answer_text, criterion_checked, note_for_human, note_scope, point_checked, progress_line,
-    published, questions, role_name, status_name, task_request, unexpected,
+    published, questions, role_name, status_name, task_request, tries, unexpected,
 };
 use super::{LAUNCH_DENIED_MESSAGE, McpBackend, PERMISSION_DENIED_MESSAGE, caller_of};
 
@@ -169,6 +169,7 @@ impl ToolBackend for McpBackend {
                 .collect(),
             based_on: req.based_on,
             questions: req.questions.map(questions),
+            tries: req.tries.map(tries),
         };
         match self.call(caller, request).await? {
             ToolResponse::Published(document) => Ok(published(document)),

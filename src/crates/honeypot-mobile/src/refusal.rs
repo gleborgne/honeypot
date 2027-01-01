@@ -122,9 +122,10 @@ impl Refusal {
 }
 
 /// What the service refuses because the screen is behind, each with its sentence for the phone.
-const MOVED: [&str; 5] = [
+const MOVED: [&str; 6] = [
     "nothing_open",
     "question_changed",
+    "try_changed",
     "code_gone",
     "stale_points",
     "attachment_in_point",

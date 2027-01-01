@@ -14,7 +14,7 @@ mod updates;
 
 use crate::event::{
     AnswerSource, Attachment, EventEnvelope, ExecutionEvent, HumanAnswer, HumanRequestKind,
-    MessageDelivery, RunOrigin, TaskEvent, TaskUpdateKind,
+    MessageDelivery, RunOrigin, TaskEvent, TaskUpdateKind, WorkDelivered,
 };
 use crate::{
     Actor, AgentRef, AgentRunStatus, DocumentKind, ExecutionId, ExecutionStatus, RequestId, StepId,
@@ -124,6 +124,10 @@ pub enum ThreadItem {
     },
     TaskClosed,
     TaskReopened,
+    /// The work was merged, or proposed as a pull request.
+    Delivered {
+        work: WorkDelivered,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -158,6 +162,7 @@ pub fn task_thread(events: &[EventEnvelope<TaskEvent>]) -> Vec<ThreadEntry> {
             TaskEvent::TaskCreated { .. } => ThreadItem::TaskCreated,
             TaskEvent::TaskClosed => ThreadItem::TaskClosed,
             TaskEvent::TaskReopened => ThreadItem::TaskReopened,
+            TaskEvent::WorkDelivered(work) => ThreadItem::Delivered { work: work.clone() },
             TaskEvent::ExecutionCreated {
                 execution,
                 orchestration,

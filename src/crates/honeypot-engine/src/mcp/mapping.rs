@@ -2,11 +2,13 @@
 
 use honeypot_core::review_guide::PointVerdict;
 use honeypot_core::{
-    DocumentQuestion, ExecutionId, HumanAnswer, Progress, QuestionOption, TaskUpdateKind,
+    DocumentQuestion, DocumentTry, ExecutionId, HumanAnswer, Progress, QuestionOption,
+    TaskUpdateKind,
 };
 use honeypot_mcp::{
-    AskedQuestion, CallerIdentity, Checked, NoteAudience, NoteKind, NoteScope as McpNoteScope,
-    PublishedDocument, Role as McpRole, TaskCall, ToolError as McpToolError,
+    AskedQuestion, AskedTry, CallerIdentity, Checked, NoteAudience, NoteKind,
+    NoteScope as McpNoteScope, PublishedDocument, Role as McpRole, TaskCall,
+    ToolError as McpToolError,
 };
 
 use crate::documents::Published;
@@ -107,6 +109,15 @@ pub(super) fn questions(asked: Vec<AskedQuestion>) -> Vec<DocumentQuestion> {
             })
             .collect(),
         recommended: question.recommended,
+    };
+    asked.into_iter().map(one).collect()
+}
+
+pub(super) fn tries(asked: Vec<AskedTry>) -> Vec<DocumentTry> {
+    let one = |asked: AskedTry| DocumentTry {
+        id: asked.id,
+        place: asked.place,
+        text: asked.text,
     };
     asked.into_iter().map(one).collect()
 }
