@@ -228,6 +228,7 @@ fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Co
     let link = dialog.ask_projects.then(|| dialog.links.clone());
     let rename = dialog.rename.clone();
     let task = dialog.task.clone();
+    let from = shell.route.clone();
     description::spawn_on(
         Arc::clone(&shell.store.at(&task).client),
         window,
@@ -256,7 +257,10 @@ fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Co
             match result {
                 Ok(_) => {
                     this.checks.done();
-                    this.open_task(&dialog.task, window, cx);
+                    // Gone elsewhere meanwhile, the person stays there.
+                    if this.route == from {
+                        this.open_task(&dialog.task, window, cx);
+                    }
                 }
                 // Another launch was opened meanwhile: it stays, the banner says the reason.
                 Err(error) if this.launch.is_some() => this.store.error = Some(error.into()),

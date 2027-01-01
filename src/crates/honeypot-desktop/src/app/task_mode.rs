@@ -51,7 +51,7 @@ impl Shell {
         act: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
     ) -> bool {
         if self.only.is_some() {
-            task_windows::in_main(cx, act);
+            self.send_to_main(cx, act);
         }
         self.only.is_some()
     }

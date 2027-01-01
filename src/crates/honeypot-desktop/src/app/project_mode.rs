@@ -47,9 +47,24 @@ impl Shell {
         act: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
     ) -> bool {
         if !self.is_main() {
-            task_windows::in_main(cx, act);
+            self.send_to_main(cx, act);
         }
         !self.is_main()
+    }
+
+    /// What an answer asks for stays an answer in the other window: it closes nothing there.
+    pub(super) fn send_to_main(
+        &self,
+        cx: &mut App,
+        act: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    ) {
+        if self.is_answer() {
+            task_windows::in_main(cx, |main, window, cx| {
+                main.answer(|main| act(main, window, cx))
+            });
+        } else {
+            task_windows::in_main(cx, act);
+        }
     }
 
     /// After the lists are read: the window has the name of its project, and closes when it is

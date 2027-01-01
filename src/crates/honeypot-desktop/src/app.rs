@@ -20,6 +20,7 @@ use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::layers;
 
+pub(crate) mod answers;
 pub(crate) mod banner;
 mod header;
 mod navigation;
@@ -333,6 +334,7 @@ pub struct Shell {
     events: Receiver<ServiceEvent>,
     tick: u32,
     live: service_events::LiveRefresh,
+    answers: answers::Answers,
 }
 
 impl Shell {
@@ -435,6 +437,7 @@ impl Shell {
             events,
             tick: 0,
             live: Default::default(),
+            answers: Default::default(),
             store,
         };
         crate::reduced_motion::follow(window, cx);

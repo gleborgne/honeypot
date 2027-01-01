@@ -73,6 +73,10 @@ impl super::Points {
     pub fn is_noting(&self) -> bool {
         self.note.is_some()
     }
+
+    pub fn note_text(&self, cx: &App) -> Option<String> {
+        self.note.as_ref().map(|note| note.field.text(cx))
+    }
 }
 
 fn new_field(text: &str, placeholder: &str, window: &mut Window, cx: &mut Context<Shell>) -> Field {

@@ -103,6 +103,14 @@ pub fn choose(
     let Some(task) = asked.map(|asked| asked.task.clone()) else {
         return false;
     };
+    // All of it waits: the panel is for this review, not for the one on screen until then.
+    let again = request.to_owned();
+    if shell.waits_to_turn(window, cx, move |shell, window, cx| {
+        choose(shell, &again, closes, window, cx);
+    }) {
+        shell.decisions.forget_sent(request);
+        return true;
+    }
     // Not a failure to say: the review says what is missing.
     shell.decisions.forget_sent(request);
     shell.go(Route::Review(task), window, cx);

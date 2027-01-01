@@ -138,6 +138,11 @@ impl NewTaskState {
         self.open
     }
 
+    #[cfg(test)]
+    pub fn written(&self, cx: &App) -> String {
+        self.text.value(cx)
+    }
+
     /// Called when the dialog opens: what the filter shows. What was being written stays, with
     /// its links.
     fn prepare(&mut self, filter: Links, store: &Store, cx: &App) {

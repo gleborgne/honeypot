@@ -11,7 +11,7 @@ use honeypot_core::{ReviewDraft, TaskId};
 
 use super::super::answers::pending_request;
 use super::{Guided, Next, drafts};
-use crate::app::Shell;
+use crate::app::{Shell, answers};
 use honeypot_client::*;
 use honeypot_view::review::{Panel, Writing, known_documents, same_code};
 
@@ -41,17 +41,15 @@ pub(super) fn run<T: Send + 'static>(
     done: impl FnOnce(&mut Shell, T, &mut Window, &mut Context<Shell>) + 'static,
 ) {
     let client = Arc::clone(&shell.store.at(task).client);
-    let running = cx
-        .background_executor()
-        .spawn(async move { job(client.as_ref()) });
-    cx.spawn_in(window, async move |this, cx| {
-        let result = running.await;
-        let _ = this.update_in(cx, |shell, window, cx| {
+    answers::ask(
+        window,
+        cx,
+        move || job(client.as_ref()),
+        move |shell, result, window, cx| {
             done(shell, result, window, cx);
             cx.notify();
-        });
-    })
-    .detach();
+        },
+    );
 }
 
 fn wait<T>(read: impl Fn() -> ClientResult<T>) -> ClientResult<T> {

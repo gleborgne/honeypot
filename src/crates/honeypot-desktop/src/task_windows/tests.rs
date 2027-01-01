@@ -16,6 +16,7 @@ use crate::screens::thread::{Leave, pretend_command};
 use crate::service_process::ServiceState;
 use crate::store::tests::{Asked, MAIN_ONLY, counters, has};
 
+mod late_answers;
 mod motion;
 
 const OTHER: &str = "t-theme";

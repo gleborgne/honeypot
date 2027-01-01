@@ -6,7 +6,7 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use super::{Draft, Mode};
-use crate::app::Shell;
+use crate::app::{Shell, answers};
 use honeypot_client::description as model;
 use honeypot_client::*;
 use honeypot_ui::i18n::tr;
@@ -123,17 +123,15 @@ pub(crate) fn spawn_on<T: Send + 'static>(
     job: impl FnOnce(&dyn ServiceClient) -> T + Send + 'static,
     done: impl FnOnce(&mut Shell, T, &mut Window, &mut Context<Shell>) + 'static,
 ) {
-    let running = cx
-        .background_executor()
-        .spawn(async move { job(client.as_ref()) });
-    cx.spawn_in(window, async move |this, cx| {
-        let result = running.await;
-        let _ = this.update_in(cx, |shell, window, cx| {
+    answers::ask(
+        window,
+        cx,
+        move || job(client.as_ref()),
+        move |shell, result, window, cx| {
             done(shell, result, window, cx);
             shell.reload_live(window, cx);
-        });
-    })
-    .detach();
+        },
+    );
 }
 
 /// Saves the draft of the selected task (Ctrl+S or the save button).
