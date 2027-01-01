@@ -138,7 +138,10 @@ pub(super) fn roll_back(shell: &mut Shell, window: &mut Window, cx: &mut Context
         move |client| client.rewind(&execution, &save, false),
         move |this, _, window, cx| {
             this.review.forget(&task, window, cx);
-            this.open_task(&task, window, cx);
+            // Gone elsewhere meanwhile, the person stays there.
+            if this.route == crate::app::Route::Review(task.clone()) {
+                this.open_task(&task, window, cx);
+            }
         },
     );
 }

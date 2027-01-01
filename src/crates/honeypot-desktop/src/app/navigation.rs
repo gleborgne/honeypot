@@ -12,7 +12,13 @@ use honeypot_ui::layers;
 use honeypot_view::tabs::Tab;
 
 impl Shell {
+    /// Asked by the person, it closes what covers the page. Asked by an answer, it waits until
+    /// nothing does (`answers.rs`).
     pub fn go(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
+        let to = route.clone();
+        if self.waits_to_turn(window, cx, |shell, window, cx| shell.go(to, window, cx)) {
+            return;
+        }
         if !self.keeps(&route) {
             self.hand_to_main(cx, move |main, window, cx| main.go(route, window, cx));
             return;
@@ -151,6 +157,12 @@ impl Shell {
     }
 
     pub fn open_task(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        let to = task.clone();
+        if self.waits_to_turn(window, cx, move |shell, window, cx| {
+            shell.open_task(&to, window, cx)
+        }) {
+            return;
+        }
         if self.is_elsewhere(task) {
             let task = task.clone();
             self.hand_over(cx, move |main, window, cx| {
@@ -175,6 +187,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let to = task.clone();
+        if self.waits_to_turn(window, cx, move |shell, window, cx| {
+            shell.open_details(&to, tab, window, cx)
+        }) {
+            return;
+        }
         if self.is_elsewhere(task) {
             let task = task.clone();
             self.hand_over(cx, move |main, window, cx| {

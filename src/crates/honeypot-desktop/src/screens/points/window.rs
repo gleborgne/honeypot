@@ -159,6 +159,15 @@ fn wanted() -> [Option<String>; 3] {
 /// The key was pressed: opens the window, or brings back the one already there.
 pub fn open(client: Arc<dyn ServiceClient>, cx: &mut App) {
     if let Some((handle, view)) = cx.default_global::<Kept>().window.clone() {
+        // It only says what was made and is about to close: a new one takes its place, or it would
+        // go under the hands of the person.
+        let _ = handle.update(cx, |_, window, cx| {
+            let _ = view.update(cx, |this, cx| {
+                if this.is_closing() {
+                    this.close(window, cx);
+                }
+            });
+        });
         let there = handle.update(cx, |_, window, cx| {
             foreground::take(window, cx);
             let _ = view.update(cx, |this, cx| this.focus(window, cx));
@@ -295,6 +304,12 @@ impl NoteWindow {
     /// Reads what the service said since.
     fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.keep_words(cx);
+        // An update of the app waits while something is written here too.
+        if self.unsent(cx).is_some()
+            && let Some(updater) = cx.try_global::<crate::updates::Updater>()
+        {
+            updater.wrote();
+        }
         let mut changed = false;
         while let Ok(event) = self.events.try_recv() {
             changed |= matches!(event, ServiceEvent::Changed | ServiceEvent::TaskChanged(_));
@@ -416,6 +431,15 @@ impl NoteWindow {
         }
         if self.leave(window, cx) {
             window.remove_window();
+        }
+    }
+
+    /// It says what was made, then closes by itself. With files missing, it stays.
+    fn is_closing(&self) -> bool {
+        match &self.done {
+            None => false,
+            Some(Done::Point(_)) => true,
+            Some(Done::Task(made)) => !made.missing,
         }
     }
 

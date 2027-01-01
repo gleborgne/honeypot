@@ -117,6 +117,8 @@ scripts\drive-hidden.ps1 -Exe src\target\debug\honeypot-desktop.exe -Shot C:\tmp
   never a Git revision of Zed at the same time. Upgrade on purpose, never by accident: snapshots
   rename APIs. Read the sources in `~/.cargo/registry` rather than writing GPUI code from memory.
 - The desktop app owns the tray icon; the service stays headless.
+- Only a gesture of the person closes a dialog or changes the page under it. In `honeypot-desktop`, what runs off
+  the UI thread and then touches the `Shell` goes through `app/answers.rs` (`ask`): a page it opens waits.
 - Event journal: one event = one line in one file. Append only, never rewrite.
   Any change to an event's format bumps `SCHEMA_VERSION` and adds a conversion in `upgrade`.
 - Live state goes in the data folder (`DataLayout`), **never** in the root folder

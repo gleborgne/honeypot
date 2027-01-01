@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use gpui_kit::*;
 
-use crate::app::Shell;
+use crate::app::{Shell, answers};
 use crate::setup::{self, SetupError};
 use honeypot_client::*;
 use honeypot_ui::i18n::tr;
@@ -19,17 +19,15 @@ pub(crate) fn run<T: Send + 'static>(
     done: impl FnOnce(&mut Shell, ClientResult<T>, &mut Window, &mut Context<Shell>) + 'static,
 ) {
     let client = shell.store.client.clone();
-    let running = cx
-        .background_executor()
-        .spawn(async move { job(client.as_ref()) });
-    cx.spawn_in(window, async move |this, cx| {
-        let result = running.await;
-        let _ = this.update_in(cx, |shell, window, cx| {
+    answers::ask(
+        window,
+        cx,
+        move || job(client.as_ref()),
+        move |shell, result, window, cx| {
             done(shell, result, window, cx);
             cx.notify();
-        });
-    })
-    .detach();
+        },
+    );
 }
 
 /// Reads the settings (and the harness health the first time).

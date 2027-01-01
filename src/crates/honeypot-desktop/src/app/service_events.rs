@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::*;
 use honeypot_core::{MachineId, RequestId, TaskId};
 
-use super::{Route, Shell};
+use super::{Route, Shell, answers};
 use crate::screens::decisions::sending;
 use crate::screens::{
     agents, board, concierge, decision_queue, global_settings, orchestrations, points, review,
@@ -168,6 +168,7 @@ impl Shell {
             changed = true;
         }
         self.tick += 1;
+        self.turn_page(window, cx);
         dirty |= self.follow_outage();
         dirty |= crate::screens::app_update::follow(self, cx);
         self.follow_visit(window, cx);
@@ -304,12 +305,11 @@ impl Shell {
     ) {
         let client = Arc::clone(&self.store.side(machine.as_ref()).client);
         self.store.error = None;
-        let running = cx
-            .background_executor()
-            .spawn(async move { job(client.as_ref()) });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = running.await;
-            let _ = this.update_in(cx, |shell, window, cx| {
+        answers::ask(
+            window,
+            cx,
+            move || job(client.as_ref()),
+            move |shell, result, window, cx| {
                 let result = result.map_err(|error| shell.store.refusal(error, machine.as_ref()));
                 match result {
                     Ok(value) => done(shell, value, window, cx),
@@ -319,9 +319,8 @@ impl Shell {
                     }
                 }
                 shell.reload_live(window, cx);
-            });
-        })
-        .detach();
+            },
+        );
     }
 }
 

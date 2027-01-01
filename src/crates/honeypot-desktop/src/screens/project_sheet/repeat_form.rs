@@ -193,9 +193,11 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         Some(id) => SheetChange::EditRepeat { id, draft },
         None => SheetChange::AddRepeat(draft),
     };
-    change(shell, what, window, cx, |shell, _, _, cx| {
+    let sent = form.title.entity_id();
+    // Another form may be open by now: it stays.
+    change(shell, what, window, cx, move |shell, _, _, cx| {
         if let Some(open) = shell.sheets.open.as_mut() {
-            open.form = None;
+            open.form.take_if(|form| form.title.entity_id() == sent);
         }
         cx.notify();
     });

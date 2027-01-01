@@ -96,10 +96,11 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             text: Some(text),
         },
     };
-    // Refused, the words stay in the field.
-    change(shell, what, window, cx, |shell, _, _, cx| {
+    let sent = edit.input.entity_id();
+    // Refused, the words stay in the field. Another one may be open by now: it stays.
+    change(shell, what, window, cx, move |shell, _, _, cx| {
         if let Some(open) = shell.sheets.open.as_mut() {
-            open.fact = None;
+            open.fact.take_if(|edit| edit.input.entity_id() == sent);
         }
         cx.notify();
     });
