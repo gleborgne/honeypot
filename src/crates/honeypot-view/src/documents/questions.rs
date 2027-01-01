@@ -58,6 +58,8 @@ pub struct Answered {
     pub note: Option<String>,
     /// "Change", while no agent read it.
     pub change: Option<String>,
+    /// No agent has it, nor will read it by itself.
+    pub kept: bool,
 }
 
 impl QuestionCard {
@@ -178,5 +180,6 @@ fn answered(asked: &AskedQuestion, answer: &GivenAnswer, cut: bool, now: Timesta
             AnswerState::Removed => None,
         },
         change: can_change.then(|| tr("ui.document.question.change")),
+        kept: answer.state == AnswerState::Kept,
     }
 }

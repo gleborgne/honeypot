@@ -198,6 +198,7 @@ writes! {
         device: &DeviceRef, task: &TaskId, document: &str, asked: (&str, Option<&str>),
         reply: &QuestionReply
     ) -> DocumentDetail;
+    fn send_answers_from(device: &DeviceRef, task: &TaskId, send: &honeypot_client::results::SendAnswers) -> ();
     fn answer_team(task: &TaskId, answer: &TeamAnswer) -> ExecutionId;
     fn answer_from(device: &DeviceRef, request: &RequestId, answer: AnswerRequest, images: Vec<honeypot_client::ImageAttachment>) -> ();
     fn approve_review_from(
@@ -460,6 +461,14 @@ mod tests {
             pc.save_review_draft(&task, &ReviewDraft::default()).err(),
             pc.answer_question_from(&pc.device, &task, "d", ("q", None), &reply)
                 .err(),
+            pc.send_answers_from(
+                &pc.device,
+                &task,
+                &honeypot_client::results::SendAnswers {
+                    answers: Vec::new(),
+                },
+            )
+            .err(),
             pc.explain_versions(&task, "d", 1, 2).err(),
             pc.mark_read(&task, "d", 1).err(),
             pc.react(&task, "d", &reaction).err(),

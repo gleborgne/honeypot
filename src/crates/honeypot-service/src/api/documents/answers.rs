@@ -1,7 +1,9 @@
 //! The answers of the human to the questions of the documents, and the messages that carry them.
 //!
 //! An answer is journaled first, then left in the mailbox of its author for the end of its turn.
-//! When nobody can take it, it is kept until an agent that carries the work on starts. The
+//! When nobody can take it, it is kept until an agent that carries the work on starts, or until
+//! the human sends it: see [`super::answers_together`]. Those that leave at the same time share
+//! one message. The
 //! journal of the run says whether a message is there and whether it was read: it is asked before
 //! anything is sent again, so that a restart never sends an answer twice.
 
@@ -20,6 +22,7 @@ use honeypot_core::{
     DocumentQuestionAnswered, DocumentRecord, EventEnvelope, ExecutionEvent, ExecutionId,
     ExecutionStatus, MessageDelivery, QuestionRecord, SentAnswer, TaskEvent, TaskId,
 };
+use honeypot_engine::messages::SentMessage;
 use honeypot_engine::{EngineError, ReviewWords};
 use honeypot_harness::UserMessage;
 use jiff::Timestamp;
@@ -40,16 +43,16 @@ const MAX_ANSWER_CHARS: usize = 4000;
 #[derive(Debug, Clone, Deserialize)]
 pub struct AnswerBody {
     #[serde(default)]
-    option: Option<String>,
+    pub(super) option: Option<String>,
     #[serde(default)]
-    text: Option<String>,
+    pub(super) text: Option<String>,
     /// The `mark` of the question the human had before them. Absent: not compared.
     #[serde(default)]
-    mark: Option<String>,
+    pub(super) mark: Option<String>,
     /// The paired phone it comes from: the journal of a run keeps it, when an agent asks the same
     /// in the conversation.
     #[serde(default)]
-    device: Option<DeviceRef>,
+    pub(super) device: Option<DeviceRef>,
 }
 
 /// `POST /tasks/{t}/documents/{name}/questions/{question}/answer`.
@@ -75,15 +78,49 @@ pub async fn post(
 
 /// The caller holds the gate of the task, as for every function below.
 fn answer(core: &Core, task: &TaskId, name: &str, id: &str, body: AnswerBody) -> ApiResult<()> {
-    look(core, task, &[])?;
-    let state = with_documents(core, task, |_, state| Ok(state.clone()))?;
-    let asked = question(document(&state, name)?, id)?;
+    let given = give(core, task, name, id, body);
+    // Refused too: its message may have carried other answers, which are to give again.
+    spread(core, task);
+    given
+}
+
+/// Sends what nobody has. The answers are safe: what remains is done again at the next occasion.
+/// Who has one from the conversation comes first: it is not sent there again.
+pub(super) fn spread(core: &Core, task: &TaskId) {
+    if let Err(e) = look(core, task, &[]).and_then(|()| send_kept(core, task)) {
+        tracing::warn!(task = %task, error = %e.message, "an answer is kept for later");
+    }
+}
+
+/// What the body answers, if the document still asks it in the words the human saw.
+pub(super) fn check<'a>(
+    state: &'a TaskState,
+    name: &str,
+    id: &str,
+    body: AnswerBody,
+) -> ApiResult<(&'a QuestionRecord, Option<String>, Option<String>)> {
+    let asked = question(document(state, name)?, id)?;
     let seen = mark_of(&asked.question);
     if body.mark.as_ref().is_some_and(|mark| *mark != seen) {
         return Err(question_changed(id));
     }
-    let device = body.device.clone();
     let (option, text) = checked(asked, body)?;
+    Ok((asked, option, text))
+}
+
+/// Journals an answer. [`spread`] then sends it.
+pub(super) fn give(
+    core: &Core,
+    task: &TaskId,
+    name: &str,
+    id: &str,
+    body: AnswerBody,
+) -> ApiResult<()> {
+    look(core, task, &[])?;
+    let state = with_documents(core, task, |_, state| Ok(state.clone()))?;
+    let device = body.device.clone();
+    let (asked, option, text) = check(&state, name, id, body)?;
+    let seen = mark_of(&asked.question);
     // Asked in the conversation too: this answer is also the one of that request.
     let twin = (state.record.as_ref())
         .and_then(|record| asked_twice::waiting(core, record, &asked.question.text));
@@ -96,7 +133,7 @@ fn answer(core: &Core, task: &TaskId, name: &str, id: &str, body: AnswerBody) ->
         }
         let waiting = sent.filter(|s| s.status == AnswerDelivery::Waiting);
         let too_late = match waiting {
-            Some(sent) => !leaves(core, task, sent)?,
+            Some(sent) => !withdraw(core, task, &state, Some((name, id)), sent)?,
             None => before.is_delivered(),
         };
         if too_late {
@@ -126,17 +163,10 @@ fn answer(core: &Core, task: &TaskId, name: &str, id: &str, body: AnswerBody) ->
         // The agent has the answer, and already wrote its document again.
         Err(e) if told => {
             tracing::debug!(task = %task, error = %e.message, "the question left with its answer");
-            return Ok(());
+            Ok(())
         }
-        noted => noted?,
+        noted => noted,
     }
-    // The answer is safe: what remains is done again at the next occasion. Who has it from the
-    // conversation comes first: it is not sent there again.
-    let known = if told { look(core, task, &[]) } else { Ok(()) };
-    if let Err(e) = known.and_then(|()| send_kept(core, task)) {
-        tracing::warn!(task = %task, error = %e.message, "an answer is kept for later");
-    }
-    Ok(())
 }
 
 /// Journals the answer to the question `id`, if the document still asks it in the words of `seen`.
@@ -225,8 +255,39 @@ pub(in crate::api) fn take_back(core: &Core, to: &AgentRef, message: &str) -> Ap
     Ok(taken)
 }
 
-/// Takes the answer out of the mailbox it waits in. `false`: it was read.
-pub(super) fn leaves(core: &Core, task: &TaskId, sent: &SentAnswer) -> ApiResult<bool> {
+/// Takes the message `sent` out of its mailbox. `false`: it was read.
+///
+/// The other answers it carries are still to give: they are marked so before it goes, for their
+/// removal is not the human's. `but`: the answer that is replaced, or taken from the conversation.
+pub(super) fn withdraw(
+    core: &Core,
+    task: &TaskId,
+    state: &TaskState,
+    but: Option<(&str, &str)>,
+    sent: &SentAnswer,
+) -> ApiResult<bool> {
+    for (name, _, asked, answer) in answers(state) {
+        let id = asked.question.id.as_str();
+        let carried = answer.sent.as_ref().filter(|other| {
+            let same = other.to == sent.to && other.message == sent.message;
+            same && other.status == AnswerDelivery::Waiting && !other.moving
+        });
+        if let Some(carried) = carried.filter(|_| but != Some((name.as_str(), id))) {
+            let moving = DocumentAnswerDelivery {
+                document: name.clone(),
+                question: id.to_owned(),
+                to: carried.to.clone(),
+                message: carried.message.clone(),
+                status: AnswerDelivery::Waiting,
+                moving: true,
+            };
+            core.append_task(task, TaskEvent::DocumentAnswerDelivery(moving))?;
+        }
+    }
+    leaves(core, task, sent)
+}
+
+fn leaves(core: &Core, task: &TaskId, sent: &SentAnswer) -> ApiResult<bool> {
     if sent.moving {
         // A stop may have come after it was taken out.
         let journal = core.task(task)?.folder.run_events(&sent.to.execution);
@@ -238,19 +299,39 @@ pub(super) fn leaves(core: &Core, task: &TaskId, sent: &SentAnswer) -> ApiResult
     take_back(core, &sent.to, &sent.message)
 }
 
-/// The message as its agent reads it. Always the same for the same answer: after a stop, it is
-/// how the one that was sent is recognised.
-fn words(document: &str, asked: &QuestionRecord) -> Option<String> {
+const ONE: &str = "The user answers the question `";
+const SEVERAL: &str = "The user gives several answers. Read them all before you go on.";
+
+/// An answer as its agent reads it. Always the same for the same answer: after a stop, it is
+/// how the message that was sent is recognised.
+pub(super) fn words(document: &str, asked: &QuestionRecord) -> Option<String> {
     let question = &asked.question;
     let answer = asked.answer_words()?;
     Some(format!(
-        "The user answers the question `{}` of the document `{document}` ({}):\n\n{answer}",
+        "{ONE}{}` of the document `{document}` ({}):\n\n{answer}",
         question.id, question.text
     ))
 }
 
+/// The message that carries these [`words`].
+pub(super) fn in_one_message(answers: &[String]) -> String {
+    match answers {
+        [one] => one.clone(),
+        several => format!("{SEVERAL}\n\n{}", several.join("\n\n")),
+    }
+}
+
+/// Whether a message made by [`in_one_message`] holds these [`words`], whole.
+fn carries(text: &str, words: &str) -> bool {
+    let whole = |at: usize| {
+        let rest = &text[at + words.len()..];
+        rest.is_empty() || rest.starts_with(&format!("\n\n{ONE}"))
+    };
+    text == words || text.starts_with(SEVERAL) && text.match_indices(words).any(|(at, _)| whole(at))
+}
+
 /// Every answer of the task, with its document and its question.
-fn answers(
+pub(super) fn answers(
     state: &TaskState,
 ) -> impl Iterator<Item = (&String, &DocumentRecord, &QuestionRecord, &AnswerRecord)> {
     state.documents.iter().flat_map(|(name, record)| {
@@ -260,7 +341,7 @@ fn answers(
 }
 
 /// No agent has it, and the human did not take it back.
-fn is_unsettled(answer: &AnswerRecord) -> bool {
+pub(super) fn is_unsettled(answer: &AnswerRecord) -> bool {
     let sent = answer.sent.as_ref();
     sent.is_none_or(|s| s.status == AnswerDelivery::Waiting)
 }
@@ -365,7 +446,7 @@ pub(super) fn look(core: &Core, task: &TaskId, stopped: &[String]) -> ApiResult<
     Ok(())
 }
 
-/// The message of the human with these words, written since then.
+/// The message of the human that carries these words, written since then.
 fn sent_since(
     events: &[EventEnvelope<ExecutionEvent>],
     words: &str,
@@ -378,7 +459,7 @@ fn sent_since(
             text,
             by: Actor::Human,
             ..
-        } if text == words && e.ts >= since => Some((agent.clone(), id.clone())),
+        } if carries(text, words) && e.ts >= since => Some((agent.clone(), id.clone())),
         _ => None,
     })
 }
@@ -419,8 +500,11 @@ pub(super) fn delivery_of(
 // Sending
 // ---------------------------------------------------------------------------
 
-/// Sends the answers nobody has to an agent that works now. [`look`] comes first, unless the
-/// answer was just journaled.
+/// The document and the question of an answer, with its [`words`].
+pub(super) type Carried = (String, String, String);
+
+/// Sends the answers nobody has to the agents that work now: one message for all those that go to
+/// the same one. [`look`] comes first.
 pub(super) fn send_kept(core: &Core, task: &TaskId) -> ApiResult<()> {
     let state = core.task(task)?.state();
     let Some(record) = &state.record else {
@@ -431,6 +515,9 @@ pub(super) fn send_kept(core: &Core, task: &TaskId) -> ApiResult<()> {
     if live.is_empty() {
         return Ok(());
     }
+    let mut groups: Vec<(Vec<AgentRef>, Vec<Carried>)> = Vec::new();
+    // The messages taken out of their mailbox, each once, and whether nobody had read them.
+    let mut out: HashMap<&str, bool> = HashMap::new();
     for (name, document, asked, answer) in answers(&state).filter(|(.., a)| is_unsettled(a)) {
         // It waits for an agent that is still there.
         let stays = |s: &SentAnswer| !s.moving && is_live(core, &s.to);
@@ -443,47 +530,70 @@ pub(super) fn send_kept(core: &Core, task: &TaskId) -> ApiResult<()> {
         };
         // Its agent left before it read it, and may come back: it must not get it too.
         if let Some(sent) = &answer.sent {
-            if !sent.moving {
-                let moving = DocumentAnswerDelivery {
-                    document: name.clone(),
-                    question: asked.question.id.clone(),
-                    to: sent.to.clone(),
-                    message: sent.message.clone(),
-                    status: AnswerDelivery::Waiting,
-                    moving: true,
-                };
-                core.append_task(task, TaskEvent::DocumentAnswerDelivery(moving))?;
-            }
-            if !leaves(core, task, sent)? {
+            let unread = match out.get(sent.message.as_str()) {
+                Some(unread) => *unread,
+                None => {
+                    let unread = withdraw(core, task, &state, None, sent)?;
+                    out.insert(&sent.message, unread);
+                    unread
+                }
+            };
+            if !unread {
                 continue;
             }
         }
+        let carried = (name.clone(), asked.question.id.clone(), text);
+        match groups.iter_mut().find(|(to, _)| *to == takers) {
+            Some((_, group)) => group.push(carried),
+            None => groups.push((takers, vec![carried])),
+        }
+    }
+    for (takers, group) in groups {
+        let message = UserMessage::text(message_of(&group));
         for to in takers {
-            let message = UserMessage::text(text.clone());
-            let sent = match core
+            let sent = core
                 .engine
-                .send_message(&to.execution, &to.agent, message, true)
-            {
-                Ok(sent) => sent,
+                .send_message(&to.execution, &to.agent, message.clone(), true);
+            match sent {
+                Ok(sent) => {
+                    note_sent(core, task, &to, &sent, &group)?;
+                    break;
+                }
                 Err(e) => {
                     tracing::debug!(agent = %to.agent, error = %e, "an answer finds nobody");
-                    continue;
                 }
-            };
-            let delivery = DocumentAnswerDelivery {
-                document: name.clone(),
-                question: asked.question.id.clone(),
-                to,
-                message: sent.id,
-                status: match sent.delivery {
-                    MessageDelivery::Immediate => AnswerDelivery::Delivered,
-                    MessageDelivery::NextTurn => AnswerDelivery::Waiting,
-                },
-                moving: false,
-            };
-            core.append_task(task, TaskEvent::DocumentAnswerDelivery(delivery))?;
-            break;
+            }
         }
+    }
+    Ok(())
+}
+
+pub(super) fn message_of(group: &[Carried]) -> String {
+    let texts: Vec<String> = group.iter().map(|(.., text)| text.clone()).collect();
+    in_one_message(&texts)
+}
+
+/// Journals that the message `sent` carries these answers to `to`.
+pub(super) fn note_sent(
+    core: &Core,
+    task: &TaskId,
+    to: &AgentRef,
+    sent: &SentMessage,
+    group: &[Carried],
+) -> ApiResult<()> {
+    for (document, question, _) in group {
+        let delivery = DocumentAnswerDelivery {
+            document: document.clone(),
+            question: question.clone(),
+            to: to.clone(),
+            message: sent.id.clone(),
+            status: match sent.delivery {
+                MessageDelivery::Immediate => AnswerDelivery::Delivered,
+                MessageDelivery::NextTurn => AnswerDelivery::Waiting,
+            },
+            moving: false,
+        };
+        core.append_task(task, TaskEvent::DocumentAnswerDelivery(delivery))?;
     }
     Ok(())
 }
@@ -614,4 +724,23 @@ pub(crate) fn on_execution_event(
             Err(e) => tracing::warn!(task = %task, error = %e, "following the answers"),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_carries_whole_answers_only() {
+        let one = format!("{ONE}q1` of the document `audit` (Remove it?):\n\nYes");
+        let longer = format!("{one}, at once");
+        let other = format!("{ONE}q2` of the document `audit` (Which budget?):\n\nTwo days");
+        assert_eq!(in_one_message(std::slice::from_ref(&one)), one);
+        assert!(carries(&one, &one));
+        assert!(!carries(&longer, &one));
+        let both = in_one_message(&[one.clone(), other.clone()]);
+        assert!(carries(&both, &one) && carries(&both, &other));
+        let both = in_one_message(&[longer, other]);
+        assert!(!carries(&both, &one));
+    }
 }

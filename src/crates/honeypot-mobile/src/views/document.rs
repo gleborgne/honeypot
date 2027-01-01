@@ -3,7 +3,7 @@
 use axum::http::StatusCode;
 use honeypot_client::ClientError;
 use honeypot_client::board::DocumentDetail;
-use honeypot_client::results::{Made, QuestionReply, ReactionKind};
+use honeypot_client::results::{Made, QuestionAnswer, QuestionReply, ReactionKind, SendAnswers};
 use honeypot_core::TaskId;
 use honeypot_core::document::AgentRef;
 use honeypot_core::projection::ResultTarget;
@@ -16,9 +16,9 @@ use super::links::document_text;
 use super::logbook::{Known, or_nothing, question_view, questions};
 use crate::caller::Pc;
 use crate::dto::{
-    CompareView, ComparedView, DocumentView, ExplainedView, GestureKind, GestureView, MadeView,
-    OldVersionView, QuestionAnswerBody, ReactBody, ReactedView, SinceReadView, TitledText,
-    ToDecideView, VersionLineView, WordChangeView, WordView,
+    AnswersBody, CompareView, ComparedView, DocumentView, ExplainedView, GestureKind, GestureView,
+    MadeView, OldVersionView, QuestionAnswerBody, ReactBody, ReactedView, SinceReadView,
+    TitledText, ToDecideView, VersionLineView, WordChangeView, WordView,
 };
 use crate::refusal::{Answer, Refusal};
 
@@ -211,8 +211,45 @@ pub(crate) fn answer(
     question: &str,
     body: QuestionAnswerBody,
 ) -> Answer<()> {
+    let reply = reply_to(&pc.document(id, name)?, question, &body)?;
+    let asked = (question, body.mark.as_deref());
+    pc.answer_question_from(&pc.device, id, name, asked, &reply)?;
+    Ok(())
+}
+
+/// Several answers at once, in one message. Each one is for the question the human read, or none
+/// leaves.
+pub(crate) fn answer_all(pc: &Pc<'_>, id: &TaskId, body: AnswersBody) -> Answer<()> {
+    let mut answers = Vec::new();
+    for given in body.answers {
+        let (document, question) = (given.document, given.question);
+        let body = QuestionAnswerBody {
+            option: given.option,
+            text: given.text,
+            mark: given.mark,
+        };
+        let (option, text) = match reply_to(&pc.document(id, &document)?, &question, &body)? {
+            QuestionReply::Option(option) => (Some(option), None),
+            QuestionReply::Text(text) => (None, Some(text)),
+        };
+        answers.push(QuestionAnswer {
+            document,
+            question,
+            option,
+            text,
+            mark: body.mark,
+        });
+    }
+    pc.send_answers_from(&pc.device, id, &SendAnswers { answers })?;
+    Ok(())
+}
+
+fn reply_to(
+    detail: &DocumentDetail,
+    question: &str,
+    body: &QuestionAnswerBody,
+) -> Answer<QuestionReply> {
     let refused = |code| Refusal::new(StatusCode::BAD_REQUEST, code);
-    let detail = pc.document(id, name)?;
     let asked = (detail.questions.iter())
         .find(|asked| asked.question.id == question)
         .ok_or_else(Refusal::not_found)?;
@@ -223,18 +260,15 @@ pub(crate) fn answer(
         return Err(ClientError::Api { code, message }.into());
     }
     let written = body.text.as_deref().map(str::trim);
-    let reply = match (body.option, written) {
-        (Some(option), None) if asked.question.option(&option).is_none() => {
-            return Err(refused("not_a_choice"));
+    match (&body.option, written) {
+        (Some(option), None) if asked.question.option(option).is_none() => {
+            Err(refused("not_a_choice"))
         }
-        (Some(option), None) => QuestionReply::Option(option),
-        (None, Some("") | None) => return Err(refused("words_needed")),
-        (None, Some(text)) => QuestionReply::Text(text.to_owned()),
-        (Some(_), Some(_)) => return Err(Refusal::bad_request()),
-    };
-    let asked = (question, body.mark.as_deref());
-    pc.answer_question_from(&pc.device, id, name, asked, &reply)?;
-    Ok(())
+        (Some(option), None) => Ok(QuestionReply::Option(option.clone())),
+        (None, Some("") | None) => Err(refused("words_needed")),
+        (None, Some(text)) => Ok(QuestionReply::Text(text.to_owned())),
+        (Some(_), Some(_)) => Err(Refusal::bad_request()),
+    }
 }
 
 pub(crate) fn react(pc: &Pc<'_>, id: &TaskId, name: &str, body: &ReactBody) -> Answer<ReactedView> {

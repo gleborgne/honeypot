@@ -19,7 +19,7 @@ use super::{
 };
 use crate::board::DocumentDetail;
 use crate::board::Written;
-use crate::results::QuestionReply;
+use crate::results::{QuestionReply, SendAnswers};
 
 /// A chat in a list, with what its session does.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +64,15 @@ pub trait RemoteClient: ServiceClient {
         asked: (&str, Option<&str>),
         reply: &QuestionReply,
     ) -> ClientResult<DocumentDetail>;
+
+    /// Several answers at once, in one message, with those no agent could take before. The agent
+    /// that asks takes its conversation up again when nobody works: it may take minutes.
+    fn send_answers_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        send: &SendAnswers,
+    ) -> ClientResult<()>;
 
     /// Who answered a request, and when. `NotFound`: nobody did, or it never existed.
     fn answered(&self, request: &RequestId) -> ClientResult<AnsweredRequest>;
@@ -161,6 +170,15 @@ impl RemoteClient for HttpClient {
         reply: &QuestionReply,
     ) -> ClientResult<DocumentDetail> {
         self.answer_document(Some(device), task, document, asked, reply)
+    }
+
+    fn send_answers_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        send: &SendAnswers,
+    ) -> ClientResult<()> {
+        self.send_answers(device, task, send)
     }
 
     fn answer_from(

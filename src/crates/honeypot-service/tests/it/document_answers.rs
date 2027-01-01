@@ -446,3 +446,108 @@ async fn a_message_in_the_conversation_ends_the_question_until_the_author_asks_a
     answered(&s, "q1", json!({ "option": "yes" })).await;
     assert_eq!(open().await, 1);
 }
+
+async fn send_all(s: &Setup, answers: Value) -> (StatusCode, Value) {
+    let path = format!("/tasks/{}/answers", s.task);
+    let body = Some(json!({ "answers": answers }));
+    s.service.call(Method::POST, &path, body).await
+}
+
+/// The author finishes its work, with the two questions still open.
+async fn finished(s: &Setup) {
+    let lead = s.puppets.wait("lead", 0).await;
+    lead.ok("publish_document", asking(questions())).await;
+    lead.ok("complete_step", json!({ "summary": "All good." }))
+        .await;
+    lead.end_turn();
+    s.service.wait_for_status(&s.run, "succeeded").await;
+}
+
+/// The human says "go": nobody works, so the author comes back, and reads them all at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn answers_sent_together_wake_the_author_up_with_one_message() {
+    let env = Env::no_repo();
+    let s = start(&env).await;
+    finished(&s).await;
+    // Given alone before: nobody has it.
+    let q1 = answered(&s, "q1", json!({ "option": "no" })).await;
+    assert_eq!(q1["answer"]["state"], "kept", "{q1}");
+
+    // One that is refused holds the others back.
+    let wrong = json!([
+        { "document": "audit", "question": "q2", "text": "Two days" },
+        { "document": "audit", "question": "q1", "option": "yes", "mark": "old" },
+    ]);
+    let (status, error) = send_all(&s, wrong).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["error"]["code"], "question_changed");
+    assert_eq!(question(&s, "q2").await["answer"], Value::Null);
+
+    let all = json!([{ "document": "audit", "question": "q2", "text": "Two days" }]);
+    let (status, error) = send_all(&s, all.clone()).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{error}");
+    let lead = s.puppets.wait("lead", 1).await;
+    wait_state(&s, "q1", "delivered").await;
+    wait_state(&s, "q2", "delivered").await;
+    let prompts = lead.prompts();
+    let both = |p: &&String| p.contains("No, keep it") && p.contains("Two days");
+    assert_eq!(prompts.iter().filter(both).count(), 1, "{prompts:?}");
+    assert_eq!(heard(&lead, "Two days"), 1);
+
+    // The phone lost the answer of the PC, and sends again.
+    let (status, error) = send_all(&s, all).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{error}");
+    lead.end_turn();
+    s.service.wait_for_status(&s.run, "succeeded").await;
+    assert_eq!(heard(&lead, "Two days"), 1, "{:?}", lead.prompts());
+    s.service.shutdown();
+}
+
+/// What was kept leaves in one message too when the human writes instead.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn answers_kept_for_an_agent_reach_it_in_one_message() {
+    let env = Env::no_repo();
+    let s = start(&env).await;
+    finished(&s).await;
+    answered(&s, "q1", json!({ "option": "no" })).await;
+    answered(&s, "q2", json!({ "text": "Two days" })).await;
+    let messages = format!("/executions/{}/sessions/lead-1/messages", s.run);
+    s.service.post(&messages, json!({ "text": "Go on" })).await;
+    let lead = s.puppets.wait("lead", 1).await;
+    wait_state(&s, "q1", "waiting").await;
+    wait_state(&s, "q2", "waiting").await;
+    lead.end_turn();
+    wait_state(&s, "q2", "delivered").await;
+    let prompts = lead.prompts();
+    let both = |p: &&String| p.contains("No, keep it") && p.contains("Two days");
+    assert_eq!(prompts.iter().filter(both).count(), 1, "{prompts:?}");
+    assert_eq!(heard(&lead, "Two days"), 1);
+    s.service.shutdown();
+}
+
+/// Two answers share a message: another choice for one of them takes nothing from the other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_that_changes_leaves_the_others_of_its_message() {
+    let env = Env::no_repo();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    lead.ok("publish_document", asking(questions())).await;
+    let all = json!([
+        { "document": "audit", "question": "q1", "option": "yes" },
+        { "document": "audit", "question": "q2", "text": "Two days" },
+    ]);
+    let (status, error) = send_all(&s, all).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{error}");
+    wait_state(&s, "q2", "waiting").await;
+    let q1 = answered(&s, "q1", json!({ "option": "no" })).await;
+    assert_eq!(q1["answer"]["state"], "waiting", "{q1}");
+    let q2 = question(&s, "q2").await;
+    assert_eq!(q2["answer"]["state"], "waiting", "{q2}");
+    lead.end_turn();
+    wait_state(&s, "q1", "delivered").await;
+    wait_state(&s, "q2", "delivered").await;
+    assert_eq!(heard(&lead, "No, keep it"), 1, "{:?}", lead.prompts());
+    assert_eq!(heard(&lead, "Two days"), 1);
+    assert_eq!(heard(&lead, "Yes, remove it"), 0);
+    s.service.shutdown();
+}

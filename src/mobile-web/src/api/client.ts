@@ -87,7 +87,7 @@ import type { PointsView } from './types/PointsView';
 import type { PointUndoCall } from './types/PointUndoCall';
 import type { SendPointsBody } from './types/SendPointsBody';
 import type { ToCheckView } from './types/ToCheckView';
-import type { QuestionAnswerBody } from './types/QuestionAnswerBody';
+import type { AnswersBody } from './types/AnswersBody';
 import type { ReactBody } from './types/ReactBody';
 import type { ReactedView } from './types/ReactedView';
 import type { RequestView } from './types/RequestView';
@@ -176,8 +176,8 @@ export const api = {
   documentRead: (id: string, name: string, version: number) => tell(`${documentPath(id, name)}/read/${version}`),
   compare: (id: string, name: string, from: number) => get<CompareView>(`${documentPath(id, name)}/compare/${from}`),
   explain: (id: string, name: string, from: number) => post<ExplainedView>(`${documentPath(id, name)}/explain/${from}`),
-  answerQuestion: (id: string, name: string, question: string, body: QuestionAnswerBody) =>
-    post(`${documentPath(id, name)}/questions/${enc(question)}/answer`, body),
+  /** In one message, with those no agent had yet. */
+  sendAnswers: (id: string, body: AnswersBody) => post(`/api/tasks/${enc(id)}/answers`, body),
   react: (id: string, name: string, body: ReactBody) => post<ReactedView>(`${documentPath(id, name)}/react`, body),
   undoReaction: (id: string, made: MadeView) => post(`/api/tasks/${enc(id)}/reactions/undo`, made),
   toCheck: () => get<ToCheckView>('/api/points'),

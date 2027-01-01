@@ -4786,6 +4786,22 @@ mobile:
     reply: "Answer"
     keep: "Keep my answer"
     look_again: "See the question again"
+    changed: "The question changed since you read it."
+    use: "Use this answer"
+    edit: "Edit my answer"
+    sent: "Answers sent to the agent."
+    ready:
+      one: "%{count} answer ready"
+      other: "%{count} answers ready"
+    kept:
+      one: "%{count} answer not sent to the agent yet"
+      other: "%{count} answers not sent to the agent yet"
+    left:
+      one: "%{count} question without an answer"
+      other: "%{count} questions without an answer"
+    send:
+      one: "Send my answer"
+      other: "Send my %{count} answers"
   document:
     versions: "Choose a version"
     newer: "A new version came while you were reading."

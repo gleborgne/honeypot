@@ -8,4 +8,8 @@ note: string | null,
 /**
  * "Change the answer"; `None` once an agent read it.
  */
-change: string | null, };
+change: string | null, 
+/**
+ * No agent has it: it leaves with the next answers sent.
+ */
+kept: boolean, };

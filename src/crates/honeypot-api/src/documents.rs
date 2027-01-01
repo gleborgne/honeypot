@@ -45,6 +45,27 @@ pub struct SendRemarks {
     pub message: Option<String>,
 }
 
+/// An answer to a question of a document: one of `option` and `text`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionAnswer {
+    pub document: String,
+    pub question: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub option: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Of the question the human saw: see `question_changed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<String>,
+}
+
+/// All the answers the human gives at once. They leave in one message, with those no agent could
+/// take before, and wake up the agent that asks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SendAnswers {
+    pub answers: Vec<QuestionAnswer>,
+}
+
 /// What a reaction made. Sent back as it is to take it back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

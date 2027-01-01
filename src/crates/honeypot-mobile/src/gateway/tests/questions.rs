@@ -45,6 +45,29 @@ async fn an_answer_never_goes_to_another_question() {
 }
 
 #[tokio::test]
+async fn answers_leave_together_or_not_at_all() {
+    let site = Site::new();
+    let pass = site.phone("Phone").await;
+    let task = site.read("/api/tasks/t-schema", &pass).await.json();
+    let mark = task["questions"][0]["mark"].clone();
+    let path = "/api/tasks/t-schema/answers";
+    let answer = |mark: Value| json!({ "document": "plan", "question": "q1", "option": "oui", "mark": mark });
+    let body = json!({ "answers": [answer(mark.clone()), answer(json!("of another text"))] });
+    let reply = site.write(path, &pass, body).await;
+    assert_eq!(reply.refusal(), refused(409, "question_changed"));
+    assert_eq!(given(&site, "t-schema"), None);
+
+    let reply = site
+        .write(path, &pass, json!({ "answers": [answer(mark)] }))
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.json());
+    assert_eq!(given(&site, "t-schema").as_deref(), Some("oui"));
+    let task = site.read("/api/tasks/t-schema", &pass).await.json();
+    let answered = task["questions"][0]["answered"].clone();
+    assert_eq!(answered["kept"], false, "an agent has it: {answered}");
+}
+
+#[tokio::test]
 async fn a_question_asked_twice_is_answered_once_from_either_side() {
     let twice = || MockClient::new().with_a_question_asked_twice();
     // From the card of the document.

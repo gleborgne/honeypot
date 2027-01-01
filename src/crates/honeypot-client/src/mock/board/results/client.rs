@@ -237,6 +237,27 @@ impl MockClient {
     }
 }
 
+impl MockClient {
+    /// The agent that asks comes back, and reads what nobody had.
+    pub(crate) fn read_kept_answers(&self, task: &TaskId) {
+        let mut s = self.lock();
+        let documents = s.board.results.documents.iter_mut();
+        for (_, document) in documents.filter(|(of, _)| of == task) {
+            let author = document.summary.updated_by.clone();
+            let answers = document
+                .questions
+                .iter_mut()
+                .filter_map(|q| q.answer.as_mut());
+            for answer in answers.filter(|a| a.state == AnswerState::Kept) {
+                answer.state = AnswerState::Delivered;
+                answer.to = Some(author.clone());
+                answer.can_change = false;
+            }
+        }
+        s.changed();
+    }
+}
+
 impl ResultsClient for MockClient {
     fn result(&self, target: &ResultTarget) -> ClientResult<TaskResult> {
         let s = self.lock();

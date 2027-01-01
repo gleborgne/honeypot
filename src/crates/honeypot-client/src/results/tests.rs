@@ -132,6 +132,29 @@ fn the_answer_of_a_phone_names_it() {
     assert_eq!(sent, expected);
 }
 
+#[test]
+fn the_answers_of_a_phone_leave_together() {
+    let (client, server) = serve("404 Not Found", "");
+    let device = DeviceRef {
+        id: "d1".into(),
+        name: "Pixel".into(),
+    };
+    let answers = vec![QuestionAnswer {
+        document: "plan".into(),
+        question: "q1".into(),
+        option: Some("no".into()),
+        text: None,
+        mark: Some("a1b2".into()),
+    }];
+    let _ = client.send_answers_from(&device, &"t1".into(), &SendAnswers { answers });
+    let asked = server.join().unwrap();
+    let (line, sent) = asked.split_once('\n').unwrap();
+    assert!(line.contains("/tasks/t1/answers "));
+    let sent: serde_json::Value = serde_json::from_str(sent).unwrap();
+    let answer = json!({ "document": "plan", "question": "q1", "option": "no", "mark": "a1b2" });
+    assert_eq!(sent, json!({ "answers": [answer], "device": device }));
+}
+
 /// Asks again until the cache has it.
 fn read<T>(ask: impl Fn() -> ClientResult<T>) -> T {
     let start = Instant::now();

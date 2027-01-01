@@ -165,7 +165,7 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
       {report?.first ? reading : null}
       {task.credit ? <CreditCard title={task.title} credit={task.credit} send={(body) => api.taskCredit(task.id, body)} /> : null}
       {urgent ? ask : null}
-      <Questions task={task.id} questions={first} fresh={fresh} />
+      <Questions task={task.id} questions={first} />
       <Changes key={`changes:${task.id}`} task={task} fresh={fresh} />
       {!!task.summary_details?.length && <section className="peek-source">
         <h3>{t('board.latest_recap')}</h3>
@@ -178,7 +178,7 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
         <Circles key={`circles:${task.circles.alert}`} circles={task.circles} write={write} agent={circling ? agentHref(task.id, circling.place) : null} />
       ) : null}
       {urgent ? null : ask}
-      <Questions task={task.id} questions={later} fresh={fresh} />
+      <Questions task={task.id} questions={later} />
       {task.request_standing ? <RequestStanding key={`request:${task.id}`} task={task.id} view={task.request_standing} /> : null}
       {task.standing ? (
         <Told standing={task.standing} measure={beyond} task={task.id}
@@ -187,7 +187,7 @@ export function Standing({ task, fresh, write }: { task: TaskView; fresh: boolea
       {working && !report?.first ? reading : null}
       {!task.request_standing && <AtWork task={task.id} agents={task.agents} />}
       {result ? <Report report={result} task={task.id} changes={href('tasks', task.id, 'diff')} /> : null}
-      <Questions task={task.id} questions={task.questions.filter((question) => question.answered)} fresh={fresh} />
+      <Questions task={task.id} questions={task.questions.filter((question) => question.answered)} />
     </div>
   );
 }

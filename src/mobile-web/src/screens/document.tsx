@@ -16,6 +16,7 @@ import { Sheet } from '../ui/sheet';
 import { Gestures } from './gestures';
 import { Questions } from './questions';
 import { Head } from './reading';
+import { SendAnswers } from './send-answers';
 
 /** The title is already at the top of the screen. */
 export function withoutTitle(text: string, title: string): string {
@@ -149,6 +150,8 @@ export function Document({ id, name, version }: { id: string; name: string; vers
       }
       foot={
         view ? (
+          <>
+          {view.decide ? <SendAnswers task={id} questions={view.decide.cards} fresh={document.fresh} /> : null}
           <Gestures
             task={id}
             name={name}
@@ -158,6 +161,7 @@ export function Document({ id, name, version }: { id: string; name: string; vers
             choosing={choosing}
             chosen={() => setChoosing(false)}
           />
+          </>
         ) : null
       }
     >
@@ -179,7 +183,7 @@ export function Document({ id, name, version }: { id: string; name: string; vers
                   <h2>{view.decide.title}</h2>
                   {view.decide.left ? <span className="gl-small">{view.decide.left}</span> : null}
                 </div>
-                <Questions task={id} questions={view.decide.cards} fresh={document.fresh} here />
+                <Questions task={id} questions={view.decide.cards} here />
               </section>
             ) : null}
             <hr className="doc-line" />

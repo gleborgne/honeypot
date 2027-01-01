@@ -14,6 +14,7 @@ import { Foot, Loaded, Screen } from '../ui/layout';
 import { AgentMenu } from './agent-menu';
 import { Circles } from './circles';
 import { Composer } from './composer';
+import { sendAnswers } from './send-answers';
 import { asksYou, Head } from './task-head';
 import { Thread } from './thread';
 
@@ -128,7 +129,10 @@ export function Agent({ id, place: { execution, agent } }: { id: string; place: 
             scope={scope}
             label={t('write.agent', { name: data.agent.name })}
             images={data.thread.accepts_images}
-            send={(body) => api.agentMessage(id, place, body)}
+            send={async (body) => {
+              await sendAnswers(id, task?.questions ?? []);
+              await api.agentMessage(id, place, body);
+            }}
             field={field}
           />
         ) : data ? (

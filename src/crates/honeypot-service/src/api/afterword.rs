@@ -24,27 +24,59 @@ pub(super) async fn write_to(
     message: UserMessage,
     hold: bool,
 ) -> ApiResult<SentMessage> {
-    match core
+    if let Some(sent) = write_live(core, execution, agent, &message, hold)? {
+        return Ok(sent);
+    }
+    let exec = run_of(core, execution)?;
+    // Neither a launch, a resume, a close nor a deletion of the task meanwhile.
+    let runtime = core.task(&exec.task)?;
+    let _gate = runtime.gate.lock().await;
+    write_holding(core, execution, agent, message, hold).await
+}
+
+fn run_of(core: &Core, execution: &ExecutionId) -> ApiResult<ExecRef> {
+    core.exec_ref(execution).ok_or_else(|| {
+        ApiError::not_found("unknown_execution", format!("no execution {execution}"))
+    })
+}
+
+/// `None`: the agent does not work now.
+fn write_live(
+    core: &Core,
+    execution: &ExecutionId,
+    agent: &str,
+    message: &UserMessage,
+    hold: bool,
+) -> ApiResult<Option<SentMessage>> {
+    let sent = core
         .engine
-        .send_message(execution, agent, message.clone(), hold)
-    {
+        .send_message(execution, agent, message.clone(), hold);
+    match sent {
         Err(
             EngineError::UnknownExecution(_)
             | EngineError::UnknownAgent(_)
             | EngineError::AgentNotRunning(_),
-        ) => {}
+        ) => Ok(None),
         sent => {
             let sent = sent?;
             core.wake_task_of(execution);
-            return Ok(sent);
+            Ok(Some(sent))
         }
     }
-    let exec = core.exec_ref(execution).ok_or_else(|| {
-        ApiError::not_found("unknown_execution", format!("no execution {execution}"))
-    })?;
-    // Neither a launch, a resume, a close nor a deletion of the task meanwhile.
-    let runtime = core.task(&exec.task)?;
-    let _gate = runtime.gate.lock().await;
+}
+
+/// [`write_to`], for a caller that holds the gate of the task.
+pub(super) async fn write_holding(
+    core: &Core,
+    execution: &ExecutionId,
+    agent: &str,
+    message: UserMessage,
+    hold: bool,
+) -> ApiResult<SentMessage> {
+    if let Some(sent) = write_live(core, execution, agent, &message, hold)? {
+        return Ok(sent);
+    }
+    let exec = run_of(core, execution)?;
     let board = core.board();
     let record = board
         .tasks

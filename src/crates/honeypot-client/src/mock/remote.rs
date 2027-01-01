@@ -15,7 +15,7 @@ use super::*;
 use crate::board::DocumentDetail;
 use crate::board::{BoardClient, Written};
 use crate::remote::RemoteClient;
-use crate::results::{QuestionReply, ResultsClient};
+use crate::results::{QuestionReply, ResultsClient, SendAnswers};
 
 /// The demo recipe that pushes before it asks anything: those of its root folder all ask first.
 const PUSHING_RECIPE: &str = "adversarial-review";
@@ -137,6 +137,24 @@ impl RemoteClient for MockClient {
             self.sign(&request, device);
         }
         Ok(read)
+    }
+
+    fn send_answers_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        send: &SendAnswers,
+    ) -> ClientResult<()> {
+        for given in &send.answers {
+            let reply = match (&given.option, &given.text) {
+                (Some(option), _) => QuestionReply::Option(option.clone()),
+                (None, text) => QuestionReply::Text(text.clone().unwrap_or_default()),
+            };
+            let asked = (given.question.as_str(), given.mark.as_deref());
+            self.answer_question_from(device, task, &given.document, asked, &reply)?;
+        }
+        self.read_kept_answers(task);
+        Ok(())
     }
 
     fn answer_chat_from(

@@ -514,3 +514,17 @@
 .lost-work .detail {
   color: inherit;
 }
+
+/* The answers to send, over the message box */
+.answers-bar {
+  gap: 0.5rem;
+  padding-block: 0.625rem;
+}
+.answers-bar:last-child {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+.own-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

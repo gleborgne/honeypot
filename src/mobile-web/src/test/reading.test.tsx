@@ -14,7 +14,8 @@ import { draw, gateway, type Route, type Sent } from './gateway';
 import * as sample from './samples';
 
 const PLAN = '/api/tasks/t1/documents/plan.md';
-const ANSWER = `${PLAN}/questions/q1/answer`;
+const ANSWERS = '/api/tasks/t1/answers';
+const kept = { document: 'plan.md', question: 'q1', option: 'keep', mark: 'mark-1' };
 
 const told: TaskView = {
   ...sample.task,
@@ -137,37 +138,77 @@ describe('what a task did', () => {
 describe('a question of a document', () => {
   it('is answered with a choice, from the task', async () => {
     const { sent } = open('#/tasks/t1');
-    fireEvent.click(await screen.findByRole('button', { name: /^Keep/ }));
-    await waitFor(() => expect(posts(sent, ANSWER).map((call) => call.body)).toEqual([{ option: 'keep', mark: 'mark-1' }]));
+    fireEvent.click(await screen.findByRole('radio', { name: /^Keep/ }));
+    expect(posts(sent, ANSWERS)).toEqual([]);
+    fireEvent.click(button('Send my answer'));
+    await screen.findByText('Answers sent to the agent.');
+    expect(posts(sent, ANSWERS).map((call) => call.body)).toEqual([{ answers: [kept] }]);
+    expect(screen.queryByRole('button', { name: 'Send my answer' })).toBeNull();
+  });
+
+  it('leaves with the others, in one sending', async () => {
+    const other = { ...sample.asked, id: 'q2', text: 'Which colour?' };
+    const last = { ...sample.asked, id: 'q3', text: 'Which size?' };
+    const { sent } = open('#/tasks/t1', { 'GET /api/tasks/t1': { ...told, questions: [sample.asked, other, last] } });
+    const [first, second] = await screen.findAllByRole('radio', { name: /^Keep/ });
+    fireEvent.click(first!);
+    fireEvent.click(second!);
+    screen.getByText('2 answers ready');
+    screen.getByText(/1 question without an answer/);
+    fireEvent.click(button('Send my 2 answers'));
+    await waitFor(() => expect(posts(sent, ANSWERS).map((call) => call.body)).toEqual([{ answers: [kept, { ...kept, question: 'q2' }] }]));
+  });
+
+  it('given before and read by nobody can be sent', async () => {
+    const answered = { text: 'You said "Keep"', note: null, change: 'Change', kept: true };
+    const { sent } = open('#/tasks/t1', { 'GET /api/tasks/t1': { ...told, questions: [{ ...sample.asked, answered }] } });
+    await screen.findByText('1 answer not sent to the agent yet');
+    fireEvent.click(button('Send my answer'));
+    await waitFor(() => expect(posts(sent, ANSWERS).map((call) => call.body)).toEqual([{ answers: [] }]));
+  });
+
+  it('leaves before a message written instead', async () => {
+    const { sent } = open('#/tasks/t1');
+    fireEvent.click(await screen.findByRole('radio', { name: /^Keep/ }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Go on' } });
+    fireEvent.click(button('Send'));
+    await waitFor(() => expect(posts(sent, '/api/tasks/t1/messages')).toHaveLength(1));
+    const paths = sent.map((call) => call.path);
+    expect(posts(sent, ANSWERS).map((call) => call.body)).toEqual([{ answers: [kept] }]);
+    expect(paths.indexOf(ANSWERS)).toBeLessThan(paths.indexOf('/api/tasks/t1/messages'));
   });
 
   it('is answered in own words, kept when the sending fails', async () => {
     let fails = true;
     const { sent } = open('#/tasks/t1', {
-      [`POST ${ANSWER}`]: () => (fails ? 'offline' : new Response(null, { status: 204 })),
+      [`POST ${ANSWERS}`]: () => (fails ? 'offline' : new Response(null, { status: 204 })),
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Answer another way' }));
     fireEvent.change(sheet().getByRole('textbox'), { target: { value: ' Ask the users ' } });
-    fireEvent.click(sheet().getByRole('button', { name: 'Send' }));
-    await sheet().findByRole('alert');
-    expect(sheet().getByRole<HTMLTextAreaElement>('textbox').value).toBe(' Ask the users ');
+    fireEvent.click(sheet().getByRole('button', { name: 'Use this answer' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(button('Send my answer'));
+    await screen.findByRole('alert');
+    screen.getByText('Ask the users');
     fails = false;
     act(() => connection.set({ online: true, lastSeen: Date.now() }));
-    await waitFor(() => expect(sheet().getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(false));
-    fireEvent.click(sheet().getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(posts(sent, ANSWER).at(-1)?.body).toEqual({ text: 'Ask the users', mark: 'mark-1' });
+    await waitFor(() => expect(button('Send my answer').disabled).toBe(false));
+    fireEvent.click(button('Send my answer'));
+    await screen.findByText('Answers sent to the agent.');
+    expect(posts(sent, ANSWERS).at(-1)?.body).toEqual({ answers: [{ document: 'plan.md', question: 'q1', text: 'Ask the users', mark: 'mark-1' }] });
   });
 
   it('can be changed until an agent read the answer', async () => {
     const answered = (change: string | null): TaskView => ({
       ...told,
-      questions: [{ ...sample.asked, answered: { text: 'You said "Keep"', note: null, change } }],
+      questions: [{ ...sample.asked, answered: { text: 'You said "Keep"', note: null, change, kept: false } }],
     });
     const { sent, view } = open('#/tasks/t1', { 'GET /api/tasks/t1': answered('Change') });
     fireEvent.click(await screen.findByRole('button', { name: /^Change/ }));
-    fireEvent.click(button('Remove'));
-    await waitFor(() => expect(posts(sent, ANSWER).map((call) => call.body)).toEqual([{ option: 'remove', mark: 'mark-1' }]));
+    fireEvent.click(screen.getByRole('radio', { name: 'Remove' }));
+    fireEvent.click(button('Send my answer'));
+    await waitFor(() => expect(posts(sent, ANSWERS).map((call) => call.body)).toEqual([{ answers: [{ ...kept, option: 'remove' }] }]));
+    await waitFor(() => expect(screen.queryByRole('radio')).toBeNull());
     view.unmount();
     open('#/tasks/t1', { 'GET /api/tasks/t1': answered(null) });
     await screen.findByText('You said "Keep"');
@@ -176,10 +217,9 @@ describe('a question of a document', () => {
 
   it('waits for the PC', async () => {
     open('#/tasks/t1');
-    await screen.findByRole('button', { name: /^Keep/ });
+    fireEvent.click(await screen.findByRole('radio', { name: /^Keep/ }));
     act(() => connection.set({ online: false, lastSeen: Date.now() }));
-    expect(button(/^Keep/).disabled).toBe(true);
-    expect(button('Answer another way').disabled).toBe(true);
+    expect(button('Send my answer').disabled).toBe(true);
   });
 });
 

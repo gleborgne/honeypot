@@ -72,6 +72,18 @@ impl HttpClient {
         }
         parse(&self.send(Method::POST, &path, Some(&answer))?)
     }
+
+    pub(crate) fn send_answers(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        send: &SendAnswers,
+    ) -> ClientResult<()> {
+        let path = format!("{}/answers", task_path(task));
+        let answers = signed(body(send)?, device);
+        self.send_within(Method::POST, &path, Some(&answers), ASK_TIMEOUT)
+            .map(drop)
+    }
 }
 
 impl ResultsClient for HttpClient {

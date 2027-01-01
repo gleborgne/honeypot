@@ -1,6 +1,7 @@
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { patience } from '../api/http';
+import { forgetAnswers } from '../state/answers';
 import { forgetDrafts } from '../state/draft';
 import { connection, pairing } from '../state/connection';
 import { lastChoice } from '../state/last-choice';
@@ -25,6 +26,7 @@ URL.revokeObjectURL = () => {};
 afterEach(() => {
   cleanup();
   forgetData();
+  forgetAnswers();
   forgetDrafts();
   forgetRequests();
   forgetPass();

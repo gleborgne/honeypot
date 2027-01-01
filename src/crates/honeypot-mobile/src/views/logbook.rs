@@ -134,6 +134,7 @@ pub(super) fn question_view(card: &QuestionCard) -> QuestionView {
             text: given.text.clone(),
             note: given.note.clone(),
             change: given.change.clone(),
+            kept: given.kept,
         }),
     }
 }

@@ -4786,6 +4786,22 @@ mobile:
     reply: "Répondre"
     keep: "Garder ma réponse"
     look_again: "Revoir la question"
+    changed: "La question a changé depuis que tu l'as lue."
+    use: "Garder cette réponse"
+    edit: "Modifier ma réponse"
+    sent: "Réponses envoyées à l'agent."
+    ready:
+      one: "%{count} réponse prête"
+      other: "%{count} réponses prêtes"
+    kept:
+      one: "%{count} réponse pas encore envoyée à l'agent"
+      other: "%{count} réponses pas encore envoyées à l'agent"
+    left:
+      one: "%{count} question sans réponse"
+      other: "%{count} questions sans réponse"
+    send:
+      one: "Envoyer ma réponse"
+      other: "Envoyer mes %{count} réponses"
   document:
     versions: "Choisir une version"
     newer: "Une nouvelle version est arrivée pendant ta lecture."

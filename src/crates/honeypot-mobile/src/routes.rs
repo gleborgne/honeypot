@@ -18,10 +18,11 @@ use tokio::sync::watch;
 use crate::caller::{Body, Caller, Keyed, Names, bytes_of, parsed};
 use crate::connections::Place;
 use crate::dto::{
-    AccountRow, AnswerBody, BranchesView, CloseBody, CompareView, ControlBody, DeleteTaskBody,
-    DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView, MessageBody,
-    NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, PinBody, QuestionAnswerBody, ReactBody,
-    RunnerChoice, SeenView, SnoozeBody, StartBody, StoryView, UndoSeenBody,
+    AccountRow, AnswerBody, AnswersBody, BranchesView, CloseBody, CompareView, ControlBody,
+    DeleteTaskBody, DeletedView, DeletionView, DiffView, DocumentView, ExplainedView, MadeView,
+    MessageBody, NewAgentBody, NewChatBody, NewTaskBody, NewTaskChoices, PinBody,
+    QuestionAnswerBody, ReactBody, RunnerChoice, SeenView, SnoozeBody, StartBody, StoryView,
+    UndoSeenBody,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
@@ -102,6 +103,7 @@ pub(crate) fn router(phone: Phone) -> Router {
             "/api/tasks/{id}/documents/{name}/questions/{question}/answer",
             post(answer_question),
         )
+        .route("/api/tasks/{id}/answers", post(send_answers))
         .route("/api/tasks/{id}/documents/{name}/react", post(react))
         .route("/api/tasks/{id}/reactions/undo", post(undo_reaction))
         .route("/api/story", post(story))
@@ -429,6 +431,18 @@ async fn answer_question(
     let id = id.as_str().into();
     caller
         .act(move |pc| document::answer(pc, &id, &name, &question, body))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn send_answers(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<AnswersBody>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    caller
+        .act(move |pc| document::answer_all(pc, &id, body))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

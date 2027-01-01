@@ -91,6 +91,8 @@ pub struct AnsweredView {
     pub note: Option<String>,
     /// "Change the answer"; `None` once an agent read it.
     pub change: Option<String>,
+    /// No agent has it: it leaves with the next answers sent.
+    pub kept: bool,
 }
 
 /// `POST …/documents/{name}/questions/{question}/answer`: one of the two, never both.
@@ -106,6 +108,32 @@ pub struct QuestionAnswerBody {
     /// `QuestionView::mark`: the question the human read.
     #[ts(optional)]
     pub mark: Option<String>,
+}
+
+/// One answer of [`AnswersBody`].
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct GivenAnswerBody {
+    pub document: String,
+    pub question: String,
+    /// The id of a choice. One of the two, never both.
+    #[ts(optional)]
+    pub option: Option<String>,
+    #[ts(optional)]
+    pub text: Option<String>,
+    /// `QuestionView::mark`: the question the human read.
+    #[ts(optional)]
+    pub mark: Option<String>,
+}
+
+/// `POST /api/tasks/{id}/answers`: they leave in one message, with the answers still kept.
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct AnswersBody {
+    /// Empty: only those still kept.
+    pub answers: Vec<GivenAnswerBody>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

@@ -17,7 +17,7 @@ use honeypot_core::{
 use honeypot_engine::ReviewWords;
 use jiff::Timestamp;
 
-use super::answers::{at_work, check_length, leaves, look, note, send_kept, takers};
+use super::answers::{at_work, check_length, look, note, send_kept, takers, withdraw};
 use super::clean;
 use super::questions::mark_of;
 use crate::core::Core;
@@ -187,7 +187,7 @@ pub(super) fn settle(core: &Core, task: &TaskId) -> ApiResult<()> {
             .iter()
             .filter_map(|(run, events)| said(run, events, asked));
         if let Some(said) = answers.max_by_key(|said| said.at) {
-            take(core, task, record, (name, document, asked), said)?;
+            take(core, task, &state, record, (name, document, asked), said)?;
         }
     }
     Ok(())
@@ -196,6 +196,7 @@ pub(super) fn settle(core: &Core, task: &TaskId) -> ApiResult<()> {
 fn take(
     core: &Core,
     task: &TaskId,
+    state: &TaskState,
     record: &TaskRecord,
     (name, document, asked): (&str, &DocumentRecord, &QuestionRecord),
     said: Said,
@@ -210,7 +211,7 @@ fn take(
         }
         let waits = sent.filter(|sent| sent.status == AnswerDelivery::Waiting);
         if let Some(sent) = waits
-            && !leaves(core, task, sent)?
+            && !withdraw(core, task, state, Some((name, &asked.question.id)), sent)?
         {
             return Ok(());
         }

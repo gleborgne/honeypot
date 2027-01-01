@@ -5,7 +5,9 @@
 //! implementations live in `results/`, the demo one in `mock/board/results.rs`. The defaults
 //! answer "not found": a service older than these routes has none of it.
 
-pub use honeypot_api::documents::{AnswerState, Made, NewRemark, ReactionKind, SendRemarks};
+pub use honeypot_api::documents::{
+    AnswerState, Made, NewRemark, QuestionAnswer, ReactionKind, SendAnswers, SendRemarks,
+};
 use honeypot_core::projection::{ResultFacts, ResultTarget};
 use honeypot_core::{
     DocumentKind, DocumentQuestion, ExecutionId, PrivateNote, Remark, StepId, TaskId,

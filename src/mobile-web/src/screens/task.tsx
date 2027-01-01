@@ -10,6 +10,7 @@ import { Foot, Loaded, Screen } from '../ui/layout';
 import { Composer } from './composer';
 import { Points } from './points';
 import { Crew } from './crew';
+import { sendAnswers, SendAnswers } from './send-answers';
 import { Standing } from './standing';
 import { TaskActions } from './task-actions';
 import { TaskFile } from './task-file';
@@ -45,12 +46,16 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
           <Tabs id={id} on={tab} task={data} />
         </>
   );
-  const foot = data?.can_write ? (
+  const box = data?.can_write ? (
           <Composer
             scope={`task:${id}`}
             label={t('write.task')}
             images={data.accepts_images}
-            send={(body) => api.taskMessage(id, body)}
+            // The answers first: after the message, the PC takes the questions for answered by it.
+            send={async (body) => {
+              await sendAnswers(id, data.questions);
+              await api.taskMessage(id, body);
+            }}
             field={field}
             // What was said is in the thread, and so will be the answer.
             sent={() => (tab === 'thread' ? undefined : go(href('tasks', id, 'thread')))}
@@ -59,6 +64,12 @@ export function Task({ id, tab }: { id: string; tab: TaskTab }) {
           <Foot>
             <p className="note">{t('write.closed')}</p>
           </Foot>
+  ) : null;
+  const foot = data ? (
+    <>
+      <SendAnswers task={id} questions={data.questions} fresh={task.fresh} />
+      {box}
+    </>
   ) : null;
   if (tab === 'points') return <Points id={id} header={header} foot={foot} />;
   return (

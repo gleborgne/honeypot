@@ -60,6 +60,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/documents/{name}/compare/{version}` | → `CompareView`, what changed from that version to the newest, whose number is `version` |
 | `POST /api/tasks/{id}/documents/{name}/explain/{version}` | → `ExplainedView`, the same in the words of the concierge; about `version` only |
 | `POST /api/tasks/{id}/documents/{name}/questions/{question}/answer` | `QuestionAnswerBody` (`option` or `text`, and the `mark` of the question that was shown) → 204; 409 `question_changed` when it is another one now |
+| `POST /api/tasks/{id}/answers` | `AnswersBody` → 204, several answers in one message, with those no agent had yet; wakes up the agent that asks. 409 `question_changed`: none left |
 | `POST /api/tasks/{id}/documents/{name}/react` | `ReactBody` → `ReactedView`, a note, a question, a remark or a point about a passage |
 | `POST /api/tasks/{id}/reactions/undo` | `MadeView` → 204, takes that back |
 | `GET /api/points` | → `ToCheckView`, the points to check across the tasks |

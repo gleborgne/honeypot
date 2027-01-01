@@ -16,7 +16,7 @@ import { guided, request, REQUEST, REVIEW } from './guided';
 import * as sample from './samples';
 
 const PLAN = '/api/tasks/t1/documents/plan.md';
-const ANSWER = `${PLAN}/questions/q1/answer`;
+const ANSWERS = '/api/tasks/t1/answers';
 const JUDGE = '/api/tasks/t1/points/11/judge';
 const MOVED = 'The code changed since you looked. Open the changes again to decide.';
 
@@ -193,11 +193,7 @@ describe('a question written again while it is answered', () => {
 
   it('takes the words for the one that was read, keeps them, and shows the new one', async () => {
     let shown = asks({});
-    let refuses = true;
-    const { sent } = open('#/tasks/t1/documents/plan.md', {
-      [`GET ${PLAN}`]: () => shown,
-      [`POST ${ANSWER}`]: () => (refuses ? [409, { error: { code: 'question_changed', message: 'The question changed.', answered: null } }] : new Response(null, { status: 204 })),
-    });
+    const { sent } = open('#/tasks/t1/documents/plan.md', { [`GET ${PLAN}`]: () => shown });
     await tap('Answer another way');
     fireEvent.change(field(), { target: { value: 'Only on the PC' } });
     shown = asks({ text: 'Drop Alt + M?', mark: 'mark-2' });
@@ -205,17 +201,27 @@ describe('a question written again while it is answered', () => {
     // The sheet still says what is being answered.
     within(screen.getByRole('dialog')).getByText('Keep Alt + M?');
     await new Promise((end) => setTimeout(end, 700));
-    await tap('Send');
-    await screen.findByText('The question changed.');
-    expect(posts(sent, ANSWER)[0]?.body).toEqual({ text: 'Only on the PC', mark: 'mark-1' });
+    await tap('Use this answer');
+    await screen.findByText('The question changed since you read it.');
     await tap('See the question again');
     expect(screen.queryByRole('dialog')).toBeNull();
     screen.getByText('Drop Alt + M?');
-    refuses = false;
     await tap('Answer another way');
     expect(field().value).toBe('Only on the PC');
-    await tap('Send');
-    await waitFor(() => expect(posts(sent, ANSWER)[1]?.body).toEqual({ text: 'Only on the PC', mark: 'mark-2' }));
+    await new Promise((end) => setTimeout(end, 700));
+    await tap('Use this answer');
+    await tap('Send my answer');
+    await waitFor(() => expect(posts(sent, ANSWERS)[0]?.body).toEqual({ answers: [{ document: 'plan.md', question: 'q1', text: 'Only on the PC', mark: 'mark-2' }] }));
+  });
+
+  it('drops the choice made for the one before', async () => {
+    let shown = asks({});
+    open('#/tasks/t1/documents/plan.md', { [`GET ${PLAN}`]: () => shown });
+    fireEvent.click(await screen.findByRole('radio', { name: /^Keep/ }));
+    await screen.findByRole('button', { name: 'Send my answer' });
+    shown = asks({ text: 'Drop Alt + M?', mark: 'mark-2' });
+    await again();
+    expect(screen.queryByRole('button', { name: 'Send my answer' })).toBeNull();
   });
 
   it('does not take a tap meant for the one before', async () => {
@@ -224,8 +230,9 @@ describe('a question written again while it is answered', () => {
     await screen.findByText('Keep Alt + M?');
     shown = asks({ text: 'Drop Alt + M?', mark: 'mark-2' });
     await again();
-    await tap(/^Keep/);
-    expect(posts(sent, ANSWER)).toEqual([]);
+    fireEvent.click(await screen.findByRole('radio', { name: /^Keep/ }));
+    expect(screen.queryByRole('button', { name: 'Send my answer' })).toBeNull();
+    expect(posts(sent, ANSWERS)).toEqual([]);
   });
 });
 
