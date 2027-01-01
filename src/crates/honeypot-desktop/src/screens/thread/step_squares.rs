@@ -7,6 +7,7 @@ use gpui_kit::*;
 use crate::screens::board::measure as pieces;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::motion;
 use honeypot_ui::theme::{self, Color, c};
 use honeypot_view::board::{
     HeadTone, Measure, Mood, Row, StepDetail, StepSquare, StepState, squares,
@@ -239,6 +240,6 @@ impl Render for StepCard {
             .children(part("ui.glance.square.now", &detail.now))
             .children(part("ui.glance.square.result", &detail.result));
         // Beside the pointer, which would cover its first words.
-        div().pl(px(10.)).pt(px(16.)).child(card)
+        motion::tip(div().pl(px(10.)).pt(px(16.)).child(card))
     }
 }

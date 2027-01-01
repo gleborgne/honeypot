@@ -13,6 +13,7 @@ use honeypot_client::{ClientError, FileContent};
 use honeypot_ui::components::tooltip_body;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown_pictures::DocumentPictures;
+use honeypot_ui::motion;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::documents::{Target, target};
 use honeypot_view::markdown_file::image_here;
@@ -104,9 +105,8 @@ struct Hint(SharedString);
 
 impl Render for Hint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .text_color(c(theme::TEXT))
-            .child(tooltip_body(std::slice::from_ref(&self.0)))
+        let hint = div().text_color(c(theme::TEXT));
+        motion::tip(hint.child(tooltip_body(std::slice::from_ref(&self.0))))
     }
 }
 

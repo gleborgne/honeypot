@@ -8,6 +8,7 @@ use super::open;
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::trf;
+use honeypot_ui::motion;
 use honeypot_ui::theme::{self, c};
 
 struct ProjectList {
@@ -51,7 +52,7 @@ impl Render for ProjectList {
                     }),
             ));
         }
-        list
+        motion::tip(list)
     }
 }
 

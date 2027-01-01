@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use gpui_kit::test::{TestSupportExt, TestWindowExt};
 
 use super::*;
-use crate::components::{BtnKind, button, modal, modal_at_once, modal_panel};
+use crate::components::{BtnKind, button, modal, modal_at_once, modal_panel, with_tooltip};
 use crate::floating::floating;
 use crate::layers;
 use crate::theme;
@@ -35,6 +35,10 @@ impl Render for Page {
         let text = self.unfolded.then(|| div().size(px(50.)));
         let page = div().id("page").size_full().children(menu);
         let page = page.child(self.veils.unfolding("fold", theme::BG, text));
+        let hinted = div().id("hinted").absolute().bottom_0().size(px(20.));
+        let page = page.child(with_tooltip(hinted, "hint".into()).test_support());
+        let away = div().id("away").absolute().bottom(px(200.)).size(px(20.));
+        let page = page.child(away.test_support());
         self.veils.turning("tab", self.tab, theme::BG, page)
     }
 }
@@ -56,7 +60,8 @@ impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.drawn += 1;
         layers::frame(&self.root, false, window, cx);
-        let keeps = layers::is_open(window, cx) || self.veils.is_moving();
+        let moves = self.veils.is_moving() || tip_is_moving(window, cx);
+        let keeps = layers::is_open(window, cx) || moves;
         let page = if keeps {
             let whole = StyleRefinement::default().size_full();
             self.page.clone().cached(whole).into_any_element()
@@ -163,6 +168,17 @@ impl<'a> Played<'a> {
     /// Until nothing asks for a frame.
     fn finish(&mut self) -> usize {
         (0..100).take_while(|_| self.step(16) > 0).count()
+    }
+
+    /// The pointer rests on what has a tooltip, until it shows.
+    fn rest_on_the_hint(&mut self) {
+        self.on(|window, cx| window.hover("hinted", cx));
+        self.cx.executor().advance_clock(Duration::from_millis(500));
+        self.cx.run_until_parked();
+    }
+
+    fn tip_moves(&mut self) -> bool {
+        self.on(|window, cx| tip_is_moving(window, cx))
     }
 
     fn page_drawn(&mut self) -> usize {
@@ -333,4 +349,42 @@ fn a_zone_of_a_dialog_moves_by_itself(cx: &mut TestAppContext) {
     let frames = played.finish();
     assert!((7..12).contains(&frames), "{frames} frames for 120 ms");
     assert!(played.page_drawn() > page, "nothing covers this page");
+}
+
+#[gpui_kit::test]
+fn a_tooltip_appears_without_drawing_the_page_at_each_step(cx: &mut TestAppContext) {
+    let mut played = Played::new(cx);
+    assert!(!played.tip_moves());
+    let before = played.page_drawn();
+    played.rest_on_the_hint();
+    assert!(played.tip_moves());
+    let frames = played.finish();
+    assert!((10..14).contains(&frames), "{frames} frames for 160 ms");
+    assert!(!played.tip_moves(), "the page is free again");
+    // For the pointer, to show the tooltip, then once more to keep the page.
+    let drawn = played.page_drawn() - before;
+    assert!(drawn <= 4, "drawn {drawn} times in {frames} frames");
+    // It stays, without starting again.
+    played.change(|_, _| {});
+    assert_eq!(played.finish(), 0);
+}
+
+#[gpui_kit::test]
+fn a_tooltip_left_half_way_does_not_keep_the_page(cx: &mut TestAppContext) {
+    let mut played = Played::new(cx);
+    played.rest_on_the_hint();
+    played.step(16);
+    played.on(|window, cx| window.hover("away", cx));
+    played.finish();
+    played.cx.executor().advance_clock(TIP.time + LATE);
+    assert!(!played.tip_moves());
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_a_tooltip_is_there_at_once(cx: &mut TestAppContext) {
+    let mut played = Played::new(cx);
+    played.on(|_, cx| cx.set_reduce_motion(true));
+    played.rest_on_the_hint();
+    assert!(!played.tip_moves());
+    assert_eq!(played.finish(), 0);
 }

@@ -14,6 +14,7 @@ use crate::screens::{project_sheet, row_actions, task_tools};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown::markdown;
+use honeypot_ui::motion;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch::segmented_with;
 use honeypot_view::board::Row;
@@ -187,6 +188,7 @@ fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
         .max_h(px(TALLEST))
         .overflow_y_scroll()
         .child(body(&preview, links, ending).children(head.said));
+    let appears = SharedString::from(format!("task-tip-appears-{id}"));
     let card = div()
         .id(SharedString::from(format!("task-tip-{id}")))
         .occlude()
@@ -207,6 +209,7 @@ fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
         }))
         .child(head.bar)
         .child(text);
+    let card = motion::appear(appears, motion::TIP, card);
     div()
         .absolute()
         .top_0()

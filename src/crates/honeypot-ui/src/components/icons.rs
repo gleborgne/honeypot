@@ -13,6 +13,7 @@ use gpui_kit::*;
 
 pub use honeypot_view::style::AppIcon;
 
+use crate::motion;
 use crate::theme::{self, c};
 
 /// Icon next to body text, and inside an icon button.
@@ -335,10 +336,8 @@ pub fn tooltip_body(lines: &[SharedString]) -> Div {
 impl Render for TooltipView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         // Offset from the pointer, so the label does not sit under it.
-        div()
-            .pl(px(10.))
-            .pt(px(16.))
-            .child(tooltip_body(&self.lines))
+        let label = div().pl(px(10.)).pt(px(16.));
+        motion::tip(label.child(tooltip_body(&self.lines)))
     }
 }
 

@@ -3,6 +3,7 @@ use gpui_kit::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown::markdown;
+use honeypot_ui::motion;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::zones::Zone;
 use honeypot_view::board::{Row, preview};
@@ -459,10 +460,10 @@ impl Render for SummaryTip {
             .text_size(theme::text_body())
             .child(content);
         let Some(target) = self.document.clone() else {
-            return panel;
+            return motion::tip(panel);
         };
         let label = tr("ui.thread.read_all");
-        panel
+        let panel = panel
             .role(Role::Link)
             .aria_label(format!("{} · {}", label, self.title))
             .cursor_pointer()
@@ -475,6 +476,7 @@ impl Render for SummaryTip {
                     .text_color(c(theme::WRITE))
                     .underline()
                     .child(label),
-            )
+            );
+        motion::tip(panel)
     }
 }

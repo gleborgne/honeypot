@@ -9,6 +9,7 @@ use honeypot_core::projection::PointView;
 use super::{Eyes, open};
 use crate::app::Shell;
 use crate::screens::task_tip::{CLOSE_AFTER, GAP, OPEN_AFTER};
+use honeypot_ui::motion;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::hover_card::{HoverCard, Spot, Timer};
 use honeypot_view::points::{self as model, PointKey};
@@ -159,6 +160,8 @@ fn beside(
                 .overflow_y_scroll()
                 .child(open::rounds(shell, &sight, &told, false, cx)),
         );
+    let appears = SharedString::from(format!("point-tip-appears-{}", point.id));
+    let card = motion::appear(appears, motion::TIP, card);
     Some(
         div()
             .absolute()

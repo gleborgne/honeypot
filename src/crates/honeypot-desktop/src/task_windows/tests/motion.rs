@@ -183,3 +183,35 @@ fn a_drawer_that_the_page_draws_stays_open_under_a_picture(cx: &mut TestAppConte
         });
     }
 }
+
+#[gpui_kit::test]
+fn a_tooltip_leaves_the_page_as_it_was_drawn(cx: &mut TestAppContext) {
+    let mut app = Played::new(cx);
+    let main = app.main();
+    app.on(&main, |shell, window, cx| {
+        shell.go(Route::Board, window, cx)
+    });
+    app.rest(&main);
+    // Along the top bar, until the pointer rests on something that has a tooltip.
+    let found = (0..90).any(|step| {
+        let position = point(px(1350. - 15. * step as f32), px(24.));
+        app.on(&main, |_, window, cx| {
+            let moved = MouseMoveEvent {
+                position,
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::MouseMove(moved), cx)
+        });
+        app.cx.executor().advance_clock(Duration::from_millis(500));
+        app.cx.run_until_parked();
+        app.on(&main, |_, window, cx| {
+            honeypot_ui::motion::tip_is_moving(window, cx)
+        })
+    });
+    assert!(found, "no tooltip in the top bar");
+    let before = app.page_drawn(&main);
+    let frames = app.frames(&main);
+    assert!(frames >= 9, "{frames} frames");
+    let drawn = app.page_drawn(&main) - before;
+    assert!(drawn <= 3, "drawn {drawn} times in {frames} frames");
+}

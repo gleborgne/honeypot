@@ -34,6 +34,12 @@ pub const MENU_UP: Motion = Motion {
     time: Duration::from_millis(110),
     rise: 4.,
 };
+/// What the pointer shows when it rests comes down from it. Nobody pressed anything: a bit longer
+/// than a menu, or nobody would see it.
+pub const TIP: Motion = Motion {
+    time: Duration::from_millis(160),
+    rise: -6.,
+};
 pub const PAGE: Motion = Motion {
     time: Duration::from_millis(120),
     rise: 0.,
@@ -73,6 +79,22 @@ impl Render for Beat {
     }
 }
 
+/// The window where a tooltip appears, and when to stop believing it: the pointer may have left.
+#[derive(Default)]
+struct TipMoves(Option<(WindowId, Instant)>);
+
+impl Global for TipMoves {}
+
+/// How long the last step of a tooltip may be late.
+const LATE: Duration = Duration::from_millis(100);
+
+/// Whether a tooltip appears in this window: the page under it can be kept meanwhile.
+pub fn tip_is_moving(window: &Window, cx: &App) -> bool {
+    let of = window.window_handle().window_id();
+    let moves = cx.try_global::<TipMoves>().and_then(|moves| moves.0);
+    moves.is_some_and(|(id, until)| id == of && cx.background_executor().now() < until)
+}
+
 /// Where an animation is, as long as its element is on screen.
 struct Course {
     beat: Entity<Beat>,
@@ -85,6 +107,8 @@ struct Course {
 pub struct Appear {
     id: ElementId,
     motion: Motion,
+    /// GPUI draws it over everything, out of the page.
+    is_tip: bool,
     build: Option<Box<dyn FnOnce(f32) -> AnyElement>>,
 }
 
@@ -98,6 +122,14 @@ pub fn appear<E: Styled + IntoElement + 'static>(
     build(id, motion, move |part| {
         content.opacity(part).into_any_element()
     })
+}
+
+/// The content of a tooltip of GPUI, in the view that `.tooltip(..)` makes.
+pub fn tip<E: Styled + IntoElement + 'static>(content: E) -> Appear {
+    Appear {
+        is_tip: true,
+        ..appear("tip", TIP, content)
+    }
 }
 
 /// The same when only its place changes: what is around already appears.
@@ -122,6 +154,7 @@ fn build(
     Appear {
         id: id.into(),
         motion,
+        is_tip: false,
         build: Some(Box::new(content)),
     }
 }
@@ -218,7 +251,13 @@ impl Element for Appear {
             if started.get().is_none() {
                 started.set(Some(cx.background_executor().now()));
             }
+            if let (true, Some(since)) = (self.is_tip, started.get()) {
+                let until = since + self.motion.lasts() + LATE;
+                cx.set_global(TipMoves(Some((window.window_handle().window_id(), until))));
+            }
             window.on_next_frame(move |_, cx| cx.notify(beat));
+        } else if self.is_tip && tip_is_moving(window, cx) {
+            cx.set_global(TipMoves(None));
         }
     }
 }

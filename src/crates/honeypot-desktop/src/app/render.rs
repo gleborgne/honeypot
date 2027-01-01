@@ -14,6 +14,7 @@ use crate::screens::{
 use crate::window_bar;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layers::{self, Shade};
+use honeypot_ui::motion;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::zones::Veils;
 
@@ -139,8 +140,8 @@ impl Shell {
             .clone();
         let covered = self.writes_over_page() || layers::is_open(window, cx);
         // A layer that the page draws must be drawn each time, or it would count as gone.
-        let keeps =
-            (covered || self.veils.is_moving()) && !layers::come_from(page.entity_id(), window, cx);
+        let moves = self.veils.is_moving() || motion::tip_is_moving(window, cx);
+        let keeps = (covered || moves) && !layers::come_from(page.entity_id(), window, cx);
         if keeps {
             let whole = StyleRefinement::default().size_full();
             page.cached(whole).into_any_element()
