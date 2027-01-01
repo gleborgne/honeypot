@@ -191,6 +191,20 @@ fn asked(all: Vec<Branch>, known: &ProjectPulls) -> BTreeMap<PathBuf, Vec<Branch
     by_repo
 }
 
+/// The branch of a task just left for its site: what the site says of it is read without waiting
+/// for the next turn.
+pub(crate) fn refresh_soon(core: &Arc<Core>, task: &TaskId) {
+    let projects = (core.board().tasks.get(task)).map(|record| record.projects.clone());
+    let core = Arc::clone(core);
+    tokio::spawn(async move {
+        for project in projects.into_iter().flatten() {
+            if let Err(e) = refresh(&core, &project).await {
+                tracing::debug!(%project, error = %e.message, "pull requests after a push");
+            }
+        }
+    });
+}
+
 /// Reads the site again, then gives out the repairs the user allows without a click.
 pub(crate) async fn refresh(core: &Arc<Core>, project: &ProjectId) -> ApiResult<()> {
     let _one = READING.lock().await;

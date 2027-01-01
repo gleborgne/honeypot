@@ -183,6 +183,7 @@ pub async fn pull_request(
         return Err(ApiError::conflict("nothing_to_propose", why));
     };
     let url = made.url.clone();
+    crate::pulls::refresh_soon(&state.core, &task);
     blocking(&state, move |core| {
         let how = Delivery::PullRequest { url: made.url };
         let branch = request.branch.unwrap_or_default();

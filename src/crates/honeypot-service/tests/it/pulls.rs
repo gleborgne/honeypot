@@ -45,6 +45,10 @@ fn head(dir: &Path) -> String {
 
 /// A task whose branch is online, and whose agent finished.
 async fn setup(env: &Env) -> Setup {
+    setup_read_every(env, Duration::from_millis(150)).await
+}
+
+async fn setup_read_every(env: &Env, every: Duration) -> Setup {
     std::fs::write(env.root.join("agents/lead.yaml"), LEAD).unwrap();
     let (puppets, site) = (Puppets::default(), Arc::new(FakeGitHost::new()));
     let mut config = env.config();
@@ -53,7 +57,7 @@ async fn setup(env: &Env) -> Setup {
     config.harnesses = HarnessSetup::Custom(registry);
     config.git_host = site.clone();
     // The test reads the site itself; the repairs are looked at every second.
-    config.pulls_every = Duration::from_millis(150);
+    config.pulls_every = every;
     let service = Running::start(config);
     let task = service.new_task("Shortcuts").await;
     let runs = format!("/projects/{PROJECT}/tasks/{task}/executions");
@@ -327,4 +331,35 @@ async fn the_pull_request_of_a_closed_task_is_repaired_and_reopens_it() {
         wait_for("the push", || async { (s.pushes() > 0).then_some(()) }).await;
         s.service.shutdown();
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pull_request_made_from_the_task_is_followed_at_once() {
+    let env = Env::new();
+    // The next turn is too far to be the one that finds it.
+    let s = setup_read_every(&env, Duration::from_secs(3600)).await;
+    let bare = env.repo.with_file_name("remote.git");
+    let bare = bare.to_str().unwrap();
+    git(&env.repo, &["init", "-q", "--bare", bare]);
+    git(&env.repo, &["remote", "add", "origin", bare]);
+    // The service reads the sites once after it starts: only then can nothing else find it.
+    let started = || async {
+        let all = s.service.get(PULLS).await;
+        (!all["read_at"].is_null()).then_some(all)
+    };
+    let before = wait_for("the first reading", started).await;
+    assert!(before["pulls"].as_array().unwrap().is_empty(), "{before}");
+    s.pull(PullTests::Passed, Vec::new());
+
+    let places = s.service.get(&format!("/tasks/{}/places", s.task)).await;
+    let all = places["places"].as_array().unwrap();
+    let place = all.iter().find(|p| p["kind"] == "worktree").unwrap();
+    let id = place["id"].as_str().unwrap();
+    let url = format!("/tasks/{}/places/{id}/pull-request", s.task);
+    s.service.post(&url, json!({ "title": "Shortcuts" })).await;
+    let all = s
+        .until("the pull request", |pull| pull["number"] == 7)
+        .await;
+    assert_eq!(all["pulls"][0]["task"], s.task, "{all}");
+    s.service.shutdown();
 }
