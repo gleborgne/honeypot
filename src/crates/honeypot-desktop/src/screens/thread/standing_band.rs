@@ -34,11 +34,9 @@ pub(super) fn band(
         .border_b_1()
         .border_color(c(theme::BORDER))
         .child(line(shell, told, open, cx));
-    if !open {
-        return band;
-    }
-    let content = content(shell, row, told, window, cx);
-    band.max_h(relative(0.6)).child(
+    let veils = shell.veils.clone();
+    let content = open.then(|| {
+        let content = content(shell, row, told, window, cx);
         div()
             .id("home-band")
             .flex()
@@ -47,8 +45,10 @@ pub(super) fn band(
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&shell.thread.page(&Tab::Home).side_scroll)
-            .children(content),
-    )
+            .children(content)
+    });
+    band.when(open, |band| band.max_h(relative(0.6)))
+        .child(veils.unfolding("band-unfolds", theme::SURFACE_SOFT, content))
 }
 
 /// The line that folds: the title, the words cut at the width, when they were said.

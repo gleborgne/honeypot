@@ -124,6 +124,13 @@ pub struct SettingsState {
     scroll: ScrollHandle,
 }
 
+impl SettingsState {
+    /// The creation form is open.
+    pub(super) fn creates(&self) -> bool {
+        self.create.is_some()
+    }
+}
+
 /// The project being created will go in this group.
 pub fn create_in(shell: &mut Shell, group: GroupId) {
     if let Some(create) = shell.settings.create.as_mut() {

@@ -229,9 +229,8 @@ pub struct Shell {
     /// The title of the window, in task mode and in project mode.
     titled: String,
     pub(crate) page_view: Option<Entity<render::PageView>>,
-    /// The page drawn last, and what makes another one appear.
-    page_shown: Option<std::mem::Discriminant<Route>>,
-    pub(crate) veil: honeypot_ui::motion::Veil,
+    /// What takes the place of something else on the page.
+    pub(crate) veils: honeypot_ui::zones::Veils,
     pub(crate) focus: FocusHandle,
     pub store: Store,
     pub route: Route,
@@ -403,8 +402,7 @@ impl Shell {
             decisions: decisions::DecisionsState::default(),
             queue: decision_queue::DecisionQueueState::new(cx),
             page_view: None,
-            page_shown: None,
-            veil: Default::default(),
+            veils: Default::default(),
             points: crate::screens::points::Points::default(),
             agent_review: agent_review::AgentReviews::new(cx),
             roles: crate::screens::roles::RolesPage::default(),

@@ -20,6 +20,7 @@ import { HandEdits } from './request-parts';
 import { useAnswer } from './review-send';
 import { NextTurn, SkipButton, useWhere } from './turn';
 import { Criterion, Reviewed, STATE_ICONS, leftSummary, reviewHref, useReview } from './review-shared';
+import { appear, reveal } from '../state/appear';
 
 function Batch({ batch }: { batch: GuidedBatch }) {
   return (
@@ -93,7 +94,7 @@ function Requests({ view, request }: { view: GuidedView; request: string }) {
         ))}
         {list.folded ? (
           <li>
-            <button type="button" className="rv-row" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
+            <button type="button" className="rv-row" aria-expanded={unfolded} onClick={(event) => reveal(event.currentTarget.closest('ul'), () => setUnfolded(!unfolded))}>
               <Icon name={unfolded ? 'chevron-down' : 'chevron-right'} size={18} />
               <span className="grow">{list.folded.text}</span>
             </button>
@@ -114,7 +115,7 @@ function Rest({ rest, request }: { rest: GuidedRest; request: string }) {
       </h2>
       <ul className="card rv-card">
         <li>
-          <button type="button" className="rv-row" aria-expanded={shown} onClick={() => setShown(!shown)}>
+          <button type="button" className="rv-row" aria-expanded={shown} onClick={(event) => reveal(event.currentTarget.closest('ul'), () => setShown(!shown))}>
             <Icon name="file-code" size={18} />
             <span className="grow">{rest.parts}</span>
             <Icon name={shown ? 'chevron-down' : 'chevron-right'} size={18} />
@@ -202,7 +203,7 @@ function Body({ id, view, request, gone, next, fresh, changed }: {
         {said}
         {answer.done ? (
           <>
-            <p className="done" role="status">
+            <p ref={appear} className="done" role="status">
               <Icon name="check" /> {answer.done.text}
             </p>
             {answer.done.task ? <ButtonLink to={href('tasks', answer.done.task.id)}>{answer.done.task.label}</ButtonLink> : null}

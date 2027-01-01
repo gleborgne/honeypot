@@ -85,7 +85,7 @@ pub(super) fn drawer(
                             .text_size(theme::text_secondary())
                     })),
             )
-            .children(body),
+            .child(shell.veils.unfolding("later-unfolds", theme::SURFACE, body)),
     )
 }
 

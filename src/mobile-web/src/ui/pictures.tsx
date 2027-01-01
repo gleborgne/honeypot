@@ -6,6 +6,7 @@ import { useWords } from '../i18n/strings';
 import { addPictures, edit, type Draft, type Picture } from '../state/draft';
 import { useStore, type Store } from '../state/store';
 import { Icon } from './icons';
+import { appear } from '../state/appear';
 
 export const MAX_PICTURES = 4;
 const MAX_BYTES = 4_000_000;
@@ -77,7 +78,7 @@ export function PictureList({ store }: { store: Store<Draft> }) {
         </p>
       ) : null}
       {pictures.length === 0 ? null : (
-    <ul className="pictures">
+    <ul ref={appear} className="pictures">
       {pictures.map((picture, index) => (
         <li key={`${picture.body.name}-${index}`}>
           <Thumbnail blob={picture.blob} />

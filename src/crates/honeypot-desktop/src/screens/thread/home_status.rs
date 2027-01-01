@@ -306,6 +306,7 @@ fn steps(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
     );
     let open = &shell.thread.home().open;
     let rows = |steps: &[_]| step_rows(steps).py_1();
+    let unfolds = |id: &'static str, rows| shell.veils.unfolding(id, theme::SURFACE_SOFT, rows);
     let short = left.len() > SHORT;
     let heading = side_rows::heading(tr("ui.home.steps"), steps_count(progress), Vec::new());
     let mut section = side_rows::section(heading)
@@ -315,13 +316,19 @@ fn steps(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
         let title = trn("ui.home.steps.todo", left.len());
         section = section
             .child(side_rows::fold(shell, Part::StepsToDo, title, None, cx))
-            .children(open.contains(&Part::StepsToDo).then(|| rows(&left)));
+            .child(unfolds(
+                "steps-to-do",
+                open.contains(&Part::StepsToDo).then(|| rows(&left)),
+            ));
     }
     if !done.is_empty() {
         let title = trn("ui.home.steps.fold", done.len());
         section = section
             .child(side_rows::fold(shell, Part::StepsDone, title, None, cx))
-            .children(open.contains(&Part::StepsDone).then(|| rows(&done)));
+            .child(unfolds(
+                "steps-done",
+                open.contains(&Part::StepsDone).then(|| rows(&done)),
+            ));
     }
     Some(section)
 }

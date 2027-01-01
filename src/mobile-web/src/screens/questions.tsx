@@ -10,6 +10,7 @@ import { useStore } from '../state/store';
 import { Button } from '../ui/controls';
 import { WritingSheet } from '../ui/writing';
 import { useShiftGuard, type Guard } from './quick-answer';
+import { reveal } from '../state/appear';
 
 type Common = { task: string; question: QuestionView; guard: Guard };
 
@@ -133,7 +134,7 @@ function Answered(props: Common) {
       <p className="lb-answer">
         <strong>{answered.text}</strong>
         {answered.change && !changing ? (
-          <button type="button" className="gl-link" aria-label={`${answered.change}: ${question.text}`} onClick={() => setChanging(true)}>
+          <button type="button" className="gl-link" aria-label={`${answered.change}: ${question.text}`} onClick={(event) => reveal(event.currentTarget.closest('li'), () => setChanging(true))}>
             {answered.change}
           </button>
         ) : null}

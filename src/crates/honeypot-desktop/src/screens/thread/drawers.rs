@@ -193,7 +193,11 @@ pub(super) fn column(
                     .children(tools)
                     .children((ix == 0).then(|| fold_button(cx))),
             )
-            .children(body);
+            .child(
+                shell
+                    .veils
+                    .unfolding(("drawer-unfolds", ix), theme::SURFACE_SOFT, body),
+            );
         column = column.child(if open {
             section.flex_1()
         } else {

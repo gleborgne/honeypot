@@ -23,6 +23,7 @@ use honeypot_client::{ServiceClient, ServiceEvent};
 use honeypot_ui::components::*;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch;
+use honeypot_ui::zones;
 use honeypot_view::points::{self as model, For, NoteForm, PointDraft};
 use honeypot_view::quick_note::{
     self, ChoiceWords, Created, LostTask, Mode, ProjectRow, Spot, any_open, lost_task, offered,
@@ -705,11 +706,15 @@ impl Render for NoteWindow {
             Some(done) => card.child(self.done_line(done)),
             None => {
                 let card = card.child(self.head(&words, form.close.clone(), cx));
-                match (&self.pick, self.mode) {
-                    (Some(pick), _) => card.child(pick::render(self, pick, cx)),
-                    (None, Mode::Point) => card.child(self.point_body(&form, window, cx)),
-                    (None, Mode::Task) => card.child(self.task_body(&words, &form, window, cx)),
-                }
+                let body = match (&self.pick, self.mode) {
+                    (Some(pick), _) => pick::render(self, pick, cx).into_any_element(),
+                    (None, Mode::Point) => self.point_body(&form, window, cx).into_any_element(),
+                    (None, Mode::Task) => {
+                        (self.task_body(&words, &form, window, cx)).into_any_element()
+                    }
+                };
+                let mode = std::mem::discriminant(&self.mode);
+                card.child(zones::turning("note-shows", mode, theme::SURFACE, body))
             }
         };
         let fit = Rc::clone(&self.fit);

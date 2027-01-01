@@ -238,12 +238,14 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
             }
         }
     };
+    let main = div().flex_1().min_w_0().child(main);
+    let view = std::mem::discriminant(&doc.view);
     page = page.child(
         div()
             .flex()
             .items_start()
             .gap_5()
-            .child(div().flex_1().min_w_0().child(main))
+            .child((shell.veils).turning("orch-shows", view, theme::BG, main))
             .child(flow),
     );
     editor_frame("orch-page", head, notice, page)

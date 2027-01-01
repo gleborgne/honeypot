@@ -1036,8 +1036,14 @@ A motion answers "where does this come from?" or "was my press heard?". Otherwis
 - **Only opacity and place** change.
 - **Never in the way.** The keyboard, clicks, taps and Escape work from the first image. A second
   navigation wins over the one that is still moving.
-- **Still:** task lists, live conversations, counts, hover previews, the command palette, one page of the
-  Configuration to another, the next step of a dialog.
+- **Only the zone that changes.** Another tab, view or chosen item fades in where it is; the list, the tabs
+  and the header beside it stay still. A section that unfolds fades in, without a motion of its height.
+- **Only after a gesture.** Nothing at the start, at a first load, when the data is read again, or when the
+  same tab is pressed again. On the desktop, changes less than 250 ms apart fade once.
+- **Still:** rows of the task lists, live conversations, counts, hover previews, search while typing, the
+  command palette, the marker of the chosen tab, banners that come by themselves.
+- **A tap during a page change of the phone** only follows links: nobody allows, deletes or sends on a screen
+  they have not seen.
 - **"Reduce motion" of the system** cuts all of it (on Linux, the desktop app does not read it yet).
 
 | What | Desktop | Phone |
@@ -1047,13 +1053,15 @@ A motion answers "where does this come from?" or "was my press heard?". Otherwis
 | Menu | 110 ms, 4px away from its button | as a sheet |
 | Message | 110 ms, 4px | 200 ms, 12px up |
 | Page | 120 ms, a veil that goes | 220 ms, 24px from the right, from the left on the way back |
-| Tab | - | 120 ms fade |
+| Tab, view, unfolded section | 120 ms, a veil that goes | 120 ms fade |
+| Next request, next step of a review | as a tab | as a page |
 
 A loading icon of the phone waits 150 ms: before that, it would only flash.
 
-Desktop code: `components::modal` for a dialog, `floating::floating` for a menu, `motion::appear` for the
-rest. Never `with_animation` for an opening: it draws the whole window again at each step. Phone:
-`styles/motion.css` has every duration, `state/navigation.ts` the way a page goes.
+Desktop code: `components::modal` for a dialog, `floating::floating` for a menu, `zones` (`turning`,
+`unfolding`) for what takes the place of something else, in the color behind it, `motion::appear` for the rest. Never `with_animation` for an opening: it draws the whole window again at each step. Phone:
+`styles/motion.css` has every duration, `state/navigation.ts` the way a page goes, `state/appear.ts` what a
+tap makes appear inside a screen.
 
 ## Focus and keyboard
 

@@ -47,16 +47,19 @@ pub(super) fn list(
             last: !folded.open || folded.rows.is_empty(),
         };
         card = card.child(fold(folded, edge, cx));
-        if folded.open {
+        let rows = folded.open.then(|| {
+            let mut rows = div().flex().flex_col();
             let end = folded.rows.len();
             for (n, one) in folded.rows.iter().enumerate() {
                 let edge = Edge {
                     first: false,
                     last: n + 1 == end,
                 };
-                card = card.child(row(shell, shown, one, edge, cx));
+                rows = rows.child(row(shell, shown, one, edge, cx));
             }
-        }
+            rows
+        });
+        card = card.child((shell.veils).unfolding("guided-unfolds", theme::SURFACE, rows));
     }
     card
 }

@@ -158,6 +158,9 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 .map(|n| div().flex_none().px_6().pt_4().child(n)),
         )
         .child(div().flex_1().min_h_0().flex().child(body));
+    // The first file comes by itself once it is read: only the next ones are chosen.
+    let id = ("agent-open", usize::from(open_name.is_some()));
+    let body = (shell.veils).turning(id, open_name, theme::BG, body);
     let page = div().relative().size_full().flex().child(list).child(body);
     page.into_any_element()
 }

@@ -10,6 +10,7 @@ import { useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
 import { Sheet } from '../ui/sheet';
 import { failure } from './failure';
+import { useAppearWhen } from '../state/appear';
 
 /** Its links open a task: the sheet leaves with the Board. */
 export function Story({ title, onClose }: { title: string; onClose: () => void }) {
@@ -20,6 +21,7 @@ export function Story({ title, onClose }: { title: string; onClose: () => void }
   const [story, setStory] = useState<StoryView | null>(null);
   const [busy, setBusy] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
+  const written = useAppearWhen<HTMLDivElement>(!busy);
 
   const ask = useCallback(() => {
     let gone = false;
@@ -44,7 +46,7 @@ export function Story({ title, onClose }: { title: string; onClose: () => void }
       <h2 id={id} className="lb-story-title">
         {title}
       </h2>
-      <div className="lb-story" aria-busy={busy} aria-live="polite">
+      <div ref={written} className="lb-story" aria-busy={busy} aria-live="polite">
         {busy ? (
           <p className="lb-now">
             <Icon name="loader-circle" size={18} />

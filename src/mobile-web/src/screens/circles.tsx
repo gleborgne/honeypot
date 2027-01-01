@@ -10,6 +10,7 @@ import { Icon } from '../ui/icons';
 import { useOnline } from '../ui/layout';
 import { failure } from './failure';
 import { Undo } from './since';
+import { reveal } from '../state/appear';
 
 /** The alert is really hidden after that: until then, nothing was asked of the PC. */
 export const HIDE_MS = 6000;
@@ -87,7 +88,7 @@ export function Circles({ circles, write, agent = null }: { circles: CirclesView
           ))}
         </ul>
         {count > LAST_ATTEMPTS ? (
-          <button type="button" className="gl-link" aria-expanded={all} onClick={() => setAll(!all)}>
+          <button type="button" className="gl-link" aria-expanded={all} onClick={(event) => reveal(event.currentTarget.parentElement?.querySelector('ul'), () => setAll(!all))}>
             {all ? t('task.less_attempts') : t('task.see_attempts', { count })}
           </button>
         ) : null}

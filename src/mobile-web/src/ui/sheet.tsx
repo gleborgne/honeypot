@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Disc } from './controls';
+import { fadeIn } from '../state/appear';
 
 /** The dangerous button ignores taps for this long, so that a double tap cannot go through. */
 export const ARM_MS = 600;
@@ -18,6 +19,8 @@ export function Sheet({ labelledBy, onClose, children }: { labelledBy: string; o
     // The same element twice is React checking its effects, not another sheet.
     dialog.classList.toggle('sheet-again', closed !== null && closed !== dialog);
     dialog.showModal();
+    // The panel and its backdrop stay still: only what it now says comes in.
+    if (dialog.classList.contains('sheet-again')) Array.from(dialog.children).forEach(fadeIn);
     dialog.querySelector<HTMLElement>('[data-first]')?.focus();
     // With large text the sheet scrolls: the warning is read from its start.
     dialog.scrollTop = 0;

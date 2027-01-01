@@ -4,6 +4,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
+use honeypot_ui::zones::Zone;
 use honeypot_view::board::{Row, preview};
 use honeypot_view::tabs::Tab;
 
@@ -359,13 +360,12 @@ pub(super) fn request(
         .border_color(c(theme::BORDER));
     if expanded {
         line = line.child(muted(title));
-        result.child(line).child(
-            div()
-                .id("summary-full-request")
-                .px_4()
-                .pb_2()
-                .child(home_request::details(shell, row, None, window, cx)),
-        )
+        let whole = div()
+            .id("summary-full-request")
+            .px_4()
+            .pb_2()
+            .child(home_request::details(shell, row, None, window, cx));
+        (result.child(line)).child(unfolds(shell, Some(whole)))
     } else {
         line = line.child(
             div()
@@ -378,8 +378,12 @@ pub(super) fn request(
         if !text.is_empty() {
             line = line.hoverable_tooltip(move |_, cx| tip(&title, &text, None, cx));
         }
-        result.child(line)
+        result.child(line).child(unfolds(shell, None))
     }
+}
+
+fn unfolds(shell: &Shell, whole: Option<Stateful<Div>>) -> Zone {
+    (shell.veils).unfolding("request-unfolds", theme::SURFACE_SOFT, whole)
 }
 
 #[derive(Clone)]

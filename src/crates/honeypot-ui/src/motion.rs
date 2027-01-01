@@ -39,10 +39,6 @@ pub const PAGE: Motion = Motion {
     rise: 0.,
 };
 
-/// How much of a page is hidden at the start. Not all of it: an empty page would flash between two
-/// full ones.
-const VEIL: f32 = 0.6;
-
 /// How many times slower everything appears.
 static SLOWER: AtomicU32 = AtomicU32::new(1);
 
@@ -62,14 +58,14 @@ impl Motion {
     }
 
     /// From 0 to 1, fast at the start and slow at the end.
-    fn part(self, elapsed: Duration) -> f32 {
+    pub(crate) fn part(self, elapsed: Duration) -> f32 {
         let left = 1. - (elapsed.as_secs_f32() / self.lasts().as_secs_f32()).clamp(0., 1.);
         1. - left.powi(3)
     }
 }
 
 /// Asks for the next step of one animation. It shows nothing.
-struct Beat;
+pub(crate) struct Beat;
 
 impl Render for Beat {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -90,8 +86,6 @@ pub struct Appear {
     id: ElementId,
     motion: Motion,
     build: Option<Box<dyn FnOnce(f32) -> AnyElement>>,
-    /// Told when nothing moves any more.
-    over: Option<Rc<Cell<bool>>>,
 }
 
 /// `content` appears when it was not on screen at the last drawing. From the first drawing on, it
@@ -129,7 +123,6 @@ fn build(
         id: id.into(),
         motion,
         build: Some(Box::new(content)),
-        over: None,
     }
 }
 
@@ -171,26 +164,19 @@ impl Element for Appear {
             });
             let now = cx.background_executor().now();
             let elapsed = (course.started.get()).map_or(Duration::ZERO, |since| now - since);
-            let was_done = course.done;
             course.done |= cx.reduce_motion() || elapsed >= self.motion.lasts();
             let part = if course.done {
                 1.
             } else {
                 self.motion.part(elapsed)
             };
-            // What waited for the end is drawn once more.
-            let waited = self
-                .over
-                .as_ref()
-                .is_some_and(|over| !over.replace(course.done));
-            let next = !course.done || (waited && !was_done);
             let mut content = build(part);
             let layout = content.request_layout(window, cx);
             let drawn = Drawn {
                 content,
                 beat: course.beat.clone().into_any_element(),
                 down: px(self.motion.rise * (1. - part)),
-                next: next.then(|| (course.beat.entity_id(), course.started.clone())),
+                next: (!course.done).then(|| (course.beat.entity_id(), course.started.clone())),
             };
             ((layout, drawn), course)
         })
@@ -234,38 +220,6 @@ impl Element for Appear {
             }
             window.on_next_frame(move |_, cx| cx.notify(beat));
         }
-    }
-}
-
-/// Over a page that has just opened, in the colour behind it: it goes, and the page appears without
-/// being drawn again. It hears no click and no key.
-#[derive(Default)]
-pub struct Veil {
-    turns: usize,
-    over: Option<Rc<Cell<bool>>>,
-}
-
-impl Veil {
-    /// Another page opens.
-    pub fn turn(&mut self, cx: &App) {
-        self.turns += 1;
-        self.over = (!cx.reduce_motion()).then(Rc::default);
-    }
-
-    /// The page under it can be kept as it was drawn.
-    pub fn is_moving(&self) -> bool {
-        self.over.as_ref().is_some_and(|over| !over.get())
-    }
-
-    pub fn view(&self, color: Hsla) -> Option<Appear> {
-        let over = self.over.clone().filter(|over| !over.get())?;
-        let mut veil = fade(("page-veil", self.turns), PAGE, move |part| {
-            let veil = div().absolute().top_0().left_0().size_full();
-            veil.bg(color.opacity(VEIL * (1. - part)))
-                .into_any_element()
-        });
-        veil.over = Some(over);
-        Some(veil)
     }
 }
 

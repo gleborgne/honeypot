@@ -78,6 +78,11 @@ pub(super) fn line(
     } else {
         button
     };
+    let ground = if on_honey {
+        theme::HONEY
+    } else {
+        theme::SURFACE
+    };
     Some(
         div()
             .flex()
@@ -85,14 +90,18 @@ pub(super) fn line(
             .gap_1()
             .min_w_0()
             .child(div().flex().child(with_tooltip_lines(button, tip)))
-            .children((several && open).then(|| {
-                let links = links("card", &held, cx);
-                if on_honey {
-                    links.p_1().rounded(theme::radius()).bg(c(theme::SURFACE))
-                } else {
-                    links
-                }
-            })),
+            .child(shell.veils.unfolding(
+                SharedString::from(format!("held-unfolds-{task}")),
+                ground,
+                (several && open).then(|| {
+                    let links = links("card", &held, cx);
+                    if on_honey {
+                        links.p_1().rounded(theme::radius()).bg(c(theme::SURFACE))
+                    } else {
+                        links
+                    }
+                }),
+            )),
     )
 }
 

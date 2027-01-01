@@ -209,10 +209,15 @@ pub fn render(
     if matches!(shell.route, Route::Agents | Route::Orchestrations) {
         nav = nav.child(div().pt_4().child(shell.project_filter(false, cx)));
     }
+    // In "Projects": the list, one project, or a new one.
+    let project =
+        (shell.route == Route::Settings).then(|| (shell.project.clone(), shell.settings.creates()));
+    let shows = (std::mem::discriminant(&shell.route), project);
+    let page = div().flex_1().min_w_0().h_full().child(page);
     div()
         .size_full()
         .flex()
         .child(nav)
-        .child(div().flex_1().min_w_0().h_full().child(page))
+        .child((shell.veils).turning("config-page", shows, theme::BG, page))
         .into_any_element()
 }

@@ -119,6 +119,7 @@ pub(super) fn tabs_panel(
         Tab::Artifacts => artifacts_tab(shell, exec, cx).into_any_element(),
         Tab::Chat => chat_tab(shell, cx).into_any_element(),
     };
+    let shows = std::mem::discriminant(&current);
     // As tall as its content, and at least the rest of the page.
     div()
         .flex_auto()
@@ -128,7 +129,7 @@ pub(super) fn tabs_panel(
         .flex_col()
         .bg(c(theme::SURFACE))
         .child(tabs)
-        .child(content)
+        .child((shell.veils).turning("cockpit-shows", shows, theme::SURFACE, content))
 }
 
 /// The box of a long list (log, diff) inside the page: most of the window height.

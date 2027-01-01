@@ -97,6 +97,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         Some(item) => one(shell, item, window, cx),
         None => end(counts, cx),
     };
+    // The first request comes once the queue is read: only the next ones are asked for.
+    let id = ("queue-item", usize::from(shell.queue.queue().is_some()));
     let page = div()
         .flex()
         .flex_col()
@@ -108,7 +110,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .pt_6()
         .pb(px(40.))
         .child(head(shell, title, counts, item.as_ref(), cx))
-        .child(content);
+        .child((shell.veils).turning(id, item.map(|item| item.key), theme::BG, content));
     div()
         .id("decision-queue")
         .key_context("Decisions")

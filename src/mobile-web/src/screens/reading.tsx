@@ -12,6 +12,7 @@ import { href } from '../state/router';
 import { Button, Empty, IconButton, Notice } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { Loaded, Screen, Title } from '../ui/layout';
+import { reveal } from '../state/appear';
 
 /** Back to where the reader came from: a request or the task. */
 export function Head({ title, home, children }: { title: string; home: string; children?: ReactNode }) {
@@ -33,7 +34,7 @@ function File({ file, open, at = null }: { file: DiffFileView; open: boolean; at
   return (
     <section className="diff-file">
       <h2>
-        <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)}>
+        <button type="button" aria-expanded={shown} onClick={(event) => reveal(event.currentTarget.closest('section'), () => setShown(!shown))}>
           <Icon name={shown ? 'chevron-down' : 'chevron-right'} size={18} />
           <span className="grow">{file.path}</span>
           <code className="added">+{file.added}</code>

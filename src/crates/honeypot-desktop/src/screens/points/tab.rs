@@ -177,9 +177,16 @@ fn closed(
         }
         cx.notify();
     }));
-    let rows: Vec<_> = (closed.rows.iter().filter(|_| open))
-        .map(|row| divided(row::render(shell, sight, row, shape, cx)))
-        .collect();
+    let rows = open.then(|| {
+        let rows = closed.rows.iter();
+        let rows = rows.map(|row| divided(row::render(shell, sight, row, shape, cx)));
+        div().flex().flex_col().children(rows.collect::<Vec<_>>())
+    });
+    let ground = if shape.narrow {
+        theme::SURFACE_SOFT
+    } else {
+        theme::SURFACE
+    };
     div()
         .flex()
         .flex_col()
@@ -189,5 +196,5 @@ fn closed(
         .border_t_1()
         .border_color(c(theme::BORDER))
         .child(head)
-        .child(div().flex().flex_col().children(rows))
+        .child((shell.veils).unfolding("handled-unfold", ground, rows))
 }

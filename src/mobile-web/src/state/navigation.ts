@@ -2,6 +2,7 @@
 // place each screen was read at. The address to draw changes here, and only here.
 
 import { flushSync } from 'react-dom';
+import { newScreen, reducedMotion } from './appear';
 import { forgetScrollFrom, restoreScroll, saveScroll, stopRestoring, topScroll } from './scroll';
 
 export type Motion = 'forward' | 'back' | 'tab';
@@ -52,18 +53,30 @@ function mayAnimate(event: Event | null): boolean {
   if (typeof document.startViewTransition !== 'function' || document.visibilityState === 'hidden') return false;
   // The browser showed the change itself, as the swipe back of iOS does.
   if (event && 'hasUAVisualTransition' in event && event.hasUAVisualTransition) return false;
-  return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  return !reducedMotion();
+}
+
+/**
+ * A screen that takes the place of another shows other content: the next one of "Handle all" or of
+ * a guided review goes forward, the way back to what holds it goes back, the rest only fades.
+ */
+function instead(from: string, to: string): Motion {
+  const [a, b] = [same(from), same(to)];
+  if (a.startsWith(`${b}/`)) return 'back';
+  const pass = /^(requests|turns)(\/|$)/;
+  return pass.test(a) && pass.test(b) ? 'forward' : 'tab';
 }
 
 /**
  * While a transition runs, the browser gives every tap to the root of the page, whatever is under
- * the finger. The tap ends the transition and goes to what it was meant for.
+ * the finger. The tap ends the transition and goes to the link under it. Never to a button: the
+ * person has not seen the new screen, and a second tap must not allow, delete or send anything.
  */
 function tapThrough(event: MouseEvent): void {
   if (!running || event.target !== document.documentElement) return;
   running.skipTransition();
   const meant = document.elementFromPoint?.(event.clientX, event.clientY);
-  meant?.closest<HTMLElement>('a[href], button, summary, label, input, textarea, select')?.click();
+  meant?.closest<HTMLElement>('a[href]')?.click();
 }
 
 function draw(): void {
@@ -71,6 +84,7 @@ function draw(): void {
   const { back } = waiting;
   waiting = null;
   topScroll();
+  newScreen();
   shown = location.hash;
   drawn = entry;
   flushSync(() => listeners.forEach((listener) => listener()));
@@ -121,8 +135,9 @@ function moved(event: Event): void {
     entry += 1;
     forgetScrollFrom(entry);
     for (const key of addresses.keys()) if (key > entry) addresses.delete(key);
+  } else {
+    motion = instead(before, hash);
   }
-  // Else the screen takes the place of the one before: no way to show.
   if (motion && beside(before, hash)) motion = 'tab';
   replacing = null;
   returning = null;

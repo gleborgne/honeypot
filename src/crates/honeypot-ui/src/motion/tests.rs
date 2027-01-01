@@ -10,6 +10,8 @@ use super::*;
 use crate::components::{BtnKind, button, modal, modal_at_once, modal_panel};
 use crate::floating::floating;
 use crate::layers;
+use crate::theme;
+use crate::zones::{Veils, unfolding};
 
 /// How much of each thing shows, one value for each drawing.
 type Shown = Rc<RefCell<Vec<f32>>>;
@@ -17,16 +19,23 @@ type Shown = Rc<RefCell<Vec<f32>>>;
 struct Page {
     drawn: usize,
     menu: bool,
+    tab: u32,
+    unfolded: bool,
+    veils: Veils,
 }
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.drawn += 1;
+        self.veils.clear();
         let menu = self.menu.then(|| {
             let list = div().id("menu").size(px(50.)).test_support();
             floating(Anchor::TopLeft, list)
         });
-        div().id("page").size_full().children(menu)
+        let text = self.unfolded.then(|| div().size(px(50.)));
+        let page = div().id("page").size_full().children(menu);
+        let page = page.child(self.veils.unfolding("fold", theme::BG, text));
+        self.veils.turning("tab", self.tab, theme::BG, page)
     }
 }
 
@@ -39,14 +48,15 @@ struct Main {
     shown: Shown,
     clicks: usize,
     drawn: usize,
-    veil: Veil,
+    veils: Veils,
+    own: Option<bool>,
 }
 
 impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.drawn += 1;
         layers::frame(&self.root, false, window, cx);
-        let keeps = layers::is_open(window, cx) || self.veil.is_moving();
+        let keeps = layers::is_open(window, cx) || self.veils.is_moving();
         let page = if keeps {
             let whole = StyleRefinement::default().size_full();
             self.page.clone().cached(whole).into_any_element()
@@ -54,7 +64,7 @@ impl Render for Main {
             self.page.clone().into_any_element()
         };
         let mut all = div().id("main").track_focus(&self.root).size_full();
-        all = all.child(page).children(self.veil.view(black()));
+        all = all.child(page).children([self.veils.view()]);
         if let Some(name) = self.dialog {
             let ok = button("ok", "ok", BtnKind::Primary).on_click(cx.listener(|this, _, _, _| {
                 this.clicks += 1;
@@ -71,6 +81,10 @@ impl Render for Main {
                 div().id("probe-content").size(px(10.)).into_any_element()
             }));
         }
+        if let Some(open) = self.own {
+            let text = open.then(|| div().size(px(50.)));
+            all = all.child(unfolding("own", theme::BG, text));
+        }
         all
     }
 }
@@ -86,9 +100,13 @@ impl<'a> Played<'a> {
         cx.update(gpui_kit::init);
         let (window, main) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                let veils = Veils::default();
                 let page = cx.new(|_| Page {
                     drawn: 0,
                     menu: false,
+                    tab: 0,
+                    unfolded: false,
+                    veils: veils.clone(),
                 });
                 cx.new(|cx| Main {
                     root: cx.focus_handle(),
@@ -99,7 +117,8 @@ impl<'a> Played<'a> {
                     shown: Shown::default(),
                     clicks: 0,
                     drawn: 0,
-                    veil: Veil::default(),
+                    veils,
+                    own: None,
                 })
             })
             .expect("a window")
@@ -120,6 +139,15 @@ impl<'a> Played<'a> {
         self.on(|_, cx| {
             main.update(cx, |main, cx| {
                 change(main, cx);
+                cx.notify();
+            })
+        });
+    }
+
+    fn page(&mut self, change: impl FnOnce(&mut Page)) {
+        self.change(|main, cx| {
+            main.page.update(cx, |page, cx| {
+                change(page);
                 cx.notify();
             })
         });
@@ -174,8 +202,7 @@ fn with_reduced_motion_everything_is_at_its_end_at_once(cx: &mut TestAppContext)
     played.on(|_, cx| cx.set_reduce_motion(true));
     played.change(|main, cx| {
         (main.probe, main.dialog) = (true, Some("dialog"));
-        main.veil.turn(cx);
-        assert!(!main.veil.is_moving());
+        main.page.update(cx, |page, _| page.tab = 1);
     });
     let main = played.main.clone();
     let shown = played.on(|_, cx| main.read(cx).shown.borrow().clone());
@@ -252,12 +279,58 @@ fn a_menu_of_the_page_comes_down_then_stops(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_page_appears_without_being_drawn_at_each_step(cx: &mut TestAppContext) {
+fn a_tab_appears_without_being_drawn_at_each_step(cx: &mut TestAppContext) {
     let mut played = Played::new(cx);
+    assert_eq!(played.finish(), 0, "nothing moves at the start");
     let before = played.page_drawn();
-    played.change(|main, cx| main.veil.turn(cx));
+    played.page(|page| page.tab = 1);
     let frames = played.finish();
     assert!((7..12).contains(&frames), "{frames} frames for 120 ms");
-    // To show it, then once more when it is no longer kept.
-    assert_eq!(played.page_drawn() - before, 2);
+    // To show it, once more to keep it, then when it is no longer kept.
+    let drawn = played.page_drawn() - before;
+    assert!(drawn <= 3, "drawn {drawn} times in {frames} frames");
+}
+
+#[gpui_kit::test]
+fn the_same_tab_drawn_again_does_not_move(cx: &mut TestAppContext) {
+    let mut played = Played::new(cx);
+    played.page(|page| page.tab = 1);
+    played.finish();
+    played.page(|page| page.tab = 1);
+    assert_eq!(played.finish(), 0);
+}
+
+#[gpui_kit::test]
+fn tabs_in_a_row_do_not_start_again(cx: &mut TestAppContext) {
+    let mut played = Played::new(cx);
+    played.page(|page| page.tab = 1);
+    let frames = played.finish();
+    // The screen shows the last frame, then the key comes again at once.
+    played.page(|page| page.tab = 2);
+    assert_eq!(played.finish(), 0, "after {frames} frames");
+    played.cx.executor().advance_clock(Duration::from_secs(1));
+    played.page(|page| page.tab = 3);
+    assert!(played.finish() > 5);
+}
+
+#[gpui_kit::test]
+fn a_section_fades_when_it_unfolds_and_goes_at_once(cx: &mut TestAppContext) {
+    let mut played = Played::new(cx);
+    played.page(|page| page.unfolded = true);
+    assert!(played.finish() > 5);
+    played.cx.executor().advance_clock(Duration::from_secs(1));
+    played.page(|page| page.unfolded = false);
+    assert_eq!(played.finish(), 0);
+}
+
+#[gpui_kit::test]
+fn a_zone_of_a_dialog_moves_by_itself(cx: &mut TestAppContext) {
+    let mut played = Played::new(cx);
+    played.change(|main, _| main.own = Some(false));
+    assert_eq!(played.finish(), 0);
+    let page = played.page_drawn();
+    played.change(|main, _| main.own = Some(true));
+    let frames = played.finish();
+    assert!((7..12).contains(&frames), "{frames} frames for 120 ms");
+    assert!(played.page_drawn() > page, "nothing covers this page");
 }

@@ -8,6 +8,7 @@ use crate::app::{Route, Shell};
 use crate::screens::{new_task, shortcuts};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::motion::{MENU, appear};
 use honeypot_ui::theme::{self, c};
 
 /// The space above the sign: it stays under the header, away from the text being written.
@@ -204,13 +205,15 @@ pub fn sign(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
             .px_4()
             .flex()
             .justify_center()
-            .child(
+            .child(appear(
+                "dictation-appears",
+                MENU,
                 content
                     .id("dictation-sign")
                     .occlude()
                     .role(Role::Status)
                     .shadow(theme::shadow_floating()),
-            ),
+            )),
     )
 }
 

@@ -638,12 +638,15 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     );
     let tasks = (!alone).then(|| {
         if folds.tasks {
-            task_rail::task_rail(shell, cx)
-        } else {
-            let list = task_list::task_list(shell, tasks_width, cx);
-            side_edge::with_edge(Side::Tasks, tasks_width, list, cx)
+            return (Some(task_rail::task_rail(shell, cx)), None);
         }
+        let list = task_list::task_list(shell, tasks_width, cx);
+        let list = side_edge::with_edge(Side::Tasks, tasks_width, list, cx);
+        (None, Some(list))
     });
+    let (rail, tasks) = tasks.unwrap_or_default();
+    let veils = shell.veils.clone();
+    let tasks = veils.unfolding("tasks-unfold", theme::SURFACE_SOFT, tasks);
     let page = div().size_full().flex().key_context("Thread");
     // The unfolded list holds the keyboard itself.
     let page = if folds.tasks || alone {
@@ -651,7 +654,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     } else {
         page
     };
-    let page = page.children(tasks);
+    let page = page.children(rail).child(tasks);
     let Some(row) = row else {
         return page
             .child(
@@ -669,14 +672,15 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     if !folds.column && Drawer::Files.is_open() {
         files_drawer::prepare(shell, window, cx);
     }
-    let column = if folds.column {
-        drawers::strip(shell, &row, cx)
-    } else {
+    let strip = (folds.column).then(|| drawers::strip(shell, &row, cx));
+    let column = (!folds.column).then(|| {
         let points =
             (Drawer::Points.is_open()).then(|| points::page(shell, &row.task.id, column_width, cx));
         let column = drawers::column(shell, &row, column_width, points, cx);
-        side_edge::with_edge(Side::Task, column_width, column, cx)
-    };
+        let column = side_edge::with_edge(Side::Task, column_width, column, cx);
+        veils.turning("column-shows", &row.task.id, theme::SURFACE_SOFT, column)
+    });
+    let column = veils.unfolding("column-unfolds", theme::SURFACE_SOFT, column);
     let room = width - tasks_width - column_width;
     let columns = shell.thread.tabs().columns().len();
     let started = row.task.latest_execution.is_some();
@@ -697,7 +701,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let head = head_bar::head_bar(shell, &row, width - tasks_width, cx);
     let dock = summary.map(|width| {
         let panel = home::summary(shell, &row, width, window, cx);
-        side_edge::with_edge(Side::Summary, width, panel, cx)
+        let panel = side_edge::with_edge(Side::Summary, width, panel, cx);
+        veils.turning("summary-shows", &row.task.id, theme::SURFACE_SOFT, panel)
     });
     let room = room - summary.unwrap_or_default();
     let under = div()
@@ -705,6 +710,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .flex_1()
         .min_h_0()
         .children(dock)
+        .children(strip)
         .child(column)
         .child(panes::panes(shell, &row, room, window, cx));
     let task = div()

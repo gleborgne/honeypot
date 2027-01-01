@@ -62,13 +62,18 @@ pub(super) fn document(
     }
     let said = document_popup::said(shell, &tab, cx);
     let said = said.or_else(|| document_remarks_view::said(shell, &tab, cx));
+    // The version or the comparison that the person asked for, not the one that arrives.
+    let paper = &shell.thread.page(&tab).paper;
+    let shows = (paper.shown, paper.compare);
+    let body = body(shell, row, &tab, width, window, cx);
+    let body = (shell.veils).turning("document-shows", shows, theme::SURFACE, body);
     let text = div()
         .relative()
         .flex()
         .flex_col()
         .flex_1()
         .min_h_0()
-        .child(body(shell, row, &tab, width, window, cx))
+        .child(body)
         .children(said);
     view.child(text)
         .children(document_remarks_view::bar(shell, &tab, cx))

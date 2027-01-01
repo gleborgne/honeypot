@@ -182,6 +182,7 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
             .flex()
             .child(view_switch("agent-view", doc.view, cx, switch_view)),
     );
+    let (top, mut page) = (page, div().flex().flex_col().gap_4());
 
     match doc.view {
         ViewMode::Form => {
@@ -233,7 +234,9 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
             }
         }
     }
-    editor_frame("agent-page", head, notice, page)
+    let view = std::mem::discriminant(&doc.view);
+    let page = (shell.veils).turning("agent-shows", view, theme::BG, page);
+    editor_frame("agent-page", head, notice, top.child(page))
 }
 
 /// Quiet lines over the form: what it cannot show, what a save from it does to comments.

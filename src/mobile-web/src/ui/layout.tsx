@@ -9,6 +9,10 @@ import { useStore } from '../state/store';
 import { tell, told, type Told as Message } from '../state/told';
 import { Button, Empty } from './controls';
 import { Icon } from './icons';
+import { fadeIn } from '../state/appear';
+
+/** `--motion-wait` of styles/motion.css: before it, the loading icon is not seen. */
+const ICON_AFTER_MS = 150;
 
 export function useOnline(): boolean {
   return useStore(connection).online;
@@ -104,10 +108,32 @@ export function Foot({ children }: { children: ReactNode }) {
   return <div className="foot">{children}</div>;
 }
 
+/**
+ * Where the loading icon was seen, what takes its place fades in. An answer that came before the
+ * icon did is drawn at once, and so is what was already read.
+ */
+function useWaited(there: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const waited = useRef<{ box: Element; kept: Set<Element>; since: number } | null>(null);
+  useLayoutEffect(() => {
+    const box = ref.current?.parentElement;
+    if (box && !waited.current) {
+      waited.current = { box, kept: new Set(box.children), since: performance.now() };
+    } else if (there && waited.current) {
+      const { box: at, kept, since } = waited.current;
+      waited.current = null;
+      if (performance.now() - since < ICON_AFTER_MS) return;
+      for (const child of Array.from(at.children)) if (!kept.has(child)) fadeIn(child);
+    }
+  });
+  return ref;
+}
+
 /** Draws what was read; while there is nothing, says why. */
 export function Loaded<T>({ resource, children }: { resource: Resource<T>; children: (data: T) => ReactNode }) {
   const { t } = useWords();
   const { data, error } = resource;
+  const waited = useWaited(data !== undefined);
   if (data !== undefined) return <>{children(data)}</>;
   if (error) {
     const text =
@@ -119,7 +145,7 @@ export function Loaded<T>({ resource, children }: { resource: Resource<T>; child
     );
   }
   return (
-    <div className="loading" role="status">
+    <div ref={waited} className="loading" role="status">
       <Icon name="loader-circle" size={24} />
       <span className="sr-only">{t('common.loading')}</span>
     </div>

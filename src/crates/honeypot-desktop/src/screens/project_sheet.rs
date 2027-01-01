@@ -21,6 +21,7 @@ use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::layers;
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
+use honeypot_ui::zones;
 use honeypot_view::project_sheet::{Page, Sheet, place};
 
 mod demos;
@@ -535,7 +536,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .min_h_0()
         .children(open.leaving.then(|| unsaved(cx)))
         .children(problem(&shell.store, cx))
-        .child(body);
+        .child(zones::turning("sheet-page", page, theme::SURFACE, body));
     let panel = modal_panel(WIDTH)
         .p_0()
         .gap_0()

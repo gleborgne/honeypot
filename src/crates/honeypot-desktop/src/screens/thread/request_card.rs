@@ -98,15 +98,16 @@ pub(super) fn card(
                 cx.notify();
             },
         ));
-        if steps_open {
+        let rows = steps_open.then(|| {
             let rows = div().flex().flex_col().gap_1().children(
                 view.steps
                     .iter()
                     .map(|step| stage(shell, step, cx))
                     .collect::<Vec<_>>(),
             );
-            body = body.child(fold_body("request-stage-scroll", rows, wide));
-        }
+            fold_body("request-stage-scroll", rows, wide)
+        });
+        body = body.child((shell.veils).unfolding("stages-unfold", theme::SURFACE, rows));
     }
     if let Some(title) = &view.history {
         body = body.child(fold(
@@ -119,7 +120,7 @@ pub(super) fn card(
                 cx.notify();
             },
         ));
-        if history_open {
+        let rows = history_open.then(|| {
             let rows = div().children(view.earlier.iter().map(|(request, detail, result)| {
                 div()
                     .border_t_1()
@@ -129,8 +130,9 @@ pub(super) fn card(
                     .child(muted(detail.clone()))
                     .children((!result.is_empty()).then(|| muted(result.clone())))
             }));
-            body = body.child(fold_body("request-history-scroll", rows, wide));
-        }
+            fold_body("request-history-scroll", rows, wide)
+        });
+        body = body.child((shell.veils).unfolding("history-unfolds", theme::SURFACE, rows));
     }
     body
 }

@@ -204,8 +204,11 @@ pub(super) fn private_notes(shell: &Shell, cx: &mut Context<Shell>) -> Option<Di
     )
     .font_weight(FontWeight::SEMIBOLD);
     let list = div().flex().flex_col().child(head);
+    let unfolds = |notes: Option<Div>| {
+        (shell.veils).unfolding("private-notes-unfold", theme::SURFACE_SOFT, notes)
+    };
     if !home.open.contains(&Part::Notes) {
-        return Some(list);
+        return Some(list.child(unfolds(None)));
     }
     let cut = cut_notice::open_is_quiet(shell);
     let now = Timestamp::now();
@@ -288,8 +291,7 @@ pub(super) fn private_notes(shell: &Shell, cx: &mut Context<Shell>) -> Option<Di
                     .child(delete)
             })
             .collect();
-    Some(
-        list.child(muted(tr("ui.home.notes.only_you")).pl(px(26.)))
-            .children(notes),
-    )
+    let only_you = muted(tr("ui.home.notes.only_you")).pl(px(26.));
+    let notes = div().flex().flex_col().child(only_you).children(notes);
+    Some(list.child(unfolds(Some(notes))))
 }

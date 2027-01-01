@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Icon, type IconName } from './icons';
+import { appear } from '../state/appear';
 
 export type Tone = 'primary' | 'secondary' | 'danger' | 'danger-outline';
 
@@ -43,7 +44,7 @@ export function Disc({ icon, tone, small }: { icon: IconName; tone: 'accent' | '
 
 export function Notice({ tone, icon, children, id }: { tone: 'ok' | 'danger' | 'muted'; icon: IconName; children: ReactNode; id?: string }) {
   return (
-    <div id={id} className={`notice notice-${tone}`} role={tone === 'danger' ? 'alert' : 'status'}>
+    <div ref={appear} id={id} className={`notice notice-${tone}`} role={tone === 'danger' ? 'alert' : 'status'}>
       <Icon name={icon} />
       <span>{children}</span>
     </div>

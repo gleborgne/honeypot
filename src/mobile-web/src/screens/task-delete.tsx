@@ -9,6 +9,7 @@ import { refresh } from '../state/resource';
 import { Button, Disc, Notice } from '../ui/controls';
 import { ARM_MS, Sheet } from '../ui/sheet';
 import { failure } from './failure';
+import { appear } from '../state/appear';
 
 /** `onDeleted`: nothing is left of the task, the sheet is closed. */
 export function TaskDelete({ id, blocked, onClose, onDeleted }: { id: string; blocked: boolean; onClose: () => void; onDeleted: () => void }) {
@@ -97,10 +98,12 @@ export function TaskDelete({ id, blocked, onClose, onDeleted }: { id: string; bl
       {view ? (
         <>
           {view.text.map((line) => (
-            <p key={line}>{line}</p>
+            <p key={line} ref={appear}>
+              {line}
+            </p>
           ))}
           {view.lost_title ? (
-            <div className="lost-work">
+            <div ref={appear} className="lost-work">
               <p className="strong">{view.lost_title}</p>
               <ul>
                 {view.lost.map((work, index) => (

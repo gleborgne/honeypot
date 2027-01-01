@@ -8,6 +8,7 @@ import { useWords } from '../i18n/strings';
 import { agentHref } from '../state/router';
 import { Icon, type IconName } from '../ui/icons';
 import { Markdown } from '../ui/markdown';
+import { reveal } from '../state/appear';
 
 /** A longer order is folded: it is known by who gave it. */
 const LONG = 280;
@@ -44,7 +45,7 @@ export function WorkBlock({ block, last }: { block: Extract<ThreadBlock, { type:
   const working = block.lines.some((tool) => tool.state === 'pending');
   return (
     <div className={`work${block.failed ? ' work-failed' : ''}`}>
-      <button type="button" aria-expanded={open} aria-controls={list} onClick={() => setChosen(!open)}>
+      <button type="button" aria-expanded={open} aria-controls={list} onClick={(event) => reveal(event.currentTarget.parentElement, () => setChosen(!open))}>
         <Icon name={working ? 'loader-circle' : 'terminal'} size={16} />
         <span className="grow">{block.title}</span>
         {block.failed ? <span className="work-bad">{block.failed}</span> : null}
@@ -67,7 +68,7 @@ export function OrderBlock({ block, task }: { block: Extract<ThreadBlock, { type
   const text = useId();
   return (
     <section className="card order">
-      <button type="button" aria-expanded={open} aria-controls={text} onClick={() => setOpen(!open)}>
+      <button type="button" aria-expanded={open} aria-controls={text} onClick={(event) => reveal(event.currentTarget.parentElement, () => setOpen(!open))}>
         <Icon name="list-todo" size={16} />
         <strong className="grow">{block.title}</strong>
         <span className="gl-when">{block.stamp}</span>

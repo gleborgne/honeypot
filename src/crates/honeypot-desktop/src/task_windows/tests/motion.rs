@@ -3,6 +3,8 @@
 // `gpui_kit::*` has a `test` of its own.
 use core::prelude::v1::test;
 
+use honeypot_view::tabs::Tab;
+
 use super::*;
 
 impl Played<'_> {
@@ -16,6 +18,17 @@ impl Played<'_> {
             frames += usize::from(asked > 0);
         }
         frames
+    }
+
+    /// Nothing moves any more, and nothing just did.
+    fn rest(&mut self, window: &Shown) {
+        self.frames(window);
+        self.settle();
+        self.frames(window);
+    }
+
+    fn moves(&mut self, window: &Shown) -> bool {
+        self.on(window, |shell, _, _| shell.veils.is_moving())
     }
 
     fn page_drawn(&mut self, window: &Shown) -> usize {
@@ -71,7 +84,7 @@ fn another_page_appears_and_works_at_once(cx: &mut TestAppContext) {
     app.on(&main, |shell, window, cx| {
         shell.go(Route::Projects, window, cx)
     });
-    assert!(app.on(&main, |shell, _, _| shell.veil.is_moving()));
+    assert!(app.on(&main, |shell, _, _| shell.veils.is_moving()));
     // Nothing waits for the end: another page can be asked for.
     app.on(&main, |shell, window, cx| {
         shell.go(Route::Agents, window, cx)
@@ -79,11 +92,64 @@ fn another_page_appears_and_works_at_once(cx: &mut TestAppContext) {
     app.frames(&main);
     app.on(&main, |shell, window, cx| {
         assert_eq!(shell.route, Route::Agents);
-        assert!(!shell.veil.is_moving());
-        // Beside the same list: nothing moves.
-        shell.go(Route::Accounts, window, cx);
+        assert!(!shell.veils.is_moving());
+        shell.go(Route::Agents, window, cx);
     });
-    assert!(!app.on(&main, |shell, _, _| shell.veil.is_moving()));
+    assert!(!app.moves(&main), "the same page again");
+}
+
+#[gpui_kit::test]
+fn a_page_of_the_configuration_fades_and_is_kept_meanwhile(cx: &mut TestAppContext) {
+    let mut app = Played::new(cx);
+    let main = app.main();
+    app.on(&main, |shell, window, cx| {
+        shell.go(Route::Agents, window, cx)
+    });
+    app.rest(&main);
+    let before = app.page_drawn(&main);
+    app.on(&main, |shell, window, cx| {
+        shell.go(Route::Accounts, window, cx)
+    });
+    assert!(app.moves(&main));
+    let frames = app.frames(&main);
+    let drawn = app.page_drawn(&main) - before;
+    assert!(frames >= 7, "{frames} frames");
+    assert!(drawn <= 4, "drawn {drawn} times in {frames} frames");
+    // What is read again changes nothing.
+    app.rest(&main);
+    app.on(&main, |_, _, cx| cx.notify());
+    assert!(!app.moves(&main));
+}
+
+#[gpui_kit::test]
+fn a_tab_of_a_task_fades_and_is_kept_meanwhile(cx: &mut TestAppContext) {
+    let mut app = Played::new(cx);
+    let task = app.open(BIG_TASK);
+    assert!(!app.moves(&task), "nothing moves when the window opens");
+    app.rest(&task);
+    let file = Tab::File {
+        place: "w-lot-6".into(),
+        path: "src/sessions/loader.ts".into(),
+    };
+    for (tab, fades) in [
+        (file.clone(), true),
+        (file, false),
+        (Tab::Home, true),
+        (Tab::Home, false),
+    ] {
+        let before = app.page_drawn(&task);
+        app.on(&task, |shell, _, cx| {
+            crate::screens::thread::open_tab(shell, tab.clone(), cx)
+        });
+        assert_eq!(app.moves(&task), fades, "{tab:?}");
+        let frames = app.frames(&task);
+        let drawn = app.page_drawn(&task) - before;
+        assert!(
+            drawn <= 4,
+            "{tab:?}: drawn {drawn} times in {frames} frames"
+        );
+        app.rest(&task);
+    }
 }
 
 #[gpui_kit::test]

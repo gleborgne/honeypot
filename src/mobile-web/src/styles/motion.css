@@ -28,7 +28,7 @@
 }
 
 /* The loading icon waits: `appear` hides it until its delay is over. Screen readers hear its words at once. */
-:where(.loading) .spin {
+:where(.loading, .btn, .empty, .center) .spin {
   animation:
     spin 1.4s linear infinite,
     appear 0s var(--motion-wait) both;
@@ -88,6 +88,11 @@
     animation: none;
   }
 
+  /* The gestures on a passage: never there when a document opens. */
+  .doc-gestures {
+    animation: fade-in var(--motion-tab) var(--motion-ease);
+  }
+
   .told > .told-enter {
     animation:
       fade-in var(--motion-sheet) var(--motion-ease),
@@ -125,7 +130,7 @@
     animation: none !important;
   }
   /* Waiting is not motion: the icon stays still, and still comes late. */
-  .loading .spin {
+  :is(.loading, .btn, .empty, .center) .spin {
     animation: appear 0s var(--motion-wait) both !important;
   }
 }

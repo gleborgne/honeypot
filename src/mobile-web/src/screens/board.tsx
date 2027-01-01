@@ -35,6 +35,7 @@ import { SeenSaid, Since, useAllSeen } from './since';
 import { ToCheck } from './points-to-check';
 import { CardMenu } from './task-actions';
 import { MoreButton, TaskCard, type Actions } from './task-card';
+import { appear, reveal } from '../state/appear';
 
 export const KIND_ICON: Record<RequestKind, IconName> = {
   permission: 'hand',
@@ -179,7 +180,7 @@ function Yours({ mine, fresh, guard, onActions }: { mine: Mine[]; fresh: boolean
           ))}
           {shown.length < next.length ? (
             <li>
-              <button type="button" className="line line-more" onClick={() => setAll(true)}>
+              <button type="button" className="line line-more" onClick={(event) => reveal(event.currentTarget.closest('ul'), () => setAll(true))}>
                 {plural('board.more', next.length - shown.length)}
                 <Icon name="chevron-down" size={18} />
               </button>
@@ -389,6 +390,7 @@ function Tasks({ only }: { only: FilterView | null }) {
     >
       {search === null ? null : (
         <input
+          ref={appear}
           type="search"
           className="field"
           autoFocus

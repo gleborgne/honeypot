@@ -14,6 +14,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::site_logo::site_logo;
 use honeypot_ui::theme::{self, c};
+use honeypot_ui::zones;
 use honeypot_view::ticket_accounts::{SITES, address_problem, guide};
 
 pub(super) struct Guide {
@@ -183,11 +184,19 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElemen
     let x = dialog_close("ticket-guide-x", !open.busy);
     let x = if open.busy { x } else { closes(x, cx) };
     let panel = modal_panel(560.).child(dialog_title(title, x));
-    let panel = match &open.step {
-        Step::Site => sites(panel, cx),
-        Step::Place(place) => fields(panel, open, place, cx),
-        Step::Test(account) => tested(panel, shell, open, account, cx),
+    let body = div().flex().flex_col().gap_4();
+    let body = match &open.step {
+        Step::Site => sites(body, cx),
+        Step::Place(place) => fields(body, open, place, cx),
+        Step::Test(account) => tested(body, shell, open, account, cx),
     };
+    let step = std::mem::discriminant(&open.step);
+    let panel = panel.child(zones::turning(
+        "ticket-guide-step",
+        step,
+        theme::SURFACE,
+        body,
+    ));
     Some(modal("ticket-guide", panel))
 }
 

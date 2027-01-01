@@ -12,6 +12,7 @@ import { Icon } from '../ui/icons';
 import { useOnline } from '../ui/layout';
 import { Sheet } from '../ui/sheet';
 import { failure } from './failure';
+import { appear } from '../state/appear';
 
 interface One {
   id: string;
@@ -78,7 +79,7 @@ function CloseSheet({ all, onClose }: { all: One[]; onClose: () => void }) {
           </li>
         ))}
       </ul>
-      {state === 'closes' ? <p role="status">{t('close_all.progress', { n: Math.min(done + 1, all.length), total: all.length })}</p> : null}
+      {state === 'closes' ? <p ref={appear} role="status">{t('close_all.progress', { n: Math.min(done + 1, all.length), total: all.length })}</p> : null}
       <div className="sheet-buttons">
         {state === 'asks' ? (
           <Button tone="primary" disabled={!online} onClick={() => void run()}>

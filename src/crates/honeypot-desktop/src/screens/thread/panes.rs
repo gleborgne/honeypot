@@ -8,7 +8,7 @@ use super::{
     team_page, terminal, terminal_screen,
 };
 use crate::app::{Shell, primary};
-use crate::screens::machine_notice;
+use crate::screens::{agent_review, machine_notice};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::{Tab, Tabs};
@@ -133,6 +133,22 @@ fn pane_view(
         }
         Tab::Terminal { .. } => terminal::render(shell, &tab, cx).into_any_element(),
     };
+    // On the first tab, the review and the conversation take the place of each other.
+    let home = (tab == Tab::Home).then(|| {
+        let talk = agent_review::shows_talk(shell, &row.task.id);
+        (talk, shell.thread.summary_compact)
+    });
+    let content = div()
+        .id(tab_id(&tab))
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .child(page);
+    let shows = (&row.task.id, &tab, home);
+    let veils = &shell.veils;
+    let content = veils.turning(("pane-shows", pane), shows, theme::SURFACE, content);
     div()
         .id(("pane", pane))
         .flex()
@@ -149,16 +165,7 @@ fn pane_view(
         }))
         .child(bar)
         .children(band)
-        .child(
-            div()
-                .id(tab_id(&tab))
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .child(page),
-        )
+        .child(content)
 }
 
 /// A click that shows `tab`.

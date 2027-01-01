@@ -321,10 +321,15 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     };
     let title = head::title(drawn, &all);
 
-    let mut page = div()
+    let gap = if as_list {
+        list::GAP_OF_PAGE
+    } else {
+        page_gap(height)
+    };
+    let page = div()
         .flex()
         .flex_col()
-        .gap(px(page_gap(height)))
+        .gap(px(gap))
         .px(px(PAGE_SIDE))
         .pt(px(page_top(height)))
         .pb(px(40.))
@@ -334,12 +339,19 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .children(decision_queue::summary(shell, cx))
         .children(gauge::board_notice(shell, cx))
         .children(machine_notice::board_bands(shell, cx));
+    // Under the title and its tools, which stay where they are.
+    let top = page;
+    let mut page = div().flex().flex_col().gap(px(gap));
     // The points to check are read point by point, whatever the shape of the Board.
     let to_check = shell.board.filter == Some(Filter::PointsToCheck) && *board != Board::default();
+    // Another filter opens groups too: the whole view fades then, not each of them.
+    let filtered = (shell.board.filter, shell.filter.is_on());
+    let unfolds = |name: &str, cards: Option<Div>| {
+        let id = SharedString::from(format!("unfolds-{name}-{filtered:?}"));
+        shell.veils.unfolding(id, theme::BG, cards)
+    };
     let groups: &[Group] = if let Some(sections) = &sections {
-        page = page
-            .gap(px(list::GAP_OF_PAGE))
-            .child(list::filters(drawn, &all, cx));
+        page = page.child(list::filters(drawn, &all, cx));
         if !to_check {
             page = page.children(list::table(drawn, &all, &board, sections, window, cx));
         }
@@ -366,9 +378,10 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         if group == Group::Moving && !watched.is_empty() {
             let open = !shell.board.watch_folded;
             let heading = groups::watch_heading(watched.len(), open, cx);
-            page = page
-                .child(div().flex().child(heading))
-                .children(open.then(|| moving::grid(drawn, &watched, cx)));
+            page = page.child(div().flex().child(heading)).child(unfolds(
+                "watched",
+                open.then(|| moving::grid(drawn, &watched, cx)),
+            ));
         }
         let rows = &*board.unwatched(group);
         // "For later" is the drawer under the page.
@@ -389,21 +402,21 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .child(groups::group_heading(group, rows.len(), open, more, cx))
                 .children(tools),
         );
-        if !open {
-            continue;
-        }
         let finished = group == Group::Finished;
-        page = page.child(match group {
+        let cards = open.then(|| match group {
             Group::YourTurn => asked::grid(drawn, rows, cx),
             Group::Pinned | Group::Moving => moving::grid(drawn, rows, cx),
             // The answer to "what finished?": each result has the room to be read.
             _ if finished && shell.board.filter.is_some() => moving::grid(drawn, rows, cx),
             _ => small::grid(drawn, rows, cx),
         });
+        page = page.child(unfolds(group.title_key(), cards));
     }
     if *board == Board::default() {
         page = page.children(empty(shell, cx));
     }
+    let shows = (as_list, shell.board.filter);
+    let page = top.child((shell.veils).turning("board-shows", shows, theme::BG, page));
 
     let scrolled = div()
         .id("board")
@@ -422,6 +435,11 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         false => (None, later),
     };
     let scrolled = scrolled.children(later.map(|later| later.max_h_full()));
+    let pinned_task = keeps.then(|| pinned::panel(drawn, cx)).flatten();
+    let pinned_task = pinned_task.map(|panel| {
+        let task = shell.board.preview.pinned();
+        (shell.veils).turning("pinned-shows", task, theme::SURFACE, panel)
+    });
     div()
         .relative()
         .size_full()
@@ -433,7 +451,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .flex_1()
                 .min_h_0()
                 .child(div().flex_1().min_w_0().h_full().child(scrolled))
-                .children(keeps.then(|| pinned::panel(drawn, cx)).flatten()),
+                .child((shell.veils).unfolding("pinned-unfolds", theme::SURFACE, pinned_task)),
         )
         .children(pinned)
         .children(floating::preview(drawn, width, height, cx))

@@ -160,6 +160,9 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     } else {
         page_scroller("orch-page", empty_page(shell, cx))
     };
+    // The first file comes by itself once it is read: only the next ones are chosen.
+    let id = ("orch-open", usize::from(open_name.is_some()));
+    let body = (shell.veils).turning(id, open_name, theme::BG, body);
     let page = div().relative().size_full().flex().child(list).child(body);
     page.into_any_element()
 }

@@ -219,7 +219,11 @@ pub(super) fn block(
                     .is_old(code)
                     .then(|| muted(tr("ui.review.fresh.title"))),
             )
-            .children(open.then(|| list(edits, window)))
+            .child(shell.veils.unfolding(
+                "hand-edits-unfold",
+                theme::YOUR_TURN_BG,
+                open.then(|| list(edits, window)),
+            ))
             .child(sentences(code, corrections)),
     )
 }

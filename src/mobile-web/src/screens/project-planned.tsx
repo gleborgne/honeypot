@@ -18,6 +18,7 @@ import { Foot, Loaded, Screen, Title } from '../ui/layout';
 import { Line, Lines } from '../ui/lines';
 import { MenuSheet } from '../ui/menu';
 import { useProjectChange } from './project-change';
+import { appear } from '../state/appear';
 
 export function Planned({ id }: { id: string }) {
   const { t } = useWords();
@@ -246,7 +247,7 @@ function Form({ id, repeat, first, runners, title, back }: {
             <Icon name="chevron-right" size={18} />
           </label>
           {fields.every === 'week' || fields.every === 'month' ? (
-            <label className="select-row">
+            <label ref={appear} className="select-row">
               <span>{t('projects.repeat_day')}</span>
               <select value={fields.day} onChange={(event) => set({ day: Number(event.target.value) })}>
                 {count(fields.every === 'week' ? 7 : 31).map((day) => (

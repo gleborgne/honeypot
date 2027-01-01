@@ -117,11 +117,40 @@ describe('page transitions', () => {
     await waitFor(() => expect(document.documentElement.dataset['motion']).toBeUndefined());
   });
 
-  it('does not move when a screen takes the place of another', async () => {
+  it('fades a screen that takes the place of another, and goes on in the pass', async () => {
     withTransitions();
     render(<Pages />);
     await to(() => go(href('settings'), true), 'settings');
-    expect(motions).toEqual([]);
+    await to(() => go(href('requests', 'r1'), true), 'request');
+    await to(() => go(href('requests', 'r2'), true), 'request');
+    await to(() => go(href('requests', 'r2', 'review', '1'), true), 'review-point');
+    await to(() => go(href('requests', 'r2'), true), 'request');
+    expect(motions).toEqual(['tab', 'tab', 'forward', 'forward', 'back']);
+  });
+
+  it('never hands a tap made during a transition to a button', async () => {
+    const pressed = vi.fn();
+    Object.assign(document, {
+      startViewTransition: (update: () => void) => {
+        update();
+        return { ready: Promise.resolve(), finished: new Promise(() => {}), skipTransition: () => (skipped += 1) };
+      },
+    });
+    skipped = 0;
+    render(
+      <>
+        <Pages />
+        <button type="button" onClick={pressed}>
+          Allow
+        </button>
+      </>,
+    );
+    await to(() => go(href('settings')), 'settings');
+    Object.assign(document, { elementFromPoint: () => screen.getByRole('button', { name: 'Allow' }) });
+    act(() => document.documentElement.click());
+    expect(skipped).toBe(1);
+    expect(pressed).not.toHaveBeenCalled();
+    Reflect.deleteProperty(document, 'elementFromPoint');
   });
 
   it('draws the latest address when a second one comes during a transition', async () => {

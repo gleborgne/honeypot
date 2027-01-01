@@ -20,6 +20,7 @@ import { failure } from './failure';
 import { NewPoint } from './points-new';
 import { useSaid } from './points-parts';
 import { Undo, UNDO_MS } from './since';
+import { appear } from '../state/appear';
 
 const LOOK: Record<GestureKind, IconName> = {
   note: 'bookmark-plus',
@@ -148,7 +149,7 @@ export function Gestures({ task, name, version, gestures, box, choosing, chosen 
   return (
     <>
       {done || failed || said ? (
-        <div className="foot">
+        <div ref={appear} className="foot">
           {said}
           {failed ? (
             <Notice tone="danger" icon="triangle-alert">

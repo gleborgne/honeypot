@@ -1,5 +1,7 @@
 //! Draws the window: header, banner, the current screen, then menus and dialogs over it.
 
+use std::mem::{Discriminant, discriminant};
+
 use gpui_kit::*;
 
 use super::{CloseDialog, KEY_CONTEXT, NavTarget, Route, Shell};
@@ -13,22 +15,25 @@ use crate::window_bar;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layers::{self, Shade};
 use honeypot_ui::theme::{self, c};
+use honeypot_ui::zones::Veils;
 
 /// The page, as a view of its own: what is typed in a dialog over it, or the steps of an
 /// animation, leave it as it was drawn. Observe the shell in one direction only: window.use_state
 /// would also notify the shell on changes.
 pub(crate) struct PageView {
     shell: WeakEntity<Shell>,
+    veils: Veils,
     /// How many times it was made, for the tests.
     #[cfg(test)]
     pub(crate) drawn: usize,
 }
 
 impl PageView {
-    pub(super) fn new(shell: &Entity<Shell>, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(shell: &Entity<Shell>, veils: Veils, cx: &mut Context<Self>) -> Self {
         cx.observe(shell, |_, _, cx| cx.notify()).detach();
         Self {
             shell: shell.downgrade(),
+            veils,
             #[cfg(test)]
             drawn: 0,
         }
@@ -38,13 +43,18 @@ impl PageView {
 impl Render for PageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::frames::page();
+        let veils = self.veils.clone();
+        // Its zones say again where they are.
+        veils.clear();
         #[cfg(test)]
         {
             self.drawn += 1;
         }
-        self.shell
-            .update(cx, |shell, cx| shell.page(window, cx))
-            .unwrap_or_else(|_| div().into_any_element())
+        let drawn = self
+            .shell
+            .update(cx, |shell, cx| (shell.place(), shell.page(window, cx)));
+        let (place, page) = drawn.unwrap_or_else(|_| (None, div().into_any_element()));
+        veils.turning("page", place, theme::BG, page)
     }
 }
 
@@ -98,7 +108,6 @@ impl Render for Shell {
         }
         // The service came back while another root folder was being chosen.
         self.startup.choosing = false;
-        self.follow_turn(cx);
         let body = self.body(window, cx);
         self.overlays(root, body, window, cx)
     }
@@ -111,31 +120,27 @@ impl Shell {
             && matches!(self.route, Route::Board | Route::Thread | Route::Projects)
     }
 
-    /// Another page than at the last drawing: it appears. The pages of the Configuration stand
-    /// beside the same list, which does not move.
-    fn follow_turn(&mut self, cx: &App) {
-        let place = Some(match NavTarget::of(&self.route) {
-            NavTarget::Config => std::mem::discriminant(&Route::Settings),
-            _ => std::mem::discriminant(&self.route),
-        });
-        let before = std::mem::replace(&mut self.page_shown, place);
-        if before.is_some() && before != place {
-            self.veil.turn(cx);
-        }
+    /// What makes another page. Those of the Configuration stand beside the same list, which does
+    /// not move: they fade by themselves.
+    fn place(&self) -> Option<Discriminant<Route>> {
+        Some(match NavTarget::of(&self.route) {
+            NavTarget::Config => discriminant(&Route::Settings),
+            _ => discriminant(&self.route),
+        })
     }
 
     /// The page. While something covers it or moves over it, it is kept as it was drawn until the
     /// shell says that something changed.
     fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let shell = cx.entity();
+        let (shell, veils) = (cx.entity(), self.veils.clone());
         let page = self
             .page_view
-            .get_or_insert_with(|| cx.new(|cx| PageView::new(&shell, cx)))
+            .get_or_insert_with(|| cx.new(|cx| PageView::new(&shell, veils, cx)))
             .clone();
         let covered = self.writes_over_page() || layers::is_open(window, cx);
         // A layer that the page draws must be drawn each time, or it would count as gone.
         let keeps =
-            (covered || self.veil.is_moving()) && !layers::come_from(page.entity_id(), window, cx);
+            (covered || self.veils.is_moving()) && !layers::come_from(page.entity_id(), window, cx);
         if keeps {
             let whole = StyleRefinement::default().size_full();
             page.cached(whole).into_any_element()
@@ -231,7 +236,7 @@ impl Shell {
                 .flex_1()
                 .min_h_0()
                 .child(body)
-                .children(self.veil.view(c(theme::BG)))
+                .child(self.veils.view())
                 .children(new_task::said(self, cx)),
         );
         if !self.startup.ready {

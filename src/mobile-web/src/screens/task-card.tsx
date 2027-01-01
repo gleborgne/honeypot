@@ -11,6 +11,7 @@ import { useStore } from '../state/store';
 import { IconButton } from '../ui/controls';
 import { Bar, Chips, MarkSign, markOf, Sentence } from '../ui/glance';
 import { useOnline } from '../ui/layout';
+import { reveal } from '../state/appear';
 
 /** Nothing is left to follow there: these cards start small. */
 const SMALL: GroupKind[] = ['finished', 'closed'];
@@ -73,7 +74,7 @@ export function TaskCard({ row, group, onActions }: { row: TaskRow; group: Group
             icon={opened ? 'chevron-down' : 'chevron-right'}
             label={t('board.card_details', { title: row.title })}
             aria-expanded={opened}
-            onClick={() => toggleCard(row.id)}
+            onClick={(event) => reveal(event.currentTarget.closest('li')?.querySelector('.row-task'), () => toggleCard(row.id))}
           />
         ) : null}
         <MoreButton row={row} onActions={onActions} />

@@ -100,7 +100,6 @@ fn branch_view(
     open: bool,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let conflict = shell.thread.git().conflict(branch);
     let view = div()
         .flex()
         .flex_col()
@@ -108,9 +107,12 @@ fn branch_view(
         .border_b_1()
         .border_color(c(theme::BORDER))
         .child(branch_head(shell, branch, alone, open, cx));
-    if !open {
-        return view;
-    }
+    let body = open.then(|| branch_body(shell, branch, cx));
+    view.child((shell.veils).unfolding(id("unfolds", branch), theme::SURFACE_SOFT, body))
+}
+
+fn branch_body(shell: &Shell, branch: &Branch, cx: &mut Context<Shell>) -> Div {
+    let conflict = shell.thread.git().conflict(branch);
     let error = branch.git.error.clone().map(|error| {
         div()
             .px(px(SIDE))
@@ -123,7 +125,9 @@ fn branch_view(
     let noticed = conflict.is_none();
     let piles = branch.piles();
     let empty = piles.is_empty() && error.is_none();
-    let mut view = view
+    let mut view = div()
+        .flex()
+        .flex_col()
         .children(error)
         .children(conflict.map(|conflict| conflict_panel(shell, branch, &conflict, cx)))
         .children(empty.then(|| muted(tr("ui.thread.git.empty")).px(px(SIDE)).pb_2()));
@@ -656,10 +660,10 @@ fn merged(shell: &Shell, repo: &Repo, cx: &mut Context<Shell>) -> Option<Div> {
             }
             cx.notify();
         }));
-    let mut view = div().flex().flex_col().flex_none().child(line);
-    if open {
+    let rows = open.then(|| {
+        let mut rows = div().flex().flex_col();
         for place in &repo.merged {
-            view = view.child(
+            rows = rows.child(
                 div()
                     .flex()
                     .items_center()
@@ -680,6 +684,9 @@ fn merged(shell: &Shell, repo: &Repo, cx: &mut Context<Shell>) -> Option<Div> {
                     ),
             );
         }
-    }
-    Some(view)
+        rows
+    });
+    let unfolds = SharedString::from(format!("git-unfolds-{}", repo.name));
+    let rows = (shell.veils).unfolding(unfolds, theme::SURFACE_SOFT, rows);
+    Some(div().flex().flex_col().flex_none().child(line).child(rows))
 }

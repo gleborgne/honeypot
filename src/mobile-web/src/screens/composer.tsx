@@ -10,6 +10,7 @@ import { useOnline } from '../ui/layout';
 import { Icon } from '../ui/icons';
 import { PickPictures, PictureList } from '../ui/pictures';
 import { failure } from './failure';
+import { appear } from '../state/appear';
 
 export function Composer({ scope, label, images, send, field, sent }: {
   scope: string;
@@ -49,7 +50,7 @@ export function Composer({ scope, label, images, send, field, sent }: {
       }}
     >
       {error ? (
-        <div className="send-failed" role="alert">
+        <div ref={appear} className="send-failed" role="alert">
           <Icon name="triangle-alert" size={18} />
           <span>{error}</span>
           <button type="submit" className="link-btn" disabled={!online || preparing}>

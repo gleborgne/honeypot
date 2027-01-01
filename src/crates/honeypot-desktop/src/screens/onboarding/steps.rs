@@ -11,6 +11,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::honeycomb;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_ui::zones;
 
 const SIDE: f32 = 280.;
 /// Widest text of a page.
@@ -78,6 +79,15 @@ pub(super) fn frame(
         .pt(px(36.))
         .pb_6()
         .child(content.flex().flex_col().gap(px(22.)));
+    let page = div()
+        // Its own scroll for each page: the next one starts at its top.
+        .id(SharedString::from(format!("guide-{step:?}")))
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .child(page);
+    // The list of the steps does not move.
+    let shows = std::mem::discriminant(&step);
     let panel = div()
         .flex_1()
         .min_w_0()
@@ -88,15 +98,7 @@ pub(super) fn frame(
         .border_l_1()
         .border_color(c(theme::BORDER))
         .rounded_tl(theme::radius_section())
-        .child(
-            div()
-                // Its own scroll for each page: the next one starts at its top.
-                .id(SharedString::from(format!("guide-{step:?}")))
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .child(page),
-        )
+        .child(zones::turning("guide-step", shows, theme::SURFACE, page))
         .child(
             footer
                 .flex_none()

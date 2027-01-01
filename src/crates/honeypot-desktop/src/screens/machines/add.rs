@@ -14,6 +14,7 @@ use crate::screens::project_form::{set_text, text_input};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_ui::zones;
 use honeypot_view::machines::{Profile, already_known, os_name, tunnel_address};
 
 pub struct Form {
@@ -243,7 +244,7 @@ pub(super) fn render(form: &Form, cx: &mut Context<Shell>) -> AnyElement {
         .child(lead)
         .child(fields)
         .child(key)
-        .children(found)
+        .child(zones::unfolding("machine-found", theme::SURFACE, found))
         .children(error)
         .children(warning)
         .child(

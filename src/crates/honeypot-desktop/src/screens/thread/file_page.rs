@@ -168,6 +168,12 @@ pub(super) fn render(
         }
         (_, FileContent::Missing) => say(tr("ui.thread.file.missing")),
     };
+    let body = (shell.veils).turning(
+        "file-shows",
+        std::mem::discriminant(&shown),
+        theme::SURFACE,
+        body,
+    );
     page.child(body).into_any_element()
 }
 

@@ -250,10 +250,14 @@ pub(super) fn options_card(shell: &Shell, task: &BoardTask, cx: &mut Context<She
             .truncate()
             .child(muted(tr("ui.prepare.options_hint"))),
     );
-    let mut view = card().rounded(theme::radius_section()).child(head);
-    if !open {
-        return view;
-    }
+    let body = open.then(|| options(shell, task, cx));
+    card()
+        .rounded(theme::radius_section())
+        .child(head)
+        .child((shell.veils).unfolding("options-unfold", theme::SURFACE, body))
+}
+
+fn options(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
     let all = repos(shell, task);
     let mut body = div()
         .flex()
@@ -282,6 +286,5 @@ pub(super) fn options_card(shell: &Shell, task: &BoardTask, cx: &mut Context<She
                 }),
         ));
     }
-    view = view.child(body);
-    view
+    body
 }

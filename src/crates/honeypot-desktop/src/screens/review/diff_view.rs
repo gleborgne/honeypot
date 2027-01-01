@@ -400,6 +400,9 @@ pub(super) fn pane(
             .text_size(theme::text_log())
             .into_any_element()
     };
+    let shows = (view.shows_since(), view.prefer_unified);
+    let changes = div().flex_1().min_h_0().flex();
+    let changes = changes.children(files).child(content);
     div()
         .flex_1()
         .min_w_0()
@@ -432,11 +435,8 @@ pub(super) fn pane(
         )
         .children(notes.into_iter().map(note))
         .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .children(files)
-                .child(content),
+            shell
+                .veils
+                .turning("review-changes", shows, theme::SURFACE, changes),
         )
 }

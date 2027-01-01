@@ -14,6 +14,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch::{self, ViewMode};
+use honeypot_ui::zones;
 
 /// The bar of the configuration: what happened, and Save / Cancel.
 fn save_bar(d: &Detail, cx: &mut Context<Shell>) -> Div {
@@ -154,6 +155,7 @@ pub(super) fn config_fields(d: &Detail, cx: &mut Context<Shell>) -> Div {
             },
         ));
     }
+    let (mut all, mut panel) = (panel, div().flex().flex_col().gap_4());
     match d.mode {
         ViewMode::Form => {
             panel = panel.child(project_form::render_fields(
@@ -181,13 +183,16 @@ pub(super) fn config_fields(d: &Detail, cx: &mut Context<Shell>) -> Div {
             }
         }
     }
+    // On the page and in the window of a project: it paints its veil itself.
+    let mode = std::mem::discriminant(&d.mode);
+    all = all.child(zones::turning("project-shows", mode, theme::SURFACE, panel));
     if !d.warnings.is_empty() {
-        panel = panel.child(view_switch::diagnostics_list(&d.warnings));
+        all = all.child(view_switch::diagnostics_list(&d.warnings));
     }
     if let Some(e) = &d.error {
-        panel = panel.child(field_error(e.clone()));
+        all = all.child(field_error(e.clone()));
     }
-    panel
+    all
 }
 
 pub(super) fn prompt_card(d: &Detail, cx: &mut Context<Shell>) -> Div {

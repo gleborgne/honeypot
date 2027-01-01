@@ -28,6 +28,7 @@ import { Explained, HandEdits, Permission, Plan, Question, Review } from './requ
 import { ReviewSummary } from './review';
 import { CodeMoved } from './review-shared';
 import { NextTurn, TurnHead } from './turn';
+import { appear } from '../state/appear';
 
 type Outcome = { sent: Choice } | { elsewhere: string } | null;
 
@@ -238,7 +239,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
             {plan ? <Plan part={plan} /> : null}
             {card.team ? <ButtonLink to={requestHref(card)}>{t('team.offered')}</ButtonLink> : null}
             {wantsText && open ? (
-              <label className="labelled">
+              <label ref={appear} className="labelled">
                 {t(question ? (question.options.length ? 'request.own_words' : 'request.your_answer') : 'request.message')}
                 <textarea
                   ref={field}
@@ -283,7 +284,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
         ) : null}
         {sent ? (
           <>
-            <p className="done" role="status">
+            <p ref={appear} className="done" role="status">
               <Icon name="check" /> {t(`answered.${sent.kind}`)}
             </p>
             {nextLink}

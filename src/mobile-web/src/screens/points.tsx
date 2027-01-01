@@ -17,13 +17,14 @@ import { failure } from './failure';
 import { NewPoint } from './points-new';
 import { PointCard, PointRow, useSaid, useSend } from './points-parts';
 import { SendBand } from './points-send';
+import { appear, reveal } from '../state/appear';
 
 /** The handled ones, folded. */
 function Closed({ task, closed }: { task: string; closed: ClosedPointsView }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="card pt-card">
-      <button type="button" className="pt-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="pt-fold" aria-expanded={open} onClick={(event) => reveal(event.currentTarget.parentElement, () => setOpen(!open))}>
         <Icon name={open ? 'chevron-down' : 'chevron-right'} size={18} />
         <span className="grow">{closed.title}</span>
         <span className="meta">{closed.detail}</span>
@@ -120,7 +121,7 @@ export function Points({ id, header, foot }: { id: string; header: ReactNode; fo
       header={header}
       foot={
         shown || unread ? (
-          <div className="foot">
+          <div ref={appear} className="foot">
             {said}
             {unread ? (
               <>

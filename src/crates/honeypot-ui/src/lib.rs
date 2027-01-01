@@ -20,3 +20,4 @@ pub mod motion;
 pub mod site_logo;
 pub mod theme;
 pub mod view_switch;
+pub mod zones;

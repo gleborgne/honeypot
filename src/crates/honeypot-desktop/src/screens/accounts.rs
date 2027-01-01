@@ -89,11 +89,14 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let page = config_page::page()
         .child(config_page::head(title, Some(tr(lead)), status, refresh))
         .child(div().flex().child(tabs));
-    let page = match tab {
-        Tab::Agents => agents(shell, page, cx),
-        Tab::Tickets => page.child(tickets::render(shell, cx)),
+    let body = div().flex().flex_col().gap_4();
+    let body = match tab {
+        Tab::Agents => agents(shell, body, cx),
+        Tab::Tickets => body.child(tickets::render(shell, cx)),
     };
-    config_page::scroller("accounts", page)
+    let shows = std::mem::discriminant(&tab);
+    let body = (shell.veils).turning("accounts-shows", shows, theme::BG, body);
+    config_page::scroller("accounts", page.child(body))
 }
 
 fn agents(shell: &Shell, mut page: Div, cx: &mut Context<Shell>) -> Div {

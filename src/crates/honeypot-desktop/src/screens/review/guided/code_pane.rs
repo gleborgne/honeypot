@@ -46,8 +46,32 @@ pub(super) fn render(
         show_run(shell, &old);
         return pane.child(diff_view::pane(shell, &old, room, window, cx));
     };
-    let pane = pane.child(head(code, cx)).children(bands(code));
-    match settle(shell, code, &old, window, cx) {
+    let bar = head(code, cx);
+    let whole = code.scopes.iter().position(|scope| scope.selected);
+    let shows = (code.title.clone(), whole);
+    let veils = shell.veils.clone();
+    let body = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .children(bands(code));
+    let body = lines(shell, code, &old, body, room, window, cx);
+    pane.child(bar)
+        .child(veils.turning("review-code", shows, theme::SURFACE, body))
+}
+
+/// The code itself, under what the human has to know first.
+fn lines(
+    shell: &mut Shell,
+    code: &CodeBlock,
+    old: &ReviewView,
+    pane: Div,
+    room: f32,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Div {
+    match settle(shell, code, old, window, cx) {
         Ready::Failed(refusal) => {
             let buttons: Vec<_> = (refusal.buttons.iter().enumerate())
                 .map(|(n, one)| {
@@ -67,7 +91,7 @@ pub(super) fn render(
                 .child(loader()),
         ),
         Ready::Yes => match &code.reads {
-            Reads::Run => pane.child(diff_view::pane(shell, &old, room, window, cx)),
+            Reads::Run => pane.child(diff_view::pane(shell, old, room, window, cx)),
             Reads::Nothing => pane,
             Reads::Requests(_) | Reads::Files(_) => {
                 seen_after(shell, code, window, cx);

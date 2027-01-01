@@ -13,6 +13,7 @@ import { Icon, type IconName } from '../ui/icons';
 import { useOnline } from '../ui/layout';
 import { failure } from './failure';
 import { Story } from './story';
+import { appear } from '../state/appear';
 
 /** How long "Cancel" stays offered. */
 export const UNDO_MS = 8000;
@@ -57,7 +58,7 @@ export function Undo({ text, undo, label = null }: {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => button.current?.focus({ preventScroll: true }), []);
   return (
-    <div className="gl-undo" role="status">
+    <div ref={appear} className="gl-undo" role="status">
       <span className="grow">{text}</span>
       {undo ? (
         <button type="button" ref={button} className="link-btn" onClick={undo}>

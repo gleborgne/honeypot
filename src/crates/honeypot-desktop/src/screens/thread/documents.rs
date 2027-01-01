@@ -59,14 +59,15 @@ pub(super) fn notes(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
         ICON_SMALL,
     ))
     .child(title);
-    let mut column = div()
+    let column = div()
         .flex()
         .flex_col()
         .gap_3()
         .child(div().flex().child(head));
-    if open {
+    let notes = open.then(|| {
+        let mut notes = div().flex().flex_col().gap_3();
         for note in &shell.thread.notes {
-            column = column.child(
+            notes = notes.child(
                 card()
                     .gap_1()
                     .px_4()
@@ -82,8 +83,9 @@ pub(super) fn notes(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
                     )),
             );
         }
-    }
-    Some(column)
+        notes
+    });
+    Some(column.child((shell.veils).unfolding("notes-unfold", theme::SURFACE, notes)))
 }
 
 fn set_links(shell: &mut Shell, links: Links, window: &mut Window, cx: &mut Context<Shell>) {

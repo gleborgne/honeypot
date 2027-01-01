@@ -318,6 +318,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .child(message);
 
     let header = heading::heading(shell, detail, layout, layout.conversation(window_width), cx);
+    let talk = div().size_full().flex().flex_col().child(body);
+    let talk = (shell.veils).turning("chat-shows", &detail.summary.id, theme::BG, talk);
     let center = div()
         .flex_1()
         .min_w_0()
@@ -332,9 +334,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .min_h_0()
                 .w_full()
                 .max_w(px(860.))
-                .flex()
-                .flex_col()
-                .child(body),
+                .child(talk),
         )
         .child(composer);
     let (beside, over) = if layout.list {

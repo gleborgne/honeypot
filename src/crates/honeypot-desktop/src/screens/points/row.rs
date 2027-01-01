@@ -143,11 +143,8 @@ pub fn render(
     } else {
         line
     };
-    if !unfolded {
-        return line;
-    }
-    let told = open::told(sight, &row.key);
-    line.children(told.map(|told| {
+    let told = unfolded.then(|| open::told(sight, &row.key)).flatten();
+    let told = told.map(|told| {
         let left = if shape.narrow {
             0.
         } else if row.tick.is_some() {
@@ -159,7 +156,13 @@ pub fn render(
             .pl(px(left))
             .pt(px(10.))
             .child(open::rounds(shell, sight, &told, shape.narrow, cx))
-    }))
+    });
+    let ground = if shape.narrow {
+        theme::SURFACE_SOFT
+    } else {
+        theme::SURFACE
+    };
+    line.child((shell.veils).unfolding(part("point-unfolds", &row.key), ground, told))
 }
 
 pub fn meta(text: impl Into<SharedString>) -> Div {

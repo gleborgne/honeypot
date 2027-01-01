@@ -20,6 +20,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_ui::zones;
 use honeypot_view::code_start;
 use honeypot_view::launch_checks::{self as checks, Gate, StepRow};
 use honeypot_view::viewmodel;
@@ -176,7 +177,12 @@ pub fn view(
             open,
             cx,
         ))
-        .children(open.then(|| steps(subject, checks::step_rows(&preview, end))));
+        // On a page and in a dialog: it paints its veil itself.
+        .child(zones::unfolding(
+            subject.id("steps-unfold"),
+            theme::SURFACE,
+            open.then(|| steps(subject, checks::step_rows(&preview, end))),
+        ));
     let accounts = &shell.store.side(subject.machine.as_ref()).accounts;
     let paused = checks::paused(&preview, accounts);
     // These two know the task to plan, and what is chosen for it.
