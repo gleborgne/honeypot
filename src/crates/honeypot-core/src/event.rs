@@ -28,6 +28,7 @@ mod account;
 mod agent_review;
 mod background;
 mod batches;
+mod delivered;
 mod document_questions;
 mod execution_upgrade;
 mod gate;
@@ -40,6 +41,7 @@ mod points;
 mod project;
 mod repos;
 mod review_seen;
+mod run_origin;
 pub mod team;
 mod update;
 
@@ -51,6 +53,7 @@ pub use background::{
     BackgroundCommand, BackgroundCommandChanged, BackgroundKind, BackgroundStatus,
 };
 pub use batches::{BatchClosed, BatchNoted};
+pub use delivered::{Delivery, WorkDelivered};
 pub use document_questions::{
     AnswerDelivery, DocumentAnswerDelivery, DocumentDiscussed, DocumentQuestion,
     DocumentQuestionAnswered, MAX_OPTIONS, MAX_QUESTIONS, QuestionOption,
@@ -73,6 +76,7 @@ pub use points::{
 pub use project::ProjectEvent;
 pub use repos::{WorkMode, WorkspaceRepo, WorktreeRepo};
 pub use review_seen::{OpenChoice, OpenPoints, ReviewSeen};
+pub use run_origin::RunOrigin;
 pub use update::{TaskUpdate, TaskUpdateKind};
 
 /// Envelope shared by all journal lines.
@@ -363,20 +367,8 @@ pub enum TaskEvent {
         /// Several agents, or one.
         start: bool,
     },
-}
-
-/// Who started a run that the human did not start: a supervisor, with `start_run`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RunOrigin {
-    /// The run of the agent.
-    pub execution: ExecutionId,
-    /// The agent run (`lead-1`).
-    pub agent: String,
-    /// The name the agent gave it, unique in its run: asking twice never starts two runs.
-    pub key: String,
-    pub title: String,
-    /// What the agent asked for: the statement of the run.
-    pub prompt: String,
+    /// The work of a branch was merged, or proposed as a pull request.
+    WorkDelivered(WorkDelivered),
 }
 
 impl EventPayload for TaskEvent {

@@ -45,6 +45,14 @@ async fn refused(
     (status, code.to_owned())
 }
 
+/// The merges and the pull requests in the thread of the task.
+async fn deliveries(service: &Running, task: &str) -> Vec<Value> {
+    let thread = service.get(&format!("/tasks/{task}/thread")).await;
+    let entries = thread["entries"].as_array().unwrap();
+    let found = entries.iter().filter(|e| e["kind"] == "delivered");
+    found.map(|e| e["work"].clone()).collect()
+}
+
 /// The path of the first place of that kind.
 fn place(task: &str, places: &Value, kind: &str) -> String {
     let places = places["places"].as_array().unwrap();
@@ -170,6 +178,10 @@ async fn the_human_commits_pushes_and_merges() {
     };
     let card = landed(json!("main")).await;
     assert_eq!(card["closed_at"], Value::Null);
+    let delivered = deliveries(&service, &task).await;
+    assert_eq!(delivered.len(), 1, "{delivered:?}");
+    assert_eq!(delivered[0]["by"]["by"], "human");
+    assert_eq!(delivered[0]["how"]["into"], "main");
 
     // Both sides change the same line.
     std::fs::write(env.repo.join("README.md"), "main\n").unwrap();
@@ -185,6 +197,25 @@ async fn the_human_commits_pushes_and_merges() {
         json!({ "kind": "conflict", "files": ["README.md"] })
     );
     assert!(git_out(&env.repo, &["status", "--porcelain"]).is_empty());
+    // Solved and merged without HoneyPot, by an agent or in a terminal: seen all the same.
+    let branch = git_out(&worktree, &["branch", "--show-current"]);
+    git(
+        &worktree,
+        &["merge", "-q", "-X", "ours", "main", "-m", "solved"],
+    );
+    git(&env.repo, &["merge", "-q", &branch]);
+    service.post(&format!("{at}/push"), json!({})).await;
+    landed(json!("main")).await;
+    let told = || {
+        let (service, task) = (&service, &task);
+        async move {
+            let delivered = deliveries(service, task).await;
+            (delivered.len() == 2).then_some(delivered)
+        }
+    };
+    let delivered = wait_for("the merge told", told).await;
+    assert_eq!(delivered[1]["branch"], branch);
+    assert_eq!(delivered[1]["by"], Value::Null);
     service.shutdown();
 }
 

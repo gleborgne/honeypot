@@ -519,6 +519,13 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
     how many files changed since. On the Board, a task to review has **Read the report** beside **Review**: before
     it, and dark, until it is read. One dark button at a time: **Review** is then light, there and in the task.
     The phone has the same card, before the request to review.
+  - **Where the code stands** is under the report and in the summary: short facts read from Git when shown, a green
+    check for what is settled, a clock for what is not (committed, in main, sent). Two buttons follow, **Merge into
+    main** and **Make a PR**. Each one asks first, in place on the PC and in a sheet on the phone: what will
+    happen, and the commit message when files are not committed. A PR already open gives **Open the PR**, and
+    **Update the PR** when there is something new. Merge is dark only once the report is read. Neither shows while an
+    agent works there. A conflict changes nothing and offers **Ask the agent to solve it**. A merge, whoever did it,
+    and a PR each leave one line in the conversation.
     Without a summary it gives the last words of an agent, when known.
 - **An agent at work** has two layers. What it announced itself (its step) comes
   first. Under it, smaller, what its events show: up to 5 running actions with

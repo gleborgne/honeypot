@@ -10,7 +10,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    BatchEntry, OpenSending, Projection, Standing, TASK_POINTS, TaskPoint, WithdrawnPoint,
+    BatchEntry, Delivered, OpenSending, Projection, Standing, TASK_POINTS, TaskPoint,
+    WithdrawnPoint,
 };
 use crate::agent_review::{AgentReview, PastReview};
 use crate::code::CodeStart;
@@ -157,6 +158,9 @@ pub struct TaskRecord {
     /// The run an agent reviews as soon as its work is ready.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_review_asked: Option<ExecutionId>,
+    /// The merges and the pull requests of its work, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deliveries: Vec<Delivered>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -371,6 +375,7 @@ impl Projection for TaskState {
                     agent_review: None,
                     agent_reviews: Vec::new(),
                     agent_review_asked: None,
+                    deliveries: Vec::new(),
                 });
             }
             TaskEvent::PointAdded {
@@ -682,6 +687,12 @@ impl Projection for TaskState {
             TaskEvent::AgentReview(event) => {
                 if let Some(record) = self.record.as_mut() {
                     record.agent_review_changed(ts, event);
+                }
+            }
+            TaskEvent::WorkDelivered(work) => {
+                if let Some(record) = self.record.as_mut() {
+                    let work = work.clone();
+                    record.deliveries.push(Delivered { at: ts, work });
                 }
             }
             TaskEvent::TeamAnswered {

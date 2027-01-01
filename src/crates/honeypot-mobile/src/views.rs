@@ -10,6 +10,7 @@ pub(crate) mod chat;
 pub(crate) mod conversation;
 pub(crate) mod credit;
 pub(crate) mod deletion;
+pub(crate) mod delivery;
 pub(crate) mod document;
 pub(crate) mod effects;
 mod glance;

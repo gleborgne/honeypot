@@ -47,7 +47,8 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `POST /api/requests/{id}/review/corrections` | `GuidedCorrectionsBody` → `GuidedAnswer`, the same |
 | `GET /api/tasks/{id}` | → `TaskView` |
 | `POST /api/tasks/{id}/opened` | → 204, what is new in this task was seen |
-| `GET /api/tasks/{id}/branches` | → `BranchesView`, what git says of the task; apart, because git is slow |
+| `GET /api/tasks/{id}/branches` | → `BranchesView`, where the code of the task stands and how it can leave; apart, because git is slow |
+| `POST /api/tasks/{id}/leave` | `LeaveBody` → `LeftView`: merges into the main branch, or opens a pull request. Commits first what the sheet announced. Other code than the one on the screen: 409 `state_changed` |
 | `GET /api/tasks/{id}/thread` | → `ThreadView` |
 | `GET /api/tasks/{id}/request-steps/{execution}/{agent}/{seq}` | → `RequestStepView`, the evidence of a step linked from `TaskView`. Read when its fold opens. |
 | `POST /api/tasks/{id}/messages` | `MessageBody` → 204 |

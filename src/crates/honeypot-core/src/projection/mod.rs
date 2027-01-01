@@ -11,6 +11,7 @@
 mod account;
 mod agent_review;
 mod board;
+mod deliveries;
 mod entrusted;
 mod execution;
 mod gates;
@@ -51,6 +52,7 @@ use crate::event::{EventEnvelope, EventPayload};
 
 pub use account::{AccountInUse, AccountsInUse, session_account};
 pub use board::TaskBoard;
+pub use deliveries::Delivered;
 pub use execution::{
     AgentTrack, ArtifactRecord, CheckpointRecord, ErrorGroup, ExecutionState, PendingKind,
     PendingRequest, RestoreRecord, RewindRecord, StepRecord, StepRun, WorkspaceRecord,

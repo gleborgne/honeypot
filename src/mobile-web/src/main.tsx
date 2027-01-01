@@ -9,6 +9,7 @@ import './styles/base.css';
 import './styles/parts.css';
 import './styles/screens.css';
 import './styles/glance.css';
+import './styles/delivery.css';
 import './styles/task.css';
 import './styles/thread.css';
 import './styles/logbook.css';

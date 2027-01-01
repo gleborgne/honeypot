@@ -15,6 +15,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::branches::{self, Branch, Pile, Repo, Step};
+use honeypot_view::delivery;
 use honeypot_view::explorer::{change_label, split};
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread as model;
@@ -135,7 +136,23 @@ fn branch_body(shell: &Shell, branch: &Branch, cx: &mut Context<Shell>) -> Div {
         let first = noticed && branch.steps.first() == Some(&pile.step);
         view = view.child(pile_view(shell, branch, pile, first, cx));
     }
-    view
+    view.children(proposal_view(shell, branch, cx))
+}
+
+/// The other way out of the branch: a pull request, which sends it by itself.
+fn proposal_view(shell: &Shell, branch: &Branch, cx: &mut Context<Shell>) -> Option<Div> {
+    let line = delivery::line_of(branch.place, branch.git);
+    let form = (shell.thread.git().form.as_ref())
+        .filter(|form| form.place == line.place && form.step == Step::PullRequest)
+        .filter(|form| !form.beside_report());
+    let buttons = super::report_delivery::pull_request_buttons(shell, &line, false, cx);
+    if form.is_none() && buttons.is_empty() {
+        return None;
+    }
+    Some(match form {
+        Some(form) => branch_form(branch, form, cx),
+        None => div().flex().gap_2().px(px(SIDE)).pb_3().children(buttons),
+    })
 }
 
 fn branch_head(
@@ -254,11 +271,12 @@ fn pile_view(
     let form = work
         .form
         .as_ref()
-        .filter(|form| form.place == branch.place.id && form.step == step);
+        .filter(|form| form.place == branch.place.id && form.step == step)
+        .filter(|form| !form.beside_report());
     let title = tr(match step {
         Step::Commit => "ui.thread.git.pile.files",
         Step::Push => "ui.thread.git.pile.push",
-        Step::Merge => "ui.thread.git.pile.merge",
+        Step::Merge | Step::PullRequest => "ui.thread.git.pile.merge",
     });
     let head = div()
         .flex()
@@ -335,7 +353,7 @@ fn pile_view(
         .flex_col()
         .pb_1p5()
         .child(head)
-        .children(form.map(|form| form_view(branch, form, cx)))
+        .children(form.map(|form| branch_form(branch, form, cx)))
         .children(rows)
         .children(end)
 }
@@ -352,6 +370,7 @@ fn step_button(
         Step::Commit => "ui.thread.git.step.commit",
         Step::Push => "ui.thread.git.step.push",
         Step::Merge => "ui.thread.git.step.merge",
+        Step::PullRequest => "ui.delivery.pr.make",
     });
     let kind = if first {
         BtnKind::Primary
@@ -370,13 +389,23 @@ fn step_button(
     }))
 }
 
-fn form_view(branch: &Branch, form: &Form, cx: &mut Context<Shell>) -> Div {
+fn branch_form(branch: &Branch, form: &Form, cx: &mut Context<Shell>) -> Div {
     let (title, why) = branch.question(form.step);
-    let step = form.step;
-    let place = form.place.clone();
-    let mut go = button("git-go", branch.step_label(step), BtnKind::Primary)
-        .flex_1()
-        .min_w_0();
+    // The button of a commit already says how many files.
+    let title = (form.step != Step::Commit).then_some(title);
+    let view = form_view(title, why, branch.step_label(form.step), form, cx);
+    view.mx(px(10.)).mb_2()
+}
+
+/// The question of a step, its message, and its two buttons.
+pub(super) fn form_view(
+    title: Option<String>,
+    why: String,
+    label: String,
+    form: &Form,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let mut go = button("git-go", label, BtnKind::Primary).flex_1().min_w_0();
     if form.can_run(cx) {
         go = go.on_click(cx.listener(|this, _, window, cx| git_actions::run(this, window, cx)));
     } else {
@@ -386,8 +415,9 @@ fn form_view(branch: &Branch, form: &Form, cx: &mut Context<Shell>) -> Div {
     if form.busy {
         cancel = disabled(cancel);
     } else {
-        cancel = cancel.on_click(cx.listener(move |this, _, window, cx| {
-            git_actions::ask(this, &place, step, window, cx);
+        cancel = cancel.on_click(cx.listener(|this, _, _, cx| {
+            this.thread.git_mut().form = None;
+            cx.notify();
         }));
     }
     let go = if form.busy {
@@ -406,13 +436,8 @@ fn form_view(branch: &Branch, form: &Form, cx: &mut Context<Shell>) -> Div {
         .flex_col()
         .flex_none()
         .gap_2()
-        .mx(px(10.))
-        .mb_2()
         .p(px(12.))
-        // The button of a commit already says how many files.
-        .children(
-            (step != Step::Commit).then(|| div().font_weight(FontWeight::SEMIBOLD).child(title)),
-        )
+        .children(title.map(|title| div().font_weight(FontWeight::SEMIBOLD).child(title)))
         .child(muted(why))
         .children(
             form.message
@@ -533,7 +558,7 @@ fn commit_row(branch: &Branch, commit: &PlaceCommit) -> Stateful<Div> {
     )
 }
 
-fn conflict_panel(
+pub(super) fn conflict_panel(
     shell: &Shell,
     branch: &Branch,
     conflict: &Conflict,

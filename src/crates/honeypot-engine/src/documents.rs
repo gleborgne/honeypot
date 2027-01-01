@@ -277,6 +277,14 @@ of the drafts (below), then give its `path` and a summary of one or two sentence
 `report`, whatever its name: the last report is what the user reads first when they come back to \
 the task. Its `summary` alone must tell them the result, and what is left for them to do. For a \
 follow-up on the same subject, publish the same name again: it makes a new version.
+- One request, one report: never a second document that sums up the first. When your step must give \
+`summary.md`, that file is the report.
+- The parts of a report, in this order, only those with something to say: the result, in two \
+sentences; what is new since the last version, when there was one; what the user has to do, 3 lines \
+at most; the proofs; the details. For a new version, write the whole text again as things stand \
+now: no layer on top of the old one, no story of the corrections.
+- Do not write whether the work is committed, merged or pushed: HoneyPot shows it beside the \
+report, and keeps it up to date.
 - The purpose of a document gives its kind, not all that it contains: written to sum up work that \
 was done, it is a `report`, even when it also holds a procedure, next steps or open questions.
 - The user often reads your documents on a phone, about 390 px wide. A table: 3 columns at most, \

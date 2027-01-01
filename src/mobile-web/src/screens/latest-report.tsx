@@ -4,8 +4,10 @@ import type { LatestReportView } from '../api/types/LatestReportView';
 import { useWords } from '../i18n/strings';
 import { documentHref } from '../state/router';
 import { ButtonLink } from '../ui/controls';
+import { Delivery } from './delivery';
 
-export function LatestReport({ report, task }: { report: LatestReportView; task: string }) {
+/** `fresh`: what is shown was read since the last cut. */
+export function LatestReport({ report, task, fresh }: { report: LatestReportView; task: string; fresh: boolean }) {
   const { t } = useWords();
   return (
     <section className="card gl-card">
@@ -27,6 +29,7 @@ export function LatestReport({ report, task }: { report: LatestReportView; task:
       <ButtonLink tone={report.unread ? 'primary' : 'secondary'} to={documentHref(task, report.document)}>
         {t('report.read')}
       </ButtonLink>
+      <Delivery task={task} calls={!report.unread} fresh={fresh} />
     </section>
   );
 }

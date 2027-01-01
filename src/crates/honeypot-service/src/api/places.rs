@@ -1,5 +1,5 @@
 //! The places where a task works (`honeypot_workspace::places`): what git says about each one,
-//! and what the human does there: commit, push, merge.
+//! and what the human does there: commit, push. `deliver` merges, and opens pull requests.
 
 use crate::core::lock;
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use honeypot_core::projection::TaskRecord;
 use honeypot_core::{AgentRef, ProjectId, TaskId};
-use honeypot_git::{ActionError, Change, GitError, Merge, Repo, WorkState};
+use honeypot_git::{ActionError, Change, GitError, Repo, WorkState};
 use honeypot_workspace::places::{Place, PlaceKind, ProjectRepo, TaskRun, places_of};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -77,6 +77,12 @@ struct GitView {
     behind_main: u32,
     has_remote: bool,
     agents: Vec<AgentRef>,
+    /// The code as it is now: sent back by who decides on it.
+    revision: String,
+    /// The site of the repository takes pull requests from this machine.
+    can_propose: bool,
+    /// The address of the one opened from HoneyPot for this branch.
+    pull_request: Option<String>,
     error: Option<String>,
 }
 
@@ -96,14 +102,6 @@ struct CommitView {
     author: String,
     at: Timestamp,
     pushed: bool,
-}
-
-#[derive(Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum MergeView {
-    UpToDate,
-    Merged { commit: String },
-    Conflict { files: Vec<String> },
 }
 
 #[derive(Deserialize)]
@@ -157,19 +155,22 @@ impl From<WorkState> for GitView {
             behind_main: state.behind_main,
             has_remote: state.has_remote,
             agents: Vec::new(),
+            revision: String::new(),
+            can_propose: false,
+            pull_request: None,
             error: None,
         }
     }
 }
 
-fn record_of(core: &Core, task: &TaskId) -> ApiResult<TaskRecord> {
+pub(super) fn record_of(core: &Core, task: &TaskId) -> ApiResult<TaskRecord> {
     let board = core.board();
     let record = board.tasks.get(task).ok_or_else(|| unknown_task(task))?;
     Ok(record.clone())
 }
 
 /// The directories of a task: the only ones its routes reach.
-pub(super) fn task_places(core: &Core, task: &TaskId) -> ApiResult<Vec<Place>> {
+pub(crate) fn task_places(core: &Core, task: &TaskId) -> ApiResult<Vec<Place>> {
     Ok(places_in(core, &record_of(core, task)?))
 }
 
@@ -252,22 +253,43 @@ fn live_agents(core: &Core, record: &TaskRecord) -> Vec<(AgentRef, Vec<PathBuf>)
     found
 }
 
-fn view(place: &Place, agents: &[(AgentRef, Vec<PathBuf>)]) -> PlaceView {
+/// The live agents that work in a place.
+pub(super) fn agents_in(core: &Core, record: &TaskRecord, place: &Place) -> Vec<AgentRef> {
+    at_work(&live_agents(core, record), place)
+}
+
+fn at_work(agents: &[(AgentRef, Vec<PathBuf>)], place: &Place) -> Vec<AgentRef> {
+    let here = (agents.iter()).filter(|(_, dirs)| dirs.iter().any(|dir| place.holds(dir)));
+    here.map(|(agent, _)| agent.clone()).collect()
+}
+
+/// What git says, with the code as it was read.
+fn read(place: &Place) -> Result<GitView, GitError> {
+    let repo = Repo::open(&place.dir)?;
+    let state = repo.work_state()?;
+    let revision = super::deliver::revision(&repo, &state);
+    Ok(GitView {
+        revision,
+        ..GitView::from(state)
+    })
+}
+
+fn view(
+    core: &Core,
+    record: &TaskRecord,
+    place: &Place,
+    agents: &[(AgentRef, Vec<PathBuf>)],
+) -> PlaceView {
     let git = place.is_git.then(|| {
-        let mut git = Repo::open(&place.dir)
-            .and_then(|repo| repo.work_state())
-            .map_or_else(
-                |e| GitView {
-                    error: Some(e.to_string()),
-                    ..GitView::default()
-                },
-                GitView::from,
-            );
-        git.agents = agents
-            .iter()
-            .filter(|(_, dirs)| dirs.iter().any(|dir| place.holds(dir)))
-            .map(|(agent, _)| agent.clone())
-            .collect();
+        let mut git = read(place).unwrap_or_else(|e| GitView {
+            error: Some(e.to_string()),
+            ..GitView::default()
+        });
+        git.agents = at_work(agents, place);
+        git.can_propose = super::deliver::can_propose(core, place);
+        let branch = git.branch.as_deref();
+        let opened = branch.and_then(|branch| record.pull_request_of(&place.name, branch));
+        git.pull_request = opened.map(str::to_owned);
         git
     });
     PlaceView {
@@ -309,7 +331,7 @@ async fn scan_places(state: AppState, task: TaskId) -> ApiResult<PlaceList> {
             let read: Vec<_> = std::thread::scope(|scope| {
                 let threads: Vec<_> = group
                     .iter()
-                    .map(|place| scope.spawn(|| view(place, &agents)))
+                    .map(|place| scope.spawn(|| view(core, &record, place, &agents)))
                     .collect();
                 threads.into_iter().map(|t| t.join()).collect()
             });
@@ -336,17 +358,21 @@ async fn act<T: Send + 'static>(
         let place = find_place(core, &task, &path.place)?;
         let done = open_repo(&place)
             .and_then(|repo| action(&repo).map_err(|e| action_error(&place.shown_dir(), e)));
-        // Even after a failure: a refused commit may have staged files, a push stopped too
-        // late may be there.
-        if let Ok(runtime) = core.task(&task) {
-            runtime.places.invalidate();
-        }
-        core.publish(Frame::PlacesChanged { task });
+        changed(core, &task);
         done
     })
     .await;
     crate::file_count::recount(&state.core, &of);
     done
+}
+
+/// Tells every client to read the places again. Even after a failure: a refused commit may have
+/// staged files, a push stopped too late may be there.
+pub(super) fn changed(core: &Core, task: &TaskId) {
+    if let Ok(runtime) = core.task(task) {
+        runtime.places.invalidate();
+    }
+    core.publish(Frame::PlacesChanged { task: task.clone() });
 }
 
 /// `POST /tasks/{t}/places/{p}/commit`.
@@ -366,19 +392,6 @@ pub async fn push(
 ) -> ApiResult<Json<serde_json::Value>> {
     act(&state, path, Repo::push_branch).await?;
     Ok(Json(serde_json::json!({})))
-}
-
-/// `POST /tasks/{t}/places/{p}/merge`.
-pub async fn merge(
-    State(state): State<AppState>,
-    Path(path): Path<PlacePath>,
-) -> ApiResult<Json<MergeView>> {
-    let done = act(&state, path, Repo::merge_into_main).await?;
-    Ok(Json(match done {
-        Merge::UpToDate => MergeView::UpToDate,
-        Merge::Merged { commit } => MergeView::Merged { commit },
-        Merge::Conflict { files } => MergeView::Conflict { files },
-    }))
 }
 
 /// The repository of a place: 409 for a folder without git.

@@ -78,7 +78,7 @@ pub use event::team::{
 pub use event::{
     AccountSwitched, AgentMailSent, AgentOutOfCredit, AgentReviewChange, AgentReviewEvent,
     AnswerDelivery, AnswerSource, Attachment, BackgroundCommand, BackgroundCommandChanged,
-    BackgroundKind, BackgroundStatus, BatchClosed, BatchNoted, DocumentAnswerDelivery,
+    BackgroundKind, BackgroundStatus, BatchClosed, BatchNoted, Delivery, DocumentAnswerDelivery,
     DocumentDiscussed, DocumentQuestion, DocumentQuestionAnswered, EditedFile, EventEnvelope,
     EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened, GlobalEvent, HandCommit,
     HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery, NoteLines,
@@ -86,7 +86,7 @@ pub use event::{
     PointEdge, PointMark, PointPlace, PointPromise, PointsOrdered, PointsPromised, PointsReceived,
     PointsSending, PointsTo, ProjectEvent, QuestionOption, ReplySuggested, RepoEdits, RepoMark,
     ReviewNote, ReviewSeen, RunOrigin, SourceKind, SwitchCause, TaskEvent, TaskFollows, TaskUpdate,
-    TaskUpdateKind, WorkMode, WorkspaceRepo, WorktreeRepo,
+    TaskUpdateKind, WorkDelivered, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use file_class::{FileClass, file_class};

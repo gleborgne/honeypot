@@ -73,6 +73,20 @@ pub(super) fn read(text: &str, runner: Runner) -> Reading {
     }
 }
 
+/// The one runner whose summary is in the output; `None` when there are several, or none.
+pub(super) fn only_runner(text: &str) -> Option<Runner> {
+    const KNOWN: [Runner; 6] = [
+        Runner::Cargo,
+        Runner::Nextest,
+        Runner::Jest,
+        Runner::Vitest,
+        Runner::Pytest,
+        Runner::Go,
+    ];
+    let mut seen = KNOWN.into_iter().filter(|r| read(text, *r).seen());
+    seen.next().filter(|_| seen.next().is_none())
+}
+
 fn a_script_failed(text: &str) -> bool {
     text.lines().map(str::trim_start).any(|line| {
         line.starts_with("npm ERR!")

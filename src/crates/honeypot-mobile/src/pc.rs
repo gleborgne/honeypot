@@ -26,6 +26,7 @@ use honeypot_client::{
     ReviewStart, ReviewView, TaskAttachment, TaskCard, TaskFields, TaskPlace, TeamAnswer,
     UploadedAttachment, WhichVersions,
 };
+use honeypot_client::{BeforeLeaving, MergeOutcome, Proposal};
 use honeypot_core::accounts::AccountsView;
 use honeypot_core::agent_review::AgentReview;
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
@@ -242,6 +243,7 @@ writes! {
     ) -> PrivatePoint;
     fn explain_versions(task: &TaskId, document: &str, from: u32, to: u32) -> Option<String>;
     fn judge_point(task: &TaskId, id: u64, says: &Judgement) -> PointView;
+    fn merge_place(task: &TaskId, place: &str, before: &BeforeLeaving) -> MergeOutcome;
     fn mark_read(task: &TaskId, name: &str, version: u32) -> ();
     fn link_task(task: &TaskId, links: Links) -> ();
     fn new_point(task: &TaskId, new: &NewPoint) -> PointView;
@@ -249,6 +251,7 @@ writes! {
     fn pin_task(task: &TaskId, on: bool) -> ();
     fn present() -> ();
     fn promise_points(task: &TaskId, ids: &[u64], to: Option<PointPromise>) -> ();
+    fn propose_place(task: &TaskId, place: &str, proposal: &Proposal) -> String;
     fn put_visit(mark: Timestamp) -> ();
     fn redo_note(task: &TaskId, batch: &BatchId, force: bool) -> BatchEntry;
     fn react(task: &TaskId, document: &str, reaction: &Reaction) -> Reacted;
@@ -531,6 +534,8 @@ mod tests {
             .err(),
             pc.settle_versions_from(&pc.device, &task, &request, &VersionAction::Left)
                 .err(),
+            pc.merge_place(&task, "p", &BeforeLeaving::default()).err(),
+            pc.propose_place(&task, "p", &Proposal::default()).err(),
             pc.start_agent_review(&task, &ReviewStart::default()).err(),
             pc.stop_agent_review(&task, &execution).err(),
             pc.decide_remarks(&task, &execution, &[1], &RemarkAction::Fix)

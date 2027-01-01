@@ -10,6 +10,7 @@ mod agents;
 mod control;
 mod conversation;
 mod deletion;
+mod delivery;
 mod document;
 mod glance;
 mod latest_report;
@@ -32,6 +33,7 @@ pub use agents::*;
 pub use control::*;
 pub use conversation::*;
 pub use deletion::*;
+pub use delivery::*;
 pub use document::*;
 pub use glance::*;
 pub use latest_report::*;
@@ -458,13 +460,6 @@ pub struct TaskView {
     pub accepts_images: bool,
     /// One more agent can join, whatever already runs.
     pub can_add_agent: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[ts(export)]
-pub struct BranchesView {
-    /// "3 branches, 5 files not committed"; empty when there is nothing.
-    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

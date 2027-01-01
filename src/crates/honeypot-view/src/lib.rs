@@ -18,6 +18,7 @@ pub mod close_task;
 pub mod code_start;
 pub mod concierge;
 pub mod decision_queue;
+pub mod delivery;
 pub mod dependents;
 pub mod document_links;
 pub mod documents;

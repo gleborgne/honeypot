@@ -55,6 +55,8 @@ import type { DiffView } from './types/DiffView';
 import type { DocumentView } from './types/DocumentView';
 import type { ExplainedView } from './types/ExplainedView';
 import type { MadeView } from './types/MadeView';
+import type { LeaveBody } from './types/LeaveBody';
+import type { LeftView } from './types/LeftView';
 import type { MessageBody } from './types/MessageBody';
 import type { NewAgentBody } from './types/NewAgentBody';
 import type { NewAgentView } from './types/NewAgentView';
@@ -149,6 +151,8 @@ export const api = {
   summarySeen: (id: string, through: string) => tell(`/api/tasks/${enc(id)}/summary-seen/${enc(through)}`),
   taskOpened: (id: string) => tell(`/api/tasks/${enc(id)}/opened`),
   branches: (id: string) => get<BranchesView>(`/api/tasks/${enc(id)}/branches`),
+  /** Merges, or opens a pull request: hooks and pushes take their time. */
+  leave: (id: string, body: LeaveBody) => post<LeftView>(`/api/tasks/${enc(id)}/leave`, body),
   thread: (id: string) => get<ThreadView>(`/api/tasks/${enc(id)}/thread`),
   taskMessage: (id: string, body: MessageBody) => post(`/api/tasks/${enc(id)}/messages`, body),
   agent: (id: string, place: AgentPlace, full = false, timing?: ReadTiming) => get<AgentPageView>(agentPath(id, place) + (full ? '?full=true' : ''), timing),

@@ -18,6 +18,7 @@ mod agent_review;
 mod agents;
 mod conversations;
 mod credential;
+mod delivery;
 mod late;
 mod point_pictures;
 mod points;

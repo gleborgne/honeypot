@@ -124,8 +124,8 @@ pub use lifecycle::{
 pub use logbook::{Logbook, LogbookClient, PullRequestText, SplitText, WhatHappened};
 pub use phones::PhonesClient;
 pub use places::{
-    ChangedFile, FileChange as PlaceFileChange, FileContent, FolderEntry, FoundFile, MergeOutcome,
-    PlaceCommit, PlaceGit, PlaceKind, PlacesClient, TaskPlace,
+    BeforeLeaving, ChangedFile, FileChange as PlaceFileChange, FileContent, FolderEntry, FoundFile,
+    MergeOutcome, PlaceCommit, PlaceGit, PlaceKind, PlacesClient, Proposal, TaskPlace,
 };
 pub use points::{
     DraftSaved, Judgement, NewPoint, PointEdit, PointsClient, PointsRoute, Recipient, When,
