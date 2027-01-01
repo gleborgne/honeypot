@@ -82,6 +82,24 @@ describe('the menu of a task', () => {
     expect(screen.queryByText('Asked e')).toBeNull();
   });
 
+  it('says with a bar at the edge what waits for the human and what is at work', async () => {
+    const paused = { ...sample.menu, can_pause: false };
+    const groups = [
+      { kind: 'your_turn' as const, title: 'Your turn', closes: [], rows: [row('t7', 'First'), row('t8', 'Next')] },
+      { kind: 'pinned' as const, title: 'Pinned', closes: [], rows: [
+        { ...row('t9', 'Kept at work'), menu: { ...sample.menu, can_pause: true } },
+        { ...row('t10', 'Kept at rest'), menu: paused },
+      ] },
+      { kind: 'moving' as const, title: 'Moving', closes: [], rows: [{ ...row('t11', 'At work'), menu: paused }] },
+      { kind: 'finished' as const, title: 'Finished', closes: [], rows: [row('t12', 'Over')] },
+    ];
+    open({ 'GET /api/board': { ...sample.board, requests: [], stopped: [], groups } });
+    await screen.findByText('At work');
+    const edge = (title: string) => screen.getByText(title).closest('li')!.className.match(/edge-\w+/)?.[0];
+    expect(['Next', 'Kept at work', 'At work', 'Kept at rest', 'Over'].map(edge)).toEqual(['edge-yours', 'edge-run', 'edge-run', undefined, undefined]);
+    expect(screen.getByText('Next').closest('li')!.querySelector('.tile')).toBeNull();
+  });
+
   it('reopens a closed task without starting it', async () => {
     const shelf = { snooze: [], can_wake: false, can_pin: false, can_unpin: false, can_reopen: true };
     const posted = open({ 'GET /api/board': { ...sample.board, groups: [{ ...moving, rows: [{ ...moving.rows[0]!, menu: { ...sample.menu, shelf } }] }] } });

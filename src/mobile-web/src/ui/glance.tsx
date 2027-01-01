@@ -26,7 +26,8 @@ export function markOf(row: TaskRow, group: GroupKind): Mark {
   if (group === 'your_turn') return 'yours';
   if (row.circles) return 'circles';
   if (group.startsWith('done')) return 'done';
-  return group === 'moving' ? 'moving' : 'still';
+  // The group of the pinned tasks mixes those at work with the others.
+  return group === 'moving' || (group === 'pinned' && row.menu.can_pause) ? 'moving' : 'still';
 }
 
 export function MarkSign({ mark }: { mark: Mark }) {

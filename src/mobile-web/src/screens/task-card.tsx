@@ -44,7 +44,7 @@ export function TaskCard({ row, group, onActions }: { row: TaskRow; group: Group
   const folds = SMALL.includes(group);
   const small = folds && !opened;
   return (
-    <li className={`row-item${small ? ' row-small' : ''}`}>
+    <li className={`row-item${small ? ' row-small' : ''}${mark === 'moving' ? ' edge edge-run' : ''}`}>
       <a className="row-task" href={href('tasks', row.id)}>
         <span className="gl-head">
           {mark === 'moving' ? null : <MarkSign mark={mark} />}

@@ -396,6 +396,8 @@ checked or dropped by the user: an agent saying "done" only moves it to **To rev
   `running`; the `InCircles` icon in `danger` replaces it. A line has an icon: clock or pause in gray
   (waiting), check in `success` (finished), cross in gray (cancelled), archive in gray (closed). In
   the rail, the border of the square says it: `accent`, `danger`, or thin.
+- **Marks of the cards on the phone**: a bar of 4 px on the left edge of the card, `honey` for what waits
+  for the user, `running` for a task at work, a pinned one included. No icon tile there: the title needs the width.
 - **A permission request reads as a sentence**, on the Board too: what the agent says it is for, else
   the programs it runs, never the raw command line. A deletion or a push is always said first; in
   the task list it is in red.

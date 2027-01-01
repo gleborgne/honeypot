@@ -1,4 +1,4 @@
-// A line that opens something: a coloured tile, a name, what it says, a chevron.
+// A line that opens something: a coloured tile or a bar at the edge, a name, what it says, a chevron.
 
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from './icons';
@@ -17,16 +17,16 @@ export function Lines({ children }: { children: ReactNode }) {
   return <ul className="card lines">{children}</ul>;
 }
 
-/** `say` in red with `alert`. */
+/** `say` in red with `alert`. Without an `icon`, the tone is a bar at the left edge: the words get the width. */
 export function Line({ to, icon, tone, name, say, when, alert = false, hidden, mark, detail, action }: {
   to: string;
-  icon: IconName;
+  icon?: IconName;
   tone: TileTone;
   name: string;
   say?: string | null | undefined;
   when?: string | null;
   alert?: boolean;
-  /** For screen readers: what the colour of the tile says. */
+  /** For screen readers: what the icon or the colour says. */
   hidden?: string | null;
   /** After the name. */
   mark?: ReactNode;
@@ -34,9 +34,9 @@ export function Line({ to, icon, tone, name, say, when, alert = false, hidden, m
   action?: ReactNode;
 }) {
   return (
-    <li className={action ? "peek-row" : undefined}>
+    <li className={[action ? 'peek-row' : '', icon ? '' : `edge edge-${tone}`].filter(Boolean).join(' ') || undefined}>
       <a className="line" href={to}>
-        <Tile icon={icon} tone={tone} />
+        {icon ? <Tile icon={icon} tone={tone} /> : null}
         <span className="line-words">
           <span className="line-name">{name}{mark ? <> {mark}</> : null}</span>
           {hidden ? <span className="sr-only">, {hidden}</span> : null}

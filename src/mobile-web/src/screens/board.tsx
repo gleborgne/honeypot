@@ -140,7 +140,6 @@ function YourLine({ one: { row, card, stopped }, onActions }: { one: Mine; onAct
   return (
     <Line
       to={row ? href('tasks', row.id) : card ? requestHref(card) : '#/'}
-      icon={card?.team ? 'users' : card ? KIND_ICON[card.kind] : stopped ? STOPPED_ICON[stopped.kind] : 'hand'}
       tone="yours"
       name={row?.title ?? card?.task_title ?? ''}
       say={row?.sentence ?? card?.sentence ?? ''}

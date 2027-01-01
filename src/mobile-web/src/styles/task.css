@@ -301,6 +301,25 @@ a.th-open {
 .card.lines {
   padding: 0 1rem;
 }
+/* Where a task stands, as a bar on the edge of the card: it takes no width from the words. */
+.edge {
+  position: relative;
+}
+.edge::before {
+  content: '';
+  position: absolute;
+  top: 0.75rem;
+  bottom: 0.75rem;
+  left: -1rem;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+}
+.edge-run::before {
+  background: var(--hp-running);
+}
+.edge-yours::before {
+  background: var(--hp-honey);
+}
 .lines > li + li {
   border-top: 1px solid var(--hp-border);
 }
