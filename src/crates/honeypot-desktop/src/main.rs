@@ -167,6 +167,7 @@ mod notify;
 mod opener;
 mod prefs;
 mod quiet;
+mod reduced_motion;
 mod screens;
 mod service_process;
 mod setup;
@@ -273,6 +274,11 @@ fn parse_args() -> Args {
             "--frames" => {
                 if let Some(file) = it.next() {
                     frames::measure_into(file);
+                }
+            }
+            "--frames-seen" => {
+                if let Some(file) = it.next() {
+                    frames::note_into(file);
                 }
             }
             "--window" => match it.next().as_deref().and_then(parse_window_size) {

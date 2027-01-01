@@ -18,6 +18,7 @@ use crate::screens::pickers::menu_box;
 use crate::{conversation_commands, harness_models};
 use honeypot_client::{ConversationRef, SlashCommand};
 use honeypot_ui::components::{AppIcon, ICON, icon};
+use honeypot_ui::floating::floating;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::own_commands::{self, OwnCommand, Reach, Value};
@@ -429,12 +430,11 @@ fn menu(composer: &Composer, to: &WriteTo, cx: &mut Context<Shell>) -> Option<Di
         }
     }));
     Some(
-        div().absolute().left_0().top(px(-10.)).child(deferred(
-            anchored()
-                .anchor(Anchor::BottomLeft)
-                .snap_to_window_with_margin(px(8.))
-                .child(view),
-        )),
+        div()
+            .absolute()
+            .left_0()
+            .top(px(-10.))
+            .child(floating(Anchor::BottomLeft, view)),
     )
 }
 

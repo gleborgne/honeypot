@@ -98,8 +98,9 @@ impl Shell {
     fn catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (mut dirty, changed) = self.hear();
         let now = Instant::now();
+        let writes = self.writes_over_page();
         if changed && self.live.close.is_some() {
-            if self.live.due(now, true, self.covered_page.is_some()) {
+            if self.live.due(now, true, writes) {
                 return self.reload_live(window, cx);
             }
         } else if changed {
@@ -181,11 +182,8 @@ impl Shell {
             && self.tick.is_multiple_of(4);
         // Also every 2 s: the snapshot refetches what is older than its TTL.
         let requested = changed || self.tick.is_multiple_of(8);
-        if service_changed
-            || self
-                .live
-                .due(Instant::now(), requested, self.covered_page.is_some())
-        {
+        let writes = self.writes_over_page();
+        if service_changed || self.live.due(Instant::now(), requested, writes) {
             self.reload_live(window, cx);
         } else if dirty {
             cx.notify();

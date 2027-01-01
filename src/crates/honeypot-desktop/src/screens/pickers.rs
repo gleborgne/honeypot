@@ -10,6 +10,7 @@ use crate::app::Shell;
 use crate::screens::engine_fields::ModelPlace;
 use crate::store::Side;
 use honeypot_ui::components::*;
+use honeypot_ui::floating::floating;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Group;
@@ -220,12 +221,8 @@ pub fn below(menu: Stateful<Div>, right: bool) -> Div {
     } else {
         (div().left_0(), Anchor::TopLeft)
     };
-    place.absolute().top(px(TALL + 6.)).child(deferred(
-        anchored()
-            .anchor(anchor)
-            .snap_to_window_with_margin(px(8.))
-            .child(menu),
-    ))
+    let place = place.absolute().top(px(TALL + 6.));
+    place.child(floating(anchor, menu))
 }
 
 /// A field that opens the list of its choices. The caller adds the click and the list.

@@ -14,6 +14,7 @@ use crate::screens::pickers::Menu;
 use honeypot_client::ReviewOffer;
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
+use honeypot_ui::floating::floating;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::agent_review::{self as model, AskForm, ScopeChoice, Standing};
@@ -142,19 +143,14 @@ fn write_instructions(shell: &mut Shell, window: &mut Window, cx: &mut Context<S
 }
 
 /// Under its button, inside the window of the app.
-fn place(content: AnyElement) -> Div {
+fn place(content: impl Styled + Element) -> Div {
     div()
         .absolute()
         .right_0()
         .top(px(HIGH + 8.))
         // Over the head of the task, whose words may be white.
         .text_color(c(theme::TEXT))
-        .child(deferred(
-            anchored()
-                .anchor(Anchor::TopRight)
-                .snap_to_window_with_margin(px(8.))
-                .child(content),
-        ))
+        .child(floating(Anchor::TopRight, content))
 }
 
 fn stop(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Stateful<Div> {
@@ -220,7 +216,7 @@ fn window(
     task: &BoardTask,
     offer: &ReviewOffer,
     cx: &mut Context<Shell>,
-) -> AnyElement {
+) -> impl Styled + Element + use<> {
     let none = AskForm::default();
     let kept = shell.agent_review.of(&task.id);
     let form = kept.map_or(&none, |kept| &kept.form);
@@ -342,7 +338,6 @@ fn window(
         .children(refused)
         .child(div().flex().justify_end().gap_2().child(cancel).child(go))
         .focus_trap("ask-review-window", &shell.agent_review.focus)
-        .into_any_element()
 }
 
 fn scope(task: &TaskId, one: &ScopeChoice, cx: &mut Context<Shell>) -> Stateful<Div> {

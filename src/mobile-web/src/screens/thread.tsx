@@ -209,6 +209,8 @@ function useFollow(marker: string, first: string | undefined, sending: boolean, 
   useEffect(() => {
     const box = end.current?.closest<HTMLElement>('[data-scroll]');
     if (!box) return;
+    // Its place is not kept from one visit to the next: it goes to its end.
+    box.dataset['follows'] = '';
     // The browser would move the page too when messages come above.
     box.style.setProperty('overflow-anchor', 'none');
     let before = box.scrollTop;
@@ -231,6 +233,7 @@ function useFollow(marker: string, first: string | undefined, sending: boolean, 
     resized?.observe(box);
     if (end.current?.parentElement) resized?.observe(end.current.parentElement);
     return () => {
+      delete box.dataset['follows'];
       box.style.removeProperty('overflow-anchor');
       box.removeEventListener('scroll', watch);
       resized?.disconnect();

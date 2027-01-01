@@ -14,6 +14,7 @@ use crate::screens::launch::LaunchDialog;
 use crate::screens::pickers::{self, Menu};
 use crate::screens::{cut_notice, description};
 use honeypot_ui::components::*;
+use honeypot_ui::floating::floating;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::points::{self as model, Band, Sight, Way};
 
@@ -149,12 +150,11 @@ fn ways(shell: &Shell, task: &TaskId, band: &Band, cx: &mut Context<Shell>) -> D
             .role(Role::Menu)
             .w(px(MENU))
             .children(rows);
-        div().absolute().right_0().top(px(-6.)).child(deferred(
-            anchored()
-                .anchor(Anchor::BottomRight)
-                .snap_to_window_with_margin(px(8.))
-                .child(list),
-        ))
+        div()
+            .absolute()
+            .right_0()
+            .top(px(-6.))
+            .child(floating(Anchor::BottomRight, list))
     });
     div().relative().child(chevron).children(list)
 }

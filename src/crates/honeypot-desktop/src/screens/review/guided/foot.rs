@@ -14,6 +14,7 @@ use crate::screens::pickers::{self, Menu};
 use crate::screens::{context_menu, cut_notice, pull_request, thread};
 use honeypot_core::review_guide::RequestState;
 use honeypot_ui::components::*;
+use honeypot_ui::floating::floating;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::review::{Button, FootGesture, MenuLine, state_icon};
@@ -310,12 +311,11 @@ fn more(shell: &Shell, label: &str, menu: &[MenuLine], cx: &mut Context<Shell>) 
         if let Some(at) = context_menu::asked_at(shell, Menu::ReviewMore) {
             return context_menu::at_mouse(at, list);
         }
-        div().absolute().right_0().top(px(-6.)).child(deferred(
-            anchored()
-                .anchor(Anchor::BottomRight)
-                .snap_to_window_with_margin(px(8.))
-                .child(list),
-        ))
+        div()
+            .absolute()
+            .right_0()
+            .top(px(-6.))
+            .child(floating(Anchor::BottomRight, list))
     });
     div().relative().flex_none().child(button).children(list)
 }

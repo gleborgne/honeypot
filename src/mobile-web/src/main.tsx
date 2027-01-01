@@ -18,9 +18,12 @@ import './styles/review.css';
 import './styles/team.css';
 import './styles/menu.css';
 import './styles/project.css';
+import './styles/motion.css';
 import './state/theme';
 
 language.set(detectLang());
+// iOS draws `:active` only on a page that listens to touches.
+document.addEventListener('touchstart', () => {}, { passive: true });
 
 const root = document.getElementById('root');
 if (root) {

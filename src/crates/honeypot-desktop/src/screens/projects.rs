@@ -15,6 +15,7 @@ use crate::prefs;
 use crate::screens::project_form::text_input;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::motion::{MENU_UP, appear};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::project_tree::{self, Look, Node};
 
@@ -418,6 +419,6 @@ fn notice(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
             .right_0()
             .flex()
             .justify_center()
-            .child(card),
+            .child(appear("said", MENU_UP, card)),
     )
 }

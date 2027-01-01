@@ -1,0 +1,187 @@
+// From one address to the next: which way the person goes, the transition that shows it, and the
+// place each screen was read at. The address to draw changes here, and only here.
+
+import { flushSync } from 'react-dom';
+import { forgetScrollFrom, restoreScroll, saveScroll, stopRestoring, topScroll } from './scroll';
+
+export type Motion = 'forward' | 'back' | 'tab';
+
+/** The entry of the history the browser is on, and the one whose screen is drawn. */
+let entry = 0;
+let drawn = 0;
+/** The address of each entry seen since the page was loaded. */
+const addresses = new Map<number, string>();
+/** The address to draw; a transition holds the old one while the browser takes its picture. */
+let shown = '';
+let waiting: { back: boolean } | null = null;
+let running: ViewTransition | null = null;
+/** Said by who navigates, before the browser tells. */
+let replacing: string | null = null;
+let returning: string | null = null;
+/** A return through the history is on its way: a second tap must not go further back. */
+let leaving = false;
+
+const listeners = new Set<() => void>();
+
+const same = (a: string) => a.replace(/^#\/?/, '');
+
+function tag(): void {
+  history.replaceState({ ...(history.state as object | null), hp: entry }, '');
+}
+
+function tagged(): number | null {
+  const state = history.state as { hp?: unknown } | null;
+  return typeof state?.hp === 'number' ? state.hp : null;
+}
+
+/** The screens of one task, of one project, or of the bar at the bottom are side by side. */
+function beside(from: string, to: string): boolean {
+  const place = (hash: string) => {
+    const parts = same(hash).split('/');
+    const [head, id, sub] = parts;
+    if (!head || head === 'projects' && !id || head === 'accounts') return 'bar';
+    if (head === 'projects' && sub !== 'planned') return `project/${id}`;
+    const tab = !sub || ((sub === 'thread' || sub === 'agents' || sub === 'file' || sub === 'points') && parts.length === 3);
+    return head === 'tasks' && tab ? `task/${id}` : null;
+  };
+  const a = place(from);
+  return a !== null && a === place(to);
+}
+
+function mayAnimate(event: Event | null): boolean {
+  if (typeof document.startViewTransition !== 'function' || document.visibilityState === 'hidden') return false;
+  // The browser showed the change itself, as the swipe back of iOS does.
+  if (event && 'hasUAVisualTransition' in event && event.hasUAVisualTransition) return false;
+  return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * While a transition runs, the browser gives every tap to the root of the page, whatever is under
+ * the finger. The tap ends the transition and goes to what it was meant for.
+ */
+function tapThrough(event: MouseEvent): void {
+  if (!running || event.target !== document.documentElement) return;
+  running.skipTransition();
+  const meant = document.elementFromPoint?.(event.clientX, event.clientY);
+  meant?.closest<HTMLElement>('a[href], button, summary, label, input, textarea, select')?.click();
+}
+
+function draw(): void {
+  if (!waiting) return;
+  const { back } = waiting;
+  waiting = null;
+  topScroll();
+  shown = location.hash;
+  drawn = entry;
+  flushSync(() => listeners.forEach((listener) => listener()));
+  if (back) restoreScroll(entry);
+}
+
+function show(motion: Motion | null, back: boolean, event: Event): void {
+  waiting = { back };
+  if (!motion || !mayAnimate(event)) {
+    running?.skipTransition();
+    draw();
+    return;
+  }
+  const root = document.documentElement;
+  root.dataset['motion'] = motion;
+  // A transition still running is ended by the browser: the latest address is the one drawn.
+  const transition = document.startViewTransition(draw);
+  running = transition;
+  // Skipped for another one: nothing to do.
+  transition.ready.catch(() => {});
+  void transition.finished.finally(() => {
+    if (running !== transition) return;
+    running = null;
+    delete root.dataset['motion'];
+  });
+}
+
+/** On `popstate`, which comes first and says what the browser showed, and on `hashchange`. */
+function moved(event: Event): void {
+  const hash = location.hash;
+  const at = tagged();
+  const before = addresses.get(entry) ?? '';
+  leaving = false;
+  if (hash === before && (at === entry || at === null)) {
+    // The same address again.
+    if (at === null) tag();
+    return;
+  }
+  // The screen still drawn is the one of `drawn`.
+  if (!waiting) saveScroll(drawn);
+  const returned = at !== null && at !== entry;
+  let motion: Motion | null = null;
+  if (returned) {
+    motion = at < entry ? 'back' : 'forward';
+    entry = at;
+  } else if (at === null && (replacing === null || same(replacing) !== same(hash))) {
+    motion = returning !== null && same(returning) === same(hash) ? 'back' : 'forward';
+    entry += 1;
+    forgetScrollFrom(entry);
+    for (const key of addresses.keys()) if (key > entry) addresses.delete(key);
+  }
+  // Else the screen takes the place of the one before: no way to show.
+  if (motion && beside(before, hash)) motion = 'tab';
+  replacing = null;
+  returning = null;
+  tag();
+  addresses.set(entry, hash);
+  show(motion, returned, event);
+}
+
+/** The next address takes the place of this one. */
+export function willReplace(to: string): void {
+  replacing = to;
+}
+
+/** A way back drawn as a link: it goes back in the history when the screen it names is there. */
+export function followBack(link: HTMLAnchorElement, event: MouseEvent): void {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  if (leaving) {
+    event.preventDefault();
+    return;
+  }
+  for (let earlier = entry - 1; earlier >= 0; earlier -= 1) {
+    const address = addresses.get(earlier);
+    if (address === undefined || same(address) !== same(link.hash)) continue;
+    event.preventDefault();
+    leaving = true;
+    history.go(earlier - entry);
+    return;
+  }
+  returning = link.hash;
+}
+
+export function address(): string {
+  return listeners.size ? shown : location.hash;
+}
+
+export function subscribe(listener: () => void): () => void {
+  if (!listeners.size) {
+    shown = location.hash;
+    entry = tagged() ?? 0;
+    drawn = entry;
+    tag();
+    addresses.set(entry, shown);
+    addEventListener('popstate', moved);
+    addEventListener('hashchange', moved);
+    document.addEventListener('click', tapThrough, true);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size) return;
+    removeEventListener('popstate', moved);
+    removeEventListener('hashchange', moved);
+    document.removeEventListener('click', tapThrough, true);
+    running?.skipTransition();
+    stopRestoring();
+    addresses.clear();
+    forgetScrollFrom(0);
+    waiting = null;
+    leaving = false;
+    replacing = returning = null;
+  };
+}

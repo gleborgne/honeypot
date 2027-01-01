@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import type { AgentPlace } from '../api/types/AgentPlace';
 import type { FilterView } from '../api/types/FilterView';
 import type { RequestCard } from '../api/types/RequestCard';
+import { address, followBack, subscribe as follow, willReplace } from './navigation';
 
 export type TaskTab = 'summary' | 'thread' | 'agents' | 'points' | 'file';
 
@@ -158,8 +159,12 @@ export function documentHref(task: string, name: string, version: number | null 
 
 /** `replace` keeps the screen left behind out of the history. */
 export function go(to: string, replace = false): void {
-  if (replace) location.replace(to);
-  else location.hash = to;
+  if (!replace) {
+    location.hash = to;
+    return;
+  }
+  willReplace(to);
+  location.replace(to);
 }
 
 // Keep only the most recent navigation, in memory. No URL goes into performance entries.
@@ -168,6 +173,7 @@ function onClick(event: MouseEvent) {
   const link = event.target instanceof Element ? event.target.closest('a') : null;
   click = link && link.hash !== location.hash && parseRoute(link.hash).name === 'agent'
     ? { hash: link.hash, at: performance.now() } : undefined;
+  if (link instanceof HTMLAnchorElement && link.dataset['back'] !== undefined) followBack(link, event);
 }
 
 export function agentClick() {
@@ -177,14 +183,14 @@ export function agentClick() {
 }
 
 function subscribe(listener: () => void): () => void {
-  addEventListener('hashchange', listener);
+  const unfollow = follow(listener);
   document.addEventListener('click', onClick, true);
   return () => {
     document.removeEventListener('click', onClick, true);
-    removeEventListener('hashchange', listener);
+    unfollow();
   };
 }
 
 export function useRoute(): Route {
-  return parseRoute(useSyncExternalStore(subscribe, () => location.hash));
+  return parseRoute(useSyncExternalStore(subscribe, address));
 }

@@ -1,12 +1,12 @@
 // The frame of every screen: a header, what scrolls, and what stays at the bottom.
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Busy, Unreachable } from '../api/http';
 import { useWords } from '../i18n/strings';
 import { connection } from '../state/connection';
 import { refresh, type Resource } from '../state/resource';
 import { useStore } from '../state/store';
-import { tell, told } from '../state/told';
+import { tell, told, type Told as Message } from '../state/told';
 import { Button, Empty } from './controls';
 import { Icon } from './icons';
 
@@ -51,15 +51,28 @@ export function Screen({ header, children, foot, className = '' }: { header?: Re
   );
 }
 
+/** The messages that already came in: not again on a refresh or on another screen. */
+const entered = new WeakSet<Message>();
+
 /** What was just done, wherever the person went since. */
 function Told() {
   const { t } = useWords();
   const last = useStore(told);
+  const line = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const drawn = line.current;
+    if (!drawn || !last || entered.has(last)) return;
+    entered.add(last);
+    drawn.classList.remove('told-enter');
+    // Read once, so that the entry starts again for a message that follows another.
+    void drawn.offsetWidth;
+    drawn.classList.add('told-enter');
+  }, [last]);
   if (!last) return null;
   const { undo } = last;
   return (
     <div className="told">
-      <div role={last.failed ? 'alert' : 'status'} className={last.failed ? 'told-failed' : undefined}>
+      <div ref={line} role={last.failed ? 'alert' : 'status'} data-failed={last.failed || undefined}>
         <span className="grow">{last.text}</span>
         {undo ? (
           <button type="button" onClick={() => (tell(null), undo())}>

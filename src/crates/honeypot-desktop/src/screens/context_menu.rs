@@ -1,6 +1,7 @@
 //! The right click: on what has a button "…", it opens the menu of that button, where the mouse is.
 
 use gpui_kit::*;
+use honeypot_ui::floating::floating_at;
 
 use crate::app::Shell;
 use crate::screens::pickers::{Menu, below};
@@ -58,10 +59,5 @@ pub fn placed(shell: &Shell, menu: Menu, list: Stateful<Div>, top: Option<Pixels
 }
 
 pub fn at_mouse(at: Point<Pixels>, list: Stateful<Div>) -> Div {
-    div().absolute().child(deferred(
-        anchored()
-            .position(at)
-            .snap_to_window_with_margin(px(8.))
-            .child(list),
-    ))
+    div().absolute().child(floating_at(at, list))
 }

@@ -15,6 +15,7 @@ use crate::screens::engine_picker::{self, Engine, Look, Opens, Pick};
 use crate::screens::pickers::{Menu, menu_box, menu_title, toggle};
 use honeypot_client::{ConversationRef, ConversationState};
 use honeypot_ui::components::*;
+use honeypot_ui::floating::floating;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::accounts;
@@ -153,12 +154,8 @@ pub(in crate::screens) fn above(menu: Stateful<Div>, right: bool) -> Div {
     } else {
         (div().left_0(), Anchor::BottomLeft)
     };
-    place.absolute().top(px(-6.)).child(deferred(
-        anchored()
-            .anchor(anchor)
-            .snap_to_window_with_margin(px(8.))
-            .child(menu),
-    ))
+    let place = place.absolute().top(px(-6.));
+    place.child(floating(anchor, menu))
 }
 
 /// One choice of a menu, with what it means under it.

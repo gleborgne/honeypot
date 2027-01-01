@@ -228,7 +228,10 @@ pub struct Shell {
     pub within: Option<ProjectId>,
     /// The title of the window, in task mode and in project mode.
     titled: String,
-    covered_page: Option<Entity<render::CoveredPage>>,
+    pub(crate) page_view: Option<Entity<render::PageView>>,
+    /// The page drawn last, and what makes another one appear.
+    page_shown: Option<std::mem::Discriminant<Route>>,
+    pub(crate) veil: honeypot_ui::motion::Veil,
     pub(crate) focus: FocusHandle,
     pub store: Store,
     pub route: Route,
@@ -399,7 +402,9 @@ impl Shell {
             tooltip_gallery: false,
             decisions: decisions::DecisionsState::default(),
             queue: decision_queue::DecisionQueueState::new(cx),
-            covered_page: None,
+            page_view: None,
+            page_shown: None,
+            veil: Default::default(),
             points: crate::screens::points::Points::default(),
             agent_review: agent_review::AgentReviews::new(cx),
             roles: crate::screens::roles::RolesPage::default(),
@@ -434,6 +439,7 @@ impl Shell {
             live: Default::default(),
             store,
         };
+        crate::reduced_motion::follow(window, cx);
         // What had the keyboard is gone: a dialog, the search of a menu, a row.
         cx.on_focus_lost(window, |_, window, cx| layers::lost(window, cx))
             .detach();

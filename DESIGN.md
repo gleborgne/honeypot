@@ -1028,6 +1028,33 @@ The values of HoneyPot's own themes; an imported one may change them.
 - **Message bar.** "To <agent>" label + input + primary "Send": talk to an agent without stopping it
   (technical details; the Thread has its own write box).
 
+## Motion
+
+A motion answers "where does this come from?" or "was my press heard?". Otherwise there is none.
+
+- **Only on opening.** What closes goes at once. It slows down at the end: no bounce, scale or cascade.
+- **Only opacity and place** change.
+- **Never in the way.** The keyboard, clicks, taps and Escape work from the first image. A second
+  navigation wins over the one that is still moving.
+- **Still:** task lists, live conversations, counts, hover previews, the command palette, one page of the
+  Configuration to another, the next step of a dialog.
+- **"Reduce motion" of the system** cuts all of it (on Linux, the desktop app does not read it yet).
+
+| What | Desktop | Phone |
+|---|---|---|
+| Press | - | tint of 12 % of the text color, 100 ms |
+| Dialog, sheet | 160 ms, 8px up | 200 ms, from the bottom |
+| Menu | 110 ms, 4px away from its button | as a sheet |
+| Message | 110 ms, 4px | 200 ms, 12px up |
+| Page | 120 ms, a veil that goes | 220 ms, 24px from the right, from the left on the way back |
+| Tab | - | 120 ms fade |
+
+A loading icon of the phone waits 150 ms: before that, it would only flash.
+
+Desktop code: `components::modal` for a dialog, `floating::floating` for a menu, `motion::appear` for the
+rest. Never `with_animation` for an opening: it draws the whole window again at each step. Phone:
+`styles/motion.css` has every duration, `state/navigation.ts` the way a page goes.
+
 ## Focus and keyboard
 
 - **Focus ring.** Every interactive element shows a ring when focused from the keyboard

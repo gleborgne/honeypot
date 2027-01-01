@@ -3,6 +3,7 @@
 
 pub mod checkbox;
 pub mod components;
+pub mod floating;
 pub mod fonts;
 pub mod harness_logo;
 pub mod honeycomb;
@@ -15,6 +16,7 @@ pub mod markdown;
 pub mod markdown_box;
 mod markdown_diff;
 pub mod markdown_pictures;
+pub mod motion;
 pub mod site_logo;
 pub mod theme;
 pub mod view_switch;

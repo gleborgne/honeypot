@@ -11,7 +11,7 @@ import { useWords } from '../i18n/strings';
 import { adopt } from '../state/review-message';
 import { reviewChanged } from '../state/request-memory';
 import { useResource, type Resource } from '../state/resource';
-import { href } from '../state/router';
+import { go, href } from '../state/router';
 import { ButtonLink, Notice } from '../ui/controls';
 import { Icon, type IconName } from '../ui/icons';
 import { Loaded } from '../ui/layout';
@@ -29,7 +29,7 @@ export function leftSummary(): void {
 
 export function backToSummary(id: string): void {
   if (fromSummary && history.length > 1) history.back();
-  else location.replace(reviewHref(id));
+  else go(reviewHref(id), true);
 }
 
 /** `changed`: the code is no longer what the person was shown first, on any screen of the review. */

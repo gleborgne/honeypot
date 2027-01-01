@@ -319,7 +319,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         .w_full()
         .h(relative(0.8))
         .child(panel);
-    modal("command-palette", room)
+    modal_at_once("command-palette", room)
 }
 
 /// A line of the list. The keyboard stays in the field: the arrows move the line chosen.

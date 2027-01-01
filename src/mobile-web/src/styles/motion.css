@@ -1,0 +1,131 @@
+/* Motion, all of it: short, ease-out, only opacity and transform. Nothing moves in lists or live text. */
+
+:root {
+  --motion-press: 100ms;
+  --motion-tab: 120ms;
+  --motion-sheet: 200ms;
+  --motion-page: 220ms;
+  /* Before this, a loading icon would only flash. */
+  --motion-wait: 150ms;
+  --motion-shift: 1.5rem;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* A press: a tint of the text colour, so it follows both themes and every background. It comes at
+   once and stays a moment after the finger left, so that a quick tap is seen. */
+:where(a[href], button, summary, label:has(input)) {
+  transition-property: background-image;
+  transition-duration: 0s;
+  transition-delay: var(--motion-press);
+  transition-behavior: allow-discrete;
+}
+:where(a[href], button, summary, label:has(input:not(:disabled))):active:not(:disabled, [aria-disabled='true']) {
+  background-image: linear-gradient(
+    color-mix(in srgb, currentColor 12%, transparent),
+    color-mix(in srgb, currentColor 12%, transparent)
+  ) !important;
+  transition-delay: 0s;
+}
+
+/* The loading icon waits: `appear` hides it until its delay is over. Screen readers hear its words at once. */
+:where(.loading) .spin {
+  animation:
+    spin 1.4s linear infinite,
+    appear 0s var(--motion-wait) both;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes sheet-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes told-rise {
+  from {
+    transform: translateY(0.75rem);
+  }
+}
+@keyframes from-right {
+  from {
+    transform: translateX(var(--motion-shift));
+  }
+}
+@keyframes from-left {
+  from {
+    transform: translateX(calc(-1 * var(--motion-shift)));
+  }
+}
+
+/* The page under a transition still takes taps. */
+::view-transition {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sheet[open] {
+    animation: sheet-rise var(--motion-sheet) var(--motion-ease);
+  }
+  .sheet[open]::backdrop {
+    animation: fade-in var(--motion-sheet) var(--motion-ease);
+  }
+  /* It takes the place of another one: a new entry would make the backdrop flash. */
+  .sheet.sheet-again[open],
+  .sheet.sheet-again[open]::backdrop {
+    animation: none;
+  }
+
+  .told > .told-enter {
+    animation:
+      fade-in var(--motion-sheet) var(--motion-ease),
+      told-rise var(--motion-sheet) var(--motion-ease);
+  }
+
+  /* Pages. `data-motion` is set by state/navigation.ts for the time of one transition. */
+  ::view-transition-group(root) {
+    animation-duration: var(--motion-page);
+  }
+  ::view-transition-old(root) {
+    animation: fade-out var(--motion-page) var(--motion-ease) both;
+  }
+  ::view-transition-new(root) {
+    animation: fade-in var(--motion-page) var(--motion-ease) both;
+  }
+  :root[data-motion='forward']::view-transition-new(root) {
+    animation-name: fade-in, from-right;
+  }
+  :root[data-motion='back']::view-transition-new(root) {
+    animation-name: fade-in, from-left;
+  }
+  :root[data-motion='tab']::view-transition-group(root),
+  :root[data-motion='tab']::view-transition-old(root),
+  :root[data-motion='tab']::view-transition-new(root) {
+    animation-duration: var(--motion-tab);
+  }
+}
+
+/* `*` in base.css does not reach these pseudo-elements. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  /* Waiting is not motion: the icon stays still, and still comes late. */
+  .loading .spin {
+    animation: appear 0s var(--motion-wait) both !important;
+  }
+}

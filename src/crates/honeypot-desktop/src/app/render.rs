@@ -2,7 +2,7 @@
 
 use gpui_kit::*;
 
-use super::{CloseDialog, KEY_CONTEXT, Route, Shell};
+use super::{CloseDialog, KEY_CONTEXT, NavTarget, Route, Shell};
 use crate::screens::{
     accounts, add_folder, agents, app_update, board, chats, close_task, cockpit, concierge, config,
     cut_notice, decision_queue, delete_task, global_settings, launch, lifecycle, new_task,
@@ -14,13 +14,35 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::layers::{self, Shade};
 use honeypot_ui::theme::{self, c};
 
-/// Keep editor invalidations out of the page behind the dialog. Observe the shell
-/// in one direction only: window.use_state would also notify the shell on changes.
-pub(super) struct CoveredPage(WeakEntity<Shell>);
+/// The page, as a view of its own: what is typed in a dialog over it, or the steps of an
+/// animation, leave it as it was drawn. Observe the shell in one direction only: window.use_state
+/// would also notify the shell on changes.
+pub(crate) struct PageView {
+    shell: WeakEntity<Shell>,
+    /// How many times it was made, for the tests.
+    #[cfg(test)]
+    pub(crate) drawn: usize,
+}
 
-impl Render for CoveredPage {
+impl PageView {
+    pub(super) fn new(shell: &Entity<Shell>, cx: &mut Context<Self>) -> Self {
+        cx.observe(shell, |_, _, cx| cx.notify()).detach();
+        Self {
+            shell: shell.downgrade(),
+            #[cfg(test)]
+            drawn: 0,
+        }
+    }
+}
+
+impl Render for PageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.0
+        crate::frames::page();
+        #[cfg(test)]
+        {
+            self.drawn += 1;
+        }
+        self.shell
             .update(cx, |shell, cx| shell.page(window, cx))
             .unwrap_or_else(|_| div().into_any_element())
     }
@@ -76,30 +98,52 @@ impl Render for Shell {
         }
         // The service came back while another root folder was being chosen.
         self.startup.choosing = false;
-        let body =
-            if (self.new_task.is_open() || self.points.writing() || self.prepare.dialog_open())
-                && matches!(self.route, Route::Board | Route::Thread | Route::Projects)
-            {
-                self.covered_page
-                    .get_or_insert_with(|| {
-                        let shell = cx.entity();
-                        cx.new(|cx| {
-                            cx.observe(&shell, |_, _, cx| cx.notify()).detach();
-                            CoveredPage(shell.downgrade())
-                        })
-                    })
-                    .clone()
-                    .cached(StyleRefinement::default().size_full())
-                    .into_any_element()
-            } else {
-                self.covered_page = None;
-                self.page(window, cx)
-            };
+        self.follow_turn(cx);
+        let body = self.body(window, cx);
         self.overlays(root, body, window, cx)
     }
 }
 
 impl Shell {
+    /// Someone writes in a dialog over a page that takes long to draw.
+    pub(super) fn writes_over_page(&self) -> bool {
+        (self.new_task.is_open() || self.points.writing() || self.prepare.dialog_open())
+            && matches!(self.route, Route::Board | Route::Thread | Route::Projects)
+    }
+
+    /// Another page than at the last drawing: it appears. The pages of the Configuration stand
+    /// beside the same list, which does not move.
+    fn follow_turn(&mut self, cx: &App) {
+        let place = Some(match NavTarget::of(&self.route) {
+            NavTarget::Config => std::mem::discriminant(&Route::Settings),
+            _ => std::mem::discriminant(&self.route),
+        });
+        let before = std::mem::replace(&mut self.page_shown, place);
+        if before.is_some() && before != place {
+            self.veil.turn(cx);
+        }
+    }
+
+    /// The page. While something covers it or moves over it, it is kept as it was drawn until the
+    /// shell says that something changed.
+    fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let shell = cx.entity();
+        let page = self
+            .page_view
+            .get_or_insert_with(|| cx.new(|cx| PageView::new(&shell, cx)))
+            .clone();
+        let covered = self.writes_over_page() || layers::is_open(window, cx);
+        // A layer that the page draws must be drawn each time, or it would count as gone.
+        let keeps =
+            (covered || self.veil.is_moving()) && !layers::come_from(page.entity_id(), window, cx);
+        if keeps {
+            let whole = StyleRefinement::default().size_full();
+            page.cached(whole).into_any_element()
+        } else {
+            page.into_any_element()
+        }
+    }
+
     fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match self.route.clone() {
             Route::Board => board::render(self, window, cx),
@@ -187,6 +231,7 @@ impl Shell {
                 .flex_1()
                 .min_h_0()
                 .child(body)
+                .children(self.veil.view(c(theme::BG)))
                 .children(new_task::said(self, cx)),
         );
         if !self.startup.ready {

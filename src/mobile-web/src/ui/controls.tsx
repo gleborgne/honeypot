@@ -27,7 +27,7 @@ export function IconButton({ icon, label, ...rest }: ButtonHTMLAttributes<HTMLBu
 
 export function IconLink({ icon, label, to }: { icon: IconName; label: string; to: string }) {
   return (
-    <a className="icon-btn" aria-label={label} title={label} href={to}>
+    <a className="icon-btn" aria-label={label} title={label} href={to} data-back={icon === 'chevron-left' ? '' : undefined}>
       <Icon name={icon} size={22} />
     </a>
   );

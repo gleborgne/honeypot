@@ -1,6 +1,7 @@
 //! The branch the agent of another machine starts from: the button that says it, and the list.
 
 use gpui_kit::component::input::Input;
+use honeypot_ui::floating::floating;
 use honeypot_ui::i18n::trn;
 use honeypot_view::code_start::{MenuRow, RepoPlan, menu_rows};
 use jiff::Timestamp;
@@ -81,11 +82,9 @@ pub(super) fn menu(
             .absolute()
             .left_0()
             .top(px(HEIGHT + gap))
-            .child(deferred(
-                anchored()
-                    .anchor(Anchor::TopLeft)
-                    .snap_to_window_with_margin(px(8.))
-                    .child(list(shell, subject, repo, width, cx)),
+            .child(floating(
+                Anchor::TopLeft,
+                list(shell, subject, repo, width, cx),
             ))
     })
 }

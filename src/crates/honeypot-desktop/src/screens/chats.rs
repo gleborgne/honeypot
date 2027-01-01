@@ -75,6 +75,11 @@ impl ChatsState {
         }
     }
 
+    #[cfg(test)]
+    pub fn pretend_drawer(&mut self) {
+        self.drawer = Some(Drawer::List);
+    }
+
     /// Esc: puts the opened drawer away.
     pub fn close_drawer(&mut self) -> bool {
         self.drawer.take().is_some()

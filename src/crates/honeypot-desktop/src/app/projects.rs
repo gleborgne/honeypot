@@ -11,6 +11,7 @@ use crate::screens::settings;
 use honeypot_client::Links;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
+use honeypot_ui::motion::{MENU, appear};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::project_picker::{self, Pick, Unfolded};
 use honeypot_view::project_tree::Node;
@@ -191,7 +192,11 @@ impl Shell {
             } else {
                 place.left_0()
             };
-            deferred(place.child(self.project_menu_view(cx)))
+            deferred(appear(
+                "project-menu-appears",
+                MENU,
+                place.child(self.project_menu_view(cx)),
+            ))
         })
     }
 

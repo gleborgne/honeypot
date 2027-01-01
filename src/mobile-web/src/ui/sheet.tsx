@@ -6,17 +6,24 @@ import { Disc } from './controls';
 /** The dangerous button ignores taps for this long, so that a double tap cannot go through. */
 export const ARM_MS = 600;
 
+/** The sheet that closed in the drawing under way: what opens now takes its place. */
+let closed: HTMLDialogElement | null = null;
+
 export function Sheet({ labelledBy, onClose, children }: { labelledBy: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog || dialog.open) return;
     const before = document.activeElement as HTMLElement | null;
+    // The same element twice is React checking its effects, not another sheet.
+    dialog.classList.toggle('sheet-again', closed !== null && closed !== dialog);
     dialog.showModal();
     dialog.querySelector<HTMLElement>('[data-first]')?.focus();
     // With large text the sheet scrolls: the warning is read from its start.
     dialog.scrollTop = 0;
     return () => {
+      closed = dialog;
+      queueMicrotask(() => (closed = null));
       dialog.close();
       before?.focus({ preventScroll: true });
     };

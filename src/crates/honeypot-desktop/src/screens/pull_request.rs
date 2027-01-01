@@ -15,6 +15,7 @@ use crate::screens::pickers::{Menu, menu_box, toggle};
 use crate::screens::{description, lifecycle};
 use honeypot_client::{ClientError, ServiceClient};
 use honeypot_ui::components::*;
+use honeypot_ui::floating::floating;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::pull_request::{self, Author, Description, Draft, Known, Question};
@@ -260,12 +261,7 @@ fn language_button(shell: &Shell, chosen: &str, cx: &mut Context<Shell>) -> Div 
             .absolute()
             .right_0()
             .top(px(SMALL + 6.))
-            .child(deferred(
-                anchored()
-                    .anchor(Anchor::TopRight)
-                    .snap_to_window_with_margin(px(8.))
-                    .child(list),
-            ))
+            .child(floating(Anchor::TopRight, list))
     });
     div().relative().flex_none().child(button).children(menu)
 }

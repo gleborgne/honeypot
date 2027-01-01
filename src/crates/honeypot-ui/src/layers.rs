@@ -11,6 +11,7 @@ use gpui_kit::base::FocusTrapElement;
 use gpui_kit::component::input::Backspace;
 use gpui_kit::*;
 
+use crate::motion::{self, Motion};
 use crate::theme;
 
 /// A layer on screen.
@@ -23,6 +24,11 @@ struct Layer {
     last: Option<FocusHandle>,
     /// It has been on top once: its first field had its turn.
     entered: bool,
+    /// It appears little by little. Not when it takes the place of another one (the next step of a
+    /// dialog): the page would show between the two.
+    moves: bool,
+    /// The view that draws it: the window, or the page.
+    view: EntityId,
 }
 
 /// The layers of one window.
@@ -106,18 +112,47 @@ pub enum Shade {
     Picture,
 }
 
+impl Shade {
+    /// What opens beside its button is as fast as a menu.
+    fn motion(&self) -> Motion {
+        match self {
+            Self::None => motion::MENU_UP,
+            Self::Dialog | Self::Picture => motion::DIALOG,
+        }
+    }
+}
+
 /// A layer over the page, `shade` over all of it. `shape` gives it its content and its place.
 ///
 /// - It takes the keyboard when it appears: its first text field, else the layer itself, never a
 ///   button.
 /// - Tab and Shift+Tab stay in it, and the shortcuts of the page do not hear the keys.
 /// - When it goes, the control that opened it has the keyboard again.
+/// - It appears little by little, and goes at once.
 pub fn over(
     id: impl Into<ElementId>,
     shade: Shade,
     shape: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
 ) -> AnyElement {
-    let id = id.into();
+    let motion = shade.motion();
+    layer(id.into(), shade, Some(motion), shape)
+}
+
+/// The same, there at once: for what is opened from the keyboard, many times a day.
+pub fn over_at_once(
+    id: impl Into<ElementId>,
+    shade: Shade,
+    shape: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
+) -> AnyElement {
+    layer(id.into(), shade, None, shape)
+}
+
+fn layer(
+    id: ElementId,
+    shade: Shade,
+    motion: Option<Motion>,
+    shape: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
+) -> AnyElement {
     let base = div()
         .id(id.clone())
         .absolute()
@@ -132,28 +167,41 @@ pub fn over(
         .occlude()
         .role(Role::Dialog);
     let content = shape(base);
-    Over { id, content }.into_any_element()
+    Over {
+        id,
+        motion,
+        content,
+    }
+    .into_any_element()
 }
 
 #[derive(IntoElement)]
 struct Over {
     id: ElementId,
+    motion: Option<Motion>,
     content: Stateful<Div>,
 }
 
 impl RenderOnce for Over {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let handle = with(window, cx, |st, window, cx| {
+        let view = window.current_view();
+        let (handle, moves) = with(window, cx, |st, window, cx| {
+            // Those under this one are drawn before it: the others go, or come back over it.
+            let replaces = st.one_is_gone();
             st.seen.push(self.id.clone());
-            if let Some(layer) = st.open.iter().find(|layer| layer.id == self.id) {
-                return layer.handle.clone();
+            if let Some(layer) = st.open.iter_mut().find(|layer| layer.id == self.id) {
+                layer.view = view;
+                return (layer.handle.clone(), layer.moves);
             }
+            let moves = self.motion.is_some() && !replaces;
             let handle = cx.focus_handle();
             st.open.push(Layer {
                 id: self.id.clone(),
                 handle: handle.clone(),
                 last: None,
                 entered: false,
+                moves,
+                view,
             });
             // From the first drawing on, a key pressed at once must not reach the page. A field
             // that was just given the keyboard and is not on screen yet belongs to the new layer.
@@ -161,9 +209,44 @@ impl RenderOnce for Over {
             if free {
                 window.focus(&handle, cx);
             }
-            handle
+            (handle, moves)
         });
-        self.content.focus_trap(self.id, &handle)
+        let (id, content) = (self.id, self.content);
+        match self.motion.filter(|_| moves) {
+            Some(motion) => {
+                let appears = ElementId::from((id.clone(), "appears"));
+                motion::fade(appears, motion, move |part| {
+                    let content = content.opacity(part);
+                    content.focus_trap(id, &handle).into_any_element()
+                })
+                .into_any_element()
+            }
+            None => content.focus_trap(id, &handle).into_any_element(),
+        }
+    }
+}
+
+/// The panel of the layer `of`, which comes to its place while the layer appears.
+pub(crate) fn rising(of: ElementId, panel: Div) -> impl IntoElement {
+    Rising { of, panel }
+}
+
+#[derive(IntoElement)]
+struct Rising {
+    of: ElementId,
+    panel: Div,
+}
+
+impl RenderOnce for Rising {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let open = &state(window, cx).open;
+        let moves = open.iter().any(|layer| layer.id == self.of && layer.moves);
+        let panel = self.panel.into_any_element();
+        if moves {
+            motion::rise("panel-rises", motion::DIALOG, panel).into_any_element()
+        } else {
+            panel
+        }
     }
 }
 
@@ -215,6 +298,12 @@ pub fn filled(id: impl Into<ElementId>, window: &Window, cx: &mut App) {
 /// True while a layer covers the page, as last drawn.
 pub fn is_open(window: &Window, cx: &App) -> bool {
     read(window, cx).is_some_and(|st| !st.open.is_empty())
+}
+
+/// True when `page` draws a layer itself, as last drawn. Kept as it is, that layer would not be
+/// counted.
+pub fn come_from(page: EntityId, window: &Window, cx: &App) -> bool {
+    read(window, cx).is_some_and(|st| st.open.iter().any(|layer| layer.view == page))
 }
 
 /// True when `id` is the layer on top, as last drawn.

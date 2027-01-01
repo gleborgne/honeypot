@@ -527,6 +527,17 @@ pub fn modal_panel(width: f32) -> Div {
 /// panel centred on it. Build the panel with [`modal_panel`], its title with [`dialog_title`].
 /// It takes the keyboard, keeps it and gives it back: see [`crate::layers`].
 pub fn modal(id: impl Into<ElementId>, panel: Div) -> AnyElement {
+    let id = id.into();
+    let panel = layers::rising(id.clone(), panel);
+    layers::over(id, layers::Shade::Dialog, |layer| centred(layer, panel))
+}
+
+/// A [`modal`] that is there at once: for what is opened from the keyboard, many times a day.
+pub fn modal_at_once(id: impl Into<ElementId>, panel: Div) -> AnyElement {
+    layers::over_at_once(id, layers::Shade::Dialog, |layer| centred(layer, panel))
+}
+
+fn centred(layer: Stateful<Div>, panel: impl IntoElement) -> Stateful<Div> {
     // The scrim covers the bar of the window: its top still moves the window.
     let bar = div()
         .absolute()
@@ -535,10 +546,8 @@ pub fn modal(id: impl Into<ElementId>, panel: Div) -> AnyElement {
         .w_full()
         .h(px(40.))
         .window_control_area(WindowControlArea::Drag);
-    layers::over(id, layers::Shade::Dialog, |layer| {
-        let layer = layer.flex().items_center().justify_center();
-        layer.child(bar).child(panel)
-    })
+    let layer = layer.flex().items_center().justify_center();
+    layer.child(bar).child(panel)
 }
 
 /// The title row of a dialog: the title, then its "close" icon button on the right.

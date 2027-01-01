@@ -10,6 +10,7 @@ use crate::app::Shell;
 use honeypot_client::Decision;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::motion::{MENU_UP, appear};
 use honeypot_view::board::{Filter, is_circles};
 
 pub(super) enum Taken {
@@ -190,5 +191,5 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl Into
     let card = said_card("board-said", text, actions);
     let place = div().absolute().left_0().right_0().bottom(px(64.));
     let place = place.flex().justify_center();
-    Some(place.child(deferred(card).with_priority(1)))
+    Some(place.child(deferred(appear("said", MENU_UP, card)).with_priority(1)))
 }

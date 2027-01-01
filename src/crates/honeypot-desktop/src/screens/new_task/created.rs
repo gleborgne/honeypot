@@ -10,6 +10,7 @@ use super::launching::{self, Retry};
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::motion::{MENU, appear};
 
 /// How long the card stays when all went well.
 const SAID_FOR: Duration = Duration::from_secs(10);
@@ -117,7 +118,13 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
     if cards.is_empty() {
         return None;
     }
-    let cards: Vec<_> = cards.iter().map(|card| render_card(card, cx)).collect();
+    let cards: Vec<_> = (cards.iter())
+        .map(|card| {
+            // One task keeps its card while its launch goes on: only the words change.
+            let id = SharedString::from(format!("said-{}", card.task));
+            appear(id, MENU, render_card(card, cx))
+        })
+        .collect();
     Some(
         div()
             .absolute()

@@ -13,7 +13,9 @@ use crate::app::Shell;
 use crate::screens::cut_notice::{open_is_quiet, writing, writing_main};
 use honeypot_client::ReactionKind;
 use honeypot_ui::components::*;
+use honeypot_ui::floating::floating;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::motion::{MENU_UP, appear};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::documents::{gesture_form, remark_form};
 use honeypot_view::tabs::Tab;
@@ -70,15 +72,11 @@ impl Place {
         } else {
             (Anchor::TopLeft, self.top + px(GAP))
         };
-        div().absolute().top(top).left(self.left).child(
-            deferred(
-                anchored()
-                    .anchor(anchor)
-                    .snap_to_window_with_margin(px(8.))
-                    .child(popup.w(self.width)),
-            )
-            .with_priority(1),
-        )
+        div()
+            .absolute()
+            .top(top)
+            .left(self.left)
+            .child(floating(anchor, popup.w(self.width)).with_priority(1))
     }
 }
 
@@ -289,5 +287,5 @@ pub(super) fn over_page(card: Stateful<Div>) -> Div {
         .bottom(px(18.))
         .flex()
         .justify_center()
-        .child(deferred(card).with_priority(1))
+        .child(deferred(appear("said", MENU_UP, card)).with_priority(1))
 }

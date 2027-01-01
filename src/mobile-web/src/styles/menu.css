@@ -89,7 +89,7 @@
   color: var(--hp-on-inverse);
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
 }
-.told .told-failed {
+.told > [data-failed] {
   background: var(--hp-danger-bg);
   color: var(--hp-danger);
   border: 1px solid var(--hp-danger-border);
